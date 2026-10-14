@@ -23,6 +23,7 @@ const LeftBar = () => {
   // clean and avoids an orphan divider above the first entry (Home).
   const hasTenantSwitcher = (userTenants ?? []).length > 1;
   const isCredentialAssetEnabled = useIsFeatureEnabled('CREDENTIAL_ASSET');
+  const isMarkingEnabled = useIsFeatureEnabled('MARKING');
   const analyticsTabs = useAnalyticsTabs();
   // The exploration graph preview feature (off by default) brings the Graph entry and folds
   // Dashboards and Reporting into one entry; off, the menu is the one shipped before it.

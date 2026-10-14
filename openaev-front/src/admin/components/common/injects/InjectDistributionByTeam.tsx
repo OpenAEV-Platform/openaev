@@ -35,7 +35,7 @@ const InjectDistributionByTeam: FunctionComponent<Props> = ({ exerciseId }) => {
     dispatch(fetchExerciseTeams(exerciseId));
   });
 
-  const teamsColors = getTeamsColors(teams);
+  const teamsColors = getTeamsColors(teams, theme.palette.mode);
   const expectedScoresByTeam = computeTeamsExpectedScores(injectExpectations);
   const sortedTeamsByExpectedScore = (teams || [])
     .map((a: Team) => ({

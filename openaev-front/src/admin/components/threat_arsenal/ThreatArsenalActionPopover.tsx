@@ -59,7 +59,7 @@ const ThreatArsenalActionPopover = ({
   const isUnregistered = action.action_injector_type == null;
   const isFromCollector = action.action_payload?.payload_collector_type != null;
   const catalog = useIsFeatureEnabled('CATALOG');
-  const customized = isCustomizedCopy(action);
+  const customized = isCustomizedCopy(action, catalog);
   const disableUpdate = isFromCollector || isUnregistered;
   const disableDuplicate = action.action_payload == null || isUnregistered;
   const disableJsonExport = action.action_payload == null || isUnregistered;
