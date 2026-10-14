@@ -8,7 +8,7 @@ import { anAction } from '../threatArsenalTestUtils';
 const { fetchOlderVersionsInUse } = vi.hoisted(() => ({ fetchOlderVersionsInUse: vi.fn() }));
 
 vi.mock('../../../../../actions/threat_arsenals/threatArsenal-actions', () => ({ fetchThreatArsenalOlderVersionsInUse: fetchOlderVersionsInUse }));
-vi.mock('../../../../../utils/utils', () => ({ isFeatureEnabled: () => true }));
+vi.mock('../../../../../utils/utils', () => ({ useIsFeatureEnabled: () => true }));
 
 const withPayload = anAction();
 const nextPage = anAction({ injector_contract_id: 'action-v3' });

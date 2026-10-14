@@ -45,7 +45,7 @@ import {
 } from '../../../utils/api-types';
 import { TO_CLASSIFY } from '../../../utils/domains/domainUtils';
 import { tint } from '../../../utils/tint';
-import { isFeatureEnabled } from '../../../utils/utils';
+import { useIsFeatureEnabled } from '../../../utils/utils';
 import expectationIconByType, { expectationTypeColor } from '../common/ExpectationIconByType';
 import { type ExpectationType, expectationTypeLabelKey } from '../common/injects/expectations/Expectation';
 import { isTechnicalExpectation } from '../common/injects/expectations/ExpectationUtils';
@@ -314,7 +314,7 @@ const ThreatArsenalActionOverview: FunctionComponent<Props> = ({
               </Typography>
             )}
 
-            {isFeatureEnabled('CATALOG') && (
+            {useIsFeatureEnabled('CATALOG') && (
               <div style={{ marginTop: theme.spacing(1.5) }}>
                 <PayloadTrustLine action={action} toMove={toMove} newBase={newBase} />
               </div>
