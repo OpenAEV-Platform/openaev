@@ -13,7 +13,8 @@ interface Props {
 // The Available tab lists the catalogue: no tabs while the catalogue is off.
 const MarketplaceCatalogTabs: FunctionComponent<Props> = ({ active, baseUrl }) => {
   const { t } = useFormatter();
-  if (!useIsFeatureEnabled('CATALOG')) {
+  const catalog = useIsFeatureEnabled('CATALOG');
+  if (!catalog) {
     return null;
   }
   return (

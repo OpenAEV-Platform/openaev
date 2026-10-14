@@ -59,7 +59,7 @@ const ThreatArsenalActionPopover = ({
   const isUnregistered = action.action_injector_type == null;
   const isFromCollector = action.action_payload?.payload_collector_type != null;
   const catalog = useIsFeatureEnabled('CATALOG');
-  const customized = isCustomizedCopy(action);
+  const customized = isCustomizedCopy(action, catalog);
   // A Filigran payload changes only through Customize.
   const disableUpdate = isFromCollector || isUnregistered || (catalog && !!action.action_payload_managed);
   const disableDuplicate = action.action_payload == null || isUnregistered;

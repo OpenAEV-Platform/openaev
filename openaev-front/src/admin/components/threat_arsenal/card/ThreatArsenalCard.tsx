@@ -52,8 +52,8 @@ const ThreatArsenalCard: FunctionComponent<Props> = ({
     .sort();
   const name = tPick(action.action_labels);
   const catalog = useIsFeatureEnabled('CATALOG');
-  const revoked = isShownRevoked(action);
-  const status = getActionStatus(action);
+  const revoked = isShownRevoked(action, catalog);
+  const status = getActionStatus(action, catalog);
   const statusLabel = getStatusLabel(status);
   const platforms = action.action_platforms ?? [];
   const banner = useThreatArsenalCardBanner(action, olderUsages, onShowVersions);

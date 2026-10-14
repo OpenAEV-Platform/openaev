@@ -22,6 +22,7 @@ const LeftBar = () => {
   // clean and avoids an orphan divider above the first entry (Home).
   const hasTenantSwitcher = (userTenants ?? []).length > 1;
   const isCredentialAssetEnabled = useIsFeatureEnabled('CREDENTIAL_ASSET');
+  const isMarkingEnabled = useIsFeatureEnabled('MARKING');
   const analyticsTabs = useAnalyticsTabs();
   // Same checks as the list routes: users with grants only still reach what is granted to them
   const canAccessAssessments = ASSESSMENT_ACCESS_CHECKS.some(({ action, subject }) => ability.can(action, subject));

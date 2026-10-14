@@ -126,7 +126,8 @@ const ThreatArsenalActionOverview: FunctionComponent<Props> = ({
 
   const primaryDomain = domains[0];
   const accent = primaryDomain?.domain_color ?? theme.palette.primary.main;
-  const status = getActionStatus(action, action.action_payload?.payload_status ?? payload?.payload_status);
+  const catalog = useIsFeatureEnabled('CATALOG');
+  const status = getActionStatus(action, catalog, action.action_payload?.payload_status ?? payload?.payload_status);
   const statusColor = status ? getStatusColor(theme, status) : undefined;
   const statusLabel = getStatusLabel(status);
   const name = tPick(action.action_labels);
@@ -314,7 +315,7 @@ const ThreatArsenalActionOverview: FunctionComponent<Props> = ({
               </Typography>
             )}
 
-            {useIsFeatureEnabled('CATALOG') && (
+            {catalog && (
               <div style={{ marginTop: theme.spacing(1.5) }}>
                 <PayloadTrustLine action={action} toMove={toMove} newBase={newBase} />
               </div>

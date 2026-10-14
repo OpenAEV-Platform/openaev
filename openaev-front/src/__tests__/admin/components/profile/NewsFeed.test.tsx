@@ -50,12 +50,11 @@ const { mockBlogPostsMounted, mockUnreadCount } = vi.hoisted(() => ({
 }));
 vi.mock('../../../../admin/components/profile/news_feed/NewsFeedBlogPosts', async () => {
   const { useEffect } = await import('react');
-  return {
-    default: () => {
-      useEffect(() => mockBlogPostsMounted(), []);
-      return <div data-testid="news-feed-blog-posts" />;
-    },
+  const NewsFeedBlogPosts = () => {
+    useEffect(() => mockBlogPostsMounted(), []);
+    return <div data-testid="news-feed-blog-posts" />;
   };
+  return { default: NewsFeedBlogPosts };
 });
 vi.mock('../../../../admin/components/profile/news_feed/NewsFeedGithubReleases', () => ({ default: () => <div data-testid="news-feed-github-releases" /> }));
 vi.mock('../../../../admin/components/nav/useNewsFeedUnreadCount', () => ({ default: mockUnreadCount }));
