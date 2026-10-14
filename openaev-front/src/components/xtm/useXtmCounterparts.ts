@@ -1,4 +1,4 @@
-import { isFeatureEnabled } from '../../utils/utils';
+import { useIsFeatureEnabled } from '../../utils/utils';
 
 /**
  * The cross-product counterparts preview feature (XTM_COUNTERPARTS, off by default; Sam, 23 Nov
@@ -6,6 +6,6 @@ import { isFeatureEnabled } from '../../utils/utils';
  * emblem is drawn, no lookup leaves the browser and the backend
  * answers 404 on every /xtm route, so no call goes out to a connected product.
  */
-const useXtmCounterparts = (): boolean => isFeatureEnabled('XTM_COUNTERPARTS');
+const useXtmCounterparts = (): boolean => useIsFeatureEnabled('XTM_COUNTERPARTS');
 
 export default useXtmCounterparts;

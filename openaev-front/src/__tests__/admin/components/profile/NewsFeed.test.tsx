@@ -25,7 +25,7 @@ const {
   mockNotifyErrorHandler: vi.fn(),
 }));
 
-vi.mock('../../../../utils/utils', () => ({ isFeatureEnabled: () => enabled }));
+vi.mock('../../../../utils/utils', () => ({ useIsFeatureEnabled: () => enabled }));
 vi.mock('../../../../utils/permissions/permissionsContext', () => ({ useAbility: () => ({ can: (action: string, subject: string) => canManageTenantSettings && action === 'MANAGE' && subject === 'TENANT_SETTINGS' }) }));
 vi.mock('../../../../utils/hooks/useAuth', () => ({ default: () => ({ settings: { xtm_hub_reachable: xtmHubReachable } }) }));
 vi.mock('../../../../actions/news_feed/news-feed-actions', () => ({

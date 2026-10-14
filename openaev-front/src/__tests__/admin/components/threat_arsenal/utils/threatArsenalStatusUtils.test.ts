@@ -12,7 +12,7 @@ import { anAction } from '../threatArsenalTestUtils';
 
 const flags = vi.hoisted(() => ({ catalog: true }));
 
-vi.mock('../../../../../utils/utils', () => ({ isFeatureEnabled: () => flags.catalog }));
+vi.mock('../../../../../utils/utils', () => ({ useIsFeatureEnabled: () => flags.catalog }));
 
 describe('threatArsenalStatusUtils', () => {
   afterEach(() => {

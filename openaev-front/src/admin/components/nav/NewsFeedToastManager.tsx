@@ -13,7 +13,7 @@ import { computeBannerSettings } from '../../../public/components/systembanners/
 import type { NewsFeedItemOutput } from '../../../utils/api-types';
 import useAuth from '../../../utils/hooks/useAuth';
 import { subscribeStreamEvent } from '../../../utils/hooks/useDataLoader';
-import { isFeatureEnabled } from '../../../utils/utils';
+import { useIsFeatureEnabled } from '../../../utils/utils';
 import { NEWS_FEED_PATH } from '../profile/news_feed/NewsFeedTabs';
 import {
   buildConfiguredHubUrl,
@@ -56,7 +56,7 @@ const NewsFeedToastManager: FunctionComponent = () => {
   const { t } = useFormatter();
   const { settings } = useAuth();
   const { surface, card } = useNewsFeedToastStyles();
-  const enabled = isFeatureEnabled('XTM_HUB_NEWS_FEED');
+  const enabled = useIsFeatureEnabled('XTM_HUB_NEWS_FEED');
   const [toasts, setToasts] = useState<NewsFeedToastData[]>([]);
   // The unread items that arrive after "Dismiss all" were already dismissed by the user. The guard lives per mount
   // and only covers the unread search made at that mount.

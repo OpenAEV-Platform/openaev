@@ -3,7 +3,7 @@ import { Icon } from '@filigran/design-system';
 import { type NavMenuItem } from '../../../../components/common/menu/navbar/nav-menu-model';
 import { type AppAbility } from '../../../../utils/permissions/ability';
 import { ACTIONS, type Actions, SUBJECTS, type Subjects } from '../../../../utils/permissions/types';
-import { isFeatureEnabled } from '../../../../utils/utils';
+import { useIsFeatureEnabled } from '../../../../utils/utils';
 
 export const SETTINGS_LABEL = 'Settings';
 
@@ -73,7 +73,7 @@ const settingsEntries = (ability: AppAbility): NavMenuItem[] => {
   const canAccessPlatformSettings = ability.can(ACTIONS.ACCESS, SUBJECTS.PLATFORM_SETTINGS);
   const canAccessPlatformUGR = ability.can(ACTIONS.ACCESS, SUBJECTS.PLATFORM_USERS_GROUPS_AND_ROLES);
   const canAccessTenants = ability.can(ACTIONS.ACCESS, SUBJECTS.TENANTS);
-  const canAccessMarkingDefinitions = isFeatureEnabled('MARKING')
+  const canAccessMarkingDefinitions = useIsFeatureEnabled('MARKING')
     && ability.can(ACTIONS.ACCESS, SUBJECTS.MARKING_DEFINITION);
   const canAccessLessonsLearned = ability.can(ACTIONS.ACCESS, SUBJECTS.LESSONS_LEARNED);
   const hasTagsAccess = canAccessTags(ability);

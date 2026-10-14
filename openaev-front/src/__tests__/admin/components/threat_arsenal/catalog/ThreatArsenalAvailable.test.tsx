@@ -30,7 +30,7 @@ vi.mock('../../../../../components/common/queryable/pagination/PaginationCompone
 vi.mock('../../../../../utils/permissions/permissionsContext', () => ({ useAbility: () => ({ can: () => true }) }));
 vi.mock(import('../../../../../utils/utils'), async importOriginal => ({
   ...await importOriginal(),
-  isFeatureEnabled: () => true,
+  useIsFeatureEnabled: () => true,
 }));
 vi.mock('../../../../../admin/components/threat_arsenal/page/ThreatArsenalHero', () => ({ default: () => null }));
 vi.mock('../../../../../admin/components/threat_arsenal/catalog/ThreatArsenalCatalogDrawer', () => ({ default: () => null }));

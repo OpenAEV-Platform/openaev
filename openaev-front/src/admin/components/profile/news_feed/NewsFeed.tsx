@@ -7,7 +7,7 @@ import NotFound from '../../../../components/NotFound';
 import useAuth from '../../../../utils/hooks/useAuth';
 import { useAbility } from '../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../utils/permissions/types';
-import { isFeatureEnabled } from '../../../../utils/utils';
+import { useIsFeatureEnabled } from '../../../../utils/utils';
 import useNewsFeedUnreadCount from '../../nav/useNewsFeedUnreadCount';
 import NewsFeedBlogPosts from './NewsFeedBlogPosts';
 import NewsFeedGithubReleases from './NewsFeedGithubReleases';
@@ -132,7 +132,8 @@ const NewsFeedPage = ({ tab }: Props) => {
 
 /** Route guard: the page only exists when the news feed feature is enabled. */
 const NewsFeed = ({ tab }: Props) => {
-  if (!isFeatureEnabled('XTM_HUB_NEWS_FEED')) {
+  const enabled = useIsFeatureEnabled('XTM_HUB_NEWS_FEED');
+  if (!enabled) {
     return <NotFound />;
   }
   return <NewsFeedPage tab={tab} />;

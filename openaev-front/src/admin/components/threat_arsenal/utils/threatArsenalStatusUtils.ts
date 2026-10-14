@@ -2,7 +2,7 @@ import { type ChipSeverity } from '@filigran/design-system';
 import { type Theme } from '@mui/material/styles';
 
 import { type ThreatArsenalAction } from '../../../../utils/api-types';
-import { isFeatureEnabled } from '../../../../utils/utils';
+import { useIsFeatureEnabled } from '../../../../utils/utils';
 
 export type PayloadStatus = 'VERIFIED' | 'UNVERIFIED' | 'DEPRECATED' | 'REVOKED';
 
@@ -38,10 +38,10 @@ export const getStatusLabel = (status: PayloadStatus | string | undefined | null
 };
 
 /** A revoked payload shows as revoked, whatever status it has. */
-export const isShownRevoked = (action: Pick<ThreatArsenalAction, 'action_payload_revoked'> | null) => isFeatureEnabled('CATALOG') && !!action?.action_payload_revoked;
+export const isShownRevoked = (action: Pick<ThreatArsenalAction, 'action_payload_revoked'> | null) => useIsFeatureEnabled('CATALOG') && !!action?.action_payload_revoked;
 
 /** A customized copy of a Filigran payload, behind the catalogue preview. */
-export const isCustomizedCopy = (action: Pick<ThreatArsenalAction, 'action_payload_customized'> | null) => isFeatureEnabled('CATALOG') && !!action?.action_payload_customized;
+export const isCustomizedCopy = (action: Pick<ThreatArsenalAction, 'action_payload_customized'> | null) => useIsFeatureEnabled('CATALOG') && !!action?.action_payload_customized;
 
 export const getActionStatus = (
   action: Pick<ThreatArsenalAction, 'action_payload' | 'action_payload_revoked'>,

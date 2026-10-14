@@ -1,6 +1,6 @@
 import { type FunctionComponent } from 'react';
 
-import { isFeatureEnabled } from '../../../../utils/utils';
+import { useIsFeatureEnabled } from '../../../../utils/utils';
 import { useFormatter } from '../../../i18n';
 import MarketplaceTabs from './MarketplaceTabs';
 
@@ -13,7 +13,7 @@ interface Props {
 // The Available tab lists the catalogue: no tabs while the catalogue is off.
 const MarketplaceCatalogTabs: FunctionComponent<Props> = ({ active, baseUrl }) => {
   const { t } = useFormatter();
-  if (!isFeatureEnabled('CATALOG')) {
+  if (!useIsFeatureEnabled('CATALOG')) {
     return null;
   }
   return (

@@ -7,7 +7,7 @@ import { type OpenedTab } from '../../../../../admin/components/threat_arsenal/h
 import { type ThreatArsenalAction } from '../../../../../utils/api-types';
 import { anAction, renderInApp } from '../threatArsenalTestUtils';
 
-vi.mock('../../../../../utils/utils', () => ({ isFeatureEnabled: () => true }));
+vi.mock('../../../../../utils/utils', () => ({ useIsFeatureEnabled: () => true }));
 
 interface Props {
   action: ThreatArsenalAction;
