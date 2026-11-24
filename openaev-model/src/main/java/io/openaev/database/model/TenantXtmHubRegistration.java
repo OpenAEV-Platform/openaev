@@ -64,6 +64,10 @@ public class TenantXtmHubRegistration implements TenantBase {
   @JsonProperty("registration_commercial_model")
   private XtmHubCommercialModel commercialModel;
 
+  @Column(name = "registration_organization_name")
+  @JsonProperty("registration_organization_name")
+  private String organizationName;
+
   // The news feed types XTM Hub provisions, as it sent them: stored raw so a type this version does
   // not know yet is kept for the next one.
   @Type(StringArrayType.class)
@@ -71,7 +75,7 @@ public class TenantXtmHubRegistration implements TenantBase {
   @JsonProperty("registration_available_news_feed_types")
   private String[] availableNewsFeedTypes = new String[0];
 
-  @ManyToOne(fetch = FetchType.LAZY)
+    @ManyToOne(fetch = FetchType.LAZY)
   @JoinColumn(name = "tenant_id", updatable = false, nullable = false)
   @JsonIgnore
   private Tenant tenant;
