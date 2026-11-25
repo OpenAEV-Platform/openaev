@@ -369,7 +369,8 @@ public class XtmHubService {
    *
    * <p>The run ends with the cleanup of the items older than the configured retention (see {@link
    * NewsFeedItemService#cleanOldItems}), whether or not the Hub could be consumed: it only depends
-   * on the items the platform holds.
+   * on the items the platform holds. Running it at the end of this task rather than as a task of
+   * its own is deliberate: the news feed has a single scheduled task.
    *
    * <p>Nothing is thrown: the Hub removes the items it returns, so those of a failed run are not
    * delivered again, and the run must not stop the scheduled task.
