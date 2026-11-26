@@ -190,6 +190,15 @@ public class ScenarioService {
     return computeAndCreateScenario(scenario);
   }
 
+  /**
+   * Authored by {@code author}, resolved by the caller rather than read from the security context.
+   */
+  @Transactional
+  public Scenario createScenario(@NotNull final Scenario scenario, @NotNull final User author) {
+    authorService.authorBy(scenario, author);
+    return computeAndCreateScenario(scenario);
+  }
+
   @Transactional
   public Scenario createScenarioChaining(@NotNull final Scenario scenario)
       throws ChainingException {

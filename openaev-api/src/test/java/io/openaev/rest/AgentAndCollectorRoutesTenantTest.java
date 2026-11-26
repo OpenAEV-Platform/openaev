@@ -666,6 +666,6 @@ class AgentAndCollectorRoutesTenantTest extends IntegrationTest {
         "SELECT t.token_value FROM tokens t JOIN users u ON u.user_id = t.token_user"
             + " WHERE lower(u.user_email) = lower(?) ORDER BY t.token_created_at LIMIT 1",
         String.class,
-        ReservedServiceAccount.AGENT.emailPattern().formatted(tenantId));
+        ReservedServiceAccount.AGENT.emailFor(tenantId));
   }
 }

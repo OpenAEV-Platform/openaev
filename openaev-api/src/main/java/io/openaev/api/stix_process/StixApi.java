@@ -8,10 +8,12 @@ import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.ResourceType;
 import io.openaev.database.model.Scenario;
+import io.openaev.database.model.User;
 import io.openaev.opencti.connectors.service.OpenCTIConnectorService;
 import io.openaev.opencti.dto.CTIEvent;
 import io.openaev.opencti.errors.ConnectorError;
 import io.openaev.rest.helper.RestBehavior;
+import io.openaev.service.UserService;
 import io.openaev.service.stix.StixService;
 import io.openaev.service.stix.error.BundleValidationError;
 import io.openaev.stix.parsing.ParsingException;
@@ -43,6 +45,7 @@ public class StixApi extends RestBehavior {
   private final StixService stixService;
   private final OpenCTIConnectorService openCTIService;
   private final TenantWriteScopeResolver writeScopeResolver;
+  private final UserService userService;
 
   @PostMapping(
       value = "/process-bundle",
@@ -66,6 +69,9 @@ public class StixApi extends RestBehavior {
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     String workId = ctiEvent.getInternal().getWorkId();
     String stixBundle = ctiEvent.getEvent().getStixObjects();
+    // Resolved here, where the caller is authenticated: the service records it as the scheduler of
+    // the scenario and must not read it from the security context, which a background worker lacks.
+    User caller = userService.currentUser();
 
     log.debug("STIX bundle received from OpenCTI (workId={}). bundle={}", workId, stixBundle);
 
@@ -88,7 +94,7 @@ public class StixApi extends RestBehavior {
       openCTIService.acknowledgeReceivedOfCoverage(
           workId, "OpenAEV ready to process the operation", tenantId);
 
-      Scenario scenario = stixService.processBundle(ctx, stixBundle);
+      Scenario scenario = stixService.processBundle(ctx, stixBundle, caller);
 
       openCTIService.acknowledgeProcessedOfCoverage(
           workId, "Coverage successfully created or updated", false, tenantId);

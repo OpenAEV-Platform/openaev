@@ -100,6 +100,9 @@ public class SecurityCoverageService {
    * @param bundle the full bundle, also containing the security coverage SDO
    * @param ctx the scope of this transaction, and the sole source of the tenant every row written
    *     here is attributed to
+   * @param caller the user who submitted the bundle, recorded as author of a new scenario and as
+   *     scheduler when the coverage sets a recurrence; never read from the security context, which
+   *     a background worker lacks
    * @throws ParsingException if the STIX bundle is malformed
    * @throws BundleValidationError if the STIX bundle is obsolete or already stored
    * @throws ConnectorError there was an issue communicating with the connector
@@ -108,7 +111,11 @@ public class SecurityCoverageService {
   @Lock(type = LockResourceType.SECURITY_COVERAGE, key = "#securityCoverageStixId")
   @Transactional
   public Scenario handleSecurityCoverageProcessing(
-      TxCtx ctx, String securityCoverageStixId, ObjectBase securityCoverageObj, Bundle bundle)
+      TxCtx ctx,
+      String securityCoverageStixId,
+      ObjectBase securityCoverageObj,
+      Bundle bundle,
+      User caller)
       throws ParsingException, BundleValidationError, ConnectorError, IOException {
     // The transaction's scope and the tenant of the rows written here are one value; taking both
     // from the caller let them disagree, and the coverage row would then be inserted for one tenant
@@ -140,7 +147,7 @@ public class SecurityCoverageService {
     SecurityCoverage securityCoverage =
         buildSecurityCoverageFromStix(
             securityCoverageObj, bundle, securityCoverageStixId, bundleHash, tenantId);
-    Scenario scenario = buildScenarioFromSecurityCoverage(ctx, securityCoverage);
+    Scenario scenario = buildScenarioFromSecurityCoverage(ctx, securityCoverage, caller);
     // Telemetry: a scenario was generated from the coverage.
     resultsMetricCollector.recordCoverageScenarioGenerated();
 
@@ -382,10 +389,12 @@ public class SecurityCoverageService {
    * delegating to the {@code securityCoverageInjectService}.
    *
    * @param securityCoverage the source coverage
+   * @param caller the user who submitted the bundle: author of a new scenario, and its scheduler
    * @return the created or updated {@link Scenario}
    */
-  public Scenario buildScenarioFromSecurityCoverage(TxCtx ctx, SecurityCoverage securityCoverage) {
-    Scenario scenario = updateOrCreateScenarioFromSecurityCoverage(ctx, securityCoverage);
+  public Scenario buildScenarioFromSecurityCoverage(
+      TxCtx ctx, SecurityCoverage securityCoverage, User caller) {
+    Scenario scenario = updateOrCreateScenarioFromSecurityCoverage(ctx, securityCoverage, caller);
     securityCoverage.setScenario(scenario);
     Set<Inject> injects =
         securityCoverageInjectService.createdInjectsForScenarioAndSecurityCoverage(
@@ -447,34 +456,38 @@ public class SecurityCoverageService {
    * associated with the coverage.
    *
    * @param securityCoverage the {@link SecurityCoverage}
+   * @param caller the user who submitted the bundle: author of a new scenario, and its scheduler
    * @return the updated or newly created {@link Scenario}
    */
   public Scenario updateOrCreateScenarioFromSecurityCoverage(
-      TxCtx ctx, SecurityCoverage securityCoverage) {
+      TxCtx ctx, SecurityCoverage securityCoverage, User caller) {
     if (securityCoverage.getScenario() != null) {
       return scenarioRepository
           .findById(securityCoverage.getScenario().getId())
-          .map(existing -> updateScenarioFromSecurityCoverage(ctx, existing, securityCoverage))
-          .orElseGet(() -> createAndInitializeScenario(ctx, securityCoverage));
+          .map(
+              existing ->
+                  updateScenarioFromSecurityCoverage(ctx, existing, securityCoverage, caller))
+          .orElseGet(() -> createAndInitializeScenario(ctx, securityCoverage, caller));
     }
-    return createAndInitializeScenario(ctx, securityCoverage);
+    return createAndInitializeScenario(ctx, securityCoverage, caller);
   }
 
-  private Scenario createAndInitializeScenario(TxCtx ctx, SecurityCoverage securityCoverage) {
+  private Scenario createAndInitializeScenario(
+      TxCtx ctx, SecurityCoverage securityCoverage, User caller) {
     Scenario scenario = new Scenario();
     scenario.setTenant(securityCoverage.getTenant());
-    updatePropertiesFromSecurityCoverage(ctx, scenario, securityCoverage);
-    return scenarioService.createScenario(scenario);
+    updatePropertiesFromSecurityCoverage(ctx, scenario, securityCoverage, caller);
+    return scenarioService.createScenario(scenario, caller);
   }
 
   private Scenario updateScenarioFromSecurityCoverage(
-      TxCtx ctx, Scenario scenario, SecurityCoverage securityCoverage) {
-    updatePropertiesFromSecurityCoverage(ctx, scenario, securityCoverage);
+      TxCtx ctx, Scenario scenario, SecurityCoverage securityCoverage, User caller) {
+    updatePropertiesFromSecurityCoverage(ctx, scenario, securityCoverage, caller);
     return scenarioService.updateScenario(scenario);
   }
 
   private void updatePropertiesFromSecurityCoverage(
-      TxCtx ctx, Scenario scenario, SecurityCoverage sa) {
+      TxCtx ctx, Scenario scenario, SecurityCoverage sa, User caller) {
     scenario.setSecurityCoverage(sa);
     scenario.setName(sa.getName());
     scenario.setDescription(sa.getDescription());
@@ -483,7 +496,7 @@ public class SecurityCoverageService {
     scenario.setMainFocus(Scenario.MAIN_FOCUS_INCIDENT_RESPONSE);
     scenario.setExternalUrl(sa.getExternalUrl());
     scenario.setCategory(ATTACK_SCENARIO);
-    setRecurrence(scenario, sa);
+    setRecurrence(scenario, sa, caller);
     scenario.setTags(
         tagService.findOrCreateTagsFromNames(
             ctx,
@@ -494,12 +507,10 @@ public class SecurityCoverageService {
 
   /**
    * Set recurrence for the scenario coming from OpenCTI. The scenario will start immediately after
-   * the save
-   *
-   * @param scenario
-   * @param securityCoverage
+   * the save. {@code caller}, the OpenCTI connector's service account, is recorded as scheduler:
+   * its clearance is the one the scheduled simulations run with.
    */
-  private void setRecurrence(Scenario scenario, SecurityCoverage securityCoverage) {
+  private void setRecurrence(Scenario scenario, SecurityCoverage securityCoverage, User caller) {
     if (scenario.getRecurrence() == null) {
       // schedule first start in 2 minutes
       // so that it is picked up soon after setting it up
@@ -512,6 +523,7 @@ public class SecurityCoverageService {
       if (!StringUtils.isBlank(securityCoverage.getScheduling())) {
         scenario.setRecurrenceStart(start);
         scenario.setRecurrence(securityCoverage.getScheduling());
+        scenario.setScheduledBy(caller);
         if (!StringUtils.isBlank(securityCoverage.getDuration())) {
           scenario.setRecurrenceEnd(
               TimeUtils.incrementInstant(

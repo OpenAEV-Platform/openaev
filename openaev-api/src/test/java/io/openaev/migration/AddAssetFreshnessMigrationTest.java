@@ -1,5 +1,7 @@
 package io.openaev.migration;
 
+import static io.openaev.migration.MigrationTestHelper.execute;
+import static io.openaev.migration.MigrationTestHelper.migrate;
 import static io.openaev.migration.V6_20261121170000000__Add_asset_freshness.INDEX;
 import static io.openaev.migration.V6_20261121170000000__Add_asset_freshness.UNKNOWN_DENSITY_PAGES_PER_BATCH;
 import static io.openaev.migration.V6_20261121170000000__Add_asset_freshness.pagesPerBatch;
@@ -77,14 +79,14 @@ class AddAssetFreshnessMigrationTest extends IntegrationTest {
   }
 
   @AfterEach
-  void removeSeedAndRestoreSchema() throws SQLException {
+  void removeSeedAndRestoreSchema() throws Exception {
     try {
       for (String asset : seededAssets) {
-        execute("DELETE FROM agents WHERE agent_asset = '" + asset + "'");
-        execute("DELETE FROM assets WHERE asset_id = '" + asset + "'");
+        execute(connection, "DELETE FROM agents WHERE agent_asset = '" + asset + "'");
+        execute(connection, "DELETE FROM assets WHERE asset_id = '" + asset + "'");
       }
       seededAssets.clear();
-      migration.migrate(connection);
+      migrate(migration, connection);
     } finally {
       connection.close();
     }
@@ -105,7 +107,7 @@ class AddAssetFreshnessMigrationTest extends IntegrationTest {
     @DisplayName(
         "An unstamped asset takes the latest heartbeat of its agents, one with no agent or no"
             + " heartbeat stays unstamped, a stamped one is untouched, a rerun changes nothing")
-    void given_assets_should_takeTheLatestHeartbeatOfTheirAgents() throws SQLException {
+    void given_assets_should_takeTheLatestHeartbeatOfTheirAgents() throws Exception {
       // Arrange
       String severalAgents = seedAsset();
       seedAgent(severalAgents, OLDEST);
@@ -117,6 +119,7 @@ class AddAssetFreshnessMigrationTest extends IntegrationTest {
       String alreadyStamped = seedAsset();
       seedAgent(alreadyStamped, LATEST);
       execute(
+          connection,
           "UPDATE assets SET asset_last_seen = '"
               + STAMPED
               + "', asset_last_seen_source = 'collector' WHERE asset_id = '"
@@ -124,8 +127,8 @@ class AddAssetFreshnessMigrationTest extends IntegrationTest {
               + "'");
 
       // Act
-      small.migrate(connection);
-      small.migrate(connection);
+      migrate(small, connection);
+      migrate(small, connection);
 
       // Assert
       assertThat(lastSeen(severalAgents)).isEqualTo(LATEST + "/agent");
@@ -136,7 +139,7 @@ class AddAssetFreshnessMigrationTest extends IntegrationTest {
 
     @Test
     @DisplayName("Walked page by page, the end state is the one of the single UPDATE")
-    void given_manyAssets_should_endAsTheSingleUpdate() throws SQLException {
+    void given_manyAssets_should_endAsTheSingleUpdate() throws Exception {
       // Arrange: assets spread over several pages, half of them with agents
       List<String> assets = new ArrayList<>();
       for (int i = 0; i < 300; i++) {
@@ -148,6 +151,7 @@ class AddAssetFreshnessMigrationTest extends IntegrationTest {
         }
       }
       execute(
+          connection,
           "UPDATE assets SET asset_last_seen = '"
               + STAMPED
               + "', asset_last_seen_source = 'collector' WHERE asset_id = '"
@@ -156,16 +160,17 @@ class AddAssetFreshnessMigrationTest extends IntegrationTest {
       Map<String, String> unstamped = snapshot(assets);
 
       // Act: the walk, then the oracle on the same rows put back to unstamped
-      small.migrate(connection);
+      migrate(small, connection);
       Map<String, String> walked = snapshot(assets);
       execute(
+          connection,
           "UPDATE assets SET asset_last_seen = NULL, asset_last_seen_source = NULL"
               + " WHERE asset_name = '"
               + SEED
               + "' AND asset_id <> '"
               + assets.get(4)
               + "'");
-      execute(SINGLE_UPDATE);
+      execute(connection, SINGLE_UPDATE);
       Map<String, String> oracle = snapshot(assets);
 
       // Assert
@@ -195,7 +200,7 @@ class AddAssetFreshnessMigrationTest extends IntegrationTest {
         "The WAL pacer is awaited before the first range, after each committed range and after the"
             + " final pass")
     void given_walk_should_awaitThePacerBeforeTheFirstRangeAfterEachRangeAndTheFinalPass()
-        throws SQLException {
+        throws Exception {
       // Arrange
       String asset = seedAsset();
       seedAgent(asset, LATEST);
@@ -213,7 +218,7 @@ class AddAssetFreshnessMigrationTest extends IntegrationTest {
           new V6_20261121170000000__Add_asset_freshness(1L, 0, "200ms", 50, ignored -> pacer);
 
       // Act
-      paced.migrate(connection);
+      migrate(paced, connection);
 
       // Assert: one wait before any write, one per range of one page, one after the final pass
       verify(pacer, times((int) ranges + 2)).await();
@@ -223,7 +228,7 @@ class AddAssetFreshnessMigrationTest extends IntegrationTest {
 
     @Test
     @DisplayName("Each range is committed: an interrupted run keeps what it wrote and resumes")
-    void given_runInterrupted_should_keepTheCommittedRangesAndResume() throws SQLException {
+    void given_runInterrupted_should_keepTheCommittedRangesAndResume() throws Exception {
       // Arrange: the pacer fails right after the range that holds the asset
       String asset = seedAsset();
       seedAgent(asset, LATEST);
@@ -250,7 +255,7 @@ class AddAssetFreshnessMigrationTest extends IntegrationTest {
           new V6_20261121170000000__Add_asset_freshness(1L, 0, "200ms", 50, ignored -> pacer);
 
       // Act
-      assertThatThrownBy(() -> interrupted.migrate(connection))
+      assertThatThrownBy(() -> migrate(interrupted, connection))
           .isInstanceOf(IllegalStateException.class);
 
       // Assert: another session sees the range and the lock timeout was reset on the way out
@@ -262,7 +267,7 @@ class AddAssetFreshnessMigrationTest extends IntegrationTest {
                     "SELECT asset_last_seen_source FROM assets WHERE asset_id = '" + asset + "'"))
             .isEqualTo("agent");
       }
-      small.migrate(connection);
+      migrate(small, connection);
       assertThat(lastSeen(asset)).isEqualTo(LATEST + "/agent");
     }
   }
@@ -273,13 +278,13 @@ class AddAssetFreshnessMigrationTest extends IntegrationTest {
 
     @Test
     @DisplayName("The index is built again when it is missing, and a rerun keeps it")
-    void given_missingIndex_should_buildItOutsideATransaction() throws SQLException {
+    void given_missingIndex_should_buildItOutsideATransaction() throws Exception {
       // Arrange
-      execute("DROP INDEX IF EXISTS " + INDEX);
+      execute(connection, "DROP INDEX IF EXISTS " + INDEX);
 
       // Act
-      small.migrate(connection);
-      small.migrate(connection);
+      migrate(small, connection);
+      migrate(small, connection);
 
       // Assert
       assertThat(isValid()).isTrue();
@@ -288,21 +293,22 @@ class AddAssetFreshnessMigrationTest extends IntegrationTest {
 
     @Test
     @DisplayName("An index left invalid by an interrupted concurrent build is built again")
-    void given_invalidIndex_should_buildItAgain() throws SQLException {
+    void given_invalidIndex_should_buildItAgain() throws Exception {
       // Arrange: a concurrent build creates its index, then waits for the transactions that may
       // write to the table; one holds a write lock, so the build times out and leaves it invalid
-      execute("DROP INDEX IF EXISTS " + INDEX);
+      execute(connection, "DROP INDEX IF EXISTS " + INDEX);
       try (Connection writer = dataSource.getConnection()) {
         writer.setAutoCommit(false);
         try (Statement statement = writer.createStatement()) {
           statement.execute("LOCK TABLE assets IN ROW EXCLUSIVE MODE");
-          execute("SET statement_timeout = '1s'");
+          execute(connection, "SET statement_timeout = '1s'");
           assertThatThrownBy(
                   () ->
                       execute(
+                          connection,
                           "CREATE INDEX CONCURRENTLY " + INDEX + " ON assets (asset_last_seen)"))
               .isInstanceOf(SQLException.class);
-          execute("RESET statement_timeout");
+          execute(connection, "RESET statement_timeout");
         } finally {
           writer.rollback();
         }
@@ -310,7 +316,7 @@ class AddAssetFreshnessMigrationTest extends IntegrationTest {
       assertThat(isValid()).as("the interrupted build left an invalid index").isFalse();
 
       // Act
-      small.migrate(connection);
+      migrate(small, connection);
 
       // Assert
       assertThat(isValid()).isTrue();
@@ -321,8 +327,8 @@ class AddAssetFreshnessMigrationTest extends IntegrationTest {
     @DisplayName("The columns are added once the lock another transaction holds is released")
     void given_lockedTable_should_retryTheColumnsUntilReleased() throws Exception {
       // Arrange: the columns are missing and a reader holds the table
-      execute("ALTER TABLE assets DROP COLUMN IF EXISTS asset_last_seen CASCADE");
-      execute("ALTER TABLE assets DROP COLUMN IF EXISTS asset_last_seen_source");
+      execute(connection, "ALTER TABLE assets DROP COLUMN IF EXISTS asset_last_seen CASCADE");
+      execute(connection, "ALTER TABLE assets DROP COLUMN IF EXISTS asset_last_seen_source");
       CompletableFuture<Void> run;
       try (Connection reader = dataSource.getConnection()) {
         reader.setAutoCommit(false);
@@ -332,8 +338,8 @@ class AddAssetFreshnessMigrationTest extends IntegrationTest {
               CompletableFuture.runAsync(
                   () -> {
                     try (Connection migrating = dataSource.getConnection()) {
-                      small.migrate(migrating);
-                    } catch (SQLException e) {
+                      migrate(small, migrating);
+                    } catch (Exception e) {
                       throw new IllegalStateException(e);
                     }
                   });
@@ -355,9 +361,9 @@ class AddAssetFreshnessMigrationTest extends IntegrationTest {
 
     @Test
     @DisplayName("The lock timeout set for the run does not outlive it")
-    void given_run_should_resetTheLockTimeout() throws SQLException {
+    void given_run_should_resetTheLockTimeout() throws Exception {
       // Act
-      small.migrate(connection);
+      migrate(small, connection);
 
       // Assert
       assertThat(snapshotOf(connection, "SHOW lock_timeout")).isEqualTo("0");
@@ -369,6 +375,7 @@ class AddAssetFreshnessMigrationTest extends IntegrationTest {
   private String seedAsset() throws SQLException {
     String id = UUID.randomUUID().toString();
     execute(
+        connection,
         "INSERT INTO assets (asset_id, asset_name, asset_type) VALUES ('"
             + id
             + "', '"
@@ -450,12 +457,6 @@ class AddAssetFreshnessMigrationTest extends IntegrationTest {
     try (Statement statement = connection.createStatement();
         ResultSet row = statement.executeQuery(sql)) {
       return row.next() ? row.getString(1) : null;
-    }
-  }
-
-  private void execute(String sql) throws SQLException {
-    try (Statement statement = connection.createStatement()) {
-      statement.execute(sql);
     }
   }
 }

@@ -342,7 +342,8 @@ class ExerciseScenarioCreateTenantAttributionTest extends IntegrationTest {
               tenantA,
               () -> {
                 try {
-                  return stixService.processBundle(TxCtx.forTenant(tenantA), bundle);
+                  return stixService.processBundle(
+                      TxCtx.forTenant(tenantA), bundle, testUserHolder.get());
                 } catch (Exception e) {
                   throw new IllegalStateException(e);
                 }

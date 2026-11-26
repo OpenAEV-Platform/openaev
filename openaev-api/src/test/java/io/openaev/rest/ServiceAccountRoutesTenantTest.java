@@ -288,16 +288,14 @@ class ServiceAccountRoutesTenantTest extends IntegrationTest {
         && jdbc.queryForObject(
                 "SELECT count(*) FROM users WHERE lower(user_email) = lower(?)",
                 Integer.class,
-                account.emailPattern().formatted(tenantId))
+                account.emailFor(tenantId))
             == 0) {
       provisionedInDefault.add(account);
     }
   }
 
   private void deleteAccount(ReservedServiceAccount account, String tenantId) {
-    jdbc.update(
-        "DELETE FROM users WHERE lower(user_email) = lower(?)",
-        account.emailPattern().formatted(tenantId));
+    jdbc.update("DELETE FROM users WHERE lower(user_email) = lower(?)", account.emailFor(tenantId));
     jdbc.update(
         "DELETE FROM groups WHERE group_id = ?",
         AbstractPrivilegeService.getUUIDFromName(account.access().groupId(), tenantId));
