@@ -170,13 +170,10 @@ public class TenantRoleService {
 
   /** Reads the caller's rights in the role's tenant, not in the tenant of the route. */
   private void assertCanAssignInTenant(String tenantId, Set<Capability> capabilities) {
-    permissionService.inTenant(
-        tenantId,
-        () -> {
-          assertCanAssignCapabilities(
-              userService.currentUser(), capabilities, CapabilityScope.TENANT);
-          return null;
-        });
+    assertCanAssignCapabilities(
+        permissionService.rightsIn(userService.currentUser(), tenantId),
+        capabilities,
+        CapabilityScope.TENANT);
   }
 
   // -- DELETE --

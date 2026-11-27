@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -265,8 +264,8 @@ class WorkflowExportInitializerTest {
             java.util.List.of(
                 user("user-1", "alice@example.org", "Alice", "One"),
                 user("user-2", "bob@example.org", "Bob", "Two"))));
-    when(teamRepository.findByIdAndTenantId(eq("team-id"), nullable(String.class)))
-        .thenReturn(Optional.of(team));
+    // The team is read in the tenant of the exported scenario or simulation, never the ambient one.
+    when(teamRepository.findByIdAndTenantId("team-id", TENANT_ID)).thenReturn(Optional.of(team));
 
     ObjectNode exportNode = objectMapper.createObjectNode();
     ObjectNode workflowNode = objectMapper.createObjectNode();

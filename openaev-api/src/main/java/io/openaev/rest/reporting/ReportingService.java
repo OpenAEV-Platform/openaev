@@ -39,7 +39,6 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.function.BooleanSupplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -454,7 +453,9 @@ public class ReportingService {
     String contextId = reporting.getContextId();
     requireSubjectAccess(
         this.permissionService.holdsInTenant(
-            reporting.getTenant().getId(), subjectReadable(contextType, contextId, user)),
+            reporting.getTenant().getId(),
+            user,
+            caller -> subjectReadable(contextType, contextId, caller)),
         contextType,
         contextId);
   }
@@ -469,26 +470,24 @@ public class ReportingService {
         this.permissionService.holdsInScope(
             ctx,
             this.userService.currentUser(),
-            caller -> subjectReadable(contextType, contextId, caller).getAsBoolean()),
+            caller -> subjectReadable(contextType, contextId, caller)),
         contextType,
         contextId);
   }
 
   /** Whether the user can read the subject; a platform-wide reporting has none to check. */
-  private BooleanSupplier subjectReadable(
+  private boolean subjectReadable(
       final ReportingContextType contextType, final String contextId, @NotNull final User user) {
     ResourceType subjectType = contextType == null ? null : SUBJECT_RESOURCE_TYPES.get(contextType);
     if (subjectType == null || !StringUtils.hasText(contextId)) {
       // PLATFORM reporting (or subject-less legacy row): no subject to check, but the caller
-      // still needs the REPORTINGS capability in this reporting's own tenant. The caller
-      // evaluates this supplier inside holdsInTenant/holdsInScope, which sets the ambient
-      // tenant to the one under decision, so the capability check below lands there.
-      return () ->
-          this.permissionService.hasCapabilityPermission(user, ResourceType.REPORT, Action.READ);
+      // needs the REPORTINGS capability in this reporting's own tenant. The caller decides
+      // inside holdsInTenant/holdsInScope, which give the user with its rights in the tenant under
+      // decision, so the capability check below lands there.
+      return this.permissionService.hasCapabilityPermission(user, ResourceType.REPORT, Action.READ);
     }
-    return () ->
-        this.permissionService.hasPermission(
-            user, Optional.empty(), contextId, subjectType, Action.READ);
+    return this.permissionService.hasPermission(
+        user, Optional.empty(), contextId, subjectType, Action.READ);
   }
 
   private static void requireSubjectAccess(
@@ -524,7 +523,7 @@ public class ReportingService {
     Specification<Reporting> inTenant =
         (root, query, cb) -> cb.equal(root.get("tenant").get("id"), tenantId);
     if (this.permissionService.holdsInTenant(
-        tenantId, () -> this.permissionService.hasUserAdminPrivileges(user))) {
+        tenantId, user, this.permissionService::hasUserAdminPrivileges)) {
       return inTenant;
     }
     List<ReportingContextType> visibleTypes = new ArrayList<>();
@@ -535,8 +534,10 @@ public class ReportingService {
       if (PermissionService.isOpenResource(subjectType, Action.READ)
           || this.permissionService.holdsInTenant(
               tenantId,
-              () ->
-                  this.permissionService.hasCapabilityPermission(user, subjectType, Action.READ))) {
+              user,
+              caller ->
+                  this.permissionService.hasCapabilityPermission(
+                      caller, subjectType, Action.READ))) {
         visibleTypes.add(contextType);
       } else if (GRANT_MANAGED_CONTEXT_TYPES.contains(contextType)) {
         grantFilteredTypes.add(contextType);
@@ -547,14 +548,15 @@ public class ReportingService {
             ? List.of()
             : this.grantService.findReadGrantedResourceIds(user);
     // Platform-wide reportings carry no subject: visible only where the user holds the
-    // REPORTINGS capability in this tenant, decided here rather than inside the predicate so
-    // holdsInTenant can switch the ambient tenant once instead of once per matched row.
+    // REPORTINGS capability in this tenant, decided here once rather than inside the predicate
+    // once per matched row.
     boolean platformWideVisible =
         this.permissionService.holdsInTenant(
             tenantId,
-            () ->
+            user,
+            caller ->
                 this.permissionService.hasCapabilityPermission(
-                    user, ResourceType.REPORT, Action.SEARCH));
+                    caller, ResourceType.REPORT, Action.SEARCH));
     return inTenant.and(
         (root, query, cb) -> {
           List<Predicate> anyOf = new ArrayList<>();

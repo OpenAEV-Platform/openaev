@@ -407,7 +407,7 @@ public class InjectService {
    * of the three public entry points above carries its own.
    */
   private Optional<Inject> doFindInScope(final TxCtx ctx, final String injectId) {
-    Set<String> scope = TxCtxScopeUtils.requestReadScope(ctx);
+    Set<String> scope = TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
     return this.injectRepository
         .findById(injectId)
         .filter(inject -> scope.contains(inject.getTenant().getId()));
@@ -443,7 +443,7 @@ public class InjectService {
    */
   @Transactional(readOnly = true)
   public void requireInScopeForAgent(@NotNull final TxCtx ctx, final String injectId) {
-    Set<String> scope = TxCtxScopeUtils.requestReadScope(ctx);
+    Set<String> scope = TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
     boolean inScope =
         injectId != null
             && injectRepository.findTenantIdsByInjectIds(List.of(injectId)).stream()
@@ -1809,6 +1809,8 @@ public class InjectService {
 
       // Get allowed grant types
       List<Grant.GRANT_TYPE> allowedGrantTypes = grantType.andHigher();
+      // A grant counts in the tenant of the group that holds it: the tenant of the inject.
+      Expression<String> injectTenant = root.get("tenant").get("id");
 
       // Create subquery for accessible scenarios
       Subquery<String> accessibleScenarios =
@@ -1816,7 +1818,7 @@ public class InjectService {
               query,
               cb,
               currentUser.getId(),
-              currentUser.scopedTenantId(),
+              injectTenant,
               Grant.GRANT_RESOURCE_TYPE.SCENARIO,
               allowedGrantTypes);
       // Create subquery for accessible simulations
@@ -1825,7 +1827,7 @@ public class InjectService {
               query,
               cb,
               currentUser.getId(),
-              currentUser.scopedTenantId(),
+              injectTenant,
               Grant.GRANT_RESOURCE_TYPE.SIMULATION,
               allowedGrantTypes);
       // Create subquery for accessible atomic testings
@@ -1834,7 +1836,7 @@ public class InjectService {
               query,
               cb,
               currentUser.getId(),
-              currentUser.scopedTenantId(),
+              injectTenant,
               Grant.GRANT_RESOURCE_TYPE.ATOMIC_TESTING,
               allowedGrantTypes);
 

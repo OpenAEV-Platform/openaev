@@ -5,6 +5,7 @@ import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -16,7 +17,10 @@ import io.openaev.api.groups.dto.TenantGroupCreateInput;
 import io.openaev.context.TenantContext;
 import io.openaev.database.audit.AuditLogContext;
 import io.openaev.database.model.Capability;
+import io.openaev.database.model.Group;
 import io.openaev.database.model.Tenant;
+import io.openaev.database.model.User;
+import io.openaev.database.repository.UserRepository;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.service.account.CallerRightsInTenant;
 import io.openaev.utils.TenantIsolationTestHelper;
@@ -36,23 +40,28 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 /**
  * The audit diff of a group a request updates compares the group as the request read it with the
  * group as it writes it. On the plain route whose {@code X-Tenant-Ids} header names a tenant other
- * than the default one, the permission check loads the caller again, with its groups, in the
- * default tenant ({@link CallerRightsInTenant}). That load reads none of the roles of the tenant
- * the header names, and it must not take the place of the request's own reading of the group.
+ * than the default one, the permission check reads the caller's rights in that tenant on the caller
+ * the request loaded: it does not load the caller again in another tenant ({@link
+ * CallerRightsInTenant}), whose load would read none of the roles of the tenant the header names. A
+ * profile response, which describes the caller in the ambient tenant, loads it there: that load
+ * leaves the audit snapshots of the request as they were.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Transactional
 @TestPropertySource(properties = {"openaev.audit-logs.transports=console"})
-@DisplayName("Audit snapshots of a request whose permission check loads the caller again")
+@DisplayName("Audit snapshots of a request checked in the tenant its header selects")
 class CallerRightsAuditSnapshotTest extends IntegrationTest {
 
   private static final String TENANT_HEADER = "X-Tenant-Ids";
@@ -64,6 +73,7 @@ class CallerRightsAuditSnapshotTest extends IntegrationTest {
   @Autowired private MockMvc mvc;
   @Autowired private TenantIsolationTestHelper tenantHelper;
   @Autowired private TestUserHolder testUserHolder;
+  @Autowired private UserRepository userRepository;
   @MockitoBean private EnterpriseEditionService enterpriseEditionService;
   @MockitoSpyBean private AuditLogger auditLogger;
   @MockitoSpyBean private CallerRightsInTenant callerRightsInTenant;
@@ -109,7 +119,7 @@ class CallerRightsAuditSnapshotTest extends IntegrationTest {
           .andExpect(status().isOk());
 
       // Assert
-      verify(callerRightsInTenant).loadInAmbientTenant(any());
+      verify(callerRightsInTenant, never()).loadInAmbientTenant(any());
       @SuppressWarnings("unchecked")
       ArgumentCaptor<Map<String, AuditLogContext.EntitySnapshot>> snapshots =
           ArgumentCaptor.forClass(Map.class);
@@ -123,6 +133,48 @@ class CallerRightsAuditSnapshotTest extends IntegrationTest {
       assertThat(snapshot.before().get("group_roles"))
           .as("the roles of the group as the request read it")
           .isEqualTo(snapshot.after().get("group_roles"));
+    }
+  }
+
+  /**
+   * {@link CallerRightsInTenant} loads the caller again in the ambient tenant for the profile
+   * responses ({@code MeApi}, {@code UserApi}). That load runs in a session of its own on the
+   * request thread, so the entity listeners of its groups store before-snapshots there. No endpoint
+   * changes a tracked entity after that load today, so the restore is pinned on the load itself:
+   * the before-snapshot of a group the request read is left as the request read it.
+   */
+  @Nested
+  @WithMockUser
+  @DisplayName("a caller member of a group of the default tenant, loaded again there")
+  class LoadInTheAmbientTenant {
+
+    @Test
+    @DisplayName("given_aGroupTheRequestRead_should_leaveItsBeforeSnapshotAsTheRequestReadIt")
+    void given_aGroupTheRequestRead_should_leaveItsBeforeSnapshotAsTheRequestReadIt() {
+      // Arrange
+      tenantHelper.grantCapabilitiesInTenant(Tenant.DEFAULT_TENANT_UUID, GROUP_RIGHTS);
+      String groupOfDefault = rawGroupOfCallerIn(Tenant.DEFAULT_TENANT_UUID);
+      User caller = userRepository.findById(testUserHolder.get().getId()).orElseThrow();
+      Map<String, Object> asTheRequestReadIt = Map.of("group_name", "as-the-request-read-it");
+      TenantContext.clearCurrentTenant();
+      RequestContextHolder.setRequestAttributes(
+          new ServletRequestAttributes(new MockHttpServletRequest()));
+      try {
+        AuditLogContext.storeBefore(groupOfDefault, asTheRequestReadIt);
+
+        // Act
+        User loaded = callerRightsInTenant.loadInAmbientTenant(caller);
+
+        // Assert
+        assertThat(loaded.getUnscopedGroups())
+            .as("precondition: the load read the group again")
+            .extracting(Group::getId)
+            .contains(groupOfDefault);
+        assertThat(AuditLogContext.getBefore(groupOfDefault)).isEqualTo(asTheRequestReadIt);
+      } finally {
+        AuditLogContext.clear();
+        RequestContextHolder.resetRequestAttributes();
+      }
     }
   }
 

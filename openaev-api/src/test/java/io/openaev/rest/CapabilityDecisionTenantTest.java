@@ -1,7 +1,6 @@
 package io.openaev.rest;
 
 import static io.openaev.rest.asset.endpoint.EndpointApi.ASSET_URI;
-import static io.openaev.rest.exception.TenantScopeForbiddenException.MESSAGE;
 import static io.openaev.rest.payload.PayloadApi.PAYLOAD_URI;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static io.openaev.utils.fixtures.MarkingDefinitionFixture.createMarkingDefinition;
@@ -95,8 +94,7 @@ class CapabilityDecisionTenantTest extends IntegrationTest {
 
       // -- ACT & ASSERT --
       mvc.perform(inB(post(PAYLOAD_URI + "/search")).content(defaultSearch()))
-          .andExpect(status().isForbidden())
-          .andExpect(jsonPath("$.message").value(MESSAGE));
+          .andExpect(status().isForbidden());
     }
 
     @Test

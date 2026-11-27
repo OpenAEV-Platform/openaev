@@ -328,8 +328,8 @@ class ByIdRequestScopeGuardCoverageTest extends ByIdRequestScopeTestBase {
   }
 
   /**
-   * A tenant BYPASS holds in the tenant of its group, so it skips the parent load on the tenant
-   * route only: on the non-prefixed route the ambient tenant is the default one.
+   * A tenant BYPASS holds in the tenant of its group, so it skips the parent load in a request
+   * whose scope is that tenant: the tenant route, here.
    */
   @ParameterizedTest(name = "{0}")
   @MethodSource("io.openaev.rest.inject.ParentedInjectEndpoints#endpoints")

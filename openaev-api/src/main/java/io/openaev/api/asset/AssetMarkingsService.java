@@ -118,9 +118,10 @@ public class AssetMarkingsService {
     boolean hasCapability =
         permissionService.holdsInTenant(
             tenantId,
-            () ->
+            currentUser,
+            caller ->
                 permissionService.hasCapabilityPermission(
-                    currentUser, ResourceType.MARKING_ASSIGNMENT, Action.WRITE));
+                    caller, ResourceType.MARKING_ASSIGNMENT, Action.WRITE));
     if (!hasCapability) {
       throw new ForbiddenException("Missing the MANAGE_MARKING_ASSIGNMENT capability");
     }

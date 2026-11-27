@@ -117,6 +117,9 @@ final class HandledErrorRollbackRules {
               "ConnectorInstanceService#deleteById -> ManagerCreator.createManager",
               "rethrows as ConnectorStatusException"),
           entry(
+              "ExecutorApi#getExecutor -> ManagerCreator.createManager",
+              "rethrows as ResponseStatusException(404)"),
+          entry(
               "InjectExecutionStep#run -> AssetGroupService.assetsFromAssetGroup",
               "rethrows as ChainingException; the UnexecutableInjectException catch returns empty only"
                   + " while the transaction is not rollback-only"),

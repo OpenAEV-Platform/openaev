@@ -1,5 +1,8 @@
 package io.openaev.service.connectors;
 
+import static io.openaev.utils.TxCtxScopeUtils.tenantIdsFromHTTPCtx;
+
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.ConnectorInstanceConfigurationRepository;
 import io.openaev.rest.catalog_connector.dto.ConnectorIds;
@@ -145,12 +148,18 @@ public abstract class AbstractConnectorService<
         .findFirst();
   }
 
-  private Map<String, ConnectorInstance> buildInstanceMap() {
+  private Map<String, ConnectorInstance> buildInstanceMap(Collection<String> tenantIds) {
     List<ConnectorInstancePersisted> instancesPersisted =
         this.connectorInstanceService.getAllConnectorInstancesPersistedByConnectorType(
             connectorType);
     List<ConnectorInstanceInMemory> instancesInMemory =
-        this.connectorInstanceService.getConnectorInstancesInMemoryByConnectorType(connectorType);
+        tenantIds.stream()
+            .flatMap(
+                tenantId ->
+                    this.connectorInstanceService
+                        .getConnectorInstancesInMemoryByConnectorType(connectorType, tenantId)
+                        .stream())
+            .toList();
     return mapInstancesByConnectorId(
         Stream.concat(instancesPersisted.stream(), instancesInMemory.stream())
             .collect(Collectors.toList()));
@@ -175,7 +184,8 @@ public abstract class AbstractConnectorService<
 
   private ConnectorInstance findInstanceForConnector(String connectorId, String tenantId) {
     for (ConnectorInstanceInMemory instance :
-        connectorInstanceService.getConnectorInstancesInMemoryByConnectorType(connectorType)) {
+        connectorInstanceService.getConnectorInstancesInMemoryByConnectorType(
+            connectorType, tenantId)) {
       if (connectorId.equals(getConnectorIdFromInstance(instance))) {
         return instance;
       }
@@ -195,25 +205,27 @@ public abstract class AbstractConnectorService<
    * XTMComposer we first create a connector_instance but the connector hasn't completed
    * initialization.
    *
+   * @param ctx the request scope: the in-memory instances are read in each of its tenants
    * @param includeNext Include or not pending connector
    * @return list of connectors
    */
-  public Iterable<Output> getConnectorsOutput(boolean includeNext) {
-    return buildConnectorsOutput(getAllConnectors(), includeNext);
+  public Iterable<Output> getConnectorsOutput(TxCtx ctx, boolean includeNext) {
+    return buildConnectorsOutput(tenantIdsFromHTTPCtx(ctx), getAllConnectors(), includeNext);
   }
 
   /**
    * Builds the output DTOs from an already-resolved connector list. Split out from {@link
-   * #getConnectorsOutput(boolean)} so callers that resolve the tenant scope explicitly (e.g. from
-   * an authorized {@link io.openaev.context.TxCtx}) can supply the connectors themselves instead of
-   * relying on the ambient transaction scope.
+   * #getConnectorsOutput(TxCtx, boolean)} so callers that resolve the tenant scope explicitly (e.g.
+   * from an authorized {@link io.openaev.context.TxCtx}) can supply the connectors themselves.
    *
+   * @param tenantIds the tenants whose in-memory instances describe the connectors
    * @param connectors the connectors to expose (already scoped to the caller's authorized tenants)
    * @param includeNext Include or not pending connector
    * @return list of connector outputs
    */
-  protected Iterable<Output> buildConnectorsOutput(List<T> connectors, boolean includeNext) {
-    Map<String, ConnectorInstance> instancesByConnectorIdMap = buildInstanceMap();
+  protected Iterable<Output> buildConnectorsOutput(
+      Collection<String> tenantIds, List<T> connectors, boolean includeNext) {
+    Map<String, ConnectorInstance> instancesByConnectorIdMap = buildInstanceMap(tenantIds);
 
     List<Output> result = new ArrayList<>();
 

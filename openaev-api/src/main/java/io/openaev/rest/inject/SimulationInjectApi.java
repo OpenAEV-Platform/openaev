@@ -36,7 +36,6 @@ import io.openaev.service.BulkInjectService;
 import io.openaev.service.FaithfulCopyTransaction;
 import io.openaev.service.InjectSearchService;
 import io.openaev.utils.InjectUtils;
-import io.openaev.utils.TxCtxScopeUtils;
 import io.openaev.utils.mapper.InjectMapper;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import io.swagger.v3.oas.annotations.Operation;
@@ -348,9 +347,7 @@ public class SimulationInjectApi extends RestBehavior {
     // tenants on the non-prefixed route while the ambient tenant there is the default one. The
     // write tenant is checked against that same read scope, so a tenant the lookup admitted is
     // never refused by the write and a tenant outside it is never written to.
-    String writeTenant =
-        this.writeScopeResolver.tenantForWrite(
-            TxCtx.forTenants(TxCtxScopeUtils.requestReadScope(ctx)), exercise.getTenant().getId());
+    String writeTenant = this.writeScopeResolver.tenantForWrite(ctx, exercise.getTenant().getId());
     return this.ambientTenantBridge.callInTenant(
         writeTenant, () -> executeInjectInTenant(exercise, input, file));
   }
