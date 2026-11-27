@@ -106,30 +106,24 @@ caller can hold a right in one tenant and not in another, so when a scope names 
 checking one of them is not enough.
 
 The rule: when the handler takes a `TxCtx` that lists tenants, the aspect evaluates the
-`@AccessControl` decision in the tenant of the request context, then in every other tenant of the
-scope. The request is authorized only if the caller holds the right in each of them. In each
+`@AccessControl` decision in every tenant of the scope. The request is authorized only if the
+caller holds the right in each of them. In each
 tenant, the decision reads the capabilities the caller holds in that tenant, `BYPASS` included.
 A grant on a resource applies in the tenant of the group that holds it, so in each tenant the
 decision reads the grants of the caller's groups in that tenant. A grant held by a platform group
 applies in every tenant.
 
-The tenant of the request context is the tenant in the path on the tenant route. On the regular
-path, it is the default tenant, except for the XTM One orchestrator callbacks: when the verified
-XTM One service identity calls an autonomous run route that names a run
-(`/api/autonomous-runs/{runId}/...`), it is the tenant of that run when the run exists. So, for
-every other caller:
-
 | Request | Tenants in which the decision is evaluated |
 |---|---|
-| tenant path `/api/tenants/{tenantId}/...` | that tenant only: it is both the request context and the whole scope |
-| regular path with `X-Tenant-Ids` | the default tenant, and every tenant the header names |
-| regular path with no selector | the default tenant, and every tenant the caller is a member of |
+| tenant path `/api/tenants/{tenantId}/...` | that tenant only |
+| regular path with `X-Tenant-Ids` | every tenant the header names |
+| regular path with no selector | every tenant the caller is a member of |
+| XTM One orchestrator callback on `/api/autonomous-runs/{runId}/...` | the tenant of that run |
 
-To work in one tenant, use the tenant path, `/api/tenants/{tenantId}/...`: the request is checked
-in and runs in the tenant it names. `X-Tenant-Ids` narrows the scope but does not set the ambient
-tenant (`TenantContext`), so on the regular path an endpoint that still reads its data through
-`TenantContext.getCurrentTenant()` reads the default tenant, whatever the header names
-([#7967](https://github.com/OpenAEV-Platform/openaev/issues/7967)).
+The tenant path and `X-Tenant-Ids` naming the same single tenant are checked alike. A caller that
+belongs to no tenant and calls the regular path with no selector has a scope with no tenant in it:
+its reads find no row of any tenant, and its access check counts its platform rights and its
+administrator flag, not the rights of its groups in a tenant.
 
 On an endpoint whose `TxCtx` parameter is annotated `@RequireTenantSelector`, a caller with
 several memberships and no selector gets the default tenant as its scope when it belongs to it, so
@@ -164,19 +158,16 @@ holds it. A right held in a group of another tenant does not show the copy. This
 the contract search, its count and facets, and the contract list; the lookup by id follows [the
 authorization check above](#authorization-covers-every-tenant-of-the-scope).
 
-A refusal in the tenant of the request context returns the usual HTTP 403. A refusal in another
-tenant of the scope returns an HTTP 403 whose message starts with `TENANT_SCOPE_FORBIDDEN`. That
-message states the rule and the remedy, and never names the tenant that refused, so the response
-discloses no membership beyond what the caller sent.
+A refusal in every tenant of the scope returns the usual HTTP 403. A refusal in some tenants of a
+scope where the right holds in others returns an HTTP 403 whose message starts with
+`TENANT_SCOPE_FORBIDDEN`. That message states the rule and the remedy, and never names the tenant
+that refused, so the response discloses no membership beyond what the caller sent.
 
 !!! warning "API clients on the regular path"
     A client that belongs to several tenants and calls the regular path with no selector is
     refused as soon as one of its tenants lacks the right, even for rows of a tenant where it
-    holds the right. Use the tenant path, which checks that tenant only. Sending `X-Tenant-Ids`
-    naming only tenants where the right is held works only when the right is also held in the
-    default tenant, which the regular path always checks. A client that does not hold the right in
-    the default tenant, even with a single membership, is refused on the regular path with or
-    without `X-Tenant-Ids`; it must use the tenant path. The web interface sends every call whose
+    holds the right. Use the tenant path, or send `X-Tenant-Ids` naming only tenants where the
+    right is held. The web interface sends every call whose
     decision depends on the tenant to the tenant path of the tenant it is working in, except the
     mail attachment download. That call stays on the regular path until mail attachments are
     stored under their simulation's tenant
@@ -510,13 +501,13 @@ row under an ambiguous multi-tenant scope. Use the tenant path (`/api/tenants/{t
 a single-tenant selector so the platform knows which tenant owns the new row.
 
 **An HTTP 403 "Access denied" on the regular path while the right is held in the tenant you work
-in.** The regular path also checks the default tenant, where the caller does not hold the right.
-Use the tenant path (`/api/tenants/{tenantId}/...`).
+in.** The request names no tenant, and the caller does not hold the right in every tenant it
+belongs to. Name the tenant, with the tenant path (`/api/tenants/{tenantId}/...`) or with
+`X-Tenant-Ids`.
 
 **An HTTP 403 with `TENANT_SCOPE_FORBIDDEN`.** The caller holds the right the endpoint needs in
-the tenant of the request context, but not in another tenant of its scope. Use the tenant path.
-Narrowing `X-Tenant-Ids` to tenants where the right is held only helps callers who also hold the
-right in the default tenant, which the regular path always checks too. See
+some tenants of its scope, but not in all of them. Use the tenant path, or narrow `X-Tenant-Ids`
+to the tenants where the right is held. See
 [Authorization covers every tenant of the scope](#authorization-covers-every-tenant-of-the-scope).
 
 **A `UnexpectedRollbackException` at commit in a background job.** Something inside the
