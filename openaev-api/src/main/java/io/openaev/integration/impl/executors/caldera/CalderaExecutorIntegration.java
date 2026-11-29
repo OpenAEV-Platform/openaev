@@ -146,7 +146,8 @@ public class CalderaExecutorIntegration extends Integration {
             platformSettingsService,
             agentService,
             tenantTx,
-            taskScheduler);
+            taskScheduler,
+            executorService);
 
     calderaExecutorContextService.registerAbilities();
 

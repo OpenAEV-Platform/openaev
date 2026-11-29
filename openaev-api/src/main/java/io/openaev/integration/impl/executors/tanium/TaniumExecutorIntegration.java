@@ -149,7 +149,14 @@ public class TaniumExecutorIntegration extends Integration {
             openAEVConfig);
     taniumExecutorService =
         new TaniumExecutorService(
-            executor, client, config, endpointService, agentService, assetGroupService, tenantTx);
+            executor,
+            client,
+            config,
+            endpointService,
+            agentService,
+            assetGroupService,
+            tenantTx,
+            executorService);
     taniumGarbageCollectorService =
         new TaniumGarbageCollectorService(
             config, taniumExecutorContextService, agentService, executor, tenantTx);
