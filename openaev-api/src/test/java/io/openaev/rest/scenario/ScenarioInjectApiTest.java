@@ -558,7 +558,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
           generated.getFirst().getInjectorContract().orElseThrow().getId());
     }
 
-    private Tenant tenantWithPayloadInjector(String name) {
+    private Tenant tenantWithPayloadInjector(String name) throws Exception {
       Tenant tenant = tenantHelper.createTenantWithCurrentUser(name);
       builtinConnectorRegistration.register(manualInjectorIntegrationFactory, tenant.getId());
       String previousTenant = TenantContext.getCurrentTenant();
@@ -601,7 +601,8 @@ class ScenarioInjectApiTest extends IntegrationTest {
         "Given a vulnerability with no contract and a curated affected product, should generate"
             + " one enabled installed-version check per platform")
     @Test
-    void given_curatedAffectedProduct_should_generateEnabledInstalledVersionChecks() {
+    void given_curatedAffectedProduct_should_generateEnabledInstalledVersionChecks()
+        throws Exception {
       Tenant tenant = tenantWithPayloadInjector("installed-version-curated");
       VulnerabilityAffectedProduct chrome =
           VulnerabilityAffectedProduct.builder()
@@ -629,15 +630,14 @@ class ScenarioInjectApiTest extends IntegrationTest {
 
       // A second generation reuses the same built-in contracts: no second payload per tenant.
       List<Inject> again = generateForUnlinkedVulnerability(tenant, List.of(chrome));
-      assertEquals(
-          contractIds(generated), contractIds(again), "the built-in check must be reused");
+      assertEquals(contractIds(generated), contractIds(again), "the built-in check must be reused");
     }
 
     @DisplayName(
         "Given a vulnerability with no contract and an unmapped affected product, should generate"
             + " a name-search check that can only conclude inconclusive")
     @Test
-    void given_unmappedAffectedProduct_should_generateNameSearchChecks() {
+    void given_unmappedAffectedProduct_should_generateNameSearchChecks() throws Exception {
       Tenant tenant = tenantWithPayloadInjector("installed-version-unmapped");
       VulnerabilityAffectedProduct widget =
           VulnerabilityAffectedProduct.builder()
@@ -660,7 +660,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
         "Given a vulnerability with no contract and no affected product, should keep the manual"
             + " placeholder")
     @Test
-    void given_noAffectedProduct_should_keepPlaceholder() {
+    void given_noAffectedProduct_should_keepPlaceholder() throws Exception {
       Tenant tenant = tenantWithPayloadInjector("installed-version-none");
 
       List<Inject> generated = generateForUnlinkedVulnerability(tenant, List.of());
