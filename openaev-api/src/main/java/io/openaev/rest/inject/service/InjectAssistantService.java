@@ -405,8 +405,8 @@ public class InjectAssistantService {
 
   /**
    * Builds one enabled installed-version check per target platform for a vulnerability with stored
-   * affected products: the platforms of the targeted endpoints, or every supported platform when
-   * no endpoint is targeted yet. A platform none of the products can be looked for on gets none.
+   * affected products: the platforms of the targeted endpoints, or every supported platform when no
+   * endpoint is targeted yet. A platform none of the products can be looked for on gets none.
    *
    * @return the checks, empty when the vulnerability stores no affected product, no product can be
    *     looked for, or the tenant has no injector running payloads
