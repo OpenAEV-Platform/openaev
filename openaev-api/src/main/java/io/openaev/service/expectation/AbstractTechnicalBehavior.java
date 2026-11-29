@@ -6,6 +6,7 @@ import static io.openaev.utils.ExpectationSignatureUtils.convertToInjectExpectat
 import static io.openaev.utils.ExpectationUtils.*;
 import static io.openaev.utils.inject_expectation_result.ExpectationResultBuilder.setUpFromCollectors;
 
+import io.openaev.collectors.expectations_expiration_manager.config.ExpectationsExpirationManagerConfig;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.InjectExpectationRepository;
 import io.openaev.database.repository.InjectExpectationResultRepository;
@@ -16,9 +17,11 @@ import io.openaev.model.inject.form.Expectation;
 import io.openaev.rest.collector.service.CollectorService;
 import io.openaev.rest.inject.service.AssetToExecute;
 import io.openaev.rest.inject.service.InjectService;
+import io.openaev.service.InjectExpectationService;
 import io.openaev.utils.ExpectationUtils;
 import jakarta.annotation.Nullable;
 import jakarta.annotation.Resource;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -411,14 +414,38 @@ public abstract class AbstractTechnicalBehavior
     if (children.isEmpty()) {
       return Optional.empty();
     }
+    // An untested child (a vulnerability leaf closed without proof that a test completed on its
+    // target) has no outcome: the rollup reads the tested children only, and a parent whose
+    // children are all untested is untested too, never "Not vulnerable"
+    List<TechnicalInjectExpectation> testedChildren =
+        children.stream().filter(child -> !child.isUntested()).toList();
+    parent
+        .getResults()
+        .removeIf(
+            r ->
+                ExpectationsExpirationManagerConfig.COLLECTOR_ID.equals(r.getSourceId())
+                    && BaseInjectExpectation.isUntestedResult(r.getResult()));
+    if (testedChildren.isEmpty()) {
+      parent.addResult(
+          InjectExpectationResult.builder()
+              .sourceId(ExpectationsExpirationManagerConfig.COLLECTOR_ID)
+              .sourceType(InjectExpectationService.COLLECTOR)
+              .sourceName(UNTESTED_SOURCE_NAME)
+              .result(BaseInjectExpectation.UNTESTED_NO_TARGET_TESTED)
+              .date(Instant.now())
+              .build());
+    }
     Double score =
-        computeChildrenScore(parent.isExpectationGroup(), parent.getExpectedScore(), children);
+        computeChildrenScore(
+            parent.isExpectationGroup(), parent.getExpectedScore(), testedChildren);
     // A direct VULNERABLE verdict on the parent row comes from legacy data only (assessment
     // injectors such as Nuclei used to answer the asset / asset-group row itself): it must survive
     // the children rollup.
     parent.setScore(reconcileWithDirectVulnerableVerdict(parent, score));
     return Optional.of(parent);
   }
+
+  private static final String UNTESTED_SOURCE_NAME = "Expectations Expiration Manager";
 
   // -- END RECOMPUTE PARENT SCORE
 

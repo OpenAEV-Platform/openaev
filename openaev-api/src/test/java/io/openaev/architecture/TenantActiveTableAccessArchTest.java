@@ -4866,7 +4866,13 @@ class TenantActiveTableAccessArchTest {
               AgentUtils.class,
               // The reader's status of one inject, from the traces of a status the inject and
               // execution-log endpoints loaded in their TxCtx-carrying scoped transaction:
-              io.openaev.service.InjectVisibleStatusService.class)
+              io.openaev.service.InjectVisibleStatusService.class,
+              // isTestProven / untestedReason read the traces of the inject of a vulnerability
+              // leaf to tell a tested leaf from an untested one. Reached from expireLeaves, run
+              // by ExpectationsExpirationManagerJob inside TenantScopedTransaction#forEachTenant
+              // for the tenant being expired, and from the execution callback of that inject
+              // (InjectExecutionService), which already loaded its status:
+              io.openaev.service.expectation.VulnerabilityBehavior.class)
           .should(callOrReferenceMethod(InjectStatus.class, "getTraces"))
           .because(
               "execution_traces is reached through InjectStatus's EAGER traces association WITHOUT"

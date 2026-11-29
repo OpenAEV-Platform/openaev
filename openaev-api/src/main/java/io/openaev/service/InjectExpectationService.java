@@ -341,6 +341,37 @@ public class InjectExpectationService {
   }
 
   /**
+   * Re-scores the vulnerability expectations of an inject closed as untested at their expiration
+   * (see {@code VulnerabilityBehavior#expireLeaves}) once a proof that the test completed arrives
+   * late (a SUCCESS execution trace, called from the trace-ingestion path): an untested leaf is
+   * never final. A leaf whose proof is still missing keeps its untested line; a finding already
+   * settles its leaf by itself (the collector path).
+   *
+   * @param injectId the inject that received a new execution trace
+   * @return the number of expectations re-scored (leaves and parents)
+   */
+  public int rescoreUntestedVulnerabilityLeaves(@NotNull final String injectId) {
+    List<BaseInjectExpectation> untested =
+        injectExpectationRepository.findUntestedLeavesByInjectId(injectId).stream()
+            .filter(e -> BaseInjectExpectation.EXPECTATION_TYPE.VULNERABILITY.equals(e.getType()))
+            .toList();
+    if (untested.isEmpty()) {
+      return 0;
+    }
+    Collector collector =
+        this.collectorService.collector(ExpectationsExpirationManagerConfig.COLLECTOR_ID);
+    UpdatedExpectations updated =
+        updateLeavesThenRecomputeParents(
+            untested,
+            (behavior, expectationsOfBehavior) ->
+                behavior.expireLeaves(expectationsOfBehavior, collector));
+    List<BaseInjectExpectation> rescored =
+        updated.updatedLeaves().stream().filter(e -> e.getScore() != null).toList();
+    rescored.forEach(expectation -> logAutomaticExpectationResult(expectation, collector));
+    return rescored.size();
+  }
+
+  /**
    * Scores of every expectation of the injects of the given expectations, keyed by ID. A pending
    * expectation maps to {@code null}.
    */

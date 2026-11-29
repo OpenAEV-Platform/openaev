@@ -201,7 +201,45 @@ public class BaseInjectExpectation implements Base, Cloneable {
 
   @JsonProperty("inject_expectation_status")
   public EXPECTATION_STATUS getResponse() {
-    return computeStatus(this.getScore(), this.getExpectedScore());
+    EXPECTATION_STATUS status = computeStatus(this.getScore(), this.getExpectedScore());
+    // Expired without any proof that a test completed on the target: neither vulnerable nor not
+    // vulnerable, and no longer waiting for an answer
+    if (status == EXPECTATION_STATUS.PENDING && isUntested()) {
+      return EXPECTATION_STATUS.UNKNOWN;
+    }
+    return status;
+  }
+
+  /**
+   * Prefix of the result line the expiration manager writes on a vulnerability expectation it
+   * closed without any proof that a test completed on its target (the inject never ran, ended in an
+   * execution error or timed out). Such an expectation is untested: no score, status {@link
+   * EXPECTATION_STATUS#UNKNOWN}, left out of the score aggregates, and re-scored by a later answer.
+   * Kept in sync with the native queries of InjectExpectationRepository.
+   */
+  public static final String UNTESTED_RESULT_PREFIX = "Untested";
+
+  public static final String UNTESTED_NEVER_RAN = UNTESTED_RESULT_PREFIX + ": never ran";
+  public static final String UNTESTED_EXECUTION_ERROR =
+      UNTESTED_RESULT_PREFIX + ": execution error";
+  public static final String UNTESTED_TIMED_OUT = UNTESTED_RESULT_PREFIX + ": timed out";
+  public static final String UNTESTED_NO_TARGET_TESTED =
+      UNTESTED_RESULT_PREFIX + ": no target tested";
+
+  /** {@code true} when the result line is one of the untested lines. */
+  public static boolean isUntestedResult(String result) {
+    return result != null && result.startsWith(UNTESTED_RESULT_PREFIX);
+  }
+
+  /**
+   * {@code true} when the expectation was closed as untested: it has no score and carries an
+   * untested result line. A later answer scores it and clears this state.
+   */
+  @JsonIgnore
+  public boolean isUntested() {
+    return this.score == null
+        && this.results != null
+        && this.results.stream().anyMatch(r -> isUntestedResult(r.getResult()));
   }
 
   @Setter
