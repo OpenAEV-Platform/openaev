@@ -22,6 +22,7 @@ import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
+import io.openaev.database.repository.FindingOccurrenceRepository;
 import io.openaev.database.repository.FindingRepository;
 import io.openaev.database.specification.FindingSpecification;
 import io.openaev.rest.finding.form.AggregatedFindingOutput;
@@ -33,6 +34,7 @@ import io.openaev.utils.mapper.FindingMapper;
 import io.openaev.utils.mockUser.TestUserHolder;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utils.pagination.SearchPaginationInput;
+import io.openaev.utils.pagination.SearchUtilsJpa;
 import io.openaev.utils.pagination.SortField;
 import jakarta.annotation.Resource;
 import jakarta.persistence.EntityManager;
@@ -79,6 +81,7 @@ class FindingApiTest extends IntegrationTest {
   @Autowired private TagComposer tagComposer;
   @Autowired private InjectorFixture injectorFixture;
   @Autowired private FindingRepository findingRepository;
+  @Autowired private FindingOccurrenceRepository findingOccurrenceRepository;
   @Autowired private FindingMapper findingMapper;
   @Autowired private FindingDistinctSearchService findingDistinctSearchService;
   @Autowired private EntityManager entityManager;
@@ -1355,6 +1358,79 @@ class FindingApiTest extends IntegrationTest {
 
       assertThat(page.getContent()).hasSize(1);
       assertThat(page.getContent().getFirst().getId()).isEqualTo(olderA.getId());
+    }
+
+    @Test
+    @DisplayName(
+        "Distinct search of a large simulation with a text search answers in bounded time (#10034)")
+    void distinctList_largeSimulationWithTextSearch_answersInBoundedTimeWithSameGroups() {
+      scopeToAmbientTenant();
+      // A DNS enumeration run: about 1,000 text findings on one inject of the simulation, most of
+      // them distinct, some reported twice (the same group), one in ten holding "admin".
+      Finding first =
+          findingComposer
+              .forFinding(FindingFixture.createDefaultTextFinding())
+              .withInject(injectWrapper)
+              .persist()
+              .get();
+      Inject inject = injectWrapper.get();
+      List<Finding> seeded = new ArrayList<>();
+      for (int i = 0; i < 1080; i++) {
+        Finding finding = FindingFixture.createDefaultTextFinding();
+        // i % 50 == 1 repeats the value of i - 1 (an "admin" value): two rows, one group
+        String value = i % 50 == 1 ? "admin-" + (i - 1) : (i % 10 == 0 ? "admin-" : "host-") + i;
+        finding.setValue(value + ".dns-enum.example.com");
+        // the unique key is (inject, type, value, field): the repeat comes from another field
+        if (i % 50 == 1) {
+          finding.setField("text_field_repeat");
+        }
+        finding.setTenant(first.getTenant());
+        finding.setInject(inject);
+        seeded.add(finding);
+      }
+      findingRepository.saveAll(seeded);
+      findingOccurrenceRepository.saveAll(
+          seeded.stream()
+              .map(
+                  finding ->
+                      FindingOccurrenceFixture.createOccurrence(
+                          finding, inject, Instant.now(), finding.getField()))
+              .toList());
+      entityManager.flush();
+      entityManager.clear();
+
+      SearchPaginationInput input = PaginationFixture.getDefault().size(2000).build();
+      input.setTextSearch("admin");
+
+      long start = System.nanoTime();
+      Page<AggregatedFindingOutput> page =
+          findingDistinctSearchService.searchDistinctFindingsBySimulation(
+              savedSimulation.getId(), input);
+      long elapsedMillis = (System.nanoTime() - start) / 1_000_000;
+
+      // The bound of the acceptance test of #10034; the query ran past 30 s before the fix
+      assertThat(elapsedMillis).isLessThan(5_000);
+
+      // Same groups as the non-distinct search filtered by the same text, collapsed per group
+      Set<String> expectedGroups =
+          findingRepository
+              .findAll(
+                  FindingSpecification.findFindingsForSimulation(savedSimulation.getId())
+                      .and(
+                          FindingSpecification.matching(
+                              SearchUtilsJpa.<Finding>computeSearchJpa("admin"))))
+              .stream()
+              .map(f -> f.getType().getLabel() + "::" + f.getValueDisplay())
+              .collect(Collectors.toSet());
+      List<String> actualGroups =
+          page.getContent().stream()
+              .map(o -> o.getType().getLabel() + "::" + o.getValue())
+              .toList();
+
+      assertThat(expectedGroups).isNotEmpty();
+      assertThat(actualGroups).doesNotHaveDuplicates();
+      assertThat(new HashSet<>(actualGroups)).isEqualTo(expectedGroups);
+      assertThat(page.getTotalElements()).isEqualTo(expectedGroups.size());
     }
 
     @Nested
