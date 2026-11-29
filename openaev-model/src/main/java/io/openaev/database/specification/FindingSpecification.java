@@ -77,8 +77,8 @@ public class FindingSpecification {
    * query's ORDER BY / pagination on {@code finding_updated_at} ("Last seen") matches the displayed
    * group value.
    *
-   * <p>Group membership honours {@code baseSpec}: the candidate rows AND the rows of the "is there a
-   * newer sibling?" check must both match it, so the representative is the most recent occurrence
+   * <p>Group membership honours {@code baseSpec}: the candidate rows AND the rows of the "is there
+   * a newer sibling?" check must both match it, so the representative is the most recent occurrence
    * <em>among the occurrences matching the filter</em>. A filter that matches only an older
    * occurrence therefore makes that occurrence the representative rather than making the group
    * vanish.
