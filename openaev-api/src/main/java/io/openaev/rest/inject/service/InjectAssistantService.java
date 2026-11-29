@@ -381,9 +381,16 @@ public class InjectAssistantService {
       if (!checks.isEmpty()) {
         return checks;
       }
+      boolean noProduct =
+          vulnerability.getAffectedProducts() == null
+              || vulnerability.getAffectedProducts().isEmpty();
       return Set.of(
-          buildManualInject(
-              contractForPlaceholder, vulnerability.getExternalId(), null, null, null));
+          buildVulnerabilityPlaceholder(
+              contractForPlaceholder,
+              vulnerability.getExternalId(),
+              noProduct
+                  ? VulnerabilityPlaceholderReason.NO_AFFECTED_PRODUCT
+                  : VulnerabilityPlaceholderReason.NO_CHECK));
     }
     Set<Inject> injects = new HashSet<>();
     for (InjectorContract ic : injectorContracts) {
@@ -817,6 +824,54 @@ public class InjectAssistantService {
         formatTitle(identifier, platform, architecture),
         formatDescription(identifier, platform, architecture, whishedPayloadType),
         false);
+  }
+
+  /** Why a vulnerability gets a placeholder instead of a playable inject. */
+  public enum VulnerabilityPlaceholderReason {
+    /** The coverage names a vulnerability OpenAEV does not hold. */
+    UNKNOWN("the vulnerability is not known in OpenAEV"),
+    /** The vulnerability is known but stores no affected product. */
+    NO_AFFECTED_PRODUCT(
+        "no affected product or version range is stored for it (the NVD collector sends them)"),
+    /** Products are stored but none can be looked for, and no contract is linked. */
+    NO_CHECK("no contract is linked and no installed-version check applies");
+
+    private final String missing;
+
+    VulnerabilityPlaceholderReason(String missing) {
+      this.missing = missing;
+    }
+
+    /** What is missing, as written in the placeholder description. */
+    public String missing() {
+      return missing;
+    }
+  }
+
+  /**
+   * Builds the placeholder of a vulnerability, its description saying what is missing.
+   *
+   * @param contractForPlaceholder the manual contract the placeholder carries
+   * @param identifier the vulnerability external id
+   * @param reason what is missing for a playable inject
+   * @return the disabled placeholder
+   */
+  public Inject buildVulnerabilityPlaceholder(
+      InjectorContract contractForPlaceholder,
+      String identifier,
+      VulnerabilityPlaceholderReason reason) {
+    return injectService.buildInject(
+        contractForPlaceholder,
+        formatTitle(identifier, null, null),
+        formatVulnerabilityDescription(identifier, reason),
+        false);
+  }
+
+  static String formatVulnerabilityDescription(
+      String identifier, VulnerabilityPlaceholderReason reason) {
+    return String.format(
+        "This placeholder is disabled because the Vulnerability %s is currently not covered: %s.",
+        identifier, reason.missing());
   }
 
   private String formatTitle(String identifier, String platform, String architecture) {

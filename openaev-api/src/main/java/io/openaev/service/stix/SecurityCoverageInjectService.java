@@ -467,8 +467,10 @@ public class SecurityCoverageInjectService {
             .flatMap(
                 vulnerabilityId ->
                     Stream.of(
-                        injectAssistantService.buildManualInject(
-                            contractForPlaceholder, vulnerabilityId, null, null, null)))
+                        injectAssistantService.buildVulnerabilityPlaceholder(
+                            contractForPlaceholder,
+                            vulnerabilityId,
+                            InjectAssistantService.VulnerabilityPlaceholderReason.UNKNOWN)))
             .peek(inject -> InjectUtils.attachToScenario(inject, scenario))
             .toList();
     injectService.saveAll(placeholdersInject);
