@@ -12,8 +12,11 @@ import io.openaev.rest.attack_pattern.service.AttackPatternService;
 import io.openaev.rest.exception.UnprocessableContentException;
 import io.openaev.rest.inject.form.InjectAssistantInput;
 import io.openaev.rest.injector_contract.InjectorContractService;
+import io.openaev.rest.payload.service.PayloadService;
 import io.openaev.service.AssetGroupService;
 import io.openaev.service.EndpointService;
+import io.openaev.service.vulnerability.InstalledProductMatcher;
+import io.openaev.service.vulnerability.InstalledVersionCheckScripts;
 import io.openaev.telemetry.metric_collectors.AiMetricCollector;
 import io.openaev.utils.InjectUtils;
 import io.openaev.utils.injector_contract.InjectorContractContentUtils;
@@ -42,6 +45,7 @@ public class InjectAssistantService {
   private final InjectorContractRepository injectorContractRepository;
   private final ExpectationPropertiesConfig expectationPropertiesConfig;
   private final InjectorContractContentUtils injectorContractContentUtils;
+  private final PayloadService payloadService;
 
   // -- Used in Assistance AI
 
@@ -318,7 +322,8 @@ public class InjectAssistantService {
                     mapVulnerabilityInjectorContract.getOrDefault(
                         vulnerability.getExternalId().toLowerCase(), Set.of()),
                     assetGroupListMap,
-                    contractForPlaceholder)
+                    contractForPlaceholder,
+                    scenario.getTenant().getId())
                     .stream())
         .peek(inject -> InjectUtils.attachToScenario(inject, scenario))
         .toList();
@@ -359,18 +364,33 @@ public class InjectAssistantService {
    * @param injectorContracts related to this vulnerability
    * @param assetGroupListMap assets and associated endpoints involved in the automatic assignment
    * @param contractForPlaceholder contract to use for placeholder injects
+   * @param tenantId the tenant the injects are written into
    * @return a set of generated {@link Inject} objects, never {@code null}
    */
   private Set<Inject> buildInjectsWithTargetsByVulnerability(
       Vulnerability vulnerability,
       Set<InjectorContract> injectorContracts,
       Map<AssetGroup, List<Endpoint>> assetGroupListMap,
-      InjectorContract contractForPlaceholder) {
+      InjectorContract contractForPlaceholder,
+      String tenantId) {
 
     if (injectorContracts.isEmpty()) {
+      // A contract linked to the vulnerability always wins; without one, the stored affected
+      // products give a read-only installed-version check, and only then the manual placeholder.
+      Set<Inject> checks = buildInstalledVersionChecks(vulnerability, assetGroupListMap, tenantId);
+      if (!checks.isEmpty()) {
+        return checks;
+      }
+      boolean noProduct =
+          vulnerability.getAffectedProducts() == null
+              || vulnerability.getAffectedProducts().isEmpty();
       return Set.of(
-          buildManualInject(
-              contractForPlaceholder, vulnerability.getExternalId(), null, null, null));
+          buildVulnerabilityPlaceholder(
+              contractForPlaceholder,
+              vulnerability.getExternalId(),
+              noProduct
+                  ? VulnerabilityPlaceholderReason.NO_AFFECTED_PRODUCT
+                  : VulnerabilityPlaceholderReason.NO_CHECK));
     }
     Set<Inject> injects = new HashSet<>();
     for (InjectorContract ic : injectorContracts) {
@@ -388,6 +408,62 @@ public class InjectAssistantService {
       injects.add(inject);
     }
     return injects;
+  }
+
+  /**
+   * Builds one enabled installed-version check per target platform for a vulnerability with stored
+   * affected products: the platforms of the targeted endpoints, or every supported platform when no
+   * endpoint is targeted yet. A platform none of the products can be looked for on gets none.
+   *
+   * @return the checks, empty when the vulnerability stores no affected product, no product can be
+   *     looked for, or the tenant has no injector running payloads
+   */
+  private Set<Inject> buildInstalledVersionChecks(
+      Vulnerability vulnerability,
+      Map<AssetGroup, List<Endpoint>> assetGroupListMap,
+      String tenantId) {
+    List<VulnerabilityAffectedProduct> products = vulnerability.getAffectedProducts();
+    if (products == null || products.isEmpty()) {
+      return Set.of();
+    }
+    Set<Inject> checks = new HashSet<>();
+    for (Endpoint.PLATFORM_TYPE platform : targetPlatforms(assetGroupListMap)) {
+      String specification = InstalledProductMatcher.specification(products, platform);
+      if (specification.isEmpty()) {
+        continue;
+      }
+      Optional<InjectorContract> contract =
+          payloadService.installedVersionCheckContract(tenantId, platform);
+      if (contract.isEmpty()) {
+        return Set.of();
+      }
+      Inject inject =
+          injectService.buildTechnicalInject(
+              contract.get(),
+              vulnerability.getExternalId(),
+              vulnerability.getCisaVulnerabilityName());
+      inject.setContent(
+          inject
+              .getContent()
+              .put(InstalledVersionCheckScripts.SPEC_KEY, specification)
+              .put(InstalledVersionCheckScripts.CVE_KEY, vulnerability.getExternalId()));
+      injectService.assignAssetGroup(inject, assetGroupListMap.keySet().stream().toList());
+      checks.add(inject);
+    }
+    return checks;
+  }
+
+  private static List<Endpoint.PLATFORM_TYPE> targetPlatforms(
+      Map<AssetGroup, List<Endpoint>> assetGroupListMap) {
+    Set<Endpoint.PLATFORM_TYPE> targeted =
+        assetGroupListMap.values().stream()
+            .flatMap(List::stream)
+            .map(Endpoint::getPlatform)
+            .filter(Objects::nonNull)
+            .collect(Collectors.toSet());
+    return InstalledProductMatcher.CHECK_PLATFORMS.stream()
+        .filter(platform -> targeted.isEmpty() || targeted.contains(platform))
+        .toList();
   }
 
   private Set<Inject> buildInjectsBasedOnAttackPatternsAndAssetsAndAssetGroups(
@@ -748,6 +824,54 @@ public class InjectAssistantService {
         formatTitle(identifier, platform, architecture),
         formatDescription(identifier, platform, architecture, whishedPayloadType),
         false);
+  }
+
+  /** Why a vulnerability gets a placeholder instead of a playable inject. */
+  public enum VulnerabilityPlaceholderReason {
+    /** The coverage names a vulnerability OpenAEV does not hold. */
+    UNKNOWN("the vulnerability is not known in OpenAEV"),
+    /** The vulnerability is known but stores no affected product. */
+    NO_AFFECTED_PRODUCT(
+        "no affected product or version range is stored for it (the NVD collector sends them)"),
+    /** Products are stored but none can be looked for, and no contract is linked. */
+    NO_CHECK("no contract is linked and no installed-version check applies");
+
+    private final String missing;
+
+    VulnerabilityPlaceholderReason(String missing) {
+      this.missing = missing;
+    }
+
+    /** What is missing, as written in the placeholder description. */
+    public String missing() {
+      return missing;
+    }
+  }
+
+  /**
+   * Builds the placeholder of a vulnerability, its description saying what is missing.
+   *
+   * @param contractForPlaceholder the manual contract the placeholder carries
+   * @param identifier the vulnerability external id
+   * @param reason what is missing for a playable inject
+   * @return the disabled placeholder
+   */
+  public Inject buildVulnerabilityPlaceholder(
+      InjectorContract contractForPlaceholder,
+      String identifier,
+      VulnerabilityPlaceholderReason reason) {
+    return injectService.buildInject(
+        contractForPlaceholder,
+        formatTitle(identifier, null, null),
+        formatVulnerabilityDescription(identifier, reason),
+        false);
+  }
+
+  static String formatVulnerabilityDescription(
+      String identifier, VulnerabilityPlaceholderReason reason) {
+    return String.format(
+        "This placeholder is disabled because the Vulnerability %s is currently not covered: %s.",
+        identifier, reason.missing());
   }
 
   private String formatTitle(String identifier, String platform, String architecture) {
