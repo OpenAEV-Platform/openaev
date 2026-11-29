@@ -733,7 +733,8 @@ class StixApiTest extends IntegrationTest {
               .getDescription()
               .contains(
                   "This placeholder is disabled because the Vulnerability CVE-2023-48788 is"
-                      + " currently not covered: the vulnerability is not known in OpenAEV."));
+                      + " currently not covered: no affected product or version range is stored"
+                      + " for it (the NVD collector sends them)."));
     }
 
     @Test
