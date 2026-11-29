@@ -680,6 +680,33 @@ class ScenarioInjectApiTest extends IntegrationTest {
       assertEquals(1, generated.size());
       assertFalse(generated.getFirst().isEnabled());
       assertNull(generated.getFirst().getInjectorContract().orElseThrow().getPayload());
+      assertTrue(
+          generated
+              .getFirst()
+              .getDescription()
+              .endsWith(
+                  "no affected product or version range is stored for it"
+                      + " (the NVD collector sends them)."));
+    }
+
+    @DisplayName(
+        "Given a vulnerability whose products cannot be looked for on any platform, should say"
+            + " that no installed-version check applies")
+    @Test
+    void given_productsWithNoCheck_should_sayNoCheckApplies() throws Exception {
+      Tenant tenant = tenantWithPayloadInjector("installed-version-no-check");
+      VulnerabilityAffectedProduct noName =
+          VulnerabilityAffectedProduct.builder().vendor("acme").product("$$$").build();
+
+      List<Inject> generated = generateForUnlinkedVulnerability(tenant, List.of(noName));
+
+      assertEquals(1, generated.size());
+      assertFalse(generated.getFirst().isEnabled());
+      assertTrue(
+          generated
+              .getFirst()
+              .getDescription()
+              .endsWith("no contract is linked and no installed-version check applies."));
     }
 
     private static Set<String> contractIds(List<Inject> injects) {
