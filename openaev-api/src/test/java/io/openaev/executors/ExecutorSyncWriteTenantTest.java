@@ -78,6 +78,7 @@ class ExecutorSyncWriteTenantTest extends IntegrationTest {
   @Autowired private EndpointService endpointService;
   @Autowired private AgentService agentService;
   @Autowired private AssetGroupService assetGroupService;
+  @Autowired private ExecutorService executorService;
   @Autowired private JdbcTemplate jdbc;
 
   private String tenantB;
@@ -201,7 +202,14 @@ class ExecutorSyncWriteTenantTest extends IntegrationTest {
     CrowdStrikeExecutorConfig config = mock(CrowdStrikeExecutorConfig.class);
     when(config.getHostGroup()).thenReturn(hostGroupId);
     return new CrowdStrikeExecutorService(
-        executor, client, config, endpointService, agentService, assetGroupService, tenantTx);
+        executor,
+        client,
+        config,
+        endpointService,
+        agentService,
+        assetGroupService,
+        tenantTx,
+        executorService);
   }
 
   @Nested
@@ -274,7 +282,13 @@ class ExecutorSyncWriteTenantTest extends IntegrationTest {
       when(client.agents()).thenReturn(Set.of(agent));
       SentinelOneExecutorService service =
           new SentinelOneExecutorService(
-              executor, client, endpointService, agentService, assetGroupService, tenantTx);
+              executor,
+              client,
+              endpointService,
+              agentService,
+              assetGroupService,
+              tenantTx,
+              executorService);
       assertNoAmbientTenant();
 
       // Act
@@ -318,7 +332,14 @@ class ExecutorSyncWriteTenantTest extends IntegrationTest {
       when(config.getComputerGroupId()).thenReturn(computerGroupId);
       TaniumExecutorService service =
           new TaniumExecutorService(
-              executor, client, config, endpointService, agentService, assetGroupService, tenantTx);
+              executor,
+              client,
+              config,
+              endpointService,
+              agentService,
+              assetGroupService,
+              tenantTx,
+              executorService);
       assertNoAmbientTenant();
 
       // Act

@@ -150,7 +150,14 @@ public class PaloAltoCortexExecutorIntegration extends Integration {
             openAEVConfig);
     paloAltoCortexExecutorService =
         new PaloAltoCortexExecutorService(
-            executor, client, config, endpointService, agentService, assetGroupService, tenantTx);
+            executor,
+            client,
+            config,
+            endpointService,
+            agentService,
+            assetGroupService,
+            tenantTx,
+            executorService);
     paloAltoCortexGarbageCollectorService =
         new PaloAltoCortexGarbageCollectorService(
             config, paloAltoCortexExecutorContextService, agentService, executor, tenantTx);

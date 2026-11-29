@@ -94,7 +94,8 @@ class CalderaBannerAcrossTenantsTest extends IntegrationTest {
         platformSettingsService,
         mock(AgentService.class),
         tenantScopedTransaction,
-        bannerThread);
+        bannerThread,
+        mock(io.openaev.executors.ExecutorService.class));
   }
 
   private boolean bannerShown() {
