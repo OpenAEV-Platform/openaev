@@ -212,10 +212,10 @@ public class BaseInjectExpectation implements Base, Cloneable {
 
   /**
    * Prefix of the result line the expiration manager writes on a vulnerability expectation it
-   * closed without any proof that a test completed on its target (the inject never ran, ended in
-   * an execution error or timed out). Such an expectation is untested: no score, status {@link
-   * EXPECTATION_STATUS#UNKNOWN}, left out of the score aggregates, and re-scored by a later
-   * answer. Kept in sync with the native queries of InjectExpectationRepository.
+   * closed without any proof that a test completed on its target (the inject never ran, ended in an
+   * execution error or timed out). Such an expectation is untested: no score, status {@link
+   * EXPECTATION_STATUS#UNKNOWN}, left out of the score aggregates, and re-scored by a later answer.
+   * Kept in sync with the native queries of InjectExpectationRepository.
    */
   public static final String UNTESTED_RESULT_PREFIX = "Untested";
 
