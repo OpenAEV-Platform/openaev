@@ -871,8 +871,7 @@ public class InjectAssistantService {
       String identifier, VulnerabilityPlaceholderReason reason) {
     return String.format(
         "This placeholder is disabled because the Vulnerability %s is currently not covered: %s.",
-        identifier,
-        reason.missing());
+        identifier, reason.missing());
   }
 
   private String formatTitle(String identifier, String platform, String architecture) {
