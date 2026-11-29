@@ -584,6 +584,17 @@ class ScenarioInjectApiTest extends IntegrationTest {
       scenario.setTenant(new Tenant(tenant.getId()));
       scenario = scenarioService.createScenario(scenario);
 
+      // The placeholder is linked to the injector of the same tenant: the default fixture's
+      // injector lives in the default tenant, and the link row must carry the contract's tenant.
+      String previousTenant = TenantContext.getCurrentTenant();
+      TenantContext.setCurrentTenant(tenant.getId());
+      Injector injector;
+      try {
+        injector = injectorFixture.getWellKnownOaevImplantInjector();
+      } finally {
+        TenantContext.setCurrentTenant(previousTenant);
+      }
+
       InjectorContract placeholderContract =
           InjectorContractFixture.createDefaultInjectorContract();
       placeholderContract.setTenant(new Tenant(tenant.getId()));
@@ -591,6 +602,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
           injectorContractComposer
               .forInjectorContract(placeholderContract)
               .withDomain(domainComposer.forDomain(DomainFixture.getRandomDomain()).persist())
+              .withInjector(injector)
               .persist());
 
       return injectAssistantService.generateInjectsWithTargetsByVulnerabilities(
