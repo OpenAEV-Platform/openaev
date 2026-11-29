@@ -23,14 +23,18 @@ class OpenCTILinkMonitorTest {
     monitor.failure("tenant-b", "HTTP 401");
     monitor.success("tenant-a");
 
-    assertThat(monitor.lastCall("tenant-a")).hasValueSatisfying(c -> {
-      assertThat(c.success()).isTrue();
-      assertThat(c.error()).isNull();
-    });
-    assertThat(monitor.lastCall("tenant-b")).hasValueSatisfying(c -> {
-      assertThat(c.success()).isFalse();
-      assertThat(c.error()).isEqualTo("HTTP 401");
-    });
+    assertThat(monitor.lastCall("tenant-a"))
+        .hasValueSatisfying(
+            c -> {
+              assertThat(c.success()).isTrue();
+              assertThat(c.error()).isNull();
+            });
+    assertThat(monitor.lastCall("tenant-b"))
+        .hasValueSatisfying(
+            c -> {
+              assertThat(c.success()).isFalse();
+              assertThat(c.error()).isEqualTo("HTTP 401");
+            });
   }
 
   @Test

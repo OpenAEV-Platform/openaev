@@ -27,8 +27,8 @@ import org.springframework.stereotype.Service;
  *
  * <p>Counts and ids only: no asset name, hostname, IP or content leaves the platform. Every query
  * names its tenant explicitly; the caller is the tenant-scoped health endpoint, inside the
- * transaction its {@code TxCtx} opened. The SQL is handed to {@code createNativeQuery} here, so
- * the repository-annotation guards of {@code TenantActiveTableAccessArchTest} do not see it: each
+ * transaction its {@code TxCtx} opened. The SQL is handed to {@code createNativeQuery} here, so the
+ * repository-annotation guards of {@code TenantActiveTableAccessArchTest} do not see it: each
  * statement pins {@code tenant_id = :tenantId} on its driving table, and its joins are on
  * single-column primary keys only (none of {@code shared-tenant-keys.txt}).
  */
@@ -124,9 +124,9 @@ public class XtmOneHealthDataService {
   }
 
   /**
-   * The assets of the tenant that at least one of its groups holds: static members, and the
-   * members a dynamic group's filter resolves to (a dynamic group with no static member still holds
-   * the assets it matches).
+   * The assets of the tenant that at least one of its groups holds: static members, and the members
+   * a dynamic group's filter resolves to (a dynamic group with no static member still holds the
+   * assets it matches).
    */
   Set<String> groupedAssetIds(String tenantId) {
     Set<String> grouped = new HashSet<>(ids(STATIC_GROUP_MEMBERS, tenantId));
