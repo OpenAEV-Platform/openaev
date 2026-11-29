@@ -118,7 +118,9 @@ class XtmOneHealthDataServiceTest {
     Map<String, Object> byHostname = (Map<String, Object>) out.get("duplicate_assets_by_hostname");
     assertThat(byHostname.get("groups")).isEqualTo(2);
     assertThat(byHostname.get("assets")).isEqualTo(8);
-    assertThat((List<?>) byHostname.get("sample"))
+    @SuppressWarnings("unchecked")
+    List<List<String>> hostnameSample = (List<List<String>>) byHostname.get("sample");
+    assertThat(hostnameSample)
         .containsExactly(List.of("a1", "a2"), List.of("a3", "a4", "a5", "a6", "a7"));
     @SuppressWarnings("unchecked")
     Map<String, Object> byIp = (Map<String, Object>) out.get("duplicate_assets_by_ip");
