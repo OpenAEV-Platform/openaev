@@ -27,7 +27,10 @@ import org.springframework.stereotype.Service;
  *
  * <p>Counts and ids only: no asset name, hostname, IP or content leaves the platform. Every query
  * names its tenant explicitly; the caller is the tenant-scoped health endpoint, inside the
- * transaction its {@code TxCtx} opened.
+ * transaction its {@code TxCtx} opened. The SQL is handed to {@code createNativeQuery} here, so
+ * the repository-annotation guards of {@code TenantActiveTableAccessArchTest} do not see it: each
+ * statement pins {@code tenant_id = :tenantId} on its driving table, and its joins are on
+ * single-column primary keys only (none of {@code shared-tenant-keys.txt}).
  */
 @Service
 @RequiredArgsConstructor
@@ -52,9 +55,9 @@ public class XtmOneHealthDataService {
 
   private static final String INJECTS_WITHOUT_EXPECTATION =
       "SELECT i.inject_id FROM injects i WHERE i.tenant_id = :tenantId AND ("
-          + " i.inject_content IS NULL"
-          + " OR jsonb_typeof(i.inject_content::jsonb->'expectations') IS DISTINCT FROM 'array'"
-          + " OR jsonb_array_length(i.inject_content::jsonb->'expectations') = 0)"
+          + " COALESCE(CASE WHEN jsonb_typeof(CAST(i.inject_content AS jsonb)->'expectations')"
+          + " = 'array' THEN jsonb_array_length(CAST(i.inject_content AS jsonb)->'expectations')"
+          + " END, 0) = 0)"
           + " ORDER BY i.inject_id";
 
   private static final String COUNT_SCENARIOS =
@@ -127,7 +130,9 @@ public class XtmOneHealthDataService {
    */
   Set<String> groupedAssetIds(String tenantId) {
     Set<String> grouped = new HashSet<>(ids(STATIC_GROUP_MEMBERS, tenantId));
-    for (AssetGroup group : assetGroupRepository.findAllByTenantIdInOrderByNameAsc(Set.of(tenantId))) {
+    List<AssetGroup> groups =
+        assetGroupRepository.findAllByTenantIdInOrderByNameAsc(Set.of(tenantId));
+    for (AssetGroup group : groups) {
       if (isEmptyFilterGroup(group.getDynamicFilter())) {
         continue;
       }
