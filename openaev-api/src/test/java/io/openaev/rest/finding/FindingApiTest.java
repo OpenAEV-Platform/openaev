@@ -1380,6 +1380,10 @@ class FindingApiTest extends IntegrationTest {
         // i % 50 == 1 repeats the value of i - 1 (an "admin" value): two rows, one group
         String value = i % 50 == 1 ? "admin-" + (i - 1) : (i % 10 == 0 ? "admin-" : "host-") + i;
         finding.setValue(value + ".dns-enum.example.com");
+        // the unique key is (inject, type, value, field): the repeat comes from another field
+        if (i % 50 == 1) {
+          finding.setField("text_field_repeat");
+        }
         finding.setTenant(first.getTenant());
         finding.setInject(inject);
         seeded.add(finding);
