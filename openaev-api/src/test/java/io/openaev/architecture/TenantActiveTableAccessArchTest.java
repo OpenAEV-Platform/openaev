@@ -3449,6 +3449,16 @@ class TenantActiveTableAccessArchTest {
         "keyed by the payload entity"),
     allow(
         io.openaev.rest.payload.service.PayloadService.class,
+        "installedVersionCheckContract",
+        "findInjectorContractByPayload",
+        "keyed by the per-tenant payload whose id is derived from the tenant"),
+    allow(
+        io.openaev.rest.payload.service.PayloadService.class,
+        "existingInstalledVersionCheckContractIds",
+        "findInjectorContractByPayload",
+        "keyed by the per-tenant payload whose id is derived from the tenant"),
+    allow(
+        io.openaev.rest.payload.service.PayloadService.class,
         "synchroniseInjectorContractBasedOnPayload",
         "addContractToPayloadsInjectors",
         "joins the injector and the contract on the same tenant"),
