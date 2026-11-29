@@ -681,7 +681,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
         "Given a vulnerability whose products cannot be looked for on any platform, should say"
             + " that no installed-version check applies")
     @Test
-    void given_productsWithNoCheck_should_sayNoCheckApplies() {
+    void given_productsWithNoCheck_should_sayNoCheckApplies() throws Exception {
       Tenant tenant = tenantWithPayloadInjector("installed-version-no-check");
       VulnerabilityAffectedProduct noName =
           VulnerabilityAffectedProduct.builder().vendor("acme").product("$$$").build();
