@@ -4,7 +4,7 @@
 #   d2 --watch ci-pipeline-schema.d2          # live preview while editing
 #
 # Organised by TIME, not by function: the point of this pipeline is that almost
-# nothing waits. 19 of the 27 job definitions launch at t=0 and pull what they
+# nothing waits. 19 of the 26 job definitions launch at t=0 and pull what they
 # need by polling; only 8 use `needs:`.
 #
 # Fan-in/fan-out is drawn lane-to-lane rather than job-to-job on purpose — the
@@ -54,7 +54,7 @@ style: {fill: "#FFE0B2"; stroke: "#E65100"; stroke-width: 3                     
 }
 }
 
-pipe: "⚙️  _ci-pipeline.yml\nshared reusable workflow  ·  secrets: inherit\n\nCore 51 jobs (55 on push)        Nightly 152 jobs" {
+pipe: "⚙️  _ci-pipeline.yml\nshared reusable workflow  ·  secrets: inherit\n\nCore 51 jobs (55 on push)        Nightly 151 jobs" {
 style: {fill: "#CFD8DC"; stroke: "#37474F"; stroke-width: 4                                                                               ; border-radius: 8; font-size: 24; bold: true}
 }
 

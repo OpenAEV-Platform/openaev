@@ -39,8 +39,8 @@ itself, so their colour and dash pattern cannot drift from what they describe.
 
 ## The one thing to understand
 
-Almost nothing in this pipeline waits. Of the 27 job definitions in `_ci-pipeline.yml`,
-**19 launch at t = 0 with no `needs:` at all**; only 8 declare a dependency.
+Almost nothing in this pipeline waits. Of the 26 job definitions in `_ci-pipeline.yml`,
+**19 launch at t = 0 with no `needs:` at all**; only 7 declare a dependency.
 
 `needs:` waits for the *entire* upstream job to finish — including the artifact
 gzip / validate / upload tail, roughly 2.5 min the consumer never actually reads. So
@@ -193,7 +193,7 @@ to the release. The downside is that an Aikido outage blocks merges until it end
 | | Core CI | Nightly CI |
 |-|---------|------------|
 | Triggers | `push` to `main` / `testing-xtm-one`, `push` of a `N.N.N` tag, `pull_request` → any branch | `schedule: cron "0 3 * * *"` (daily 03:00 UTC), `workflow_dispatch` |
-| Total expanded jobs | 51 on pull requests, 55 on push and tags | 152 |
+| Total expanded jobs | 51 on pull requests, 55 on push and tags | 151 |
 
 ### API Tests matrix
 
