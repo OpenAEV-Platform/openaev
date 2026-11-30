@@ -28,10 +28,10 @@ io.openaev.rest.user.UserApi.login tables=groups
 io.openaev.service.UserService.user tables=groups
 io.openaev.service.platform.groups.PlatformGroupService.findById tables=marking_definitions
 
-# BENIGN - the grant lookup of a caller whose scope names no tenant: it counts the grants held
-# through a platform group, whose rows carry no tenant and which an empty scope reads, and it
-# narrows to no tenant. Pinned by RequestScopeAuthorizationTest$GrantCheckForCallerOfNoTenant.
-io.openaev.service.GrantService.hasGrant tables=groups
+# BENIGN - the grant lookup of a view of platform rights, whose caller's scope names no tenant: it
+# counts the grants held through a platform group, whose rows carry no tenant and which a scope
+# naming no tenant reads. Pinned by GrantServicePlatformViewTest.
+io.openaev.service.GrantService.hasPlatformGrant tables=groups
 
 # SCOPED-OK - SecurityCoverageJob reads the pending send jobs under TxCtx.allTenants() and loads,
 # bundles and consumes each one under TxCtx.forTenant of its simulation's tenant; a test that calls

@@ -286,10 +286,13 @@ public class PermissionService {
    * @param user the user, as the transaction loaded it
    */
   public User withRolesInAmbientTenant(@NotNull final User user) {
+    String ambientTenantId = user.scopedTenantId();
+    if (ambientTenantId == null) {
+      // A view of platform rights holds no ambient tenant: there are no roles of one to load.
+      return user;
+    }
     boolean memberOfAmbientTenant =
-        tenantMembershipCacheManager
-            .findTenantIdsByUserId(user.getId())
-            .contains(user.scopedTenantId());
+        tenantMembershipCacheManager.findTenantIdsByUserId(user.getId()).contains(ambientTenantId);
     if (!user.isAdmin()
         && memberOfAmbientTenant
         && TransactionSynchronizationManager.isActualTransactionActive()) {
@@ -299,9 +302,14 @@ public class PermissionService {
   }
 
   private boolean ambientRolesToLoad(User user, TxCtx ctx) {
+    String ambientTenantId = user.scopedTenantId();
+    if (ambientTenantId == null) {
+      // A view of platform rights holds no ambient tenant: there are no roles of one to load.
+      return false;
+    }
     boolean ambientRolesRead =
         !(ctx instanceof TxCtx.Restricted restricted)
-            || restricted.tenantIds().contains(user.scopedTenantId());
+            || restricted.tenantIds().contains(ambientTenantId);
     return !user.isAdmin()
         && !ambientRolesRead
         && TransactionSynchronizationManager.isActualTransactionActive();

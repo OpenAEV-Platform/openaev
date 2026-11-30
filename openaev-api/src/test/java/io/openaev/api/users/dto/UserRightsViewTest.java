@@ -75,4 +75,23 @@ class UserRightsViewTest {
           .doesNotContain(Capability.MANAGE_FINDINGS);
     }
   }
+
+  @Nested
+  @DisplayName("Given a view of platform rights only")
+  class PlatformRightsView {
+
+    @Test
+    @DisplayName("a view in B of it holds no tenant and counts the platform groups alone")
+    void given_platformViewAskedForRightsInB_should_stayPlatformOnly() {
+      // Arrange
+      User platformView = UserMapper.withPlatformRightsOnly(callerOfDefaultAndB());
+
+      // Act
+      User inB = UserMapper.withRightsIn(platformView, TENANT_B);
+
+      // Assert
+      assertThat(inB.scopedTenantId()).isNull();
+      assertThat(inB.getCapabilities()).containsExactly(Capability.ACCESS_PLATFORM_SETTINGS);
+    }
+  }
 }
