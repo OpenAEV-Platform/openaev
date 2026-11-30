@@ -26,12 +26,15 @@ const Harness = ({ onValues }: { onValues: (values: Values) => void }) => {
 
 describe('ColorPickerFieldController', () => {
   it('reads the colour from the form context and writes the typed one back', async () => {
+    // Arrange
     const onValues = vi.fn();
     render(<Harness onValues={onValues} />);
     const input = screen.getByRole('textbox', { name: 'Color' });
     expect(input).toHaveValue('#4caf50');
+    // Act
     fireEvent.change(input, { target: { value: '#112233' } });
     fireEvent.click(screen.getByRole('button', { name: SAVE }));
+    // Assert
     await waitFor(() => expect(onValues.mock.calls[0][0]).toEqual({ tag_color: '#112233' }));
   });
 });

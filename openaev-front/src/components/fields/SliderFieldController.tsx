@@ -53,6 +53,8 @@ const SliderFieldController = ({
           showBounds={showBounds}
           value={[Number.isFinite(field.value) ? field.value : min]}
           onValueChange={([value]) => field.onChange(value)}
+          // Leaving the thumb marks the field touched even when it did not move; so does the end of a drag.
+          onBlur={field.onBlur}
           onValueCommit={field.onBlur}
         />
       )}
