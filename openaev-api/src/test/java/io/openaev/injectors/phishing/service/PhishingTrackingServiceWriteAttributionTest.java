@@ -11,9 +11,7 @@ import io.openaev.database.model.PhishingLandingPage;
 import io.openaev.database.model.PhishingResult;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
-import io.openaev.database.repository.InjectRepository;
 import io.openaev.database.repository.PhishingLandingPageRepository;
-import io.openaev.database.repository.PhishingResultRepository;
 import io.openaev.database.repository.UserRepository;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.InjectFixture;
@@ -44,9 +42,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 class PhishingTrackingServiceWriteAttributionTest extends IntegrationTest {
 
   @Autowired private PhishingTrackingService phishingTrackingService;
-  @Autowired private PhishingResultRepository phishingResultRepository;
   @Autowired private PhishingLandingPageRepository phishingLandingPageRepository;
-  @Autowired private InjectRepository injectRepository;
   @Autowired private UserRepository userRepository;
   @Autowired private InjectComposer injectComposer;
   @Autowired private UserComposer userComposer;
@@ -66,14 +62,10 @@ class PhishingTrackingServiceWriteAttributionTest extends IntegrationTest {
 
     @AfterEach
     void tearDown() {
-      if (created != null) {
-        phishingResultRepository.deleteById(created.getId());
-      }
-      if (landingPage != null) {
-        phishingLandingPageRepository.deleteById(landingPage.getId());
-      }
-      if (inject != null && injectRepository.existsById(inject.getId())) {
-        injectRepository.deleteById(inject.getId());
+      // The setup commits tenant B, and these fixtures read in a scope that holds no tenant, so
+      // row-by-row deletes match nothing. Deleting the tenant removes everything it holds.
+      if (tenantB != null) {
+        tenantHelper.deleteCommittedTenants(tenantB.getId());
       }
       if (user != null) {
         // Removing a user serializes its teams, tags and organization for the stream event, which
