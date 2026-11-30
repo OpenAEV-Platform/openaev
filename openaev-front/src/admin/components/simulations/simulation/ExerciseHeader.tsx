@@ -57,12 +57,10 @@ import {
   type Exercise,
   type Exercise as ExerciseType,
   type ExpectationsDriftOutput,
-  type HealthCheck,
   type Inject,
   type SimulationDetails,
   type Team,
 } from '../../../../utils/api-types';
-import { MESSAGING$ } from '../../../../utils/Environment';
 import { useAppDispatch } from '../../../../utils/hooks';
 import useDataLoader from '../../../../utils/hooks/useDataLoader';
 import { useAbility } from '../../../../utils/permissions/permissionsContext';
@@ -71,6 +69,7 @@ import useSimulationPermissions from '../../../../utils/permissions/useSimulatio
 import { truncate } from '../../../../utils/String';
 import HealthcheckIndicator from '../../common/healthchecks/HealthcheckIndicator';
 import isScopeLaunchBlocked from '../../common/healthchecks/scopeHealthcheck';
+import useHealthchecks, { latestInjectUpdate } from '../../common/healthchecks/useHealthchecks';
 import ExpectationsDriftIndicator from '../../common/injects/expectations/ExpectationsDriftIndicator';
 import { countDistinctInjectTargets } from '../../common/injects/utils';
 import ExploreInGraphButton from '../../graph/ExploreInGraphButton';
@@ -311,13 +310,10 @@ const ExerciseHeader = ({ onLoading, isLoading, autonomousRun = null }: {
     }),
   );
 
-  const [healthchecks, setHealthchecks] = useState<HealthCheck[]>([]);
   const [expectationsDrift, setExpectationsDrift] = useState<ExpectationsDriftOutput | null>(null);
   const [openConfiguration, setOpenConfiguration] = useState(false);
   const [configurationInitialTab, setConfigurationInitialTab] = useState<SimulationConfigurationTab>(SimulationConfigurationTab.TEAMS);
   const [openDateDialog, setOpenDateDialog] = useState(false);
-
-  const isScopeMissing = isSimulationChaining && isScopeLaunchBlocked(healthchecks);
 
   const canOpenConfiguration = permissions.canManage && !isSimulationChaining;
 
@@ -352,31 +348,24 @@ const ExerciseHeader = ({ onLoading, isLoading, autonomousRun = null }: {
     }
   }, [canOpenConfiguration, clearConfigurationQueryParam, location.search]);
 
-  // The combined selector above hands out a new `exercise` object on every store update (an inject
-  // status, team or article pushed by the stream): the refetches below depend on primitives that
-  // only move when the simulation or its inject set really changed.
+  // The selector hands out a new `exercise` on every store update: depend on values, not on it.
   const exerciseUpdatedAt = exercise.exercise_updated_at;
-  // Count the loaded injects list (fetchExerciseInjectsSimple), not
-  // `exercise.exercise_injects`: the GET /exercises/{id} SimulationDetails DTO
-  // does not carry an injects field, so that path always resolved to 0 after a
-  // reload (it only appeared to work right after a create when the redux entity
-  // was transiently patched). The injects list is what already feeds the asset
-  // counters below, so this keeps every hero counter on the same source.
+  // Counted from the injects list: the SimulationDetails DTO carries no injects.
   const injectsCount = injects?.length ?? 0;
   const enabledInjectsCount = injects?.filter((inject: Inject) => inject.inject_enabled).length ?? 0;
+  const injectsUpdatedAt = latestInjectUpdate(injects ?? []);
 
-  useEffect(() => {
-    const refreshHealthchecks = () => {
-      searchExerciseHealthchecks(exerciseId).then((result: { data: HealthCheck[] }) => setHealthchecks(result.data));
-    };
-    refreshHealthchecks();
-    // Step changes in the Logic tab touch none of the dependencies below: it signals them instead.
-    const subscription = MESSAGING$.refreshHealthchecks.subscribe(refreshHealthchecks);
-    return () => subscription.unsubscribe();
-  }, [exerciseId, exerciseUpdatedAt, injectsCount, enabledInjectsCount, workflowConfiguration]);
+  const healthchecks = useHealthchecks(exerciseId, searchExerciseHealthchecks, [
+    exerciseUpdatedAt,
+    injectsCount,
+    enabledInjectsCount,
+    injectsUpdatedAt,
+    workflowConfiguration ?? null,
+  ]);
+  const isScopeMissing = isSimulationChaining && isScopeLaunchBlocked(healthchecks);
 
   // Expectation drift between the injector contract templates and the inject
-  // content - recomputed when the simulation or its inject set changes.
+  // content - recomputed when the simulation or one of its injects changes.
   useEffect(() => {
     // The header survives simulation switches (no remount): a stale response from
     // the previous simulation must not overwrite the current one. simpleCall has
@@ -391,7 +380,7 @@ const ExerciseHeader = ({ onLoading, isLoading, autonomousRun = null }: {
     return () => {
       stale = true;
     };
-  }, [exerciseId, exerciseUpdatedAt, injectsCount]);
+  }, [exerciseId, exerciseUpdatedAt, injectsCount, injectsUpdatedAt]);
 
   const onRealignExpectations = async () => {
     await realignExerciseExpectations(exerciseId);

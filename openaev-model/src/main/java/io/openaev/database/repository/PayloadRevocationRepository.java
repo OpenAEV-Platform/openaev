@@ -29,15 +29,17 @@ public interface PayloadRevocationRepository extends JpaRepository<PayloadRevoca
 
   /**
    * Whether an enabled inject of the simulation runs a payload version revoked in the payload's
-   * tenant, answered in one statement instead of loading the injects.
+   * tenant, answered in one statement that stops at the first match instead of loading the injects.
    */
   @Query(
       """
-      SELECT count(r) > 0 FROM Inject i
-      JOIN i.injectorContract ic
-      JOIN ic.payload p
-      JOIN PayloadRevocation r ON r.payload = p AND r.tenant = p.tenant
-      WHERE i.exercise.id = :simulationId AND i.enabled = true
+      SELECT CASE WHEN EXISTS (
+        SELECT 1 FROM Inject i
+        JOIN i.injectorContract ic
+        JOIN ic.payload p
+        JOIN PayloadRevocation r ON r.payload = p AND r.tenant = p.tenant
+        WHERE i.exercise.id = :simulationId AND i.enabled = true
+      ) THEN true ELSE false END
       """)
   boolean existsForEnabledInjectOfSimulation(@Param("simulationId") String simulationId);
 
