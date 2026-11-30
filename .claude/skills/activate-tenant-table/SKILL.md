@@ -1201,8 +1201,9 @@ grep -rn "{EntityRepository}\.\(save\|saveAll\|saveAndFlush\)\|persist({entity}\
 ```
 
 Any save that creates a new entity without explicit tenant attribution is a
-**refused insert**: `tenant_id NOT NULL` fails the persist (a native insert that
-omits the column takes the default tenant's database default). Fix it (add
+**write in the wrong place or refused**: a persist with no tenant fails on
+`tenant_id NOT NULL`, and a native insert that omits the column takes the
+default tenant's database default and lands there silently. Fix it (add
 `tenantForWrite` + `setTenant`) before proceeding to go-live.
 This check catches paths that the Phase 1 inventory (which greps for readers)
 and the Phase 2 isolation test (which covers the main API only) can miss:

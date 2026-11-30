@@ -9,7 +9,7 @@ description: "Multi-tenancy conventions: tenant isolation, dual-scope, anti-patt
 
 | Tenant-scoped | Platform-level | Dual-scope (Settings, User, Role, Group) |
 |---------------|----------------|------------------------------------------|
-| `TenantBase` (no listener, no `@Filter`) | `Base` + `ModelBaseListener` | `DualScopeBase` + `ModelBaseListener` |
+| `TenantBase` + `ModelBaseListener` (no ambient-tenant listener, no `@Filter`) | `Base` + `ModelBaseListener` | `DualScopeBase` + `ModelBaseListener` |
 | `tenant_id NOT NULL` | No `tenant_id` | `tenant_id` **NULLABLE** |
 | Unique: composite `(field, tenant_id)` | Simple unique | Partial unique indexes |
 | Single service + single API | Single service + single API | Two services + two APIs |
