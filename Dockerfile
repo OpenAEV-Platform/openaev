@@ -121,6 +121,11 @@ RUN set -eu; \
     rm -f /usr/local/sbin/apt-fallback-mirror; \
     rm -rf /var/lib/apt/lists/*; \
     chmod -R a+rX /ms-playwright
+# The renderer uses only the Chromium installed above. Without this, Playwright.create() runs
+# Playwright's bare "install" at the first report, which downloads every browser (Firefox and
+# WebKit included) and fails the render on a platform without Internet access. Set after the
+# install step on purpose: the image must never be built without its Chromium.
+ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 
 # Set by CI to the built commit, exposed in the platform settings
 ARG OPENAEV_COMMIT
