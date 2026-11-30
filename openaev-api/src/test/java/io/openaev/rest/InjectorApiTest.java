@@ -701,7 +701,7 @@ public class InjectorApiTest extends IntegrationTest {
       // -- Arrange --
       String tenantA = TenantContext.getCurrentTenant();
 
-      // TenantBaseListener auto-sets tenant from TenantContext
+      // The tenant comes from TenantContext
       Injector injectorA = getInjector("Email Injector");
 
       Inject injectA = InjectFixture.getDefaultInject();
@@ -715,7 +715,7 @@ public class InjectorApiTest extends IntegrationTest {
       Tenant tenantB = tenantHelper.createTenantWithCurrentUser("TenantB-Injector");
       tenantHelper.switchToTenant(tenantB.getId(), em);
 
-      // TenantBaseListener auto-sets tenant B from TenantContext
+      // The tenant B comes from TenantContext
       getInjector("Email Injector");
 
       // Switch back to tenant A and reload the inject

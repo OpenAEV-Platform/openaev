@@ -52,7 +52,7 @@ class FindingServiceTest extends IntegrationTest {
   class TenantIsolation {
 
     // Switching tenants moves the v1 thread-local, which drives the injects this suite
-    // creates and the tenant TenantBaseListener stamps on a write, and the v2 GUC, which findings
+    // creates, and the v2 GUC, which findings
     // read through. Setting only the v1 side left this class asserting an isolation nothing
     // enforced: notBeReadableFromTenantY passed because, with an empty scope, NOTHING is
     // readable, including tenant X's own rows.

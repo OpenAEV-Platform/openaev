@@ -193,8 +193,7 @@ class AutonomousObjectiveTemplateHttpIsolationTest extends IntegrationTest {
       // Act
       listUnderHeader(tenantB);
 
-      // Assert: the write follows the header scope, not the default-tenant fallback the v1 listener
-      // stamped on this route.
+      // Assert: the write follows the header scope, not the default tenant of this route.
       assertThat(tenantIdsHoldingKey(BUILTIN_KEY))
           .as("a built-in seeded on the header route must be stamped with the header tenant only")
           .containsExactly(tenantB);

@@ -67,8 +67,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
  * the row's tenant itself: the parent's when the row is derived from one (a scenario launched as a
  * simulation, a duplicate, a coverage turned into a scenario), the request scope's otherwise (an
  * import with no parent, an autonomous run that provisions its own scenario). None of them may rely
- * on {@code TenantBaseListener}, which stamps the ambient {@link TenantContext} and goes away when
- * {@code exercises} and {@code scenarios} are activated.
+ * on the ambient {@link TenantContext}.
  *
  * <p>Both tables are armed for this class only. The class is deliberately NOT
  * {@code @Transactional}: each path runs in its own committed transaction under tenant A's v2
@@ -475,10 +474,10 @@ class ExerciseScenarioCreateTenantAttributionTest extends IntegrationTest {
 
   /**
    * Records, by name, the tenant each simulation and scenario carries when it is handed to the
-   * session to persist. It runs ahead of Hibernate's own persist listener, so ahead of {@code
-   * TenantBaseListener}: a tenant seen here was set by the code under test. The session factory is
-   * shared by every test of this Spring context and offers no way to remove a listener, so the
-   * recorder is prepended once and only keeps the first persist of each name.
+   * session to persist. It runs ahead of Hibernate's own persist listener: a tenant seen here was
+   * set by the code under test. The session factory is shared by every test of this Spring context
+   * and offers no way to remove a listener, so the recorder is prepended once and only keeps the
+   * first persist of each name.
    */
   static final class TenantAtPersistRecorder implements PersistEventListener {
 

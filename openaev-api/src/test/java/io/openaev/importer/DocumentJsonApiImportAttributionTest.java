@@ -32,12 +32,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The generic JSON:API importer persists documents reflectively and uploads their objects. With
- * {@code documents} activated the {@code TenantBaseListener} no longer stamps the row (a
- * non-nullable {@code tenant_id}), so the importer must attribute the document to the resolved
- * write tenant and store its object under the same tenant, independently of the ambient {@link
- * TenantContext} of the import thread. This pins both: with the ambient tenant set to a different
- * tenant than the write scope, the row and the object land under the write scope.
+ * The generic JSON:API importer persists documents reflectively and uploads their objects. The
+ * {@code tenant_id} of a document is non-nullable and nothing stamps it from the ambient tenant, so
+ * the importer must attribute the document to the resolved write tenant and store its object under
+ * the same tenant, independently of the ambient {@link TenantContext} of the import thread. This
+ * pins both: with the ambient tenant set to a different tenant than the write scope, the row and
+ * the object land under the write scope.
  *
  * <p>It does not arm {@code documents}: the attribution is the explicit write tenant (the listener
  * is gone), read back with a native query the statement inspector never rewrites, so arming would

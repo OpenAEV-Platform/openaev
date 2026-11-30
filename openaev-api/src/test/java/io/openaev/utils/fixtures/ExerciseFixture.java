@@ -138,10 +138,8 @@ public class ExerciseFixture {
   }
 
   /**
-   * Stamps the ambient tenant, which is what {@code TenantBaseListener} does for a simulation
-   * today. Once {@code exercises} is tenant-active the listener is gone from {@code Exercise}, so
-   * an unattributed simulation fails on the not-null tenant column; a test that needs another
-   * tenant overrides it.
+   * Stamps the ambient tenant: an unattributed simulation fails on the not-null tenant column. A
+   * test that needs another tenant overrides it.
    */
   private static Exercise newExercise() {
     Exercise exercise = new Exercise();

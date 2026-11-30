@@ -29,10 +29,10 @@ import org.hibernate.annotations.*;
 @Entity
 @Table(name = "attack_patterns")
 @EntityListeners(ModelBaseListener.class)
-// attack_patterns is fully on v2 (statement inspector + can_access_tenant); no v1 @Filter and no
-// TenantBaseListener. Neither must come back: the filter would add a second, thread-local source of
-// truth, and the listener would stamp the ambient tenant on a write that forgot to attribute itself
-// instead of failing on the NOT NULL column.
+// attack_patterns is fully on v2 (statement inspector + can_access_tenant); no v1 @Filter. It must
+// not
+// come back: the filter would add a second, thread-local source of truth. A write that forgets to
+// attribute itself fails on the NOT NULL column.
 public class AttackPattern implements TenantBase {
 
   @Id

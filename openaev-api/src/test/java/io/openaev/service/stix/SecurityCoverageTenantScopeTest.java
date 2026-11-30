@@ -316,8 +316,7 @@ class SecurityCoverageTenantScopeTest extends IntegrationTest {
           coverage.setExternalId(externalId);
           coverage.setExternalUrl("https://opencti.local/coverage/" + externalId);
           coverage.setContent("{\"type\": \"security-coverage\", \"id\": \"" + externalId + "\"}");
-          // TenantBaseListener no longer stamps the tenant (removed at v2 go-live): attribution
-          // is now explicit, same as the production write path in SecurityCoverageService.
+          // Attribution is explicit, same as the production write path in SecurityCoverageService.
           coverage.setTenant(new Tenant(tenantId));
           return securityCoverageRepository.save(coverage);
         });
@@ -333,8 +332,7 @@ class SecurityCoverageTenantScopeTest extends IntegrationTest {
           coverage.setExternalUrl("https://opencti.local/coverage/" + externalId);
           coverage.setContent("{\"type\": \"security-coverage\", \"id\": \"" + externalId + "\"}");
           coverage.setBundleHashMd5(bundleHashMd5);
-          // TenantBaseListener no longer stamps the tenant (removed at v2 go-live): attribution
-          // is now explicit, same as the production write path in SecurityCoverageService.
+          // Attribution is explicit, same as the production write path in SecurityCoverageService.
           coverage.setTenant(new Tenant(tenantId));
           return securityCoverageRepository.save(coverage);
         });

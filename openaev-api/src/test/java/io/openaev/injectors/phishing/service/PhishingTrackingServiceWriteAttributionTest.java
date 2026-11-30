@@ -31,13 +31,13 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * {@code phishing_results} is tenant-active, so {@code createResult} attributes the row's tenant
- * explicitly instead of relying on {@code TenantBaseListener}, and it takes that tenant from the
- * inject its caller already holds. {@code PhishingTrackingServiceIntegrationTest} exercises {@code
- * createResult} but never activates {@code phishing_results} and only ever runs in the default
- * tenant, so an attribution that fell back to the ambient {@link TenantContext} would still pass
- * there: the default-tenant fallback produces the same row either way. This class activates the
- * table, puts the inject in a tenant of its own and clears the ambient tenant entirely before
- * writing, then reads the row back by SQL - the one case the ambient tenant cannot get right.
+ * explicitly, and it takes that tenant from the inject its caller already holds. {@code
+ * PhishingTrackingServiceIntegrationTest} exercises {@code createResult} but never activates {@code
+ * phishing_results} and only ever runs in the default tenant, so an attribution that fell back to
+ * the ambient {@link TenantContext} would still pass there: the default-tenant fallback produces
+ * the same row either way. This class activates the table, puts the inject in a tenant of its own
+ * and clears the ambient tenant entirely before writing, then reads the row back by SQL - the one
+ * case the ambient tenant cannot get right.
  */
 @SpringBootTest
 @WithMockUser(isAdmin = true)
@@ -103,8 +103,7 @@ class PhishingTrackingServiceWriteAttributionTest extends IntegrationTest {
       inject = injectComposer.forInject(InjectFixture.getDefaultInject()).persist().get();
       landingPage = new PhishingLandingPage();
       landingPage.setName("wattr phishing landing page");
-      // Explicit, not left to PhishingLandingPage's own v1 TenantBaseListener (removed on the
-      // phishing_landing_pages activation): the fixture row needs a tenant of its own.
+      // Explicit: the fixture row needs a tenant of its own.
       landingPage.setTenant(tenantB);
       landingPage = phishingLandingPageRepository.save(landingPage);
       user = userComposer.forUser(UserFixture.getUserWithDefaultEmail()).persist().get();

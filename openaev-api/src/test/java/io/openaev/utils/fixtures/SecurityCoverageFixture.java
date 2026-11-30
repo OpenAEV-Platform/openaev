@@ -24,9 +24,8 @@ public class SecurityCoverageFixture {
     securityCoverage.setVulnerabilitiesRefs(new HashSet<>());
     securityCoverage.setIndicatorsRefs(new HashSet<>());
     securityCoverage.setBundleHashMd5(md5Hex(securityCoverage.getContent()));
-    // security_coverages is tenant-active and its TenantBaseListener was removed at go-live: stamp
-    // the tenant explicitly here, matching what the listener used to do, instead of leaving every
-    // call site to remember it. TenantContext.getCurrentTenant() never throws (defaults to
+    // security_coverages is tenant-active: stamp the tenant explicitly here rather than leaving
+    // every call site to remember it. TenantContext.getCurrentTenant() never throws (defaults to
     // Tenant.DEFAULT_TENANT_UUID), so this is safe even outside a request context.
     securityCoverage.setTenant(new Tenant(TenantContext.getCurrentTenant()));
     return securityCoverage;

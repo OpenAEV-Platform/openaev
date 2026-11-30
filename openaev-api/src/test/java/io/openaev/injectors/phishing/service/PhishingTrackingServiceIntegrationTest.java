@@ -100,8 +100,7 @@ class PhishingTrackingServiceIntegrationTest extends IntegrationTest {
   private PhishingLandingPage persistLandingPage() {
     PhishingLandingPage landingPage = new PhishingLandingPage();
     landingPage.setName("Test landing page");
-    // Explicit, not left to PhishingLandingPage's own v1 TenantBaseListener (removed on the
-    // phishing_landing_pages activation): this test runs with no tenant context of its own.
+    // Explicit: this test runs with no tenant context of its own.
     landingPage.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     rowTenantScope.write(
         Tenant.DEFAULT_TENANT_UUID, () -> phishingLandingPageRepository.save(landingPage));
