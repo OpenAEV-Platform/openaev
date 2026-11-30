@@ -421,7 +421,7 @@ class ComcheckPublicRouteTest extends IntegrationTest {
       // Act
       mvc.perform(get(COMCHECK_URI + "/" + statusId)).andExpect(status().isOk());
 
-      // Assert: the answer was served on this thread, and the count saw its connections
+      // Assert: the answer is served on this thread, and the count sees its connections
       assertThat(ConnectionWatchTestConfig.peakOnThisThread()).isEqualTo(1);
       assertThat(jdbc.queryForList(RECEIVE_DATE, java.sql.Timestamp.class, statusId))
           .hasSize(1)
