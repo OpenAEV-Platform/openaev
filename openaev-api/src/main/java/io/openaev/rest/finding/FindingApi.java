@@ -93,12 +93,15 @@ public class FindingApi extends RestBehavior {
       actionPerformed = Action.READ,
       resourceType = ResourceType.FINDING)
   @Operation(
-      summary = "Get the group-wide summary of a finding",
+      summary = "Get the summary of a finding",
       description = "Deprecated: read the finding and its occurrences instead.",
       deprecated = true)
   public ResponseEntity<FindingSummaryOutput> findingSummary(
       TxCtx ctx, @PathVariable @NotNull final String id) {
-    return ResponseEntity.ok(this.findingService.findingSummary(ctx, id));
+    Finding finding = this.findingService.finding(ctx, id);
+    return ResponseEntity.ok(
+        this.findingMapper.toFindingSummaryOutput(
+            finding, this.findingOccurrenceService.countOccurrences(id)));
   }
 
   // -- SEARCH --

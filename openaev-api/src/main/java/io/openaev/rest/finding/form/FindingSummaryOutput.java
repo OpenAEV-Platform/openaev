@@ -12,17 +12,15 @@ import lombok.Builder;
 import lombok.Data;
 
 /**
- * Group-wide summary of a finding, deduplicated across every occurrence sharing the same (type,
- * value) in the tenant. Unlike a single {@code Finding} row (one occurrence per inject), the dates
- * and counts here span the whole group, so the finding overview hero shows the true first/last seen
- * and the real impact spread (assets, teams, persons).
+ * Summary of a finding, which is one row per (type, value, location): its own dates, the number of
+ * its occurrences and what it is linked to.
  */
 @Data
 @Builder
 @JsonInclude(NON_NULL)
 public class FindingSummaryOutput {
 
-  @Schema(description = "Representative finding id used to resolve the (type, value) group")
+  @Schema(description = "Finding id")
   @JsonProperty("finding_id")
   private String id;
 
@@ -35,27 +33,27 @@ public class FindingSummaryOutput {
   @JsonProperty("finding_value")
   private String value;
 
-  @Schema(description = "First time this finding was seen across all occurrences")
+  @Schema(description = "First time the finding was seen")
   @JsonProperty("finding_first_seen")
   private Instant firstSeen;
 
-  @Schema(description = "Last time this finding was seen across all occurrences")
+  @Schema(description = "Last time the finding was seen")
   @JsonProperty("finding_last_seen")
   private Instant lastSeen;
 
-  @Schema(description = "Number of occurrences (one per inject that produced this finding)")
+  @Schema(description = "Number of occurrences (one per inject that produced the finding)")
   @JsonProperty("finding_occurrences")
   private long occurrences;
 
-  @Schema(description = "Number of distinct impacted assets across all occurrences")
+  @Schema(description = "Number of assets the finding is on")
   @JsonProperty("finding_assets_count")
   private long assetsCount;
 
-  @Schema(description = "Number of distinct impacted teams across all occurrences")
+  @Schema(description = "Number of teams linked to the finding")
   @JsonProperty("finding_teams_count")
   private long teamsCount;
 
-  @Schema(description = "Number of distinct impacted persons across all occurrences")
+  @Schema(description = "Number of persons linked to the finding")
   @JsonProperty("finding_users_count")
   private long usersCount;
 }

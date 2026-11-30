@@ -48,6 +48,7 @@ import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -1170,10 +1171,14 @@ class FindingApiTest extends IntegrationTest {
           .andExpect(jsonPath("$.content.[0].finding_value").value("8080"));
     }
 
-    @Test
+    // contains is what the asset group detail page sends
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(
+        value = Filters.FilterOperator.class,
+        names = {"eq", "contains"})
     @DisplayName("An asset groups filter matches a finding of a dynamic group member (#9850)")
-    void given_assetGroupsFilterOnDynamicGroup_should_returnFindingsOfItsMembers()
-        throws Exception {
+    void given_assetGroupsFilterOnDynamicGroup_should_returnFindingsOfItsMembers(
+        Filters.FilterOperator operator) throws Exception {
       // Arrange: a group with no static asset whose filter matches the hostname of savedEndpoint.
       String hostname = "dyn-finding-" + UUID.randomUUID();
       savedEndpoint.setHostname(hostname);
@@ -1211,25 +1216,27 @@ class FindingApiTest extends IntegrationTest {
       entityManager.clear();
 
       // Act & Assert: the dynamic group's member finding is returned, in list and distinct mode.
-      performCallbackRequest(FINDING_URI + "/search", assetGroupsInput(dynamicGroup.getId()))
+      performCallbackRequest(
+              FINDING_URI + "/search", assetGroupsInput(dynamicGroup.getId(), operator))
           .andExpect(jsonPath("$.totalElements").value(1))
           .andExpect(jsonPath("$.content.[0].finding_id").value(finding.getId()));
       performCallbackRequest(
-              FINDING_URI + "/search?distinct=true", assetGroupsInput(dynamicGroup.getId()))
+              FINDING_URI + "/search?distinct=true",
+              assetGroupsInput(dynamicGroup.getId(), operator))
           .andExpect(jsonPath("$.totalElements").value(1));
       // A group with no member filters every finding out.
-      performCallbackRequest(FINDING_URI + "/search", assetGroupsInput(emptyGroup.getId()))
+      performCallbackRequest(
+              FINDING_URI + "/search", assetGroupsInput(emptyGroup.getId(), operator))
           .andExpect(jsonPath("$.totalElements").value(0));
     }
 
-    private SearchPaginationInput assetGroupsInput(String assetGroupId) {
+    private SearchPaginationInput assetGroupsInput(
+        String assetGroupId, Filters.FilterOperator operator) {
       SearchPaginationInput input = new SearchPaginationInput();
       Filters.FilterGroup group = new Filters.FilterGroup();
       group.setMode(Filters.FilterMode.and);
       group.setFilters(
-          List.of(
-              buildFilter(
-                  "finding_asset_groups", Filters.FilterOperator.eq, List.of(assetGroupId))));
+          List.of(buildFilter("finding_asset_groups", operator, List.of(assetGroupId))));
       input.setFilterGroup(group);
       return input;
     }
@@ -1733,51 +1740,6 @@ class FindingApiTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("The summary reads first/last seen, not the row's update time (#9822)")
-    void summaryAggregate_readsLastSeenNotUpdateDate() {
-      scopeToAmbientTenant();
-      Finding detected =
-          findingComposer
-              .forFinding(FindingFixture.createDefaultTextFinding())
-              .withInject(injectWrapper)
-              .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
-              .persist()
-              .get();
-      Finding legacy =
-          findingComposer
-              .forFinding(FindingFixture.createDefaultTextFinding())
-              .withInject(injectWrapper2)
-              .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
-              .persist()
-              .get();
-
-      // A migration rewrote the detected row late: its update time is not a detection.
-      Instant rewrittenAt = Instant.parse("2026-11-24T22:28:00Z");
-      setFindingDates(detected.getId(), Instant.parse("2026-01-05T00:00:00Z"), rewrittenAt);
-      setFindingSeen(
-          detected.getId(),
-          Instant.parse("2026-01-01T00:00:00Z"),
-          Instant.parse("2026-03-02T00:00:00Z"));
-      // A row without first/last seen falls back to its creation and update times.
-      setFindingDates(
-          legacy.getId(),
-          Instant.parse("2026-02-01T00:00:00Z"),
-          Instant.parse("2026-02-02T00:00:00Z"));
-      setFindingSeen(legacy.getId(), null, null);
-
-      entityManager.flush();
-      entityManager.clear();
-
-      FindingRepository.FindingSeenAggregate seen =
-          findingRepository.findSeenAggregate(
-              detected.getType(), detected.getValueDisplay(), TenantContext.getCurrentTenant());
-
-      assertThat(seen.getOccurrences()).isEqualTo(2);
-      assertThat(seen.getFirstSeen()).isEqualTo(Instant.parse("2026-01-01T00:00:00Z"));
-      assertThat(seen.getLastSeen()).isEqualTo(Instant.parse("2026-03-02T00:00:00Z"));
-    }
-
-    @Test
     @DisplayName("Get, search and summary expose detection times, not write time (#9846)")
     void given_aWriteAfterTheLastDetection_should_exposeLastSeenOnGetSearchAndSummary()
         throws Exception {
@@ -1828,6 +1790,8 @@ class FindingApiTest extends IntegrationTest {
               .getContentAsString();
       assertThat(readInstant(summaryBody, "$.finding_last_seen")).isEqualTo(lastSeenT1);
       assertThat(readInstant(summaryBody, "$.finding_first_seen")).isEqualTo(firstSeen);
+      // The summary counts the occurrences of this finding, not the findings of the same value
+      assertThat(JsonPath.<Integer>read(summaryBody, "$.finding_occurrences")).isEqualTo(1);
     }
 
     @Test
@@ -1872,7 +1836,7 @@ class FindingApiTest extends IntegrationTest {
       // Arrange
       Finding finding =
           findingComposer
-              .forFinding(FindingFixture.createDefaultTextFinding())
+              .forFinding(findingOnSavedEndpoint())
               .withInject(injectWrapper)
               .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
               .persist()
@@ -1911,7 +1875,7 @@ class FindingApiTest extends IntegrationTest {
       // Arrange
       Finding finding =
           findingComposer
-              .forFinding(FindingFixture.createDefaultTextFinding())
+              .forFinding(findingOnSavedEndpoint())
               .withInject(injectWrapper)
               .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
               .persist()
@@ -1940,6 +1904,13 @@ class FindingApiTest extends IntegrationTest {
       assertThat(JsonPath.<String>read(body, "$.finding_asset_groups[0].asset_group_id"))
           .isEqualTo(savedAssetGroup.getId());
       assertThat(JsonPath.<String>read(body, "$.finding_updated_at")).isNotBlank();
+    }
+
+    // The asset of a finding is the one of its location
+    private Finding findingOnSavedEndpoint() {
+      Finding finding = FindingFixture.createDefaultTextFinding();
+      finding.setLocation(persistAssetLocation(savedEndpoint));
+      return finding;
     }
 
     private Instant readInstant(String json, String path) {

@@ -13,6 +13,7 @@ import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.ContractOutputType;
 import io.openaev.database.model.Finding;
+import io.openaev.database.model.FindingLocationKeys;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.Tenant;
 import io.openaev.service.finding.FindingOccurrenceService;
@@ -73,6 +74,7 @@ class FindingAssetGroupSinkTest extends IntegrationTest {
     jdbc.update("DELETE FROM findings_assets WHERE asset_id = ?", assetId);
     jdbc.update("DELETE FROM asset_groups_assets WHERE asset_id = ?", assetId);
     jdbc.update("DELETE FROM findings WHERE tenant_id = ?", tenantId);
+    jdbc.update("DELETE FROM finding_locations WHERE finding_location_asset_id = ?", assetId);
     jdbc.update("DELETE FROM assets WHERE tenant_id = ?", tenantId);
     jdbc.update("DELETE FROM injects_asset_groups WHERE asset_group_id = ?", assetGroupId);
     jdbc.update("DELETE FROM asset_groups WHERE tenant_id = ?", tenantId);
@@ -165,6 +167,23 @@ class FindingAssetGroupSinkTest extends IntegrationTest {
                       "INSERT INTO findings_assets (finding_id, asset_id) VALUES (:f, :a)")
                   .setParameter("f", findingId)
                   .setParameter("a", assetId)
+                  .executeUpdate();
+              // The asset of a finding is the one of its location, which the asset groups follow
+              String locationId = UUID.randomUUID().toString();
+              entityManager
+                  .createNativeQuery(
+                      "INSERT INTO finding_locations (finding_location_id,"
+                          + " finding_location_asset_id, finding_location_key)"
+                          + " VALUES (:l, :a, :k)")
+                  .setParameter("l", locationId)
+                  .setParameter("a", assetId)
+                  .setParameter("k", FindingLocationKeys.keyOf(assetId, null))
+                  .executeUpdate();
+              entityManager
+                  .createNativeQuery(
+                      "UPDATE findings SET finding_location_id = :l WHERE finding_id = :f")
+                  .setParameter("l", locationId)
+                  .setParameter("f", findingId)
                   .executeUpdate();
               // The same asset inside the asset group, which is a second, deeper association on the
               // same activated table: each group serializes its own assets as ids through
