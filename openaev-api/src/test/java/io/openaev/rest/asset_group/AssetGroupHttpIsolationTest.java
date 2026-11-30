@@ -13,7 +13,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.config.ProductionActiveTables;
 import io.openaev.rest.asset_group.form.AssetGroupInput;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.PaginationFixture;
@@ -28,8 +27,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -53,12 +50,6 @@ import org.springframework.transaction.annotation.Transactional;
 @WithMockUser(isAdmin = true)
 @DisplayName("asset_groups read and write isolation through the real HTTP endpoints")
 class AssetGroupHttpIsolationTest extends IntegrationTest {
-
-  @DynamicPropertySource
-  static void activeTables(DynamicPropertyRegistry registry) {
-    registry.add(
-        "openaev.tenant.active-tables", () -> String.join(",", ProductionActiveTables.names()));
-  }
 
   private static final String BY_ID = "/api/tenants/{tenantId}/asset_groups/{assetGroupId}";
 
@@ -199,8 +190,7 @@ class AssetGroupHttpIsolationTest extends IntegrationTest {
     // An unscoped create must be refused loudly rather than attributed to whichever tenant the v1
     // thread-local happens to hold. The refusal happens upstream, in TenantWriteScopeResolver,
     // before the row is ever built, so it is a 400 rather than a row quietly landing in the ambient
-    // tenant (AssetGroup still carries TenantBaseListener, which #7844 removes) or, once that
-    // listener is gone, a constraint violation on the NOT NULL tenant column.
+    // tenant or a constraint violation on the NOT NULL tenant column.
     AssetGroupInput input = new AssetGroupInput();
     input.setName("no-selector-" + UUID.randomUUID());
     mvc.perform(

@@ -7,7 +7,6 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.DetectionRemediation;
 import io.openaev.database.model.ExecutionTrace;
 import io.openaev.database.model.InjectorContract;
@@ -46,7 +45,6 @@ import io.openaev.utils.fixtures.tenants.TenantFixture;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.time.Instant;
 import java.util.List;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -94,16 +92,15 @@ class AttackPathExecutionDetailTest extends IntegrationTest {
   @BeforeEach
   void seed() {
     tenant = tenantRepository.save(TenantFixture.getTenant("ap-detail-tenant"));
-    // The remediation read is a Spring Data derived query subject to the tenant filter (unlike
-    // findById on the execution). Scope the thread so findByStepId resolves the seeded snapshot.
-    TenantContext.setCurrentTenant(tenant.getId());
-
     // A real persisted step: the remediation snapshot table has an FK step_id -> steps, and the
     // read resolves remediations by this step id.
     Step step = StepFixture.getDefaultStepExecution(StepStatus.READY);
     workflowComposer
         .forWorkflow(WorkflowFixture.getDefaultWorkflowExecution(WorkflowStatus.RUN))
-        .withSimulation(exerciseComposer.forExercise(ExerciseFixture.createDefaultExercise()))
+        .withSimulation(
+            exerciseComposer
+                .forExercise(ExerciseFixture.createDefaultExercise())
+                .withTenant(tenant))
         .withStep(stepComposer.forStep(step))
         .persist();
     stepId = step.getId();
@@ -115,10 +112,13 @@ class AttackPathExecutionDetailTest extends IntegrationTest {
             .forInjectorContract(
                 InjectorContractFixture.createDefaultInjectorContractWithExternalId(
                     "contract-ext-1"))
-            .withInjector(injectorFixture.getWellKnownOaevImplantInjector())
+            .withTenant(tenant)
+            .withInjector(injectorFixture.getWellKnownOaevImplantInjector(tenant.getId()))
             .withAttackPattern(
-                attackPatternComposer.forAttackPattern(
-                    AttackPatternFixture.createAttackPatternsWithExternalId("T1046")))
+                attackPatternComposer
+                    .forAttackPattern(
+                        AttackPatternFixture.createAttackPatternsWithExternalId("T1046"))
+                    .withTenant(tenant))
             .persist()
             .get();
 
@@ -131,13 +131,16 @@ class AttackPathExecutionDetailTest extends IntegrationTest {
     Payload payload =
         payloadComposer
             .forPayload(PayloadFixture.createDefaultCommand())
+            .withTenant(tenant)
             .withDetectionRemediation(
                 detectionRemediationComposer
                     .forDetectionRemediation(
                         DetectionRemediationFixture.createDefaultDetectionRemediation())
                     .withSecurityPlatform(
-                        securityPlatformComposer.forSecurityPlatform(
-                            SecurityPlatformFixture.createDefault("CrowdStrike Falcon", "EDR"))))
+                        securityPlatformComposer
+                            .forSecurityPlatform(
+                                SecurityPlatformFixture.createDefault("CrowdStrike Falcon", "EDR"))
+                            .withTenant(tenant)))
             .persist()
             .get();
     payloadId = payload.getId();
@@ -175,11 +178,6 @@ class AttackPathExecutionDetailTest extends IntegrationTest {
     linkFinding("credentials", "admin:secret123");
     linkFinding("cve", "CVE-2026-1");
     entityManager.flush();
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   private void linkFinding(String type, String value) {
@@ -247,7 +245,10 @@ class AttackPathExecutionDetailTest extends IntegrationTest {
     step.setData("{\"inject_id\": \"inj-detail-1\"}");
     workflowComposer
         .forWorkflow(WorkflowFixture.getDefaultWorkflowExecution(WorkflowStatus.RUN))
-        .withSimulation(exerciseComposer.forExercise(ExerciseFixture.createDefaultExercise()))
+        .withSimulation(
+            exerciseComposer
+                .forExercise(ExerciseFixture.createDefaultExercise())
+                .withTenant(tenant))
         .withStep(stepComposer.forStep(step))
         .persist();
     String stepId = step.getId();

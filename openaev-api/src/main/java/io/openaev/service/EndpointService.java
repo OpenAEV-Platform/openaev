@@ -16,6 +16,7 @@ import static java.time.Instant.now;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.config.OpenAEVConfig;
 import io.openaev.config.cache.LicenseCacheManager;
+import io.openaev.context.TxCtx;
 import io.openaev.database.audit.AuditLoggedService;
 import io.openaev.database.audit.IndexEvent;
 import io.openaev.database.audit.ModelBaseListener;
@@ -34,6 +35,7 @@ import io.openaev.service.settings.RuntimeSetting;
 import io.openaev.service.settings.RuntimeSettingsService;
 import io.openaev.utils.AgentUtils;
 import io.openaev.utils.FilterUtilsJpa;
+import io.openaev.utils.TxCtxScopeUtils;
 import io.openaev.utils.mapper.EndpointMapper;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import jakarta.annotation.Resource;
@@ -147,6 +149,11 @@ public class EndpointService implements AuditLoggedService {
   /** Builds an endpoint from its input and creates it under {@code tenantId}. */
   public Endpoint createEndpoint(
       @NotNull final EndpointInput input, @NotBlank final String tenantId) {
+    return createEndpoint(buildEndpoint(input, tenantId), tenantId);
+  }
+
+  public Endpoint buildEndpoint(
+      @NotNull final EndpointInput input, @NotBlank final String tenantId) {
     validateLinkedPersonInTenant(input.getLinkedPerson(), tenantId);
     Endpoint endpoint = new Endpoint();
     endpoint.setUpdateAttributes(input);
@@ -158,7 +165,7 @@ public class EndpointService implements AuditLoggedService {
     endpoint.setTags(
         iterableToSet(this.tagRepository.findAllByIdInTenant(input.getTagIds(), tenantId)));
     endpoint.setEoL(input.isEol());
-    return createEndpoint(endpoint, tenantId);
+    return endpoint;
   }
 
   /**
@@ -276,6 +283,13 @@ public class EndpointService implements AuditLoggedService {
     return endpoint(endpointId, tenantId);
   }
 
+  /** The endpoint of one of the tenants of the request scope, 404 when none holds it. */
+  public Endpoint endpointInScope(@NotNull final TxCtx ctx, @NotBlank final String endpointId) {
+    return this.endpointRepository
+        .findByIdAndTenantIdIn(endpointId, TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx))
+        .orElseThrow(() -> new ElementNotFoundException("Endpoint not found"));
+  }
+
   public Page<Endpoint> searchEndpoints(SearchPaginationInput searchPaginationInput) {
     return buildPaginationJPA(
         (Specification<Endpoint> specification, Pageable pageable) ->
@@ -311,19 +325,24 @@ public class EndpointService implements AuditLoggedService {
         Endpoint.class);
   }
 
-  public Endpoint updateEndpoint(
+  /**
+   * Applies the input to the endpoint of the request scope. The linked user and the tags resolve in
+   * the endpoint's own tenant.
+   */
+  public Endpoint buildUpdatedEndpoint(
+      @NotNull final TxCtx ctx,
       @NotBlank final String endpointId,
-      @NotNull final EndpointInput input,
-      @NotNull final String tenantId) {
+      @NotNull final EndpointInput input) {
+    Endpoint toUpdate = endpointInScope(ctx, endpointId);
+    String tenantId = toUpdate.getTenant().getId();
     validateLinkedPersonInTenant(input.getLinkedPerson(), tenantId);
-    Endpoint toUpdate = this.endpoint(endpointId, tenantId);
     toUpdate.setUpdateAttributes(input);
     AssetCategorizationValidator.validate(toUpdate.getCategory(), toUpdate.getSubcategory());
     ensureSeenIp(toUpdate);
     toUpdate.setEoL(input.isEol());
     toUpdate.setTags(
         iterableToSet(this.tagRepository.findAllByIdInTenant(input.getTagIds(), tenantId)));
-    return updateEndpoint(toUpdate);
+    return toUpdate;
   }
 
   // -- INSTALLATION AGENT --
@@ -419,7 +438,7 @@ public class EndpointService implements AuditLoggedService {
         endpointToSave.setIps(inputToUpdate.getIps());
         endpointToSave.setSeenIp(inputToUpdate.getSeenIp());
         endpointToSave.setMacAddresses(inputToUpdate.getMacAddresses());
-        // Set tenant explicitly so TenantBaseListener is not needed for this background path.
+        // Set tenant explicitly: this background path has no ambient tenant.
         endpointToSave.setTenant(new Tenant(tenantId));
         endpointsToSave.add(endpointToSave);
         agentToSave = new Agent();

@@ -23,15 +23,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 
 /**
  * The report renderer stores its output document under the generation's tenant, captured on the
- * request thread, not under the ambient {@link TenantContext} of the render thread. Once {@code
- * documents} is activated the {@code TenantBaseListener} no longer stamps the row, so {@code
- * storeDocument} attributes it explicitly and persists it through the background primitive ({@code
- * TxCtx.forTenant} via {@code TenantScopedJobRunner}). This pins that: with the ambient tenant set
- * to a different tenant than the job's, the row and its object still land under the job's tenant.
+ * request thread, not under the ambient {@link TenantContext} of the render thread. Nothing stamps
+ * the row from the ambient tenant, so {@code storeDocument} attributes it explicitly and persists
+ * it through the background primitive ({@code TxCtx.forTenant} via {@code TenantScopedJobRunner}).
+ * This pins that: with the ambient tenant set to a different tenant than the job's, the row and its
+ * object still land under the job's tenant.
  *
  * <p>Deliberately NOT {@code @Transactional}: {@code storeDocument} opens a background transaction
  * through the primitive, which refuses to run inside an active one (production runs it on the
@@ -45,7 +44,6 @@ import org.springframework.test.context.TestPropertySource;
  * setTenant} on the render thread (the persistence listener is gone since activation) and is read
  * back with raw JDBC, which the inspector never rewrites.
  */
-@TestPropertySource(properties = "openaev.tenant.active-tables=documents")
 @DisplayName("The report renderer attributes its output document to the generation tenant")
 class ReportDocumentAttributionTest extends IntegrationTest {
 

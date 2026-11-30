@@ -32,16 +32,13 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 
 /**
  * Converting a scenario to an exercise keeps each cloned document under the source document's
  * tenant. The clone copies the source with {@code BeanUtils.copyProperties}, which carries both the
- * id and the tenant, so the save is a merge of the existing row rather than an insert: {@code
- * TenantBaseListener.prePersist} never runs for it (and is gone entirely since {@code documents}
- * activated), and the row keeps its tenant whatever the ambient {@link TenantContext}. This pins
- * that the document attribution does not depend on the listener removed at {@code documents}
- * go-live.
+ * id and the tenant, so the save is a merge of the existing row rather than an insert: the row
+ * carries its tenant whatever the ambient {@link TenantContext}. This pins that the document
+ * attribution does not depend on the ambient tenant.
  *
  * <p>{@code @TestPropertySource} activates {@code documents} for this test only (the test classpath
  * keeps the allowlist empty), so the conversion runs against the statement inspector. The class is
@@ -56,7 +53,6 @@ import org.springframework.test.context.TestPropertySource;
  * and from any expected value, so that no ambient fallback can attribute the clone: only the
  * merge-carried tenant of the source can produce it.
  */
-@TestPropertySource(properties = "openaev.tenant.active-tables=documents")
 @WithMockUser(isAdmin = true)
 @DisplayName("Scenario to exercise conversion keeps documents under their source tenant")
 class ScenarioToExerciseDocumentAttributionTest extends IntegrationTest {

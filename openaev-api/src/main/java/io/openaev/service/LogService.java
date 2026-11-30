@@ -13,7 +13,6 @@ import io.openaev.config.SessionHelper;
 import io.openaev.config.ThreadPoolTaskLoggerConfig;
 import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.config.cache.LicenseRefreshedEvent;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.BannerMessage;
@@ -520,8 +519,7 @@ public class LogService {
     meta.setUrl(url);
     doc.setRequestMetadata(meta);
 
-    // Tenant context
-    doc.setTenantId(TenantContext.getCurrentTenant());
+    doc.setTenantId(requestContextData != null ? requestContextData.tenantId() : null);
 
     // User context
     doc.setUserId(resolveUserId());

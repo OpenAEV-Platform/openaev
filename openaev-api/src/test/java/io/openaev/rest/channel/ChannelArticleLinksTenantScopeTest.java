@@ -15,8 +15,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.database.model.Tenant;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -59,7 +58,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  */
 @WithMockUser(isAdmin = true)
 @DisplayName("Channel logo and article links are read in the tenant of their owner")
-class ChannelArticleLinksTenantScopeTest extends ProductionTablesIntegrationTest {
+class ChannelArticleLinksTenantScopeTest extends IntegrationTest {
 
   private static final String TENANT_HEADER = "X-Tenant-Ids";
   private static final String DEFAULT_TENANT = Tenant.DEFAULT_TENANT_UUID;
@@ -513,13 +512,10 @@ class ChannelArticleLinksTenantScopeTest extends ProductionTablesIntegrationTest
   }
 
   /**
-   * Header cases run with the ambient tenant of the header route, the default one: the tenant
-   * fixtures leave a tenant on the test thread, which the request thread of that route does not
-   * carry. Every seeded row is read back to confirm the tenant the case relies on.
+   * Header cases run with the ambient tenant of the header route, the default one. Every seeded row
+   * is read back to confirm the tenant the case relies on.
    */
   private void arrangeHeaderRoute() {
-    TenantContext.clearCurrentTenant();
-    assertEquals(DEFAULT_TENANT, TenantContext.getCurrentTenant());
     assertSeededTenants();
   }
 

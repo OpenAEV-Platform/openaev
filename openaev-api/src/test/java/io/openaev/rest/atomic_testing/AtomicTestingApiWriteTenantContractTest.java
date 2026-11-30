@@ -9,8 +9,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.database.model.Tenant;
 import io.openaev.integration.impl.injectors.email.EmailInjectorIntegrationFactory;
 import io.openaev.rest.atomic_testing.form.AtomicTestingInput;
@@ -44,7 +43,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @DisplayName(
     "AtomicTestingApi resolves the built-in contract in the write tenant, not the ambient one")
 @WithMockUser(isAdmin = true)
-class AtomicTestingApiWriteTenantContractTest extends ProductionTablesIntegrationTest {
+class AtomicTestingApiWriteTenantContractTest extends IntegrationTest {
 
   private static final String TENANT_IDS_HEADER = "X-Tenant-Ids";
 
@@ -81,11 +80,6 @@ class AtomicTestingApiWriteTenantContractTest extends ProductionTablesIntegratio
   void given_nonPrefixedRouteWithMemberTenantSelector_should_createInSelectedTenant()
       throws Exception {
     // -- ARRANGE --
-    // The request thread's ambient tenant is empty, exactly as a fresh request thread is: the
-    // non-prefixed route never sets it, so it falls back to the platform default.
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
-
     AtomicTestingInput input = InjectFixture.createAtomicTesting("write-tenant-contract", null);
 
     // -- ACT --
@@ -129,8 +123,6 @@ class AtomicTestingApiWriteTenantContractTest extends ProductionTablesIntegratio
                 String.class,
                 EMAIL_DEFAULT,
                 otherTenantId);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     AtomicTestingInput input = InjectFixture.createAtomicTesting("write-tenant-injector", null);
     input.setInjectorId(injectorId);
 

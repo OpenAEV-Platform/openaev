@@ -1,6 +1,5 @@
 package io.openaev.utils.fixtures.composers;
 
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.ExerciseRepository;
 import io.openaev.database.repository.InjectorContractRepository;
@@ -38,6 +37,11 @@ public class ExerciseComposer extends ComposerBase<Exercise> {
 
     public Composer(Exercise exercise) {
       this.exercise = exercise;
+    }
+
+    public Composer withTenant(Tenant tenant) {
+      this.exercise.setTenant(tenant);
+      return this;
     }
 
     public Composer withVariable(VariableComposer.Composer variableComposer) {
@@ -162,10 +166,10 @@ public class ExerciseComposer extends ComposerBase<Exercise> {
 
     @Override
     public Composer persist() {
-      // The listener now fails fast on an unattributed write; stamp the ambient tenant here when
-      // the caller left it unset, mirroring EndpointComposer and SecurityPlatformComposer.
+      // An unattributed write fails on the not-null tenant column: a row the test left without a
+      // tenant takes the default one. withTenant, or a tenant set on the entity, attributes it.
       if (exercise.getTenant() == null) {
-        exercise.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+        exercise.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
       }
       // The children below update the simulation once it is saved (its injects, articles, tags...):
       // those UPDATEs must run in the simulation's tenant scope.

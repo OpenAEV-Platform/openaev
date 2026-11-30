@@ -395,6 +395,8 @@ export interface AiTargetInput {
   asset_criticality?: "VERY_HIGH" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN";
   asset_description?: string;
   asset_external_reference?: string;
+  /** @uniqueItems true */
+  asset_markings?: string[];
   /** @minLength 1 */
   asset_name: string;
   asset_tags?: string[];
@@ -970,24 +972,6 @@ export interface AssetLinkOutput {
     | "USES";
 }
 
-export interface AssetMarkingsOutput {
-  /**
-   * Asset Id
-   * @minLength 1
-   */
-  asset_id: string;
-  /**
-   * Markings currently carried by the asset
-   * @uniqueItems true
-   */
-  asset_markings?: string[];
-  /**
-   * Asset name
-   * @minLength 1
-   */
-  asset_name: string;
-}
-
 export interface AssetOptionOutput {
   /** Product-facing asset category, used to group options in pickers */
   category?: string;
@@ -1168,10 +1152,6 @@ export interface AssetSnapshotOutput {
   asset_snapshot_id?: string;
   /** Frozen asset name. */
   asset_snapshot_name?: string;
-}
-
-export interface AssetUpdateMarkingsInput {
-  asset_markings: string[];
 }
 
 export interface AtomicInjectorContractOutput {
@@ -2828,12 +2808,9 @@ export interface CatalogInstallOutput {
 }
 
 export interface CatalogPayloadOutput {
-  catalog_payload_description?: string;
-  catalog_payload_domain?: string;
   /** @minLength 1 */
   catalog_payload_external_id: string;
   catalog_payload_name?: string;
-  catalog_payload_platforms: string[];
   /** @format date-time */
   catalog_payload_published_at?: string;
   /** @minLength 1 */
@@ -2874,18 +2851,6 @@ export interface CatalogScenarioRequirementOutput {
   /** @minLength 1 */
   requirement_name: string;
   requirement_status?: "NOT_DEPLOYED" | "NOT_RUNNING";
-}
-
-export interface CatalogScenarioVersionOutput {
-  catalog_scenario_changelog?: string;
-  /** @format int32 */
-  catalog_scenario_injects_count?: number;
-  catalog_scenario_main_focus?: string;
-  /** @format date-time */
-  catalog_scenario_published_at?: string;
-  catalog_scenario_severity?: string;
-  /** @minLength 1 */
-  catalog_scenario_version: string;
 }
 
 export interface CatalogSettingsInput {
@@ -4258,6 +4223,8 @@ export interface CveCreateInput {
    * @example 7.5
    */
   cve_cvss_v31: number;
+  /** Affected products and version ranges (NVD configurations). Absent: the stored ones are kept; empty: they are cleared */
+  cve_affected_products?: VulnerabilityAffectedProductInput[];
   /**
    * Date when action is due by CISA
    * @format date-time
@@ -6902,23 +6869,6 @@ export interface GlobalScoreBySimulationEndDate {
   simulation_end_date: string;
 }
 
-export interface Grant {
-  grant_group?: string;
-  /** @minLength 1 */
-  grant_id: string;
-  grant_name: "OBSERVER" | "PLANNER" | "LAUNCHER";
-  grant_resource?: string;
-  grant_resource_type?:
-    | "SCENARIO"
-    | "SIMULATION"
-    | "ATOMIC_TESTING"
-    | "AUTONOMOUS_RUN"
-    | "THREAT_ARSENAL"
-    | "PAYLOAD"
-    | "UNKNOWN";
-  listened?: boolean;
-}
-
 export interface GraphEdgeOutput {
   edge_id: string;
   edge_result?: "SUCCESS" | "PENDING" | "FAILED";
@@ -7030,21 +6980,6 @@ export interface GraphStartingPointOutput {
 
 export interface GraphStartingPointsOutput {
   starting_points: GraphStartingPointOutput[];
-}
-
-export interface Group {
-  group_auto_new_marking?: boolean;
-  group_default_user_assign?: boolean;
-  group_description?: string;
-  group_grants?: Grant[];
-  /** @minLength 1 */
-  group_id: string;
-  group_markings?: string[];
-  /** @minLength 1 */
-  group_name: string;
-  group_roles?: string[];
-  group_users?: string[];
-  listened?: boolean;
 }
 
 export interface GroupGrantInput {
@@ -7210,6 +7145,31 @@ export interface ImportPostSummary {
   available_sheets: string[];
   /** @minLength 1 */
   import_id: string;
+}
+
+export interface ImportReport {
+  import_columns: string[];
+  /** @format int32 */
+  import_created: number;
+  /** @format int32 */
+  import_ignored: number;
+  import_rows: ImportReportRow[];
+  /** @format int32 */
+  import_skipped: number;
+}
+
+export interface ImportReportRow {
+  import_row_params: Record<string, string>;
+  /** @format int32 */
+  import_row_position: number;
+  import_row_reason?:
+    | "MISSING_FIELD"
+    | "VALUE_TOO_LONG"
+    | "INVALID_VALUE"
+    | "CONFLICT"
+    | "INSUFFICIENT_ACCESS";
+  import_row_status: "CREATED" | "SKIPPED" | "IGNORED";
+  import_row_values: Record<string, string>;
 }
 
 export interface ImportResult {
@@ -7796,6 +7756,11 @@ export interface InjectOutput {
   inject_title: string;
   /** Type of the inject */
   inject_type?: string;
+  /**
+   * Last update date of the inject
+   * @format date-time
+   */
+  inject_updated_at?: string;
   /**
    * Count of users targeted by the inject
    * @format int64
@@ -8940,20 +8905,169 @@ export interface MapperConditionOutput {
   condition_value?: string;
 }
 
+export interface MarkedEndpointInput {
+  asset_category?:
+    | "HOST"
+    | "CONTAINER_WORKLOAD"
+    | "CLOUD_RESOURCE"
+    | "WEB_APPLICATION"
+    | "NETWORK_DEVICE"
+    | "MOBILE_DEVICE"
+    | "IOT_OT_DEVICE"
+    | "IDENTITY"
+    | "SAAS_APPLICATION"
+    | "AI_TARGET"
+    | "SECURITY_PLATFORM"
+    | "SOURCE_CODE"
+    | "GENERIC_ASSET";
+  asset_cloud_native_type?: string | null;
+  asset_cloud_provider?:
+    | "AWS"
+    | "AZURE"
+    | "GCP"
+    | "OCI"
+    | "ALIBABA"
+    | "KUBERNETES"
+    | "OTHER";
+  asset_cloud_region?: string | null;
+  asset_criticality?: "VERY_HIGH" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN";
+  asset_description?: string;
+  asset_external_reference?: string;
+  asset_hostname?: string;
+  asset_internet_facing?: boolean | null;
+  asset_ips?: string[];
+  asset_linked_person?: string | null;
+  asset_mac_addresses?: string[];
+  /** @uniqueItems true */
+  asset_markings?: string[];
+  asset_metadata?: Record<string, any>;
+  /** @minLength 1 */
+  asset_name: string;
+  asset_subcategory?:
+    | "SERVER"
+    | "WORKSTATION"
+    | "LAPTOP"
+    | "VIRTUAL_MACHINE"
+    | "HYPERVISOR"
+    | "MAINFRAME"
+    | "THIN_CLIENT"
+    | "CONTAINER"
+    | "CONTAINER_IMAGE"
+    | "KUBERNETES_POD"
+    | "KUBERNETES_CLUSTER"
+    | "KUBERNETES_NODE"
+    | "SERVERLESS_FUNCTION"
+    | "COMPUTE"
+    | "STORAGE"
+    | "DATABASE"
+    | "NETWORKING"
+    | "SERVERLESS"
+    | "CONTAINER_REGISTRY"
+    | "KUBERNETES"
+    | "IAM_PRINCIPAL"
+    | "SECRETS_KEY_MGMT"
+    | "MESSAGING_QUEUE"
+    | "ANALYTICS_DATA"
+    | "AI_ML_SERVICE"
+    | "IAC_TEMPLATE"
+    | "CLOUD_OTHER"
+    | "WEBSITE"
+    | "WEB_API"
+    | "SINGLE_PAGE_APP"
+    | "GRAPHQL_API"
+    | "WEB_SERVICE"
+    | "MICROSERVICE"
+    | "ROUTER"
+    | "SWITCH"
+    | "FIREWALL"
+    | "LOAD_BALANCER"
+    | "VPN_GATEWAY"
+    | "WIRELESS_AP"
+    | "PROXY"
+    | "DNS_SERVER"
+    | "DHCP_SERVER"
+    | "SAN_NAS"
+    | "NETWORK_OTHER"
+    | "SMARTPHONE"
+    | "TABLET"
+    | "IOT_SENSOR"
+    | "IP_CAMERA"
+    | "GATEWAY"
+    | "POINT_OF_SALE"
+    | "MEDIA_DEVICE"
+    | "PLC"
+    | "RTU"
+    | "HMI"
+    | "SCADA_HISTORIAN"
+    | "MEDICAL_DEVICE"
+    | "PRINTER_PERIPHERAL"
+    | "BUILDING_MGMT"
+    | "USER_ACCOUNT"
+    | "SERVICE_ACCOUNT"
+    | "GROUP"
+    | "ROLE"
+    | "SHARED_MAILBOX"
+    | "NON_HUMAN_IDENTITY"
+    | "SAAS_APP"
+    | "SAAS_TENANT"
+    | "LLM_MODEL"
+    | "AI_AGENT"
+    | "MCP_SERVER"
+    | "RAG_PIPELINE"
+    | "EDR"
+    | "XDR"
+    | "SIEM"
+    | "SOAR"
+    | "NDR"
+    | "ISPM"
+    | "EMAIL_SECURITY"
+    | "LLM_FIREWALL"
+    | "AI_GATEWAY"
+    | "VULNERABILITY_SCANNER"
+    | "CODE_REPOSITORY"
+    | "CI_CD_PIPELINE"
+    | "PACKAGE_REGISTRY"
+    | "SOFTWARE_PACKAGE"
+    | "CODE_OTHER";
+  asset_tags?: string[];
+  asset_url?: string | null;
+  endpoint_agent_version?: string;
+  endpoint_arch?: "x86_64" | "arm64" | "Unknown";
+  /** True if the endpoint is in an End of Life state */
+  endpoint_is_eol?: boolean;
+  endpoint_platform?:
+    | "Linux"
+    | "Windows"
+    | "MacOS"
+    | "Android"
+    | "iOS"
+    | "Container"
+    | "Service"
+    | "Generic"
+    | "Internal"
+    | "Unknown";
+}
+
 export interface MarkingDefinitionInput {
   /**
    * @minLength 1
    * @pattern ^#[0-9a-fA-F]{6}$
    */
   marking_definition_color: string;
-  /** @minLength 1 */
+  /**
+   * @minLength 0
+   * @maxLength 255
+   */
   marking_definition_definition: string;
   /**
    * @format int32
    * @min 0
    */
   marking_definition_order: number;
-  /** @minLength 1 */
+  /**
+   * @minLength 0
+   * @maxLength 255
+   */
   marking_definition_type: string;
 }
 
@@ -9106,6 +9220,16 @@ export interface NetworkTraffic {
     | "AI_ATTACK";
 }
 
+export interface NewsFeedItemMetadataOutput {
+  /**
+   * Key of the detail, as XTM Hub sends it
+   * @minLength 1
+   */
+  news_feed_item_metadata_key: string;
+  /** Value of the detail, as XTM Hub sends it */
+  news_feed_item_metadata_value: string;
+}
+
 export interface NewsFeedItemOutput {
   /**
    * Creation date of the item
@@ -9124,6 +9248,8 @@ export interface NewsFeedItemOutput {
   news_feed_item_id: string;
   /** Whether the item was read */
   news_feed_item_is_read: boolean;
+  /** Details XTM Hub sends with the item (description, image, authors...), all optional and sorted by key */
+  news_feed_item_metadata: NewsFeedItemMetadataOutput[];
   /** Tags of the item */
   news_feed_item_tags: string[];
   /**
@@ -9132,7 +9258,7 @@ export interface NewsFeedItemOutput {
    */
   news_feed_item_title: string;
   /** Type of the item, absent when OpenAEV no longer knows its type */
-  news_feed_item_type?: "RESOURCE_SCENARIO";
+  news_feed_item_type?: "RESOURCE_SCENARIO" | "BLOG_POST";
   /** Path of the item in XTM Hub, to append to the XTM Hub URL, absent when XTM Hub sent none */
   news_feed_item_url_path?: string;
 }
@@ -9143,16 +9269,18 @@ export interface NewsFeedSettingsInput {
    * @maxItems 50
    * @minItems 0
    */
-  news_feed_settings_subscribed_types: "RESOURCE_SCENARIO"[];
+  news_feed_settings_subscribed_types: ("RESOURCE_SCENARIO" | "BLOG_POST")[];
 }
 
 export interface NewsFeedSettingsOutput {
+  /** The news feed types XTM Hub provisions for the tenants in scope that serve the news feed, none when no tenant in scope does */
+  news_feed_settings_available_types: ("RESOURCE_SCENARIO" | "BLOG_POST")[];
   /** Whether a tenant in scope is registered on XTM Hub and has not lost its connectivity. A registered tenant that lost it still gets its news feed, but should be invited to reconnect */
   news_feed_settings_hub_connected: boolean;
   /** Whether the news feed is served by XTM Hub, that is a tenant in scope is registered. The preferences can only be changed when it is */
   news_feed_settings_hub_registered: boolean;
   /** The news feed types the current user is subscribed to */
-  news_feed_settings_subscribed_types: "RESOURCE_SCENARIO"[];
+  news_feed_settings_subscribed_types: ("RESOURCE_SCENARIO" | "BLOG_POST")[];
 }
 
 export interface NotificationBulkProcessingInput {
@@ -9865,25 +9993,6 @@ export interface PageFullTextSearchResult {
   totalPages?: number;
 }
 
-export interface PageGroup {
-  content?: Group[];
-  empty?: boolean;
-  first?: boolean;
-  last?: boolean;
-  /** @format int32 */
-  number?: number;
-  /** @format int32 */
-  numberOfElements?: number;
-  pageable?: PageableObject;
-  /** @format int32 */
-  size?: number;
-  sort?: SortObject;
-  /** @format int64 */
-  totalElements?: number;
-  /** @format int32 */
-  totalPages?: number;
-}
-
 export interface PageInjectResultOutput {
   content?: InjectResultOutput[];
   empty?: boolean;
@@ -10435,6 +10544,25 @@ export interface PageTeamOutput {
   totalPages?: number;
 }
 
+export interface PageTenantGroupOutput {
+  content?: TenantGroupOutput[];
+  empty?: boolean;
+  first?: boolean;
+  last?: boolean;
+  /** @format int32 */
+  number?: number;
+  /** @format int32 */
+  numberOfElements?: number;
+  pageable?: PageableObject;
+  /** @format int32 */
+  size?: number;
+  sort?: SortObject;
+  /** @format int64 */
+  totalElements?: number;
+  /** @format int32 */
+  totalPages?: number;
+}
+
 export interface PageTenantOutput {
   content?: TenantOutput[];
   empty?: boolean;
@@ -10628,7 +10756,7 @@ export interface PayloadCustomizationOutput {
 
 export interface PayloadCustomizationUpdateInput {
   /** Keep mine or take Filigran's, for every conflicting block */
-  update_choices?: Record<string, "KEEP_MINE" | "TAKE_APPLIED">;
+  update_choices?: Record<string, "KEEP_MINE" | "TAKE_APPLIED" | "EDIT">;
   /**
    * The Filigran version reviewed
    * @minLength 1
@@ -10648,11 +10776,12 @@ export interface PayloadCustomizationUpdateOutput {
 }
 
 export interface PayloadFieldUpdateOutput {
+  field_applied?: JsonNode;
   /** The value of the base version; empty when it has none */
   field_base?: JsonNode;
   /** The fields of a block conflict together: one choice settles them all */
   field_block: "EXECUTION" | "PLATFORMS";
-  field_filigran?: JsonNode;
+  field_local?: JsonNode;
   field_name:
     | "COMMAND_EXECUTOR"
     | "COMMAND_CONTENT"
@@ -10662,8 +10791,7 @@ export interface PayloadFieldUpdateOutput {
     | "ARGUMENTS"
     | "PREREQUISITES";
   /** What the update does with the field; a conflict needs a choice */
-  field_status: "TAKE_APPLIED" | "KEEP_MINE" | "CONFLICT";
-  field_yours?: JsonNode;
+  field_status: "TAKE_APPLIED" | "KEEP_MINE" | "CONFLICT" | "ADDED" | "REMOVED";
 }
 
 export interface PayloadInput {
@@ -11003,6 +11131,13 @@ export interface PayloadUpsertInput {
   payload_tags?: string[];
   /** @minLength 1 */
   payload_type: string;
+}
+
+export interface PayloadUsageCountOutput {
+  /** @minLength 1 */
+  payload_id: string;
+  /** @format int64 */
+  payload_usage_count: number;
 }
 
 export interface PayloadUsageMoveInput {
@@ -12113,6 +12248,8 @@ export interface RevokedInjectOutput {
   /** @minLength 1 */
   inject_action_id: string;
   /** @minLength 1 */
+  inject_action_name: string;
+  /** @minLength 1 */
   inject_id: string;
   /** @minLength 1 */
   inject_title: string;
@@ -12458,6 +12595,7 @@ export interface ScenarioBulkProcessingInput {
 
 export interface ScenarioCatalogStateOutput {
   scenario_catalog_state_last_update?: ScenarioRevisionOutput;
+  scenario_catalog_state_newer_version?: string;
   scenario_catalog_state_revoked: boolean;
 }
 
@@ -12469,7 +12607,6 @@ export interface ScenarioChallengesReader {
 
 export interface ScenarioChangeOutput {
   scenario_change_applied?: JsonNode;
-  scenario_change_base?: JsonNode;
   scenario_change_editable: boolean;
   scenario_change_element_kind: "SCENARIO" | "VARIABLES" | "INJECT";
   scenario_change_field_key?: string;
@@ -14042,6 +14179,22 @@ export interface TenantGroupCreateInput {
   group_name: string;
 }
 
+export interface TenantGroupGrantOutput {
+  grant_group?: string;
+  /** @minLength 1 */
+  grant_id: string;
+  grant_name: "OBSERVER" | "PLANNER" | "LAUNCHER";
+  grant_resource?: string;
+  grant_resource_type?:
+    | "SCENARIO"
+    | "SIMULATION"
+    | "ATOMIC_TESTING"
+    | "AUTONOMOUS_RUN"
+    | "THREAT_ARSENAL"
+    | "PAYLOAD"
+    | "UNKNOWN";
+}
+
 export interface TenantGroupMarkingsOutput {
   group_auto_new_marking?: boolean;
   /**
@@ -14059,6 +14212,21 @@ export interface TenantGroupMarkingsOutput {
    * @minLength 1
    */
   group_name: string;
+}
+
+export interface TenantGroupOutput {
+  group_auto_new_marking?: boolean;
+  group_default_user_assign?: boolean;
+  group_description?: string;
+  group_grants?: TenantGroupGrantOutput[];
+  /** @minLength 1 */
+  group_id: string;
+  /** @uniqueItems true */
+  group_markings?: string[];
+  /** @minLength 1 */
+  group_name: string;
+  group_roles?: string[];
+  group_users?: string[];
 }
 
 export interface TenantInput {
@@ -15001,6 +15169,36 @@ export interface VariableInput {
   variable_value?: string;
 }
 
+/** A product affected by a vulnerability and the affected version range */
+export interface VulnerabilityAffectedProductInput {
+  /**
+   * CPE 2.3 match criteria
+   * @example "cpe:2.3:a:google:chrome:*:*:*:*:*:*:*:*"
+   */
+  cpe?: string;
+  /**
+   * Product, as written in the CPE criteria
+   * @example "chrome"
+   */
+  product?: string;
+  /**
+   * Vendor, as written in the CPE criteria
+   * @example "google"
+   */
+  vendor?: string;
+  /**
+   * First fixed version: versions below it are affected
+   * @example "1.2.3"
+   */
+  version_end_excluding?: string;
+  /** Last affected version, included */
+  version_end_including?: string;
+  /** Lower bound of the affected versions, excluded */
+  version_start_excluding?: string;
+  /** First affected version, included */
+  version_start_including?: string;
+}
+
 export interface VulnerabilityBulkInsertInput {
   initial_dataset_completed?: boolean;
   /** @format int32 */
@@ -15020,6 +15218,8 @@ export interface VulnerabilityCreateInput {
    * @example 7.5
    */
   vulnerability_cvss_v31: number;
+  /** Affected products and version ranges (NVD configurations). Absent: the stored ones are kept; empty: they are cleared */
+  vulnerability_affected_products?: VulnerabilityAffectedProductInput[];
   /**
    * Date when action is due by CISA
    * @format date-time
@@ -15113,6 +15313,8 @@ export interface VulnerabilityOutput {
    * @example 7.8
    */
   vulnerability_cvss_v31: number;
+  /** Affected products and version ranges */
+  vulnerability_affected_products?: VulnerabilityAffectedProductInput[];
   /**
    * CISA required action due date
    * @format date-time
@@ -15184,6 +15386,8 @@ export interface VulnerabilitySimple {
 
 /** Payload to update a vulnerability */
 export interface VulnerabilityUpdateInput {
+  /** Affected products and version ranges (NVD configurations). Absent: the stored ones are kept; empty: they are cleared */
+  vulnerability_affected_products?: VulnerabilityAffectedProductInput[];
   /**
    * Date when action is due by CISA
    * @format date-time

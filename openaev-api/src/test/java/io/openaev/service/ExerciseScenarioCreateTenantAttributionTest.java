@@ -60,7 +60,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /**
@@ -68,8 +67,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
  * the row's tenant itself: the parent's when the row is derived from one (a scenario launched as a
  * simulation, a duplicate, a coverage turned into a scenario), the request scope's otherwise (an
  * import with no parent, an autonomous run that provisions its own scenario). None of them may rely
- * on {@code TenantBaseListener}, which stamps the ambient {@link TenantContext} and goes away when
- * {@code exercises} and {@code scenarios} are activated.
+ * on the ambient {@link TenantContext}.
  *
  * <p>Both tables are armed for this class only. The class is deliberately NOT
  * {@code @Transactional}: each path runs in its own committed transaction under tenant A's v2
@@ -81,7 +79,6 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
  * also asserts the tenant the row carried when it was handed to the session to persist, which is
  * before the listener runs: only an explicit attribution by the caller can set it there.
  */
-@TestPropertySource(properties = "openaev.tenant.active-tables=exercises,scenarios")
 @WithMockUser(isAdmin = true)
 @DisplayName("Simulation and scenario create paths attribute their own tenant")
 class ExerciseScenarioCreateTenantAttributionTest extends IntegrationTest {
@@ -212,10 +209,11 @@ class ExerciseScenarioCreateTenantAttributionTest extends IntegrationTest {
       // Arrange
       String exerciseId = seedExercise(tenantA);
 
-      // Act
+      // Act: the duplicate is reached from the tenant route only, in the scope of its tenant
       Exercise duplicate =
           tenantScopedJobRunner.supplyInTenant(
-              tenantA, () -> exerciseService.getDuplicateExercise(exerciseId));
+              tenantA,
+              () -> exerciseService.getDuplicateExercise(TxCtx.forTenant(tenantA), exerciseId));
 
       // Assert
       assertThat(duplicate.getId()).isNotEqualTo(exerciseId);
@@ -469,10 +467,10 @@ class ExerciseScenarioCreateTenantAttributionTest extends IntegrationTest {
 
   /**
    * Records, by name, the tenant each simulation and scenario carries when it is handed to the
-   * session to persist. It runs ahead of Hibernate's own persist listener, so ahead of {@code
-   * TenantBaseListener}: a tenant seen here was set by the code under test. The session factory is
-   * shared by every test of this Spring context and offers no way to remove a listener, so the
-   * recorder is prepended once and only keeps the first persist of each name.
+   * session to persist. It runs ahead of Hibernate's own persist listener: a tenant seen here was
+   * set by the code under test. The session factory is shared by every test of this Spring context
+   * and offers no way to remove a listener, so the recorder is prepended once and only keeps the
+   * first persist of each name.
    */
   static final class TenantAtPersistRecorder implements PersistEventListener {
 

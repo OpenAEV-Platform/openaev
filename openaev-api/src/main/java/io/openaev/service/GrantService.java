@@ -76,12 +76,18 @@ public class GrantService {
    * tenant (the plain route's {@code X-Tenant-Ids} naming a tenant other than the ambient one): the
    * query's own tenant parameter and the scope it runs under then always agree. Outside a
    * transaction there is no scope to narrow; every caller of this method runs inside one.
+   *
+   * <p>A view of platform rights only has no tenant: the grants count through a platform group
+   * alone, and the transaction is not narrowed to any tenant.
    */
   private boolean hasGrant(
       @NotBlank final String resourceId,
       @NotNull final User user,
       @NotNull final GRANT_TYPE grantType) {
     String tenantId = user.scopedTenantId();
+    if (tenantId == null) {
+      return hasPlatformGrant(resourceId, user, grantType);
+    }
     return tenantTx.executeOnCurrentTransaction(
         TxCtx.forTenant(tenantId), () -> hasGrant(resourceId, user, tenantId, grantType));
   }
@@ -89,10 +95,22 @@ public class GrantService {
   private boolean hasGrant(
       @NotBlank final String resourceId,
       @NotNull final User user,
-      final String tenantId,
+      @NotBlank final String tenantId,
       @NotNull final GRANT_TYPE grantType) {
     return this.grantRepository.existsByUserIdAndGroupTenantAndResourceIdAndNameIn(
         user.getId(), tenantId, resourceId, grantType.andHigher());
+  }
+
+  /**
+   * The grant lookup of a view of platform rights, which holds no tenant: only a platform group
+   * counts. Platform group rows carry no tenant, so a scope that names no tenant reads them.
+   */
+  private boolean hasPlatformGrant(
+      @NotBlank final String resourceId,
+      @NotNull final User user,
+      @NotNull final GRANT_TYPE grantType) {
+    return this.grantRepository.existsByUserIdAndGroupTenantAndResourceIdAndNameIn(
+        user.getId(), null, resourceId, grantType.andHigher());
   }
 
   /**

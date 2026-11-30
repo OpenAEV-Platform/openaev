@@ -11,8 +11,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.database.model.Document;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.DocumentRepository;
@@ -24,7 +23,6 @@ import io.openaev.utils.fixtures.InjectorContractFixture;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -45,13 +43,12 @@ import org.springframework.transaction.annotation.Transactional;
  * and the edit carries no tenant selector, so the request scope holds all of them. A document id of
  * another tenant is treated like an unknown one: the lookup refuses with a 404, the same way it
  * already does for a document id that does not exist at all. The links are read through {@code
- * injects_documents} on the test connection, which the statement inspector does not rewrite. The
- * class arms the production list.
+ * injects_documents} on the test connection, which the statement inspector does not rewrite.
  */
 @Transactional
 @WithMockUser(isAdmin = true)
 @DisplayName("An atomic testing links only the documents of its own tenant")
-class AtomicTestingDocumentLinkTenantTest extends ProductionTablesIntegrationTest {
+class AtomicTestingDocumentLinkTenantTest extends IntegrationTest {
 
   private static final String TENANT_HEADER = "X-Tenant-Ids";
   private static final String INJECT_DOCUMENTS =
@@ -76,13 +73,7 @@ class AtomicTestingDocumentLinkTenantTest extends ProductionTablesIntegrationTes
     documentInOther = saveDocument(otherTenant);
     documentInDefault = saveDocument(Tenant.DEFAULT_TENANT_UUID);
 
-    TenantContext.clearCurrentTenant();
     injectorContract = injectorContractFixture.getWellKnownSingleEmailContract().getId();
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -217,7 +208,5 @@ class AtomicTestingDocumentLinkTenantTest extends ProductionTablesIntegrationTes
                 "SELECT tenant_id FROM documents WHERE document_id = ?",
                 documentInOther))
         .containsExactly(otherTenant);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 }

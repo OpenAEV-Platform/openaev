@@ -14,7 +14,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.AttackPattern;
 import io.openaev.database.model.Cwe;
 import io.openaev.database.model.InjectorContract;
@@ -106,7 +105,7 @@ class ThreatArsenalImportFormatClosureTest extends IntegrationTest {
   @BeforeEach
   void beforeEach() {
     builtinConnectorRegistration.register(
-        openaevInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        openaevInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     domainComposer.reset();
     injectorContractComposer.reset();
     if (testUserHolder.isSet()) {
@@ -120,7 +119,7 @@ class ThreatArsenalImportFormatClosureTest extends IntegrationTest {
    *     cannot rebuild them under their exported ids.
    */
   private InjectorContract persistContract(boolean withUnkeyedTypes) {
-    String tenantId = TenantContext.getCurrentTenant();
+    String tenantId = Tenant.DEFAULT_TENANT_UUID;
     KillChainPhase phase =
         killChainPhaseRepository.save(
             KillChainPhaseFixture.getKillChainPhase(

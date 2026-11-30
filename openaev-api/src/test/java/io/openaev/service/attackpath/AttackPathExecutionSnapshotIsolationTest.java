@@ -12,6 +12,7 @@ import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectExpectationResult;
+import io.openaev.database.model.Injector;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Payload;
 import io.openaev.database.model.PreventionInjectExpectation;
@@ -43,6 +44,7 @@ import io.openaev.utils.fixtures.composers.StepComposer;
 import io.openaev.utils.fixtures.composers.WorkflowComposer;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -53,7 +55,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -73,9 +74,6 @@ import org.springframework.transaction.support.TransactionTemplate;
  * independently of any test transaction anyway), so cleanup below is explicit.
  */
 @CoversTenantIsolation({"attackpath_execution_collector", "attackpath_execution_remediation"})
-@TestPropertySource(
-    properties =
-        "openaev.tenant.active-tables=attackpath_execution_collector,attackpath_execution_remediation")
 @WithMockUser(isAdmin = true)
 @DisplayName(
     "attackpath_execution_collector / attackpath_execution_remediation read isolation at the"
@@ -253,8 +251,8 @@ class AttackPathExecutionSnapshotIsolationTest extends IntegrationTest {
   @Test
   @DisplayName("with no scope at all: the collector snapshot read fails closed")
   void given_noScopeSet_should_failClosedOnTheCollectorSnapshotRead() {
-    // Act & Assert - the control for the two tests above, on a different line than the
-    // active-tables property: those reads return rows BECAUSE a scope is set.
+    // Act & Assert - the control for the two tests above: those reads return rows BECAUSE a scope
+    // is set.
     assertThat(collectorRepository.findByExecutionIdAndTenantId(executionIdA, tenantA.getId()))
         .as("an active-table read with no tenant scope must return nothing")
         .isEmpty();
@@ -305,6 +303,8 @@ class AttackPathExecutionSnapshotIsolationTest extends IntegrationTest {
 
   private record SeededRun(String executionId, String stepId) {}
 
+  private record Graph(Endpoint endpoint, Agent agent, Inject inject, Step step) {}
+
   /**
    * Builds one endpoint/agent/payload/remediation graph under the given tenant and drives both
    * production write paths against it: {@code onRun} for the execution + remediation snapshot rows,
@@ -316,64 +316,90 @@ class AttackPathExecutionSnapshotIsolationTest extends IntegrationTest {
     // their own @BeforeEach, and a fixed id would collide with the previous test's row if its
     // @AfterEach cleanup ever lagged, causing a flaky duplicate-key failure unrelated to isolation.
     String suffix = suffixPrefix + "-" + UUID.randomUUID();
-    TenantContext.setCurrentTenant(tenant.getId());
 
-    Endpoint endpoint = EndpointFixture.createEndpoint("corp-dc-" + suffix);
-    endpoint.setHostname("corp-dc-" + suffix);
-    endpoint.setIps(new String[] {"10.0.0.5"});
-    endpoint.setPlatform(Endpoint.PLATFORM_TYPE.Windows);
-    endpoint.setTenant(tenant);
+    // The graph is written in the scope of the tenant that owns it, in one transaction.
+    Graph graph =
+        tenantTx.execute(
+            TxCtx.forTenant(tenant.getId()),
+            () -> {
+              Endpoint endpoint = EndpointFixture.createEndpoint("corp-dc-" + suffix);
+              endpoint.setHostname("corp-dc-" + suffix);
+              endpoint.setIps(new String[] {"10.0.0.5"});
+              endpoint.setPlatform(Endpoint.PLATFORM_TYPE.Windows);
+              endpoint.setTenant(tenant);
 
-    Agent agent =
-        AgentFixture.createDefaultAgentSession(executorFixture.getDefaultExecutor(tenant.getId()));
-    agent.setId("agt-" + suffix);
-    agent.setAsset(endpoint);
-    agent.setExecutedByUser("agent-" + suffix);
-    endpointComposer.forEndpoint(endpoint).withAgent(agentComposer.forAgent(agent)).persist();
+              Agent agent =
+                  AgentFixture.createDefaultAgentSession(
+                      executorFixture.getDefaultExecutor(tenant.getId()));
+              agent.setId("agt-" + suffix);
+              agent.setTenant(tenant);
+              agent.setAsset(endpoint);
+              agent.setExecutedByUser("agent-" + suffix);
+              endpointComposer
+                  .forEndpoint(endpoint)
+                  .withAgent(agentComposer.forAgent(agent))
+                  .persist();
 
-    var remediation = DetectionRemediationFixture.createDefaultDetectionRemediation();
-    remediation.setValues("remediation values " + suffix);
-    Payload payload =
-        payloadComposer
-            .forPayload(PayloadFixture.createDefaultCommand())
-            .withDetectionRemediation(
-                detectionRemediationComposer
-                    .forDetectionRemediation(remediation)
-                    .withSecurityPlatform(
-                        securityPlatformComposer.forSecurityPlatform(
-                            SecurityPlatformFixture.createDefault(
-                                "EDR platform " + suffix, "EDR"))))
-            .persist()
-            .get();
+              var remediation = DetectionRemediationFixture.createDefaultDetectionRemediation();
+              remediation.setValues("remediation values " + suffix);
+              Payload payload =
+                  payloadComposer
+                      .forPayload(PayloadFixture.createDefaultCommand())
+                      .withTenant(tenant)
+                      .withDetectionRemediation(
+                          detectionRemediationComposer
+                              .forDetectionRemediation(remediation)
+                              .withSecurityPlatform(
+                                  securityPlatformComposer
+                                      .forSecurityPlatform(
+                                          SecurityPlatformFixture.createDefault(
+                                              "EDR platform " + suffix, "EDR"))
+                                      .withTenant(tenant)))
+                      .persist()
+                      .get();
 
-    Exercise exercise = new Exercise();
-    exercise.setId(simulationId);
+              Exercise exercise = new Exercise();
+              exercise.setId(simulationId);
 
-    InjectorContract contract = InjectorContractFixture.createDefaultInjectorContract();
-    contract.setNeedsExecutor(true);
-    contract.setPayload(payload);
+              InjectorContract contract = InjectorContractFixture.createDefaultInjectorContract();
+              // The fixture links an injector of the default tenant: re-link it in the tenant.
+              List<Injector> injectors = new ArrayList<>(contract.getInjectors());
+              contract.clearInjectors();
+              contract.setTenant(tenant);
+              injectors.forEach(injector -> injector.setTenantId(tenant.getId()));
+              contract.addInjectors(injectors);
+              contract.setNeedsExecutor(true);
+              contract.setPayload(payload);
 
-    Inject inject = InjectFixture.getDefaultInject();
-    inject.setId("exec-" + suffix);
-    inject.setExercise(exercise);
-    inject.setTenant(tenant);
-    inject.setTitle("payload-" + suffix);
-    inject.setInjectorContract(contract);
-    inject.setAssets(List.of(endpoint));
+              Inject inject = InjectFixture.getDefaultInject();
+              inject.setId("exec-" + suffix);
+              inject.setExercise(exercise);
+              inject.setTenant(tenant);
+              inject.setTitle("payload-" + suffix);
+              inject.setInjectorContract(contract);
+              inject.setAssets(List.of(endpoint));
 
-    // The execution row freezes step.getStepTemplate().getId(), so a step with no template
-    // triggers a NullPointerException inside onRun: link one, as production always has.
-    StepComposer.Composer templateComposer =
-        stepComposer.forStep(StepFixture.getDefaultStepTemplate());
-    Step step = StepFixture.getDefaultStepTemplate();
-    workflowComposer
-        .forWorkflow(WorkflowFixture.getDefaultWorkflowTemplate())
-        .withSimulation(exerciseComposer.forExercise(ExerciseFixture.createDefaultExercise()))
-        .withStep(templateComposer)
-        .withStep(stepComposer.forStep(step).withStepTemplate(templateComposer))
-        .persist();
-
-    TenantContext.clearCurrentTenant();
+              // The execution row freezes step.getStepTemplate().getId(), so a step with no
+              // template
+              // triggers a NullPointerException inside onRun: link one, as production always has.
+              StepComposer.Composer templateComposer =
+                  stepComposer.forStep(StepFixture.getDefaultStepTemplate());
+              Step step = StepFixture.getDefaultStepTemplate();
+              workflowComposer
+                  .forWorkflow(WorkflowFixture.getDefaultWorkflowTemplate())
+                  .withSimulation(
+                      exerciseComposer
+                          .forExercise(ExerciseFixture.createDefaultExercise())
+                          .withTenant(tenant))
+                  .withStep(templateComposer)
+                  .withStep(stepComposer.forStep(step).withStepTemplate(templateComposer))
+                  .persist();
+              return new Graph(endpoint, agent, inject, step);
+            });
+    Endpoint endpoint = graph.endpoint();
+    Agent agent = graph.agent();
+    Inject inject = graph.inject();
+    Step step = graph.step();
 
     runAsTheExecutorWould(() -> ingestionService.onRun(inject, step, "cme"));
 

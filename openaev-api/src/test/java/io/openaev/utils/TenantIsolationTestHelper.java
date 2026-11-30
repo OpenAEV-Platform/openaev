@@ -164,13 +164,12 @@ public class TenantIsolationTestHelper {
    * (e.g. the platform default tenant), without creating a new one.
    *
    * <p>Prefer this over {@link #createTenantWithCapabilities} when the test must write under the
-   * ambient default tenant (e.g. {@code TenantContext.getCurrentTenant()}): creating a brand new
-   * tenant also runs the full onboarding chain ({@code ManagerFactory}, built-in injector/connector
-   * registration, ...), which can seed rows that collide with fixtures the test already created for
-   * the default tenant (e.g. a well-known injector ID shared across tenants). This method sets up
-   * the same Role → Group → User chain as {@link #createTenantWithCapabilities} but scoped to the
-   * tenant passed in, so the {@code AccessControlAspect} finds real capabilities without requiring
-   * {@code isAdmin = true}.
+   * default tenant: creating a brand new tenant also runs the full onboarding chain ({@code
+   * ManagerFactory}, built-in injector/connector registration, ...), which can seed rows that
+   * collide with fixtures the test already created for the default tenant (e.g. a well-known
+   * injector ID shared across tenants). This method sets up the same Role → Group → User chain as
+   * {@link #createTenantWithCapabilities} but scoped to the tenant passed in, so the {@code
+   * AccessControlAspect} finds real capabilities without requiring {@code isAdmin = true}.
    *
    * @param tenantId the existing tenant to grant membership and capabilities in
    * @param capabilities the capabilities to grant to the current user in this tenant
@@ -182,21 +181,18 @@ public class TenantIsolationTestHelper {
     tenantRepository.addUserToTenant(userId, tenantId);
     tenantMembershipCacheManager.evict(userId, tenantId);
 
-    // The role and group composers resolve the tenant via TenantContext.getCurrentTenant(), and a
-    // role of that tenant is writable only in a scope that holds it.
-    String previousTenantId = TenantContext.getCurrentTenant();
+    // A role of that tenant is writable only in a scope that holds it.
     String previousScope = currentScope();
-    TenantContext.setCurrentTenant(tenantId);
     setCurrentScope(previousScope.isEmpty() ? tenantId : previousScope + "," + tenantId);
     try {
       // Create a role with the requested capabilities using fixture + composer
       TenantRoleComposer.Composer roleComposer =
-          tenantRoleComposer.forRole(TenantRoleFixture.getRole(capabilities));
+          tenantRoleComposer.forRole(TenantRoleFixture.getRole(capabilities)).withTenant(tenantId);
 
       // Create a group in the tenant, assign the role and the user using fixture + composer
       var group = TenantGroupFixture.getGroup();
       group.setUsers(List.of(user));
-      tenantGroupComposer.forGroup(group).withRole(roleComposer).persist();
+      tenantGroupComposer.forGroup(group).withTenant(tenantId).withRole(roleComposer).persist();
 
       // Flush to DB and clear persistence context so that subsequent user loads
       // (e.g., userService.currentUser()) see the new group/role/capabilities
@@ -204,7 +200,6 @@ public class TenantIsolationTestHelper {
       entityManager.clear();
     } finally {
       setCurrentScope(previousScope);
-      TenantContext.setCurrentTenant(previousTenantId);
     }
   }
 
@@ -317,27 +312,6 @@ public class TenantIsolationTestHelper {
    */
   public void clearScope() {
     DefaultTenantScopeTestListener.setAmbientScope(entityManager, "");
-  }
-
-  /**
-   * Switches the current tenant context.
-   *
-   * @param tenantId the tenant ID to switch to
-   * @param entityManager the current {@link EntityManager}
-   */
-  public void switchToTenant(String tenantId, EntityManager entityManager) {
-    entityManager.flush();
-    entityManager.clear();
-    switchToTenantNoFlush(tenantId);
-  }
-
-  /**
-   * Switches the current tenant context.
-   *
-   * @param tenantId the tenant ID to switch to
-   */
-  public void switchToTenantNoFlush(String tenantId) {
-    TenantContext.setCurrentTenant(tenantId);
   }
 
   /**

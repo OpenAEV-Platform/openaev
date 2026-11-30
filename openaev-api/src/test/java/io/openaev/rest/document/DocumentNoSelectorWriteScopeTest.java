@@ -7,7 +7,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.service.MinioService;
 import io.openaev.utils.TenantIsolationTestHelper;
@@ -27,7 +26,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.mock.web.MockPart;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,7 +44,6 @@ import org.springframework.transaction.annotation.Transactional;
  * read. Objects written to real storage are removed in teardown.
  */
 @Transactional
-@TestPropertySource(properties = "openaev.tenant.active-tables=documents")
 @WithMockUser(isAdmin = true)
 @DisplayName("Document create resolves the write tenant from the caller when no selector is given")
 class DocumentNoSelectorWriteScopeTest extends IntegrationTest {
@@ -70,7 +67,6 @@ class DocumentNoSelectorWriteScopeTest extends IntegrationTest {
       }
     }
     uploadedObjects.clear();
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested

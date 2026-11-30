@@ -20,6 +20,7 @@ import com.azure.core.http.HttpClient;
 import com.azure.core.management.AzureEnvironment;
 import com.azure.identity.CredentialUnavailableException;
 import io.openaev.IntegrationTest;
+import io.openaev.config.ExpectsEmptyScopeReads;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.AzureEnvironments;
@@ -67,9 +68,6 @@ import reactor.core.publisher.Mono;
  * connection — never through the entity manager, whose SQL the statement inspector rewrites, which
  * would make the assertion agree with the code instead of checking it.
  *
- * <p>{@code secret_references} and {@code secrets} are live in production's {@code active-tables},
- * but the test classpath keeps the allowlist empty, hence the explicit property here.
- *
  * <p>{@code CREDENTIAL_ASSET} is required too: the local secrets provider is spawned only when that
  * preview feature is on ({@code LocalSecretsProviderIntegrationFactory#findRelatedInstances}
  * returns nothing otherwise), so without it every probe short-circuits on {@code
@@ -86,7 +84,6 @@ import reactor.core.publisher.Mono;
  */
 @TestPropertySource(
     properties = {
-      "openaev.tenant.active-tables=secret_references,secrets",
       "openaev.enabled-dev-features=CREDENTIAL_ASSET",
       // The mocked clouds of the sovereign endpoint tests listen on loopback.
       "openaev.credentials.endpoint-allow-internal-targets=true"
@@ -376,6 +373,7 @@ class CredentialConnectivityCheckJobIntegrationTest extends IntegrationTest {
           "tenant B's stored secret must not resolve under tenant A's scope");
     }
 
+    @ExpectsEmptyScopeReads("the due read with no scope is the subject: no credential is due")
     @Test
     @DisplayName("with no scope at all: no credential is due, not even the caller's own")
     void given_noScopeSet_should_failClosedOnTheDueCredentialsRead() {
@@ -387,8 +385,8 @@ class CredentialConnectivityCheckJobIntegrationTest extends IntegrationTest {
               .map(CredentialSecretReference::getId)
               .toList();
 
-      // Assert - the control for the two tests above, on a different line than the active-tables
-      // property: they return rows BECAUSE a scope is set, not because the query happens to match.
+      // Assert - the control for the two tests above: they return rows BECAUSE a scope is set, not
+      // because the query happens to match.
       assertTrue(
           dueWithNoScope.isEmpty(),
           "an active-table read with no tenant scope must return nothing at all");

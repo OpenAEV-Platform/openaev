@@ -206,7 +206,7 @@ public class User implements Base {
   @Schema(description = "Organization ID of the user", type = "string")
   public Organization getOrganization() {
     return organizationOfTenant(
-        organizationTenantId != null ? organizationTenantId : TenantContext.getCurrentTenant());
+        organizationTenantId != null ? organizationTenantId : scopedTenantId());
   }
 
   /**
@@ -219,6 +219,27 @@ public class User implements Base {
   @JsonIgnore
   @Getter(NONE)
   private String organizationTenantId;
+
+  /**
+   * The tenant whose groups count next to the platform groups, on a view built by {@code
+   * UserMapper#withRightsIn} for one decision; null on any other instance. Never set on an entity
+   * the persistence context or a lifecycle event holds. Never persisted, never serialized.
+   */
+  @Transient
+  @JsonIgnore
+  @Getter(NONE)
+  private String rightsTenantId;
+
+  /**
+   * True on a view built by {@code UserMapper#withPlatformRightsOnly} for the decision of a request
+   * whose scope names no tenant: only the platform groups count, and no tenant stands in for the
+   * missing one. Never set on an entity the persistence context or a lifecycle event holds. Never
+   * persisted, never serialized.
+   */
+  @Transient
+  @JsonIgnore
+  @Getter(NONE)
+  private boolean platformRightsOnly;
 
   /**
    * Loads the organizations of the user. Call it inside the scoped transaction of an endpoint that
@@ -263,6 +284,12 @@ public class User implements Base {
     }
   }
 
+  /**
+   * Global RBAC bypass, reserved to the root user ({@link #ADMIN_UUID}). Only {@code
+   * UserRepository.createSuperAdmin} sets it to {@code true}, once, when that user is first
+   * created. Never set it to {@code true} anywhere else: grant a role holding {@code BYPASS}
+   * instead.
+   */
   @Setter
   @Column(name = "user_admin")
   @JsonProperty("user_admin")
@@ -504,7 +531,7 @@ public class User implements Base {
    * access to tenant-scoped resources, not platform-only ones.
    */
   public boolean hasTenantBypass() {
-    String currentTenant = TenantContext.getCurrentTenant();
+    String currentTenant = scopedTenantId();
     if (currentTenant == null) {
       return false;
     }
@@ -543,13 +570,18 @@ public class User implements Base {
   }
 
   /**
-   * The tenant whose groups count for this user in the current request, next to platform groups.
-   * Capabilities, {@code user_grants} and the grant checks of the backend all resolve against it,
-   * so a grant applies in the tenant of the group that holds it, and everywhere for a platform
-   * group. Falls back to the default tenant, see {@link #scopedGroups()}.
+   * The tenant whose groups count for this user, next to platform groups. Capabilities, {@code
+   * user_grants} and the grant checks of the backend all resolve against it, so a grant applies in
+   * the tenant of the group that holds it, and everywhere for a platform group. On a view built for
+   * one decision it is the tenant of that view; on any other instance it is the ambient tenant,
+   * which falls back to the default tenant, see {@link #scopedGroups()}. Null on a view of platform
+   * rights only, whose groups are the platform ones.
    */
   public String scopedTenantId() {
-    return TenantContext.getCurrentTenant();
+    if (platformRightsOnly) {
+      return null;
+    }
+    return rightsTenantId != null ? rightsTenantId : TenantContext.getCurrentTenant();
   }
 
   @JsonProperty("user_capabilities")

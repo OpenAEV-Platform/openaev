@@ -1,9 +1,9 @@
 package io.openaev.service;
 
-import static io.openaev.utils.TxCtxScopeUtils.requestReadScope;
 import static io.openaev.utils.TxCtxScopeUtils.tenantIdsFromHTTPCtx;
 
 import io.openaev.aop.AccessControlAspect;
+import io.openaev.api.users.dto.UserMapper;
 import io.openaev.config.cache.TenantMembershipCacheManager;
 import io.openaev.context.AmbientTenantBridge;
 import io.openaev.context.TxCtx;
@@ -29,7 +29,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -99,10 +98,10 @@ public class PermissionService {
   private final TenantMembershipCacheManager tenantMembershipCacheManager;
 
   /**
-   * Resolves the resource with {@link TxCtx#missing()}, which {@code
-   * TxCtxScopeUtils#requestReadScope} reads as the ambient tenant alone. An {@code INJECT} is
-   * loaded inside a tenant scope the caller names, so it is refused here for every caller, an admin
-   * included: use {@link #hasPermissionInTenant} with the tenant of the inject.
+   * Resolves the resource with {@link TxCtx#missing()}, in the scope of the current transaction. An
+   * {@code INJECT} is loaded inside a tenant scope the caller names, so it is refused here for
+   * every caller, an admin included: use {@link #hasPermissionInTenant} with the tenant of the
+   * inject.
    *
    * @throws IllegalArgumentException when {@code resourceType} is {@link ResourceType#INJECT}
    */
@@ -129,32 +128,21 @@ public class PermissionService {
 
   /**
    * Prepares a check of one resource that {@link #hasPermission(User, Optional, CheckedResource)}
-   * then evaluates in each tenant of a request scope. Only the caller's capabilities and tenant
-   * bypass follow the tenant of an evaluation. The parent of a sub-resource does not: loading it
-   * goes through services that read through the ambient tenant and, for an autonomous run, settle
-   * its status from its simulation. So the parent is resolved at most once, by the first evaluation
-   * that needs it, and always in {@code resolutionTenant}. A parent whose own table is not yet
-   * v2-active (an inject) is instead loaded in {@code ctx}'s read scope, resolving to not found
-   * when it is outside it, since the ambient-tenant wrapping below does not reach a bare {@code
-   * findById}.
+   * then evaluates in each tenant of a request scope. Only the caller's rights follow the tenant of
+   * an evaluation. The parent of a sub-resource does not: it is resolved at most once, by the first
+   * evaluation that needs it, in the scope of the request's transaction, and an inject in {@code
+   * ctx}'s read scope. A parent outside that scope is not found.
    *
-   * @param ctx the request's tenant scope, used by a parent load that is not yet v2-active
-   * @param resolutionTenant the tenant ambient for the request, in which the parent is resolved
+   * @param ctx the request's tenant scope
    */
   public CheckedResource checkedResource(
-      TxCtx ctx,
-      String resolutionTenant,
-      String resourceId,
-      ResourceType resourceType,
-      Action action) {
+      TxCtx ctx, String resourceId, ResourceType resourceType, Action action) {
     return new CheckedResource(
         resourceId,
         resourceType,
         action,
         ctx,
-        () ->
-            ambientTenantBridge.callInTenant(
-                resolutionTenant, () -> resolveTarget(ctx, resourceId, resourceType, action)));
+        () -> resolveTarget(ctx, resourceId, resourceType, action));
   }
 
   /** The check of {@link #hasPermission(User, Optional, String, ResourceType, Action)}. */
@@ -197,30 +185,53 @@ public class PermissionService {
   }
 
   /**
-   * Whether {@code decision} holds in {@code tenantId}: while it runs, the caller's capabilities,
-   * tenant bypass and grants are the ones the caller holds in that tenant: a grant counts in the
-   * tenant of the group that holds it, and a platform group's grant in every tenant.
+   * The user with the capabilities, grants and tenant bypass its groups give in {@code tenantId},
+   * next to its platform groups: a grant counts in the tenant of the group that holds it, and a
+   * platform group's grant in every tenant. A view for one decision, never persisted: see {@link
+   * UserMapper#withRightsIn}.
    *
-   * <p>For a permission decision a handler takes in its own code, on rows it returns. Those rows
-   * follow the request scope, which can name several tenants, while the checks of this service read
-   * the caller's rights in the ambient tenant only: the tenant the {@code /api/tenants/{tenantId}/}
-   * route names, and the default tenant on the other routes. So the decision is taken in the tenant
-   * of the rows it gates.
-   *
-   * @param tenantId the tenant of the rows the decision gates
-   * @param decision a check of this service, such as {@link #hasCapabilityPermission}
+   * @param user the user the decision is about, as the request loaded it
+   * @param tenantId the tenant the decision is taken in
    */
-  public boolean holdsInTenant(@NotNull final String tenantId, final BooleanSupplier decision) {
-    return inTenant(tenantId, decision::getAsBoolean);
+  public User rightsIn(@NotNull final User user, @NotNull final String tenantId) {
+    return UserMapper.withRightsIn(user, tenantId);
   }
 
   /**
-   * Runs {@code work} with the caller's rights read in {@code tenantId}, as {@link #holdsInTenant}
-   * reads them for a single decision. For a handler that decides several rows of the same tenant:
-   * the tenant is entered once for the whole group instead of once per row.
+   * The user with the capabilities, grants and tenant bypass its platform groups give, for the
+   * decision of a request whose scope names no tenant: no tenant stands in for the missing one, so
+   * a group of the default tenant counts for nothing. A view for one decision, never persisted: see
+   * {@link UserMapper#withPlatformRightsOnly}.
    *
-   * @param tenantId the tenant of the rows the decisions gate
-   * @param work the decisions, and whatever they produce
+   * @param user the user the decision is about, as the request loaded it
+   */
+  public User platformRightsOf(@NotNull final User user) {
+    return UserMapper.withPlatformRightsOnly(user);
+  }
+
+  /**
+   * Whether {@code decision} holds for {@code caller} in {@code tenantId}, on the caller as {@link
+   * #rightsIn} gives it. For a permission decision a handler takes in its own code, on rows it
+   * returns: those rows follow the request scope, which can name several tenants, so the decision
+   * is taken in the tenant of the rows it gates.
+   *
+   * @param tenantId the tenant of the rows the decision gates
+   * @param caller the caller, as the request loaded it
+   * @param decision a check of this service on the caller it is given, such as {@link
+   *     #hasCapabilityPermission}
+   */
+  public boolean holdsInTenant(
+      @NotNull final String tenantId, @NotNull final User caller, final Predicate<User> decision) {
+    return decision.test(rightsIn(caller, tenantId));
+  }
+
+  /**
+   * Runs {@code work} with the ambient tenant set to {@code tenantId}. For the stream delivery
+   * only, whose serialization of a user reads the ambient tenant; a permission decision takes the
+   * caller as {@link #rightsIn} gives it instead.
+   *
+   * @param tenantId the tenant of the delivery
+   * @param work the delivery, and whatever it produces
    */
   public <T> T inTenant(@NotNull final String tenantId, final Supplier<T> work) {
     Objects.requireNonNull(tenantId, "tenantId must not be null");
@@ -228,10 +239,10 @@ public class PermissionService {
   }
 
   /**
-   * Whether {@code decision} holds in the ambient tenant and in every tenant of {@code ctx}, as
-   * {@link #holdsInTenant} evaluates it. For a decision taken before the rows are read, or on rows
-   * whose tenant is not known: they can come from any tenant of the scope. In the ambient tenant
-   * the decision is taken on the caller as {@link #callerInAmbientTenant} loads it.
+   * Whether {@code decision} holds in every tenant of {@code ctx}, as {@link #holdsInTenant}
+   * evaluates it. For a decision taken before the rows are read, or on rows whose tenant is not
+   * known: they can come from any tenant of the scope. A scope that names no tenant takes the
+   * decision on the caller's platform rights.
    *
    * @param ctx the request scope
    * @param caller the caller, as the request loaded it
@@ -240,38 +251,21 @@ public class PermissionService {
    */
   public boolean holdsInScope(
       @NotNull final TxCtx ctx, @NotNull final User caller, final Predicate<User> decision) {
-    return decision.test(callerInAmbientTenant(caller, ctx))
-        && tenantIdsFromHTTPCtx(ctx).stream()
-            .allMatch(tenantId -> holdsInTenant(tenantId, () -> decision.test(caller)));
-  }
-
-  /**
-   * The caller with the roles it holds in the ambient tenant. A request loads its caller in the
-   * scope of its transaction, which reads the roles of the tenants of {@code ctx} and the platform
-   * roles only. When the ambient tenant is outside that scope, as on the non-prefixed route whose
-   * {@code X-Tenant-Ids} header names a tenant other than the default one, the caller is loaded
-   * again with its roles read in the ambient tenant ({@link CallerRightsInTenant}); the data reads
-   * of the request keep their scope. The tenants of the scope need no such load, nor does an admin,
-   * whose flag is on its user row. With no transaction open, as in the access check of an endpoint
-   * whose method opens none ({@code Propagation.SUPPORTS}), there is no transaction to move, and
-   * the caller was loaded in the scope of its memberships already.
-   *
-   * @param caller the caller, as the request loaded it
-   * @param ctx the request scope
-   */
-  public User callerInAmbientTenant(@NotNull final User caller, final TxCtx ctx) {
-    if (!ambientRolesToLoad(caller, ctx)) {
-      return caller;
+    Set<String> tenantIds = tenantIdsFromHTTPCtx(ctx);
+    if (tenantIds.isEmpty()) {
+      return decision.test(platformRightsOf(caller));
     }
-    return callerRightsInTenant.loadInAmbientTenant(caller);
+    return tenantIds.stream().allMatch(tenantId -> holdsInTenant(tenantId, caller, decision));
   }
 
   /**
    * The user, as a response describes it in the ambient tenant, when the request's scope does not
-   * hold that tenant (see {@link #callerInAmbientTenant}): a view built by {@link
+   * hold that tenant, as on the non-prefixed route whose {@code X-Tenant-Ids} header names a tenant
+   * other than the default one: a view built by {@link
    * CallerRightsInTenant#describeInAmbientTenant}, whose capabilities and flags come from the
-   * groups it holds there. The user given is left untouched, serializing the groups of the
-   * request's own scope; a caller that does not reassign the result describes that scope.
+   * groups it holds there. An admin needs none, its flag is on its user row. The user given is left
+   * untouched, serializing the groups of the request's own scope; a caller that does not reassign
+   * the result describes that scope.
    *
    * @param user the user, as the request loaded it
    * @param ctx the request scope
@@ -292,10 +286,13 @@ public class PermissionService {
    * @param user the user, as the transaction loaded it
    */
   public User withRolesInAmbientTenant(@NotNull final User user) {
+    String ambientTenantId = user.scopedTenantId();
+    if (ambientTenantId == null) {
+      // A view of platform rights holds no ambient tenant: there are no roles of one to load.
+      return user;
+    }
     boolean memberOfAmbientTenant =
-        tenantMembershipCacheManager
-            .findTenantIdsByUserId(user.getId())
-            .contains(user.scopedTenantId());
+        tenantMembershipCacheManager.findTenantIdsByUserId(user.getId()).contains(ambientTenantId);
     if (!user.isAdmin()
         && memberOfAmbientTenant
         && TransactionSynchronizationManager.isActualTransactionActive()) {
@@ -305,35 +302,44 @@ public class PermissionService {
   }
 
   private boolean ambientRolesToLoad(User user, TxCtx ctx) {
+    String ambientTenantId = user.scopedTenantId();
+    if (ambientTenantId == null) {
+      // A view of platform rights holds no ambient tenant: there are no roles of one to load.
+      return false;
+    }
     boolean ambientRolesRead =
         !(ctx instanceof TxCtx.Restricted restricted)
-            || restricted.tenantIds().contains(user.scopedTenantId());
+            || restricted.tenantIds().contains(ambientTenantId);
     return !user.isAdmin()
         && !ambientRolesRead
         && TransactionSynchronizationManager.isActualTransactionActive();
   }
 
   /**
-   * Takes {@code decision} once in the ambient tenant and once in each tenant of {@code ctx}, as
-   * {@link #holdsInTenant} evaluates it. For a list whose rows can come from several tenants and
-   * whose decision, such as "every row, or only the granted ones", must hold in the tenant of each
-   * row.
+   * Takes {@code decision} once in each tenant of {@code ctx}, as {@link #holdsInTenant} evaluates
+   * it. For a list whose rows can come from several tenants and whose decision, such as "every row,
+   * or only the granted ones", must hold in the tenant of each row. A row of a tenant outside the
+   * scope gets the decision only when it holds in every tenant of the scope. A scope that names no
+   * tenant takes the decision once, on the caller's platform rights.
    *
    * @param ctx the request scope
    * @param caller the caller, as the request loaded it
    * @param decision a check of this service on the caller it is given, such as {@link
-   *     #hasCapabilityPermission}; in the ambient tenant it is given the caller as {@link
-   *     #callerInAmbientTenant} loads it
+   *     #hasCapabilityPermission}
    */
   public TenantDecision decideInEachTenant(
       @NotNull final TxCtx ctx, @NotNull final User caller, final Predicate<User> decision) {
-    Set<String> holding = new HashSet<>();
-    Set<String> notHolding = new HashSet<>();
-    for (String tenantId : tenantIdsFromHTTPCtx(ctx)) {
-      (holdsInTenant(tenantId, () -> decision.test(caller)) ? holding : notHolding).add(tenantId);
+    Set<String> tenantIds = tenantIdsFromHTTPCtx(ctx);
+    if (tenantIds.isEmpty()) {
+      return new TenantDecision(Set.of(), decision.test(platformRightsOf(caller)));
     }
-    return new TenantDecision(
-        holding, notHolding, decision.test(callerInAmbientTenant(caller, ctx)));
+    Set<String> holding = new HashSet<>();
+    for (String tenantId : tenantIds) {
+      if (holdsInTenant(tenantId, caller, decision)) {
+        holding.add(tenantId);
+      }
+    }
+    return new TenantDecision(holding, holding.size() == tenantIds.size());
   }
 
   /**
@@ -357,10 +363,7 @@ public class PermissionService {
     if (taken.everywhere() || taken.nowhere()) {
       return rows.apply(taken.everywhere());
     }
-    Specification<T> holdingRows =
-        taken.inAmbient()
-            ? Specification.not(tenantIn(taken.notHolding()))
-            : tenantIn(taken.holding());
+    Specification<T> holdingRows = tenantIn(taken.holding());
     return holdingRows
         .and(rows.apply(true))
         .or(Specification.not(holdingRows).and(rows.apply(false)));
@@ -408,29 +411,22 @@ public class PermissionService {
   }
 
   /**
-   * A decision taken in each tenant of a request scope and in the ambient tenant. The ambient
-   * answer applies to a row of a tenant outside the scope, which a table still isolated by the
-   * ambient tenant returns.
+   * A decision taken in each tenant of a request scope.
    *
    * @param holding the tenants of the scope where the decision holds
-   * @param notHolding the tenants of the scope where it does not
-   * @param inAmbient whether it holds in the ambient tenant
+   * @param everywhere whether it holds in every tenant of the scope, or, for a scope that names no
+   *     tenant, for the caller's platform rights
    */
-  public record TenantDecision(Set<String> holding, Set<String> notHolding, boolean inAmbient) {
+  public record TenantDecision(Set<String> holding, boolean everywhere) {
 
     /** Whether the decision holds for a row of {@code tenantId}. */
     public boolean holdsIn(String tenantId) {
-      return holding.contains(tenantId) || (inAmbient && !notHolding.contains(tenantId));
-    }
-
-    /** Whether it holds for a row of any tenant. */
-    public boolean everywhere() {
-      return inAmbient && notHolding.isEmpty();
+      return everywhere || holding.contains(tenantId);
     }
 
     /** Whether it holds for no row. */
     public boolean nowhere() {
-      return !inAmbient && holding.isEmpty();
+      return !everywhere && holding.isEmpty();
     }
   }
 
@@ -524,7 +520,7 @@ public class PermissionService {
 
     List<String> resourceIds =
         ResourceType.THREAT_ARSENAL.equals(resourceType) && resourceId != null
-            ? grantService.threatArsenalGrantResources(resourceId, requestReadScope(scope))
+            ? grantService.threatArsenalGrantResources(resourceId, decisionTenants(user, scope))
             : Collections.singletonList(resourceId);
     switch (action) {
       case READ:
@@ -536,6 +532,17 @@ public class PermissionService {
       default:
         return false;
     }
+  }
+
+  /**
+   * The tenants a grant lookup of {@code user} reads: the tenants of {@code scope}, or, for a scope
+   * that names none, the tenant the user's rights are read in. None for a view of platform rights
+   * only.
+   */
+  private static Set<String> decisionTenants(User user, TxCtx scope) {
+    Set<String> tenantIds = tenantIdsFromHTTPCtx(scope);
+    String rightsTenant = user.scopedTenantId();
+    return tenantIds.isEmpty() && rightsTenant != null ? Set.of(rightsTenant) : tenantIds;
   }
 
   boolean hasCapaPermission(

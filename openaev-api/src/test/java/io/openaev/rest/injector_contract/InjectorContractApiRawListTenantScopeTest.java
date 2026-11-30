@@ -6,8 +6,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 import com.jayway.jsonpath.JsonPath;
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.database.model.Tenant;
 import io.openaev.injectors.manual.ManualContract;
 import io.openaev.integration.impl.injectors.manual.ManualInjectorIntegrationFactory;
@@ -34,7 +33,7 @@ import org.springframework.test.web.servlet.MvcResult;
  */
 @DisplayName("The raw injector contract list follows the request's tenant scope")
 @WithMockUser(isAdmin = true)
-class InjectorContractApiRawListTenantScopeTest extends ProductionTablesIntegrationTest {
+class InjectorContractApiRawListTenantScopeTest extends IntegrationTest {
 
   @Autowired private MockMvc mvc;
   @Autowired private TenantIsolationTestHelper tenantHelper;
@@ -76,13 +75,10 @@ class InjectorContractApiRawListTenantScopeTest extends ProductionTablesIntegrat
   void given_callerOfTwoTenantsAndNoHeader_should_listTheSameIdOnce() throws Exception {
     // Arrange: the caller belongs to the default tenant and to B, both holding the built-in
     // contract under the same id (the one in B comes from setUp). With no header the scope is the
-    // whole membership while the
-    // ambient tenant stays the default one: TenantContext is set on the prefixed route only.
+    // whole membership.
     tenantHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);
     builtinConnectorRegistration.register(
         manualInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
 
     // Act
     MvcResult result = mvc.perform(get(INJECTOR_CONTRACT_URL).with(csrf())).andReturn();

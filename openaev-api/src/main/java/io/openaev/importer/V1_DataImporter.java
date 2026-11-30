@@ -364,9 +364,8 @@ public class V1_DataImporter implements Importer {
       prefix = "payload_";
     }
     importTags(ctx, importNode, prefix, baseIds);
-    // The imported documents are created off the write tenant and stored under it, so a removed
-    // TenantBaseListener never has to stamp them, and the create/update decision is scoped to the
-    // write tenant rather than the ambient filter.
+    // The imported documents are created off the write tenant and stored under it, and the
+    // create/update decision is scoped to the write tenant.
     Exercise savedExercise =
         Optional.ofNullable(importExercise(importNode, baseIds, suffix, writeTenant))
             .orElse(exercise);
@@ -3070,7 +3069,7 @@ public class V1_DataImporter implements Importer {
    * <ul>
    *   <li>(b) its injector type ({@code injector_contract_injector_type}) is present but no
    *       injector of that type exists on the target ({@link
-   *       InjectorService#injectorTypeExists(String)}); or
+   *       InjectorService#injectorTypeExists(String, String)}); or
    *   <li>(a) its injector contract is neither already present on the target for the current tenant
    *       ({@code existsByContractIdAndTenant} / previously resolved) nor resolvable read-only from
    *       the payload external id ({@link #resolveInjectorContractReadOnly}).
@@ -3101,17 +3100,19 @@ public class V1_DataImporter implements Importer {
 
     String injectTitle = getTextValue(dataJson, "inject_title");
 
+    // The import's write tenant answers every question below: the injector type and the contract
+    // id are looked up in the tenant the step is imported into, whatever the ambient tenant of the
+    // request is.
+    String writeTenant = tenantWriteScopeResolver.tenantForWrite(ctx, null);
+
     // (b) Injector of the referenced type must exist on the target instance.
     String injectorType = extractInjectorType(injectContractNode);
-    if (hasText(injectorType) && !injectorService.injectorTypeExists(injectorType)) {
+    if (hasText(injectorType) && !injectorService.injectorTypeExists(injectorType, writeTenant)) {
       return Optional.of(
           new SkippedWorkflowStep(SkippedWorkflowStepType.INJECTOR, injectTitle, injectorType));
     }
 
     // (a) Injector contract must already exist on the target or be resolvable read-only.
-    // The import's write tenant answers both questions: the contract id is looked up in the tenant
-    // the step is imported into, whatever the ambient tenant of the request is.
-    String writeTenant = tenantWriteScopeResolver.tenantForWrite(ctx, null);
     String injectorContractId = extractInjectorContractId(injectContractNode);
     boolean alreadyResolvable =
         (hasText(injectorContractId)

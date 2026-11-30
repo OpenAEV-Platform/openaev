@@ -20,8 +20,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.config.ProductionActiveTables;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Scenario;
@@ -42,8 +40,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -74,12 +70,6 @@ import org.springframework.transaction.annotation.Transactional;
 class SimulationScenarioListDecisionTenantTest extends IntegrationTest {
 
   private static final String TENANT_IDS_HEADER = "X-Tenant-Ids";
-
-  @DynamicPropertySource
-  static void activeTables(DynamicPropertyRegistry registry) {
-    registry.add(
-        "openaev.tenant.active-tables", () -> String.join(",", ProductionActiveTables.names()));
-  }
 
   @Autowired private MockMvc mvc;
   @MockitoSpyBean private PermissionService permissionService;
@@ -392,14 +382,8 @@ class SimulationScenarioListDecisionTenantTest extends IntegrationTest {
     return "$.content[?(@." + idField + " == '" + id + "')]";
   }
 
-  /**
-   * The non-prefixed route naming the default tenant and B. The ambient tenant is cleared first:
-   * fixtures leave one on the test thread, and the request must see production's fallback to the
-   * default tenant.
-   */
+  /** The non-prefixed route naming the default tenant and B. */
   private MockHttpServletRequestBuilder inBothTenants(MockHttpServletRequestBuilder request) {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     return request
         .header(TENANT_IDS_HEADER, Tenant.DEFAULT_TENANT_UUID + "," + tenantB)
         .contentType(MediaType.APPLICATION_JSON)
@@ -408,7 +392,6 @@ class SimulationScenarioListDecisionTenantTest extends IntegrationTest {
 
   /** B's tenant route. */
   private MockHttpServletRequestBuilder inB(MockHttpServletRequestBuilder request) {
-    TenantContext.clearCurrentTenant();
     return request.contentType(MediaType.APPLICATION_JSON).with(csrf());
   }
 

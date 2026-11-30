@@ -13,7 +13,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.ReportingContextType;
 import io.openaev.database.model.ReportingFormat;
 import io.openaev.database.model.ReportingGenerationStatus;
@@ -32,7 +31,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
@@ -52,7 +50,6 @@ import org.springframework.test.web.servlet.MockMvc;
  * auto-committing {@link JdbcTemplate}, so every read of the request is a statement the inspector
  * rewrites, and they are removed on teardown.
  */
-@TestPropertySource(properties = "openaev.tenant.active-tables=documents,reporting_generations")
 @WithMockUser(isAdmin = true)
 @DisplayName("Report output guard on a document, both routes")
 class DocumentReportOutputGuardScopeTest extends IntegrationTest {
@@ -88,14 +85,6 @@ class DocumentReportOutputGuardScopeTest extends IntegrationTest {
     createdTenants.add(tenantB);
     documentB = seedDocument(tenantB);
     seedSuccessfulGeneration(tenantB, documentB);
-    // Onboarding leaves the new tenant on the test thread; production has no ambient tenant on the
-    // non-prefixed route, where it falls back to the default one. Without this the test would run
-    // with B ambient and could not see the divergence at all.
-    TenantContext.clearCurrentTenant();
-    assertEquals(
-        DEFAULT_TENANT,
-        TenantContext.getCurrentTenant(),
-        "the ambient tenant must be the default one, as it is on the non-prefixed route");
   }
 
   @AfterEach
@@ -107,7 +96,6 @@ class DocumentReportOutputGuardScopeTest extends IntegrationTest {
     seededRows.clear();
     tenantHelper.deleteCommittedTenants(createdTenants.toArray(new String[0]));
     createdTenants.clear();
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested

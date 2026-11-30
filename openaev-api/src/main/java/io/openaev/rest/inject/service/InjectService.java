@@ -87,6 +87,8 @@ import io.openaev.utils.mapper.InjectMapper;
 import io.openaev.utils.mapper.InjectStatusMapper;
 import jakarta.annotation.Nullable;
 import jakarta.annotation.Resource;
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Subquery;
@@ -95,6 +97,7 @@ import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
 import java.util.*;
 import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
@@ -227,7 +230,11 @@ public class InjectService {
 
     // Get common attributes
     Injector injector = injectUtils.resolveInjector(input.getInjectorId(), injectorContract);
-    Inject inject = input.toInject(injectorContract, injector);
+    Inject inject =
+        input.toInject(
+            exercise != null ? exercise.getTenant() : scenario.getTenant(),
+            injectorContract,
+            injector);
     inject.setUser(this.userService.currentUser());
     inject.setTeams(
         fromIterable(teamRepository.findAllByIdInTenant(input.getTeams(), parentTenantId)));
@@ -305,6 +312,7 @@ public class InjectService {
       inject.setContent(
           injectorContractContentUtils.getDynamicInjectorContractFieldsForInject(injectorContract));
     }
+    injectorContractContentUtils.unwrapSingleChoiceValues(injectorContract, inject.getContent());
     checkAssetGroupReferences(injectorContract, inject.getContent(), parentTenantId);
 
     return inject;
@@ -406,7 +414,7 @@ public class InjectService {
    * of the three public entry points above carries its own.
    */
   private Optional<Inject> doFindInScope(final TxCtx ctx, final String injectId) {
-    Set<String> scope = TxCtxScopeUtils.requestReadScope(ctx);
+    Set<String> scope = TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
     return this.injectRepository
         .findById(injectId)
         .filter(inject -> scope.contains(inject.getTenant().getId()));
@@ -442,7 +450,7 @@ public class InjectService {
    */
   @Transactional(readOnly = true)
   public void requireInScopeForAgent(@NotNull final TxCtx ctx, final String injectId) {
-    Set<String> scope = TxCtxScopeUtils.requestReadScope(ctx);
+    Set<String> scope = TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
     boolean inScope =
         injectId != null
             && injectRepository.findTenantIdsByInjectIds(List.of(injectId)).stream()
@@ -669,6 +677,11 @@ public class InjectService {
   }
 
   private List<AssetToExecute> resolveAllTargetedAssets(Inject inject) {
+    return resolveAllTargetedAssets(inject, this.assetGroupService::assetsFromAssetGroup);
+  }
+
+  private List<AssetToExecute> resolveAllTargetedAssets(
+      Inject inject, Function<String, List<Asset>> assetsOfGroup) {
     List<AssetToExecute> assetToExecutes = new ArrayList<>();
 
     inject.getAssets().forEach(asset -> assetToExecutes.add(new AssetToExecute(asset)));
@@ -677,8 +690,7 @@ public class InjectService {
         .getAssetGroups()
         .forEach(
             assetGroup -> {
-              List<Asset> assetsFromGroup =
-                  this.assetGroupService.assetsFromAssetGroup(assetGroup.getId());
+              List<Asset> assetsFromGroup = assetsOfGroup.apply(assetGroup.getId());
 
               assetsFromGroup.forEach(
                   asset -> {
@@ -1207,6 +1219,8 @@ public class InjectService {
       input.setDependsDuration(inject.getDependsDuration());
     }
     inject.setUpdateAttributes(input);
+    injectorContractContentUtils.unwrapSingleChoiceValues(
+        inject.getInjectorContract().orElse(null), inject.getContent());
     checkAssetGroupReferences(
         inject.getInjectorContract().orElse(null), inject.getContent(), inject.getTenant().getId());
 
@@ -1806,50 +1820,79 @@ public class InjectService {
 
       // Get allowed grant types
       List<Grant.GRANT_TYPE> allowedGrantTypes = grantType.andHigher();
-
-      // Create subquery for accessible scenarios
-      Subquery<String> accessibleScenarios =
-          SpecificationUtils.accessibleResourcesSubquery(
-              query,
-              cb,
-              currentUser.getId(),
-              currentUser.scopedTenantId(),
-              Grant.GRANT_RESOURCE_TYPE.SCENARIO,
-              allowedGrantTypes);
-      // Create subquery for accessible simulations
-      Subquery<String> accessibleSimulations =
-          SpecificationUtils.accessibleResourcesSubquery(
-              query,
-              cb,
-              currentUser.getId(),
-              currentUser.scopedTenantId(),
-              Grant.GRANT_RESOURCE_TYPE.SIMULATION,
-              allowedGrantTypes);
-      // Create subquery for accessible atomic testings
-      Subquery<String> accessibleAtomicTestings =
-          SpecificationUtils.accessibleResourcesSubquery(
-              query,
-              cb,
-              currentUser.getId(),
-              currentUser.scopedTenantId(),
-              Grant.GRANT_RESOURCE_TYPE.ATOMIC_TESTING,
-              allowedGrantTypes);
+      // A grant counts in the tenant of the group that holds it: the tenant of the inject.
+      Expression<String> injectTenant = root.get("tenant").get("id");
 
       return cb.or(
           // Case 1: atomic test (no parents, direct grant required)
           cb.and(
               cb.isNull(root.get("scenario")),
               cb.isNull(root.get("exercise")),
-              root.get("id").in(accessibleAtomicTestings)),
+              grantedOn(
+                  query,
+                  cb,
+                  currentUser,
+                  Grant.GRANT_RESOURCE_TYPE.ATOMIC_TESTING,
+                  allowedGrantTypes,
+                  root.get("id"),
+                  injectTenant)),
           // Case 2: linked to a scenario, and user has access
           cb.and(
               cb.isNotNull(root.get("scenario")),
-              root.get("scenario").get("id").in(accessibleScenarios)),
+              grantedOn(
+                  query,
+                  cb,
+                  currentUser,
+                  Grant.GRANT_RESOURCE_TYPE.SCENARIO,
+                  allowedGrantTypes,
+                  scenarioIdPath,
+                  injectTenant)),
           // Case 3: linked to a simulation, and user has access
           cb.and(
               cb.isNotNull(root.get("exercise")),
-              root.get("exercise").get("id").in(accessibleSimulations)));
+              grantedOn(
+                  query,
+                  cb,
+                  currentUser,
+                  Grant.GRANT_RESOURCE_TYPE.SIMULATION,
+                  allowedGrantTypes,
+                  exerciseIdPath,
+                  injectTenant)));
     };
+  }
+
+  /**
+   * Whether the user holds a grant on {@code resourceId}: through a platform group, which counts in
+   * every tenant, or through a group of {@code resourceTenant}. Both sets of grants are read once
+   * per statement, not once per row of the outer query.
+   */
+  private static Predicate grantedOn(
+      CriteriaQuery<?> query,
+      CriteriaBuilder cb,
+      User currentUser,
+      Grant.GRANT_RESOURCE_TYPE resourceType,
+      List<Grant.GRANT_TYPE> allowedGrantTypes,
+      Expression<String> resourceId,
+      Expression<String> resourceTenant) {
+    Subquery<String> platformGrants =
+        SpecificationUtils.accessibleResourcesSubquery(
+            query,
+            cb,
+            currentUser.getId(),
+            SpecificationUtils.GrantGroups.PLATFORM,
+            resourceType,
+            allowedGrantTypes);
+    Subquery<String> tenantGrants =
+        SpecificationUtils.accessibleResourcesSubquery(
+            query,
+            cb,
+            currentUser.getId(),
+            SpecificationUtils.GrantGroups.KEYED_BY_TENANT,
+            resourceType,
+            allowedGrantTypes);
+    return cb.or(
+        resourceId.in(platformGrants),
+        SpecificationUtils.tenantKey(cb, resourceId, resourceTenant).in(tenantGrants));
   }
 
   /**
@@ -1969,9 +2012,48 @@ public class InjectService {
       return null;
     }
 
-    List<Collector> collectors =
-        this.collectorService.securityPlatformCollectors(inject.getTenant().getId());
+    List<HealthCheck> healthChecks =
+        new ArrayList<>(
+            runChecksWithoutRevocation(
+                inject,
+                this.collectorService.securityPlatformCollectors(inject.getTenant().getId()),
+                this.injectorService.findAll(),
+                this.assetGroupService::assetsFromAssetGroup));
+    healthChecks.addAll(healthCheckUtils.runRevocationChecks(List.of(inject)));
+    return healthChecks;
+  }
+
+  /**
+   * The checks of every given inject, as {@link #runChecks(Inject)} returns them, in one list. The
+   * collectors, the injectors and the assets of each asset group are loaded once for all the
+   * injects, and the payload revocation check runs once over all of them: it reports the revoked
+   * payload once, whichever inject runs it.
+   */
+  public List<HealthCheck> runChecksOfInjects(final List<Inject> injects) {
     List<Injector> injectors = this.injectorService.findAll();
+    Map<String, List<Collector>> collectorsByTenantId = new HashMap<>();
+    Map<String, List<Asset>> assetsByAssetGroupId = new HashMap<>();
+    List<HealthCheck> healthChecks = new ArrayList<>();
+    for (Inject inject : injects) {
+      healthChecks.addAll(
+          runChecksWithoutRevocation(
+              inject,
+              collectorsByTenantId.computeIfAbsent(
+                  inject.getTenant().getId(), this.collectorService::securityPlatformCollectors),
+              injectors,
+              assetGroupId ->
+                  assetsByAssetGroupId.computeIfAbsent(
+                      assetGroupId, this.assetGroupService::assetsFromAssetGroup)));
+    }
+    healthChecks.addAll(healthCheckUtils.runRevocationChecks(injects));
+    return healthChecks;
+  }
+
+  private List<HealthCheck> runChecksWithoutRevocation(
+      Inject inject,
+      List<Collector> collectors,
+      List<Injector> injectors,
+      Function<String, List<Asset>> assetsOfGroup) {
     List<HealthCheck> healthChecks = new ArrayList<>();
 
     healthChecks.addAll(
@@ -1994,11 +2076,11 @@ public class InjectService {
         healthCheckUtils.runExecutorChecks(
             inject,
             toAgentsAndAgentlessAssets(
-                new ResolvedAssetsToExecute(resolveAllTargetedAssets(inject), Set.of()))));
+                new ResolvedAssetsToExecute(
+                    resolveAllTargetedAssets(inject, assetsOfGroup), Set.of()))));
     healthChecks.addAll(healthCheckUtils.runCollectorChecks(inject, collectors));
     healthChecks.addAll(healthCheckUtils.runAllInjectorChecks(inject, injectors));
     healthChecks.addAll(healthCheckUtils.runContentChecks(inject));
-    healthChecks.addAll(healthCheckUtils.runRevocationChecks(List.of(inject)));
 
     return healthChecks;
   }
@@ -2070,7 +2152,7 @@ public class InjectService {
         if (operationId == null && page.getTotalElements() > 0) {
           operationId =
               bulkOperationMonitor.start(
-                  "create", "injects", (int) page.getTotalElements() * scenarios.size());
+                  ctx, "create", "injects", (int) page.getTotalElements() * scenarios.size());
         }
         List<InjectInput> injectInputs = toInjectInputs(page.getContent(), locale);
         if (!injectInputs.isEmpty()) {

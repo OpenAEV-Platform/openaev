@@ -1,13 +1,10 @@
 package io.openaev.rest.tenancy;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
-import io.openaev.database.model.Tenant;
 import io.openaev.service.MinioService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -25,7 +22,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
@@ -47,7 +43,6 @@ import org.springframework.test.web.servlet.MockMvc;
  * auto-committing {@link JdbcTemplate}, so every read of the request is a statement the inspector
  * rewrites, and removed on teardown with the MinIO objects.
  */
-@TestPropertySource(properties = "openaev.tenant.active-tables=documents")
 @WithMockUser(isAdmin = true)
 @DisplayName("A logo reached through an image endpoint holds the parent's tenant on both routes")
 class DocumentAssociationScopeTest extends IntegrationTest {
@@ -72,10 +67,6 @@ class DocumentAssociationScopeTest extends IntegrationTest {
     jdbc = new JdbcTemplate(dataSource);
     tenantA = tenantHelper.createTenantWithCurrentUser("assoc-scope-a").getId();
     tenantB = tenantHelper.createTenantWithCurrentUser("assoc-scope-b").getId();
-    // The tenant fixtures leave a tenant on the test thread; the request thread of the header
-    // route carries none, so the ambient tenant falls back to the default one there.
-    TenantContext.clearCurrentTenant();
-    assertEquals(Tenant.DEFAULT_TENANT_UUID, TenantContext.getCurrentTenant());
   }
 
   @AfterEach
@@ -94,7 +85,6 @@ class DocumentAssociationScopeTest extends IntegrationTest {
     }
     seededRows.clear();
     tenantHelper.deleteCommittedTenants(tenantA, tenantB);
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested

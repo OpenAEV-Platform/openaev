@@ -6,13 +6,11 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.rest.collector.form.CollectorCreateInput;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
 import org.hibernate.Session;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -34,7 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 @WithMockUser(isAdmin = true)
 @DisplayName("collector_types write isolation through the real HTTP endpoint, both routes")
-class CollectorTypeHttpIsolationTest extends ProductionTablesIntegrationTest {
+class CollectorTypeHttpIsolationTest extends IntegrationTest {
 
   private static final String TENANT_COLLECTOR_URI = "/api/tenants/{tenantId}/collectors";
 
@@ -48,11 +46,6 @@ class CollectorTypeHttpIsolationTest extends ProductionTablesIntegrationTest {
   void seedTwoTenants() throws Exception {
     tenantA = tenantHelper.createTenantWithCurrentUser("collector-type-iso-a").getId();
     tenantB = tenantHelper.createTenantWithCurrentUser("collector-type-iso-b").getId();
-  }
-
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   private MockMultipartFile inputPart(CollectorCreateInput input) {
@@ -98,7 +91,6 @@ class CollectorTypeHttpIsolationTest extends ProductionTablesIntegrationTest {
       "via the X-Tenant-Ids header: registering a collector attributes its collector_types row"
           + " to the header tenant")
   void createViaHeaderAttributesCollectorTypeToHeaderTenant() throws Exception {
-    TenantContext.clearCurrentTenant();
     String typeName = "openaev_iso_header_" + System.currentTimeMillis();
 
     CollectorCreateInput input = new CollectorCreateInput();

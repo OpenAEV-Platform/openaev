@@ -20,9 +20,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.architecture.CoversTenantIsolation;
-import io.openaev.config.ProductionActiveTables;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.model.Tag;
 import io.openaev.database.model.Tenant;
@@ -73,8 +71,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.test.web.servlet.MockMvc;
@@ -83,16 +79,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 @TestInstance(PER_CLASS)
 @Transactional
-// The context arms the production list, executors included, so the AgentExecutorJoin nested test
+// The statement inspector gates the executors table, so the AgentExecutorJoin nested test
 // exercises the eager agent-to-executor join with the rewrite production applies.
 @CoversTenantIsolation("asset_agent_jobs")
 class EndpointApiTest extends IntegrationTest {
-
-  @DynamicPropertySource
-  static void activeTables(DynamicPropertyRegistry registry) {
-    registry.add(
-        "openaev.tenant.active-tables", () -> String.join(",", ProductionActiveTables.names()));
-  }
 
   @Autowired private MockMvc mvc;
   @Autowired private TagRepository tagRepository;
@@ -287,7 +277,7 @@ class EndpointApiTest extends IntegrationTest {
     EndpointRegisterInput registerInput =
         createWindowsEndpointRegisterInput(List.of(tag.getId()), externalReference);
     Endpoint endpoint = new Endpoint();
-    endpoint.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+    endpoint.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     endpoint.setUpdateAttributes(registerInput);
     endpoint.setIps(EndpointMapper.setIps(registerInput.getIps()));
     endpoint.setMacAddresses(EndpointMapper.setMacAddresses(registerInput.getMacAddresses()));
@@ -310,7 +300,7 @@ class EndpointApiTest extends IntegrationTest {
             null,
             null,
             null,
-            TenantContext.getCurrentTenant());
+            Tenant.DEFAULT_TENANT_UUID);
 
     // --EXECUTE--
     String response =
@@ -341,7 +331,7 @@ class EndpointApiTest extends IntegrationTest {
     EndpointRegisterInput registerInput =
         createWindowsEndpointRegisterInput(List.of(tag.getId()), externalReference);
     Endpoint endpoint = new Endpoint();
-    endpoint.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+    endpoint.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     endpoint.setUpdateAttributes(registerInput);
     endpoint.setIps(EndpointMapper.setIps(registerInput.getIps()));
     endpoint.setMacAddresses(EndpointMapper.setMacAddresses(registerInput.getMacAddresses()));
@@ -355,7 +345,7 @@ class EndpointApiTest extends IntegrationTest {
             null,
             null,
             null,
-            TenantContext.getCurrentTenant());
+            Tenant.DEFAULT_TENANT_UUID);
 
     // --EXECUTE--
     String response =
@@ -383,7 +373,7 @@ class EndpointApiTest extends IntegrationTest {
     String externalReference = "external01";
     EndpointInput endpointInput = createWindowsEndpointInput(List.of(tag.getId()));
     Endpoint endpoint = new Endpoint();
-    endpoint.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+    endpoint.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     endpoint.setUpdateAttributes(endpointInput);
     endpoint.setIps(EndpointMapper.setIps(endpointInput.getIps()));
     endpoint.setMacAddresses(EndpointMapper.setMacAddresses(endpointInput.getMacAddresses()));
@@ -426,7 +416,7 @@ class EndpointApiTest extends IntegrationTest {
 
   private Endpoint saveInventoryEndpoint(String externalReference) {
     Endpoint endpoint = new Endpoint();
-    endpoint.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+    endpoint.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     endpoint.setName("ww-onedev-control-001");
     endpoint.setHostname("control-001.onedev.ww.example.org");
     endpoint.setIps(new String[] {"198.51.100.7"});
@@ -492,7 +482,7 @@ class EndpointApiTest extends IntegrationTest {
         .containsExactlyInAnyOrder("198.51.100.7", "198.51.100.8");
     Endpoint stored =
         endpointRepository
-            .findByIdAndTenantId(foreign.getId(), TenantContext.getCurrentTenant())
+            .findByIdAndTenantId(foreign.getId(), Tenant.DEFAULT_TENANT_UUID)
             .orElseThrow();
     assertThat(stored.getSubcategory()).isNull();
     assertThat(stored.getHostname()).isEqualTo("control-001.onedev.ww.example.org");
@@ -537,7 +527,7 @@ class EndpointApiTest extends IntegrationTest {
     String externalReference = "external01";
     EndpointInput endpointInput = createWindowsEndpointInput(List.of(tag.getId()));
     Endpoint endpoint = new Endpoint();
-    endpoint.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+    endpoint.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     endpoint.setUpdateAttributes(endpointInput);
     endpoint.setIps(EndpointMapper.setIps(endpointInput.getIps()));
     endpoint.setMacAddresses(EndpointMapper.setMacAddresses(endpointInput.getMacAddresses()));
@@ -706,15 +696,8 @@ class EndpointApiTest extends IntegrationTest {
   }
 
   /**
-   * These assert v2 isolation, which only exists when the table is in {@code
-   * openaev.tenant.active-tables}. The test profile declares none, so the activation lives on the
-   * OUTER class: putting {@code @TestPropertySource} here instead builds a second Spring context
-   * where the mock user provisioned into the parent's {@code TestUserHolder} is missing, and every
-   * test dies on "The given id must not be null" before reaching its assertion.
-   *
-   * <p>Before the activation these rode on the v1 {@code @Filter}. Removing it turned exactly one
-   * of the four red; the other three stayed green while isolating nothing, which is the reason the
-   * outer annotation is not optional.
+   * These assert v2 isolation: {@code assets} is gated like every tenant table, so each
+   * cross-tenant read and write goes through the statement inspector.
    */
   @Nested
   @DisplayName("Tenant Isolation")
@@ -938,9 +921,11 @@ class EndpointApiTest extends IntegrationTest {
        * Persists an endpoint, an agent and one asset agent job under {@code tenantId}, committed.
        */
       private AssetAgentJob createTenantAssetAgentJob(String tenantId) {
-        tenantHelper.switchToTenant(tenantId, entityManager);
         Endpoint endpoint = EndpointFixture.createEndpoint("Job Isolation Endpoint " + tenantId);
-        AgentComposer.Composer agentComposerX = agentComposer.forAgent(createDefaultAgentService());
+        endpoint.setTenant(new Tenant(tenantId));
+        Agent agentX = createDefaultAgentService();
+        agentX.setTenant(new Tenant(tenantId));
+        AgentComposer.Composer agentComposerX = agentComposer.forAgent(agentX);
         endpointComposer.forEndpoint(endpoint).withAgent(agentComposerX).persist();
 
         AssetAgentJob job = new AssetAgentJob();
@@ -1066,9 +1051,10 @@ class EndpointApiTest extends IntegrationTest {
        * external reference, so the reference is what the request has to carry.
        */
       private void createTenantAssetAgentJob(String tenantId, String externalReference) {
-        tenantHelper.switchToTenant(tenantId, entityManager);
         Endpoint endpoint = EndpointFixture.createEndpoint("Job Read Endpoint " + tenantId);
+        endpoint.setTenant(new Tenant(tenantId));
         Agent agent = createDefaultAgentService();
+        agent.setTenant(new Tenant(tenantId));
         agent.setExternalReference(externalReference);
         AgentComposer.Composer agentComposerX = agentComposer.forAgent(agent);
         endpointComposer.forEndpoint(endpoint).withAgent(agentComposerX).persist();
@@ -1360,8 +1346,6 @@ class EndpointApiTest extends IntegrationTest {
       void givenSameExecutorInTwoTenants_endpointShouldReturnAgentWithoutDuplicates()
           throws Exception {
         // -- Arrange --
-        String tenantA = TenantContext.getCurrentTenant();
-
         ExecutorComposer.Composer executorComposerA =
             executorComposer.forExecutor(executorFixture.getDefaultExecutor());
         Executor executorA = executorComposerA.get();
@@ -1379,14 +1363,13 @@ class EndpointApiTest extends IntegrationTest {
 
         // Create tenant B with the same executor ID to reproduce the cross-tenant join bug
         Tenant tenantB = tenantHelper.createTenantWithCurrentUser("TenantB-CompositeKey");
-        tenantHelper.switchToTenant(tenantB.getId(), entityManager);
 
         Executor executorB = executorFixture.createDefaultExecutor("OpenAEV-B");
         executorB.setId(executorA.getId());
+        executorB.setTenantId(tenantB.getId());
         executorComposer.forExecutor(executorB).persist().get();
-
-        // Switch back to tenant A
-        tenantHelper.switchToTenant(tenantA, entityManager);
+        entityManager.flush();
+        entityManager.clear();
 
         // -- Act --
         String response =

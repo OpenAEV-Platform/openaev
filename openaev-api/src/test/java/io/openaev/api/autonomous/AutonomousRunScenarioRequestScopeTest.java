@@ -7,7 +7,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.openaev.IntegrationTest;
 import io.openaev.api.autonomous.dto.ConvertToManualMode;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.Tenant;
 import io.openaev.ee.EnterpriseEditionService;
@@ -29,14 +28,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * {@code AutonomousRunService#restart}, {@code #promoteToRealRun} and {@code #convertToManual} read
- * the run's scenario with {@code scenarioService.scenario(scenarioId)} - the ambient-tenant
- * overload - although each is reached from an {@code AutonomousRunApi} endpoint that already takes
- * a {@code TxCtx}. The run itself resolves fine ({@code autonomous_runs} is tenant-active, so the
- * v2 scope finds it), but the scenario lookup falls back to {@link TenantContext#getCurrentTenant}
- * only, which the non-prefixed route leaves on the default tenant. A caller naming a member tenant
- * through {@code X-Tenant-Ids} - the orchestrator's own route - therefore gets a 404 on a run whose
- * scenario lives in that member tenant, even though the run itself was just resolved in that exact
- * scope one line above.
+ * the run's scenario in the scope of the {@code AutonomousRunApi} endpoint's {@code TxCtx}. A
+ * caller naming a member tenant through {@code X-Tenant-Ids}, the orchestrator's own route, reads
+ * the scenario of a run of that tenant.
  */
 @Transactional
 @WithMockUser(isAdmin = true)
@@ -95,12 +89,9 @@ class AutonomousRunScenarioRequestScopeTest extends IntegrationTest {
     @Test
     @DisplayName("given_runOfMemberTenantAndSelectorNamingIt_should_restartIt")
     void given_runOfMemberTenantAndSelectorNamingIt_should_restartIt() throws Exception {
-      // Arrange: ambient tenant cleared to the default, like the orchestrator's own route leaves
-      // it; only the X-Tenant-Ids selector carries the member tenant.
+      // Arrange: only the X-Tenant-Ids selector carries the member tenant
       String scenarioId = seedChainingScenario();
       String runId = seedRun(scenarioId, "COMPLETED", true);
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
 
       // Act
       int status =
@@ -117,7 +108,6 @@ class AutonomousRunScenarioRequestScopeTest extends IntegrationTest {
       // Arrange
       String scenarioId = seedChainingScenario();
       String runId = seedRun(scenarioId, "PLANNED", true);
-      TenantContext.clearCurrentTenant();
 
       // Act
       int status =
@@ -135,7 +125,6 @@ class AutonomousRunScenarioRequestScopeTest extends IntegrationTest {
       // Arrange
       String scenarioId = seedChainingScenario();
       String runId = seedRun(scenarioId, "COMPLETED", false);
-      TenantContext.clearCurrentTenant();
 
       // Act
       int status =

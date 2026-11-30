@@ -11,9 +11,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
+import io.openaev.database.model.Agent;
+import io.openaev.database.model.AssetGroup;
+import io.openaev.database.model.Injector;
+import io.openaev.database.model.Tenant;
 import io.openaev.rest.inject.form.InjectExecutionAction;
 import io.openaev.rest.inject.form.InjectExecutionCallback;
 import io.openaev.rest.inject.form.InjectExecutionInput;
@@ -43,7 +46,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -63,7 +65,6 @@ import org.springframework.test.web.servlet.ResultActions;
  * production. Tenant deletion cascades to every row seeded here.
  */
 @KeepRabbit
-@TestPropertySource(properties = "openaev.tenant.active-tables=assets,asset_groups")
 @WithMockUser(isAdmin = true)
 @DisplayName(
     "Implant agent target check follows the caller's tenant scope on the non-prefixed route")
@@ -107,7 +108,6 @@ class InjectAgentTargetCheckTenantScopeTest extends IntegrationTest {
   void cleanup() {
     injectExecutionCallbackService.setInjectTraceQueueService(savedQueueService);
     tenantHelper.deleteCommittedTenants(tenantA, tenantB);
-    TenantContext.clearCurrentTenant();
   }
 
   @Test
@@ -118,8 +118,8 @@ class InjectAgentTargetCheckTenantScopeTest extends IntegrationTest {
         inTenant(
             tenantA,
             () -> {
-              AgentComposer.Composer agent = newAgent();
-              return persist(agent, newInject().withEndpoint(endpointWith(agent)));
+              AgentComposer.Composer agent = newAgent(tenantA);
+              return persist(agent, newInject(tenantA).withEndpoint(endpointWith(tenantA, agent)));
             });
 
     // -- EXECUTE & ASSERT --
@@ -135,15 +135,16 @@ class InjectAgentTargetCheckTenantScopeTest extends IntegrationTest {
         inTenant(
             tenantA,
             () -> {
-              AgentComposer.Composer agent = newAgent();
+              AgentComposer.Composer agent = newAgent(tenantA);
+              AssetGroup staticGroup = AssetGroupFixture.createDefaultAssetGroup("static group");
+              staticGroup.setTenant(new Tenant(tenantA));
               return persist(
                   agent,
-                  newInject()
+                  newInject(tenantA)
                       .withAssetGroup(
                           assetGroupComposer
-                              .forAssetGroup(
-                                  AssetGroupFixture.createDefaultAssetGroup("static group"))
-                              .withAsset(endpointWith(agent))));
+                              .forAssetGroup(staticGroup)
+                              .withAsset(endpointWith(tenantA, agent))));
             });
 
     // -- EXECUTE & ASSERT --
@@ -159,10 +160,11 @@ class InjectAgentTargetCheckTenantScopeTest extends IntegrationTest {
         inTenant(
             tenantA,
             () -> {
-              AgentComposer.Composer stranger = newAgent();
-              endpointWith(stranger).persist();
-              AgentComposer.Composer targeted = newAgent();
-              return persist(stranger, newInject().withEndpoint(endpointWith(targeted)));
+              AgentComposer.Composer stranger = newAgent(tenantA);
+              endpointWith(tenantA, stranger).persist();
+              AgentComposer.Composer targeted = newAgent(tenantA);
+              return persist(
+                  stranger, newInject(tenantA).withEndpoint(endpointWith(tenantA, targeted)));
             });
 
     // -- EXECUTE & ASSERT --
@@ -178,8 +180,8 @@ class InjectAgentTargetCheckTenantScopeTest extends IntegrationTest {
         inTenant(
             tenantB,
             () -> {
-              AgentComposer.Composer agent = newAgent();
-              return persist(agent, newInject().withEndpoint(endpointWith(agent)));
+              AgentComposer.Composer agent = newAgent(tenantB);
+              return persist(agent, newInject(tenantB).withEndpoint(endpointWith(tenantB, agent)));
             });
 
     // -- EXECUTE & ASSERT --
@@ -188,24 +190,32 @@ class InjectAgentTargetCheckTenantScopeTest extends IntegrationTest {
   }
 
   // -- helpers --
-  // The fixtures below stamp the tenant of the current context: call them inside inTenant().
+  // The fixtures below take the tenant the rows are seeded in.
 
-  private AgentComposer.Composer newAgent() {
-    return agentComposer.forAgent(AgentFixture.createDefaultAgentService());
+  private AgentComposer.Composer newAgent(String tenantId) {
+    Agent agent = AgentFixture.createDefaultAgentService();
+    agent.setTenant(new Tenant(tenantId));
+    return agentComposer.forAgent(agent);
   }
 
-  private EndpointComposer.Composer endpointWith(AgentComposer.Composer agent) {
-    return endpointComposer.forEndpoint(EndpointFixture.createEndpoint()).withAgent(agent);
+  private EndpointComposer.Composer endpointWith(String tenantId, AgentComposer.Composer agent) {
+    return endpointComposer
+        .forEndpoint(EndpointFixture.createEndpoint())
+        .withTenant(new Tenant(tenantId))
+        .withAgent(agent);
   }
 
-  private InjectComposer.Composer newInject() {
+  private InjectComposer.Composer newInject(String tenantId) {
+    Injector injector = InjectorFixture.createDefaultInjector("agent-target-" + UUID.randomUUID());
+    injector.setTenantId(tenantId);
     return injectComposer
         .forInject(InjectFixture.getInjectWithoutContract())
+        .withTenant(new Tenant(tenantId))
         .withInjectorContract(
             injectorContractComposer
                 .forInjectorContract(InjectorContractFixture.createDefaultInjectorContract())
-                .withInjector(
-                    InjectorFixture.createDefaultInjector("agent-target-" + UUID.randomUUID())));
+                .withTenant(new Tenant(tenantId))
+                .withInjector(injector));
   }
 
   private Seeded persist(AgentComposer.Composer agent, InjectComposer.Composer inject) {
@@ -228,18 +238,7 @@ class InjectAgentTargetCheckTenantScopeTest extends IntegrationTest {
   }
 
   private <T> T inTenant(String tenantId, Supplier<T> work) {
-    String previousTenant =
-        TenantContext.hasCurrentTenant() ? TenantContext.getCurrentTenant() : null;
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      return tenantTx.execute(TxCtx.forTenant(tenantId), work);
-    } finally {
-      if (previousTenant == null) {
-        TenantContext.clearCurrentTenant();
-      } else {
-        TenantContext.setCurrentTenant(previousTenant);
-      }
-    }
+    return tenantTx.execute(TxCtx.forTenant(tenantId), work);
   }
 
   @SuppressWarnings("unchecked")

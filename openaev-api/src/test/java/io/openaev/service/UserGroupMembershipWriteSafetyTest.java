@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Group;
@@ -17,6 +16,7 @@ import io.openaev.service.account.AdminPrivilegeService;
 import io.openaev.service.account.AgentServiceAccountPrivilegeService;
 import io.openaev.service.account.ReservedServiceAccount;
 import io.openaev.service.platform.groups.PlatformGroupService;
+import io.openaev.utils.AdminSessionTestHelper;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.UserFixture;
 import io.openaev.utilstest.WithoutTenantScope;
@@ -52,6 +52,7 @@ class UserGroupMembershipWriteSafetyTest extends IntegrationTest {
   @Autowired private TenantScopedTransaction tenantTx;
   @Autowired private UserGroupMembershipService userGroupMembershipService;
   @Autowired private UserService userService;
+  @Autowired private AdminSessionTestHelper adminSession;
   @Autowired private UserMappingService userMappingService;
   @Autowired private TenantGroupService tenantGroupService;
   @Autowired private PlatformGroupService platformGroupService;
@@ -68,13 +69,12 @@ class UserGroupMembershipWriteSafetyTest extends IntegrationTest {
 
   @BeforeEach
   void setUp() throws Exception {
-    userService.createAdminSession();
+    adminSession.open();
     try {
       tenantA = tenantHelper.createTenant("membership-a-" + UUID.randomUUID()).getId();
       tenantB = tenantHelper.createTenant("membership-b-" + UUID.randomUUID()).getId();
     } finally {
       SecurityContextHolder.clearContext();
-      TenantContext.clearCurrentTenant();
     }
     user =
         userRepository.save(
@@ -101,7 +101,6 @@ class UserGroupMembershipWriteSafetyTest extends IntegrationTest {
     // simply match zero rows here; every other test group is tenant-scoped to A or B.
     jdbc.update("DELETE FROM groups WHERE tenant_id IN (?, ?)", tenantA, tenantB);
     tenantHelper.deleteCommittedTenants(tenantA, tenantB);
-    TenantContext.clearCurrentTenant();
   }
 
   private List<String> groupIdsOf(String userId) {

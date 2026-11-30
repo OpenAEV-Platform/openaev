@@ -12,14 +12,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
-import io.openaev.ProductionTablesIntegrationTest;
+import io.openaev.IntegrationTest;
 import io.openaev.architecture.CoversTenantIsolation;
-import io.openaev.context.TenantContext;
 import io.openaev.injectors.phishing.form.PhishingLandingPageInput;
 import io.openaev.utils.TenantIsolationTestHelper;
 import java.util.UUID;
 import org.hibernate.Session;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -38,7 +36,7 @@ import org.springframework.transaction.annotation.Transactional;
 @io.openaev.utils.mockUser.WithMockUser(isAdmin = true)
 @DisplayName(
     "phishing_landing_pages read and write isolation through the real HTTP endpoint, both routes")
-class PhishingLandingPageHttpIsolationTest extends ProductionTablesIntegrationTest {
+class PhishingLandingPageHttpIsolationTest extends IntegrationTest {
 
   private static final String TENANT_PAGES = "/api/tenants/{tenantId}/phishing/landing-pages";
   private static final String PAGES = "/api/phishing/landing-pages";
@@ -57,11 +55,6 @@ class PhishingLandingPageHttpIsolationTest extends ProductionTablesIntegrationTe
     tenantB = tenantHelper.createTenantWithCurrentUser("phishing-page-iso-b").getId();
     pageA = seedPage(tenantA, "page-a");
     pageB = seedPage(tenantB, "page-b");
-  }
-
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Test
@@ -94,7 +87,6 @@ class PhishingLandingPageHttpIsolationTest extends ProductionTablesIntegrationTe
   @DisplayName(
       "via the X-Tenant-Ids header: reading tenant A's landing page is not found for tenant B")
   void readCrossTenantViaHeaderIsNotFound() throws Exception {
-    TenantContext.clearCurrentTenant();
     mvc.perform(
             get(PAGES + "/{id}", pageA)
                 .header("X-Tenant-Ids", tenantB)
@@ -141,7 +133,6 @@ class PhishingLandingPageHttpIsolationTest extends ProductionTablesIntegrationTe
   @Test
   @DisplayName("a create via the X-Tenant-Ids header is attributed to the header tenant")
   void createViaHeaderIsAttributedToHeaderTenant() throws Exception {
-    TenantContext.clearCurrentTenant();
     PhishingLandingPageInput input = new PhishingLandingPageInput();
     input.setName("created-header-b");
 
@@ -164,7 +155,6 @@ class PhishingLandingPageHttpIsolationTest extends ProductionTablesIntegrationTe
   @Test
   @DisplayName("a create with no tenant selector is refused (a single-tenant scope is required)")
   void createWithoutSelectorIsRejected() throws Exception {
-    TenantContext.clearCurrentTenant();
     PhishingLandingPageInput input = new PhishingLandingPageInput();
     input.setName("no-selector");
 

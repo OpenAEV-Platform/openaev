@@ -16,8 +16,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.CollectorRepository;
 import io.openaev.rest.collector.form.CollectorCreateInput;
 import io.openaev.service.FileService;
@@ -440,7 +440,7 @@ public class CollectorApiTest extends IntegrationTest {
       assertThatJson(response).inPath("collector_period").isEqualTo(input.getPeriod());
 
       Optional<Collector> persisted =
-          collectorRepository.findByIdAndTenantId(input.getId(), TenantContext.getCurrentTenant());
+          collectorRepository.findByIdAndTenantId(input.getId(), Tenant.DEFAULT_TENANT_UUID);
       assertThat(persisted).isPresent();
       assertThat(persisted.get().isExternal()).isTrue();
       assertThat(persisted.get().getPeriod()).isEqualTo(input.getPeriod());
@@ -474,7 +474,7 @@ public class CollectorApiTest extends IntegrationTest {
       assertThatJson(response).inPath("collector_security_platform.asset_id").isEqualTo(sp.getId());
 
       Optional<Collector> persisted =
-          collectorRepository.findByIdAndTenantId(input.getId(), TenantContext.getCurrentTenant());
+          collectorRepository.findByIdAndTenantId(input.getId(), Tenant.DEFAULT_TENANT_UUID);
       assertThat(persisted).isPresent();
       assertThat(persisted.get().getSecurityPlatform()).isNotNull();
       assertThat(persisted.get().getSecurityPlatform().getId()).isEqualTo(sp.getId());
@@ -518,7 +518,7 @@ public class CollectorApiTest extends IntegrationTest {
       Collector existing = getCollector("reregister-type");
       Collector persisted =
           collectorRepository
-              .findByIdAndTenantId(existing.getId(), TenantContext.getCurrentTenant())
+              .findByIdAndTenantId(existing.getId(), Tenant.DEFAULT_TENANT_UUID)
               .orElseThrow();
       java.time.Instant originalUpdatedAt = persisted.getUpdatedAt();
 
@@ -538,7 +538,7 @@ public class CollectorApiTest extends IntegrationTest {
 
       Collector updated =
           collectorRepository
-              .findByIdAndTenantId(input.getId(), TenantContext.getCurrentTenant())
+              .findByIdAndTenantId(input.getId(), Tenant.DEFAULT_TENANT_UUID)
               .orElseThrow();
       assertThat(updated.isExternal()).isTrue();
       assertThat(updated.getUpdatedAt()).isAfterOrEqualTo(originalUpdatedAt);
@@ -570,7 +570,7 @@ public class CollectorApiTest extends IntegrationTest {
       assertThatJson(response).inPath("collector_security_platform").isEqualTo(null);
 
       Optional<Collector> persisted =
-          collectorRepository.findByIdAndTenantId(input.getId(), TenantContext.getCurrentTenant());
+          collectorRepository.findByIdAndTenantId(input.getId(), Tenant.DEFAULT_TENANT_UUID);
       assertThat(persisted).isPresent();
       assertThat(persisted.get().getSecurityPlatform()).isNull();
     }
@@ -606,7 +606,7 @@ public class CollectorApiTest extends IntegrationTest {
           .isEqualTo(List.of("DETECTION", "LOGGING"));
       Collector persisted =
           collectorRepository
-              .findByIdAndTenantId(input.getId(), TenantContext.getCurrentTenant())
+              .findByIdAndTenantId(input.getId(), Tenant.DEFAULT_TENANT_UUID)
               .orElseThrow();
       assertThat(persisted.getSupportedExpectationTypes())
           .containsExactly(
@@ -645,7 +645,7 @@ public class CollectorApiTest extends IntegrationTest {
       entityManager.clear();
       Collector persisted =
           collectorRepository
-              .findByIdAndTenantId(input.getId(), TenantContext.getCurrentTenant())
+              .findByIdAndTenantId(input.getId(), Tenant.DEFAULT_TENANT_UUID)
               .orElseThrow();
       assertThat(persisted.getSupportedExpectationTypes()).isNull();
       assertThat(persisted.supportsExpectationType(BaseInjectExpectation.EXPECTATION_TYPE.LOGGING))
@@ -660,11 +660,15 @@ public class CollectorApiTest extends IntegrationTest {
   @DisplayName("Collector image")
   class CollectorImage {
     @Test
+    @WithMockUser(
+        withCapabilities = {Capability.ACCESS_TENANT_SETTINGS},
+        autoJoinDefaultTenant = true)
     @DisplayName("Given existing collector image should return image by type")
     void given_existingCollectorImage_should_returnImageByType() throws Exception {
       // -- Arrange --
       String collectorType = "test-collector-type";
       fileService.uploadStream(
+          Tenant.DEFAULT_TENANT_UUID,
           FileService.COLLECTORS_IMAGES_BASE_PATH,
           collectorType + FileService.EXT_PNG,
           new java.io.ByteArrayInputStream(new byte[] {1, 2, 3}));
@@ -679,6 +683,7 @@ public class CollectorApiTest extends IntegrationTest {
       // -- Arrange --
       Collector collector = getCollector("test-collector-by-id");
       fileService.uploadStream(
+          collector.getTenantId(),
           FileService.COLLECTORS_IMAGES_BASE_PATH,
           collector.getType() + FileService.EXT_PNG,
           new java.io.ByteArrayInputStream(new byte[] {1, 2, 3}));
@@ -689,6 +694,9 @@ public class CollectorApiTest extends IntegrationTest {
     }
 
     @Test
+    @WithMockUser(
+        withCapabilities = {Capability.ACCESS_TENANT_SETTINGS},
+        autoJoinDefaultTenant = true)
     @DisplayName("Given missing collector image should return 404")
     void given_missingCollectorImage_should_return404() throws Exception {
       // -- Act / Assert --

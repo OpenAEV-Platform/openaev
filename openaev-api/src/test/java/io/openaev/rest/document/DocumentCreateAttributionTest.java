@@ -32,10 +32,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * The document create endpoints attribute the new row AND store its object under the request's
- * write tenant, independently of the ambient {@link TenantContext}. When {@code documents} is
- * activated the {@code TenantBaseListener} that stamps the row from the ambient tenant is removed,
- * so this pins that no create path relies on it: on the non-prefixed route ({@code X-Tenant-Ids})
- * the ambient tenant is the default, but the row and its bytes must land under the header tenant.
+ * write tenant, independently of the ambient {@link TenantContext}. No entity listener stamps the
+ * row from the ambient tenant, so this pins that no create path relies on it: on the non-prefixed
+ * route ({@code X-Tenant-Ids}) the ambient tenant is the default, but the row and its bytes must
+ * land under the header tenant.
  *
  * <p>The row tenant is read with a native query (no active table here, so the statement inspector
  * is inert) and the object placement with a raw MinIO prefix count, so both are ground truth. The
@@ -60,11 +60,6 @@ class DocumentCreateAttributionTest extends IntegrationTest {
   @BeforeEach
   void seedTenantB() throws Exception {
     tenantB = tenantHelper.createTenantWithCurrentUser("t22-doc-b").getId();
-    // Onboarding leaves B on the test thread, and the request thread of the header route carries
-    // none: the ambient tenant must fall back to the default one, or the header tests below run
-    // with B already ambient and attribute nothing that the ambient tenant would not.
-    TenantContext.clearCurrentTenant();
-    assertEquals(DEFAULT_TENANT, TenantContext.getCurrentTenant());
   }
 
   @AfterEach
@@ -77,7 +72,6 @@ class DocumentCreateAttributionTest extends IntegrationTest {
       }
     }
     uploadedObjects.clear();
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested

@@ -6,7 +6,6 @@ import static org.mockito.Mockito.when;
 
 import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.config.cache.TenantMembershipCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.TenantRepository;
@@ -63,21 +62,16 @@ class TenantUserServiceCacheEvictionTest {
   void given_detach_should_routeEvictionThroughCacheManager() {
     // -- ARRANGE --
     TenantUserService tenantUserService = newService();
-    TenantContext.setCurrentTenant("tenant-1");
     User user = new User();
     user.setId("user-1");
     user.setEmail("user-1@test.invalid");
     when(userService.user(anyString())).thenReturn(user);
 
-    try {
-      // -- ACT --
-      tenantUserService.detach(TxCtx.forTenant("tenant-1"), "user-1");
+    // -- ACT --
+    tenantUserService.detach(TxCtx.forTenant("tenant-1"), "user-1");
 
-      // -- ASSERT --
-      verify(tenantRepository).removeUserFromTenant("user-1", "tenant-1");
-      verify(tenantMembershipCacheManager).evict("user-1", "tenant-1");
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    // -- ASSERT --
+    verify(tenantRepository).removeUserFromTenant("user-1", "tenant-1");
+    verify(tenantMembershipCacheManager).evict("user-1", "tenant-1");
   }
 }

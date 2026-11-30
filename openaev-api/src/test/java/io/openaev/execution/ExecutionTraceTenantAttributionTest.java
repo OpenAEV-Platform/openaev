@@ -110,12 +110,12 @@ class ExecutionTraceTenantAttributionTest extends IntegrationTest {
     bystander = persistTenant("trace-bystander");
 
     inScopeAround(tenantB);
-    TenantContext.setCurrentTenant(tenantB.getId());
-    injectOfB = persistInjectWithStatus();
+    injectOfB = persistInjectWithStatus(tenantB);
     endpointOfB =
         endpointComposer
             .forEndpoint(createEndpoint())
-            .withAgent(agentComposer.forAgent(createDefaultAgentService()))
+            .withTenant(tenantB)
+            .withAgent(agentComposer.forAgent(agentOf(tenantB)))
             .persist()
             .get();
     agentOfB = endpointOfB.getAgents().getFirst();
@@ -124,15 +124,15 @@ class ExecutionTraceTenantAttributionTest extends IntegrationTest {
     agentWithoutPlatform =
         endpointComposer
             .forEndpoint(unknownPlatform)
-            .withAgent(agentComposer.forAgent(createDefaultAgentService()))
+            .withTenant(tenantB)
+            .withAgent(agentComposer.forAgent(agentOf(tenantB)))
             .persist()
             .get()
             .getAgents()
             .getFirst();
 
     inScopeAround(tenantC);
-    TenantContext.setCurrentTenant(tenantC.getId());
-    injectOfC = persistInjectWithStatus();
+    injectOfC = persistInjectWithStatus(tenantC);
     entityManager.flush();
 
     assertThat(nativeTenant("injects", "inject_id", injectOfB.getId()))
@@ -400,10 +400,16 @@ class ExecutionTraceTenantAttributionTest extends IntegrationTest {
         TenantFixture.getTenant(name + "-" + UUID.randomUUID().toString().substring(0, 8)));
   }
 
-  /** Built under the owner's thread tenant, as the fixture reads it at build time. */
-  private Inject persistInjectWithStatus() {
+  private static Agent agentOf(Tenant owner) {
+    Agent agent = createDefaultAgentService();
+    agent.setTenant(owner);
+    return agent;
+  }
+
+  private Inject persistInjectWithStatus(Tenant owner) {
     return injectComposer
         .forInject(InjectFixture.getDefaultInject())
+        .withTenant(owner)
         .withInjectStatus(
             injectStatusComposer.forInjectStatus(InjectStatusFixture.createPendingInjectStatus()))
         .persist()

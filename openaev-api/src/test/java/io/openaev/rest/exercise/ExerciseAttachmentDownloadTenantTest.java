@@ -78,8 +78,12 @@ class ExerciseAttachmentDownloadTenantTest extends IntegrationTest {
    */
   private String createAttachment(String tenantId, String storageTenantId, byte[] content)
       throws Exception {
-    TenantContext.setCurrentTenant(tenantId);
-    Inject inject = injectComposer.forInject(InjectFixture.getDefaultInject()).persist().get();
+    Inject inject =
+        injectComposer
+            .forInject(InjectFixture.getDefaultInject())
+            .withTenant(new Tenant(tenantId))
+            .persist()
+            .get();
     entityManager.flush();
 
     Communication communication = new Communication();

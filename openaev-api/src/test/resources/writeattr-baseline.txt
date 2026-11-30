@@ -16,11 +16,9 @@
 # the write from the request's write scope, or add it here with a reason. Wrong-tenant writes that
 # are real defects are NOT waived here; they are tracked as findings in the task report.
 #
-# Lines starting with # and blank lines are ignored. Frozen from one full run of the API suite with the
-# nightly shadow arguments (the production active-tables list, both detectors on), which is where the
-# gate runs; a line never produced again is reported at shutdown with a [WRITEATTR-STALE] marker. A run
-# without the production list can produce signatures that are not listed here, from tests that document
-# the behaviour of a table before its activation (a cross-tenant update that the active table refuses).
+# Lines starting with # and blank lines are ignored. Frozen from one full run of the API suite with
+# both detectors on, which is how every API shard of the pull request CI runs; a line never produced
+# again is reported at shutdown with a [WRITEATTR-STALE] marker.
 #
 # Every signature below was traced to the test and production path that produced it. None is a live
 # cross-tenant write: each is either test-driven provisioning, by-design seeding into the default
@@ -54,8 +52,13 @@ phishing_landing_pages DEFAULT io.openaev.service.tenants.TenantService.create
 # this file. Retired when tenant provisioning runs under the created tenant's scope through the v2
 # primitive (forTenant(created tenant)), after which these writes are inside the scope and the
 # signature is no longer produced.
+# The same provisioning seeds the new tenant's copy of the injector contracts, their domains and the
+# built-in injector link; the integration factory writes that link from the same call.
 users_tenants OTHER io.openaev.service.tenants.TenantService.create
 domains OTHER io.openaev.service.tenants.TenantService.create
+injectors_contracts OTHER io.openaev.service.tenants.TenantService.create
+injectors_contracts_domains OTHER io.openaev.service.tenants.TenantService.create
+injectors_injector_contracts OTHER io.openaev.integration.impl.injectors.openaev.OpenaevInjectorIntegrationFactory.registerConnectorForTenant
 
 # --- Platform user memberships. A platform administrator (MANAGE_PLATFORM_USERS_GROUPS_AND_ROLES
 # capability, enterprise edition) attaches or detaches a user's tenants from the platform screen;
@@ -79,7 +82,7 @@ users_tenants DEFAULT io.openaev.api.platform.users.PlatformUserApi.create
 users_tenants DEFAULT io.openaev.api.platform.users.PlatformUserApi.update
 
 # --- RETIRED by the documents activation (#7904), confirmed on a re-check
-# (KillChainPhaseImportAttributionTest under the shadow arguments produces neither the write-attribution
+# (KillChainPhaseImportAttributionTest with both detectors on produces neither the write-attribution
 # nor the fail-closed violation any more). The nine lines that used to sit here (scenarios, payloads,
 # injects, injectors_injector_contracts, injectors_contracts_domains, injectors_contracts,
 # injectors_contracts_attack_patterns, domains, attack_patterns, all DEFAULT against
@@ -129,32 +132,14 @@ collector_types DEFAULT io.openaev.scheduler.jobs.CredentialConnectivityCheckJob
 phishing_email_templates DEFAULT io.openaev.scheduler.jobs.CredentialConnectivityCheckJob.execute
 phishing_landing_pages DEFAULT io.openaev.scheduler.jobs.CredentialConnectivityCheckJob.execute
 
-# --- Produced only under a test whose own active-tables assumption does not hold under the
-# production shadow-prod list. CweHttpIsolationTest activates cwes alone, so collectors is inactive
-# there and the bulk insert reaches the default tenant's collector: the write reaches another tenant
-# precisely because isolation is off in that test's allowlist; in production collectors is active.
-# ImportMapperHttpInertWhenInactiveTest is the same shape from the other side: its own header claims
-# import_mappers is inactive "by default" and its sibling ImportMapperHttpIsolationTest proves the
-# active case, but it arms nothing itself, so under the production active-tables list (which already
-# carries import_mappers) the update is NOT refused the way its header assumes; a full
-# collection under that exact list is what surfaced this (a prior claim in this file said no write
-# happens here, traced wrong or against a stale list). Retired when CweHttpIsolationTest arms
-# collectors as well, or when either fixture stops relying on a table it assumes is inactive.
-collectors DEFAULT io.openaev.rest.vulnerability.VulnerabilityApi.bulkInsertVulnerabilitiesForCollector
-import_mappers OTHER io.openaev.rest.mapper.MapperApi.updateImportMapper
-
 # --- Produced only by the detector's own attribution tests, which drive a production frame under a
 # scope that does not contain the written tenant to prove the write is still attributed after a
 # deferred flush from a test frame. ExecutorService.register is given the default tenant explicitly
-# (no controller writes the connector tables outside the request scope today); the reporting
-# schedule loader is the codebase's dirty-checking shape (a managed reload and a setter, no save);
-# the unattributed line is the pinned shape of an entity nobody captured (loaded before the recording
-# window) whose UPDATE is flushed by the test. ScenarioService.createScenario is given a scenario
+# (no controller writes the connector tables outside the request scope today).
+# ScenarioService.createScenario is given a scenario
 # stamped with the default tenant under scope B, to prove a deferred persist is attributed to the
 # service that asked for it (no scenario or simulation create writes outside the request scope any
 # more, the autonomous run create included).
 # Retired with the tests that produce them.
 executors DEFAULT io.openaev.executors.ExecutorService.register
 scenarios DEFAULT io.openaev.service.scenario.ScenarioService.createScenario
-reporting_schedules DEFAULT io.openaev.rest.reporting.service.ReportingScheduleLoader.markLastRun
-reporting_schedules DEFAULT unattributed(io.openaev.config.WriteAttrDirtyUpdateReportingTest$DirtyUpdate.given_entityLoadedBeforeRecording_should_beReportedUnattributed)

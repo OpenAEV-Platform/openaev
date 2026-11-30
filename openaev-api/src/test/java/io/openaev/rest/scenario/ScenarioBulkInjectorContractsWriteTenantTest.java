@@ -10,10 +10,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.config.ProductionActiveTables;
 import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
+import io.openaev.database.model.Injector;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.Tenant;
@@ -24,6 +24,7 @@ import io.openaev.rest.scenario.form.ScenarioSimple;
 import io.openaev.service.scenario.ScenarioService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.InjectorContractFixture;
+import io.openaev.utils.fixtures.InjectorFixture;
 import io.openaev.utils.fixtures.ScenarioFixture;
 import io.openaev.utils.fixtures.composers.InjectorContractComposer;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -42,8 +43,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -72,12 +71,6 @@ class ScenarioBulkInjectorContractsWriteTenantTest extends IntegrationTest {
   private static final String TENANT_IDS_HEADER = "X-Tenant-Ids";
   private static final String WRITE_SCOPE_ERROR = "TENANT_WRITE_SCOPE";
   private static final String LOCALE = "en";
-
-  @DynamicPropertySource
-  static void productionActiveTables(DynamicPropertyRegistry registry) {
-    registry.add(
-        "openaev.tenant.active-tables", () -> String.join(",", ProductionActiveTables.names()));
-  }
 
   @Autowired private MockMvc mvc;
   @Autowired private TenantIsolationTestHelper tenantHelper;
@@ -127,40 +120,37 @@ class ScenarioBulkInjectorContractsWriteTenantTest extends IntegrationTest {
   }
 
   private String commitScenario(String tenantId) {
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      String id =
-          new TransactionTemplate(transactionManager)
-              .execute(
-                  status -> {
-                    Scenario scenario = ScenarioFixture.createDefaultCrisisScenario();
-                    scenario.setTenant(new Tenant(tenantId));
-                    return scenarioRepository.save(scenario).getId();
-                  });
-      scenarioIds.add(id);
-      return id;
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    String id =
+        new TransactionTemplate(transactionManager)
+            .execute(
+                status -> {
+                  Scenario scenario = ScenarioFixture.createDefaultCrisisScenario();
+                  scenario.setTenant(new Tenant(tenantId));
+                  return scenarioRepository.save(scenario).getId();
+                });
+    scenarioIds.add(id);
+    return id;
   }
 
   private String commitContract(String tenantId) {
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      return new TransactionTemplate(transactionManager)
-          .execute(
-              status -> {
-                InjectorContract contract = InjectorContractFixture.createDefaultInjectorContract();
-                contract.setLabels(Map.of("en", "bulk contracts " + UUID.randomUUID()));
-                InjectorContract saved =
-                    injectorContractComposer.forInjectorContract(contract).persist().get();
-                contractIds.add(saved.getId());
-                saved.getInjectors().forEach(injector -> injectorIds.add(injector.getId()));
-                return saved.getId();
-              });
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    return new TransactionTemplate(transactionManager)
+        .execute(
+            status -> {
+              InjectorContract contract = InjectorContractFixture.createDefaultInjectorContract();
+              contract.setLabels(Map.of("en", "bulk contracts " + UUID.randomUUID()));
+              Injector injector = InjectorFixture.createDefaultPayloadInjector();
+              injector.setTenantId(tenantId);
+              InjectorContract saved =
+                  injectorContractComposer
+                      .forInjectorContract(contract)
+                      .withTenant(new Tenant(tenantId))
+                      .withInjector(injector)
+                      .persist()
+                      .get();
+              contractIds.add(saved.getId());
+              saved.getInjectors().forEach(i -> injectorIds.add(i.getId()));
+              return saved.getId();
+            });
   }
 
   private static InjectorContractSearchPaginationInput selectionOf(String contractId) {
@@ -188,7 +178,6 @@ class ScenarioBulkInjectorContractsWriteTenantTest extends IntegrationTest {
   /** Sends from the request thread's empty ambient tenant, as production does. */
   private MockHttpServletResponse send(MockHttpServletRequestBuilder request) throws Exception {
     TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     return mvc.perform(request.with(csrf())).andReturn().getResponse();
   }
 

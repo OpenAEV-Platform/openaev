@@ -11,7 +11,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Scenario;
@@ -84,7 +83,6 @@ class QueueChainingJobTest extends IntegrationTest {
 
   @AfterEach
   void cleanup() {
-    TenantContext.clearCurrentTenant();
     stepDelayQueueRepository.deleteAll(stepDelayQueueRepository.findAll());
     // Workflow FKs (scenario_id) must be cleared before the scenario itself is deleted.
     workflowRepository.deleteAll(
@@ -229,45 +227,8 @@ class QueueChainingJobTest extends IntegrationTest {
   }
 
   @Nested
-  @DisplayName("Tenant thread-local after a pass")
-  class TenantThreadLocalAfterAPass {
-
-    @Test
-    @DisplayName("A failed pass leaves no tenant behind on the thread")
-    void given_failedPassOnAnotherTenant_should_leaveNoTenantOnTheThread() throws Exception {
-      // Arrange
-      Tenant otherTenant = persistTenant();
-      persistDueEntryOf(otherTenant);
-      doThrow(new IllegalStateException("processing blew up"))
-          .when(stepService)
-          .createReadySteps(any(), any(), any());
-      TenantContext.clearCurrentTenant();
-
-      // Act
-      assertThatThrownBy(() -> job.execute(null)).isInstanceOf(IllegalStateException.class);
-
-      // Assert: the tenant of the failed pass is not left on the thread
-      assertThat(TenantContext.hasCurrentTenant()).isFalse();
-    }
-
-    @Test
-    @DisplayName("A failed pass restores the tenant the thread carried before it")
-    void given_tenantOnTheThreadBeforeAFailedPass_should_restoreIt() throws Exception {
-      // Arrange
-      Tenant otherTenant = persistTenant();
-      persistDueEntryOf(otherTenant);
-      doThrow(new IllegalStateException("processing blew up"))
-          .when(stepService)
-          .createReadySteps(any(), any(), any());
-      TenantContext.setCurrentTenant(Tenant.DEFAULT_TENANT_UUID);
-
-      // Act
-      assertThatThrownBy(() -> job.execute(null)).isInstanceOf(IllegalStateException.class);
-
-      // Assert
-      assertThat(TenantContext.hasCurrentTenant()).isTrue();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
-    }
+  @DisplayName("Tenant scope of a pass")
+  class TenantScopeOfAPass {
 
     @Test
     @DisplayName("Entries of two tenants in one pass each run in the tenant of their own owner")
@@ -281,12 +242,10 @@ class QueueChainingJobTest extends IntegrationTest {
           persistDueDelayQueueEntry(WorkflowFixture.getDefaultWorkflowExecution(WorkflowStatus.RUN))
               .getWorkflowRun()
               .getId();
-      Map<String, String> tenantOfRun = new HashMap<>();
       Map<String, String> scopeOfRun = new HashMap<>();
       doAnswer(
               invocation -> {
                 Workflow run = invocation.getArgument(1);
-                tenantOfRun.put(run.getId(), TenantContext.getCurrentTenant());
                 scopeOfRun.put(
                     run.getId(),
                     (String)
@@ -299,15 +258,11 @@ class QueueChainingJobTest extends IntegrationTest {
           .when(stepService)
           .createReadySteps(any(), any(), any());
       doNothing().when(stepService).enqueueReadySteps(any(), any());
-      TenantContext.clearCurrentTenant();
 
       // Act
       job.execute(null);
 
-      // Assert
-      assertThat(tenantOfRun)
-          .containsEntry(otherRunId, otherTenant.getId())
-          .containsEntry(defaultRunId, Tenant.DEFAULT_TENANT_UUID);
+      // Assert: each entry reads in its owner's scope
       assertThat(scopeOfRun)
           .containsEntry(otherRunId, otherTenant.getId())
           .containsEntry(defaultRunId, Tenant.DEFAULT_TENANT_UUID);

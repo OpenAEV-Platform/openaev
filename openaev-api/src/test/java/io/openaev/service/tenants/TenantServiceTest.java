@@ -75,7 +75,6 @@ class TenantServiceTest extends IntegrationTest {
 
     // -- ACT --
     Tenant created = tenantService.create(tenant);
-    TenantContext.setCurrentTenant(tenant.getId());
 
     // Simulate for tenant creation because Dataprocessor has @Profile("!test")
     datapack.process(created);
@@ -160,7 +159,6 @@ class TenantServiceTest extends IntegrationTest {
     // -- ASSERT --
     entityManager.flush();
     entityManager.clear();
-    TenantContext.setCurrentTenant(created.getId());
 
     // injectors is on v2 isolation: a read sees the rows of the transaction's scope when the table
     // is active and every tenant's rows when it is not. Each read below sets the scope of the
@@ -182,7 +180,6 @@ class TenantServiceTest extends IntegrationTest {
     // The default tenant must be left untouched by the copy: its own email injector is still linked
     // to EMAIL_DEFAULT (the broken re-tenant/clear variants stole or deleted the source link).
     entityManager.clear();
-    TenantContext.setCurrentTenant(DEFAULT_TENANT_UUID);
     tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(DEFAULT_TENANT_UUID));
     Injector defaultEmailInjector =
         injectorRepository.findAll().stream()

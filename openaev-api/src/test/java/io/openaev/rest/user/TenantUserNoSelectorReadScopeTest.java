@@ -14,14 +14,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import io.openaev.ProductionTablesIntegrationTest;
+import io.openaev.IntegrationTest;
 import io.openaev.api.users.dto.UserInput;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Organization;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.OrganizationRepository;
 import io.openaev.database.repository.UserRepository;
+import io.openaev.rest.exception.TenantMembershipRequiredException;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.OrganizationFixture;
 import io.openaev.utils.fixtures.UserFixture;
@@ -34,7 +34,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.hamcrest.Matcher;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.TestInstance;
@@ -61,8 +60,9 @@ import org.springframework.transaction.annotation.Transactional;
  *   <li>a member of the default tenant and of another is answered for the default tenant;
  *   <li>a member of two tenants without the default one is refused with {@code
  *       TENANT_SELECTOR_REQUIRED}, nothing changed;
- *   <li>a caller with no membership reads the ambient (default) tenant, as before the scope
- *       existed, and cannot update: {@code TENANT_WRITE_SCOPE}, nothing changed.
+ *   <li>a caller with no membership has a scope that names no tenant: a read is refused with {@code
+ *       TENANT_MEMBERSHIP_REQUIRED} and an update with {@code TENANT_WRITE_SCOPE}, nothing read and
+ *       nothing changed.
  * </ul>
  *
  * <p>The target user belongs to every tenant of the scenario and holds an organization in each, so
@@ -73,7 +73,7 @@ import org.springframework.transaction.annotation.Transactional;
 @TestInstance(PER_CLASS)
 @Transactional
 @DisplayName("User reads and update with no tenant selector")
-public class TenantUserNoSelectorReadScopeTest extends ProductionTablesIntegrationTest {
+public class TenantUserNoSelectorReadScopeTest extends IntegrationTest {
 
   /** Production's active tables: the handlers read tables the inspector gates. */
   private static final String DEFAULT_TENANT = Tenant.DEFAULT_TENANT_UUID;
@@ -234,14 +234,9 @@ public class TenantUserNoSelectorReadScopeTest extends ProductionTablesIntegrati
     abstract void expectAnswerFor(ResultActions result, Scenario s) throws Exception;
   }
 
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-  }
-
   /**
    * Seeds the users and organizations of a scenario in every tenant it names, then reaches the
-   * handler the way production does, with no thread-local tenant (the fixtures leave one behind).
+   * handler the way production does.
    *
    * @param expectedTenant the tenant a request is expected to answer for
    * @param tenants every tenant of the scenario, the default one included
@@ -270,11 +265,6 @@ public class TenantUserNoSelectorReadScopeTest extends ProductionTablesIntegrati
     User elsewhere = memberOf("elsewhere", List.of(otherTenantForElsewhere));
     entityManager.flush();
     entityManager.clear();
-    TenantContext.clearCurrentTenant();
-    assertEquals(
-        DEFAULT_TENANT,
-        TenantContext.getCurrentTenant(),
-        "The ambient tenant must be the default one for a no-selector request to prove anything");
     return new Scenario(
         expectedTenant, target, organizations, replacement, here, elsewhere, organizationVisible);
   }
@@ -428,9 +418,8 @@ public class TenantUserNoSelectorReadScopeTest extends ProductionTablesIntegrati
         value = Handler.class,
         names = {"FIND_BY_ID", "FIND", "USERS", "SEARCH"})
     @WithMockUser(isAdmin = true)
-    @DisplayName("A read is answered for the ambient default tenant")
-    void given_callerWithoutMembership_should_readTheDefaultTenant(Handler handler)
-        throws Exception {
+    @DisplayName("A read is refused with TENANT_MEMBERSHIP_REQUIRED")
+    void given_callerWithoutMembership_should_refuseTheRead(Handler handler) throws Exception {
       // -- PREPARE --
       String extra = tenantOfOthers("read-extra");
       Scenario scenario = seed(DEFAULT_TENANT, List.of(DEFAULT_TENANT, extra), extra, false);
@@ -439,7 +428,7 @@ public class TenantUserNoSelectorReadScopeTest extends ProductionTablesIntegrati
       ResultActions result = mvc.perform(handler.request(scenario));
 
       // -- ASSERT --
-      handler.expectAnswerFor(result, scenario);
+      expectRefused(result, TenantMembershipRequiredException.CODE);
     }
 
     @ParameterizedTest(name = "{0}")

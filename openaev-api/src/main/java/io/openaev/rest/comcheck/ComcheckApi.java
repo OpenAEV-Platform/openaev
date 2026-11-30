@@ -6,20 +6,22 @@ import static java.time.Instant.now;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.context.TxCtx;
+import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.ComcheckRepository;
-import io.openaev.database.repository.ComcheckStatusRepository;
 import io.openaev.database.repository.TeamRepository;
 import io.openaev.database.specification.ComcheckSpecification;
 import io.openaev.rest.comcheck.form.ComcheckInput;
-import io.openaev.rest.exception.ConflictException;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.exercise.service.ExerciseService;
 import io.openaev.rest.helper.RestBehavior;
+import io.openaev.service.comcheck.ComcheckAnswerService;
+import io.openaev.service.comcheck.ComcheckPublicLookupService;
 import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
@@ -29,19 +31,21 @@ public class ComcheckApi extends RestBehavior {
   /** The public route a comcheck mail links to. It carries no tenant: the status id names it. */
   public static final String COMCHECK_URI = "/api/comcheck";
 
-  /** The reasons of the 409 the public route answers, shown to the player as they are. */
-  public static final String ALREADY_ANSWERED = "This communication check is already answered.";
-
-  public static final String CLOSED = "This communication check is closed.";
-
   private ComcheckRepository comcheckRepository;
   private TeamRepository teamRepository;
   private ExerciseService exerciseService;
-  private ComcheckStatusRepository comcheckStatusRepository;
+  private ComcheckPublicLookupService comcheckPublicLookupService;
+  private ComcheckAnswerService comcheckAnswerService;
 
   @Autowired
-  public void setComcheckStatusRepository(ComcheckStatusRepository comcheckStatusRepository) {
-    this.comcheckStatusRepository = comcheckStatusRepository;
+  public void setComcheckPublicLookupService(
+      ComcheckPublicLookupService comcheckPublicLookupService) {
+    this.comcheckPublicLookupService = comcheckPublicLookupService;
+  }
+
+  @Autowired
+  public void setComcheckAnswerService(ComcheckAnswerService comcheckAnswerService) {
+    this.comcheckAnswerService = comcheckAnswerService;
   }
 
   @Autowired
@@ -61,30 +65,21 @@ public class ComcheckApi extends RestBehavior {
 
   @GetMapping(COMCHECK_URI + "/{comcheckStatusId}")
   @AccessControl(skipRBAC = true)
-  @Transactional(rollbackFor = Exception.class)
+  @Transactional(propagation = Propagation.SUPPORTS)
   public ComcheckStatus checkValidation(TxCtx ctx, @PathVariable String comcheckStatusId) {
-    ComcheckStatus comcheckStatus =
-        comcheckStatusRepository
-            .findById(comcheckStatusId)
-            .orElseThrow(ElementNotFoundException::new);
-    // A link opened again must neither fail nor move the date of the first answer.
-    if (comcheckStatus.getReceiveDate().isPresent()) {
-      throw new ConflictException(ALREADY_ANSWERED);
-    }
-    Comcheck comcheck = comcheckStatus.getComcheck();
-    if (!comcheck.getState().equals(Comcheck.COMCHECK_STATUS.RUNNING)) {
-      throw new ConflictException(CLOSED);
-    }
-    comcheckStatus.setReceiveDate(now());
-    ComcheckStatus status = comcheckStatusRepository.save(comcheckStatus);
-    boolean finishedComcheck =
-        comcheck.getComcheckStatus().stream()
-            .noneMatch(st -> st.getState().equals(ComcheckStatus.CHECK_STATUS.RUNNING));
-    if (finishedComcheck) {
-      comcheck.setState(Comcheck.COMCHECK_STATUS.FINISHED);
-      comcheckRepository.save(comcheck);
-    }
-    return status;
+    // The scope of this route holds no tenant: the events of the status and of its comcheck go to
+    // the consumers of the tenant of their simulation. The route opens no transaction: the tenant
+    // is
+    // read first, in a scope of its own, and the answer then runs in one transaction of its own,
+    // so the route holds one connection at a time.
+    comcheckPublicLookupService
+        .tenantOfStatus(comcheckStatusId)
+        .ifPresent(
+            tenantId -> {
+              BaseEvent.attributeRequestEventsTo(tenantId, ComcheckStatus.class);
+              BaseEvent.attributeRequestEventsTo(tenantId, Comcheck.class);
+            });
+    return comcheckAnswerService.answer(ctx, comcheckStatusId);
   }
 
   @DeleteMapping({

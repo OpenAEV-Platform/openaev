@@ -13,7 +13,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.CatalogConnector;
@@ -92,28 +91,22 @@ class XtmComposerConnectorInstancesCrossTenantTest extends IntegrationTest {
   }
 
   private String seedManagedInstance(String tenantId, String connectorName) throws Exception {
-    String previousTenantId = TenantContext.getCurrentTenant();
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      CatalogConnector catalogConnector =
-          catalogConnectorComposer
-              .forCatalogConnector(createDefaultCatalogConnectorManagedByXtmComposer(connectorName))
-              .persist()
-              .get();
-      ConnectorInstancePersisted instance =
-          connectorInstanceComposer
-              .forConnectorInstance(createDefaultConnectorInstance(tenantId))
-              .withCatalogConnector(catalogConnectorComposer.forCatalogConnector(catalogConnector))
-              .withConnectorInstanceConfiguration(
-                  connectorInstanceConfigurationComposer.forConnectorInstanceConfiguration(
-                      createConnectorInstanceConfiguration("key", "value")))
-              .persist()
-              .get();
-      entityManager.flush();
-      return instance.getId();
-    } finally {
-      TenantContext.setCurrentTenant(previousTenantId);
-    }
+    CatalogConnector catalogConnector =
+        catalogConnectorComposer
+            .forCatalogConnector(createDefaultCatalogConnectorManagedByXtmComposer(connectorName))
+            .persist()
+            .get();
+    ConnectorInstancePersisted instance =
+        connectorInstanceComposer
+            .forConnectorInstance(createDefaultConnectorInstance(tenantId))
+            .withCatalogConnector(catalogConnectorComposer.forCatalogConnector(catalogConnector))
+            .withConnectorInstanceConfiguration(
+                connectorInstanceConfigurationComposer.forConnectorInstanceConfiguration(
+                    createConnectorInstanceConfiguration("key", "value")))
+            .persist()
+            .get();
+    entityManager.flush();
+    return instance.getId();
   }
 
   @Test

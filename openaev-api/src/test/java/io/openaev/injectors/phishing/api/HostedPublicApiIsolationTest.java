@@ -8,8 +8,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Inject;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.InjectRepository;
 import io.openaev.utils.fixtures.InjectFixture;
 import io.openaev.utils.fixtures.composers.InjectComposer;
@@ -26,7 +26,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
@@ -49,7 +48,6 @@ import org.springframework.test.web.servlet.MockMvc;
  * through auto-committed JDBC instead, the same pattern as {@code
  * TenantScopedTransactionIntegrationTest}.
  */
-@TestPropertySource(properties = "openaev.tenant.active-tables=phishing_results")
 @DisplayName("Hosted public tracking endpoints, no authentication")
 class HostedPublicApiIsolationTest extends IntegrationTest {
 
@@ -88,17 +86,11 @@ class HostedPublicApiIsolationTest extends IntegrationTest {
   }
 
   private Inject persistInject(String tenantId) {
-    String previous = TenantContext.hasCurrentTenant() ? TenantContext.getCurrentTenant() : null;
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      return injectComposer.forInject(InjectFixture.getDefaultInject()).persist().get();
-    } finally {
-      if (previous == null) {
-        TenantContext.clearCurrentTenant();
-      } else {
-        TenantContext.setCurrentTenant(previous);
-      }
-    }
+    return injectComposer
+        .forInject(InjectFixture.getDefaultInject())
+        .withTenant(new Tenant(tenantId))
+        .persist()
+        .get();
   }
 
   @Nested
@@ -138,9 +130,9 @@ class HostedPublicApiIsolationTest extends IntegrationTest {
       String token = "tok-submit-" + UUID.randomUUID();
       seedPhishingResultWithLandingPage(tenantB, token, injectB.getId(), landingPageId);
 
-      // markSubmitted's scoped overload runs in its own REQUIRES_NEW transaction too; the returned
-      // result's lazy landingPage is dereferenced here (getRedirectUrl()) after that transaction
-      // has committed, the same detached-proxy shape as GET /page/{token}.
+      // The hosted route opens no transaction of its own: the lookups and markSubmitted's scoped
+      // overload each run in their own REQUIRES_NEW transaction, one after the other, and the
+      // landing page is read after those transactions have committed, as on GET /page/{token}.
       mvc.perform(
               post(HOSTED_URI + "/s/{token}", token)
                   .contentType(MediaType.APPLICATION_JSON)

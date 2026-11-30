@@ -15,7 +15,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.model.Tag;
 import io.openaev.database.repository.ExerciseRepository;
@@ -100,9 +99,9 @@ class InjectImportTest extends IntegrationTest {
     }
 
     builtinConnectorRegistration.register(
-        channelInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        channelInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     builtinConnectorRegistration.register(
-        challengeInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        challengeInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
 
     teamComposer.reset();
     userComposer.reset();
@@ -124,7 +123,7 @@ class InjectImportTest extends IntegrationTest {
     staticArticleWrappers.clear();
 
     for (String filename : FileFixture.WELL_KNOWN_FILES.keySet()) {
-      fileService.deleteFile(filename);
+      fileService.deleteFile(Tenant.DEFAULT_TENANT_UUID, filename);
     }
 
     clearEntityManager();

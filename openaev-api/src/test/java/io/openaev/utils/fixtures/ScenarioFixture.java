@@ -2,7 +2,6 @@ package io.openaev.utils.fixtures;
 
 import static io.openaev.database.model.Scenario.SEVERITY.critical;
 
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.Team;
@@ -68,14 +67,12 @@ public class ScenarioFixture {
   }
 
   /**
-   * Stamps the ambient tenant, which is what {@code TenantBaseListener} does for a scenario today.
-   * Once {@code scenarios} is tenant-active the listener is gone from {@code Scenario}, so an
-   * unattributed scenario fails on the not-null tenant column; a test that needs another tenant
-   * overrides it.
+   * Stamps the default tenant: an unattributed scenario fails on the not-null tenant column. A test
+   * that needs another tenant sets it on the result.
    */
   private static Scenario newScenario() {
     Scenario scenario = new Scenario();
-    scenario.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+    scenario.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     return scenario;
   }
 }

@@ -69,7 +69,7 @@ public class InitAdminCommandLineRunner implements CommandLineRunner {
 
     // Handle admin user
     Optional<User> adminUserOptional = this.userRepository.findById(ADMIN_UUID);
-    User adminUser = adminUserOptional.map(this::updateUser).orElseGet(this::createUser);
+    User adminUser = adminUserOptional.map(this::updateUser).orElseGet(this::createSuperAdmin);
 
     // Handle admin token
     Optional<Token> adminToken =
@@ -90,7 +90,7 @@ public class InitAdminCommandLineRunner implements CommandLineRunner {
     return passwordEncoder.encode(this.adminPassword);
   }
 
-  private User createUser() {
+  private User createSuperAdmin() {
     if (!hasText(this.adminEmail)) {
       log.error("Config properties 'openaev.admin.email' cannot be null");
       System.exit(1);
@@ -103,7 +103,7 @@ public class InitAdminCommandLineRunner implements CommandLineRunner {
       System.exit(1);
     }
 
-    this.userRepository.createAdmin(
+    this.userRepository.createSuperAdmin(
         ADMIN_UUID, ADMIN_FIRSTNAME, ADMIN_LASTNAME, this.adminEmail, encodedPassword());
     tenantUserService.attachToTenant(ADMIN_UUID, DEFAULT_TENANT_UUID);
     return this.userRepository.findById(ADMIN_UUID).orElseThrow();

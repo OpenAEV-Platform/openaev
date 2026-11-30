@@ -200,6 +200,8 @@ class TenantScopedEntrypointsTxCtxArchTest {
           "io.openaev.api.marking_definition.MarkingDefinitionApi#delete",
           "io.openaev.api.marking_definition.MarkingDefinitionApi#assignable",
           "io.openaev.api.marking_definition.MarkingDefinitionApi#assigned",
+          "io.openaev.api.marking_definition.MarkingDefinitionExporterApi#exportMarkingDefinitionsCsv",
+          "io.openaev.api.marking_definition.MarkingDefinitionImporterApi#importMarkingDefinitionsCsv",
           "io.openaev.api.attackpath.AttackPathApi#relations",
           "io.openaev.api.attackpath.AttackPathApi#findings",
           "io.openaev.api.attackpath.AttackPathApi#executionDetail",
@@ -716,7 +718,6 @@ class TenantScopedEntrypointsTxCtxArchTest {
           // catalog_items, scenario_identities: the Available tab of the Scenarios page.
           "io.openaev.api.catalog.scenario.CatalogScenarioApi#searchScenarios",
           "io.openaev.api.catalog.scenario.CatalogScenarioApi#scenarioFacetCounts",
-          "io.openaev.api.catalog.scenario.CatalogScenarioApi#scenarioVersions",
           // exercises, injects: a scenario launched with targets for its simulation only.
           "io.openaev.api.scenario.ScenarioLaunchApi#launch",
           // injects, payload_revocations, catalog_items: what a scenario launch meets.
@@ -737,6 +738,8 @@ class TenantScopedEntrypointsTxCtxArchTest {
           "io.openaev.api.threat_arsenal.ThreatArsenalVersionApi#changes",
           "io.openaev.api.threat_arsenal.ThreatArsenalVersionApi#keepOlderVersions",
           "io.openaev.api.threat_arsenal.ThreatArsenalVersionApi#showOlderVersions",
+          // injects, steps: the usages of each version counted.
+          "io.openaev.api.threat_arsenal.ThreatArsenalVersionApi#usageCounts",
           // scenario_revisions, scenarios, catalog_items, payloads: a catalogue scenario updated
           // to a version or rolled back to a revision.
           "io.openaev.api.scenario.ScenarioUpdateApi#revisions",

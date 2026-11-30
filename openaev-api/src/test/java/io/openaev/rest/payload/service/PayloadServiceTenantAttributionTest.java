@@ -25,7 +25,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 
 /**
  * The Dynamic DNS Resolution and File Drop built-in payloads are lazily created the first time a
@@ -33,7 +32,6 @@ import org.springframework.test.context.TestPropertySource;
  * creation paths must attribute the row to the write tenant explicitly: relying on a shared global
  * primary key, or on the ambient {@code TenantContext} fallback, breaks under more than one tenant.
  */
-@TestPropertySource(properties = "openaev.tenant.active-tables=payloads,documents,injectors")
 @WithMockUser(isAdmin = true)
 @DisplayName("payloads v2 attribution of the lazily-created built-in payloads")
 class PayloadServiceTenantAttributionTest extends IntegrationTest {
@@ -75,16 +73,15 @@ class PayloadServiceTenantAttributionTest extends IntegrationTest {
       tenantB = tenantHelper.createTenantWithCurrentUser("dns-payload-b").getId();
 
       // Act: tenant A creates it first, then tenant B - unfixed code makes B's create collide on
-      // the same hardcoded primary key that A already owns (a row A's scope hides from B). The
-      // ambient tenant is set to match the write scope here (like the prefixed HTTP route would):
-      // this test is about the primary key and the lock, not about attribution from the ambient
+      // the same hardcoded primary key that A already owns (a row A's scope hides from B). This
+      // test is about the primary key and the lock, not about attribution from the ambient
       // context, which the File Drop payload test below covers on its own.
       DnsResolution createdForA =
-          inTenantWithAmbient(
+          inTenant(
               tenantA,
               () -> payloadService.getDynamicDnsResolutionPayload(TxCtx.forTenant(tenantA)));
       DnsResolution createdForB =
-          inTenantWithAmbient(
+          inTenant(
               tenantB,
               () -> payloadService.getDynamicDnsResolutionPayload(TxCtx.forTenant(tenantB)));
 
@@ -106,11 +103,11 @@ class PayloadServiceTenantAttributionTest extends IntegrationTest {
 
       // Act
       DnsResolution first =
-          inTenantWithAmbient(
+          inTenant(
               tenantA,
               () -> payloadService.getDynamicDnsResolutionPayload(TxCtx.forTenant(tenantA)));
       DnsResolution second =
-          inTenantWithAmbient(
+          inTenant(
               tenantA,
               () -> payloadService.getDynamicDnsResolutionPayload(TxCtx.forTenant(tenantA)));
 
@@ -156,7 +153,7 @@ class PayloadServiceTenantAttributionTest extends IntegrationTest {
       try {
         // Act
         DnsResolution resolved =
-            inTenantWithAmbient(
+            inTenant(
                 Tenant.DEFAULT_TENANT_UUID,
                 () ->
                     payloadService.getDynamicDnsResolutionPayload(
@@ -252,20 +249,5 @@ class PayloadServiceTenantAttributionTest extends IntegrationTest {
 
   private <T> T inTenant(String tenantId, Supplier<T> work) {
     return tenantTx.execute(TxCtx.forTenant(tenantId), work);
-  }
-
-  private <T> T inTenantWithAmbient(String tenantId, Supplier<T> work) {
-    String previousTenant =
-        TenantContext.hasCurrentTenant() ? TenantContext.getCurrentTenant() : null;
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      return tenantTx.execute(TxCtx.forTenant(tenantId), work);
-    } finally {
-      if (previousTenant == null) {
-        TenantContext.clearCurrentTenant();
-      } else {
-        TenantContext.setCurrentTenant(previousTenant);
-      }
-    }
   }
 }

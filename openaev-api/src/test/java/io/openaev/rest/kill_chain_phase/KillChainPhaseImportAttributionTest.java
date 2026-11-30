@@ -6,8 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
+import io.openaev.database.model.Tenant;
 import io.openaev.importer.V1_DataImporter;
 import io.openaev.integration.impl.injectors.openaev.OpenaevInjectorIntegrationFactory;
 import io.openaev.rest.exception.TenantWriteScopeException;
@@ -25,7 +25,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -35,7 +34,6 @@ import org.springframework.transaction.annotation.Transactional;
  * are filtered by.
  */
 @Transactional
-@TestPropertySource(properties = "openaev.tenant.active-tables=kill_chain_phases")
 @WithMockUser(isAdmin = true)
 @DisplayName("kill_chain_phases write attribution on the import path")
 class KillChainPhaseImportAttributionTest extends IntegrationTest {
@@ -57,7 +55,7 @@ class KillChainPhaseImportAttributionTest extends IntegrationTest {
 
   @BeforeEach
   void seedTwoTenants() throws Exception {
-    contextTenant = TenantContext.getCurrentTenant();
+    contextTenant = Tenant.DEFAULT_TENANT_UUID;
     tenantA = tenantHelper.createTenantWithCurrentUser("kcp-import-a").getId();
     tenantB = tenantHelper.createTenantWithCurrentUser("kcp-import-b").getId();
     builtinConnectorRegistration.register(openaevInjectorIntegrationFactory, contextTenant);

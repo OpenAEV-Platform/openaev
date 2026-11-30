@@ -14,8 +14,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.database.model.Asset;
 import io.openaev.database.model.AssetCategory;
 import io.openaev.database.model.AssetGroup;
@@ -37,7 +36,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -54,13 +52,12 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>On the non-prefixed route {@code X-Tenant-Ids} can name several tenants. The tag ids of the
  * body resolve in the tenant of the entity written alone. The links are read from the join tables
- * through JDBC on the test connection, which the statement inspector does not rewrite. The class
- * arms the production list.
+ * through JDBC on the test connection, which the statement inspector does not rewrite.
  */
 @Transactional
 @WithMockUser(isAdmin = true)
 @DisplayName("Asset updates link only the tags of the entity tenant")
-class AssetTagLinkTenantTest extends ProductionTablesIntegrationTest {
+class AssetTagLinkTenantTest extends IntegrationTest {
 
   private static final String TENANT_HEADER = "X-Tenant-Ids";
   private static final String ASSETS_TAGS = "SELECT tag_id FROM assets_tags WHERE asset_id = ?";
@@ -85,11 +82,6 @@ class AssetTagLinkTenantTest extends ProductionTablesIntegrationTest {
     tenantB = tenantHelper.createTenantWithCurrentUser("asset-tag-link-b").getId();
     tagInB = saveTag(tagRepository, tenantB);
     tagInDefault = saveTag(tagRepository, Tenant.DEFAULT_TENANT_UUID);
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -379,7 +371,5 @@ class AssetTagLinkTenantTest extends ProductionTablesIntegrationTest {
                 "SELECT tenant_id FROM " + table + " WHERE " + idColumn + " = ?",
                 ownerId))
         .containsExactly(ownerTenant);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 }

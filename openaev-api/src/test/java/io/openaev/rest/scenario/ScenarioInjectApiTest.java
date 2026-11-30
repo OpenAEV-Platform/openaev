@@ -27,6 +27,7 @@ import io.openaev.rest.inject.service.InjectAssistantService;
 import io.openaev.service.AssetGroupService;
 import io.openaev.service.EndpointService;
 import io.openaev.service.scenario.ScenarioService;
+import io.openaev.service.vulnerability.InstalledVersionCheckScripts;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.*;
 import io.openaev.utils.fixtures.composers.*;
@@ -95,9 +96,9 @@ class ScenarioInjectApiTest extends IntegrationTest {
   @BeforeAll
   void beforeAll() throws Exception {
     builtinConnectorRegistration.register(
-        emailInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        emailInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     builtinConnectorRegistration.register(
-        manualInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        manualInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     Scenario scenario = new Scenario();
     scenario.setName("Scenario name");
     scenario.setReplyTos(List.of("test@test.com"));
@@ -255,6 +256,10 @@ class ScenarioInjectApiTest extends IntegrationTest {
     // -- ASSERT --
     assertNotNull(response);
     assertEquals(injectTitle, JsonPath.read(response, "$.inject_title"));
+    assertTrue(
+        Instant.parse(JsonPath.read(response, "$.inject_updated_at"))
+            .isAfter(inject.getUpdatedAt()),
+        "the page follows the inject changes by this date");
   }
 
   @DisplayName("Delete inject for scenario")
@@ -411,7 +416,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
       // Arrange: tenant B, with its own attack pattern, well-known injector and technical
       // contract - none of it reachable through the caller's ambient (default) tenant. Calls
       // InjectAssistantService directly rather than through the assistant HTTP endpoint: scenarios
-      // is still on v1 isolation (@Filter + TenantBaseListener), so a scenario outside the ambient
+      // is still on v1 isolation (@Filter), so a scenario outside the ambient
       // tenant cannot be read back on the non-prefixed route at all yet (an unrelated, known gap,
       // closed only when scenarios activates on v2) - calling the service directly reproduces the
       // one thing this fix changes, the candidate-contract tenant, without that unrelated gap.
@@ -441,14 +446,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
           InjectorContractFixture.createInjectorContractWithPlatforms(allPlatforms);
       technicalContract.setTenant(new Tenant(tenantB.getId()));
 
-      String previousTenant = TenantContext.getCurrentTenant();
-      TenantContext.setCurrentTenant(tenantB.getId());
-      Injector injectorB;
-      try {
-        injectorB = injectorFixture.getWellKnownOaevImplantInjector();
-      } finally {
-        TenantContext.setCurrentTenant(previousTenant);
-      }
+      Injector injectorB = injectorFixture.getWellKnownOaevImplantInjector(tenantB.getId());
 
       InjectorContractComposer.Composer contractComposer =
           injectorContractComposer
@@ -468,6 +466,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
 
       // Act: no ambient tenant set, exactly as on the non-prefixed route (TenantInterceptor only
       // sets TenantContext on the tenant-prefixed path).
+      String previousTenant = TenantContext.getCurrentTenant();
       TenantContext.clearCurrentTenant();
       List<Inject> generated;
       try {
@@ -509,14 +508,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
       InjectorContract technicalContract = InjectorContractFixture.createDefaultInjectorContract();
       technicalContract.setTenant(new Tenant(tenantB.getId()));
 
-      String previousTenant = TenantContext.getCurrentTenant();
-      TenantContext.setCurrentTenant(tenantB.getId());
-      Injector injectorB;
-      try {
-        injectorB = injectorFixture.getWellKnownOaevImplantInjector();
-      } finally {
-        TenantContext.setCurrentTenant(previousTenant);
-      }
+      Injector injectorB = injectorFixture.getWellKnownOaevImplantInjector(tenantB.getId());
 
       InjectorContractComposer.Composer contractComposer =
           injectorContractComposer
@@ -539,6 +531,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
               .persist());
 
       // Act: no ambient tenant set, as on the non-prefixed route.
+      String previousTenant = TenantContext.getCurrentTenant();
       TenantContext.clearCurrentTenant();
       List<Inject> generated;
       try {
@@ -555,6 +548,150 @@ class ScenarioInjectApiTest extends IntegrationTest {
       assertEquals(
           technicalContract.getId(),
           generated.getFirst().getInjectorContract().orElseThrow().getId());
+    }
+
+    private Tenant tenantWithPayloadInjector(String name) throws Exception {
+      Tenant tenant = tenantHelper.createTenantWithCurrentUser(name);
+      builtinConnectorRegistration.register(manualInjectorIntegrationFactory, tenant.getId());
+      injectorFixture.getWellKnownOaevImplantInjector(tenant.getId());
+      return tenant;
+    }
+
+    private List<Inject> generateForUnlinkedVulnerability(
+        Tenant tenant, List<VulnerabilityAffectedProduct> products) {
+      Vulnerability vulnerability = new Vulnerability();
+      vulnerability.setExternalId(VulnerabilityFixture.getRandomExternalVulnerabilityId());
+      vulnerability.setCvssV31(VulnerabilityFixture.VULNERABILITY_CVSS_V31);
+      vulnerability.setTenant(new Tenant(tenant.getId()));
+      vulnerability.setAffectedProducts(new ArrayList<>(products));
+
+      Scenario scenario = new Scenario();
+      scenario.setName("Installed version check scenario");
+      scenario.setTenant(new Tenant(tenant.getId()));
+      scenario = scenarioService.createScenario(scenario);
+
+      // The placeholder is linked to the injector of the same tenant: the default fixture's
+      // injector lives in the default tenant, and the link row must carry the contract's tenant.
+      Injector injector = injectorFixture.getWellKnownOaevImplantInjector(tenant.getId());
+
+      InjectorContract placeholderContract =
+          InjectorContractFixture.createDefaultInjectorContract();
+      placeholderContract.setTenant(new Tenant(tenant.getId()));
+      injectorContractWrapperComposers.add(
+          injectorContractComposer
+              .forInjectorContract(placeholderContract)
+              .withDomain(domainComposer.forDomain(DomainFixture.getRandomDomain()).persist())
+              .withInjector(injector)
+              .persist());
+
+      return injectAssistantService.generateInjectsWithTargetsByVulnerabilities(
+          scenario, Set.of(vulnerability), Map.of(), 1, placeholderContract);
+    }
+
+    @DisplayName(
+        "Given a vulnerability with no contract and a curated affected product, should generate"
+            + " one enabled installed-version check per platform")
+    @Test
+    void given_curatedAffectedProduct_should_generateEnabledInstalledVersionChecks()
+        throws Exception {
+      Tenant tenant = tenantWithPayloadInjector("installed-version-curated");
+      VulnerabilityAffectedProduct chrome =
+          VulnerabilityAffectedProduct.builder()
+              .vendor("google")
+              .product("chrome")
+              .versionEndExcluding("120.0.6099.109")
+              .build();
+
+      List<Inject> generated = generateForUnlinkedVulnerability(tenant, List.of(chrome));
+
+      assertEquals(3, generated.size());
+      generated.forEach(
+          inject -> {
+            assertTrue(inject.isEnabled());
+            InjectorContract contract = inject.getInjectorContract().orElseThrow();
+            assertNotNull(contract.getPayload());
+            assertEquals(Command.COMMAND_TYPE, contract.getPayload().getType());
+            assertTrue(
+                inject
+                    .getContent()
+                    .get(InstalledVersionCheckScripts.SPEC_KEY)
+                    .asText()
+                    .startsWith("A|google:chrome|"));
+          });
+
+      // A second generation reuses the same built-in contracts: no second payload per tenant.
+      List<Inject> again = generateForUnlinkedVulnerability(tenant, List.of(chrome));
+      assertEquals(contractIds(generated), contractIds(again), "the built-in check must be reused");
+    }
+
+    @DisplayName(
+        "Given a vulnerability with no contract and an unmapped affected product, should generate"
+            + " a name-search check that can only conclude inconclusive")
+    @Test
+    void given_unmappedAffectedProduct_should_generateNameSearchChecks() throws Exception {
+      Tenant tenant = tenantWithPayloadInjector("installed-version-unmapped");
+      VulnerabilityAffectedProduct widget =
+          VulnerabilityAffectedProduct.builder()
+              .vendor("acme")
+              .product("super_widget")
+              .versionEndExcluding("4.2")
+              .build();
+
+      List<Inject> generated = generateForUnlinkedVulnerability(tenant, List.of(widget));
+
+      assertEquals(3, generated.size());
+      generated.forEach(
+          inject ->
+              assertEquals(
+                  "B|acme:super_widget|super widget",
+                  inject.getContent().get(InstalledVersionCheckScripts.SPEC_KEY).asText()));
+    }
+
+    @DisplayName(
+        "Given a vulnerability with no contract and no affected product, should keep the manual"
+            + " placeholder")
+    @Test
+    void given_noAffectedProduct_should_keepPlaceholder() throws Exception {
+      Tenant tenant = tenantWithPayloadInjector("installed-version-none");
+
+      List<Inject> generated = generateForUnlinkedVulnerability(tenant, List.of());
+
+      assertEquals(1, generated.size());
+      assertFalse(generated.getFirst().isEnabled());
+      assertNull(generated.getFirst().getInjectorContract().orElseThrow().getPayload());
+      assertTrue(
+          generated
+              .getFirst()
+              .getDescription()
+              .endsWith(
+                  "no affected product or version range is stored for it"
+                      + " (the NVD collector sends them)."));
+    }
+
+    @DisplayName(
+        "Given a vulnerability whose products cannot be looked for on any platform, should say"
+            + " that no installed-version check applies")
+    @Test
+    void given_productsWithNoCheck_should_sayNoCheckApplies() throws Exception {
+      Tenant tenant = tenantWithPayloadInjector("installed-version-no-check");
+      VulnerabilityAffectedProduct noName =
+          VulnerabilityAffectedProduct.builder().vendor("acme").product("$$$").build();
+
+      List<Inject> generated = generateForUnlinkedVulnerability(tenant, List.of(noName));
+
+      assertEquals(1, generated.size());
+      assertFalse(generated.getFirst().isEnabled());
+      assertTrue(
+          generated
+              .getFirst()
+              .getDescription()
+              .endsWith("no contract is linked and no installed-version check applies."));
+    }
+
+    private static Set<String> contractIds(List<Inject> injects) {
+      Set<String> ids = new HashSet<>();
+      injects.forEach(inject -> ids.add(inject.getInjectorContract().orElseThrow().getId()));
+      return ids;
     }
 
     @DisplayName("Given number of inject by ttp more than 5, should throw an exception")
@@ -839,6 +976,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
       // -- ASSERT --
       assertNotNull(response);
       assertEquals(composer.get().getId(), JsonPath.read(response, "$[0].inject_scenario"));
+      assertNotNull(JsonPath.read(response, "$[0].inject_updated_at"));
 
       // -- CLEAN --
       composer.delete();

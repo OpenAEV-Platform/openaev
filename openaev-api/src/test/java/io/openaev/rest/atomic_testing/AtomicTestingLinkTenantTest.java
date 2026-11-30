@@ -13,8 +13,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.database.model.AssetGroup;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.SecretReference;
@@ -37,7 +36,6 @@ import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -53,13 +51,12 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>On the non-prefixed route {@code X-Tenant-Ids} can name several tenants. The ids of the body
  * resolve in the tenant of the atomic testing alone. The links are read from the inject link tables
- * through JDBC on the test connection, which the statement inspector does not rewrite. The class
- * arms the production list.
+ * through JDBC on the test connection, which the statement inspector does not rewrite.
  */
 @Transactional
 @WithMockUser(isAdmin = true)
 @DisplayName("Atomic testing update links only the rows of the atomic testing tenant")
-class AtomicTestingLinkTenantTest extends ProductionTablesIntegrationTest {
+class AtomicTestingLinkTenantTest extends IntegrationTest {
 
   private static final String TENANT_HEADER = "X-Tenant-Ids";
 
@@ -109,11 +106,6 @@ class AtomicTestingLinkTenantTest extends ProductionTablesIntegrationTest {
     injectorContractFixture.getWellKnownSingleEmailContract();
     inDefault = saveRows(Tenant.DEFAULT_TENANT_UUID);
     inB = saveRows(tenantB);
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -288,7 +280,5 @@ class AtomicTestingLinkTenantTest extends ProductionTablesIntegrationTest {
                 "SELECT tenant_id FROM secret_references WHERE secret_reference_id = ?",
                 inB.secretReference()))
         .containsExactly(tenantB);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 }

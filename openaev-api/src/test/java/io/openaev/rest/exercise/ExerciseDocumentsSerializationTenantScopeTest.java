@@ -12,7 +12,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -28,7 +27,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
@@ -48,7 +46,6 @@ import org.springframework.test.web.servlet.MockMvc;
  * commits, so the scope would still be set during serialization and mask the failure. Rows are
  * seeded through an auto-committing {@link JdbcTemplate} and removed on teardown.
  */
-@TestPropertySource(properties = "openaev.tenant.active-tables=documents")
 @WithMockUser(isAdmin = true)
 @DisplayName("Exercise document endpoints serialize the exercise documents with documents active")
 class ExerciseDocumentsSerializationTenantScopeTest extends IntegrationTest {
@@ -80,7 +77,6 @@ class ExerciseDocumentsSerializationTenantScopeTest extends IntegrationTest {
     }
     seededRows.clear();
     tenantHelper.deleteCommittedTenants(tenant);
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -203,10 +199,6 @@ class ExerciseDocumentsSerializationTenantScopeTest extends IntegrationTest {
     @BeforeEach
     void joinDefaultTenant() {
       tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
-      // The tenant fixtures leave a tenant on the test thread; the request thread of the header
-      // route carries none, so the ambient tenant falls back to the default one.
-      TenantContext.clearCurrentTenant();
-      assertEquals(DEFAULT_TENANT, TenantContext.getCurrentTenant());
     }
 
     @Test

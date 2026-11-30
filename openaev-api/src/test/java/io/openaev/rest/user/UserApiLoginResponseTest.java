@@ -13,9 +13,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.openaev.ProductionTablesIntegrationTest;
+import io.openaev.IntegrationTest;
+import io.openaev.config.WaivesUnscopedReads;
 import io.openaev.config.cache.TenantMembershipCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Organization;
@@ -30,6 +30,7 @@ import io.openaev.database.repository.UserRepository;
 import io.openaev.rest.user.form.login.LoginUserInput;
 import io.openaev.service.UserService;
 import io.openaev.service.user_events.UserEventService;
+import io.openaev.utils.AdminSessionTestHelper;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.OrganizationFixture;
 import io.openaev.utils.fixtures.TagFixture;
@@ -67,7 +68,7 @@ import org.springframework.test.web.servlet.MockMvc;
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @DisplayName("Login and password reset responses describe the user's teams and tags")
-class UserApiLoginResponseTest extends ProductionTablesIntegrationTest {
+class UserApiLoginResponseTest extends IntegrationTest {
 
   @MockitoBean private UserEventService userEventService;
 
@@ -76,6 +77,7 @@ class UserApiLoginResponseTest extends ProductionTablesIntegrationTest {
   @Autowired private TenantIsolationTestHelper tenantHelper;
   @Autowired private TenantScopedTransaction tenantTx;
   @Autowired private UserService userService;
+  @Autowired private AdminSessionTestHelper adminSession;
   @Autowired private UserRepository userRepository;
   @Autowired private TagRepository tagRepository;
   @Autowired private TeamRepository teamRepository;
@@ -96,13 +98,12 @@ class UserApiLoginResponseTest extends ProductionTablesIntegrationTest {
 
   @BeforeAll
   void seed() throws Exception {
-    userService.createAdminSession();
+    adminSession.open();
     try {
       tenantA = tenantHelper.createTenant("login-response-a").getId();
       tenantC = tenantHelper.createTenant("login-response-c").getId();
     } finally {
       SecurityContextHolder.clearContext();
-      TenantContext.clearCurrentTenant();
     }
     member =
         userRepository.save(
@@ -126,7 +127,6 @@ class UserApiLoginResponseTest extends ProductionTablesIntegrationTest {
     seedTagsAndTeam(tenantC, 1, foreignTagIds, foreignTeamIds);
     organizationOfDefault = seedOrganization(Tenant.DEFAULT_TENANT_UUID);
     organizationOfA = seedOrganization(tenantA);
-    TenantContext.clearCurrentTenant();
   }
 
   private String seedOrganization(String tenantId) {
@@ -145,34 +145,29 @@ class UserApiLoginResponseTest extends ProductionTablesIntegrationTest {
   private void seedTagsAndTeam(
       String tenantId, int tags, List<String> tagSink, List<String> teamSink) {
     List<String[]> created = new ArrayList<>();
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      tenantTx.execute(
-          TxCtx.forTenant(tenantId),
-          () -> {
-            for (int i = 0; i < tags; i++) {
-              Tag tag = TagFixture.getTagWithText("login-response-" + UUID.randomUUID());
-              tag.setTenant(new Tenant(tenantId));
-              String tagId = tagRepository.save(tag).getId();
-              tagSink.add(tagId);
-              created.add(new String[] {"users_tags", "tag_id", tagId});
-            }
-            Team team = TeamFixture.createTeamWithName("login-response-" + UUID.randomUUID());
-            team.setTenant(new Tenant(tenantId));
-            String teamId = teamRepository.save(team).getId();
-            teamSink.add(teamId);
-            created.add(new String[] {"users_teams", "team_id", teamId});
-          });
-      // The links go in once the rows are committed: they reference them from another connection
-      created.forEach(
-          link ->
-              jdbc.update(
-                  "INSERT INTO %s (user_id, %s) VALUES (?, ?)".formatted(link[0], link[1]),
-                  member.getId(),
-                  link[2]));
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    tenantTx.execute(
+        TxCtx.forTenant(tenantId),
+        () -> {
+          for (int i = 0; i < tags; i++) {
+            Tag tag = TagFixture.getTagWithText("login-response-" + UUID.randomUUID());
+            tag.setTenant(new Tenant(tenantId));
+            String tagId = tagRepository.save(tag).getId();
+            tagSink.add(tagId);
+            created.add(new String[] {"users_tags", "tag_id", tagId});
+          }
+          Team team = TeamFixture.createTeamWithName("login-response-" + UUID.randomUUID());
+          team.setTenant(new Tenant(tenantId));
+          String teamId = teamRepository.save(team).getId();
+          teamSink.add(teamId);
+          created.add(new String[] {"users_teams", "team_id", teamId});
+        });
+    // The links go in once the rows are committed: they reference them from another connection
+    created.forEach(
+        link ->
+            jdbc.update(
+                "INSERT INTO %s (user_id, %s) VALUES (?, ?)".formatted(link[0], link[1]),
+                member.getId(),
+                link[2]));
   }
 
   @AfterAll
@@ -188,7 +183,6 @@ class UserApiLoginResponseTest extends ProductionTablesIntegrationTest {
         .forEach(ids -> ids.forEach(id -> jdbc.update("DELETE FROM tags WHERE tag_id = ?", id)));
     jdbc.update("DELETE FROM organizations WHERE organization_id = ?", organizationOfDefault);
     tenantHelper.deleteCommittedTenants(tenantA, tenantC);
-    TenantContext.clearCurrentTenant();
   }
 
   private JsonNode meOfMember() throws Exception {
@@ -308,15 +302,20 @@ class UserApiLoginResponseTest extends ProductionTablesIntegrationTest {
         throws Exception {
       // Arrange: no roles view is built for an administrator, so the response serializes the
       // entity itself
-      User admin =
-          userRepository.save(
-              UserFixture.getUser(
-                  "login-admin",
-                  "login-admin",
-                  "login-admin-" + UUID.randomUUID() + "@unittests.invalid",
-                  true));
-      admin.setPassword(UserFixture.ENCODED_PASSWORD);
-      User saved = userRepository.save(admin);
+      User saved =
+          tenantTx.execute(
+              TxCtx.allTenants(),
+              () -> {
+                User admin =
+                    userRepository.save(
+                        UserFixture.getUser(
+                            "login-admin",
+                            "login-admin",
+                            "login-admin-" + UUID.randomUUID() + "@unittests.invalid",
+                            true));
+                admin.setPassword(UserFixture.ENCODED_PASSWORD);
+                return userRepository.save(admin);
+              });
       for (String tenantId : List.of(Tenant.DEFAULT_TENANT_UUID, tenantA)) {
         tenantTx.execute(
             TxCtx.forTenant(tenantId),
@@ -366,18 +365,32 @@ class UserApiLoginResponseTest extends ProductionTablesIntegrationTest {
   class NoMembership {
 
     @Test
+    @WaivesUnscopedReads(
+        value =
+            "the login answer of a member of no tenant is built with no scope on purpose"
+                + " (UserService.hydrateInMembershipScope): its teams, tags and organizations"
+                + " read nothing, which is what the test asserts",
+        reads = {
+          "io.openaev.service.UserService.initializeResponseAssociations tables=tags,teams",
+          "io.openaev.database.model.User.loadOrganizations tables=organizations"
+        })
     @DisplayName("given_aUserWithNoTenantMembership_should_answerWithEmptyTeamsAndTags")
     void given_aUserWithNoTenantMembership_should_answerWithEmptyTeamsAndTags() throws Exception {
       // Arrange: linked to a tag of tenant A, which the user cannot read
       User loner =
-          userRepository.save(
-              UserFixture.getUser(
-                  "login-loner",
-                  "login-loner",
-                  "login-loner-" + UUID.randomUUID() + "@unittests.invalid",
-                  false));
-      loner.setPassword(UserFixture.ENCODED_PASSWORD);
-      loner = userRepository.save(loner);
+          tenantTx.execute(
+              TxCtx.allTenants(),
+              () -> {
+                User user =
+                    userRepository.save(
+                        UserFixture.getUser(
+                            "login-loner",
+                            "login-loner",
+                            "login-loner-" + UUID.randomUUID() + "@unittests.invalid",
+                            false));
+                user.setPassword(UserFixture.ENCODED_PASSWORD);
+                return userRepository.save(user);
+              });
       jdbc.update(
           "INSERT INTO users_tags (user_id, tag_id) VALUES (?, ?)", loner.getId(), tagIds.get(0));
       LoginUserInput input =

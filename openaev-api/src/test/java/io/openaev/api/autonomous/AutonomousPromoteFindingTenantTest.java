@@ -7,8 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Tenant;
 import io.openaev.ee.EnterpriseEditionService;
@@ -40,7 +39,7 @@ import org.springframework.web.server.ResponseStatusException;
  */
 @WithMockUser(isAdmin = true)
 @DisplayName("promoting a finding to an asset reads the finding in the run's tenant")
-class AutonomousPromoteFindingTenantTest extends ProductionTablesIntegrationTest {
+class AutonomousPromoteFindingTenantTest extends IntegrationTest {
 
   private static final String PATH = "/{runId}/findings/{findingId}/promote-to-asset";
   private static final String SCOPED = TENANT_PREFIX + "/autonomous-runs" + PATH;
@@ -71,8 +70,6 @@ class AutonomousPromoteFindingTenantTest extends ProductionTablesIntegrationTest
     runOfA = seedActiveRun(tenantA);
     findingOfA = seedFinding(tenantA, VALUE_OF_A);
     findingOfB = seedFinding(tenantB, VALUE_OF_B);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     assertThat(rawTenantOf("autonomous_runs", "autonomous_run_id", runOfA)).isEqualTo(tenantA);
     assertThat(rawTenantOf("findings", "finding_id", findingOfA)).isEqualTo(tenantA);
     assertThat(rawTenantOf("findings", "finding_id", findingOfB)).isEqualTo(tenantB);
@@ -81,7 +78,6 @@ class AutonomousPromoteFindingTenantTest extends ProductionTablesIntegrationTest
   @AfterEach
   void deleteTheTenantsAndWhatTheyHold() {
     tenantHelper.deleteCommittedTenants(tenantA, tenantB);
-    TenantContext.clearCurrentTenant();
   }
 
   private static MockHttpServletRequestBuilder asVerifiedServiceIdentity(

@@ -11,8 +11,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.LessonsCategory;
 import io.openaev.database.model.Scenario;
@@ -31,7 +30,6 @@ import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -49,12 +47,12 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>On the non-prefixed route {@code X-Tenant-Ids} can name several tenants. The team ids of the
  * body resolve in the tenant of the simulation or scenario alone. The links are read from {@code
  * lessons_categories_teams} through JDBC on the test connection, which the statement inspector does
- * not rewrite. The class arms the production list.
+ * not rewrite.
  */
 @Transactional
 @WithMockUser(isAdmin = true)
 @DisplayName("Lessons category links only the teams of its simulation or scenario tenant")
-class LessonsCategoryTeamLinkTenantTest extends ProductionTablesIntegrationTest {
+class LessonsCategoryTeamLinkTenantTest extends IntegrationTest {
 
   private static final String TENANT_HEADER = "X-Tenant-Ids";
   private static final String CATEGORY_TEAMS =
@@ -79,11 +77,6 @@ class LessonsCategoryTeamLinkTenantTest extends ProductionTablesIntegrationTest 
     tenantB = tenantHelper.createTenantWithCurrentUser("lessons-team-link-b").getId();
     teamInDefault = saveTeam(Tenant.DEFAULT_TENANT_UUID);
     teamInB = saveTeam(tenantB);
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -234,17 +227,12 @@ class LessonsCategoryTeamLinkTenantTest extends ProductionTablesIntegrationTest 
     return id;
   }
 
-  /**
-   * Each team carries the tenant the scenario relies on, then the ambient tenant is reset to the
-   * default one the request thread of the header route carries.
-   */
+  /** Each team carries the tenant the scenario relies on. */
   private void armRequest() {
     assertThat(column(entityManager, "SELECT tenant_id FROM teams WHERE team_id = ?", teamInB))
         .containsExactly(tenantB);
     assertThat(
             column(entityManager, "SELECT tenant_id FROM teams WHERE team_id = ?", teamInDefault))
         .containsExactly(Tenant.DEFAULT_TENANT_UUID);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 }

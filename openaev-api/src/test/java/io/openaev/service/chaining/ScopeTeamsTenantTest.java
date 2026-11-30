@@ -8,8 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.ScopeRuleSelectedMode;
 import io.openaev.database.model.ScopeRuleSource;
@@ -29,7 +28,6 @@ import io.openaev.utils.fixtures.WorkflowFixture;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -44,12 +42,12 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>On the non-prefixed route {@code X-Tenant-Ids} can name several tenants. The teams of a
  * chained simulation are read from the scope of its workflow, and the team ids of the scope rules
- * resolve in the tenant of the workflow alone. The class arms the production list.
+ * resolve in the tenant of the workflow alone.
  */
 @Transactional
 @WithMockUser(isAdmin = true)
 @DisplayName("Workflow scope resolves the teams of its rules in the workflow tenant only")
-class ScopeTeamsTenantTest extends ProductionTablesIntegrationTest {
+class ScopeTeamsTenantTest extends IntegrationTest {
 
   private static final String TENANT_HEADER = "X-Tenant-Ids";
 
@@ -73,11 +71,6 @@ class ScopeTeamsTenantTest extends ProductionTablesIntegrationTest {
     teamInDefault = saveTeam(Tenant.DEFAULT_TENANT_UUID);
     teamInB = saveTeam(tenantB);
     exercise = saveChainedSimulationAllowing(teamInDefault, teamInB);
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -187,7 +180,5 @@ class ScopeTeamsTenantTest extends ProductionTablesIntegrationTest {
                     + " w.workflow_id = r.workflow_id WHERE w.workflow_simulation_id = ?",
                 exercise))
         .containsExactly(Tenant.DEFAULT_TENANT_UUID);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 }

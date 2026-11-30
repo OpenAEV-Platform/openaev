@@ -16,13 +16,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
 import io.openaev.config.DefaultOpenAEVPrincipal;
 import io.openaev.config.OpenAEVPrincipal;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.Grant;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.ResourceType;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.InjectRepository;
 import io.openaev.service.StreamService;
@@ -52,7 +52,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.util.ReflectionTestUtils;
 import reactor.core.publisher.FluxSink;
@@ -76,7 +75,6 @@ import reactor.core.publisher.FluxSink;
  * <p>NOT {@code @Transactional}: the stream listener fires after commit, and {@link
  * TenantScopedTransaction#execute} refuses an active transaction. Cleanup is auto-committed JDBC.
  */
-@TestPropertySource(properties = "openaev.tenant.active-tables=injects")
 @WithMockUser(isAdmin = true)
 @DisplayName("Stream delivery of inject events with injects v2-active")
 class StreamServiceInjectsScopeTest extends IntegrationTest {
@@ -115,32 +113,43 @@ class StreamServiceInjectsScopeTest extends IntegrationTest {
           "stream-injects-scope-" + id);
     }
 
-    TenantContext.setCurrentTenant(tenantB);
-    try {
-      Inject atomicTesting =
-          injectComposer.forInject(InjectFixture.getDefaultInject()).persist().get();
-      injectId = atomicTesting.getId();
+    // The rows of the tenant are written in a transaction scoped to it, as a request writes them.
+    tenantTx.execute(
+        TxCtx.forTenant(tenantB),
+        () -> {
+          Inject atomicTesting =
+              injectComposer
+                  .forInject(InjectFixture.getDefaultInject())
+                  .withTenant(new Tenant(tenantB))
+                  .persist()
+                  .get();
+          injectId = atomicTesting.getId();
 
-      Grant observer =
-          GrantFixture.getGrant(
-              injectId, Grant.GRANT_RESOURCE_TYPE.ATOMIC_TESTING, Grant.GRANT_TYPE.OBSERVER, null);
-      // Empty-capability role: the read must come from the grant, so the grant query runs.
-      TenantGroupComposer.Composer group =
-          tenantGroupComposer
-              .forGroup(TenantGroupFixture.getGroup())
-              .withRole(tenantRoleComposer.forRole(TenantRoleFixture.getRole(Set.of())))
-              .withGrant(grantComposer.forGrant(observer));
-      grantedUser =
-          userComposer
-              .forUser(
-                  UserFixture.getUser(
-                      "Stream", "Observer", UUID.randomUUID() + "@unittests.invalid"))
-              .withGroup(group)
-              .persist()
-              .get();
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+          Grant observer =
+              GrantFixture.getGrant(
+                  injectId,
+                  Grant.GRANT_RESOURCE_TYPE.ATOMIC_TESTING,
+                  Grant.GRANT_TYPE.OBSERVER,
+                  null);
+          // Empty-capability role: the read must come from the grant, so the grant query runs.
+          TenantGroupComposer.Composer group =
+              tenantGroupComposer
+                  .forGroup(TenantGroupFixture.getGroup())
+                  .withTenant(tenantB)
+                  .withRole(
+                      tenantRoleComposer
+                          .forRole(TenantRoleFixture.getRole(Set.of()))
+                          .withTenant(tenantB))
+                  .withGrant(grantComposer.forGrant(observer));
+          grantedUser =
+              userComposer
+                  .forUser(
+                      UserFixture.getUser(
+                          "Stream", "Observer", UUID.randomUUID() + "@unittests.invalid"))
+                  .withGroup(group)
+                  .persist()
+                  .get();
+        });
 
     StreamService target = AopTestUtils.getUltimateTargetObject(streamService);
     @SuppressWarnings("unchecked")
@@ -196,11 +205,20 @@ class StreamServiceInjectsScopeTest extends IntegrationTest {
         });
   }
 
-  private boolean isUpdateOfTheInject(Object message) {
+  private boolean isEventOfTheInject(Object message) {
     return message instanceof ServerSentEvent<?> event
         && StreamService.EVENT_TYPE_MESSAGE.equals(event.event())
         && event.data() instanceof BaseEvent baseEvent
         && injectId.equals(baseEvent.getInstance().getId());
+  }
+
+  /**
+   * The update only. The setup's creation event of the same inject is dispatched on the stream
+   * executor after the setup commits, so it can reach a consumer registered right after the setup.
+   */
+  private boolean isUpdateOfTheInject(Object message) {
+    return isEventOfTheInject(message)
+        && DATA_UPDATE.equals(((BaseEvent) ((ServerSentEvent<?>) message).data()).getType());
   }
 
   @Nested
@@ -236,7 +254,7 @@ class StreamServiceInjectsScopeTest extends IntegrationTest {
 
       // Assert
       verify(tenantBSink, timeout(DELIVERY_TIMEOUT_MS)).next(argThat(m -> isUpdateOfTheInject(m)));
-      verify(tenantASink, after(2_000).never()).next(argThat(m -> isUpdateOfTheInject(m)));
+      verify(tenantASink, after(2_000).never()).next(argThat(m -> isEventOfTheInject(m)));
     }
   }
 
@@ -313,7 +331,7 @@ class StreamServiceInjectsScopeTest extends IntegrationTest {
 
       // Assert
       verify(tenantBSink, timeout(DELIVERY_TIMEOUT_MS)).next(argThat(m -> isUpdateOfTheInject(m)));
-      verify(tenantASink, after(2_000).never()).next(argThat(m -> isUpdateOfTheInject(m)));
+      verify(tenantASink, after(2_000).never()).next(argThat(m -> isEventOfTheInject(m)));
     }
   }
 }

@@ -99,37 +99,37 @@ class StepEventCommitFailureIntegrationTest extends IntegrationTest {
   void launchASingleStepChain() throws Exception {
     jdbc = new JdbcTemplate(dataSource);
     tenant = tenantHelper.createTenantWithCurrentUser("step-run-commit-failure");
-    TenantContext.setCurrentTenant(tenant.getId());
-    try {
-      Exercise simulation =
-          exerciseComposer.forExercise(ExerciseFixture.createDefaultExercise()).persist().get();
-      simulationId = simulation.getId();
+    // The chaining worker carries no tenant: the event alone must bring it.
+    TenantContext.clearCurrentTenant();
+    Exercise simulation =
+        exerciseComposer
+            .forExercise(ExerciseFixture.createDefaultExercise())
+            .withTenant(tenant)
+            .persist()
+            .get();
+    simulationId = simulation.getId();
 
-      Workflow template = WorkflowFixture.getDefaultWorkflowTemplate();
-      template.setSimulation(simulation);
-      template = workflowRepository.save(template);
-      workflowTemplateId = template.getId();
-      String stepTemplateId =
-          stepRepository
-              .save(
-                  Step.builder()
-                      .stepAction(StepActionClass.INJECT_EXECUTION)
-                      .status(StepStatus.TEMPLATE)
-                      .workflow(template)
-                      .limitExecution(1)
-                      .build())
-              .getId();
+    Workflow template = WorkflowFixture.getDefaultWorkflowTemplate();
+    template.setSimulation(simulation);
+    template = workflowRepository.save(template);
+    workflowTemplateId = template.getId();
+    String stepTemplateId =
+        stepRepository
+            .save(
+                Step.builder()
+                    .stepAction(StepActionClass.INJECT_EXECUTION)
+                    .status(StepStatus.TEMPLATE)
+                    .workflow(template)
+                    .limitExecution(1)
+                    .build())
+            .getId();
 
-      Workflow run = WorkflowFixture.getDefaultWorkflowExecution(WorkflowStatus.RUN);
-      run.setSimulation(simulation);
-      run.setWorkflowTemplate(template);
-      workflowRunId = workflowRepository.save(run).getId();
+    Workflow run = WorkflowFixture.getDefaultWorkflowExecution(WorkflowStatus.RUN);
+    run.setSimulation(simulation);
+    run.setWorkflowTemplate(template);
+    workflowRunId = workflowRepository.save(run).getId();
 
-      readyStepId = readyTheStep(stepTemplateId);
-    } finally {
-      // The chaining worker carries no tenant: the event alone must bring it.
-      TenantContext.clearCurrentTenant();
-    }
+    readyStepId = readyTheStep(stepTemplateId);
     recordEvaluationsOfTheRun();
   }
 
@@ -178,7 +178,8 @@ class StepEventCommitFailureIntegrationTest extends IntegrationTest {
         .isNotEmpty()
         .allSatisfy(
             scope -> {
-              assertThat(scope.tenantContext()).isEqualTo(tenant.getId());
+              // The transaction scope carries the tenant; no thread-local tenant is set
+              assertThat(scope.tenantContext()).isNull();
               assertThat(scope.tenantGuc()).isEqualTo(tenant.getId());
               assertThat(scope.transactionId()).isNotEqualTo(eventTransactionId.get());
             });

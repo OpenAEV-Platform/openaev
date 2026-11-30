@@ -1,5 +1,6 @@
 package io.openaev.context;
 
+import jakarta.annotation.Nullable;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.FlushModeType;
 import java.util.Arrays;
@@ -216,10 +217,11 @@ public class TenantScopedTransaction {
    * scope boundary for both dimensions, and the marking GUC is transaction-local like the tenant
    * one, so it must be (re)set here too rather than inherited from whatever ran before.
    *
-   * <p>A transaction already scoped to exactly these tenants is left as it is, marking scope
-   * included: there is no boundary to cross. This is what keeps a shared service that only needs
-   * the tenant scope (e.g. {@code ScenarioToExerciseService.toExercise}) from widening an HTTP
-   * request to the system clearance for the rest of its transaction: the request keeps the user's
+   * <p>A transaction already scoped to exactly these tenants leaves its marking scope as it is:
+   * there is no boundary to cross. Its tenant scope is written again, so the tenant it pins is the
+   * one of this scope whoever wrote the setting before. So a shared service that only needs the
+   * tenant scope (e.g. {@code ScenarioToExerciseService.toExercise}) does not widen an HTTP request
+   * to the system clearance for the rest of its transaction: the request runs at the user's
    * clearance. A transaction the primitive scoped already runs at the system clearance.
    */
   public void setScopeOnCurrentTransaction(TxCtx ctx) {
@@ -231,6 +233,7 @@ public class TenantScopedTransaction {
     }
     TxCtx resolved = intentionResolver.resolve(ctx);
     if (tenants(resolved.toGuc()).equals(tenants(currentScope()))) {
+      setScope(resolved.toGuc());
       return;
     }
     setScope(resolved.toGuc());
@@ -266,8 +269,10 @@ public class TenantScopedTransaction {
    * checked exception thrown without a scope change. If that flush fails, the persistence provider
    * marks the transaction rollback-only, so nothing of the work can commit under the restored
    * scope. When the work throws, its exception is the one thrown: a failure of the flush or of
-   * putting the scope back is added to it as suppressed. An association loaded inside the work and
-   * first read after it is read under the scope put back.
+   * putting the scope back is added to it as suppressed. A transaction that held no tenant scope
+   * holds none afterwards: the entity events attribute a write to no tenant when the scope names
+   * none, so a scope of no tenant put back changes how the writes after the work are attributed. An
+   * association loaded inside the work and first read after it is read under the scope put back.
    *
    * <p>The method sets only the tenant scope, so the caller's clearance applies to what the work
    * reads. Both scopes are put back afterwards: work that sets the scope of the transaction itself
@@ -290,6 +295,7 @@ public class TenantScopedTransaction {
     TxCtx resolved = intentionResolver.resolve(ctx);
     String previousTenants = currentSetting("app.current_tenants");
     String previousMarkings = currentSetting("app.current_markings");
+    Set<String> writtenBefore = TransactionTenantScope.writtenScope();
     entityManager.flush();
     setScope(resolved.toGuc());
     T result;
@@ -297,21 +303,23 @@ public class TenantScopedTransaction {
       result = work.get();
     } catch (Throwable failure) {
       addSuppressedOnFailure(failure, entityManager::flush);
-      addSuppressedOnFailure(failure, () -> putBack(previousTenants, previousMarkings));
+      addSuppressedOnFailure(
+          failure, () -> putBack(previousTenants, writtenBefore, previousMarkings));
       throw failure;
     }
     try {
       entityManager.flush();
     } catch (RuntimeException failure) {
-      addSuppressedOnFailure(failure, () -> putBack(previousTenants, previousMarkings));
+      addSuppressedOnFailure(
+          failure, () -> putBack(previousTenants, writtenBefore, previousMarkings));
       throw failure;
     }
-    putBack(previousTenants, previousMarkings);
+    putBack(previousTenants, writtenBefore, previousMarkings);
     return result;
   }
 
-  private void putBack(String tenants, String markings) {
-    setScope(tenants);
+  private void putBack(String tenants, @Nullable Set<String> written, String markings) {
+    TransactionTenantScope.restore(entityManager, tenants, written);
     setMarkingScope(markings);
   }
 
@@ -610,11 +618,7 @@ public class TenantScopedTransaction {
   }
 
   private void setScope(String scope) {
-    entityManager
-        .createNativeQuery("SELECT set_config('app.current_tenants', :scope, true)")
-        .setFlushMode(FlushModeType.COMMIT)
-        .setParameter("scope", scope)
-        .getSingleResult();
+    TransactionTenantScope.write(entityManager, scope);
   }
 
   private String currentScope() {

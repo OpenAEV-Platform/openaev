@@ -34,10 +34,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Adds a caller who holds real tenant-scoped standing (a capability or a resource grant) instead of
  * platform-admin bypass, on top of the atomic-testing and plain-inject by-id seeding and routes of
- * {@link ByIdRequestScopeTestBase}. It runs with the production list of isolated tables: with
- * {@code injects} among them, the inspector alone refuses an inject of another tenant.
+ * {@link ByIdRequestScopeTestBase}. With {@code injects} gated, the inspector alone refuses an
+ * inject of another tenant.
  */
-abstract class ByIdRequestScopeNonAdminTestBase extends ByIdRequestScopeProductionTablesTestBase {
+abstract class ByIdRequestScopeNonAdminTestBase extends ByIdRequestScopeTestBase {
 
   @Autowired private TestUserHolder testUserHolder;
   @Autowired private TenantGroupComposer tenantGroupComposer;
@@ -69,38 +69,30 @@ abstract class ByIdRequestScopeNonAdminTestBase extends ByIdRequestScopeProducti
       Grant.GRANT_RESOURCE_TYPE resourceType,
       Grant.GRANT_TYPE grantType) {
     tenantHelper.attachCurrentUserToTenant(tenantId);
-    String previousTenant =
-        TenantContext.hasCurrentTenant() ? TenantContext.getCurrentTenant() : null;
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      new TransactionTemplate(transactionManager)
-          .executeWithoutResult(
-              status -> {
-                // The role of the tenant is a row of an active table: written in its scope only
-                tenantScopedTransaction.setScopeOnCurrentTransaction(TxCtx.forTenant(tenantId));
-                User user = testUserHolder.get();
-                TenantRoleComposer.Composer roleComposer =
-                    tenantRoleComposer.forRole(TenantRoleFixture.getRole(Set.of()));
-                var group = TenantGroupFixture.getGroup();
-                group.setUsers(List.of(user));
-                GrantComposer.Composer grant =
-                    grantComposer.forGrant(
-                        GrantFixture.getGrant(resourceId, resourceType, grantType, null));
-                tenantGroupComposer
-                    .forGroup(group)
-                    .withRole(roleComposer)
-                    .withGrant(grant)
-                    .persist();
-                entityManager.flush();
-                entityManager.clear();
-              });
-    } finally {
-      if (previousTenant != null) {
-        TenantContext.setCurrentTenant(previousTenant);
-      } else {
-        TenantContext.clearCurrentTenant();
-      }
-    }
+    new TransactionTemplate(transactionManager)
+        .executeWithoutResult(
+            status -> {
+              // The role of the tenant is a row of an active table: written in its scope only
+              tenantScopedTransaction.setScopeOnCurrentTransaction(TxCtx.forTenant(tenantId));
+              User user = testUserHolder.get();
+              TenantRoleComposer.Composer roleComposer =
+                  tenantRoleComposer
+                      .forRole(TenantRoleFixture.getRole(Set.of()))
+                      .withTenant(tenantId);
+              var group = TenantGroupFixture.getGroup();
+              group.setUsers(List.of(user));
+              GrantComposer.Composer grant =
+                  grantComposer.forGrant(
+                      GrantFixture.getGrant(resourceId, resourceType, grantType, null));
+              tenantGroupComposer
+                  .forGroup(group)
+                  .withTenant(tenantId)
+                  .withRole(roleComposer)
+                  .withGrant(grant)
+                  .persist();
+              entityManager.flush();
+              entityManager.clear();
+            });
   }
 
   // -- ADDITIONAL REQUESTS --

@@ -7,8 +7,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.Tenant;
@@ -26,7 +25,6 @@ import java.util.UUID;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -44,17 +42,17 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>The caller is not an administrator and holds no marking grant, so its clearance is empty while
  * the scenario's tenant carries a marking definition: the two clearances differ, which makes the
- * marking dimension observable. The class runs with the production list of active tables. {@link
- * LaunchScopeProbe} reads both settings of the request transaction right before and right after the
- * launch, inside that same transaction. The launch is a faithful copy: the boundary it crosses is
- * {@code FaithfulCopyTransaction}, which runs {@code toExercise} at system clearance, so the probe
- * wraps that boundary rather than {@code toExercise} itself.
+ * marking dimension observable. {@link LaunchScopeProbe} reads both settings of the request
+ * transaction right before and right after the launch, inside that same transaction. The launch is
+ * a faithful copy: the boundary it crosses is {@code FaithfulCopyTransaction}, which runs {@code
+ * toExercise} at system clearance, so the probe wraps that boundary rather than {@code toExercise}
+ * itself.
  */
 @Transactional
 @Import(ScenarioLaunchKeepsRequestScopeTest.LaunchScopeProbe.class)
 @WithMockUser(isAdmin = false)
 @DisplayName("Launching a simulation from a scenario keeps the request's scope")
-class ScenarioLaunchKeepsRequestScopeTest extends ProductionTablesIntegrationTest {
+class ScenarioLaunchKeepsRequestScopeTest extends IntegrationTest {
 
   private static final String TENANT_IDS_HEADER = "X-Tenant-Ids";
   private static final String RUNNING_EXERCISE = "/{scenarioId}/exercise/running";
@@ -72,11 +70,6 @@ class ScenarioLaunchKeepsRequestScopeTest extends ProductionTablesIntegrationTes
     probe.reset();
   }
 
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-  }
-
   @Nested
   @DisplayName("on the tenant-prefixed route")
   class OnThePrefixedRoute {
@@ -88,7 +81,6 @@ class ScenarioLaunchKeepsRequestScopeTest extends ProductionTablesIntegrationTes
       String tenantA = tenantHelper.createTenantWithCapabilities("launch-scope-a", LAUNCH).getId();
       seedMarking(tenantA);
       String scenarioId = seedScenario(tenantA);
-      TenantContext.clearCurrentTenant();
 
       // -- ACT --
       mvc.perform(post(TENANT_SCENARIO_URI + RUNNING_EXERCISE, tenantA, scenarioId).with(csrf()))
@@ -127,7 +119,6 @@ class ScenarioLaunchKeepsRequestScopeTest extends ProductionTablesIntegrationTes
       tenantHelper.grantCapabilitiesInTenant(tenantB, LAUNCH);
       seedMarking(defaultTenant);
       String scenarioId = seedScenario(defaultTenant);
-      TenantContext.clearCurrentTenant();
 
       // -- ACT --
       mvc.perform(
@@ -151,7 +142,6 @@ class ScenarioLaunchKeepsRequestScopeTest extends ProductionTablesIntegrationTes
   // -- HELPERS --
 
   private String seedScenario(String tenantId) {
-    TenantContext.setCurrentTenant(tenantId);
     Scenario scenario = ScenarioFixture.getScenario();
     scenario.setTenant(new Tenant(tenantId));
     String scenarioId = scenarioComposer.forScenario(scenario).persist().get().getId();

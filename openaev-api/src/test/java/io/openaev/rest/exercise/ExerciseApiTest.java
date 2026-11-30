@@ -106,8 +106,7 @@ public class ExerciseApiTest extends IntegrationTest {
 
     settingRepository.save(
         settingRepository
-            .findByKeyAndTenantId(
-                TENANT_SIMULATION_DASHBOARD.key(), TenantContext.getCurrentTenant())
+            .findByKeyAndTenantId(TENANT_SIMULATION_DASHBOARD.key(), Tenant.DEFAULT_TENANT_UUID)
             .map(
                 s -> {
                   s.setValue(customDashboardSaved.getId());
@@ -117,7 +116,7 @@ public class ExerciseApiTest extends IntegrationTest {
                 () -> {
                   Setting s =
                       new Setting(TENANT_SIMULATION_DASHBOARD.key(), customDashboardSaved.getId());
-                  s.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+                  s.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
                   return s;
                 }));
 
@@ -241,7 +240,7 @@ public class ExerciseApiTest extends IntegrationTest {
 
     @Test
     @DisplayName("Get global score for exercises")
-    @WithMockUser(isAdmin = true)
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     void getGlobalScoreForExercises() throws Exception {
       Exercise exercise1 = ExerciseFixture.createDefaultCrisisExercise();
       Exercise exercise1Saved = exerciseRepository.save(exercise1);

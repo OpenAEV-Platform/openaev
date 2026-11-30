@@ -8,7 +8,6 @@ import static io.openaev.rest.scenario.ScenarioApi.SCENARIO_URI;
 import static io.openaev.rest.scenario.ScenarioApi.TENANT_SCENARIO_URI;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.hasItem;
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -16,8 +15,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
-import io.openaev.database.model.Tenant;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.ArrayList;
@@ -32,7 +29,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -54,7 +50,6 @@ import org.springframework.test.web.servlet.ResultActions;
  * commits, so the scope would still be set during serialization and mask the failure. Rows are
  * seeded through an auto-committing {@link JdbcTemplate} and removed on teardown.
  */
-@TestPropertySource(properties = "openaev.tenant.active-tables=documents,tags")
 @WithMockUser(isAdmin = true)
 @DisplayName("Raw document responses serialize their links with documents v2-activated")
 class DocumentSerializationTenantScopeTest extends IntegrationTest {
@@ -264,13 +259,6 @@ class DocumentSerializationTenantScopeTest extends IntegrationTest {
         "given a linked document when read by id through the header route then its three link"
             + " arrays are filled")
     void given_linkedDocument_should_serializeLinksOnReadThroughHeader() throws Exception {
-      // -- Arrange --
-      // The tenant fixtures leave a tenant on the test thread; the request thread of the header
-      // route carries none, so the ambient tenant falls back to the default one while the request
-      // scope is the document's tenant, and the two disagree for the whole request.
-      TenantContext.clearCurrentTenant();
-      assertEquals(Tenant.DEFAULT_TENANT_UUID, TenantContext.getCurrentTenant());
-
       // -- Act & Assert --
       assertLinksSerialized(
           mvc.perform(
@@ -283,10 +271,6 @@ class DocumentSerializationTenantScopeTest extends IntegrationTest {
         "given a tagged document when its tags are read through the header route then the tag is"
             + " serialized")
     void given_taggedDocument_should_serializeTagsOnTagsReadThroughHeader() throws Exception {
-      // -- Arrange --
-      TenantContext.clearCurrentTenant();
-      assertEquals(Tenant.DEFAULT_TENANT_UUID, TenantContext.getCurrentTenant());
-
       // -- Act & Assert --
       mvc.perform(
               get(DOCUMENT_API + "/{documentId}/tags", documentId).header(TENANT_HEADER, tenant))
@@ -302,8 +286,6 @@ class DocumentSerializationTenantScopeTest extends IntegrationTest {
         throws Exception {
       // -- Arrange --
       seedArticleWithDocument(null, exerciseId);
-      TenantContext.clearCurrentTenant();
-      assertEquals(Tenant.DEFAULT_TENANT_UUID, TenantContext.getCurrentTenant());
 
       // -- Act & Assert --
       assertLinksSerialized(
@@ -321,8 +303,6 @@ class DocumentSerializationTenantScopeTest extends IntegrationTest {
         throws Exception {
       // -- Arrange --
       seedArticleWithDocument(scenarioId, null);
-      TenantContext.clearCurrentTenant();
-      assertEquals(Tenant.DEFAULT_TENANT_UUID, TenantContext.getCurrentTenant());
 
       // -- Act & Assert --
       assertLinksSerialized(

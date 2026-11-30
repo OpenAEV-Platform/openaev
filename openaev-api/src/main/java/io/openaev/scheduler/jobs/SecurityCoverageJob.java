@@ -4,7 +4,6 @@ import static java.util.Optional.ofNullable;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import io.openaev.aop.LogExecutionTime;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.SecurityCoverageSendJob;
@@ -74,8 +73,6 @@ public class SecurityCoverageJob implements Job {
           tenantsNotRegistered.add(tenantId);
           continue;
         }
-        // Set tenant context for downstream Hibernate filters and audit
-        TenantContext.setCurrentTenant(tenantId);
         // send bundle
         log.info(
             "Bundle creating for Security coverage job id {} for tenant {}",
@@ -110,8 +107,6 @@ public class SecurityCoverageJob implements Job {
               ofNullable(tenantId).orElse("?"),
               e);
         }
-      } finally {
-        TenantContext.clearCurrentTenant();
       }
     }
     if (!tenantsWithoutConnector.isEmpty()) {
@@ -143,14 +138,15 @@ public class SecurityCoverageJob implements Job {
   }
 
   private TenantBundle buildBundleInTenantScope(String tenantId, String sendJobId) {
+    TxCtx ctx = TxCtx.forTenant(tenantId);
     return tenantTx.execute(
-        TxCtx.forTenant(tenantId),
+        ctx,
         () -> {
           SecurityCoverageSendJob sendJob =
               securityCoverageSendJobService.securityCoverageSendJob(sendJobId);
           try {
             return new TenantBundle(
-                sendJob, securityCoverageService.createBundleFromSendJobs(List.of(sendJob)));
+                sendJob, securityCoverageService.createBundleFromSendJobs(ctx, List.of(sendJob)));
           } catch (ParsingException | JsonProcessingException e) {
             throw new IllegalStateException(e);
           }

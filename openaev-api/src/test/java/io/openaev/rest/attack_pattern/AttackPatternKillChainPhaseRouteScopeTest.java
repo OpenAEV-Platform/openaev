@@ -9,7 +9,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.PaginationFixture;
@@ -23,7 +22,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -42,7 +40,6 @@ import org.springframework.transaction.annotation.Transactional;
  * phase tenant and the pattern tenant keeps it out.
  */
 @Transactional
-@TestPropertySource(properties = "openaev.tenant.active-tables=kill_chain_phases")
 @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
 @DisplayName("attack pattern reads return the kill chain phases of the pattern's own tenant")
 class AttackPatternKillChainPhaseRouteScopeTest extends IntegrationTest {
@@ -98,9 +95,6 @@ class AttackPatternKillChainPhaseRouteScopeTest extends IntegrationTest {
     @DisplayName("on the non-prefixed route: the pattern's own phase, not the other tenant's")
     void given_a_pattern_linked_to_two_tenants_phases_should_return_its_own_on_the_header_route()
         throws Exception {
-      // Arrange: production starts a request with no ambient tenant; the fixtures leave one behind
-      TenantContext.clearCurrentTenant();
-
       // Act
       List<String> phases =
           phasesOf(

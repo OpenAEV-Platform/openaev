@@ -329,9 +329,10 @@ public class TenantGroupService {
     boolean hasCapability =
         permissionService.holdsInTenant(
             tenantId,
-            () ->
+            currentUser,
+            caller ->
                 permissionService.hasCapabilityPermission(
-                    currentUser, ResourceType.MARKING_ASSIGNMENT, Action.WRITE));
+                    caller, ResourceType.MARKING_ASSIGNMENT, Action.WRITE));
     if ((!removedIds.isEmpty() || !addedIds.isEmpty()) && !hasCapability) {
       throw new ForbiddenException("Missing the MANAGE_MARKING_ASSIGNMENT capability");
     }
@@ -349,14 +350,6 @@ public class TenantGroupService {
     return saved;
   }
 
-  /** Gives a new marking to every group of its tenant that receives new markings. */
-  public void grantToAutoNewMarkingGroups(@NotNull final MarkingDefinition marking) {
-    String tenantId = marking.getTenant().getId();
-    groupRepository
-        .findAllByTenantIdAndAutoNewMarkingTrue(tenantId)
-        .forEach(group -> grantMissingMarkings(group, List.of(marking)));
-  }
-
   /**
    * Takes a marking out of every group of its tenant that holds it, before the marking is deleted.
    * The {@code ON DELETE CASCADE} of {@code groups_markings} would drop the rows, but a group still
@@ -367,6 +360,20 @@ public class TenantGroupService {
     groupRepository
         .findAllByTenantIdAndMarkingsId(marking.getTenant().getId(), marking.getId())
         .forEach(group -> group.getMarkings().remove(marking));
+  }
+
+  /**
+   * Gives new markings of one tenant to every group of that tenant that receives new markings: one
+   * query for the groups, one grant per group.
+   */
+  public void grantToAutoNewMarkingGroups(@NotNull final Collection<MarkingDefinition> markings) {
+    if (markings.isEmpty()) {
+      return;
+    }
+    String tenantId = markings.iterator().next().getTenant().getId();
+    groupRepository
+        .findAllByTenantIdAndAutoNewMarkingTrue(tenantId)
+        .forEach(group -> grantMissingMarkings(group, markings));
   }
 
   /** Makes the group receive every marking of its tenant, existing and future. */
@@ -400,9 +407,10 @@ public class TenantGroupService {
     User currentUser = userService.currentUser();
     if (!permissionService.holdsInTenant(
         tenantId,
-        () ->
+        currentUser,
+        caller ->
             permissionService.hasCapabilityPermission(
-                currentUser, ResourceType.MARKING_ASSIGNMENT, Action.WRITE))) {
+                caller, ResourceType.MARKING_ASSIGNMENT, Action.WRITE))) {
       throw new ForbiddenException("Missing the ASSIGN_MARKING capability");
     }
     List<MarkingDefinition> markings = markingDefinitionRepository.findAllByTenantId(tenantId);
@@ -426,13 +434,10 @@ public class TenantGroupService {
 
   /** Reads the caller's rights in the group's tenant, not in the tenant of the route. */
   private void assertCanAssignInTenant(String tenantId, Set<Capability> capabilities) {
-    permissionService.inTenant(
-        tenantId,
-        () -> {
-          assertCanAssignCapabilities(
-              userService.currentUser(), capabilities, CapabilityScope.TENANT);
-          return null;
-        });
+    assertCanAssignCapabilities(
+        permissionService.rightsIn(userService.currentUser(), tenantId),
+        capabilities,
+        CapabilityScope.TENANT);
   }
 
   private void assertHoldsGroupMarkings(String tenantId, Group group) {
@@ -446,7 +451,7 @@ public class TenantGroupService {
         markingClearanceCacheManager.findClearance(user.getId(), tenantId), markings);
   }
 
-  private void grantMissingMarkings(Group group, List<MarkingDefinition> markings) {
+  private void grantMissingMarkings(Group group, Collection<MarkingDefinition> markings) {
     if (!group.getMarkings().addAll(markings)) {
       return;
     }
@@ -476,14 +481,12 @@ public class TenantGroupService {
 
   public Group addGrant(
       @NotBlank final String tenantId, @NotBlank final String groupId, GroupGrantInput input) {
-    permissionService.inTenant(
-        tenantId,
-        () -> {
-          grantService.validateResourceIdForGrant(
-              input.getResourceId(), input.getResourceType(), tenantId);
-          assertCanAssignGrant(userService.currentUser(), input.getName(), input.getResourceId());
-          return null;
-        });
+    grantService.validateResourceIdForGrant(
+        input.getResourceId(), input.getResourceType(), tenantId);
+    assertCanAssignGrant(
+        permissionService.rightsIn(userService.currentUser(), tenantId),
+        input.getName(),
+        input.getResourceId());
     Group group = this.findByIdAndTenantForWrite(groupId, tenantId);
     Grant grant = Grant.of(input.getName(), group, input.getResourceId(), input.getResourceType());
 
@@ -498,12 +501,10 @@ public class TenantGroupService {
       @NotBlank final String grantId) {
     Group group = this.findByIdAndTenantForWrite(groupId, tenantId);
     Grant grant = Grant.find(group.getGrants(), grantId).orElseThrow(ElementNotFoundException::new);
-    permissionService.inTenant(
-        tenantId,
-        () -> {
-          assertCanAssignGrant(userService.currentUser(), grant.getName(), grant.getResourceId());
-          return null;
-        });
+    assertCanAssignGrant(
+        permissionService.rightsIn(userService.currentUser(), tenantId),
+        grant.getName(),
+        grant.getResourceId());
 
     publishAccessRevoked(
         tenantId,

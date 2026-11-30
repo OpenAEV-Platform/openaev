@@ -11,10 +11,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.AttackPattern;
 import io.openaev.database.model.Filters;
 import io.openaev.database.model.InjectorContract;
+import io.openaev.database.model.Tenant;
 import io.openaev.schema.PropertySchema;
 import io.openaev.schema.SchemaUtils;
 import io.openaev.utils.fixtures.InjectorContractFixture;
@@ -62,7 +62,7 @@ class InjectorContractTextSearchTest extends IntegrationTest {
     // A unique suffix keeps the stix id and external id clear of any attack pattern already stored.
     AttackPattern attackPattern =
         AttackPatternFixture.createAttackPatternsWithExternalId(
-            externalId + "-" + UUID.randomUUID(), TenantContext.getCurrentTenant());
+            externalId + "-" + UUID.randomUUID(), Tenant.DEFAULT_TENANT_UUID);
     attackPattern.setName(name);
     return attackPattern;
   }

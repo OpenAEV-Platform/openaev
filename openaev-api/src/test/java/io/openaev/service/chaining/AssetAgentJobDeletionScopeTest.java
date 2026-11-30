@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Agent;
@@ -12,6 +11,7 @@ import io.openaev.database.model.AssetAgentJob;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Inject;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.AssetAgentJobRepository;
 import io.openaev.database.specification.AssetAgentJobSpecification;
 import io.openaev.utils.fixtures.AgentFixture;
@@ -32,7 +32,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 
 /**
  * Pins how {@link WorkflowEndService#deleteAllAssetAgentJobsBySimulationIds} stays correctly scoped
@@ -57,11 +56,9 @@ import org.springframework.test.context.TestPropertySource;
  *
  * <p>NOT {@code @Transactional}: {@link TenantScopedTransaction#execute} refuses to open inside an
  * already-active transaction (see its javadoc; {@code AssetGroupBackgroundIsolationTest} is the
- * reference pattern this follows). Seeding sets the ambient v1 {@link TenantContext} explicitly and
- * uses the ordinary composers, exactly like {@code IntegrationTest}'s own base setup; cleanup goes
- * through an auto-committing {@link JdbcTemplate}.
+ * reference pattern this follows). Seeding names the tenant of each row on the ordinary composers;
+ * cleanup goes through an auto-committing {@link JdbcTemplate}.
  */
-@TestPropertySource(properties = "openaev.tenant.active-tables=asset_agent_jobs")
 @WithMockUser(isAdmin = true)
 @DisplayName("asset_agent_jobs deletion (WorkflowEndService) tenant scope")
 class AssetAgentJobDeletionScopeTest extends IntegrationTest {
@@ -95,36 +92,50 @@ class AssetAgentJobDeletionScopeTest extends IntegrationTest {
           "asset-agent-job-scope-" + id);
     }
 
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      Exercise simulation =
-          exerciseComposer.forExercise(ExerciseFixture.createDefaultExercise()).persist().get();
-      simulationId = simulation.getId();
-      Inject inject =
-          injectComposer
-              .forInject(InjectFixture.getDefaultInject())
-              .withExercise(exerciseComposer.forExercise(simulation))
-              .persist()
-              .get();
-      Endpoint endpoint =
-          endpointComposer.forEndpoint(EndpointFixture.createEndpoint()).persist().get();
-      agentExternalReference = "scope-test-" + UUID.randomUUID();
-      Agent agent =
-          agentComposer
-              .forAgent(AgentFixture.createAgent(endpoint, agentExternalReference))
-              .persist()
-              .get();
-
-      AssetAgentJob job = new AssetAgentJob();
-      job.setCommand("whoami");
-      job.setAgent(agent);
-      job.setInject(inject);
-      job.setTenant(simulation.getTenant());
-      job.setCreatedAt(Instant.now());
-      assetAgentJobId = assetAgentJobRepository.save(job).getId();
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    // Each fixture is committed in the scope of the tenant that owns it, so the next one reads it.
+    Tenant owner = new Tenant(tenantId);
+    TxCtx scope = TxCtx.forTenant(tenantId);
+    Exercise simulation =
+        tenantTx.execute(
+            scope,
+            () ->
+                exerciseComposer
+                    .forExercise(ExerciseFixture.createDefaultExercise())
+                    .withTenant(owner)
+                    .persist()
+                    .get());
+    simulationId = simulation.getId();
+    Inject inject =
+        tenantTx.execute(
+            scope,
+            () ->
+                injectComposer
+                    .forInject(InjectFixture.getDefaultInject())
+                    .withTenant(owner)
+                    .withExercise(exerciseComposer.forExercise(simulation))
+                    .persist()
+                    .get());
+    Endpoint endpoint =
+        tenantTx.execute(
+            scope,
+            () ->
+                endpointComposer
+                    .forEndpoint(EndpointFixture.createEndpoint())
+                    .withTenant(owner)
+                    .persist()
+                    .get());
+    agentExternalReference = "scope-test-" + UUID.randomUUID();
+    Agent agentToSave = AgentFixture.createAgent(endpoint, agentExternalReference);
+    agentToSave.setTenant(owner);
+    Agent agent =
+        tenantTx.execute(scope, () -> agentComposer.forAgent(agentToSave).persist().get());
+    AssetAgentJob job = new AssetAgentJob();
+    job.setCommand("whoami");
+    job.setAgent(agent);
+    job.setInject(inject);
+    job.setTenant(simulation.getTenant());
+    job.setCreatedAt(Instant.now());
+    assetAgentJobId = tenantTx.execute(scope, () -> assetAgentJobRepository.save(job)).getId();
   }
 
   @AfterEach
@@ -191,10 +202,7 @@ class AssetAgentJobDeletionScopeTest extends IntegrationTest {
    * Both read endpoints ({@code POST /endpoints/jobs} and the deprecated {@code GET
    * /endpoints/jobs/{externalReference}}) resolve jobs with a Criteria specification that carries
    * no tenant predicate of its own, so their isolation rests entirely on {@code
-   * TenantStatementInspector}. This class is where that can be proven: {@code asset_agent_jobs} is
-   * the only active table here, so a cross-tenant read returning nothing cannot be explained by the
-   * join through {@code assets} (v2-active in production) or by any other table's scope. Removing
-   * the table from {@code openaev.tenant.active-tables} makes the second test below fail.
+   * TenantStatementInspector}, which gates {@code asset_agent_jobs} like every tenant table.
    */
   private long jobsVisibleToTenant(String readerTenantId) {
     return tenantTx.execute(

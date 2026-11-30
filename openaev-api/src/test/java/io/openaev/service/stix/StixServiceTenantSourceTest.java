@@ -28,7 +28,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -41,7 +40,6 @@ import org.springframework.transaction.annotation.Transactional;
  * next caller, not only for the one endpoint that happens to check today.
  */
 @Transactional
-@TestPropertySource(properties = "openaev.tenant.active-tables=security_coverages")
 @WithMockUser(isAdmin = true)
 @DisplayName("STIX bundle processing takes its tenant from the transaction scope")
 class StixServiceTenantSourceTest extends IntegrationTest {
@@ -62,7 +60,6 @@ class StixServiceTenantSourceTest extends IntegrationTest {
   void seedTenants() throws Exception {
     tenantA = tenantHelper.createTenantWithCurrentUser("stix-tenant-source-a").getId();
     tenantB = tenantHelper.createTenantWithCurrentUser("stix-tenant-source-b").getId();
-    TenantContext.setCurrentTenant(tenantA);
 
     ConnectorBase connectorBase = mock(ConnectorBase.class);
     when(connectorBase.getUrl()).thenReturn("http://localhost/opencti");
@@ -90,9 +87,7 @@ class StixServiceTenantSourceTest extends IntegrationTest {
         .as(
             "the coverage must belong to the tenant the transaction was scoped to, not the ambient one")
         .containsExactly(tenantA);
-    // The scenario is a still-v1 row, stamped by TenantBaseListener from TenantContext. Without the
-    // bridge it took the ambient tenant and the bundle split across two tenants: a v2 coverage in A
-    // owning a v1 scenario in B.
+    // The scenario derived from the coverage takes the coverage's tenant, not the ambient one.
     assertThat(tenantsOwningScenarioOf(externalId))
         .as("everything derived from the coverage must land in the same tenant as the coverage")
         .containsExactly(tenantA);

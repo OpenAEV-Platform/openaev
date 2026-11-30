@@ -3,7 +3,6 @@ package io.openaev.rest.finding;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
@@ -114,12 +113,8 @@ class FindingOccurrenceWritePathTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("Should file the finding under the tenant of its inject, with no ambient tenant")
+    @DisplayName("Should file the finding under the tenant of its inject")
     void given_anAgentFinding_should_beAttributedToTheInjectTenant() {
-      // Arrange
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
-
       // Act
       String findingId = saveAgentFinding("agent-" + UUID.randomUUID());
 
@@ -150,8 +145,6 @@ class FindingOccurrenceWritePathTest extends IntegrationTest {
     @DisplayName("Should file each written finding under the tenant of its inject")
     void given_twoFindings_should_beAttributedToTheInjectTenant() {
       // Arrange
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
       Finding first = finding("injector-" + UUID.randomUUID());
       Finding second = finding("injector-" + UUID.randomUUID());
 

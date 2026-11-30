@@ -21,7 +21,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalActionCreateInput;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.ContractOutputElement;
 import io.openaev.database.model.Document;
 import io.openaev.database.model.Domain;
@@ -98,7 +97,7 @@ class ThreatArsenalApiImporterTest extends IntegrationTest {
   @BeforeEach
   void beforeEach() throws Exception {
     builtinConnectorRegistration.register(
-        openaevInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        openaevInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     domainComposer.reset();
     injectorContractComposer.reset();
     // The import endpoint resolves a single write tenant from the request scope (injectors /

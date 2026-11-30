@@ -12,8 +12,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.database.model.Document;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Tenant;
@@ -27,7 +26,6 @@ import io.openaev.utils.fixtures.InjectorContractFixture;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -48,12 +46,12 @@ import org.springframework.transaction.annotation.Transactional;
  * unknown id); on edit it is silently skipped (the same as any other unknown id on that endpoint),
  * so only the document(s) resolving inside the inject's own tenant get linked. The links are read
  * through {@code injects_documents} on the test connection, which the statement inspector does not
- * rewrite. The class arms the production list.
+ * rewrite.
  */
 @Transactional
 @WithMockUser(isAdmin = true)
 @DisplayName("A simulation inject links only the documents of its own tenant")
-class InjectDocumentLinkTenantTest extends ProductionTablesIntegrationTest {
+class InjectDocumentLinkTenantTest extends IntegrationTest {
 
   private static final String TENANT_HEADER = "X-Tenant-Ids";
   private static final String INJECT_DOCUMENTS =
@@ -85,13 +83,7 @@ class InjectDocumentLinkTenantTest extends ProductionTablesIntegrationTest {
     documentInOther = saveDocument(otherTenant);
     documentInDefault = saveDocument(Tenant.DEFAULT_TENANT_UUID);
 
-    TenantContext.clearCurrentTenant();
     injectorContract = injectorContractFixture.getWellKnownSingleEmailContract().getId();
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -251,10 +243,7 @@ class InjectDocumentLinkTenantTest extends ProductionTablesIntegrationTest {
     return documentRepository.save(document).getId();
   }
 
-  /**
-   * Each seeded row carries the tenant the simulation relies on, then the ambient tenant is reset
-   * to the default one the request thread of the header route carries.
-   */
+  /** Each seeded row carries the tenant the simulation relies on. */
   private void armRequest() {
     assertThat(
             column(
@@ -266,7 +255,5 @@ class InjectDocumentLinkTenantTest extends ProductionTablesIntegrationTest {
             column(
                 entityManager, "SELECT tenant_id FROM exercises WHERE exercise_id = ?", exercise))
         .containsExactly(Tenant.DEFAULT_TENANT_UUID);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 }

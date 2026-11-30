@@ -2,6 +2,7 @@ package io.openaev.aop;
 
 import io.openaev.context.MarkingCtx;
 import io.openaev.context.MarkingScopeSupplier;
+import io.openaev.context.TransactionTenantScope;
 import io.openaev.context.TxCtx;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.FlushModeType;
@@ -19,6 +20,7 @@ import org.springframework.core.Ordered;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * Writes the tenant scope into the transaction-local {@code app.current_tenants} setting at the
@@ -56,6 +58,14 @@ import org.springframework.stereotype.Component;
  * tenants to act in; clearance is derived because nobody chooses their own. Writing both in one
  * place is what keeps "a transaction's scope is set once" a single rule rather than two that have
  * to agree.
+ *
+ * <p>A {@code @Transactional} method that runs with no transaction ({@code SUPPORTS} or {@code
+ * NOT_SUPPORTED} with none open) writes neither setting either: the settings are transaction-local,
+ * so outside a transaction they would end with their own statement and reach no later one. The
+ * queries that would write them also take a connection from the pool, which the session of the
+ * request then holds until the request ends, beside the connection of any transaction the request
+ * opens afterwards. A service method the endpoint calls opens the transaction and writes the scope
+ * from the {@link TxCtx} the endpoint passes it.
  *
  * <p>⚠️ A {@code @Transactional} method with no {@link TxCtx} parameter writes <b>neither</b>
  * setting. For marking that means the transaction sees only <i>unmarked</i> rows of any
@@ -100,7 +110,7 @@ public class TenantScopeTransactionAspect {
           + "@annotation(jakarta.transaction.Transactional)")
   public Object applyScope(ProceedingJoinPoint joinPoint) throws Throwable {
     TxCtx ctx = findTxCtx(joinPoint.getArgs());
-    if (ctx == null) {
+    if (ctx == null || !TransactionSynchronizationManager.isActualTransactionActive()) {
       return joinPoint.proceed();
     }
     String desired = ctx.toGuc();
@@ -183,11 +193,7 @@ public class TenantScopeTransactionAspect {
   }
 
   private void setScope(String scope) {
-    entityManager
-        .createNativeQuery("SELECT set_config('app.current_tenants', :scope, true)")
-        .setFlushMode(FlushModeType.COMMIT)
-        .setParameter("scope", scope)
-        .getSingleResult();
+    TransactionTenantScope.write(entityManager, scope);
   }
 
   private void setMarkingScope(String scope) {

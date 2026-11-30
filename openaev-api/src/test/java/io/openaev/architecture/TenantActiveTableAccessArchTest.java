@@ -40,10 +40,8 @@ import io.openaev.api.payload.PayloadApiExporter;
 import io.openaev.api.threat_arsenal.ThreatArsenalApi;
 import io.openaev.api.threat_arsenal.ThreatArsenalApiExporter;
 import io.openaev.api.xtmhub.XtmHubApi;
-import io.openaev.config.ProductionActiveTables;
 import io.openaev.config.TenantUriUtils;
 import io.openaev.config.TenantWriteScopeResolver;
-import io.openaev.context.AmbientTenantBridge;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Article;
@@ -369,19 +367,19 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.web.bind.annotation.RequestMapping;
 
 /**
- * Interim guard for the activation blind spot: once a table is in {@code
- * openaev.tenant.active-tables}, ANY access to it without a tenant scope silently reads zero rows
- * (fail-closed). Nothing at runtime ties "table is active" to "every accessor carries a scope", so
- * a NEW accessor added later would go dark with green tests. Until the structural fix lands (a
- * compile-time scope rule with #6391, and/or a fail-loud {@code can_access_tenant} — arbitration),
- * this test pins the REVIEWED access surface of each active table:
+ * Interim guard for the gating blind spot: on a gated tenant table, ANY access without a tenant
+ * scope silently reads zero rows (fail-closed). Nothing at runtime ties "table is active" to "every
+ * accessor carries a scope", so a NEW accessor added later would go dark with green tests. Until
+ * the structural fix lands (a compile-time scope rule with #6391, and/or a fail-loud {@code
+ * can_access_tenant}, arbitration), this test pins the REVIEWED access surface of each active
+ * table:
  *
  * <ul>
  *   <li>only allowlisted classes may depend on an active table's repository;
  *   <li>only allowlisted classes may call an association accessor that lazy-loads an active table
  *       (for {@code cwes}: {@code Vulnerability#getCwes}, which bypasses the repository entirely);
- *   <li>every table in the production allowlist MUST have a guard here: activating a table without
- *       extending this test fails the build (see the activate-tenant-table skill, go-live phase).
+ *   <li>every table in the gated set MUST have a guard here: activating a table without extending
+ *       this test fails the build (see the activate-tenant-table skill, go-live phase).
  * </ul>
  *
  * <p>Floor semantics, stated plainly: this test verifies WHO accesses an active table, not that the
@@ -517,10 +515,10 @@ class TenantActiveTableAccessArchTest {
 
   @ArchTest
   static void every_active_table_is_guarded(JavaClasses classes) throws Exception {
-    Set<String> active = ProductionActiveTables.names();
+    Set<String> active = BackgroundEntrypointTenantScopeArchTest.gatedTenantTables();
     assertTrue(
         GUARDED_TABLES.containsAll(active),
-        "every table in openaev.tenant.active-tables needs a guard in this test; missing: "
+        "every gated tenant table needs a guard in this test; missing: "
             + active.stream().filter(t -> !GUARDED_TABLES.contains(t)).collect(Collectors.toSet())
             + ". Extend the repository/accessor rules and the allowlists (see the"
             + " activate-tenant-table skill, go-live phase).");
@@ -807,7 +805,8 @@ class TenantActiveTableAccessArchTest {
               MarkingDefinitionApi.class,
               // Service behind the handler; every caller is a wired handler:
               MarkingDefinitionService.class,
-              // OpenCTI-format import behind MarkingDefinitionApi.importStix, a TxCtx-carrying
+              // OpenCTI-format import behind MarkingDefinitionImporterApi.importStix, a
+              // TxCtx-carrying
               // @Transactional handler: its two reads take the write tenant the handler resolved
               // (findByStixIdAndTenantId, findByTypeAndDefinitionAndTenantId) and creation
               // goes through MarkingDefinitionService.create.
@@ -3368,8 +3367,7 @@ class TenantActiveTableAccessArchTest {
             + " prefix only"),
     // Reached from delete and from the bulk delete chain bulkDelete -> bulkDeleteInTenant ->
     // resolveEligibleIds -> resolveCandidateIds, each the only caller of the next. bulkDelete calls
-    // tenantForWrite
-    // before it hands the chain to ambientTenantBridge.callInTenant.
+    // tenantForWrite before it hands the chain to bulkDeleteInTenant.
     allowPinned(
         ThreatArsenalService.class,
         "isEligibleForDeletion",
@@ -3377,7 +3375,10 @@ class TenantActiveTableAccessArchTest {
         "reached from delete (tenant-prefixed route only) and from the bulk delete chain that"
             + " bulkDelete enters after tenantForWrite refused a scope of several tenants",
         Pin.tenantForWrite(
-            ThreatArsenalService.class, "bulkDelete", AmbientTenantBridge.class, "callInTenant")),
+            ThreatArsenalService.class,
+            "bulkDelete",
+            ThreatArsenalService.class,
+            "bulkDeleteInTenant")),
     allow(
         ThreatArsenalApiExporter.class,
         "export",
@@ -3447,6 +3448,16 @@ class TenantActiveTableAccessArchTest {
         "saveAndRebuildContract",
         "findInjectorContractByPayload",
         "keyed by the payload entity"),
+    allow(
+        io.openaev.rest.payload.service.PayloadService.class,
+        "installedVersionCheckContract",
+        "findInjectorContractByPayload",
+        "keyed by the per-tenant payload whose id is derived from the tenant"),
+    allow(
+        io.openaev.rest.payload.service.PayloadService.class,
+        "existingInstalledVersionCheckContractIds",
+        "findInjectorContractByPayload",
+        "keyed by the per-tenant payload whose id is derived from the tenant"),
     allow(
         io.openaev.rest.payload.service.PayloadService.class,
         "synchroniseInjectorContractBasedOnPayload",
@@ -4769,8 +4780,9 @@ class TenantActiveTableAccessArchTest {
               ProductInventoryMetricCollector.class,
               // Background indexing fetch path, under the sweep's allTenants() scope:
               InjectHandler.class,
-              // Reached only from the threat arsenal usages endpoint, a read-only transaction
-              // that carries a TxCtx and passes the one tenant of its scope to the query:
+              // Reached only from the threat arsenal usages and usage counts endpoints, read-only
+              // transactions that carry a TxCtx and pass the one tenant of their scope to the
+              // query:
               PayloadVersionService.class,
               // Runtime migration, under the migration processor's forTenant scope:
               io.openaev.processor.core.V20261119_Add_logging_expectation_to_manual_payloads.class)
@@ -4855,7 +4867,13 @@ class TenantActiveTableAccessArchTest {
               AgentUtils.class,
               // The reader's status of one inject, from the traces of a status the inject and
               // execution-log endpoints loaded in their TxCtx-carrying scoped transaction:
-              io.openaev.service.InjectVisibleStatusService.class)
+              io.openaev.service.InjectVisibleStatusService.class,
+              // isTestProven / untestedReason read the traces of the inject of a vulnerability
+              // leaf to tell a tested leaf from an untested one. Reached from expireLeaves, run
+              // by ExpectationsExpirationManagerJob inside TenantScopedTransaction#forEachTenant
+              // for the tenant being expired, and from the execution callback of that inject
+              // (InjectExecutionService), which already loaded its status:
+              io.openaev.service.expectation.VulnerabilityBehavior.class)
           .should(callOrReferenceMethod(InjectStatus.class, "getTraces"))
           .because(
               "execution_traces is reached through InjectStatus's EAGER traces association WITHOUT"

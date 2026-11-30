@@ -61,8 +61,8 @@ import org.hibernate.type.SqlTypes;
   PayloadDeleteGuard.class,
   PayloadLatestVersionListener.class
 })
-// payloads is fully on v2 (statement inspector + can_access_tenant); no v1 @Filter, no
-// TenantBaseListener (#6437, #6430). A create path that forgets to stamp the tenant fails loudly
+// payloads is fully on v2 (statement inspector + can_access_tenant); no v1 @Filter
+// (#6437, #6430). A create path that forgets to stamp the tenant fails loudly
 // on the NOT NULL constraint instead of being silently defaulted to the ambient tenant.
 @Schema(
     discriminatorProperty = "payload_type",

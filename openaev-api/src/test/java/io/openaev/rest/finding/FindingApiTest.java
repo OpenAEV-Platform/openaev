@@ -15,13 +15,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
-import io.openaev.ProductionTablesIntegrationTest;
+import io.openaev.IntegrationTest;
 import io.openaev.architecture.CoversTenantIsolation;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
+import io.openaev.database.repository.FindingOccurrenceRepository;
 import io.openaev.database.repository.FindingRepository;
 import io.openaev.database.specification.FindingSpecification;
 import io.openaev.rest.finding.form.AggregatedFindingOutput;
@@ -33,6 +33,7 @@ import io.openaev.utils.mapper.FindingMapper;
 import io.openaev.utils.mockUser.TestUserHolder;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utils.pagination.SearchPaginationInput;
+import io.openaev.utils.pagination.SearchUtilsJpa;
 import io.openaev.utils.pagination.SortField;
 import jakarta.annotation.Resource;
 import jakarta.persistence.EntityManager;
@@ -59,10 +60,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 @WithMockUser(isAdmin = true)
 @DisplayName("Findings search tests")
-class FindingApiTest extends ProductionTablesIntegrationTest {
+class FindingApiTest extends IntegrationTest {
 
-  // The test profile declares no active tables, so the suite registers the production list: with
-  // no list, the search isolation below would assert what nothing enforces.
+  // The statement inspector gates the findings table, which is what the search isolation below
+  // asserts.
   private static final String FINDING_URI = "/api/findings";
 
   @Resource protected ObjectMapper mapper;
@@ -79,6 +80,7 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
   @Autowired private TagComposer tagComposer;
   @Autowired private InjectorFixture injectorFixture;
   @Autowired private FindingRepository findingRepository;
+  @Autowired private FindingOccurrenceRepository findingOccurrenceRepository;
   @Autowired private FindingMapper findingMapper;
   @Autowired private FindingDistinctSearchService findingDistinctSearchService;
   @Autowired private EntityManager entityManager;
@@ -90,14 +92,14 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
   @Autowired private TestUserHolder testUserHolder;
 
   /**
-   * Scopes the test's own transaction, for the tests that query the repository directly instead of
-   * going through HTTP. Production reaches those queries through a scoped handler; without this the
-   * read is denied and the test sees an empty result. It is deliberately NOT a {@code @BeforeEach}:
-   * an HTTP test whose request addresses another tenant must let the handler set the scope, and a
-   * class-wide pin makes the aspect refuse that as a redefinition.
+   * Scopes the test's own transaction to the default tenant, for the tests that query the
+   * repository directly, not through HTTP. Production reaches those queries through a scoped
+   * handler; without this the read is denied and the test sees an empty result. It is deliberately
+   * NOT a {@code @BeforeEach}: an HTTP test whose request addresses another tenant must let the
+   * handler set the scope, and a class-wide pin makes the aspect refuse that as a redefinition.
    */
-  private void scopeToAmbientTenant() {
-    tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(TenantContext.getCurrentTenant()));
+  private void scopeToDefaultTenant() {
+    tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID));
   }
 
   private MarkingDefinition persistClearedMarking() {
@@ -124,7 +126,7 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
     // state (V4_95__Migrate_users_to_default_tenant attaches every user to the default tenant), so
     // without this the suite asserts against an empty result on both sides and passes for the wrong
     // reason.
-    tenantIsolationHelper.attachCurrentUserToTenant(TenantContext.getCurrentTenant());
+    tenantIsolationHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);
     scenarioComposer.reset();
     simulationComposer.reset();
     injectComposer.reset();
@@ -828,20 +830,16 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
   class TenantIsolation {
 
     private Finding createFindingInTenant(String tenantId) {
-      String previousTenant = TenantContext.getCurrentTenant();
-      tenantIsolationHelper.switchToTenant(tenantId, entityManager);
-
       InjectComposer.Composer injectWrapper =
-          injectComposer.forInject(InjectFixture.getDefaultInject()).persist();
-      Finding finding =
-          findingComposer
-              .forFinding(createDefaultTextFindingWithRandomValue())
-              .withInject(injectWrapper)
-              .persist()
-              .get();
-
-      tenantIsolationHelper.switchToTenant(previousTenant, entityManager);
-      return finding;
+          injectComposer
+              .forInject(InjectFixture.getDefaultInject())
+              .withTenant(new Tenant(tenantId))
+              .persist();
+      return findingComposer
+          .forFinding(createDefaultTextFindingWithRandomValue())
+          .withInject(injectWrapper)
+          .persist()
+          .get();
     }
 
     @Test
@@ -1191,7 +1189,7 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
 
     @Test
     void distinctTypeValueWithFilter_returnsDistinctFindings() {
-      scopeToAmbientTenant();
+      scopeToDefaultTenant();
       // Create two findings with the same type and value (duplicates)
       Finding f1 =
           findingComposer
@@ -1242,7 +1240,7 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
     @Test
     @DisplayName("Distinct list uses the most recent occurrence as representative (issue #7273)")
     void distinctList_usesMostRecentOccurrenceAsRepresentative() {
-      scopeToAmbientTenant();
+      scopeToDefaultTenant();
       // Group A: the SAME (type, value) reported by two injects, i.e. two runs. finding_updated_at
       // is set via native SQL because the JPA listeners overwrite it on persist.
       Finding olderA =
@@ -1308,7 +1306,7 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
     @Test
     @DisplayName("A group does not vanish when a filter matches only an older occurrence (#7273)")
     void distinctList_groupSurvivesFilterMatchingOnlyOlderOccurrence() {
-      scopeToAmbientTenant();
+      scopeToDefaultTenant();
       Finding olderA =
           findingComposer
               .forFinding(FindingFixture.createDefaultTextFinding())
@@ -1355,6 +1353,79 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
 
       assertThat(page.getContent()).hasSize(1);
       assertThat(page.getContent().getFirst().getId()).isEqualTo(olderA.getId());
+    }
+
+    @Test
+    @DisplayName(
+        "Distinct search of a large simulation with a text search answers in bounded time (#10034)")
+    void distinctList_largeSimulationWithTextSearch_answersInBoundedTimeWithSameGroups() {
+      scopeToDefaultTenant();
+      // A DNS enumeration run: about 1,000 text findings on one inject of the simulation, most of
+      // them distinct, some reported twice (the same group), one in ten holding "admin".
+      Finding first =
+          findingComposer
+              .forFinding(FindingFixture.createDefaultTextFinding())
+              .withInject(injectWrapper)
+              .persist()
+              .get();
+      Inject inject = injectWrapper.get();
+      List<Finding> seeded = new ArrayList<>();
+      for (int i = 0; i < 1080; i++) {
+        Finding finding = FindingFixture.createDefaultTextFinding();
+        // i % 50 == 1 repeats the value of i - 1 (an "admin" value): two rows, one group
+        String value = i % 50 == 1 ? "admin-" + (i - 1) : (i % 10 == 0 ? "admin-" : "host-") + i;
+        finding.setValue(value + ".dns-enum.example.com");
+        // the unique key is (inject, type, value, field): the repeat comes from another field
+        if (i % 50 == 1) {
+          finding.setField("text_field_repeat");
+        }
+        finding.setTenant(first.getTenant());
+        finding.setInject(inject);
+        seeded.add(finding);
+      }
+      findingRepository.saveAll(seeded);
+      findingOccurrenceRepository.saveAll(
+          seeded.stream()
+              .map(
+                  finding ->
+                      FindingOccurrenceFixture.createOccurrence(
+                          finding, inject, Instant.now(), finding.getField()))
+              .toList());
+      entityManager.flush();
+      entityManager.clear();
+
+      SearchPaginationInput input = PaginationFixture.getDefault().size(2000).build();
+      input.setTextSearch("admin");
+
+      long start = System.nanoTime();
+      Page<AggregatedFindingOutput> page =
+          findingDistinctSearchService.searchDistinctFindingsBySimulation(
+              savedSimulation.getId(), input);
+      long elapsedMillis = (System.nanoTime() - start) / 1_000_000;
+
+      // The bound of the acceptance test of #10034; the query ran past 30 s before the fix
+      assertThat(elapsedMillis).isLessThan(5_000);
+
+      // Same groups as the non-distinct search filtered by the same text, collapsed per group
+      Set<String> expectedGroups =
+          findingRepository
+              .findAll(
+                  FindingSpecification.findFindingsForSimulation(savedSimulation.getId())
+                      .and(
+                          FindingSpecification.matching(
+                              SearchUtilsJpa.<Finding>computeSearchJpa("admin"))))
+              .stream()
+              .map(f -> f.getType().getLabel() + "::" + f.getValueDisplay())
+              .collect(Collectors.toSet());
+      List<String> actualGroups =
+          page.getContent().stream()
+              .map(o -> o.getType().getLabel() + "::" + o.getValue())
+              .toList();
+
+      assertThat(expectedGroups).isNotEmpty();
+      assertThat(actualGroups).doesNotHaveDuplicates();
+      assertThat(new HashSet<>(actualGroups)).isEqualTo(expectedGroups);
+      assertThat(page.getTotalElements()).isEqualTo(expectedGroups.size());
     }
 
     @Nested
@@ -1409,7 +1480,7 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
         // handler sets the scope, the statement inspector fail-closes the query and the row comes
         // back missing rather than unmasked - which would make this assertion pass for the wrong
         // reason if it ever asserted absence.
-        scopeToAmbientTenant();
+        scopeToDefaultTenant();
         Object storedValue =
             entityManager
                 .createNativeQuery("SELECT finding_value FROM findings WHERE finding_id = :id")
@@ -1675,7 +1746,7 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
     @Test
     @DisplayName("The summary reads first/last seen, not the row's update time (#9822)")
     void summaryAggregate_readsLastSeenNotUpdateDate() {
-      scopeToAmbientTenant();
+      scopeToDefaultTenant();
       Finding detected =
           findingComposer
               .forFinding(FindingFixture.createDefaultTextFinding())
@@ -1710,7 +1781,7 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
 
       FindingRepository.FindingSeenAggregate seen =
           findingRepository.findSeenAggregate(
-              detected.getType(), detected.getValueDisplay(), TenantContext.getCurrentTenant());
+              detected.getType(), detected.getValueDisplay(), Tenant.DEFAULT_TENANT_UUID);
 
       assertThat(seen.getOccurrences()).isEqualTo(2);
       assertThat(seen.getFirstSeen()).isEqualTo(Instant.parse("2026-01-01T00:00:00Z"));
@@ -1809,7 +1880,7 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
     @Test
     @DisplayName("Distinct search aggregates detection times across a group (#9846)")
     void given_aGroupOfOccurrences_should_aggregateSeenWithFallback() {
-      scopeToAmbientTenant();
+      scopeToDefaultTenant();
       Finding detected =
           findingComposer
               .forFinding(FindingFixture.createDefaultTextFinding())
@@ -1857,7 +1928,7 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
 
       FindingRepository.FindingSeenAggregate seen =
           findingRepository.findSeenAggregate(
-              detected.getType(), detected.getValueDisplay(), TenantContext.getCurrentTenant());
+              detected.getType(), detected.getValueDisplay(), Tenant.DEFAULT_TENANT_UUID);
       assertThat(seen.getFirstSeen()).isEqualTo(group.getFirstSeen());
       assertThat(seen.getLastSeen()).isEqualTo(group.getLastSeen());
     }

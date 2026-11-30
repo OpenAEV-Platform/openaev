@@ -22,7 +22,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.InjectorContractRepository;
 import io.openaev.injector_contract.Contract;
@@ -55,7 +54,7 @@ public class InjectorContractFixture {
   @Autowired private ManualInjectorIntegrationFactory manualInjectorIntegrationFactory;
 
   public InjectorContract getWellKnownSingleEmailContract() {
-    return getWellKnownSingleEmailContract(TenantContext.getCurrentTenant());
+    return getWellKnownSingleEmailContract(Tenant.DEFAULT_TENANT_UUID);
   }
 
   public InjectorContract getWellKnownSingleEmailContract(String tenantId) {
@@ -63,14 +62,18 @@ public class InjectorContractFixture {
     // bare findById sees every tenant's copy at once and throws once more than one tenant has
     // registered it in the given tenant. Resolve and create in that tenant specifically.
     Optional<InjectorContract> injectorContract =
-        injectorContractRepository.findByContractIdAndTenant(EMAIL_DEFAULT, tenantId);
+        builtinConnectorRegistration.inScope(
+            tenantId,
+            () -> injectorContractRepository.findByContractIdAndTenant(EMAIL_DEFAULT, tenantId));
     if (injectorContract.isPresent()) {
       return injectorContract.get();
     }
     try {
       builtinConnectorRegistration.register(emailInjectorIntegrationFactory, tenantId);
-      return injectorContractRepository
-          .findByContractIdAndTenant(EMAIL_DEFAULT, tenantId)
+      return builtinConnectorRegistration
+          .inScope(
+              tenantId,
+              () -> injectorContractRepository.findByContractIdAndTenant(EMAIL_DEFAULT, tenantId))
           .orElseThrow();
     } catch (Exception e) {
       throw new RuntimeException(e);
@@ -78,16 +81,20 @@ public class InjectorContractFixture {
   }
 
   public InjectorContract getWellKnownGlobalEmailContract() {
-    String tenantId = TenantContext.getCurrentTenant();
+    String tenantId = Tenant.DEFAULT_TENANT_UUID;
     Optional<InjectorContract> injectorContract =
-        injectorContractRepository.findByContractIdAndTenant(EMAIL_GLOBAL, tenantId);
+        builtinConnectorRegistration.inScope(
+            tenantId,
+            () -> injectorContractRepository.findByContractIdAndTenant(EMAIL_GLOBAL, tenantId));
     if (injectorContract.isPresent()) {
       return injectorContract.get();
     }
     try {
       builtinConnectorRegistration.register(emailInjectorIntegrationFactory, tenantId);
-      return injectorContractRepository
-          .findByContractIdAndTenant(EMAIL_GLOBAL, tenantId)
+      return builtinConnectorRegistration
+          .inScope(
+              tenantId,
+              () -> injectorContractRepository.findByContractIdAndTenant(EMAIL_GLOBAL, tenantId))
           .orElseThrow();
     } catch (Exception e) {
       throw new RuntimeException(e);
@@ -101,7 +108,7 @@ public class InjectorContractFixture {
   }
 
   private static void setDefaultTenant(InjectorContract injectorContract) {
-    injectorContract.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+    injectorContract.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
   }
 
   public static InjectorContract createPayloadInjectorContractWithFieldsContent(
@@ -439,7 +446,7 @@ public class InjectorContractFixture {
   }
 
   public InjectorContract getWellKnownSingleManualContract() {
-    String tenantId = TenantContext.getCurrentTenant();
+    String tenantId = Tenant.DEFAULT_TENANT_UUID;
     Optional<InjectorContract> injectorContract =
         injectorContractRepository.findByContractIdAndTenant(MANUAL_DEFAULT, tenantId);
     if (injectorContract.isPresent()) {

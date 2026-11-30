@@ -11,10 +11,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import com.jayway.jsonpath.JsonPath;
-import io.openaev.ProductionTablesIntegrationTest;
+import io.openaev.IntegrationTest;
 import io.openaev.architecture.CoversTenantIsolation;
 import io.openaev.config.TenantUriUtils;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Tenant;
 import io.openaev.integration.impl.injectors.manual.ManualInjectorIntegrationFactory;
@@ -54,7 +53,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 @DisplayName("A caller of one tenant and a contract held by another tenant")
 @CoversTenantIsolation("injectors_contracts")
 @WithMockUser
-class InjectorContractCrossTenantRefusalTest extends ProductionTablesIntegrationTest {
+class InjectorContractCrossTenantRefusalTest extends IntegrationTest {
 
   private static final String LABEL_PREFIX = "refusal-copy-";
 
@@ -130,9 +129,6 @@ class InjectorContractCrossTenantRefusalTest extends ProductionTablesIntegration
 
   private MockHttpServletRequestBuilder request(
       MockHttpServletRequestBuilder builder, Route route) {
-    // a fixture leaves a tenant on the test thread: production's thread starts with none
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     return route == Route.HEADER ? builder.header("X-Tenant-Ids", tenantA) : builder;
   }
 

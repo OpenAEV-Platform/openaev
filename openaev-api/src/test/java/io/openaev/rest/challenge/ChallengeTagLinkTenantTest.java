@@ -10,8 +10,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.database.model.Challenge;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.ChallengeRepository;
@@ -23,7 +22,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -40,12 +38,12 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>On the non-prefixed route {@code X-Tenant-Ids} can name several tenants. The tag ids of the
  * body resolve in the tenant of the challenge alone. The links are read from {@code
  * challenges_tags} through JDBC on the test connection, which the statement inspector does not
- * rewrite. The class arms the production list.
+ * rewrite.
  */
 @Transactional
 @WithMockUser(isAdmin = true)
 @DisplayName("Challenge update links only the tags of the challenge tenant")
-class ChallengeTagLinkTenantTest extends ProductionTablesIntegrationTest {
+class ChallengeTagLinkTenantTest extends IntegrationTest {
 
   private static final String TENANT_HEADER = "X-Tenant-Ids";
   private static final String CHALLENGES_TAGS =
@@ -68,11 +66,6 @@ class ChallengeTagLinkTenantTest extends ProductionTablesIntegrationTest {
     tenantB = tenantHelper.createTenantWithCurrentUser("challenge-tag-link-b").getId();
     tagInB = saveTag(tagRepository, tenantB);
     tagInDefault = saveTag(tagRepository, Tenant.DEFAULT_TENANT_UUID);
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -180,10 +173,7 @@ class ChallengeTagLinkTenantTest extends ProductionTablesIntegrationTest {
     return id;
   }
 
-  /**
-   * Each tag and the challenge carry the tenant the scenario relies on, then the ambient tenant is
-   * reset to the default one the request thread of the header route carries.
-   */
+  /** Each tag and the challenge carry the tenant the scenario relies on. */
   private void armRequest(String challenge) {
     assertThat(column(entityManager, "SELECT tenant_id FROM tags WHERE tag_id = ?", tagInB))
         .containsExactly(tenantB);
@@ -195,7 +185,5 @@ class ChallengeTagLinkTenantTest extends ProductionTablesIntegrationTest {
                 "SELECT tenant_id FROM challenges WHERE challenge_id = ?",
                 challenge))
         .containsExactly(tenantB);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 }

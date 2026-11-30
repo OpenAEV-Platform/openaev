@@ -8,11 +8,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.openaev.config.cache.LicenseCacheManager;
-import io.openaev.context.AmbientTenantBridge;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.ResourceType;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.service.PermissionService;
@@ -44,7 +43,6 @@ class AccessControlAspectTxCtxTest {
   @Mock private UserService userService;
   @Mock private EnterpriseEditionService enterpriseEditionService;
   @Mock private LicenseCacheManager licenseCacheManager;
-  @Mock private AmbientTenantBridge ambientTenantBridge;
 
   private static class Handlers {
 
@@ -76,16 +74,12 @@ class AccessControlAspectTxCtxTest {
     when(joinPoint.getSignature()).thenReturn(signature);
     when(joinPoint.getArgs()).thenReturn(args);
     when(userService.currentUser()).thenReturn(mock(User.class));
-    when(permissionService.checkedResource(any(), any(), any(), any(), any()))
+    when(permissionService.checkedResource(any(), any(), any(), any()))
         .thenReturn(mock(PermissionService.CheckedResource.class));
     when(permissionService.hasPermission(any(), any(), any())).thenReturn(true);
 
     new AccessControlAspect(
-            permissionService,
-            userService,
-            enterpriseEditionService,
-            licenseCacheManager,
-            ambientTenantBridge)
+            permissionService, userService, enterpriseEditionService, licenseCacheManager)
         .methodRBACVerification(joinPoint, method.getAnnotation(AccessControl.class));
   }
 
@@ -97,7 +91,7 @@ class AccessControlAspectTxCtxTest {
     @DisplayName("given a handler declaring a TxCtx, should pass that very TxCtx")
     void given_handlerDeclaringTxCtx_should_passThatTxCtx() throws Exception {
       // Arrange
-      TxCtx ctx = TxCtx.forTenant(TenantContext.getCurrentTenant());
+      TxCtx ctx = TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID);
 
       // Act
       adviseHandlerCall("withTxCtx", new String[] {"ctx", "injectId"}, ctx, INJECT_ID);
@@ -106,11 +100,7 @@ class AccessControlAspectTxCtxTest {
       ArgumentCaptor<TxCtx> passed = ArgumentCaptor.forClass(TxCtx.class);
       verify(permissionService)
           .checkedResource(
-              passed.capture(),
-              eq(TenantContext.getCurrentTenant()),
-              eq(INJECT_ID),
-              eq(ResourceType.INJECT),
-              eq(Action.READ));
+              passed.capture(), eq(INJECT_ID), eq(ResourceType.INJECT), eq(Action.READ));
       assertThat(passed.getValue()).isSameAs(ctx);
     }
 
@@ -124,7 +114,7 @@ class AccessControlAspectTxCtxTest {
       ArgumentCaptor<TxCtx> passed = ArgumentCaptor.forClass(TxCtx.class);
       verify(permissionService)
           .checkedResource(
-              passed.capture(), any(), eq(INJECT_ID), eq(ResourceType.INJECT), eq(Action.READ));
+              passed.capture(), eq(INJECT_ID), eq(ResourceType.INJECT), eq(Action.READ));
       assertThat(passed.getValue()).isEqualTo(TxCtx.missing());
     }
   }

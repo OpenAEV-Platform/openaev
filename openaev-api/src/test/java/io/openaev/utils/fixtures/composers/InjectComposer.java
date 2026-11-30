@@ -2,7 +2,6 @@ package io.openaev.utils.fixtures.composers;
 
 import static io.openaev.utils.fixtures.FindingOccurrenceFixture.createOccurrence;
 
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.InjectDocumentRepository;
 import io.openaev.database.repository.InjectRepository;
@@ -40,6 +39,11 @@ public class InjectComposer extends ComposerBase<Inject> {
 
     public Composer(Inject inject) {
       this.inject = inject;
+    }
+
+    public Composer withTenant(Tenant tenant) {
+      this.inject.setTenant(tenant);
+      return this;
     }
 
     public Composer withTag(TagComposer.Composer tagComposer) {
@@ -160,10 +164,13 @@ public class InjectComposer extends ComposerBase<Inject> {
       teamComposers.forEach(TeamComposer.Composer::persist);
       exerciseComposers.forEach(ExerciseComposer.Composer::persist);
       documentComposers.forEach(DocumentComposer.Composer::persist);
-      // The listener now fails fast on an unattributed write; stamp the ambient tenant here when
-      // the caller left it unset, mirroring EndpointComposer and SecurityPlatformComposer.
+      // The InjectFixture factories stamp the default tenant: a fixture inject of another tenant
+      // takes withTenant. Only an inject built with no tenant takes the tenant of its simulation.
       if (inject.getTenant() == null) {
-        inject.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+        inject.setTenant(
+            Optional.ofNullable(inject.getExercise())
+                .map(Exercise::getTenant)
+                .orElseGet(() -> new Tenant(Tenant.DEFAULT_TENANT_UUID)));
       }
       // A finding belongs to the tenant of the inject that produced it, and the inject save
       // cascades to it
