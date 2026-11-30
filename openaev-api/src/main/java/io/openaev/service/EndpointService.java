@@ -438,7 +438,7 @@ public class EndpointService implements AuditLoggedService {
         endpointToSave.setIps(inputToUpdate.getIps());
         endpointToSave.setSeenIp(inputToUpdate.getSeenIp());
         endpointToSave.setMacAddresses(inputToUpdate.getMacAddresses());
-        // Set tenant explicitly so TenantBaseListener is not needed for this background path.
+        // Set tenant explicitly: this background path has no ambient tenant.
         endpointToSave.setTenant(new Tenant(tenantId));
         endpointsToSave.add(endpointToSave);
         agentToSave = new Agent();

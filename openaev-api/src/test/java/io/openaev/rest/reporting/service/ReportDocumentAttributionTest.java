@@ -26,11 +26,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * The report renderer stores its output document under the generation's tenant, captured on the
- * request thread, not under the ambient {@link TenantContext} of the render thread. Once {@code
- * documents} is activated the {@code TenantBaseListener} no longer stamps the row, so {@code
- * storeDocument} attributes it explicitly and persists it through the background primitive ({@code
- * TxCtx.forTenant} via {@code TenantScopedJobRunner}). This pins that: with the ambient tenant set
- * to a different tenant than the job's, the row and its object still land under the job's tenant.
+ * request thread, not under the ambient {@link TenantContext} of the render thread. Nothing stamps
+ * the row from the ambient tenant, so {@code storeDocument} attributes it explicitly and persists
+ * it through the background primitive ({@code TxCtx.forTenant} via {@code TenantScopedJobRunner}).
+ * This pins that: with the ambient tenant set to a different tenant than the job's, the row and its
+ * object still land under the job's tenant.
  *
  * <p>Deliberately NOT {@code @Transactional}: {@code storeDocument} opens a background transaction
  * through the primitive, which refuses to run inside an active one (production runs it on the

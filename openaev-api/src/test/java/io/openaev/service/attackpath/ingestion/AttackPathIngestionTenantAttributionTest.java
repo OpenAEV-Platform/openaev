@@ -45,10 +45,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  * cannot see what production does.
  *
  * <p>What production does is worse than losing the row. {@code TenantContext.getCurrentTenant()}
- * never returns null, it falls back to the default tenant, and {@code TenantBaseListener} fills any
- * null entity tenant from it. So an unscoped write is not rejected: it is silently attributed to
- * the default tenant. The owning tenant sees nothing, and every tenant's rows pile up under one
- * that should not hold them.
+ * never returns null, it falls back to the default tenant, so code that takes its tenant from it
+ * attributes an unscoped write to the default tenant without any error. The owning tenant sees
+ * nothing, and every tenant's rows pile up under one that should not hold them.
  *
  * <p>Hence the shape of this test: no ambient scope, and ground truth read through raw JDBC. A
  * scoped read could not distinguish a misplaced row from a missing one, which is exactly how this

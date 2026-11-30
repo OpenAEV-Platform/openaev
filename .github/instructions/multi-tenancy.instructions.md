@@ -9,7 +9,7 @@ description: "Multi-tenancy conventions: tenant isolation, dual-scope, anti-patt
 
 | Tenant-scoped | Platform-level | Dual-scope (Settings, User, Role, Group) |
 |---------------|----------------|------------------------------------------|
-| `TenantBase` + `TenantBaseListener` (no `@Filter`) | `Base` + `ModelBaseListener` | `DualScopeBase` + `ModelBaseListener` |
+| `TenantBase` (no listener, no `@Filter`) | `Base` + `ModelBaseListener` | `DualScopeBase` + `ModelBaseListener` |
 | `tenant_id NOT NULL` | No `tenant_id` | `tenant_id` **NULLABLE** |
 | Unique: composite `(field, tenant_id)` | Simple unique | Partial unique indexes |
 | Single service + single API | Single service + single API | Two services + two APIs |
@@ -105,12 +105,11 @@ The runner sets the transaction scope only: it sets no thread-local tenant, and 
 thread-local tenant reads as `Tenant.DEFAULT_TENANT_UUID`. So background work meets three conditions:
 
 - every row it writes names its tenant, set from the owning row, or takes it from its parent row
-  (`ParentTenant.inherit`). `TenantBaseListener` stamps a row that names no tenant from the ambient
-  tenant, and the insert fails with `unattributed tenant write` when no ambient tenant is set
-  (`TenantBaseListener.manageTenant`). With a partial table list, such a row lands in the default
-  tenant with no error, and that happened once in production: scheduled inject execution resolved another
-  tenant's endpoints and created a customer simulation's expectations against them
-  (`InjectsExecutionJob#executeInTenant`);
+  (`ParentTenant.inherit`). A persist that names no tenant fails on `tenant_id NOT NULL`; a native
+  `INSERT` lists `tenant_id`, because several legacy tenant columns carry a database default of the
+  default tenant. A write that resolves its references in the wrong tenant fails nowhere: scheduled
+  inject execution resolved another tenant's endpoints and created a customer simulation's
+  expectations against them (`InjectsExecutionJob#executeInTenant`);
 - no code it reaches reads the ambient tenant (`TenantContext`, `AmbientTenantBridge`): each such
   reader takes the tenant of its row or a `TxCtx` first;
 - the entity events it publishes take their tenant from the transaction scope. Off a request, a
@@ -130,8 +129,8 @@ disable, and `TenantFilterRemovedArchTest` fails any call that tries.
 **No new v1 construct in production code**: a call to `TenantContext` or `AmbientTenantBridge`, an
 `@EntityListeners` naming a listener that reads the ambient tenant, or a `#tenantContext` SpEL
 expression in a `@Query` fails `V1TenantConstructArchTest` unless its site is in
-`v1-tenant-construct-baseline.txt`, which lists the remaining sites and only shrinks. A job whose
-writes the listener stamps names their tenant: no runner sets the ambient tenant for it.
+`v1-tenant-construct-baseline.txt`, which lists the remaining sites and only shrinks. A job names the
+tenant of every row it writes: no runner sets the ambient tenant for it.
 
 ## Anti-Patterns
 
@@ -141,7 +140,7 @@ writes the listener stamps names their tenant: no runner sets the ambient tenant
 | `@Column(unique = true)` on tenant-scoped field | Composite `UNIQUE (field, tenant_id)` |
 | Single service for dual-scope entity | Split `PlatformXxxService` / `TenantXxxService` |
 | `tenant_id` in API response | `@JsonIgnore` on tenant relation |
-| Background job writing a row that names no tenant, relying on `TenantBaseListener` to stamp it | Name the tenant of every row it writes, from the owning row or its parent (`ParentTenant.inherit`); `TenantScopedJobRunner` sets the transaction scope only, and a new direct call to `TenantContext` fails `V1TenantConstructArchTest` |
+| Background job writing a row that names no tenant, relying on the ambient tenant to fill it | Name the tenant of every row it writes, from the owning row or its parent (`ParentTenant.inherit`); `TenantScopedJobRunner` sets the transaction scope only, and a new direct call to `TenantContext` fails `V1TenantConstructArchTest` |
 | Background write of a row with no tenant column under a scope of several tenants | Run it in a one-tenant scope (`runInTenant`, `TxCtx.forTenant`), so its entity events carry that tenant |
 | Relying on the `TenantContext` default fallback | Pass the owning row's tenant explicitly |
 | Entrypoint reaching a gated table with no `TxCtx` param | Add `TxCtx ctx` and register it in `TenantScopedEntrypointsTxCtxArchTest` |

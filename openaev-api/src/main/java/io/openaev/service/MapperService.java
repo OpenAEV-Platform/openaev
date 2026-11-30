@@ -86,8 +86,8 @@ public class MapperService {
   public ImportMapper createAndSaveImportMapper(
       String tenantId, ImportMapperAddInput importMapperAddInput) {
     ImportMapper importMapper = createImportMapper(importMapperAddInput, tenantId);
-    // Attribute the new row to the tenant resolved from the request scope (B3), rather than relying
-    // on the v1 listener's default. The query inspector does not attribute INSERT ... VALUES.
+    // The new row takes the tenant resolved from the request scope: the query inspector does not
+    // attribute INSERT ... VALUES.
     importMapper.setTenant(new Tenant(tenantId));
     return importMapperRepository.save(importMapper);
   }

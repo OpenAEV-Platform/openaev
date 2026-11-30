@@ -364,9 +364,8 @@ public class V1_DataImporter implements Importer {
       prefix = "payload_";
     }
     importTags(ctx, importNode, prefix, baseIds);
-    // The imported documents are created off the write tenant and stored under it, so a removed
-    // TenantBaseListener never has to stamp them, and the create/update decision is scoped to the
-    // write tenant rather than the ambient filter.
+    // The imported documents are created off the write tenant and stored under it, and the
+    // create/update decision is scoped to the write tenant.
     Exercise savedExercise =
         Optional.ofNullable(importExercise(importNode, baseIds, suffix, writeTenant))
             .orElse(exercise);

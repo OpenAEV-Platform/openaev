@@ -121,9 +121,9 @@ class WriteAttrDetectorNearMissTest extends IntegrationTest {
   @Test
   @DisplayName("a null tenant on a strict table is flagged once the column is nullable")
   void nullTenantOnStrictTableIsFlagged() {
-    // Every strict table is NOT NULL today, so TenantBaseListener's absence cannot yet produce a
-    // null write. Drop the constraint in this rolled-back transaction to reach the state the
-    // migration ends in (listener removed, column nullable), and prove the detector then flags it.
+    // Every strict table is NOT NULL today, so no write can carry a null tenant yet. Drop the
+    // constraint in this rolled-back transaction to reach the state the migration ends in (column
+    // nullable), and prove the detector then flags it.
     executeOnVehicle("ALTER TABLE injects ALTER COLUMN tenant_id DROP NOT NULL");
     startScoped(tenantB);
     String id = UUID.randomUUID().toString();

@@ -68,10 +68,8 @@ public class ScenarioFixture {
   }
 
   /**
-   * Stamps the ambient tenant, which is what {@code TenantBaseListener} does for a scenario today.
-   * Once {@code scenarios} is tenant-active the listener is gone from {@code Scenario}, so an
-   * unattributed scenario fails on the not-null tenant column; a test that needs another tenant
-   * overrides it.
+   * Stamps the ambient tenant: an unattributed scenario fails on the not-null tenant column. A test
+   * that needs another tenant overrides it.
    */
   private static Scenario newScenario() {
     Scenario scenario = new Scenario();

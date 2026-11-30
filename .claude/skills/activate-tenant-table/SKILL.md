@@ -72,7 +72,7 @@ incident. Do not trade them away to make a test pass.
    write zero rows, silently.
    ONE documented waiver exists: a writer that only INSERTs fresh rows (VALUES
    inserts are not blocked by the inspector), never READS the table, and
-   attributes `tenant_id` correctly (listener + `TenantContext`, or explicit) may
+   attributes `tenant_id` explicitly (from the owning row or `tenantForWrite`) may
    ship unconverted IF a test pins that write shape under activation AND the
    conversion is a tracked follow-up. The tenant-provisioning datapack writing
    `cwes` was the original example; it has since been converted (it now writes
@@ -1179,15 +1179,11 @@ must keep the default `false` (see Phase 2's note on this same flag). Models:
 `TagApiCapabilityTest#given_manageTags_should_createTag`,
 `ImportExportMapperApiTest#testImportCsvWithEndpointsCsvType`.
 
-Do NOT keep `TenantBaseListener` / `TenantIdBaseListener` on the entity. It is
-a v1 pattern that reads from `TenantContext` — which is no longer the source of
-truth for activated tables. Write attribution is now explicit via the resolver;
-any test that relied on the listener auto-populating tenant must be fixed to set
-`tenantId` explicitly. Keeping the listener creates a hidden fallback path that
-masks missing write attribution and blocks the eventual removal of
-`TenantContext` from the codebase.
+No entity carries a tenant listener. Write attribution is explicit via the
+resolver; any test that relied on the ambient tenant to fill `tenantId` must set
+`tenantId` explicitly.
 
-**Write-path completeness check — before removing the listener, audit every
+**Write-path completeness check: audit every
 persist call on the entity:**
 
 ```bash
@@ -1205,8 +1201,9 @@ grep -rn "{EntityRepository}\.\(save\|saveAll\|saveAndFlush\)\|persist({entity}\
 ```
 
 Any save that creates a new entity without explicit tenant attribution is a
-**silent data corruption** once the listener is removed — `tenant_id` will be
-NULL. Fix it (add `tenantForWrite` + `setTenant`) before proceeding to go-live.
+**refused insert**: `tenant_id NOT NULL` fails the persist (a native insert that
+omits the column takes the default tenant's database default). Fix it (add
+`tenantForWrite` + `setTenant`) before proceeding to go-live.
 This check catches paths that the Phase 1 inventory (which greps for readers)
 and the Phase 2 isolation test (which covers the main API only) can miss:
 services shared by multiple controllers, internal helpers, bulk importers.
@@ -1491,12 +1488,11 @@ over them:**
 Model (from PR #6255): commit "feat(multi-tenancy): activate import_mappers on v2 isolation (#6212)"
 (find it with `git log --oneline --grep "activate import_mappers on v2 isolation"`). Four changes, together, nothing else:
 
-1. Remove `@Filter(name = "tenantFilter", ...)` and remove the `TenantBaseListener.class`
-   (or `TenantIdBaseListener.class`) from `@EntityListeners` in
+1. Remove `@Filter(name = "tenantFilter", ...)` from
    `openaev-model/src/main/java/io/openaev/database/model/{Entity}.java`.
    Replace it with a javadoc comment stating the table is fully on v2 and why
-   the v1 filter and listener must not come back. Fix any test that relied on
-   the listener to auto-populate `tenantId` — set it explicitly instead.
+   the v1 filter must not come back. Fix any test that relied on the ambient
+   tenant to fill `tenantId`: set it explicitly.
 2. Append `{table}` to `openaev.tenant.active-tables` in
    `openaev-api/src/main/resources/application.properties` (comma-separated,
    keep existing entries).
@@ -1557,10 +1553,9 @@ patterns that conflict with or duplicate the v2 mechanism.
    by `tenant_id` on `{table}` — redundant and restrictive. The inspector
    already scopes reads; an explicit `AND tenant_id = ?` prevents multi-tenant
    queries that v2 intentionally supports.
-3. **`TenantBaseListener`** on `@EntityListeners` of the entity — if write
-   attribution is now explicit via `TenantWriteScopeResolver`, the listener is
-   dead code for this entity and should be removed to avoid a hidden fallback
-   to `TenantContext`.
+3. **A tenant listener** on `@EntityListeners` of the entity: write attribution is
+   explicit via `TenantWriteScopeResolver`, so a listener that reads
+   `TenantContext` is a hidden fallback and is removed.
 4. **`// TODO v2:` markers anywhere in the codebase naming `{table}`** — a
    previous activation or bugfix may have left an explicit tenant-scoping
    workaround (an extra `tenantId` parameter on a native query, a manual
@@ -1596,8 +1591,8 @@ grep -rn "TenantId\|tenant_id\|tenantId" \
 grep -rn "TenantContext" \
   $(grep -rln "{EntityRepository}\|{Entity}Service" openaev-api/src/main/java --include="*.java")
 
-# 7.4 TenantBaseListener still on entity
-grep -n "TenantBaseListener" \
+# 7.4 tenant listener on the entity
+grep -n "EntityListeners" \
   openaev-model/src/main/java/io/openaev/database/model/{Entity}.java
 
 # 7.5 codebase-wide: workarounds left for THIS table's activation, wherever
@@ -1614,7 +1609,7 @@ grep -rln "// TODO v2:" openaev-api/src/main/java openaev-model/src/main/java --
 | `TenantContext.getCurrentTenant()` used to look up a *different* entity | No | **Report only** — out of scope for this activation |
 | `findByIdAndTenantId` on `{EntityRepository}` | Yes | **Replace with `findById`** — inspector handles scoping, explicit tenant filter blocks multi-tenant reads |
 | `findByIdAndTenantId` on a *different* repository | No | **Report only** — that table is still on v1 |
-| `TenantBaseListener` on `{Entity}` | Yes | **Remove** — it is a v1 pattern that reads from `TenantContext`; write attribution is now explicit via the resolver. Fix any test or code path that relied on the listener to auto-populate tenant; set `tenantId` explicitly instead |
+| Tenant listener on `{Entity}` that reads `TenantContext` | Yes | **Remove**: write attribution is explicit via the resolver. Fix any test or code path that relied on it to fill the tenant; set `tenantId` explicitly |
 | Specification with `tenant_id` predicate on `{table}` | Yes | **Remove the predicate** — inspector handles it |
 | `// TODO v2:` comment naming `{table}`'s activation issue | Yes | **Resolve it now**: drop the explicit tenant workaround, add/update a regression test proving the inspector's automatic scoping covers the case, remove the comment |
 | `// TODO v2:` comment naming a *different* table's activation issue | No | **Report only** — leave it, it is that other table's future trigger |
@@ -1773,7 +1768,7 @@ Before marking the issue done, write down:
       tenant ids and `TxCtx`/`TenantScopedTransaction`
 - [ ] arch tests updated and green
 - [ ] go-live is one commit: @Filter removed + allowlist entry + re-enabled test + config guard
-- [ ] v1 remnant audit complete: no `TenantContext`/`findByIdAndTenantId`/`TenantBaseListener`
+- [ ] v1 remnant audit complete: no `TenantContext`/`findByIdAndTenantId`/tenant listener
       targeting the activated table remains in the call stack; codebase-wide
       `// TODO v2:` markers naming this table's activation issue resolved
 - [ ] spotless, compile

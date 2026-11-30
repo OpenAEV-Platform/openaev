@@ -18,7 +18,7 @@ import org.hibernate.annotations.UuidGenerator;
 
 /**
  * This entity is fully switched to v2 tenant isolation (statement inspector + can_access_tenant).
- * Keep v1 @Filter and TenantBaseListener removed to avoid mixed isolation/write-attribution modes.
+ * The v1 @Filter must not come back: it would add a second isolation mode.
  */
 @Data
 @Entity

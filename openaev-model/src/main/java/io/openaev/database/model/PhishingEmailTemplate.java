@@ -21,8 +21,8 @@ import org.hibernate.annotations.UuidGenerator;
  * platform's global SMTP by the internal phishing injector.
  *
  * <p>This entity is fully switched to v2 tenant isolation (statement inspector + {@code
- * can_access_tenant}). Keep the v1 {@code @Filter} and {@code TenantBaseListener} removed to avoid
- * mixed isolation/write-attribution modes; every create path stamps {@code tenant} explicitly.
+ * can_access_tenant}). The v1 {@code @Filter} must not come back: it would add a second isolation
+ * mode; every create path stamps {@code tenant} explicitly.
  */
 @Getter
 @Setter

@@ -24,8 +24,8 @@ import org.hibernate.type.SqlTypes;
  *
  * <p>Tenant-active (multi-tenancy v2): reads and writes are scoped by the statement inspector, and
  * the tenant is attributed EXPLICITLY at creation ({@code AutonomousRunService} stamps it from the
- * scenario through the write-scope resolver) - deliberately no {@code TenantBaseListener}, whose
- * thread-local default would silently land orchestrator-callback writes in the default tenant.
+ * scenario through the write-scope resolver) - no thread-local default fills it for
+ * orchestrator-callback writes.
  */
 @Getter
 @Setter

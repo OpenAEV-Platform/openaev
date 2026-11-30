@@ -86,14 +86,13 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>The write half is covered end-to-end too: creating a run, appending a timeline event and
  * queueing a directive through the real endpoints must stamp the raw {@code tenant_id} of every new
  * row with the selected / parent-run tenant. The inspector only guards reads - INSERT attribution
- * is explicit application code since {@code TenantBaseListener} was removed - so a missing {@code
- * setTenant} would pass any read-only suite and misattribute production data; these cases pin the
- * attribution at the column level and the refusal outside a valid scope. A deliberately
- * multi-tenant header scope is covered too: parent-derived writes must stay deterministic (landing
- * on the run's own tenant) rather than refusing the broad scope or spilling into another selected
- * tenant. A create seeded from an existing scenario takes that scenario's tenant under a broad
- * scope too; only a create that provisions its own scenario is ambiguous under a broad scope that
- * does not include the default tenant, and refused.
+ * is explicit application code - so a missing {@code setTenant} would pass any read-only suite and
+ * misattribute production data; these cases pin the attribution at the column level and the refusal
+ * outside a valid scope. A deliberately multi-tenant header scope is covered too: parent-derived
+ * writes must stay deterministic (landing on the run's own tenant) rather than refusing the broad
+ * scope or spilling into another selected tenant. A create seeded from an existing scenario takes
+ * that scenario's tenant under a broad scope too; only a create that provisions its own scenario is
+ * ambiguous under a broad scope that does not include the default tenant, and refused.
  *
  * <p>Each test stays on a single tenant selection: the per-request scope is set once and the aspect
  * refuses to redefine it within one transaction.
