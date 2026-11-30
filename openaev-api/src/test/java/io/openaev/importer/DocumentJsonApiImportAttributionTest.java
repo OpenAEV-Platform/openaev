@@ -1,6 +1,7 @@
 package io.openaev.importer;
 
 import static io.openaev.jsonapi.GenericJsonApiIUtils.resolveType;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -8,13 +9,19 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
 import io.openaev.context.TenantContext;
 import io.openaev.database.model.Document;
+import io.openaev.database.model.Tag;
+import io.openaev.database.model.Tenant;
+import io.openaev.database.repository.TagRepository;
 import io.openaev.jsonapi.GenericJsonApiImporter;
 import io.openaev.jsonapi.ImportTypes;
 import io.openaev.jsonapi.JsonApiDocument;
+import io.openaev.jsonapi.Relationship;
+import io.openaev.jsonapi.ResourceIdentifier;
 import io.openaev.jsonapi.ResourceObject;
 import io.openaev.service.MinioService;
 import io.openaev.service.threat_arsenal.ThreatArsenalImportService;
 import io.openaev.utils.TenantIsolationTestHelper;
+import io.openaev.utils.fixtures.TagFixture;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -52,6 +59,7 @@ class DocumentJsonApiImportAttributionTest extends IntegrationTest {
   @Autowired private MinioService minioService;
   @Autowired private TenantIsolationTestHelper tenantHelper;
   @Autowired private ObjectMapper objectMapper;
+  @Autowired private TagRepository tagRepository;
 
   private String tenantA;
   private String tenantB;
@@ -236,6 +244,129 @@ class DocumentJsonApiImportAttributionTest extends IntegrationTest {
 
     // Assert: the gate, not another condition, is what refused the object above
     assertEquals(1, minioService.countObjects(tenantB + "/" + target));
+  }
+
+  @Test
+  @DisplayName(
+      "given_relatedTagOfTheSameNameInAnotherTenantOfTheScope_should_createOneInTheWriteTenant")
+  void given_relatedTagOfTheSameNameInAnotherTenantOfTheScope_should_createOneInTheWriteTenant() {
+    // Arrange: tenant A holds a tag named like the one the bundle carries, and the import writes
+    // into B with A on the ambient thread, inside a scope that holds both tenants.
+    String tagName = "jsonapi-import-tag-" + UUID.randomUUID();
+    Tag foreign = TagFixture.getTagWithText(tagName);
+    foreign.setTenant(new Tenant(tenantA));
+    tagRepository.save(foreign);
+    entityManager.flush();
+    entityManager.clear();
+    String tagId = UUID.randomUUID().toString();
+    String documentName = "jsonapi-import-doc-" + UUID.randomUUID();
+    ResourceObject tag =
+        new ResourceObject(
+            tagId,
+            resolveType(Tag.class),
+            Map.of("tag_name", tagName, "tag_color", "#000000"),
+            null);
+    ResourceObject document =
+        new ResourceObject(
+            UUID.randomUUID().toString(),
+            resolveType(Document.class),
+            Map.of(
+                "document_name",
+                documentName,
+                "document_type",
+                "text/plain",
+                "document_target",
+                DigestUtils.md5Hex(documentName) + ".txt"),
+            Map.of(
+                "document_tags",
+                new Relationship(List.of(new ResourceIdentifier(tagId, resolveType(Tag.class))))));
+    TenantContext.setCurrentTenant(tenantA);
+
+    // Act
+    importer.handleImportEntity(
+        new JsonApiDocument<>(document, List.of((Object) tag)),
+        null,
+        null,
+        tenantB,
+        ImportTypes.ANY);
+
+    // Assert
+    entityManager.flush();
+    @SuppressWarnings("unchecked")
+    List<String> tenants =
+        entityManager
+            .createNativeQuery("SELECT tenant_id FROM tags WHERE tag_name = ?1")
+            .setParameter(1, tagName.toLowerCase())
+            .getResultList();
+    assertThat(tenants)
+        .as("the bundle's tag is created in B, next to the tag of A")
+        .containsExactlyInAnyOrder(tenantA, tenantB);
+  }
+
+  @Test
+  @DisplayName("given_tagOfTheSameNameInTheWriteTenantAndAnother_should_reuseTheWriteTenantTag")
+  void given_tagOfTheSameNameInTheWriteTenantAndAnother_should_reuseTheWriteTenantTag() {
+    // Arrange: both tenants of the scope hold a tag named like the one the bundle carries, and the
+    // other tenant's row is the first the business key finds.
+    String tagName = "jsonapi-import-tag-" + UUID.randomUUID();
+    Tag foreign = TagFixture.getTagWithText(tagName);
+    foreign.setTenant(new Tenant(tenantA));
+    tagRepository.save(foreign);
+    Tag own = TagFixture.getTagWithText(tagName);
+    own.setTenant(new Tenant(tenantB));
+    String ownTagId = tagRepository.save(own).getId();
+    entityManager.flush();
+    entityManager.clear();
+    String tagId = UUID.randomUUID().toString();
+    String documentName = "jsonapi-import-doc-" + UUID.randomUUID();
+    ResourceObject tag =
+        new ResourceObject(
+            tagId,
+            resolveType(Tag.class),
+            Map.of("tag_name", tagName, "tag_color", "#000000"),
+            null);
+    ResourceObject document =
+        new ResourceObject(
+            UUID.randomUUID().toString(),
+            resolveType(Document.class),
+            Map.of(
+                "document_name",
+                documentName,
+                "document_type",
+                "text/plain",
+                "document_target",
+                DigestUtils.md5Hex(documentName) + ".txt"),
+            Map.of(
+                "document_tags",
+                new Relationship(List.of(new ResourceIdentifier(tagId, resolveType(Tag.class))))));
+    TenantContext.setCurrentTenant(tenantA);
+
+    // Act
+    importer.handleImportEntity(
+        new JsonApiDocument<>(document, List.of((Object) tag)),
+        null,
+        null,
+        tenantB,
+        ImportTypes.ANY);
+
+    // Assert
+    entityManager.flush();
+    assertThat(
+            entityManager
+                .createNativeQuery("SELECT tenant_id FROM tags WHERE tag_name = ?1")
+                .setParameter(1, tagName.toLowerCase())
+                .getResultList())
+        .as("the tag of the write tenant is reused: no copy is created")
+        .containsExactlyInAnyOrder(tenantA, tenantB);
+    assertThat(
+            entityManager
+                .createNativeQuery(
+                    "SELECT dt.tag_id FROM documents_tags dt JOIN documents d ON d.document_id ="
+                        + " dt.document_id WHERE d.document_name = ?1")
+                .setParameter(1, documentName)
+                .getResultList())
+        .as("the document is linked to the tag of the write tenant")
+        .containsExactly(ownTagId);
   }
 
   private String rowTenant(String documentName) {
