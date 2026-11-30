@@ -34,6 +34,25 @@ applyTo: |
 Until the epic is closed, its design takes priority over any other task on findings: a feature or a fix is built
 on the target model below, never on the one being removed.
 
+## The Design Is Decided
+
+Senior and staff engineers validated the design of #7848. It is not open for discussion: do not question it,
+propose an alternative, or reopen one of its decisions, in code, in a pull request description or in a review
+comment. The decisions below are settled:
+
+- the identity is Type + normalized Value + Location, per tenant; the inject is not part of it;
+- a location is one asset or one user (phishing), never a set of assets; team-only findings were attached to each
+  user of the team, and teams are not locations;
+- no legacy model is kept in parallel and no feature flag exists for this refactor: every reader moves to the new
+  model, and existing dashboards and API read it directly;
+- deleting an inject sets the inject of its occurrences to null: neither the occurrence nor the finding is deleted;
+- findings and occurrences are never deleted for now;
+- the finding index counts occurrences, not findings.
+
+A reviewer does not flag these decisions, or code that follows them, as an issue. An agent that hits a case the
+design does not cover, or a bug in it, stops and tells the user: the question goes to the assignees of #7848, it
+is never settled by changing the design in another pull request.
+
 ## Before Changing a Findings File
 
 1. Read epic #7848 and its open sub-issues: `gh api repos/OpenAEV-Platform/openaev/issues/7848/sub_issues`.
