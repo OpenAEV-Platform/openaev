@@ -6833,29 +6833,29 @@ export interface FindingSimple {
 
 export interface FindingSummaryOutput {
   /**
-   * Number of distinct impacted assets across all occurrences
+   * Number of assets the finding is on
    * @format int64
    */
   finding_assets_count?: number;
   /**
-   * First time this finding was seen across all occurrences
+   * First time the finding was seen
    * @format date-time
    */
   finding_first_seen?: string;
-  /** Representative finding id used to resolve the (type, value) group */
+  /** Finding id */
   finding_id?: string;
   /**
-   * Last time this finding was seen across all occurrences
+   * Last time the finding was seen
    * @format date-time
    */
   finding_last_seen?: string;
   /**
-   * Number of occurrences (one per inject that produced this finding)
+   * Number of occurrences (one per inject that produced the finding)
    * @format int64
    */
   finding_occurrences?: number;
   /**
-   * Number of distinct impacted teams across all occurrences
+   * Number of teams linked to the finding
    * @format int64
    */
   finding_teams_count?: number;
@@ -6886,7 +6886,7 @@ export interface FindingSummaryOutput {
     | "kerberoastable_account"
     | "expectation_signature";
   /**
-   * Number of distinct impacted persons across all occurrences
+   * Number of persons linked to the finding
    * @format int64
    */
   finding_users_count?: number;
@@ -7848,11 +7848,6 @@ export interface InjectOutput {
   inject_title: string;
   /** Type of the inject */
   inject_type?: string;
-  /**
-   * Last update date of the inject
-   * @format date-time
-   */
-  inject_updated_at?: string;
   /**
    * Count of users targeted by the inject
    * @format int64
