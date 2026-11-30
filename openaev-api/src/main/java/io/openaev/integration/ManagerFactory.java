@@ -70,15 +70,15 @@ public class ManagerFactory implements DependenciesManager {
    * DependenciesManager} framework on every new tenant creation.
    *
    * <p>Also registers all built-in connectors (injectors, executor) for the new tenant: {@link
-   * ManagerCreator#createManager} joins the surrounding tenant-creation transaction ({@code
-   * REQUIRED} propagation), so the registration rolls back with it.
+   * ManagerCreator#createManagerOfNewTenant} joins the surrounding tenant-creation transaction
+   * ({@code REQUIRED} propagation), so the registration rolls back with it.
    */
   @Override
   public void createDependencyForTenant(Tenant tenant) {
     if (managers.containsKey(tenant.getId())) {
       return;
     }
-    Manager created = managerCreator.createManager(tenant.getId());
+    Manager created = managerCreator.createManagerOfNewTenant(tenant.getId());
     managers.putIfAbsent(tenant.getId(), created);
   }
 
