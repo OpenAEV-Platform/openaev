@@ -60,6 +60,15 @@ EE check: chaining EE-only endpoints/operations are explicitly marked with `@Acc
 
 Key checks: no `${{ }}` expression inside a `run:` script or a `github-script` `script:` (pass it through the step `env:` and read a quoted `"$VAR"`), secrets never written into script text, arguments built as bash arrays rather than pre-quoted strings passed between steps.
 
+## Refactoring in Progress
+
+> Ongoing work: [AGENTS.md › Before Starting a Task](../../AGENTS.md#before-starting-a-task)
+> Findings: [findings-refactoring.instructions.md](findings-refactoring.instructions.md)
+
+Key checks: a PR that is not part of an open `refactoring-in-progress` issue and changes the paths it covers,
+or builds on the model it replaces, is blocking until the refactoring owners agree. On findings, no new reader or
+writer of what the refactoring removes.
+
 ## Documentation
 
 > Agent: `docs-reviewer`

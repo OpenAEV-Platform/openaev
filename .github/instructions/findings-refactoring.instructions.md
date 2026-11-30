@@ -1,0 +1,72 @@
+---
+applyTo: |
+  openaev-api/src/main/java/io/openaev/finding/**,
+  openaev-api/src/main/java/io/openaev/rest/finding/**,
+  openaev-api/src/main/java/io/openaev/service/finding/**,
+  openaev-api/src/main/java/io/openaev/output_processor/FindingCapableOutputProcessor.java,
+  openaev-api/src/main/java/io/openaev/utils/mapper/FindingMapper.java,
+  openaev-api/src/main/java/io/openaev/migration/*inding*.java,
+  openaev-model/src/main/java/io/openaev/database/model/Finding.java,
+  openaev-model/src/main/java/io/openaev/database/model/FindingKey.java,
+  openaev-model/src/main/java/io/openaev/database/model/FindingLocation.java,
+  openaev-model/src/main/java/io/openaev/database/model/FindingLocationKeys.java,
+  openaev-model/src/main/java/io/openaev/database/model/FindingOccurrence.java,
+  openaev-model/src/main/java/io/openaev/database/model/FindingStatus.java,
+  openaev-model/src/main/java/io/openaev/database/repository/FindingRepository.java,
+  openaev-model/src/main/java/io/openaev/database/repository/FindingLocationRepository.java,
+  openaev-model/src/main/java/io/openaev/database/repository/FindingOccurrenceRepository.java,
+  openaev-model/src/main/java/io/openaev/database/specification/FindingSpecification.java,
+  openaev-model/src/main/java/io/openaev/database/raw/RawFindingIndexing.java,
+  openaev-model/src/main/java/io/openaev/engine/model/finding/**,
+  openaev-front/src/actions/findings/**,
+  openaev-front/src/admin/components/findings/**,
+  openaev-front/src/admin/components/simulations/simulation/findings/**,
+  openaev-front/src/admin/components/scenarios/scenario/findings/**,
+  openaev-front/src/admin/components/atomic_testings/atomic_testing/AtomicTestingFindings.tsx
+---
+
+# Findings Refactoring (in progress)
+
+> **Temporary.** Epic [#7848](https://github.com/OpenAEV-Platform/openaev/issues/7848) is rebuilding the Finding
+> model, one chunk per sub-issue, labeled `refactoring-in-progress`. Delete this file, the `CLAUDE.md` files that
+> import it and `.claude/rules/findings-refactoring.md` in the pull request that closes the epic.
+
+Until the epic is closed, its design takes priority over any other task on findings: a feature or a fix is built
+on the target model below, never on the one being removed.
+
+## Before Changing a Findings File
+
+1. Read epic #7848 and its open sub-issues: `gh api repos/OpenAEV-Platform/openaev/issues/7848/sub_issues`.
+2. List the open pull requests of the refactoring: `gh pr list --repo OpenAEV-Platform/openaev --state open --search "7848"`.
+3. **Stop and tell the user, with links,** when the change touches code that an open chunk pull request modifies,
+   or when the task needs a part of the old model listed below. Let the user agree with the assignees of #7848
+   first; never work around the refactoring.
+
+When reviewing a pull request that touches these files and is not part of #7848, check the same points and flag
+any conflict as blocking.
+
+## Target Model
+
+- **Identity**: a finding is Type + Value + Location (`FindingLocation` entity, identity computed in
+  `io.openaev.finding.identity`). The same type and value on another location is another finding. The same
+  detection on the same location is one finding.
+- **Occurrences**: the inject is no longer part of the identity. Each detection is a `FindingOccurrence` (inject,
+  field) of the finding. Readers reach injects, simulations and scenarios through the occurrences.
+- **Single write path**: `FindingRecordingService` is the only entry point that writes findings. Never save a
+  `Finding` from another service.
+- **First seen / Last seen**: computed from the execution date of the injects of the occurrences, never from
+  `updated_at`.
+
+## Being Removed: Never Add a Reader or a Writer
+
+Chunk 7 ([#9680](https://github.com/OpenAEV-Platform/openaev/issues/9680)) deletes these once the readers have
+moved. New code that reads or writes them adds a dependency the cleanup will have to undo:
+
+- `finding_inject_id` (`Finding.inject`) and `finding_field` (`Finding.field`), and the old unique constraint;
+- `finding_labels` (the column, no longer mapped in the `Finding` entity);
+- `findings_assets`, `findings_teams`, `findings_users` (`Finding.assets`, `teams`, `users`): use the location;
+- the Finding foreign key of `phishing_results`: use the occurrence;
+- the Elasticsearch trigger on `findings_assets` and the matching fields of the finding index.
+
+Chunk 6 ([#9679](https://github.com/OpenAEV-Platform/openaev/issues/9679)) replaces the Type + Value grouping of
+`FindingDistinctSearchService` with the finding records: do not extend that grouping.
