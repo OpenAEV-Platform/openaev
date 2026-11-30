@@ -351,6 +351,55 @@ public class InjectorContractApiTest extends IntegrationTest {
             .node("injector_contract_vulnerabilities")
             .isEqualTo(mapper.writeValueAsString(List.of(otherVulnWrapper.get().getId())));
       }
+
+      @Test
+      @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+      @DisplayName("Updating contract links the vulnerabilities whatever the case of their ext IDs")
+      void updateContractWithExtVulnIdsInAnyCaseLinksTheSameVulnerabilities() throws Exception {
+        // Arrange: the stored ids are "CVE-" followed by lower case characters
+        Vulnerability lowerCased =
+            vulnerabilityComposer
+                .forVulnerability(
+                    VulnerabilityFixture.createVulnerabilityInput(
+                        VulnerabilityFixture.getRandomExternalVulnerabilityId()))
+                .persist()
+                .get();
+        Vulnerability upperCased =
+            vulnerabilityComposer
+                .forVulnerability(
+                    VulnerabilityFixture.createVulnerabilityInput(
+                        VulnerabilityFixture.getRandomExternalVulnerabilityId()))
+                .persist()
+                .get();
+        em.flush();
+
+        InjectorContractUpdateInput input = new InjectorContractUpdateInput();
+        input.setContent("{\"fields\":[], \"arbitrary_field\": \"test\"}");
+        input.setVulnerabilityExternalIds(
+            List.of(
+                lowerCased.getExternalId().toLowerCase(),
+                upperCased.getExternalId().toUpperCase()));
+
+        // Act
+        String response =
+            mvc.perform(
+                    put(INJECTOR_CONTRACT_URL
+                            + "/"
+                            + injectorContractComposer.generatedItems.getFirst().getId())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(input))
+                        .with(csrf()))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        // Assert
+        assertThatJson(response)
+            .when(Option.IGNORING_ARRAY_ORDER)
+            .node("injector_contract_vulnerabilities")
+            .isEqualTo(mapper.writeValueAsString(List.of(lowerCased.getId(), upperCased.getId())));
+      }
     }
 
     @Nested
