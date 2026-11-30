@@ -230,7 +230,11 @@ public class InjectService {
 
     // Get common attributes
     Injector injector = injectUtils.resolveInjector(input.getInjectorId(), injectorContract);
-    Inject inject = input.toInject(injectorContract, injector);
+    Inject inject =
+        input.toInject(
+            exercise != null ? exercise.getTenant() : scenario.getTenant(),
+            injectorContract,
+            injector);
     inject.setUser(this.userService.currentUser());
     inject.setTeams(
         fromIterable(teamRepository.findAllByIdInTenant(input.getTeams(), parentTenantId)));

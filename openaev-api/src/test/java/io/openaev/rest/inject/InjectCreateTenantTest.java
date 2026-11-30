@@ -1,7 +1,12 @@
 package io.openaev.rest.inject;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
 import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
@@ -14,6 +19,7 @@ import io.openaev.database.repository.InjectRepository;
 import io.openaev.database.repository.ScenarioRepository;
 import io.openaev.rest.atomic_testing.form.AtomicTestingInput;
 import io.openaev.rest.inject.form.InjectInput;
+import io.openaev.rest.inject.service.InjectDuplicateService;
 import io.openaev.rest.inject.service.InjectService;
 import io.openaev.service.AtomicTestingService;
 import io.openaev.service.ScenarioToExerciseService;
@@ -38,13 +44,16 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * An inject is written in the tenant of its owner: the simulation or the scenario it is created
  * under, or the single tenant its request pins when it has no owner. It never takes the ambient
  * tenant, which the non-prefixed route leaves on the default one while the owner lives in another
- * tenant: a caller of that tenant only would then not find its own inject by id.
+ * tenant: a caller of that tenant only then finds no inject of its own by id.
  *
  * <p>Each case runs with the ambient tenant cleared, as production's request thread starts, and the
  * owner in a tenant that is not the default one.
@@ -54,6 +63,11 @@ import org.springframework.transaction.annotation.Transactional;
 @DisplayName("An inject is created in the tenant of its owner, not in the ambient one")
 class InjectCreateTenantTest extends IntegrationTest {
 
+  private static final String TENANT_HEADER = "X-Tenant-Ids";
+
+  @Autowired private MockMvc mvc;
+  @Autowired private ObjectMapper objectMapper;
+  @Autowired private InjectDuplicateService injectDuplicateService;
   @Autowired private TenantIsolationTestHelper tenantHelper;
   @Autowired private InjectService injectService;
   @Autowired private AtomicTestingService atomicTestingService;
@@ -102,6 +116,16 @@ class InjectCreateTenantTest extends IntegrationTest {
     Scenario scenario = ScenarioFixture.createDefaultCrisisScenario();
     scenario.setTenant(new Tenant(ownerTenant));
     return scenarioRepository.save(scenario);
+  }
+
+  /** Raw SQL: a repository read runs under the scope of the caller, not the row's tenant. */
+  @SuppressWarnings("unchecked")
+  private List<String> tenantsOfInjectsOf(Exercise simulation) {
+    entityManager.flush();
+    return entityManager
+        .createNativeQuery("SELECT tenant_id FROM injects WHERE inject_exercise = :id")
+        .setParameter("id", simulation.getId())
+        .getResultList();
   }
 
   private interface Creation {
@@ -207,6 +231,100 @@ class InjectCreateTenantTest extends IntegrationTest {
               .setParameter("id", simulation.getId())
               .getResultList();
       assertThat(tenants).containsExactly(ownerTenant);
+    }
+  }
+
+  @Nested
+  @DisplayName("Injects created through the API")
+  class ThroughTheApi {
+
+    private String create(String uri, String tenantHeader) throws Exception {
+      var request =
+          post(uri)
+              .contentType(MediaType.APPLICATION_JSON)
+              .content(objectMapper.writeValueAsString(input()))
+              .with(csrf());
+      if (tenantHeader != null) {
+        request.header(TENANT_HEADER, tenantHeader);
+      }
+      return mvc.perform(request)
+          .andExpect(status().isOk())
+          .andReturn()
+          .getResponse()
+          .getContentAsString();
+    }
+
+    @Test
+    @DisplayName(
+        "given a simulation of another tenant, should write the inject in it on the tenant route")
+    void given_simulationOfAnotherTenant_should_writeInjectInItOnTheTenantRoute() throws Exception {
+      // Arrange
+      Exercise simulation = saveExercise();
+      clearAmbientTenantAndCheckFallback();
+
+      // Act
+      create("/api/tenants/" + ownerTenant + "/exercises/" + simulation.getId() + "/injects", null);
+
+      // Assert
+      assertThat(tenantsOfInjectsOf(simulation)).containsExactly(ownerTenant);
+    }
+
+    @Test
+    @DisplayName(
+        "given a simulation of another tenant, should write the inject in it on the header route")
+    void given_simulationOfAnotherTenant_should_writeInjectInItOnTheHeaderRoute() throws Exception {
+      // Arrange
+      Exercise simulation = saveExercise();
+      clearAmbientTenantAndCheckFallback();
+
+      // Act
+      create("/api/exercises/" + simulation.getId() + "/injects", ownerTenant);
+
+      // Assert
+      assertThat(tenantsOfInjectsOf(simulation)).containsExactly(ownerTenant);
+    }
+  }
+
+  @Nested
+  @DisplayName("Injects duplicated under a simulation")
+  class Duplicated {
+
+    @Test
+    @DisplayName("given an inject of another tenant, should write the copy in that tenant")
+    void given_injectOfAnotherTenant_should_writeCopyInThatTenant() {
+      // Arrange
+      Exercise simulation = saveExercise();
+      Inject origin =
+          InjectFixture.getInjectForEmailContract(
+              injectorContractFixture.getWellKnownSingleEmailContract());
+      InjectUtils.attachToExercise(origin, simulation);
+      injectRepository.save(origin);
+      clearAmbientTenantAndCheckFallback();
+
+      // Act
+      injectDuplicateService.duplicateInjectForExercise(simulation, origin);
+
+      // Assert
+      assertThat(tenantsOfInjectsOf(simulation)).containsExactly(ownerTenant, ownerTenant);
+    }
+  }
+
+  @Nested
+  @DisplayName("Injects that name no tenant")
+  class WithNoTenant {
+
+    @Test
+    @DisplayName("given an inject with no tenant, should refuse the insert")
+    void given_injectWithNoTenant_should_refuseTheInsert() {
+      // Arrange
+      Inject inject = new Inject();
+      inject.setTitle(title);
+      inject.setDependsDuration(0L);
+      clearAmbientTenantAndCheckFallback();
+
+      // Act & Assert
+      assertThatThrownBy(() -> injectRepository.saveAndFlush(inject))
+          .isInstanceOf(DataIntegrityViolationException.class);
     }
   }
 
