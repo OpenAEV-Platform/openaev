@@ -14,7 +14,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.AssetGroup;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.SecretReference;
@@ -37,7 +36,6 @@ import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -108,11 +106,6 @@ class AtomicTestingLinkTenantTest extends IntegrationTest {
     injectorContractFixture.getWellKnownSingleEmailContract();
     inDefault = saveRows(Tenant.DEFAULT_TENANT_UUID);
     inB = saveRows(tenantB);
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -287,7 +280,5 @@ class AtomicTestingLinkTenantTest extends IntegrationTest {
                 "SELECT tenant_id FROM secret_references WHERE secret_reference_id = ?",
                 inB.secretReference()))
         .containsExactly(tenantB);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 }

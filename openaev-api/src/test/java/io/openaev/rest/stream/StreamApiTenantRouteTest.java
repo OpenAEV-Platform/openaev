@@ -8,7 +8,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
 import io.openaev.config.cache.TenantMembershipCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.Tag;
 import io.openaev.database.model.Tenant;
@@ -92,7 +91,6 @@ class StreamApiTenantRouteTest extends IntegrationTest {
       tenantMembershipCacheManager.evict(User.ADMIN_UUID, tenantId);
     }
     tenantIsolationHelper.deleteCommittedTenants(tenantA, tenantB);
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested

@@ -11,7 +11,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Team;
 import io.openaev.database.model.Tenant;
@@ -29,7 +28,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -85,11 +83,6 @@ class ComcheckTeamLinkTenantTest extends IntegrationTest {
     exercise = exerciseRepository.save(simulation).getId();
     entityManager.flush();
     entityManager.clear();
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -204,7 +197,5 @@ class ComcheckTeamLinkTenantTest extends IntegrationTest {
     assertThat(
             column(entityManager, "SELECT tenant_id FROM teams WHERE team_id = ?", teamInDefault))
         .containsExactly(Tenant.DEFAULT_TENANT_UUID);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 }

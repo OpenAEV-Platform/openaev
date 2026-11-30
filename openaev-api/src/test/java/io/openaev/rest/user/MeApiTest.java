@@ -16,7 +16,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Group;
@@ -805,7 +804,6 @@ public class MeApiTest extends IntegrationTest {
               "ScopingLeak-Platform", Set.of(Capability.ACCESS_TENANT_SETTINGS));
       entityManager.flush();
       entityManager.clear();
-      TenantContext.setCurrentTenant(null);
 
       // -------- Act — GET /api/me without tenantId in URL → TenantContext = DEFAULT (platform)
       // --------

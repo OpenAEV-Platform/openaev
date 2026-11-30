@@ -13,7 +13,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.ReportingContextType;
 import io.openaev.database.model.ReportingFormat;
 import io.openaev.database.model.ReportingGenerationStatus;
@@ -86,14 +85,6 @@ class DocumentReportOutputGuardScopeTest extends IntegrationTest {
     createdTenants.add(tenantB);
     documentB = seedDocument(tenantB);
     seedSuccessfulGeneration(tenantB, documentB);
-    // Onboarding leaves the new tenant on the test thread; production has no ambient tenant on the
-    // non-prefixed route, where it falls back to the default one. Without this the test would run
-    // with B ambient and could not see the divergence at all.
-    TenantContext.clearCurrentTenant();
-    assertEquals(
-        DEFAULT_TENANT,
-        TenantContext.getCurrentTenant(),
-        "the ambient tenant must be the default one, as it is on the non-prefixed route");
   }
 
   @AfterEach
@@ -105,7 +96,6 @@ class DocumentReportOutputGuardScopeTest extends IntegrationTest {
     seededRows.clear();
     tenantHelper.deleteCommittedTenants(createdTenants.toArray(new String[0]));
     createdTenants.clear();
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested

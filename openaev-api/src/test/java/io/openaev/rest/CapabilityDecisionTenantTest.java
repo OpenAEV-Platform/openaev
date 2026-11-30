@@ -5,7 +5,6 @@ import static io.openaev.rest.payload.PayloadApi.PAYLOAD_URI;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static io.openaev.utils.fixtures.MarkingDefinitionFixture.createMarkingDefinition;
 import static io.openaev.utils.fixtures.MarkingDefinitionFixture.uniqueDefinition;
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -14,7 +13,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.openaev.IntegrationTest;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.MarkingDefinition;
@@ -178,13 +176,8 @@ class CapabilityDecisionTenantTest extends IntegrationTest {
 
   // -- HELPERS --
 
-  /**
-   * The non-prefixed route selecting B. The ambient tenant is cleared first: fixtures leave one on
-   * the test thread, and the request must see production's fallback to the default tenant.
-   */
+  /** The non-prefixed route selecting B. */
   private MockHttpServletRequestBuilder inB(MockHttpServletRequestBuilder request) {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     return request
         .header(TENANT_IDS_HEADER, tenantB)
         .contentType(MediaType.APPLICATION_JSON)

@@ -80,7 +80,6 @@ class InjectCreateWriteTenantTest extends IntegrationTest {
 
   @AfterEach
   void cleanup() {
-    TenantContext.clearCurrentTenant();
     if (otherTenantId != null) {
       tenantHelper.deleteCommittedTenants(otherTenantId);
     }
@@ -200,7 +199,6 @@ class InjectCreateWriteTenantTest extends IntegrationTest {
   /** The request thread's ambient tenant is empty, as a fresh one is: it falls back to default. */
   private static void withNoAmbientTenant() {
     TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 
   private String saveScenarioIn(String tenantId) {

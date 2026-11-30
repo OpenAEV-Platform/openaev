@@ -73,8 +73,8 @@ public class ExerciseLessonsApiTest extends IntegrationTest {
   @BeforeEach
   void beforeEach() throws Exception {
     builtinConnectorRegistration.register(
-        emailInjectorIntegrationFactory, TenantContext.getCurrentTenant());
-    managerFactory.getManager(TenantContext.getCurrentTenant()).monitorIntegrations();
+        emailInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
+    managerFactory.getManager(Tenant.DEFAULT_TENANT_UUID).monitorIntegrations();
   }
 
   @BeforeAll

@@ -96,9 +96,9 @@ class ScenarioInjectApiTest extends IntegrationTest {
   @BeforeAll
   void beforeAll() throws Exception {
     builtinConnectorRegistration.register(
-        emailInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        emailInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     builtinConnectorRegistration.register(
-        manualInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        manualInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     Scenario scenario = new Scenario();
     scenario.setName("Scenario name");
     scenario.setReplyTos(List.of("test@test.com"));

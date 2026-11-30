@@ -13,7 +13,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Evaluation;
 import io.openaev.database.model.Exercise;
@@ -585,8 +584,6 @@ class LessonsRequestScopeTest extends IntegrationTest {
     }
 
     private MockHttpServletRequestBuilder inB(MockHttpServletRequestBuilder request) {
-      // Fixtures leave a tenant on the test thread: the request must see the default one.
-      TenantContext.clearCurrentTenant();
       return request.header("X-Tenant-Ids", tenantB);
     }
 

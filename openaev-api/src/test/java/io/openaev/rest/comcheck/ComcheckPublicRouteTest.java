@@ -19,7 +19,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import io.openaev.IntegrationTest;
 import io.openaev.config.DefaultOpenAEVPrincipal;
 import io.openaev.config.OpenAEVPrincipal;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.audit.BaseEvent;
@@ -103,8 +102,6 @@ class ComcheckPublicRouteTest extends IntegrationTest {
       entityManager.flush();
       entityManager.clear();
     }
-    // The mail link is opened by a browser with no session, on a thread that carries no tenant.
-    TenantContext.clearCurrentTenant();
     return seeded[0];
   }
 
@@ -128,11 +125,6 @@ class ComcheckPublicRouteTest extends IntegrationTest {
     return new Seeded(
         comcheck.getId(),
         comcheck.getComcheckStatus().stream().map(ComcheckStatus::getId).toList());
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   /** Commits the second tenant and its comcheck, outside any test transaction. */
@@ -365,8 +357,6 @@ class ComcheckPublicRouteTest extends IntegrationTest {
       // Arrange
       FluxSink<Object> consumerOfB = adminConsumerOf(tenantB);
       FluxSink<Object> consumerOfDefault = adminConsumerOf(Tenant.DEFAULT_TENANT_UUID);
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
 
       // Act
       mvc.perform(get(COMCHECK_URI + "/" + statusId)).andExpect(status().isOk());

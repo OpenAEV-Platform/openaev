@@ -6,8 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
+import io.openaev.database.model.Tenant;
 import io.openaev.importer.V1_DataImporter;
 import io.openaev.integration.impl.injectors.openaev.OpenaevInjectorIntegrationFactory;
 import io.openaev.rest.exception.TenantWriteScopeException;
@@ -55,7 +55,7 @@ class KillChainPhaseImportAttributionTest extends IntegrationTest {
 
   @BeforeEach
   void seedTwoTenants() throws Exception {
-    contextTenant = TenantContext.getCurrentTenant();
+    contextTenant = Tenant.DEFAULT_TENANT_UUID;
     tenantA = tenantHelper.createTenantWithCurrentUser("kcp-import-a").getId();
     tenantB = tenantHelper.createTenantWithCurrentUser("kcp-import-b").getId();
     builtinConnectorRegistration.register(openaevInjectorIntegrationFactory, contextTenant);

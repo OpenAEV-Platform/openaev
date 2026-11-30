@@ -176,7 +176,6 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
   @AfterEach
   void restoreTheQueue() {
     injectExecutionCallbackService.setInjectTraceQueueService(savedQueueService);
-    TenantContext.clearCurrentTenant();
   }
 
   /**

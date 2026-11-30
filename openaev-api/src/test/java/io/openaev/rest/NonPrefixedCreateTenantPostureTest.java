@@ -5,7 +5,6 @@ import static io.openaev.rest.exercise.ExerciseApi.TENANT_EXERCISE_URI;
 import static io.openaev.rest.scenario.ScenarioApi.SCENARIO_URI;
 import static io.openaev.rest.scenario.ScenarioApi.TENANT_SCENARIO_URI;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -30,7 +29,6 @@ import io.openaev.utils.fixtures.composers.InjectorContractComposer;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
 import java.util.Map;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -189,11 +187,6 @@ class NonPrefixedCreateTenantPostureTest extends IntegrationTest {
           + contractId
           + "\"]}}";
     }
-  }
-
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -368,7 +361,6 @@ class NonPrefixedCreateTenantPostureTest extends IntegrationTest {
     void given_prefixedRoute_should_writeInPathTenant(Create create) throws Exception {
       // Arrange
       String tenantB = joinDefaultAndOtherTenant();
-      TenantContext.clearCurrentTenant();
 
       // Act
       String id =
@@ -482,7 +474,6 @@ class NonPrefixedCreateTenantPostureTest extends IntegrationTest {
       // Arrange
       String tenantB = joinDefaultAndOtherTenant();
       String id = createInHeaderRoute(create, tenantB);
-      TenantContext.clearCurrentTenant();
 
       // Act & Assert
       mvc.perform(get(create.readUri + "/{id}", id).header(TENANT_IDS_HEADER, tenantB))
@@ -496,7 +487,6 @@ class NonPrefixedCreateTenantPostureTest extends IntegrationTest {
       // Arrange
       String tenantB = joinDefaultAndOtherTenant();
       String id = createInHeaderRoute(create, tenantB);
-      TenantContext.clearCurrentTenant();
 
       // Act
       mvc.perform(
@@ -511,7 +501,6 @@ class NonPrefixedCreateTenantPostureTest extends IntegrationTest {
       String id =
           createdId(create, nonPrefixed(create, create.body()).header(TENANT_IDS_HEADER, tenantB));
       entityManager.flush();
-      TenantContext.clearCurrentTenant();
       return id;
     }
   }
@@ -554,7 +543,6 @@ class NonPrefixedCreateTenantPostureTest extends IntegrationTest {
                   .header(TENANT_IDS_HEADER, tenantB));
       entityManager.flush();
       entityManager.clear();
-      TenantContext.clearCurrentTenant();
 
       // Act & Assert
       mvc.perform(get(create.tenantReadUri + "/{id}/injects/simple", tenantB, id))
@@ -588,7 +576,6 @@ class NonPrefixedCreateTenantPostureTest extends IntegrationTest {
       // Arrange
       String tenantB = joinDefaultAndOtherTenant();
       String contractId = contractIn(tenantB);
-      TenantContext.clearCurrentTenant();
 
       // Act
       String id =
@@ -645,10 +632,6 @@ class NonPrefixedCreateTenantPostureTest extends IntegrationTest {
   }
 
   private MockHttpServletRequestBuilder nonPrefixed(Create create, String body) {
-    // The non-prefixed route never sets the ambient tenant: reproduce production's empty
-    // thread-local instead of inheriting what the fixtures left on the test thread.
-    TenantContext.clearCurrentTenant();
-    assertFalse(TenantContext.hasCurrentTenant(), "precondition: no ambient tenant");
     return post(create.uri).contentType(MediaType.APPLICATION_JSON).content(body).with(csrf());
   }
 

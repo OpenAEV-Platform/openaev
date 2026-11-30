@@ -124,7 +124,6 @@ class ResponseCollectionsTenantScopeTest extends IntegrationTest {
                 + " (SELECT scenario_id FROM scenarios WHERE tenant_id = ?)",
             tenantId);
     tenantHelper.deleteCommittedTenants(tenantId, otherTenantId);
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested

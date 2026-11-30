@@ -9,7 +9,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.ExerciseStatus;
 import io.openaev.database.model.Inject;
@@ -136,10 +135,8 @@ class ChainedSimulationLifecycleReachesItsWorkflowTest extends IntegrationTest {
             });
   }
 
-  /** Sends the transition with no tenant prefix, from the request thread's empty ambient tenant. */
+  /** Sends the transition with no tenant prefix. */
   private int changeStatus(String simulationId, ExerciseStatus target) throws Exception {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     ExerciseUpdateStatusInput input = new ExerciseUpdateStatusInput();
     input.setStatus(target);
     return mvc.perform(
@@ -217,8 +214,6 @@ class ChainedSimulationLifecycleReachesItsWorkflowTest extends IntegrationTest {
   }
 
   private int deleteSimulation(String simulationId) throws Exception {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     return mvc.perform(delete(EXERCISE_URI + "/" + simulationId).with(csrf()))
         .andReturn()
         .getResponse()

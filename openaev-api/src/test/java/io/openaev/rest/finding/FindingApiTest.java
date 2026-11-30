@@ -18,7 +18,6 @@ import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.architecture.CoversTenantIsolation;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
@@ -93,14 +92,14 @@ class FindingApiTest extends IntegrationTest {
   @Autowired private TestUserHolder testUserHolder;
 
   /**
-   * Scopes the test's own transaction, for the tests that query the repository directly instead of
-   * going through HTTP. Production reaches those queries through a scoped handler; without this the
-   * read is denied and the test sees an empty result. It is deliberately NOT a {@code @BeforeEach}:
-   * an HTTP test whose request addresses another tenant must let the handler set the scope, and a
-   * class-wide pin makes the aspect refuse that as a redefinition.
+   * Scopes the test's own transaction to the default tenant, for the tests that query the
+   * repository directly, not through HTTP. Production reaches those queries through a scoped
+   * handler; without this the read is denied and the test sees an empty result. It is deliberately
+   * NOT a {@code @BeforeEach}: an HTTP test whose request addresses another tenant must let the
+   * handler set the scope, and a class-wide pin makes the aspect refuse that as a redefinition.
    */
-  private void scopeToAmbientTenant() {
-    tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(TenantContext.getCurrentTenant()));
+  private void scopeToDefaultTenant() {
+    tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID));
   }
 
   private MarkingDefinition persistClearedMarking() {
@@ -127,7 +126,7 @@ class FindingApiTest extends IntegrationTest {
     // state (V4_95__Migrate_users_to_default_tenant attaches every user to the default tenant), so
     // without this the suite asserts against an empty result on both sides and passes for the wrong
     // reason.
-    tenantIsolationHelper.attachCurrentUserToTenant(TenantContext.getCurrentTenant());
+    tenantIsolationHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);
     scenarioComposer.reset();
     simulationComposer.reset();
     injectComposer.reset();
@@ -831,7 +830,6 @@ class FindingApiTest extends IntegrationTest {
   class TenantIsolation {
 
     private Finding createFindingInTenant(String tenantId) {
-      String previousTenant = TenantContext.getCurrentTenant();
       tenantIsolationHelper.switchToTenant(tenantId, entityManager);
 
       InjectComposer.Composer injectWrapper =
@@ -843,7 +841,7 @@ class FindingApiTest extends IntegrationTest {
               .persist()
               .get();
 
-      tenantIsolationHelper.switchToTenant(previousTenant, entityManager);
+      tenantIsolationHelper.switchToTenant(Tenant.DEFAULT_TENANT_UUID, entityManager);
       return finding;
     }
 
@@ -1194,7 +1192,7 @@ class FindingApiTest extends IntegrationTest {
 
     @Test
     void distinctTypeValueWithFilter_returnsDistinctFindings() {
-      scopeToAmbientTenant();
+      scopeToDefaultTenant();
       // Create two findings with the same type and value (duplicates)
       Finding f1 =
           findingComposer
@@ -1245,7 +1243,7 @@ class FindingApiTest extends IntegrationTest {
     @Test
     @DisplayName("Distinct list uses the most recent occurrence as representative (issue #7273)")
     void distinctList_usesMostRecentOccurrenceAsRepresentative() {
-      scopeToAmbientTenant();
+      scopeToDefaultTenant();
       // Group A: the SAME (type, value) reported by two injects, i.e. two runs. finding_updated_at
       // is set via native SQL because the JPA listeners overwrite it on persist.
       Finding olderA =
@@ -1311,7 +1309,7 @@ class FindingApiTest extends IntegrationTest {
     @Test
     @DisplayName("A group does not vanish when a filter matches only an older occurrence (#7273)")
     void distinctList_groupSurvivesFilterMatchingOnlyOlderOccurrence() {
-      scopeToAmbientTenant();
+      scopeToDefaultTenant();
       Finding olderA =
           findingComposer
               .forFinding(FindingFixture.createDefaultTextFinding())
@@ -1364,7 +1362,7 @@ class FindingApiTest extends IntegrationTest {
     @DisplayName(
         "Distinct search of a large simulation with a text search answers in bounded time (#10034)")
     void distinctList_largeSimulationWithTextSearch_answersInBoundedTimeWithSameGroups() {
-      scopeToAmbientTenant();
+      scopeToDefaultTenant();
       // A DNS enumeration run: about 1,000 text findings on one inject of the simulation, most of
       // them distinct, some reported twice (the same group), one in ten holding "admin".
       Finding first =
@@ -1485,7 +1483,7 @@ class FindingApiTest extends IntegrationTest {
         // handler sets the scope, the statement inspector fail-closes the query and the row comes
         // back missing rather than unmasked - which would make this assertion pass for the wrong
         // reason if it ever asserted absence.
-        scopeToAmbientTenant();
+        scopeToDefaultTenant();
         Object storedValue =
             entityManager
                 .createNativeQuery("SELECT finding_value FROM findings WHERE finding_id = :id")
@@ -1751,7 +1749,7 @@ class FindingApiTest extends IntegrationTest {
     @Test
     @DisplayName("The summary reads first/last seen, not the row's update time (#9822)")
     void summaryAggregate_readsLastSeenNotUpdateDate() {
-      scopeToAmbientTenant();
+      scopeToDefaultTenant();
       Finding detected =
           findingComposer
               .forFinding(FindingFixture.createDefaultTextFinding())
@@ -1786,7 +1784,7 @@ class FindingApiTest extends IntegrationTest {
 
       FindingRepository.FindingSeenAggregate seen =
           findingRepository.findSeenAggregate(
-              detected.getType(), detected.getValueDisplay(), TenantContext.getCurrentTenant());
+              detected.getType(), detected.getValueDisplay(), Tenant.DEFAULT_TENANT_UUID);
 
       assertThat(seen.getOccurrences()).isEqualTo(2);
       assertThat(seen.getFirstSeen()).isEqualTo(Instant.parse("2026-01-01T00:00:00Z"));
@@ -1885,7 +1883,7 @@ class FindingApiTest extends IntegrationTest {
     @Test
     @DisplayName("Distinct search aggregates detection times across a group (#9846)")
     void given_aGroupOfOccurrences_should_aggregateSeenWithFallback() {
-      scopeToAmbientTenant();
+      scopeToDefaultTenant();
       Finding detected =
           findingComposer
               .forFinding(FindingFixture.createDefaultTextFinding())
@@ -1933,7 +1931,7 @@ class FindingApiTest extends IntegrationTest {
 
       FindingRepository.FindingSeenAggregate seen =
           findingRepository.findSeenAggregate(
-              detected.getType(), detected.getValueDisplay(), TenantContext.getCurrentTenant());
+              detected.getType(), detected.getValueDisplay(), Tenant.DEFAULT_TENANT_UUID);
       assertThat(seen.getFirstSeen()).isEqualTo(group.getFirstSeen());
       assertThat(seen.getLastSeen()).isEqualTo(group.getLastSeen());
     }

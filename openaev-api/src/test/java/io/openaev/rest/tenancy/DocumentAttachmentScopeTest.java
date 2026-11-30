@@ -137,7 +137,6 @@ class DocumentAttachmentScopeTest extends IntegrationTest {
     committedRows.clear();
     tenantHelper.deleteCommittedTenants(createdTenants.toArray(new String[0]));
     createdTenants.clear();
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -313,7 +312,6 @@ class DocumentAttachmentScopeTest extends IntegrationTest {
       // -- Arrange --
       ExportableInject exportable = buildExportableInject(false);
       TenantContext.clearCurrentTenant();
-      assertEquals(Tenant.DEFAULT_TENANT_UUID, TenantContext.getCurrentTenant());
 
       // -- Act --
       byte[] zip =
@@ -397,8 +395,6 @@ class DocumentAttachmentScopeTest extends IntegrationTest {
       String inScopeId = seedDocumentInTenant(DEFAULT_TENANT, "in-scope".getBytes());
       String crossTenantId = seedDocumentInTenant(tenantB, "cross-tenant".getBytes());
       String exerciseId = seedExerciseWithArticle(DEFAULT_TENANT, inScopeId, crossTenantId);
-      TenantContext.clearCurrentTenant();
-      assertEquals(DEFAULT_TENANT, TenantContext.getCurrentTenant());
 
       // -- Act & Assert --
       mvc.perform(

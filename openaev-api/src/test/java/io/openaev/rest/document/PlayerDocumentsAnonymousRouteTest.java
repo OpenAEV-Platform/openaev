@@ -2,13 +2,11 @@ package io.openaev.rest.document;
 
 import static io.openaev.api.url_access_token.UrlAccessTokenApi.URL_ACCESS_COOKIE_NAME;
 import static org.hamcrest.Matchers.hasItem;
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
@@ -96,13 +94,6 @@ class PlayerDocumentsAnonymousRouteTest extends IntegrationTest {
     String playerId = seedPlayerOfTheSimulation();
     challengeId = seedChallengeExpectation(playerId);
     rawToken = seedUrlAccessToken(playerId);
-    // Production has no ambient tenant on the non-prefixed route, where it falls back to the
-    // default one. Nothing in this class sets one, but a leftover would decide the outcome.
-    TenantContext.clearCurrentTenant();
-    assertEquals(
-        DEFAULT_TENANT,
-        TenantContext.getCurrentTenant(),
-        "the ambient tenant must be the default one, as it is outside a tenant-prefixed request");
   }
 
   @AfterEach
@@ -112,7 +103,6 @@ class PlayerDocumentsAnonymousRouteTest extends IntegrationTest {
       jdbc.update("DELETE FROM " + row[0] + " WHERE " + row[1] + " = ?", row[2]);
     }
     seededRows.clear();
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested

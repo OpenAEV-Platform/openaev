@@ -3,7 +3,6 @@ package io.openaev.rest.injector_contract;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.utils.TenantIsolationTestHelper;
@@ -66,7 +65,6 @@ class InjectorContractUpdatedAtTriggerTest extends IntegrationTest {
   void cleanup() {
     // Every row seeded here cascades with its tenant
     tenantHelper.deleteCommittedTenants(tenantA, tenantB);
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested

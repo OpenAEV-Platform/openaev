@@ -38,7 +38,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -99,11 +98,6 @@ class GrantTenantRegularPathTest extends IntegrationTest {
     injectorContractComposer.reset();
     tenantB = tenantHelper.createTenantWithCurrentUser("grant-regular-path-b").getId();
     tenantHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);
-  }
-
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -325,21 +319,14 @@ class GrantTenantRegularPathTest extends IntegrationTest {
   }
 
   private MockHttpServletRequestBuilder nonPrefixedWithHeader(String uri, String id) {
-    // The non-prefixed route never sets the ambient tenant: reproduce production's empty
-    // thread-local instead of inheriting what the fixtures left on the test thread.
-    TenantContext.clearCurrentTenant();
-    assertFalse(TenantContext.hasCurrentTenant(), "precondition: no ambient tenant");
     return get(uri, id).header(TENANT_IDS_HEADER, tenantB);
   }
 
   private MockHttpServletRequestBuilder nonPrefixedNoHeader(String uri, String id) {
-    TenantContext.clearCurrentTenant();
-    assertFalse(TenantContext.hasCurrentTenant(), "precondition: no ambient tenant");
     return get(uri, id);
   }
 
   private MockHttpServletRequestBuilder prefixed(String uri, String id) {
-    TenantContext.clearCurrentTenant();
     return get(uri, tenantB, id);
   }
 

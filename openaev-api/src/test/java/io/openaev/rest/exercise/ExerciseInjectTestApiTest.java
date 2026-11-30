@@ -13,7 +13,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.InjectTestStatusRepository;
 import io.openaev.integration.ManagerFactory;
@@ -65,8 +64,8 @@ public class ExerciseInjectTestApiTest extends IntegrationTest {
   @BeforeEach
   void beforeEach() throws Exception {
     builtinConnectorRegistration.register(
-        emailInjectorIntegrationFactory, TenantContext.getCurrentTenant());
-    managerFactory.getManager(TenantContext.getCurrentTenant()).monitorIntegrations();
+        emailInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
+    managerFactory.getManager(Tenant.DEFAULT_TENANT_UUID).monitorIntegrations();
   }
 
   @BeforeAll
@@ -141,11 +140,11 @@ public class ExerciseInjectTestApiTest extends IntegrationTest {
           Grant.GRANT_RESOURCE_TYPE.SIMULATION, Grant.GRANT_TYPE.PLANNER, simulation.getId());
       // Real tenant membership for the current mock user, matching the ambient default tenant
       // this test's @BeforeEach already scoped the transaction to (via
-      // managerFactory.getManager(TenantContext.getCurrentTenant())): without it, the mock user's
+      // managerFactory.getManager(Tenant.DEFAULT_TENANT_UUID)): without it, the mock user's
       // caller-authorized tenant set is empty, so this endpoint's own TxCtx resolution collapses
       // to the missing scope and conflicts with the scope already set by @BeforeEach within the
       // same test transaction (see TenantScopeTransactionAspect).
-      String currentTenantId = TenantContext.getCurrentTenant();
+      String currentTenantId = Tenant.DEFAULT_TENANT_UUID;
       tenantRepository.addUserToTenant(testUserHolder.get().getId(), currentTenantId);
       tenantMembershipCacheManager.evict(testUserHolder.get().getId(), currentTenantId);
 

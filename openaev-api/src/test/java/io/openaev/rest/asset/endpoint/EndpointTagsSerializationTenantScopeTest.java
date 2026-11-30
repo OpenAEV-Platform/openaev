@@ -96,7 +96,6 @@ class EndpointTagsSerializationTenantScopeTest extends IntegrationTest {
           return null;
         });
     tenantHelper.deleteCommittedTenants(tenantId);
-    TenantContext.clearCurrentTenant();
   }
 
   @Test

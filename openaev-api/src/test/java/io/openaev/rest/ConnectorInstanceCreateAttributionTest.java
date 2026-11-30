@@ -11,7 +11,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.CatalogConnector;
 import io.openaev.database.model.Tenant;
@@ -82,11 +81,9 @@ class ConnectorInstanceCreateAttributionTest extends IntegrationTest {
     catalogConnectorId =
         catalogConnectorComposer.forCatalogConnector(catalogConnector).persist().get().getId();
 
-    // Onboarding leaves the new tenant on the test thread and in the scope of the transaction; a
-    // request carries neither, so both are reset and the fallback is asserted.
+    // Onboarding leaves the new tenant in the scope of the transaction; a request carries none, so
+    // it is reset.
     DefaultTenantScopeTestListener.setAmbientScope(entityManager, "");
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 
   @Test

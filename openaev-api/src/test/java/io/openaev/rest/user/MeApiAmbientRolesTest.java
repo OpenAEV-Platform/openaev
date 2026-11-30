@@ -105,7 +105,6 @@ class MeApiAmbientRolesTest extends IntegrationTest {
       tenantA = tenantHelper.createTenant("me-roles-a").getId();
     } finally {
       SecurityContextHolder.clearContext();
-      TenantContext.clearCurrentTenant();
     }
     member =
         userRepository.save(
@@ -129,7 +128,6 @@ class MeApiAmbientRolesTest extends IntegrationTest {
           () -> tenantRepository.addUserToTenant(member.getId(), tenantId));
       membershipCache.evict(member.getId(), tenantId);
     }
-    TenantContext.clearCurrentTenant();
   }
 
   @AfterAll
@@ -152,7 +150,6 @@ class MeApiAmbientRolesTest extends IntegrationTest {
       jdbc.update("DELETE FROM users WHERE user_id = ?", userId);
     }
     tenantHelper.deleteCommittedTenants(tenantA);
-    TenantContext.clearCurrentTenant();
   }
 
   private Group tenantGroup(String tenantId, Capability capability) {

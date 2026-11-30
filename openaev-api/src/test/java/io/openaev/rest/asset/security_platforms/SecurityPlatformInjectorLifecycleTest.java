@@ -12,7 +12,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Injector;
 import io.openaev.database.model.SecurityPlatform;
 import io.openaev.database.model.Tenant;
@@ -108,7 +107,7 @@ class SecurityPlatformInjectorLifecycleTest extends IntegrationTest {
         2,
         injectorRepository
             .findBySecurityPlatformExternalReferenceByTenantId(
-                duplicateType, TenantContext.getCurrentTenant())
+                duplicateType, Tenant.DEFAULT_TENANT_UUID)
             .size());
   }
 
@@ -149,7 +148,7 @@ class SecurityPlatformInjectorLifecycleTest extends IntegrationTest {
     Injector linked =
         injectorRepository
             .findBySecurityPlatformExternalReferenceByTenantId(
-                INJECTOR_TYPE, TenantContext.getCurrentTenant())
+                INJECTOR_TYPE, Tenant.DEFAULT_TENANT_UUID)
             .stream()
             .findFirst()
             .orElseThrow();
@@ -209,7 +208,7 @@ class SecurityPlatformInjectorLifecycleTest extends IntegrationTest {
     Injector reloaded =
         injectorRepository
             .findBySecurityPlatformExternalReferenceByTenantId(
-                INJECTOR_TYPE, TenantContext.getCurrentTenant())
+                INJECTOR_TYPE, Tenant.DEFAULT_TENANT_UUID)
             .stream()
             .findFirst()
             .orElseThrow();

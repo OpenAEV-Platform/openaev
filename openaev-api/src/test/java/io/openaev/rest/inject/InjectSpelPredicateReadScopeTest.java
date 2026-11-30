@@ -18,7 +18,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.AssetGroup;
 import io.openaev.database.model.Challenge;
 import io.openaev.database.model.Endpoint;
@@ -445,8 +444,6 @@ class InjectSpelPredicateReadScopeTest extends IntegrationTest {
 
   /** B's route, naming B alone in the header: the ambient tenant stays the default one. */
   private MockHttpServletRequestBuilder inB(MockHttpServletRequestBuilder request) {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     return request.header(TENANT_IDS_HEADER, tenantB).accept(MediaType.APPLICATION_JSON);
   }
 

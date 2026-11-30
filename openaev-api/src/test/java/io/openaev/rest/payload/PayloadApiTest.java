@@ -20,7 +20,6 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.config.OpenAEVConfig;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.CollectorRepository;
 import io.openaev.database.repository.DocumentRepository;
@@ -94,8 +93,8 @@ class PayloadApiTest extends IntegrationTest {
   @BeforeEach
   void beforeEach() throws Exception {
     builtinConnectorRegistration.register(
-        openaevInjectorIntegrationFactory, TenantContext.getCurrentTenant());
-    managerFactory.getManager(TenantContext.getCurrentTenant()).monitorIntegrations();
+        openaevInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
+    managerFactory.getManager(Tenant.DEFAULT_TENANT_UUID).monitorIntegrations();
   }
 
   /**
@@ -498,7 +497,7 @@ class PayloadApiTest extends IntegrationTest {
       // real document here rather than an arbitrary string.
       Document document = DocumentFixture.getDocumentJpeg();
       document.setName("payload-argument-type-" + UUID.randomUUID());
-      document.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+      document.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
       String documentId = documentRepository.save(document).getId();
       PayloadCreateInput input =
           PayloadInputFixture.createDefaultPayloadCreateInputForCommandLine(

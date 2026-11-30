@@ -10,7 +10,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.integration.impl.injectors.email.EmailInjectorIntegrationFactory;
 import io.openaev.rest.atomic_testing.form.AtomicTestingInput;
@@ -81,11 +80,6 @@ class AtomicTestingApiWriteTenantContractTest extends IntegrationTest {
   void given_nonPrefixedRouteWithMemberTenantSelector_should_createInSelectedTenant()
       throws Exception {
     // -- ARRANGE --
-    // The request thread's ambient tenant is empty, exactly as a fresh request thread is: the
-    // non-prefixed route never sets it, so it falls back to the platform default.
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
-
     AtomicTestingInput input = InjectFixture.createAtomicTesting("write-tenant-contract", null);
 
     // -- ACT --
@@ -129,8 +123,6 @@ class AtomicTestingApiWriteTenantContractTest extends IntegrationTest {
                 String.class,
                 EMAIL_DEFAULT,
                 otherTenantId);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     AtomicTestingInput input = InjectFixture.createAtomicTesting("write-tenant-injector", null);
     input.setInjectorId(injectorId);
 

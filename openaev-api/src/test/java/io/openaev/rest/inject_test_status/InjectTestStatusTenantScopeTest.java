@@ -15,7 +15,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -105,7 +104,6 @@ class InjectTestStatusTenantScopeTest extends IntegrationTest {
     void given_testStatusOfTenantOutsideScope_should_answerNotFound() throws Exception {
       // Arrange
       SeededTestStatus foreign = seedTestStatus(tenantB);
-      clearAmbientTenant();
 
       // Act
       ResultActions result =
@@ -125,7 +123,6 @@ class InjectTestStatusTenantScopeTest extends IntegrationTest {
         throws Exception {
       // Arrange
       SeededTestStatus foreign = seedTestStatus(tenantB);
-      clearAmbientTenant();
 
       // Act
       ResultActions result =
@@ -144,7 +141,6 @@ class InjectTestStatusTenantScopeTest extends IntegrationTest {
     void given_testStatusInScope_should_returnIt() throws Exception {
       // Arrange
       SeededTestStatus own = seedTestStatus(DEFAULT_TENANT);
-      clearAmbientTenant();
 
       // Act
       String response =
@@ -164,9 +160,6 @@ class InjectTestStatusTenantScopeTest extends IntegrationTest {
     @Test
     @DisplayName("given an unknown test status id when reading it then it is not found")
     void given_unknownTestStatus_should_answerNotFound() throws Exception {
-      // Arrange
-      clearAmbientTenant();
-
       // Act
       ResultActions result =
           mvc.perform(
@@ -213,7 +206,6 @@ class InjectTestStatusTenantScopeTest extends IntegrationTest {
       // Arrange
       SeededParent pathSimulation = seedSimulation(DEFAULT_TENANT);
       SeededTestStatus foreign = seedTestStatus(seedSimulation(tenantB));
-      clearAmbientTenant();
 
       // Act
       ResultActions result =
@@ -238,7 +230,6 @@ class InjectTestStatusTenantScopeTest extends IntegrationTest {
       // Arrange
       SeededParent pathSimulation = seedSimulation(DEFAULT_TENANT);
       SeededTestStatus other = seedTestStatus(seedSimulation(DEFAULT_TENANT));
-      clearAmbientTenant();
 
       // Act
       ResultActions result =
@@ -262,7 +253,6 @@ class InjectTestStatusTenantScopeTest extends IntegrationTest {
       // Arrange
       SeededParent pathSimulation = seedSimulation(DEFAULT_TENANT);
       SeededTestStatus own = seedTestStatus(pathSimulation);
-      clearAmbientTenant();
 
       // Act
       ResultActions result =
@@ -313,7 +303,6 @@ class InjectTestStatusTenantScopeTest extends IntegrationTest {
       // Arrange
       SeededParent pathScenario = seedScenario(DEFAULT_TENANT);
       SeededTestStatus foreign = seedTestStatus(seedScenario(tenantB));
-      clearAmbientTenant();
 
       // Act
       ResultActions result =
@@ -338,7 +327,6 @@ class InjectTestStatusTenantScopeTest extends IntegrationTest {
       // Arrange
       SeededParent pathScenario = seedScenario(DEFAULT_TENANT);
       SeededTestStatus other = seedTestStatus(seedScenario(DEFAULT_TENANT));
-      clearAmbientTenant();
 
       // Act
       ResultActions result =
@@ -359,7 +347,6 @@ class InjectTestStatusTenantScopeTest extends IntegrationTest {
       // Arrange
       SeededParent pathScenario = seedScenario(DEFAULT_TENANT);
       SeededTestStatus simulationTest = seedTestStatus(seedSimulation(DEFAULT_TENANT));
-      clearAmbientTenant();
 
       // Act
       ResultActions result =
@@ -383,7 +370,6 @@ class InjectTestStatusTenantScopeTest extends IntegrationTest {
       // Arrange
       SeededParent pathScenario = seedScenario(DEFAULT_TENANT);
       SeededTestStatus own = seedTestStatus(pathScenario);
-      clearAmbientTenant();
 
       // Act
       ResultActions result =
@@ -433,7 +419,6 @@ class InjectTestStatusTenantScopeTest extends IntegrationTest {
       // Arrange
       SeededParent pathSimulation = seedSimulation(DEFAULT_TENANT);
       SeededTestStatus foreign = seedTestStatus(seedSimulation(tenantB));
-      clearAmbientTenant();
 
       // Act
       ResultActions result =
@@ -456,7 +441,6 @@ class InjectTestStatusTenantScopeTest extends IntegrationTest {
       // Arrange
       SeededParent pathScenario = seedScenario(DEFAULT_TENANT);
       SeededTestStatus foreign = seedTestStatus(seedScenario(tenantB));
-      clearAmbientTenant();
 
       // Act
       ResultActions result =
@@ -506,7 +490,6 @@ class InjectTestStatusTenantScopeTest extends IntegrationTest {
       SeededParent pathSimulation = seedSimulation(DEFAULT_TENANT);
       SeededTestStatus own = seedTestStatus(pathSimulation);
       seedTestStatus(new SeededParent(tenantB, pathSimulation.parentId(), "inject_exercise"));
-      clearAmbientTenant();
 
       // Act
       String response = search(EXERCISE_URI, pathSimulation.parentId(), DEFAULT_TENANT);
@@ -527,7 +510,6 @@ class InjectTestStatusTenantScopeTest extends IntegrationTest {
       SeededParent pathScenario = seedScenario(DEFAULT_TENANT);
       SeededTestStatus own = seedTestStatus(pathScenario);
       seedTestStatus(new SeededParent(tenantB, pathScenario.parentId(), "inject_scenario"));
-      clearAmbientTenant();
 
       // Act
       String response = search(SCENARIO_URI, pathScenario.parentId(), DEFAULT_TENANT);
@@ -546,7 +528,6 @@ class InjectTestStatusTenantScopeTest extends IntegrationTest {
       // Arrange
       SeededParent foreignSimulation = seedSimulation(tenantB);
       seedTestStatus(foreignSimulation);
-      clearAmbientTenant();
 
       // Act
       String response = search(EXERCISE_URI, foreignSimulation.parentId(), DEFAULT_TENANT);
@@ -582,11 +563,6 @@ class InjectTestStatusTenantScopeTest extends IntegrationTest {
         "SELECT count(*) FROM injects_tests_statuses WHERE status_id = ?",
         Integer.class,
         testStatus.testId());
-  }
-
-  private void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-    assertEquals(DEFAULT_TENANT, TenantContext.getCurrentTenant());
   }
 
   // -- Seeds --

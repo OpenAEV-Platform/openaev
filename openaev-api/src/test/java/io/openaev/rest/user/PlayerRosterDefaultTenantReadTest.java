@@ -11,7 +11,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Organization;
 import io.openaev.database.model.Tag;
 import io.openaev.database.model.Tenant;
@@ -31,7 +30,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.hamcrest.Matchers;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
@@ -57,11 +55,6 @@ public class PlayerRosterDefaultTenantReadTest extends IntegrationTest {
   @Autowired private UserRepository userRepository;
   @Autowired private TagRepository tagRepository;
   @Autowired private OrganizationRepository organizationRepository;
-
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-  }
 
   /** Makes the mock caller a member of a non-default tenant and returns that tenant id. */
   private String callerTenant() throws Exception {
@@ -96,8 +89,6 @@ public class PlayerRosterDefaultTenantReadTest extends IntegrationTest {
   void given_callerOfAnotherTenant_should_notReadDefaultTenant() throws Exception {
     callerTenant();
     User def = seedPlayerInTenant(Tenant.DEFAULT_TENANT_UUID);
-    TenantContext.clearCurrentTenant();
-    assertEquals(Tenant.DEFAULT_TENANT_UUID, TenantContext.getCurrentTenant());
 
     // list
     mvc.perform(get(PLAYER_URI).accept(MediaType.APPLICATION_JSON))
@@ -134,7 +125,6 @@ public class PlayerRosterDefaultTenantReadTest extends IntegrationTest {
   void given_callerOfATenant_should_readThatTenantsPlayers() throws Exception {
     String tenant = callerTenant();
     User mine = seedPlayerInTenant(tenant);
-    TenantContext.clearCurrentTenant();
 
     // list
     mvc.perform(get(PLAYER_URI).accept(MediaType.APPLICATION_JSON))
@@ -209,7 +199,6 @@ public class PlayerRosterDefaultTenantReadTest extends IntegrationTest {
     tenantIsolationHelper.attachUserToTenant(player.getId(), tenant);
     entityManager.flush();
     entityManager.clear();
-    TenantContext.clearCurrentTenant();
 
     // The player's organization in the caller's tenant must be projected; it would be null if the
     // join stayed on the ambient (default) tenant.
@@ -229,7 +218,6 @@ public class PlayerRosterDefaultTenantReadTest extends IntegrationTest {
   @DisplayName("A membership-less caller reads nothing on any endpoint (fail closed)")
   void given_membershipLessCaller_should_readNothingOnAnyEndpoint() throws Exception {
     User def = seedPlayerInTenant(Tenant.DEFAULT_TENANT_UUID);
-    TenantContext.clearCurrentTenant();
 
     mvc.perform(get(PLAYER_URI).accept(MediaType.APPLICATION_JSON))
         .andExpect(status().isOk())

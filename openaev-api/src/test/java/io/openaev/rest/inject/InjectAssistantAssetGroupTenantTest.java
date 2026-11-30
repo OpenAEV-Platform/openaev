@@ -11,7 +11,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.AssetGroup;
 import io.openaev.database.model.AttackPattern;
 import io.openaev.database.model.Endpoint;
@@ -41,7 +40,6 @@ import io.openaev.utils.fixtures.composers.PayloadComposer;
 import io.openaev.utils.fixtures.files.AttackPatternFixture;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -132,11 +130,6 @@ class InjectAssistantAssetGroupTenantTest extends IntegrationTest {
     groupInDefault = saveGroup(Tenant.DEFAULT_TENANT_UUID);
     endpointInOther = saveEndpoint(otherTenant);
     endpointInDefault = saveEndpoint(Tenant.DEFAULT_TENANT_UUID);
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -356,10 +349,7 @@ class InjectAssistantAssetGroupTenantTest extends IntegrationTest {
     return assetGroupService.createAssetGroup(group, tenantId).getId();
   }
 
-  /**
-   * Each group carries the tenant the scenario relies on, then the ambient tenant is reset to the
-   * default one the request thread of the header route carries.
-   */
+  /** Each group carries the tenant the scenario relies on. */
   private void armRequest() {
     assertThat(
             column(
@@ -371,7 +361,5 @@ class InjectAssistantAssetGroupTenantTest extends IntegrationTest {
             column(
                 entityManager, "SELECT tenant_id FROM scenarios WHERE scenario_id = ?", scenario))
         .containsExactly(Tenant.DEFAULT_TENANT_UUID);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 }

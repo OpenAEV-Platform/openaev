@@ -37,7 +37,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -87,11 +86,6 @@ public class PlayerDeleteWriteTenantTest extends IntegrationTest {
     tenantA = tenantIsolationHelper.createTenant("player-delete-a").getId();
   }
 
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-  }
-
   private User playerOf(String... tenantIds) {
     User player = userComposer.forUser(UserFixture.getUserWithDefaultEmail()).persist().get();
     for (String tenantId : tenantIds) {
@@ -99,7 +93,6 @@ public class PlayerDeleteWriteTenantTest extends IntegrationTest {
     }
     entityManager.flush();
     entityManager.clear();
-    TenantContext.clearCurrentTenant();
     return player;
   }
 

@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.raw.RawDocument;
@@ -132,7 +131,6 @@ class DocumentNativeQueryTenantScopeTest extends IntegrationTest {
       jdbc.update("DELETE FROM documents WHERE tenant_id = ?", tenantId);
       jdbc.update("DELETE FROM tenants WHERE tenant_id = ?", tenantId);
     }
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -345,12 +343,7 @@ class DocumentNativeQueryTenantScopeTest extends IntegrationTest {
   // --- scope helpers -------------------------------------------------------
 
   private List<RawDocument> rawAllDocumentsAs(String tenantId) {
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      return tenantTx.execute(TxCtx.forTenant(tenantId), documentRepository::rawAllDocuments);
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    return tenantTx.execute(TxCtx.forTenant(tenantId), documentRepository::rawAllDocuments);
   }
 
   private <T> T scoped(String tenantId, Supplier<T> read) {

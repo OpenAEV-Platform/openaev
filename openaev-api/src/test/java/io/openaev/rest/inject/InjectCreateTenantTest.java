@@ -35,7 +35,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -88,11 +87,6 @@ class InjectCreateTenantTest extends IntegrationTest {
     contractId = injectorContractFixture.getWellKnownSingleEmailContract().getId();
   }
 
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-  }
-
   private InjectInput input() {
     InjectInput input = new InjectInput();
     input.setTitle(title);
@@ -103,7 +97,6 @@ class InjectCreateTenantTest extends IntegrationTest {
 
   private void clearAmbientTenantAndCheckFallback() {
     TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 
   private Exercise saveExercise() {
