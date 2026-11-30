@@ -6,7 +6,6 @@ import static org.assertj.core.api.AssertionsForInterfaceTypes.assertThat;
 
 import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.config.OpenAEVConfig;
-import io.openaev.config.ProductionActiveTables;
 import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.database.model.CatalogConnector;
@@ -41,8 +40,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestExecutionListeners;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -52,12 +49,6 @@ import org.springframework.transaction.annotation.Transactional;
     value = {DefaultTenantScopeTestListener.class, RabbitMQTestListener.class},
     mergeMode = TestExecutionListeners.MergeMode.MERGE_WITH_DEFAULTS)
 public class PaloAltoCortexExecutorIntegrationTest {
-
-  @DynamicPropertySource
-  static void productionActiveTables(DynamicPropertyRegistry registry) {
-    registry.add(
-        "openaev.tenant.active-tables", () -> String.join(",", ProductionActiveTables.names()));
-  }
 
   @Autowired private PaloAltoCortexExecutorClient client;
   @Autowired private EndpointService endpointService;
@@ -157,7 +148,8 @@ public class PaloAltoCortexExecutorIntegrationTest {
 
     integrationFactory.initialise(Tenant.DEFAULT_TENANT_UUID);
 
-    Integration integration = integrationFactory.spawn(new ConnectorInstanceInMemory());
+    Integration integration =
+        integrationFactory.spawn(new ConnectorInstanceInMemory(), Tenant.DEFAULT_TENANT_UUID);
     AssertionsForClassTypes.assertThat(
             FieldUtils.computeAllFieldValues(integration).get("encryptionService"))
         .isNull();
@@ -179,6 +171,7 @@ public class PaloAltoCortexExecutorIntegrationTest {
                 new PaloAltoCortexExecutorIntegration(
                     instance,
                     connectorInstanceService,
+                    Tenant.DEFAULT_TENANT_UUID,
                     endpointService,
                     agentService,
                     assetGroupService,
@@ -210,7 +203,7 @@ public class PaloAltoCortexExecutorIntegrationTest {
     instance.setRequestedStatus(ConnectorInstance.REQUESTED_STATUS_TYPE.starting);
     connectorInstanceService.save(instance);
 
-    Integration integration = integrationFactory.spawn(instance);
+    Integration integration = integrationFactory.spawn(instance, Tenant.DEFAULT_TENANT_UUID);
     assertThat(integration.getCurrentStatus())
         .isEqualTo(ConnectorInstance.CURRENT_STATUS_TYPE.stopped);
 
@@ -236,7 +229,7 @@ public class PaloAltoCortexExecutorIntegrationTest {
     instance.setRequestedStatus(ConnectorInstance.REQUESTED_STATUS_TYPE.starting);
     connectorInstanceService.save(instance);
 
-    Integration integration = integrationFactory.spawn(instance);
+    Integration integration = integrationFactory.spawn(instance, Tenant.DEFAULT_TENANT_UUID);
     integration.initialise();
     assertThat(integration.getCurrentStatus())
         .isEqualTo(ConnectorInstance.CURRENT_STATUS_TYPE.started);

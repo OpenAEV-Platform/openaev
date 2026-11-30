@@ -25,9 +25,10 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.openaev.ProductionTablesIntegrationTest;
+import io.openaev.IntegrationTest;
 import io.openaev.api.users.dto.UserInput;
 import io.openaev.config.DefaultOpenAEVPrincipal;
+import io.openaev.config.ExpectsEmptyScopeReads;
 import io.openaev.context.TenantContext;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.audit.ModelBaseListener;
@@ -122,7 +123,7 @@ import reactor.core.Disposable;
 @RecordApplicationEvents
 @WithMockUser(isAdmin = true)
 @DisplayName("A user event carries the links of the consumer's tenant")
-public class UserStreamEventConsumerTenantTest extends ProductionTablesIntegrationTest {
+public class UserStreamEventConsumerTenantTest extends IntegrationTest {
 
   private static final String TENANT_HEADER = "X-Tenant-Ids";
   private static final String PLATFORM_USER_URI = "/api/platform-users";
@@ -1554,6 +1555,7 @@ public class UserStreamEventConsumerTenantTest extends ProductionTablesIntegrati
   @DisplayName("User updated from the platform by an operator who belongs to no tenant")
   class UpdatedFromThePlatformByAnOperatorOfNoTenant {
 
+    @ExpectsEmptyScopeReads("an operator of no tenant has no scope to read its associations under")
     @Test
     @DisplayName(
         "The event is attributed to no tenant: the consumers of every tenant receive the user with the groups, capabilities and flags left out")

@@ -220,7 +220,9 @@ class ExerciseServiceIntegrationTest extends IntegrationTest {
     entityManager.flush();
 
     // -- EXECUTE --
-    Exercise exerciseDuplicated = exerciseService.getDuplicateExercise(exercise.getId());
+    Exercise exerciseDuplicated =
+        exerciseService.getDuplicateExercise(
+            TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), exercise.getId());
 
     // -- ASSERT --
     assertNotEquals(exercise.getId(), exerciseDuplicated.getId());
@@ -257,7 +259,9 @@ class ExerciseServiceIntegrationTest extends IntegrationTest {
 
     entityManager.flush();
 
-    Exercise exerciseDuplicated = exerciseService.getDuplicateExercise(exercise.getId());
+    Exercise exerciseDuplicated =
+        exerciseService.getDuplicateExercise(
+            TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), exercise.getId());
 
     assertNotEquals(exercise.getId(), exerciseDuplicated.getId());
     assertFalse(exerciseDuplicated.isLessonsEnabled());
@@ -290,7 +294,10 @@ class ExerciseServiceIntegrationTest extends IntegrationTest {
     entityManager.flush();
 
     // -- EXECUTE --
-    this.exerciseService.changeExerciseStatus(ExerciseStatus.CANCELED, exerciseSaved.getId());
+    this.exerciseService.changeExerciseStatus(
+        TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+        ExerciseStatus.CANCELED,
+        exerciseSaved.getId());
     entityManager.flush();
 
     // -- ASSERT --

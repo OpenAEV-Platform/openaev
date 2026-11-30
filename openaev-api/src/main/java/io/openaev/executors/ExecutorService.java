@@ -22,6 +22,7 @@ import io.openaev.utils.mapper.CatalogConnectorMapper;
 import io.openaev.utils.mapper.ExecutorMapper;
 import jakarta.annotation.Resource;
 import java.io.InputStream;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -196,10 +197,12 @@ public class ExecutorService extends AbstractConnectorService<Executor, Executor
 
     // Save imgs
     if (iconData != null) {
-      fileService.uploadStream(EXECUTORS_IMAGES_ICONS_BASE_PATH, type + EXT_PNG, iconData);
+      fileService.uploadStream(
+          tenantId, EXECUTORS_IMAGES_ICONS_BASE_PATH, type + EXT_PNG, iconData);
     }
     if (bannerData != null) {
-      fileService.uploadStream(EXECUTORS_IMAGES_BANNERS_BASE_PATH, type + EXT_PNG, bannerData);
+      fileService.uploadStream(
+          tenantId, EXECUTORS_IMAGES_BANNERS_BASE_PATH, type + EXT_PNG, bannerData);
     }
 
     Executor executor = executorRepository.findByExecutorId(id).orElse(null);
@@ -217,6 +220,24 @@ public class ExecutorService extends AbstractConnectorService<Executor, Executor
     executor.setExternal(external);
 
     return executorRepository.save(executor);
+  }
+
+  /**
+   * Records a heartbeat of an executor that runs inside the platform: its periodic sync passed, so
+   * {@code executor_updated_at} moves to now. Remote executors heartbeat through their HTTP
+   * registration; the built-in ones (MDE, CrowdStrike, SentinelOne, Tanium, Palo Alto Cortex,
+   * Caldera) only ever reach {@link #register} at start, so without this call their heartbeat stays
+   * at their last start and health checks report a running executor as silent. Called from inside
+   * the tenant transaction of the sync pass, and only after a successful pass, so a failing
+   * executor still goes stale.
+   *
+   * @param executor the executor whose sync pass succeeded
+   */
+  @Transactional
+  public void heartbeat(Executor executor) {
+    Instant now = Instant.now();
+    executorRepository.touchUpdatedAt(executor.getId(), executor.getTenantId(), now);
+    executor.setUpdatedAt(now);
   }
 
   /**

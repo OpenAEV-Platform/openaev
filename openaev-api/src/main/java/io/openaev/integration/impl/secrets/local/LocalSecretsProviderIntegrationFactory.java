@@ -77,11 +77,12 @@ public class LocalSecretsProviderIntegrationFactory extends BuiltinIntegrationFa
   }
 
   @Override
-  public Integration spawn(ConnectorInstance instance) {
+  public Integration spawn(ConnectorInstance instance, String tenantId) {
     return new LocalSecretsProviderIntegration(
         instance,
         connectorInstanceService,
         componentRequestEngine,
+        tenantId,
         secretService,
         secretReferenceService,
         secretHandlerResolver);
@@ -97,6 +98,7 @@ public class LocalSecretsProviderIntegrationFactory extends BuiltinIntegrationFa
         return;
       }
       fileService.uploadStream(
+          tenantId,
           FileService.SECRETS_PROVIDERS_IMAGES_ICONS_BASE_PATH,
           SecretsProviderType.LOCAL.type + FileService.EXT_PNG,
           iconStream);

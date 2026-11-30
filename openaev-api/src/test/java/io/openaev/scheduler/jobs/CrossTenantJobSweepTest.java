@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.openaev.IntegrationTest;
 import io.openaev.database.model.Inject;
 import io.openaev.helper.InjectHelper;
+import io.openaev.scheduler.TenantScopedJobRunner;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -21,7 +22,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 
 /**
  * The scheduler's cross-tenant sweeps over {@code exercises}, {@code injects} and {@code scenarios}
@@ -30,15 +30,12 @@ import org.springframework.test.context.TestPropertySource;
  *
  * <p>Each sweep runs on a bare thread, as a Quartz worker does: no transaction, no session, no
  * ambient tenant. Not {@code @Transactional}: rows are committed through JDBC in a tenant of their
- * own and removed after each test. The active-tables list is pinned, so a shadow run does not
- * change what this class arms. It arms {@code scenarios}: {@code ScenarioExecutionJob} reads each
- * tenant's scenarios in that tenant's scope, so the second tenant's scenario is read and cleared in
- * the second tenant's own pass, which the write-attribution gate checks. {@code exercises} and
- * {@code injects} are not armed here: the job sweeps read them under {@code TxCtx.allTenants()},
- * and the pending-inject read is called on a bare thread without the scope its caller, {@code
- * InjectsFinalizationJob.handlePendingInject}, gives it.
+ * own and removed after each test. Every tenant table is gated, as in production. {@code
+ * ScenarioExecutionJob} reads each tenant's scenarios in that tenant's scope, so the second
+ * tenant's scenario is read and cleared in the second tenant's own pass, which the
+ * write-attribution gate checks. The job sweeps read {@code exercises} and {@code injects} under
+ * {@code TxCtx.allTenants()}.
  */
-@TestPropertySource(properties = "openaev.tenant.active-tables=import_mappers,scenarios")
 @WithMockUser(isAdmin = true)
 @DisplayName("The scheduler's cross-tenant sweeps reach a second tenant's rows")
 class CrossTenantJobSweepTest extends IntegrationTest {
@@ -47,6 +44,7 @@ class CrossTenantJobSweepTest extends IntegrationTest {
   @Autowired private InjectsFinalizationJob injectsFinalizationJob;
   @Autowired private ScenarioExecutionJob scenarioExecutionJob;
   @Autowired private InjectHelper injectHelper;
+  @Autowired private TenantScopedJobRunner tenantScopedJobRunner;
   @Autowired private DataSource dataSource;
 
   private JdbcTemplate jdbc;
@@ -193,7 +191,10 @@ class CrossTenantJobSweepTest extends IntegrationTest {
 
       // Act
       List<Inject> pending =
-          onBareThread(() -> injectHelper.getAllPendingInjectsWithThresholdMinutes(10));
+          onBareThread(
+              () ->
+                  tenantScopedJobRunner.supplyAcrossTenants(
+                      () -> injectHelper.getAllPendingInjectsWithThresholdMinutes(10)));
 
       // Assert
       assertThat(pending).extracting(Inject::getId).contains(injectId);

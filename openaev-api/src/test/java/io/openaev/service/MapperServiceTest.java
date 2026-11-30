@@ -26,6 +26,7 @@ import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.InjectorContractId;
 import io.openaev.database.model.Payload;
 import io.openaev.database.model.Tag;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.EndpointRepository;
 import io.openaev.database.repository.ImportMapperRepository;
 import io.openaev.database.repository.InjectorContractRepository;
@@ -419,40 +420,6 @@ public class MapperServiceTest extends IntegrationTest {
     assertEquals("tenant-test", captor.getValue().get(0).getTenant().getId());
   }
 
-  @DisplayName("createImportMapper without a resolved tenant falls back to the thread-local")
-  @Test
-  void given_noWriteScope_should_lookUpContractsUnderTheThreadLocal() {
-    // The single-argument overload is the transient dry-run path (no TxCtx resolved): it must use
-    // the ambient TenantContext, not crash, so the test-import flow keeps working.
-    TenantContext.setCurrentTenant("ambient-tenant");
-    try {
-      ImportMapperAddInput input = new ImportMapperAddInput();
-      input.setName("mapper");
-      input.setInjectTypeColumn("A");
-      InjectImporterAddInput importer = new InjectImporterAddInput();
-      importer.setInjectTypeValue("x");
-      importer.setInjectorContractId("contract-1");
-      importer.setRuleAttributes(List.of());
-      input.setImporters(List.of(importer));
-      when(injectorContractRepository.findAllById(any())).thenReturn(List.of());
-
-      ImportMapper built = mapperService.createImportMapper(input);
-
-      assertNotNull(built);
-      @SuppressWarnings("unchecked")
-      ArgumentCaptor<Iterable<InjectorContractId>> captor = ArgumentCaptor.forClass(Iterable.class);
-      verify(injectorContractRepository).findAllById(captor.capture());
-      List<String> tenants =
-          StreamSupport.stream(captor.getValue().spliterator(), false)
-              .map(InjectorContractId::getTenantId)
-              .distinct()
-              .toList();
-      assertEquals(List.of("ambient-tenant"), tenants);
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
-  }
-
   @DisplayName("createImportMapper resolves the importer contracts under the write-scope tenant")
   @Test
   void given_writeScopeTenant_should_lookUpContractsUnderThatTenant_notTheThreadLocal() {
@@ -528,6 +495,7 @@ public class MapperServiceTest extends IntegrationTest {
     Injector injector = new Injector();
     injector.setId("injector-id");
     injector.setType("atomic-testing");
+    injector.setTenantId(Tenant.DEFAULT_TENANT_UUID);
     injectorContract.addInjector(injector);
 
     Payload payload = new Payload();

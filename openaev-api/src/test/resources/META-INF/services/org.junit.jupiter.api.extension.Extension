@@ -1,3 +1,4 @@
 io.openaev.utilstest.DefaultTenantExtension
 io.openaev.config.FailClosedGateExtension
 io.openaev.config.WriteAttrGateExtension
+io.openaev.config.DetectorFlagsCanaryExtension
