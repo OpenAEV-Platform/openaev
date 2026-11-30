@@ -116,7 +116,7 @@ public class XtmHubApi extends RestBehavior {
   @AccessControl(actionPerformed = Action.WRITE, resourceType = ResourceType.XTM_HUB_REGISTRATION)
   @Transactional(rollbackFor = Exception.class)
   public void autoRegister(TxCtx ctx, @Valid @RequestBody XtmHubRegisterInput input) {
-    this.xtmHubService.autoRegister(ctx, input.getToken());
+    this.xtmHubService.autoRegister(ctx, input.getToken(), input.getOrganizationName());
   }
 
   @PostMapping(

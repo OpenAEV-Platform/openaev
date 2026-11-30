@@ -1124,7 +1124,7 @@ class XtmHubServiceTest {
       whenHubAutoRegisters(true);
 
       // When
-      xtmHubService.autoRegister(defaultTenantScope(), token);
+      xtmHubService.autoRegister(defaultTenantScope(), token, null);
 
       // Then
       JsonObject input = verifyAutoRegisterRequest(token, "platform-123");
@@ -1146,7 +1146,7 @@ class XtmHubServiceTest {
       whenHubAutoRegisters(true);
 
       // When
-      xtmHubService.autoRegister(defaultTenantScope(), token);
+      xtmHubService.autoRegister(defaultTenantScope(), token, null);
 
       // Then
       JsonObject input = verifyAutoRegisterRequest(token, "platform-123");
@@ -1169,7 +1169,7 @@ class XtmHubServiceTest {
       whenHubAutoRegisters(true);
 
       // When
-      xtmHubService.autoRegister(defaultTenantScope(), token);
+      xtmHubService.autoRegister(defaultTenantScope(), token, null);
 
       // Then
       JsonObject input = verifyAutoRegisterRequest(token, "platform-123");
@@ -1194,7 +1194,7 @@ class XtmHubServiceTest {
       whenHubAutoRegisters(true);
 
       // When
-      xtmHubService.autoRegister(defaultTenantScope(), token);
+      xtmHubService.autoRegister(defaultTenantScope(), token, null);
 
       // Then
       ArgumentCaptor<TenantXtmHubRegistration> captor =
@@ -1206,6 +1206,29 @@ class XtmHubServiceTest {
       assertThat(saved.getRegistrationDate()).isNotNull();
       assertThat(saved.getLastConnectivityCheck()).isNotNull();
       assertThat(saved.isConnectivityEmailEligible()).isTrue();
+    }
+
+    @ParameterizedTest(name = "organizationName #{index}")
+    @MethodSource("io.openaev.xtmhub.XtmHubServiceTest#organizationNames")
+    @DisplayName(
+        "Should store the name of the XTM Hub organization sent on auto-register, truncated to the"
+            + " column length")
+    void given_organizationName_should_storeIt(String given, String stored) {
+      // Arrange
+      mockSettings.setPlatformLicense(new License());
+      mockSettings.setPlatformId("platform-123");
+      when(platformSettingsService.findSettings()).thenReturn(mockSettings);
+      when(userService.globalCount()).thenReturn(1L);
+      whenHubAutoRegisters(true);
+
+      // Act
+      xtmHubService.autoRegister(defaultTenantScope(), "valid-token", given);
+
+      // Assert
+      ArgumentCaptor<TenantXtmHubRegistration> captor =
+          ArgumentCaptor.forClass(TenantXtmHubRegistration.class);
+      verify(tenantXtmHubRegistrationRepository).save(captor.capture());
+      assertThat(captor.getValue().getOrganizationName()).isEqualTo(stored);
     }
 
     @Test
@@ -1229,7 +1252,7 @@ class XtmHubServiceTest {
       whenHubAutoRegisters(true);
 
       // When
-      xtmHubService.autoRegister(defaultTenantScope(), token);
+      xtmHubService.autoRegister(defaultTenantScope(), token, null);
 
       // Then
       JsonObject input = verifyAutoRegisterRequest(token, "platform-123");
@@ -1264,7 +1287,7 @@ class XtmHubServiceTest {
       ResponseStatusException exception =
           assertThrows(
               ResponseStatusException.class,
-              () -> xtmHubService.autoRegister(defaultTenantScope(), token));
+              () -> xtmHubService.autoRegister(defaultTenantScope(), token, null));
 
       // Then
       assertEquals(HttpStatus.BAD_GATEWAY, exception.getStatusCode());

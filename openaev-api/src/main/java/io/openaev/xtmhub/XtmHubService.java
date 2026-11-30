@@ -232,7 +232,7 @@ public class XtmHubService {
     return tenantXtmHubRegistrationRepository.save(registration);
   }
 
-  public void autoRegister(TxCtx ctx, @NotBlank final String token) {
+  public void autoRegister(TxCtx ctx, @NotBlank final String token, final String organizationName) {
     PlatformSettings settings = platformSettingsService.findSettings();
     Long usersCount = userService.globalCount();
     String tenantId = tenantWriteScopeResolver.tenantForWrite(ctx, null);
@@ -254,6 +254,7 @@ public class XtmHubService {
     registration.setToken(token);
     registration.setRegistrationDate(LocalDateTime.now());
     registration.setRegistrationStatus(XtmHubRegistrationStatus.REGISTERED);
+    registration.setOrganizationName(truncateOrganizationName(organizationName));
     registration.setLastConnectivityCheck(LocalDateTime.now());
     registration.setConnectivityEmailEligible(true);
     tenantXtmHubRegistrationRepository.save(registration);
