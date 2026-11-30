@@ -18,11 +18,8 @@ import NoTenantAlert from './components/NoTenantAlert';
 import NotFound from './components/NotFound';
 import TenantAccessDeniedAlert from './components/TenantAccessDeniedAlert';
 import TimeoutLock from './components/TimeoutLock';
-import SystemBanners from './public/components/systembanners/SystemBanners';
-import LicenseBanner from './public/components/trialbanners/LicenseBanner';
-import NewsFeedRegisterBanner from './public/components/trialbanners/NewsFeedRegisterBanner';
+import PlatformBanners, { REPORTING_RENDER_ROUTE } from './public/components/systembanners/PlatformBanners';
 import NewsFeedRegisterBannerProvider from './public/components/trialbanners/NewsFeedRegisterBannerProvider';
-import StartTrialBanner from './public/components/trialbanners/StartTrialBanner';
 import { useHelper } from './store';
 import { APP_BASE_PATH } from './utils/Environment';
 import ErrorHandler from './utils/error/ErrorHandler';
@@ -169,10 +166,7 @@ const Root = () => {
                 <EnterpriseEditionAgreementDialog />
                 {(settings.platform_session_idle_timeout ?? 0) > 0 && <TimeoutLock />}
                 <NewsFeedRegisterBannerProvider>
-                  <SystemBanners settings={settings} />
-                  <NewsFeedRegisterBanner />
-                  <LicenseBanner settings={settings} />
-                  <StartTrialBanner settings={settings} />
+                  <PlatformBanners settings={settings} />
                   <Suspense fallback={<Loader />}>
                     <Routes>
                       <Route
@@ -185,7 +179,7 @@ const Root = () => {
                       <Route path="admin/simulations/:exerciseId/challenges" element={errorWrapper(SimulationChallengesPreview)()} />
                       <Route path="admin/scenarios/:scenarioId/challenges" element={errorWrapper(ScenarioChallengesPreview)()} />
                       {/* Standalone print-ready report render (headless PDF capture + in-app preview) */}
-                      <Route path="reporting/:reportingId/render" element={errorWrapper(ReportingRender)()} />
+                      <Route path={REPORTING_RENDER_ROUTE} element={errorWrapper(ReportingRender)()} />
                       <Route path="redirect/*" element={errorWrapper(XtmHubRedirect)()} />
                       <Route path="admin/*" element={errorWrapper(IndexAdmin)()} />
                       {/* Routes from /public/Index that need to be accessible for logged user are duplicated here */}
