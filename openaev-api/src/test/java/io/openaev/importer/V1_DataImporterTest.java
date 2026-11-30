@@ -1301,7 +1301,11 @@ class V1_DataImporterTest extends IntegrationTest {
     // -- Act --
     Boolean shouldResolve =
         ReflectionTestUtils.invokeMethod(
-            importer, "shouldResolveContractFromStepData", injectContractNode, existingContractId);
+            importer,
+            "shouldResolveContractFromStepData",
+            injectContractNode,
+            existingContractId,
+            TenantContext.getCurrentTenant());
 
     // -- Assert --
     assertEquals(Boolean.TRUE, shouldResolve);
@@ -3653,7 +3657,9 @@ class V1_DataImporterTest extends IntegrationTest {
 
     // -- Act --
     assertDoesNotThrow(
-        () -> ReflectionTestUtils.invokeMethod(importer, "rewriteInjectInjector", dataObject));
+        () ->
+            ReflectionTestUtils.invokeMethod(
+                importer, "rewriteInjectInjector", dataObject, TenantContext.getCurrentTenant()));
 
     // -- Assert --
     assertFalse(
@@ -4032,7 +4038,8 @@ class V1_DataImporterTest extends IntegrationTest {
             dataObject,
             fallback,
             null,
-            new HashMap<String, Base>());
+            new HashMap<String, Base>(),
+            Tenant.DEFAULT_TENANT_UUID);
     assertEquals(fallback, nullWorkflowResult, "null workflow -> fallback returned unchanged");
 
     Scenario scenario = new Scenario();
@@ -4046,7 +4053,8 @@ class V1_DataImporterTest extends IntegrationTest {
             om.getNodeFactory().textNode("not-an-object"),
             fallback,
             workflow,
-            new HashMap<String, Base>());
+            new HashMap<String, Base>(),
+            Tenant.DEFAULT_TENANT_UUID);
     assertEquals(fallback, nonObjectResult, "non-object step_data -> fallback returned unchanged");
   }
 
@@ -4072,7 +4080,12 @@ class V1_DataImporterTest extends IntegrationTest {
 
     // -- Act --
     ReflectionTestUtils.invokeMethod(
-        importer, "rewriteImportedTagIds", parent, "inject_tags", baseIds);
+        importer,
+        "rewriteImportedTagIds",
+        parent,
+        "inject_tags",
+        baseIds,
+        TenantContext.getCurrentTenant());
 
     // -- Assert --
     assertEquals(
@@ -4083,7 +4096,12 @@ class V1_DataImporterTest extends IntegrationTest {
     // Missing field must be a no-op (no NPE, node stays absent).
     ObjectNode empty = om.createObjectNode();
     ReflectionTestUtils.invokeMethod(
-        importer, "rewriteImportedTagIds", empty, "inject_tags", baseIds);
+        importer,
+        "rewriteImportedTagIds",
+        empty,
+        "inject_tags",
+        baseIds,
+        TenantContext.getCurrentTenant());
     assertFalse(empty.has("inject_tags"), "Absent field must be left untouched");
   }
 

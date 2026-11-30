@@ -13,16 +13,28 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.IntegrationTest;
 import io.openaev.context.TenantContext;
+import io.openaev.database.audit.BaseEvent;
+import io.openaev.database.model.AttackPattern;
+import io.openaev.database.model.Capability;
 import io.openaev.database.model.Document;
+import io.openaev.database.model.Domain;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Exercise;
+import io.openaev.database.model.Injector;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.SecurityPlatform;
+import io.openaev.database.model.Tag;
+import io.openaev.database.model.Team;
 import io.openaev.database.model.Tenant;
+import io.openaev.database.repository.AttackPatternRepository;
 import io.openaev.database.repository.DocumentRepository;
+import io.openaev.database.repository.DomainRepository;
 import io.openaev.database.repository.ExerciseRepository;
 import io.openaev.database.repository.InjectorContractRepository;
+import io.openaev.database.repository.InjectorRepository;
 import io.openaev.database.repository.SecurityPlatformRepository;
+import io.openaev.database.repository.TagRepository;
+import io.openaev.database.repository.TeamRepository;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.integration.impl.injectors.openaev.OpenaevInjectorIntegrationFactory;
 import io.openaev.utils.TenantIsolationTestHelper;
@@ -30,7 +42,11 @@ import io.openaev.utils.constants.Constants;
 import io.openaev.utils.fixtures.BuiltinConnectorRegistration;
 import io.openaev.utils.fixtures.DocumentFixture;
 import io.openaev.utils.fixtures.ExerciseFixture;
+import io.openaev.utils.fixtures.InjectorFixture;
 import io.openaev.utils.fixtures.SecurityPlatformFixture;
+import io.openaev.utils.fixtures.TagFixture;
+import io.openaev.utils.fixtures.TeamFixture;
+import io.openaev.utils.fixtures.files.AttackPatternFixture;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
@@ -40,6 +56,7 @@ import java.sql.ResultSet;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.zip.ZipEntry;
@@ -54,6 +71,8 @@ import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
@@ -74,6 +93,7 @@ import org.springframework.transaction.annotation.Transactional;
  * get a single row.
  */
 @Transactional
+@RecordApplicationEvents
 @WithMockUser(isAdmin = true)
 @DisplayName("The injects import resolves unbundled step references in the tenant it writes into")
 class InjectImportStepReferenceScopeTest extends IntegrationTest {
@@ -88,6 +108,12 @@ class InjectImportStepReferenceScopeTest extends IntegrationTest {
   @Autowired private DocumentRepository documentRepository;
   @Autowired private InjectorContractRepository injectorContractRepository;
   @Autowired private SecurityPlatformRepository securityPlatformRepository;
+  @Autowired private TagRepository tagRepository;
+  @Autowired private TeamRepository teamRepository;
+  @Autowired private DomainRepository domainRepository;
+  @Autowired private InjectorRepository injectorRepository;
+  @Autowired private AttackPatternRepository attackPatternRepository;
+  @Autowired private ApplicationEvents events;
   @Autowired private OpenaevInjectorIntegrationFactory openaevInjectorIntegrationFactory;
 
   @MockitoBean private EnterpriseEditionService enterpriseEditionService;
@@ -241,6 +267,439 @@ class InjectImportStepReferenceScopeTest extends IntegrationTest {
     }
   }
 
+  @Nested
+  @DisplayName("Tags, teams, domains and players named by a step, ambient tenant on another tenant")
+  class StepNamedReferences {
+
+    @BeforeEach
+    void leaveAnotherTenantAmbient() {
+      // The simulation, hence the write tenant, is A while the thread of the request carries B.
+      TenantContext.setCurrentTenant(tenantB);
+      assertThat(TenantContext.getCurrentTenant()).isEqualTo(tenantB);
+    }
+
+    @Test
+    @DisplayName("given_stepTagOfTheAmbientTenant_should_dropItAndRetainTheTagOfTheWriteTenant")
+    void given_stepTagOfTheAmbientTenant_should_dropItAndRetainTheTagOfTheWriteTenant()
+        throws Exception {
+      // Arrange
+      String parentId = saveExercise(tenantA);
+      String ownTagId = saveTag(tenantA);
+      String ambientTagId = saveTag(tenantB);
+      String contractId = persistStepContract(tenantA);
+      String exerciseName = uniqueName();
+      byte[] zip =
+          exerciseWorkflowZip(
+              exerciseName,
+              stepNaming(
+                  contractId,
+                  stepData ->
+                      stepData.set(
+                          "inject_tags",
+                          mapper.createArrayNode().add(ownTagId).add(ambientTagId))));
+
+      // Act
+      importZip(parentId, zip).andExpect(status().isOk());
+
+      // Assert
+      assertThat(storedStepArray(exerciseName, "inject_tags"))
+          .as("a tag is bound into the step only when the write tenant holds it")
+          .containsExactly(ownTagId);
+    }
+
+    @Test
+    @DisplayName("given_stepTeamOfTheAmbientTenant_should_dropItAndRetainTheTeamOfTheWriteTenant")
+    void given_stepTeamOfTheAmbientTenant_should_dropItAndRetainTheTeamOfTheWriteTenant()
+        throws Exception {
+      // Arrange
+      String parentId = saveExercise(tenantA);
+      String ownTeamId = saveTeam(tenantA);
+      String ambientTeamId = saveTeam(tenantB);
+      String contractId = persistStepContract(tenantA);
+      String exerciseName = uniqueName();
+      byte[] zip =
+          exerciseWorkflowZip(
+              exerciseName,
+              stepNaming(
+                  contractId,
+                  stepData ->
+                      stepData.set(
+                          "inject_teams",
+                          mapper.createArrayNode().add(ownTeamId).add(ambientTeamId))));
+
+      // Act
+      importZip(parentId, zip).andExpect(status().isOk());
+
+      // Assert
+      assertThat(storedStepArray(exerciseName, "inject_teams"))
+          .as("a team is bound into the step only when the write tenant holds it")
+          .containsExactly(ownTeamId);
+    }
+
+    @Test
+    @DisplayName("given_stepNamingAnUnknownDomain_should_createItInTheWriteTenant")
+    void given_stepNamingAnUnknownDomain_should_createItInTheWriteTenant() throws Exception {
+      // Arrange
+      String parentId = saveExercise(tenantA);
+      String contractId = persistStepContract(tenantA);
+      String domainName = "step-domain-" + UUID.randomUUID();
+      byte[] zip =
+          exerciseWorkflowZip(
+              uniqueName(),
+              stepNaming(
+                  contractId,
+                  stepData -> {
+                    ObjectNode domain = mapper.createObjectNode();
+                    domain.put("domain_id", UUID.randomUUID().toString());
+                    domain.put("domain_name", domainName);
+                    domain.put("domain_color", "#112233");
+                    stepData.set("inject_contract_domains", mapper.createArrayNode().add(domain));
+                  }));
+
+      // Act
+      importZip(parentId, zip).andExpect(status().isOk());
+
+      // Assert
+      assertThat(column("SELECT tenant_id FROM domains WHERE domain_name = ?", domainName))
+          .as("the domain is created in the tenant the import writes into")
+          .containsExactly(tenantA);
+    }
+
+    @Test
+    @DisplayName("given_workflowRuleNamingAnUnknownPlayer_should_createThePlayerInTheWriteTenant")
+    void given_workflowRuleNamingAnUnknownPlayer_should_createThePlayerInTheWriteTenant()
+        throws Exception {
+      // Arrange
+      String parentId = saveExercise(tenantA);
+      String contractId = persistStepContract(tenantA);
+      String email = "step.player." + UUID.randomUUID() + "@example.com";
+      byte[] zip =
+          exerciseWorkflowZip(
+              uniqueName(),
+              stepNaming(contractId, stepData -> {}),
+              workflow -> {
+                ObjectNode rule = mapper.createObjectNode();
+                rule.put("workflow_scope_rule_source", "PLAYER");
+                rule.put("workflow_scope_rule_selected_mode", "ALLOWLIST");
+                rule.put("workflow_scope_rule_value", UUID.randomUUID().toString());
+                rule.put("workflow_scope_rule_value_label", email);
+                workflow.set("workflow_scope_rules", mapper.createArrayNode().add(rule));
+              });
+
+      // Act
+      importZip(parentId, zip).andExpect(status().isOk());
+
+      // Assert
+      assertThat(
+              column(
+                  "SELECT ut.tenant_id FROM users u JOIN users_tenants ut ON ut.user_id ="
+                      + " u.user_id WHERE u.user_email = ?",
+                  email))
+          .as("the player is a member of the tenant the import writes into only")
+          .containsExactly(tenantA);
+    }
+
+    /** A step of an existing contract of the write tenant, shaped further by {@code more}. */
+    private Consumer<ObjectNode> stepNaming(String contractId, Consumer<ObjectNode> more) {
+      return stepData -> {
+        ObjectNode contract = mapper.createObjectNode();
+        contract.put("injector_contract_id", contractId);
+        stepData.set("inject_injector_contract", contract);
+        more.accept(stepData);
+      };
+    }
+
+    private String saveTag(String tenantId) {
+      Tag tag = TagFixture.getTagWithText("step-tag-" + UUID.randomUUID());
+      tag.setTenant(new Tenant(tenantId));
+      String id = tagRepository.save(tag).getId();
+      entityManager.flush();
+      entityManager.clear();
+      return id;
+    }
+
+    private String saveTeam(String tenantId) {
+      Team team = TeamFixture.createTeamWithName("step-team-" + UUID.randomUUID());
+      team.setTenant(new Tenant(tenantId));
+      String id = teamRepository.save(team).getId();
+      entityManager.flush();
+      entityManager.clear();
+      return id;
+    }
+
+    private List<String> storedStepArray(String exerciseName, String field) throws Exception {
+      List<String> stepData =
+          column(
+              "SELECT s.step_data::text FROM steps s"
+                  + " JOIN workflows w ON s.step_workflow_id = w.workflow_id"
+                  + " JOIN exercises e ON w.workflow_simulation_id = e.exercise_id"
+                  + " WHERE e.exercise_name = ? AND s.step_template_id IS NULL",
+              exerciseName + Constants.IMPORTED_OBJECT_NAME_SUFFIX);
+      assertThat(stepData).as("exactly one step is imported").hasSize(1);
+      List<String> ids = new ArrayList<>();
+      for (JsonNode id : mapper.readTree(stepData.getFirst()).path(field)) {
+        ids.add(id.asText());
+      }
+      return ids;
+    }
+  }
+
+  @Nested
+  @DisplayName("Domain named by id, caller in two tenants, no selector")
+  class StepDomainById {
+
+    @Test
+    @DisplayName("given_stepDomainIdOfAnotherMemberTenant_should_notLinkIt")
+    void given_stepDomainIdOfAnotherMemberTenant_should_notLinkIt() throws Exception {
+      // Arrange
+      String parentId = saveExercise(tenantA);
+      String contractId = persistStepContract(tenantA);
+      Domain foreign = new Domain();
+      foreign.setName("step-domain-" + UUID.randomUUID());
+      foreign.setColor("#445566");
+      foreign.setTenant(new Tenant(tenantB));
+      String foreignDomainId = domainRepository.save(foreign).getId();
+      entityManager.flush();
+      entityManager.clear();
+      String exerciseName = uniqueName();
+      byte[] zip =
+          exerciseWorkflowZip(
+              exerciseName,
+              stepData -> {
+                ObjectNode contract = mapper.createObjectNode();
+                contract.put("injector_contract_id", contractId);
+                contract.set(
+                    "injector_contract_domains", mapper.createArrayNode().add(foreignDomainId));
+                stepData.set("inject_injector_contract", contract);
+              });
+
+      // Act
+      importZip(parentId, zip).andExpect(status().isOk());
+
+      // Assert
+      assertThat(storedContractDomainIds(exerciseName))
+          .as("a domain of another tenant of the caller is not linked by its id")
+          .doesNotContain(foreignDomainId);
+    }
+
+    @Test
+    @DisplayName(
+        "given_stepDomainObjectWithIdOfAnotherMemberTenant_should_linkADomainOfTheWriteTenant")
+    void given_stepDomainObjectWithIdOfAnotherMemberTenant_should_linkADomainOfTheWriteTenant()
+        throws Exception {
+      // Arrange
+      String parentId = saveExercise(tenantA);
+      String contractId = persistStepContract(tenantA);
+      Domain foreign = new Domain();
+      foreign.setName("step-domain-" + UUID.randomUUID());
+      foreign.setColor("#445566");
+      foreign.setTenant(new Tenant(tenantB));
+      String foreignDomainId = domainRepository.save(foreign).getId();
+      entityManager.flush();
+      entityManager.clear();
+      String exerciseName = uniqueName();
+      byte[] zip =
+          exerciseWorkflowZip(
+              exerciseName,
+              stepData -> {
+                ObjectNode domain = mapper.createObjectNode();
+                domain.put("domain_id", foreignDomainId);
+                domain.put("domain_name", foreign.getName());
+                domain.put("domain_color", foreign.getColor());
+                stepData.set("inject_contract_domains", mapper.createArrayNode().add(domain));
+                ObjectNode contract = mapper.createObjectNode();
+                contract.put("injector_contract_id", contractId);
+                contract.set(
+                    "injector_contract_domains", mapper.createArrayNode().add(foreignDomainId));
+                stepData.set("inject_injector_contract", contract);
+              });
+
+      // Act
+      importZip(parentId, zip).andExpect(status().isOk());
+
+      // Assert
+      List<String> linked = storedContractDomainIds(exerciseName);
+      assertThat(linked).hasSize(1).doesNotContain(foreignDomainId);
+      assertThat(column("SELECT tenant_id FROM domains WHERE domain_id = ?", linked.getFirst()))
+          .containsExactly(tenantA);
+    }
+
+    private List<String> storedContractDomainIds(String exerciseName) throws Exception {
+      List<String> stepData =
+          column(
+              "SELECT s.step_data::text FROM steps s"
+                  + " JOIN workflows w ON s.step_workflow_id = w.workflow_id"
+                  + " JOIN exercises e ON w.workflow_simulation_id = e.exercise_id"
+                  + " WHERE e.exercise_name = ? AND s.step_template_id IS NULL",
+              exerciseName + Constants.IMPORTED_OBJECT_NAME_SUFFIX);
+      assertThat(stepData).as("exactly one step is imported").hasSize(1);
+      List<String> ids = new ArrayList<>();
+      for (JsonNode id :
+          mapper
+              .readTree(stepData.getFirst())
+              .path("inject_injector_contract")
+              .path("injector_contract_domains")) {
+        ids.add(id.asText());
+      }
+      return ids;
+    }
+  }
+
+  @Nested
+  @DisplayName("Contract of the write tenant, header route, ambient tenant on the default one")
+  class StepContractOfTheWriteTenant {
+
+    @BeforeEach
+    void leaveTheDefaultTenantAmbient() {
+      // A request on the header route runs with no thread-local tenant: the fallback is the
+      // default.
+      TenantContext.clearCurrentTenant();
+      assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
+    }
+
+    @Test
+    @DisplayName("given_contractOnlyInTheWriteTenant_should_rebuildTheStepFromThatContract")
+    void given_contractOnlyInTheWriteTenant_should_rebuildTheStepFromThatContract()
+        throws Exception {
+      // Arrange
+      String parentId = saveExercise(tenantA);
+      Injector injector =
+          InjectorFixture.createInjector(
+              UUID.randomUUID().toString(), "step-injector", "step-type-" + UUID.randomUUID());
+      injector.setTenantId(tenantA);
+      injectorRepository.save(injector);
+      AttackPattern attackPattern = AttackPatternFixture.createDefaultAttackPattern(tenantA);
+      String attackPatternId = attackPatternRepository.save(attackPattern).getId();
+      String contractId = persistStepContract(tenantA);
+      entityManager.flush();
+      InjectorContract contract = injectorContractRepository.findById(contractId).orElseThrow();
+      contract.addInjector(injector);
+      contract.setAttackPatterns(
+          List.of(attackPatternRepository.findById(attackPatternId).orElseThrow()));
+      injectorContractRepository.save(contract);
+      entityManager.flush();
+      entityManager.clear();
+      String exerciseName = uniqueName();
+      byte[] zip =
+          exerciseWorkflowZip(
+              exerciseName,
+              stepData -> {
+                ObjectNode contractNode = mapper.createObjectNode();
+                contractNode.put("injector_contract_id", contractId);
+                stepData.set("inject_injector_contract", contractNode);
+              });
+
+      // Act
+      importZip(parentId, zip, tenantA).andExpect(status().isOk());
+
+      // Assert
+      JsonNode stored = storedStepData(exerciseName);
+      assertThat(stored.path("inject_injector").asText())
+          .as("the injector of the step comes from the contract of the write tenant")
+          .isEqualTo(injector.getId());
+      assertThat(stored.path("inject_attack_patterns"))
+          .extracting(node -> node.path("attack_pattern_id").asText())
+          .containsExactly(attackPatternId);
+    }
+  }
+
+  @Nested
+  @DisplayName("Entity events of an import, caller in two tenants, no selector")
+  class ImportEvents {
+
+    @Test
+    @DisplayName(
+        "given_parentInOneOfTwoScopeTenants_should_attributeTheEventsOfTheImportedRowsToIt")
+    void given_parentInOneOfTwoScopeTenants_should_attributeTheEventsOfTheImportedRowsToIt()
+        throws Exception {
+      // Arrange
+      TenantContext.clearCurrentTenant();
+      String parentId = saveExercise(tenantA);
+      String contractId = persistStepContract(tenantA);
+      byte[] zip =
+          exerciseWorkflowZip(
+              uniqueName(),
+              stepData -> {
+                ObjectNode contract = mapper.createObjectNode();
+                contract.put("injector_contract_id", contractId);
+                stepData.set("inject_injector_contract", contract);
+              });
+      events.clear();
+
+      // Act
+      importZip(parentId, zip).andExpect(status().isOk());
+
+      // Assert
+      assertThat(events.stream(BaseEvent.class).map(BaseEvent::getTenantId).toList())
+          .as("a scope of two tenants pins none: the events take the tenant of the parent")
+          .isNotEmpty()
+          .containsOnly(tenantA);
+    }
+  }
+
+  @Nested
+  @DisplayName("Payload reuse, non-admin caller, header route, ambient tenant on the default one")
+  class PayloadReuse {
+
+    @BeforeEach
+    void registerInjectorAndLeaveTheDefaultTenantAmbient() throws Exception {
+      builtinConnectorRegistration.register(openaevInjectorIntegrationFactory, tenantA);
+      // The caller is a member of A only: the header route names A while the thread of the request
+      // carries no tenant, so the ambient tenant falls back to the default one.
+      tenantHelper.detachCurrentUserFromTenant(tenantB);
+      tenantHelper.grantCapabilitiesInTenant(tenantA, Set.of(Capability.MANAGE_ASSESSMENT));
+      TenantContext.clearCurrentTenant();
+      assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
+    }
+
+    @Test
+    @WithMockUser
+    @DisplayName("given_readRightInTheWriteTenantOnly_should_reuseTheSameContentPayload")
+    void given_readRightInTheWriteTenantOnly_should_reuseTheSameContentPayload() throws Exception {
+      // Arrange
+      tenantHelper.grantCapabilitiesInTenant(tenantA, Set.of(Capability.ACCESS_THREAT_ARSENALS));
+      TenantContext.clearCurrentTenant();
+      String parentId = saveExercise(tenantA);
+      String payloadName = uniqueName();
+      importPayloadStep(parentId, payloadName);
+
+      // Act
+      importPayloadStep(parentId, payloadName);
+
+      // Assert
+      assertThat(column("SELECT tenant_id FROM payloads WHERE payload_name = ?", payloadName))
+          .as("the payload the caller can read in the write tenant is reused, not duplicated")
+          .containsExactly(tenantA);
+    }
+
+    @Test
+    @WithMockUser
+    @DisplayName("given_readRightInTheDefaultTenantOnly_should_createACopyOfThePayload")
+    void given_readRightInTheDefaultTenantOnly_should_createACopyOfThePayload() throws Exception {
+      // Arrange
+      tenantHelper.grantCapabilitiesInTenant(
+          Tenant.DEFAULT_TENANT_UUID, Set.of(Capability.ACCESS_THREAT_ARSENALS));
+      TenantContext.clearCurrentTenant();
+      String parentId = saveExercise(tenantA);
+      String payloadName = uniqueName();
+      importPayloadStep(parentId, payloadName);
+
+      // Act
+      importPayloadStep(parentId, payloadName);
+
+      // Assert
+      assertThat(column("SELECT tenant_id FROM payloads WHERE payload_name = ?", payloadName))
+          .as("a right held in another tenant than the write tenant does not allow the reuse")
+          .containsExactly(tenantA, tenantA);
+    }
+
+    private void importPayloadStep(String parentId, String payloadName) throws Exception {
+      byte[] zip =
+          exerciseWorkflowZip(uniqueName(), stepWithPayloadRemediation(payloadName, "", ""));
+      importZip(parentId, zip, tenantA).andExpect(status().isOk());
+    }
+  }
+
   // -- Helpers --
 
   private ResultActions importZip(String simulationId, byte[] zip) throws Exception {
@@ -248,6 +707,28 @@ class InjectImportStepReferenceScopeTest extends IntegrationTest {
         multipart(EXERCISE_URI + "/{simulationId}/injects/import", simulationId)
             .file(new MockMultipartFile("file", zip))
             .with(csrf()));
+  }
+
+  /** The same import on the route that names its tenant in the {@code X-Tenant-Ids} header. */
+  private ResultActions importZip(String simulationId, byte[] zip, String tenantHeader)
+      throws Exception {
+    return mvc.perform(
+        multipart(EXERCISE_URI + "/{simulationId}/injects/import", simulationId)
+            .file(new MockMultipartFile("file", zip))
+            .header("X-Tenant-Ids", tenantHeader)
+            .with(csrf()));
+  }
+
+  private JsonNode storedStepData(String exerciseName) throws Exception {
+    List<String> stepData =
+        column(
+            "SELECT s.step_data::text FROM steps s"
+                + " JOIN workflows w ON s.step_workflow_id = w.workflow_id"
+                + " JOIN exercises e ON w.workflow_simulation_id = e.exercise_id"
+                + " WHERE e.exercise_name = ? AND s.step_template_id IS NULL",
+            exerciseName + Constants.IMPORTED_OBJECT_NAME_SUFFIX);
+    assertThat(stepData).as("exactly one step is imported").hasSize(1);
+    return mapper.readTree(stepData.getFirst());
   }
 
   /** A step of an existing contract referencing {@code documentId} with no bundled file. */
@@ -299,6 +780,13 @@ class InjectImportStepReferenceScopeTest extends IntegrationTest {
   /** A minimal simulation export whose workflow carries one inject step, shaped by {@code step}. */
   private byte[] exerciseWorkflowZip(String exerciseName, Consumer<ObjectNode> step)
       throws Exception {
+    return exerciseWorkflowZip(exerciseName, step, workflow -> {});
+  }
+
+  /** The same export, with the workflow node shaped further by {@code workflowShape}. */
+  private byte[] exerciseWorkflowZip(
+      String exerciseName, Consumer<ObjectNode> step, Consumer<ObjectNode> workflowShape)
+      throws Exception {
     ObjectNode root = mapper.createObjectNode();
     root.put("export_version", 1);
     ObjectNode exerciseInfo = mapper.createObjectNode();
@@ -338,6 +826,7 @@ class InjectImportStepReferenceScopeTest extends IntegrationTest {
     workflow.set("workflow_scope_rules", mapper.createArrayNode());
     workflow.set("workflow_scope_variables", mapper.createArrayNode());
     workflow.set("workflow_steps", mapper.createArrayNode().add(stepNode));
+    workflowShape.accept(workflow);
     root.set("exercise_workflow", workflow);
 
     ByteArrayOutputStream out = new ByteArrayOutputStream();

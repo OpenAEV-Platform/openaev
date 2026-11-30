@@ -21,18 +21,3 @@ io.openaev.context.AmbientTenantBridge#callInTenantChecked | TenantContext.clear
 io.openaev.context.AmbientTenantBridge#callInTenantChecked | TenantContext.getCurrentTenant | 2 | scope primitive bridges its explicit tenant to the ambient tenant and restores it
 io.openaev.context.AmbientTenantBridge#callInTenantChecked | TenantContext.hasCurrentTenant | 1 | scope primitive bridges its explicit tenant to the ambient tenant and restores it
 io.openaev.context.AmbientTenantBridge#callInTenantChecked | TenantContext.setCurrentTenant | 2 | scope primitive bridges its explicit tenant to the ambient tenant and restores it
-io.openaev.importer.V1_DataImporter#buildStepTtpFromInjectorContract | TenantContext.getCurrentTenant | 1 | import and export read the ambient tenant as the target tenant
-io.openaev.importer.V1_DataImporter#createWorkflowScopePlayer | TenantContext.getCurrentTenant | 1 | import and export read the ambient tenant as the target tenant
-io.openaev.importer.V1_DataImporter#handleInjectContent | TenantContext.getCurrentTenant | 1 | import and export read the ambient tenant as the target tenant
-io.openaev.importer.V1_DataImporter#importData | AmbientTenantBridge.callInTenant | 1 | write path aligns the ambient tenant on the write tenant for v1 tables
-io.openaev.importer.V1_DataImporter#importInjects | TenantContext.getCurrentTenant | 1 | import and export read the ambient tenant as the target tenant
-io.openaev.importer.V1_DataImporter#importPayload | TenantContext.getCurrentTenant | 1 | import and export read the ambient tenant as the target tenant
-io.openaev.importer.V1_DataImporter#resolveStepData | TenantContext.getCurrentTenant | 1 | import and export read the ambient tenant as the target tenant
-io.openaev.importer.V1_DataImporter#resolveTagIds | TenantContext.getCurrentTenant | 1 | import and export read the ambient tenant as the target tenant
-io.openaev.importer.V1_DataImporter#resolveWorkflowScopePlayer | TenantContext.getCurrentTenant | 1 | import and export read the ambient tenant as the target tenant
-io.openaev.importer.V1_DataImporter#rewriteImportedTagIds | TenantContext.getCurrentTenant | 1 | import and export read the ambient tenant as the target tenant
-io.openaev.importer.V1_DataImporter#rewriteImportedTeamIds | TenantContext.getCurrentTenant | 1 | import and export read the ambient tenant as the target tenant
-io.openaev.importer.V1_DataImporter#rewriteInjectInjector | TenantContext.getCurrentTenant | 1 | import and export read the ambient tenant as the target tenant
-io.openaev.importer.V1_DataImporter#shouldResolveContractFromStepData | TenantContext.getCurrentTenant | 1 | import and export read the ambient tenant as the target tenant
-io.openaev.importer.V1_DataImporter#upsertDomainFromNode | TenantContext.getCurrentTenant | 1 | import and export read the ambient tenant as the target tenant
-io.openaev.jsonapi.GenericJsonApiImporter#handleImportEntity | AmbientTenantBridge.callInTenant | 1 | write path aligns the ambient tenant on the write tenant for v1 tables
