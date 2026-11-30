@@ -1,5 +1,6 @@
 package io.openaev.migration;
 
+import static io.openaev.database.model.Tenant.DEFAULT_TENANT_UUID;
 import static io.openaev.database.model.User.ADMIN_UUID;
 import static io.openaev.service.account.AbstractPrivilegeService.getUUIDFromName;
 import static io.openaev.service.account.AdminPrivilegeService.ADMIN_ACCESS;
@@ -28,12 +29,13 @@ import org.springframework.stereotype.Component;
  * <p>Their sessions are deleted too: they are persisted, survive the restart and still carry the
  * admin authority. These users log in again once, with the rights of their groups.
  *
- * <p>The platform group is created when missing: the bootstrap creates it after Flyway, so an
- * instance upgraded from a version older than 2.260623.0 has never had it.
+ * <p>The platform group and the Admin group of the default tenant are created when missing: the
+ * bootstrap creates them after Flyway, so an instance upgraded from a version older than 2.260623.0
+ * has never had them.
  */
 @Slf4j
 @Component
-public class V6_20261126120000000__Move_legacy_admins_to_admin_groups extends BaseJavaMigration {
+public class V6_20261130100000000__Move_legacy_admins_to_admin_groups extends BaseJavaMigration {
 
   @Override
   public void migrate(Context context) throws Exception {
@@ -50,6 +52,9 @@ public class V6_20261126120000000__Move_legacy_admins_to_admin_groups extends Ba
       for (String tenantId :
           queryIds(connection, "SELECT tenant_id FROM users_tenants WHERE user_id = ?", userId)) {
         Optional<String> adminGroupId = tenantAdminGroupId(connection, tenantId);
+        if (adminGroupId.isEmpty() && DEFAULT_TENANT_UUID.equals(tenantId)) {
+          adminGroupId = createDefaultTenantAdminGroup(connection);
+        }
         if (adminGroupId.isPresent()) {
           addMembership(connection, userId, adminGroupId.get());
         } else {
@@ -135,6 +140,73 @@ public class V6_20261126120000000__Move_legacy_admins_to_admin_groups extends Ba
             wellKnownId)
         .stream()
         .findFirst();
+  }
+
+  /**
+   * Creates the Admin group of the default tenant as the bootstrap would, under its well-known id,
+   * with the oldest Admin role of the tenant granting {@code BYPASS}, else the well-known role,
+   * created when missing. Creates nothing when the well-known group exists: its roles were edited
+   * and no longer grant {@code BYPASS}.
+   */
+  private static Optional<String> createDefaultTenantAdminGroup(Connection connection)
+      throws SQLException {
+    String groupId = getUUIDFromName(ADMIN_ACCESS.groupId(), DEFAULT_TENANT_UUID);
+    if (!queryIds(connection, "SELECT group_id FROM groups WHERE group_id = ?", groupId)
+        .isEmpty()) {
+      return Optional.empty();
+    }
+    Optional<String> bypassRoleId =
+        queryIds(
+                connection,
+                "SELECT r.role_id FROM roles r WHERE r.tenant_id = ? AND r.role_name = ?"
+                    + " AND EXISTS (SELECT 1 FROM roles_capabilities rc"
+                    + " WHERE rc.role_id = r.role_id AND rc.capability = ?)"
+                    + " ORDER BY r.role_created_at, r.role_id LIMIT 1",
+                DEFAULT_TENANT_UUID,
+                ADMIN_ACCESS.roleName(),
+                Capability.BYPASS.name())
+            .stream()
+            .findFirst();
+    String roleId =
+        bypassRoleId.isPresent() ? bypassRoleId.get() : ensureDefaultTenantAdminRole(connection);
+    update(
+        connection,
+        "INSERT INTO groups (group_id, group_name, group_description, group_default_user_assign,"
+            + " tenant_id) VALUES (?, ?, ?, false, ?)",
+        groupId,
+        ADMIN_ACCESS.groupName(),
+        ADMIN_ACCESS.groupDescription(),
+        DEFAULT_TENANT_UUID);
+    update(
+        connection,
+        "INSERT INTO groups_roles (group_id, role_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
+        groupId,
+        roleId);
+    return Optional.of(groupId);
+  }
+
+  /** The well-known Admin role of the default tenant, created when missing, never modified. */
+  private static String ensureDefaultTenantAdminRole(Connection connection) throws SQLException {
+    String roleId = getUUIDFromName(ADMIN_ACCESS.roleId(), DEFAULT_TENANT_UUID);
+    if (!queryIds(connection, "SELECT role_id FROM roles WHERE role_id = ?", roleId).isEmpty()) {
+      return roleId;
+    }
+    update(
+        connection,
+        "INSERT INTO roles (role_id, role_name, role_description, role_created_at, role_updated_at,"
+            + " tenant_id) VALUES (?, ?, ?, now(), now(), ?)",
+        roleId,
+        ADMIN_ACCESS.roleName(),
+        ADMIN_ACCESS.roleDescription(),
+        DEFAULT_TENANT_UUID);
+    for (Capability capability : ADMIN_ACCESS.capabilities()) {
+      update(
+          connection,
+          "INSERT INTO roles_capabilities (role_id, capability) VALUES (?, ?)",
+          roleId,
+          capability.name());
+    }
+    return roleId;
   }
 
   private static void addMembership(Connection connection, String userId, String groupId)
