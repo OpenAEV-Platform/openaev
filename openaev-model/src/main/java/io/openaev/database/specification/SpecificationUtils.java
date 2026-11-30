@@ -157,68 +157,6 @@ public class SpecificationUtils {
     };
   }
 
-  /**
-   * Creates a subquery that returns all resource IDs of a specific type that the user has access to
-   * through grants. Can be used to get injects belonging to a scenario or simulation where the user
-   * is granted, for example.
-   *
-   * @param query The parent criteria query used to create the subquery
-   * @param cb The criteria builder for constructing query predicates
-   * @param userId The ID of the user whose accessible resources are being queried
-   * @param tenantId The tenant the grants must count in: only grants held through a group of that
-   *     tenant or through a platform group are considered
-   * @param resourceType The type of resource to filter by (e.g., "SCENARIO", "EXERCISE")
-   * @param allowedGrantTypes List of grant types that provide access (e.g., OBSERVER and higher)
-   * @return A subquery that selects resource IDs the user can access
-   */
-  public static Subquery<String> accessibleResourcesSubquery(
-      CriteriaQuery<?> query,
-      CriteriaBuilder cb,
-      String userId,
-      String tenantId,
-      Grant.GRANT_RESOURCE_TYPE resourceType,
-      List<Grant.GRANT_TYPE> allowedGrantTypes) {
-    return accessibleResourcesSubquery(
-        query, cb, userId, cb.literal(tenantId), resourceType, allowedGrantTypes);
-  }
-
-  /**
-   * Same as above, for a tenant that is an expression: a literal, or a column of the outer query. A
-   * column makes the subquery correlated, so the database runs it once per row of the outer query;
-   * a resource whose rows are many and whose tenant is a column reads its grants through {@link
-   * #accessibleResourcesSubquery(CriteriaQuery, CriteriaBuilder, String, GrantGroups,
-   * Grant.GRANT_RESOURCE_TYPE, List)} instead.
-   *
-   * @param rowTenant the tenant the grant must count for
-   */
-  public static Subquery<String> accessibleResourcesSubquery(
-      CriteriaQuery<?> query,
-      CriteriaBuilder cb,
-      String userId,
-      Expression<String> rowTenant,
-      Grant.GRANT_RESOURCE_TYPE resourceType,
-      List<Grant.GRANT_TYPE> allowedGrantTypes) {
-
-    Subquery<String> accessibleResources = query.subquery(String.class);
-    Root<Grant> grantTable = accessibleResources.from(Grant.class);
-    Join<Grant, Group> groupTable = grantTable.join("group");
-    Join<Group, User> userTable = groupTable.join("users");
-
-    // Select resourceId directly since we're not joining to the resource table
-    accessibleResources.select(grantTable.get("resourceId"));
-
-    // WHERE user matches AND the group counts in the tenant AND resourceType matches AND grant
-    // type is allowed
-    accessibleResources.where(
-        cb.and(
-            cb.equal(userTable.get("id"), userId),
-            groupCountsInTenant(cb, groupTable, rowTenant),
-            cb.equal(grantTable.get("grantResourceType"), resourceType),
-            grantTable.get("name").in(allowedGrantTypes)));
-
-    return accessibleResources;
-  }
-
   /** The groups a grant is held through, for the grants of a resource whose tenant is a column. */
   public enum GrantGroups {
     /** The grants held through a group with no tenant: they count in every tenant. */
