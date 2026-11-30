@@ -228,7 +228,8 @@ public class FullTextSearchService {
                   rights.getId(),
                   rights.isAdminOrBypass(),
                   rights.getCapabilities().contains(searchable.capability()),
-                  Grant.GRANT_TYPE.OBSERVER)
+                  Grant.GRANT_TYPE.OBSERVER,
+                  tenantId)
               .and(TenantSpecification.fromTenant(tenantId));
       readable = readable == null ? inTenant : readable.or(inTenant);
     }

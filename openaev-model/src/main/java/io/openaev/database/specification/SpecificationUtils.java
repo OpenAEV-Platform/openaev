@@ -1,6 +1,7 @@
 package io.openaev.database.specification;
 
 import io.openaev.database.model.*;
+import jakarta.annotation.Nullable;
 import jakarta.persistence.criteria.*;
 import jakarta.validation.constraints.NotBlank;
 import java.util.ArrayList;
@@ -76,6 +77,21 @@ public class SpecificationUtils {
       final boolean isAdminOrBypass,
       boolean hasCapaForClass,
       Grant.GRANT_TYPE grantType) {
+    return hasGrantAccess(userId, isAdminOrBypass, hasCapaForClass, grantType, null);
+  }
+
+  /**
+   * Same as above, for the rows of one tenant: only grants held through a group of that tenant or
+   * through a platform group count, as a grant applies in the tenant of the group that holds it.
+   *
+   * @param tenantId the tenant of the rows, or null for grants held through a group of any tenant
+   */
+  public static <T extends Base> Specification<T> hasGrantAccess(
+      final String userId,
+      final boolean isAdminOrBypass,
+      boolean hasCapaForClass,
+      Grant.GRANT_TYPE grantType,
+      @Nullable final String tenantId) {
     return (root, query, cb) -> {
       Class<?> entityClass = root.getJavaType();
 
@@ -119,11 +135,14 @@ public class SpecificationUtils {
       // Join to the resource table (Grant class has a '{resource}' field of type ResourceType)
       accessibleResources.select(grantTable.get("resourceId"));
       // WHERE the user in the join matches our userId AND grant name is of the given value
-      accessibleResources.where(
-          cb.and(
-              cb.equal(userTable.get("id"), userId),
-              grantTable.get("grantResourceType").in(resourceTypes),
-              grantTable.get("name").in(allowedGrantTypes)));
+      List<Predicate> conditions = new ArrayList<>();
+      conditions.add(cb.equal(userTable.get("id"), userId));
+      conditions.add(grantTable.get("grantResourceType").in(resourceTypes));
+      conditions.add(grantTable.get("name").in(allowedGrantTypes));
+      if (tenantId != null) {
+        conditions.add(groupCountsInTenant(cb, groupTable, cb.literal(tenantId)));
+      }
+      accessibleResources.where(cb.and(conditions.toArray(new Predicate[0])));
 
       // Special handling for Inject: check its own id OR its scenario.id OR its exercise.id
       if (Inject.class.isAssignableFrom(entityClass)) {
