@@ -9,6 +9,12 @@ import { aFinding, aQueryableHelpers, renderInApp } from '../findingTestUtils';
 
 // -- MOCKS --
 
+// The MARKING flag reads the store: off, the list has no Markings column.
+vi.mock('../../../../../utils/utils', async importOriginal => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  isFeatureEnabled: () => false,
+}));
+
 // Prints what the list hands to the chips, as `TYPE:name`.
 vi.mock('../../../../../components/ItemTargets', async () => {
   const { createElement } = await import('react');

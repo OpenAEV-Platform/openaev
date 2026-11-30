@@ -11,6 +11,11 @@ import { aFinding, aPage, renderInApp } from './findingTestUtils';
 const mockUseQueryable = vi.fn();
 
 vi.mock('../../../../components/common/queryable/pagination/PaginationComponentV2', async () => ({ default: (await import('./findingTestUtils')).PaginationStub }));
+// The MARKING flag reads the store: off, the list has no Markings column.
+vi.mock('../../../../utils/utils', async importOriginal => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  isFeatureEnabled: () => false,
+}));
 vi.mock('../../../../components/common/queryable/useQueryableWithLocalStorage', async () => {
   const { aQueryableHelpers } = await import('./findingTestUtils');
   const queryableHelpers = aQueryableHelpers();
