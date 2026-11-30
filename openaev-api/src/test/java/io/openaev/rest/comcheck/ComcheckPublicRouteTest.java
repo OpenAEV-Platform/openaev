@@ -1,9 +1,9 @@
 package io.openaev.rest.comcheck;
 
 import static io.openaev.config.TenantUriUtils.TENANT_BASE_PATH;
-import static io.openaev.rest.comcheck.ComcheckApi.ALREADY_ANSWERED;
-import static io.openaev.rest.comcheck.ComcheckApi.CLOSED;
 import static io.openaev.rest.comcheck.ComcheckApi.COMCHECK_URI;
+import static io.openaev.service.comcheck.ComcheckAnswerService.ALREADY_ANSWERED;
+import static io.openaev.service.comcheck.ComcheckAnswerService.CLOSED;
 import static io.openaev.utils.TagLinkJdbc.column;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
@@ -36,12 +36,15 @@ import io.openaev.utils.fixtures.ComcheckFixture;
 import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.UserFixture;
 import io.openaev.utils.fixtures.tenants.TenantFixture;
+import io.openaev.utilstest.ConnectionWatchTestConfig;
 import io.openaev.utilstest.RowTenantScope;
+import io.openaev.utilstest.SingleWorkerStreamFanOut;
 import java.lang.reflect.Constructor;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Executor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -49,8 +52,11 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
@@ -66,6 +72,7 @@ import reactor.core.publisher.FluxSink;
  * checked on committed rows, outside the test transaction.
  */
 @TestInstance(PER_CLASS)
+@Import(ConnectionWatchTestConfig.class)
 @DisplayName("Public comcheck route")
 class ComcheckPublicRouteTest extends IntegrationTest {
 
@@ -126,6 +133,28 @@ class ComcheckPublicRouteTest extends IntegrationTest {
   @AfterEach
   void clearTenant() {
     TenantContext.clearCurrentTenant();
+  }
+
+  /** Commits the second tenant and its comcheck, outside any test transaction. */
+  private Seeded commitComcheckInSecondTenant(JdbcTemplate jdbc, String tenantName) {
+    tenantB = UUID.randomUUID().toString();
+    jdbc.update(
+        "INSERT INTO tenants (tenant_id, tenant_name, tenant_created_at, tenant_updated_at)"
+            + " VALUES (?, ?, now(), now())",
+        tenantB,
+        tenantName + tenantB);
+    return seedInSecondTenant(1, Comcheck.COMCHECK_STATUS.RUNNING);
+  }
+
+  /** The committed rows of the second tenant and of its comcheck. */
+  private void deleteCommittedRows(JdbcTemplate jdbc, List<String> playerIds) {
+    jdbc.update("DELETE FROM comchecks_statuses WHERE status_comcheck = ?", comcheckId);
+    jdbc.update("DELETE FROM comchecks WHERE comcheck_id = ?", comcheckId);
+    jdbc.update("DELETE FROM exercises WHERE tenant_id = ?", tenantB);
+    for (String playerId : playerIds) {
+      jdbc.update("DELETE FROM users WHERE user_id = ?", playerId);
+    }
+    jdbc.update("DELETE FROM tenants WHERE tenant_id = ?", tenantB);
   }
 
   @Nested
@@ -228,7 +257,9 @@ class ComcheckPublicRouteTest extends IntegrationTest {
    * and its statuses have no resource of their own, so only an admin reads their events: the
    * consumers are admins, one per tenant, and only the tenant routing tells them apart. A consumer
    * that must not receive a row is checked once a later row of its own tenant, the barrier, has
-   * reached it.
+   * reached it. The stream executor runs one worker for the length of each test, in the order of
+   * submission, so the fan-out of both answer events is complete before the fan-out of the barrier
+   * starts.
    */
   @Nested
   @DisplayName("Live update of an answer")
@@ -240,20 +271,20 @@ class ComcheckPublicRouteTest extends IntegrationTest {
     @Autowired private TenantScopedTransaction tenantTx;
     @Autowired private JdbcTemplate jdbc;
 
+    @Autowired
+    @Qualifier("streamExecutor")
+    private Executor streamExecutor;
+
     private final List<String> sessionIds = new ArrayList<>();
     private final List<String> barrierIds = new ArrayList<>();
     private List<String> playerIds = List.of();
     private Map<String, Object> consumers;
+    private SingleWorkerStreamFanOut fanOut;
 
     @BeforeEach
-    void committedComcheckInSecondTenant() {
-      tenantB = UUID.randomUUID().toString();
-      jdbc.update(
-          "INSERT INTO tenants (tenant_id, tenant_name, tenant_created_at, tenant_updated_at)"
-              + " VALUES (?, ?, now(), now())",
-          tenantB,
-          "comcheck-live-" + tenantB);
-      Seeded seeded = seedInSecondTenant(1, Comcheck.COMCHECK_STATUS.RUNNING);
+    void committedComcheckInSecondTenant() throws Exception {
+      fanOut = SingleWorkerStreamFanOut.enter((ThreadPoolTaskExecutor) streamExecutor);
+      Seeded seeded = commitComcheckInSecondTenant(jdbc, "comcheck-live-");
       comcheckId = seeded.comcheckId();
       statusId = seeded.statusIds().getFirst();
       playerIds =
@@ -276,13 +307,8 @@ class ComcheckPublicRouteTest extends IntegrationTest {
         jdbc.update("DELETE FROM comchecks WHERE comcheck_id = ?", barrierId);
       }
       barrierIds.clear();
-      jdbc.update("DELETE FROM comchecks_statuses WHERE status_comcheck = ?", comcheckId);
-      jdbc.update("DELETE FROM comchecks WHERE comcheck_id = ?", comcheckId);
-      jdbc.update("DELETE FROM exercises WHERE tenant_id = ?", tenantB);
-      for (String playerId : playerIds) {
-        jdbc.update("DELETE FROM users WHERE user_id = ?", playerId);
-      }
-      jdbc.update("DELETE FROM tenants WHERE tenant_id = ?", tenantB);
+      deleteCommittedRows(jdbc, playerIds);
+      fanOut.close();
     }
 
     @SuppressWarnings("unchecked")
@@ -351,6 +377,68 @@ class ComcheckPublicRouteTest extends IntegrationTest {
       assertReceives(consumerOfDefault, barrierOfTheDefaultTenant(), Tenant.DEFAULT_TENANT_UUID);
       assertReceivesNot(consumerOfDefault, statusId);
       assertReceivesNot(consumerOfDefault, comcheckId);
+    }
+  }
+
+  /**
+   * The answer of a player holds one connection at a time: the tenant is read first, in a scope of
+   * its own, and the connection goes back to the pool before the answer opens its transaction. A
+   * request that held both at once would take two connections of the pool of every player answering
+   * at the same moment. The rows are committed, so no test transaction holds a connection.
+   */
+  @Nested
+  @DisplayName("Connections of an answer")
+  class Connections {
+
+    @Autowired private JdbcTemplate jdbc;
+
+    private List<String> playerIds = List.of();
+
+    @BeforeEach
+    void committedComcheckInSecondTenant() {
+      Seeded seeded = commitComcheckInSecondTenant(jdbc, "comcheck-connections-");
+      comcheckId = seeded.comcheckId();
+      statusId = seeded.statusIds().getFirst();
+      playerIds =
+          jdbc.queryForList(
+              "SELECT status_user FROM comchecks_statuses WHERE status_comcheck = ?",
+              String.class,
+              comcheckId);
+    }
+
+    @AfterEach
+    void removeTheRows() {
+      deleteCommittedRows(jdbc, playerIds);
+    }
+
+    @Test
+    @DisplayName(
+        "given a player answering on the public route, should hold one connection at a time")
+    void given_playerAnswering_should_holdOneConnectionAtATime() throws Exception {
+      // Arrange
+      ConnectionWatchTestConfig.reset();
+
+      // Act
+      mvc.perform(get(COMCHECK_URI + "/" + statusId)).andExpect(status().isOk());
+
+      // Assert: the answer was served on this thread, and the count saw its connections
+      assertThat(ConnectionWatchTestConfig.peakOnThisThread()).isEqualTo(1);
+      assertThat(jdbc.queryForList(RECEIVE_DATE, java.sql.Timestamp.class, statusId))
+          .hasSize(1)
+          .doesNotContainNull();
+    }
+
+    @Test
+    @DisplayName("given an unknown status, should answer 404 and hold one connection at a time")
+    void given_unknownStatus_should_answer404AndHoldOneConnectionAtATime() throws Exception {
+      // Arrange
+      ConnectionWatchTestConfig.reset();
+
+      // Act
+      mvc.perform(get(COMCHECK_URI + "/" + UUID.randomUUID())).andExpect(status().isNotFound());
+
+      // Assert
+      assertThat(ConnectionWatchTestConfig.peakOnThisThread()).isLessThanOrEqualTo(1);
     }
   }
 }

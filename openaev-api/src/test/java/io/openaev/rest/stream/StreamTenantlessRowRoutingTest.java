@@ -50,12 +50,14 @@ import io.openaev.utils.fixtures.composers.TenantGroupComposer;
 import io.openaev.utils.fixtures.composers.TenantRoleComposer;
 import io.openaev.utils.fixtures.composers.UserComposer;
 import io.openaev.utils.mockUser.WithMockUser;
+import io.openaev.utilstest.SingleWorkerStreamFanOut;
 import java.lang.reflect.Constructor;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Executor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -64,9 +66,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
@@ -84,8 +88,9 @@ import reactor.core.publisher.FluxSink;
  * /api/stream}: {@code StreamApiTenantRouteTest} pins that each route registers that tenant.
  *
  * <p>A consumer that must not receive a row is checked once a later row of its own tenant, the
- * barrier, has reached it: the barrier is written after the row reached the consumer of its own
- * tenant, so the fan-out of the row has started before the barrier exists.
+ * barrier, has reached it. The stream executor runs one worker for the length of each test, in the
+ * order of submission, so the fan-out of the row is complete before the fan-out of the barrier
+ * starts: a consumer that has the barrier has been visited for the row.
  *
  * <p>Not {@code @Transactional}: the stream listener fires after commit. The committed rows go with
  * their tenants in {@code @AfterEach}, and the simulation of the default tenant with its rows.
@@ -99,6 +104,11 @@ class StreamTenantlessRowRoutingTest extends IntegrationTest {
   private static final Set<Capability> READER_CAPABILITIES = Set.of(Capability.ACCESS_ASSESSMENT);
 
   @Autowired private StreamService streamService;
+
+  @Autowired
+  @Qualifier("streamExecutor")
+  private Executor streamExecutor;
+
   @Autowired private TenantScopedTransaction tenantTx;
   @Autowired private TenantIsolationTestHelper tenantIsolationHelper;
   @Autowired private ExerciseComposer exerciseComposer;
@@ -123,6 +133,7 @@ class StreamTenantlessRowRoutingTest extends IntegrationTest {
   private final List<String> defaultTenantRoleIds = new ArrayList<>();
   private final List<String> sessionIds = new ArrayList<>();
   private Map<String, Object> consumers;
+  private SingleWorkerStreamFanOut fanOut;
 
   /** A simulation and one of its injects, in one tenant. */
   private record Simulation(String exerciseId, String injectId) {}
@@ -135,7 +146,8 @@ class StreamTenantlessRowRoutingTest extends IntegrationTest {
   }
 
   @BeforeEach
-  void twoTenantsWithASimulationEach() {
+  void twoTenantsWithASimulationEach() throws Exception {
+    fanOut = SingleWorkerStreamFanOut.enter((ThreadPoolTaskExecutor) streamExecutor);
     tenantA = insertTenant("stream-tenantless-a");
     tenantB = insertTenant("stream-tenantless-b");
     simulations.put(tenantA, seedSimulation(tenantA));
@@ -175,6 +187,7 @@ class StreamTenantlessRowRoutingTest extends IntegrationTest {
     simulations.clear();
     tenantIsolationHelper.deleteCommittedTenants(tenantA, tenantB);
     TenantContext.clearCurrentTenant();
+    fanOut.close();
   }
 
   // -- Arrange helpers --
