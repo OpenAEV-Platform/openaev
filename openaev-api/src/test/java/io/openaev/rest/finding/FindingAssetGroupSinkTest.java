@@ -9,6 +9,8 @@ import com.jayway.jsonpath.DocumentContext;
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.context.TenantContext;
+import io.openaev.context.TenantScopedTransaction;
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.ContractOutputType;
 import io.openaev.database.model.Finding;
 import io.openaev.database.model.Inject;
@@ -54,6 +56,7 @@ class FindingAssetGroupSinkTest extends IntegrationTest {
   @Autowired private MockMvc mvc;
   @Autowired private FindingOccurrenceService findingOccurrenceService;
   @Autowired private TenantIsolationTestHelper tenantHelper;
+  @Autowired private TenantScopedTransaction tenantTx;
   @Autowired private EntityManager entityManager;
 
   @Autowired private javax.sql.DataSource dataSource;
@@ -101,6 +104,9 @@ class FindingAssetGroupSinkTest extends IntegrationTest {
                 throw new IllegalStateException(e);
               }
               tenantHelper.switchToTenant(tenantId, entityManager);
+              // recordOccurrences reads the occurrences table, which a transaction with no scope
+              // reads as empty
+              tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(tenantId));
 
               Inject inject = InjectFixture.getDefaultInject();
               inject.setTenant(new Tenant(tenantId));
