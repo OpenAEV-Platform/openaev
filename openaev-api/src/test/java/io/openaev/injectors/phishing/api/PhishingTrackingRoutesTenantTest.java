@@ -448,8 +448,8 @@ class PhishingTrackingRoutesTenantTest extends IntegrationTest {
       try {
         List<Future<MvcResult>> answers =
             List.of(
-                requests.submit(() -> mvc.perform(concurrentSubmit()).andReturn()),
-                requests.submit(() -> mvc.perform(concurrentSubmit()).andReturn()));
+                requests.submit(() -> mvc.perform(concurrentSubmit("alice")).andReturn()),
+                requests.submit(() -> mvc.perform(concurrentSubmit("carol")).andReturn()));
 
         // Assert
         for (Future<MvcResult> answer : answers) {
@@ -463,11 +463,15 @@ class PhishingTrackingRoutesTenantTest extends IntegrationTest {
       assertThat(column(b.token(), "phishing_result_submitted_at")).isNotNull();
     }
 
-    private MockHttpServletRequestBuilder concurrentSubmit() {
+    /**
+     * A first submission with its own username, so two captures make two findings and the count
+     * sees a capture the first-submission decision lets through.
+     */
+    private MockHttpServletRequestBuilder concurrentSubmit(String username) {
       return post(HOSTED_URI + "/s/{token}", b.token())
           .header("User-Agent", HUMAN_USER_AGENT)
           .contentType(MediaType.APPLICATION_JSON)
-          .content(CREDENTIALS);
+          .content("{\"username\":\"" + username + "\",\"password\":\"hunter2\"}");
     }
   }
 
