@@ -83,15 +83,15 @@ public class InjectHelper {
 
   private Stream<Tuple2<User, String>> getUsersFromInjection(Injection injection) {
     if (injection instanceof Inject inject) {
-      List<Tuple2<User, String>> players = teamPlayers(inject).toList();
+      List<Tuple2<User, String>> players = getPlayersFromTeam(inject).toList();
       // Only members of the inject's tenant are reached, whatever the teams hold.
-      Set<String> tenantMemberIds = tenantMemberIds(inject, players);
+      Set<String> tenantMemberIds = getMembersByIdsFromTenant(inject, players);
       return players.stream().filter(player -> tenantMemberIds.contains(player.getT1().getId()));
     }
     throw new UnsupportedOperationException("Unsupported type of Injection");
   }
 
-  private Set<String> tenantMemberIds(Inject inject, List<Tuple2<User, String>> players) {
+  private Set<String> getMembersByIdsFromTenant(Inject inject, List<Tuple2<User, String>> players) {
     List<String> playerIds =
         players.stream().map(player -> player.getT1().getId()).distinct().toList();
     return tenantUserService.findMembers(inject.getTenant().getId(), playerIds).stream()
@@ -99,7 +99,7 @@ public class InjectHelper {
         .collect(Collectors.toSet());
   }
 
-  private Stream<Tuple2<User, String>> teamPlayers(Inject inject) {
+  private Stream<Tuple2<User, String>> getPlayersFromTeam(Inject inject) {
     List<Team> teams = getInjectTeams(inject);
     // We get all the teams for this inject
     // But those team can be used in other exercises with different players enabled
