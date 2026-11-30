@@ -147,6 +147,8 @@ class FindingOccurrenceApiTest extends IntegrationTest {
       searchOccurrences(tenantY.getId(), finding.getId())
           .andExpect(status().isOk())
           .andExpect(jsonPath("$.totalElements").value(0));
+      // The caller of the first request stays loaded with the roles it holds in tenant Y only
+      entityManager.clear();
       searchOccurrences(tenantX.getId(), finding.getId())
           .andExpect(status().isOk())
           .andExpect(jsonPath("$.totalElements").value(1));
