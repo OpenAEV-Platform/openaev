@@ -7,7 +7,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.openaev.config.OpenAEVPrincipal;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Tenant;
 import io.openaev.service.utils.BulkOperationMonitor.BulkOperation;
@@ -99,9 +98,6 @@ class BulkOperationMonitorTest {
   @Test
   @DisplayName("Given a scope pinning one tenant, should attribute the operation to that tenant")
   void given_singleTenantScope_should_attributeOperationToThatTenant() {
-    // Arrange
-    TenantContext.clearCurrentTenant();
-
     // Act
     monitor.start(TxCtx.forTenant(TENANT_B), "delete", "players", 10);
 
@@ -112,9 +108,6 @@ class BulkOperationMonitorTest {
   @Test
   @DisplayName("Given a scope spanning several tenants, should attribute the operation to none")
   void given_multiTenantScope_should_attributeOperationToNoTenant() {
-    // Arrange
-    TenantContext.clearCurrentTenant();
-
     // Act
     monitor.start(
         TxCtx.forTenants(List.of(TENANT_B, Tenant.DEFAULT_TENANT_UUID)), "delete", "players", 10);

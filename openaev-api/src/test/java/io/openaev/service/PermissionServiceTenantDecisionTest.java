@@ -22,7 +22,6 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.StreamSupport;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -63,12 +62,8 @@ class PermissionServiceTenantDecisionTest extends IntegrationTest {
   void setUp() throws Exception {
     tenantHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);
     tenantB = tenantHelper.createTenantWithCurrentUser("tenant-decision-b").getId();
+    // The decisions under test are taken in the ambient tenant, so the test names it here.
     TenantContext.setCurrentTenant(Tenant.DEFAULT_TENANT_UUID);
-  }
-
-  @AfterEach
-  void tearDown() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested

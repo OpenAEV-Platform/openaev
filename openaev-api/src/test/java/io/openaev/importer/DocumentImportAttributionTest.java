@@ -32,14 +32,14 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * The legacy V1 import attributes a newly created document to the request's write tenant and stores
- * its object under that tenant, independently of the ambient {@link TenantContext}. Once {@code
- * documents} is activated the {@code TenantBaseListener} no longer stamps the row, so the import
- * must attribute it explicitly. This pins that: with the ambient tenant set to another tenant than
- * the import's write scope, the row and its object still land under the write scope.
+ * its object under that tenant, independently of the ambient {@link TenantContext}. Nothing stamps
+ * the row from the ambient tenant, so the import must attribute it explicitly. This pins that: with
+ * the ambient tenant set to another tenant than the import's write scope, the row and its object
+ * still land under the write scope.
  *
- * <p>It does not arm {@code documents}: the attribution is the explicit write tenant (the listener
- * is gone), read back with a native query the statement inspector never rewrites, so arming would
- * not change the outcome.
+ * <p>It does not arm {@code documents}: the attribution is the explicit write tenant, read back
+ * with a native query the statement inspector never rewrites, so arming would not change the
+ * outcome.
  */
 @Transactional
 @WithMockUser(isAdmin = true)

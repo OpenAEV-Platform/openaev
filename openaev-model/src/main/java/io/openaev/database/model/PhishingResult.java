@@ -31,7 +31,7 @@ import org.hibernate.annotations.UuidGenerator;
  * {@code markOpened} update never references the click/submit columns, so it cannot overwrite them.
  *
  * <p>Fully on v2 tenant isolation ({@code phishing_results} is gated by the statement inspector):
- * no {@code @Filter}, no {@code TenantBaseListener}. Leave both out.
+ * no {@code @Filter}. Leave it out.
  *
  * <p>{@code phishing_result_token} keeps a GLOBAL unique index ({@code
  * phishing_results_token_unique}, not composite with {@code tenant_id}), a documented exception to

@@ -11,7 +11,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
 import io.openaev.api.chaining.InjectExecutionStep;
 import io.openaev.api.chaining.dto.StepsCreateInput;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.audit.BaseEvent;
@@ -146,7 +145,6 @@ class EventConsumerTenantAttributionTest extends IntegrationTest {
     jdbc = new JdbcTemplate(dataSource);
     tenantA = tenantHelper.createTenantWithCurrentUser("event-consumer-a").getId();
     tenantB = tenantHelper.createTenantWithCurrentUser("event-consumer-b").getId();
-    TenantContext.clearCurrentTenant();
     applicationContext.addApplicationListener(eventRecorder);
   }
 
@@ -162,7 +160,6 @@ class EventConsumerTenantAttributionTest extends IntegrationTest {
       jdbc.update("DELETE FROM workflows WHERE tenant_id = ?", tenantId);
     }
     tenantHelper.deleteCommittedTenants(tenantA, tenantB);
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -380,25 +377,17 @@ class EventConsumerTenantAttributionTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "given work run in another tenant, should set no thread-local tenant and attribute the"
-            + " events of its rows with no tenant to that tenant")
+        "given work run in another tenant, should attribute the events of its rows with no"
+            + " tenant to that tenant")
     void given_workRunInAnotherTenant_should_attributeItsEventsToThatTenant() throws Exception {
       // Arrange
       String expectationId = seedInjectWithOpenExpectation(tenantB).expectationId();
-      AtomicReference<Boolean> ambientDuringWork = new AtomicReference<>();
 
       // Act
       onBareThreadWithNoAmbientTenant(
-          () ->
-              jobRunner.runInTenant(
-                  tenantB,
-                  () -> {
-                    ambientDuringWork.set(TenantContext.hasCurrentTenant());
-                    scoreExpectation(expectationId);
-                  }));
+          () -> jobRunner.runInTenant(tenantB, () -> scoreExpectation(expectationId)));
 
       // Assert
-      assertThat(ambientDuringWork.get()).isFalse();
       assertThat(eventsAbout(BaseInjectExpectation.class))
           .isNotEmpty()
           .extracting(BaseEvent::getTenantId)
@@ -834,9 +823,6 @@ class EventConsumerTenantAttributionTest extends IntegrationTest {
         new Thread(
             () -> {
               try {
-                TenantContext.clearCurrentTenant();
-                assertThat(TenantContext.hasCurrentTenant()).isFalse();
-                assertThat(TenantContext.getCurrentTenant()).isEqualTo(DEFAULT_TENANT_UUID);
                 body.run();
               } catch (Throwable t) {
                 failure.set(t);

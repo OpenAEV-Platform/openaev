@@ -21,9 +21,8 @@ import org.hibernate.type.SqlTypes;
  * the UI reads them as a delta cursor alongside the attack-path version nudge.
  *
  * <p>Tenant-active (multi-tenancy v2): the single INSERT point ({@code AutonomousEventService})
- * stamps the tenant explicitly from the parent run - deliberately no {@code TenantBaseListener},
- * whose thread-local default would silently land orchestrator-callback writes in the default
- * tenant.
+ * stamps the tenant explicitly from the parent run - no thread-local default fills it for
+ * orchestrator-callback writes.
  */
 @Getter
 @Setter

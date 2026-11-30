@@ -62,18 +62,13 @@ public class Asset implements TenantBase, Marked {
   // from app.current_tenants, and re-adding the filter would AND a thread-local predicate onto the
   // rewritten one, silently emptying every result reached without TenantContext.
   //
-  // TenantBaseListener is GONE, as it is on asset_groups. It stamped tenant_id from the v1
-  // thread-local on any insert that left the tenant null, and TenantContext.getCurrentTenant()
-  // never returns null: it falls back to DEFAULT_TENANT_UUID. An unattributed asset insert
-  // therefore landed silently in the default tenant instead of failing. Without the listener it is
-  // a NOT NULL violation on assets.tenant_id, which is what we want.
+  // No entity listener stamps the tenant, as on asset_groups. An unattributed asset insert is a
+  // NOT NULL violation on assets.tenant_id.
   //
-  // Nothing relies on it: every production create path resolves the tenant explicitly.
+  // Every production create path resolves the tenant explicitly:
   // EndpointService.createEndpoint takes it as a required parameter, the security platform and AI
   // target endpoints resolve it through TenantWriteScopeResolver, and background callers pass the
-  // tenant their own scope was opened for. The fixtures and composers stamp it too. The removal
-  // cost four test files where an Endpoint or a SecurityPlatform was built by hand and persisted
-  // straight through a repository.
+  // tenant their own scope was opened for. The fixtures and composers stamp it too.
   //
   // The table is SINGLE_TABLE with three discriminators (Endpoint, SecurityPlatform, and the bare
   // Asset an AI target is), so anything reasoning about "assets" has to cover all three.

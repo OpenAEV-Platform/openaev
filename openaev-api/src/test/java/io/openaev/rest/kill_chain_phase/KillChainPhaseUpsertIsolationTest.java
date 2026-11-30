@@ -137,7 +137,7 @@ class KillChainPhaseUpsertIsolationTest extends IntegrationTest {
   @Test
   @DisplayName("a write with no explicit attribution is refused, never attributed from the context")
   void writeWithoutExplicitAttributionIsRefused() {
-    // The entity carries no TenantBaseListener since activation: attribution is explicit, through
+    // The entity has no listener that stamps the tenant: attribution is explicit, through
     // TenantWriteScopeResolver on the endpoints and the resolved write tenant in the importer. A
     // save that forgets it must fail loudly rather than silently land on TenantContext's tenant,
     // which would mask the missing attribution and put the row on whatever tenant happened to be

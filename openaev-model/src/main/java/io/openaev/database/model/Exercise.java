@@ -40,8 +40,8 @@ import org.hibernate.annotations.*;
 @Entity
 @Table(name = "exercises")
 @EntityListeners(ModelBaseListener.class)
-// exercises is fully on v2 (statement inspector + can_access_tenant); no v1 @Filter, no
-// TenantBaseListener (#6434). A create path that forgets to stamp the tenant fails loudly
+// exercises is fully on v2 (statement inspector + can_access_tenant); no v1 @Filter
+// (#6434). A create path that forgets to stamp the tenant fails loudly
 // on the NOT NULL constraint of tenant_id.
 @Grantable(Grant.GRANT_RESOURCE_TYPE.SIMULATION)
 public class Exercise implements GrantableBase, TenantBase {

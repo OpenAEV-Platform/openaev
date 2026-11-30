@@ -106,7 +106,7 @@ public class GenericJsonApiImporter<T extends Base> {
             types);
     T toPersist = Optional.ofNullable(sanityCheck).map(check -> check.apply(entity)).orElse(entity);
 
-    // An activated table has a non-nullable tenant_id and no TenantBaseListener to fill it, so a
+    // An activated table has a non-nullable tenant_id that nothing fills implicitly, so a
     // row built reflectively here would insert with a null tenant. Attribute every built entity to
     // the resolved write tenant (the request scope), which the bundle has no say in.
     stampTenant(toPersist, writeTenantId);

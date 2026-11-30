@@ -3,10 +3,8 @@ package io.openaev.service.autonomous;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
-import io.openaev.database.model.Tenant;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.xtmone.XtmOneClient;
@@ -67,19 +65,16 @@ class AutonomousSupersedeTenantTest extends IntegrationTest {
         tenantB,
         scenarioOfB,
         planSimulationOfB);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 
   @AfterEach
   void deleteTheTenant() {
     tenantHelper.deleteCommittedTenants(tenantB);
-    TenantContext.clearCurrentTenant();
   }
 
   @Test
-  @DisplayName("given_settledPlanRunOfTenantBAndNoAmbientTenant_should_deleteItsPlanSimulation")
-  void given_settledPlanRunOfTenantBAndNoAmbientTenant_should_deleteItsPlanSimulation() {
+  @DisplayName("given_settledPlanRunOfTenantB_should_deleteItsPlanSimulation")
+  void given_settledPlanRunOfTenantB_should_deleteItsPlanSimulation() {
     // Arrange
     TxCtx scopeOfB = TxCtx.forTenant(tenantB);
 

@@ -133,8 +133,8 @@ Know which failures mean what:
 - the "create with no selector → 400" case is the reliable attribution red: it
   stays red until `TenantWriteScopeResolver` is wired. The attribution-under-
   path case may already be green before wiring: on `/api/tenants/{id}/...`
-  routes the v1 interceptor sets the thread-local and the v1 listener stamps
-  the right tenant. It stays green after wiring, so it is a valid case, just
+  routes the v1 interceptor sets the thread-local, and a writer that reads it
+  takes the right tenant. It stays green after wiring, so it is a valid case, just
   not a red signal.
 
 Two rules the validation run on `kill_chain_phases` proved the hard way:
