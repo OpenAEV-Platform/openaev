@@ -65,7 +65,9 @@ erDiagram
         varchar target_ip
         text prevention_status
         text detection_status
+{%- if feature_visible("LOGGING_EXPECTATION") %}
         text logging_status
+{%- endif %}
         timestamp executed_at
         text command "short; Read A skips it too"
         text terminal_output "heavy, TOASTed, never read by the graph"
