@@ -7,6 +7,8 @@ import static io.openaev.injectors.phishing.service.PhishingTrackingService.STEP
 import static io.openaev.injectors.phishing.service.PhishingTrackingService.STEP_SUBMITTED;
 import static io.openaev.injectors.phishing.service.PhishingTrackingService.UNCONFIRMED_OPEN_MESSAGE;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -19,9 +21,17 @@ import io.openaev.database.model.BaseInjectExpectation;
 import io.openaev.database.model.ContractOutputType;
 import io.openaev.database.model.PhishingResult;
 import io.openaev.database.model.Tenant;
+import io.openaev.service.phishing.PhishingLandingPagePublicLookupService;
+import io.openaev.utilstest.ConnectionWatchTestConfig;
 import java.sql.Timestamp;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -29,13 +39,18 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /**
@@ -49,6 +64,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @RecordApplicationEvents
+@Import(ConnectionWatchTestConfig.class)
 @DisplayName("Public phishing routes take the tenant of the tracking row from the request")
 class PhishingTrackingRoutesTenantTest extends IntegrationTest {
 
@@ -62,6 +78,9 @@ class PhishingTrackingRoutesTenantTest extends IntegrationTest {
   @Autowired private MockMvc mvc;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private ApplicationEvents events;
+
+  // Observation only, apart from the test that holds the requests at the same point
+  @MockitoSpyBean private PhishingLandingPagePublicLookupService landingPageLookup;
 
   private Seeded a;
   private Seeded b;
@@ -250,7 +269,221 @@ class PhishingTrackingRoutesTenantTest extends IntegrationTest {
     }
   }
 
+  @Nested
+  @DisplayName("Connections held by the hosted routes")
+  class HostedRouteConnections {
+
+    private String hostname;
+
+    @BeforeEach
+    void seedVerifiedDomain() {
+      hostname = "hosted-connections-" + UUID.randomUUID() + ".example.test";
+      jdbc.update(
+          "INSERT INTO custom_domains (custom_domain_id, custom_domain_hostname,"
+              + " custom_domain_status, custom_domain_verification_token,"
+              + " custom_domain_created_at, custom_domain_updated_at, tenant_id)"
+              + " VALUES (?, ?, 'VERIFIED', ?, now(), now(), ?)",
+          UUID.randomUUID().toString(),
+          hostname,
+          "token-" + UUID.randomUUID(),
+          b.tenant());
+    }
+
+    @AfterEach
+    void removeTheDomain() {
+      jdbc.update("DELETE FROM custom_domains WHERE custom_domain_hostname = ?", hostname);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"open", "page", "confirm", "submit", "domain-check"})
+    @DisplayName("given a known token or domain, should hold one connection at a time")
+    void given_knownTokenOrDomain_should_holdOneConnectionAtATime(String route) throws Exception {
+      // Arrange: a landing page that captures nothing, so the submission writes the tracking row
+      // only
+      jdbc.update(
+          "UPDATE phishing_landing_pages SET phishing_landing_page_capture_submitted_data = false"
+              + " WHERE tenant_id = ?",
+          b.tenant());
+      assertAmbientTenantIsTheDefaultOne();
+      MockHttpServletRequestBuilder request = hostedRequest(route, b.token());
+      ConnectionWatchTestConfig.reset();
+
+      // Act
+      mvc.perform(request.header("User-Agent", HUMAN_USER_AGENT))
+          .andExpect(status().is2xxSuccessful());
+
+      // Assert
+      assertThat(ConnectionWatchTestConfig.peakOnThisThread()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName(
+        "given a first submission that captures the credentials, should hold at most two"
+            + " connections: the credentials finding is recorded in a transaction of its own")
+    void given_submissionCapturingCredentials_should_holdAtMostTwoConnections() throws Exception {
+      // Arrange
+      assertAmbientTenantIsTheDefaultOne();
+      ConnectionWatchTestConfig.reset();
+
+      // Act
+      mvc.perform(hostedRequest("submit", b.token()).header("User-Agent", HUMAN_USER_AGENT))
+          .andExpect(status().isOk());
+
+      // Assert
+      assertThat(ConnectionWatchTestConfig.peakOnThisThread()).isLessThanOrEqualTo(2);
+      assertCompromisedAndCapturedInB();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("unknownTokenAnswers")
+    @DisplayName(
+        "given an unknown token or domain, should give the neutral answer of the route on one"
+            + " connection")
+    void given_unknownTokenOrDomain_should_giveTheNeutralAnswerOnOneConnection(
+        String route, int expectedStatus, String expectedBody) throws Exception {
+      // Arrange
+      assertAmbientTenantIsTheDefaultOne();
+      MockHttpServletRequestBuilder request =
+          hostedRequest(route, "tok-unknown-" + UUID.randomUUID());
+      ConnectionWatchTestConfig.reset();
+
+      // Act
+      MvcResult answer = mvc.perform(request.header("User-Agent", HUMAN_USER_AGENT)).andReturn();
+
+      // Assert
+      assertThat(answer.getResponse().getStatus()).isEqualTo(expectedStatus);
+      if (route.equals("open")) {
+        assertThat(answer.getResponse().getContentType()).isEqualTo(MediaType.IMAGE_GIF_VALUE);
+        assertThat(answer.getResponse().getContentAsByteArray()).isNotEmpty();
+      } else {
+        assertThat(answer.getResponse().getContentAsString()).isEqualTo(expectedBody);
+      }
+      assertThat(ConnectionWatchTestConfig.peakOnThisThread()).isEqualTo(1);
+    }
+
+    static Stream<Arguments> unknownTokenAnswers() {
+      return Stream.of(
+          Arguments.of("open", 200, ""),
+          Arguments.of("page", 200, ""),
+          Arguments.of("confirm", 204, ""),
+          Arguments.of("submit", 200, "{\"redirect_url\":null}"),
+          Arguments.of("domain-check", 404, ""));
+    }
+
+    private MockHttpServletRequestBuilder hostedRequest(String route, String token) {
+      return switch (route) {
+        case "open" -> get(HOSTED_URI + "/o/{token}", token);
+        case "page" -> get(HOSTED_URI + "/page/{token}", token);
+        case "confirm" ->
+            post(HOSTED_URI + "/confirm/{token}", token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"dwell_ms\":2300,\"webdriver\":false}");
+        case "submit" ->
+            post(HOSTED_URI + "/s/{token}", token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(CREDENTIALS);
+        default ->
+            get(HOSTED_URI + "/domain-check")
+                .param(
+                    "domain",
+                    token.equals(b.token())
+                        ? hostname
+                        : "unknown-" + UUID.randomUUID() + ".example.test");
+      };
+    }
+  }
+
+  @Nested
+  @DisplayName("Repeated submissions on one token")
+  class RepeatedSubmissions {
+
+    @Test
+    @DisplayName(
+        "given a submission recorded by another request after this one read the row, should treat"
+            + " this one as a repeat and capture nothing")
+    void given_submissionRecordedAfterTheRead_should_captureNothing() throws Exception {
+      // Arrange: the other request commits between the token read and the write of this one
+      assertAmbientTenantIsTheDefaultOne();
+      doAnswer(
+              call -> {
+                jdbc.update(
+                    "UPDATE phishing_results SET phishing_result_submitted_at = now()"
+                        + " WHERE phishing_result_token = ?",
+                    b.token());
+                return call.callRealMethod();
+              })
+          .when(landingPageLookup)
+          .byId(any(), any());
+
+      // Act
+      mvc.perform(
+              post(HOSTED_URI + "/s/{token}", b.token())
+                  .header("User-Agent", HUMAN_USER_AGENT)
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(CREDENTIALS))
+          .andExpect(status().isOk());
+
+      // Assert
+      assertThat(credentialFindings(b)).isZero();
+    }
+
+    @Test
+    @DisplayName(
+        "given two concurrent first submissions on one token, should answer both and capture the"
+            + " credentials once")
+    void given_twoConcurrentFirstSubmissions_should_captureTheCredentialsOnce() throws Exception {
+      // Arrange: both requests have read the row before either one writes
+      assertAmbientTenantIsTheDefaultOne();
+      CyclicBarrier bothHaveRead = new CyclicBarrier(2);
+      doAnswer(
+              call -> {
+                bothHaveRead.await(30, TimeUnit.SECONDS);
+                return call.callRealMethod();
+              })
+          .when(landingPageLookup)
+          .byId(any(), any());
+      ExecutorService requests = Executors.newFixedThreadPool(2);
+
+      // Act
+      try {
+        List<Future<MvcResult>> answers =
+            List.of(
+                requests.submit(() -> mvc.perform(concurrentSubmit("alice")).andReturn()),
+                requests.submit(() -> mvc.perform(concurrentSubmit("carol")).andReturn()));
+
+        // Assert
+        for (Future<MvcResult> answer : answers) {
+          MvcResult result = answer.get(60, TimeUnit.SECONDS);
+          assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        }
+      } finally {
+        requests.shutdownNow();
+      }
+      assertThat(credentialFindings(b)).isEqualTo(1);
+      assertThat(column(b.token(), "phishing_result_submitted_at")).isNotNull();
+    }
+
+    /**
+     * A first submission with its own username, so two captures make two findings and the count
+     * sees a capture the first-submission decision lets through.
+     */
+    private MockHttpServletRequestBuilder concurrentSubmit(String username) {
+      return post(HOSTED_URI + "/s/{token}", b.token())
+          .header("User-Agent", HUMAN_USER_AGENT)
+          .contentType(MediaType.APPLICATION_JSON)
+          .content("{\"username\":\"" + username + "\",\"password\":\"hunter2\"}");
+    }
+  }
+
   // -- ASSERT HELPERS (raw JDBC: the inspector never rewrites it) --
+
+  private int credentialFindings(Seeded seeded) {
+    return jdbc.queryForObject(
+        "SELECT count(*) FROM findings WHERE tenant_id = ? AND finding_type = ?",
+        Integer.class,
+        seeded.tenant(),
+        ContractOutputType.Credentials.name());
+  }
 
   private void assertCompromisedAndCapturedInB() {
     assertThat(playerScores(b)).hasSize(STEPS.size()).containsOnly(0.0);

@@ -22,6 +22,7 @@ import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -39,13 +40,14 @@ import org.springframework.web.bind.annotation.RestController;
  * an argument.
  *
  * <p>None of these routes carry a {@code {tenantId}} path segment, so {@code TxCtxArgumentResolver}
- * resolves every {@code ctx} parameter here to {@link TxCtx#missing()}, and the transaction aspect
- * locks that empty scope for the whole request. A lazy load of {@code phishing_landing_pages} (v2
- * isolation) must therefore never be touched directly from these methods: {@link #page} and {@link
- * #submit} resolve it explicitly through {@link PhishingLandingPagePublicLookupService}, scoped to
- * the one tenant {@link #resolveTenantAndAttributeEvents} already recovered from the token - same
- * shape as {@code domain-check} below, but narrowed to that single tenant since the token already
- * resolved it.
+ * resolves every {@code ctx} parameter here to {@link TxCtx#missing()}. The routes open no
+ * transaction of their own ({@code Propagation.SUPPORTS}): the token lookup and each write run in
+ * their own short transaction, one after the other, so a request holds one database connection at a
+ * time. A lazy load of {@code phishing_landing_pages} (v2 isolation) must never be touched directly
+ * from these methods: {@link #page} and {@link #submit} resolve it explicitly through {@link
+ * PhishingLandingPagePublicLookupService}, scoped to the one tenant {@link
+ * #resolveTenantAndAttributeEvents} already recovered from the token - same shape as {@code
+ * domain-check} below, but narrowed to that single tenant since the token already resolved it.
  *
  * <p>Registered under the {@code /api/hosted/**} prefix that {@code AppSecurityConfig} permits and
  * exempts from CSRF. The legacy {@code /api/phishing/tracking/**} endpoints remain for links in
@@ -77,7 +79,7 @@ public class HostedPublicApi extends RestBehavior {
 
   /** Open-tracking pixel embedded (invisibly) in the lure email. */
   @GetMapping(HOSTED_URI + "/o/{token}")
-  @Transactional
+  @Transactional(propagation = Propagation.SUPPORTS)
   @AccessControl(skipRBAC = true)
   public ResponseEntity<byte[]> open(
       TxCtx ctx, @PathVariable String token, HttpServletRequest request) {
@@ -95,7 +97,7 @@ public class HostedPublicApi extends RestBehavior {
    * (see {@link #confirm}); a fetch identified as an automated probe is only logged, never scored.
    */
   @GetMapping(HOSTED_URI + "/page/{token}")
-  @Transactional
+  @Transactional(propagation = Propagation.SUPPORTS)
   @AccessControl(skipRBAC = true)
   public PhishingLandingPageReader page(
       TxCtx ctx, @PathVariable String token, HttpServletRequest request) {
@@ -129,7 +131,7 @@ public class HostedPublicApi extends RestBehavior {
    * could react) are logged as automated and never scored.
    */
   @PostMapping(HOSTED_URI + "/confirm/{token}")
-  @Transactional
+  @Transactional(propagation = Propagation.SUPPORTS)
   @AccessControl(skipRBAC = true)
   public ResponseEntity<Void> confirm(
       TxCtx ctx,
@@ -152,7 +154,7 @@ public class HostedPublicApi extends RestBehavior {
 
   /** Records the credentials submitted by the victim and returns the configured redirect URL. */
   @PostMapping(HOSTED_URI + "/s/{token}")
-  @Transactional
+  @Transactional(propagation = Propagation.SUPPORTS)
   @AccessControl(skipRBAC = true)
   public Map<String, String> submit(
       TxCtx ctx,
@@ -189,7 +191,7 @@ public class HostedPublicApi extends RestBehavior {
    * a VERIFIED custom domain, 404 otherwise. No token, no tenant - a pure hostname allow-list gate.
    */
   @GetMapping(HOSTED_URI + "/domain-check")
-  @Transactional
+  @Transactional(propagation = Propagation.SUPPORTS)
   @AccessControl(skipRBAC = true)
   public ResponseEntity<Void> domainCheck(TxCtx ctx, @RequestParam("domain") String domain) {
     return customDomainService.isHostnameVerified(domain)
