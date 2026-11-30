@@ -16,7 +16,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 public abstract class AbstractConnectorService<
     T extends BaseConnectorEntity & TenantIdBase, Output> {
@@ -78,17 +77,18 @@ public abstract class AbstractConnectorService<
         .orElse(null);
   }
 
-  private Map<String, ConnectorInstance> mapInstancesByConnectorId(
-      List<ConnectorInstance> instances) {
-    Map<String, ConnectorInstance> map = new HashMap<>();
-    instances.forEach(
-        instance -> {
-          String connectorId = getConnectorIdFromInstance(instance);
-          if (connectorId != null) {
-            map.put(connectorId, instance);
-          }
-        });
-    return map;
+  /**
+   * A connector of one tenant: a built-in connector has the same id in every tenant, so the id
+   * alone names several connectors when a request spans several tenants.
+   */
+  private record TenantConnector(String tenantId, String connectorId) {}
+
+  private void putInstance(
+      Map<TenantConnector, ConnectorInstance> map, String tenantId, ConnectorInstance instance) {
+    String connectorId = getConnectorIdFromInstance(instance);
+    if (connectorId != null) {
+      map.put(new TenantConnector(tenantId, connectorId), instance);
+    }
   }
 
   private Output toConnectorOutput(T connector, ConnectorInstance instance) {
@@ -111,8 +111,10 @@ public abstract class AbstractConnectorService<
   }
 
   private Output toExistingConnectorOutput(
-      T connector, Map<String, ConnectorInstance> instanceMap) {
-    return toConnectorOutput(connector, instanceMap.get(connector.getId()));
+      T connector, Map<TenantConnector, ConnectorInstance> instanceMap) {
+    return toConnectorOutput(
+        connector,
+        instanceMap.get(new TenantConnector(connector.getTenantId(), connector.getId())));
   }
 
   private T createExternalConnector(String collectorId, ConnectorInstancePersisted instance) {
@@ -148,21 +150,17 @@ public abstract class AbstractConnectorService<
         .findFirst();
   }
 
-  private Map<String, ConnectorInstance> buildInstanceMap(Collection<String> tenantIds) {
-    List<ConnectorInstancePersisted> instancesPersisted =
-        this.connectorInstanceService.getAllConnectorInstancesPersistedByConnectorType(
-            connectorType);
-    List<ConnectorInstanceInMemory> instancesInMemory =
-        tenantIds.stream()
-            .flatMap(
-                tenantId ->
-                    this.connectorInstanceService
-                        .getConnectorInstancesInMemoryByConnectorType(connectorType, tenantId)
-                        .stream())
-            .toList();
-    return mapInstancesByConnectorId(
-        Stream.concat(instancesPersisted.stream(), instancesInMemory.stream())
-            .collect(Collectors.toList()));
+  private Map<TenantConnector, ConnectorInstance> buildInstanceMap(Collection<String> tenantIds) {
+    Map<TenantConnector, ConnectorInstance> map = new HashMap<>();
+    this.connectorInstanceService
+        .getAllConnectorInstancesPersistedByConnectorType(connectorType)
+        .forEach(instance -> putInstance(map, instance.getTenant().getId(), instance));
+    tenantIds.forEach(
+        tenantId ->
+            this.connectorInstanceService
+                .getConnectorInstancesInMemoryByConnectorType(connectorType, tenantId)
+                .forEach(instance -> putInstance(map, tenantId, instance)));
+    return map;
   }
 
   /**
@@ -225,26 +223,28 @@ public abstract class AbstractConnectorService<
    */
   protected Iterable<Output> buildConnectorsOutput(
       Collection<String> tenantIds, List<T> connectors, boolean includeNext) {
-    Map<String, ConnectorInstance> instancesByConnectorIdMap = buildInstanceMap(tenantIds);
+    Map<TenantConnector, ConnectorInstance> instancesByConnectorMap = buildInstanceMap(tenantIds);
 
     List<Output> result = new ArrayList<>();
 
     // Add existing collectors
     connectors.forEach(
-        connector -> result.add(toExistingConnectorOutput(connector, instancesByConnectorIdMap)));
+        connector -> result.add(toExistingConnectorOutput(connector, instancesByConnectorMap)));
 
     if (includeNext) {
       // Add new connectors from instances, these collectors are waiting to be deployed
-      Set<String> existingConnectorsIds =
-          connectors.stream().map(BaseConnectorEntity::getId).collect(Collectors.toSet());
-      instancesByConnectorIdMap.entrySet().stream()
-          .filter(
-              entry -> entry.getKey() != null && !existingConnectorsIds.contains(entry.getKey()))
+      Set<TenantConnector> existingConnectors =
+          connectors.stream()
+              .map(connector -> new TenantConnector(connector.getTenantId(), connector.getId()))
+              .collect(Collectors.toSet());
+      instancesByConnectorMap.entrySet().stream()
+          .filter(entry -> !existingConnectors.contains(entry.getKey()))
           .filter(entry -> entry.getValue() instanceof ConnectorInstancePersisted)
           .map(entry -> Map.entry(entry.getKey(), (ConnectorInstancePersisted) entry.getValue()))
           .forEach(
               entry -> {
-                T newConnector = createExternalConnector(entry.getKey(), entry.getValue());
+                T newConnector =
+                    createExternalConnector(entry.getKey().connectorId(), entry.getValue());
                 result.add(
                     mapToOutput(
                         newConnector,

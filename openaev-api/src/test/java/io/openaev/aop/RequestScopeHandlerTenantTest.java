@@ -12,6 +12,7 @@ import static io.openaev.search.FullTextSearchApi.GLOBAL_SEARCH_URI;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static io.openaev.utils.fixtures.ScenarioFixture.createDefaultCrisisScenario;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasItem;
 import static org.mockito.Mockito.mock;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -206,10 +207,14 @@ class RequestScopeHandlerTenantTest extends IntegrationTest {
   @WithMockUser(isAdmin = true)
   class ConnectorInstanceLookup {
 
+    private ConnectorInstanceInMemory instanceOfA;
     private ConnectorInstanceInMemory instanceOfB;
 
     @AfterEach
     void forgetInstance() {
+      if (instanceOfA != null) {
+        managerFactory.getManager(tenantA).getSpawnedIntegrations().remove(instanceOfA);
+      }
       if (instanceOfB != null) {
         managerFactory.getManager(tenantB).getSpawnedIntegrations().remove(instanceOfB);
       }
@@ -245,14 +250,42 @@ class RequestScopeHandlerTenantTest extends IntegrationTest {
                   .value(hasItem(true)));
     }
 
+    @Test
+    @DisplayName(
+        "given a built-in injector of A and of B with their own instances should describe each row"
+            + " with its own instance when the header selects both")
+    void given_sameInjectorIdInAAndB_should_describeEachRowWithItsOwnInstance() throws Exception {
+      // Arrange
+      String injectorId = UUID.randomUUID().toString();
+      injectorIn(tenantA, injectorId);
+      injectorIn(tenantB, injectorId);
+      instanceOfA = inMemoryInstanceIn(tenantA, injectorId);
+      instanceOfB = inMemoryInstanceIn(tenantB, injectorId);
+
+      // Act + Assert
+      mvc.perform(selecting(get(INJECT0R_URI), tenantA + "," + tenantB))
+          .andExpect(status().isOk())
+          .andExpect(
+              jsonPath(
+                      "$[?(@.injector_id == '"
+                          + injectorId
+                          + "')].connector_instance"
+                          + ".connector_instance_id")
+                  .value(containsInAnyOrder(instanceOfA.getId(), instanceOfB.getId())));
+    }
+
     private String injectorIn(String tenantId) {
+      return injectorIn(tenantId, UUID.randomUUID().toString());
+    }
+
+    private String injectorIn(String tenantId, String injectorId) {
       Injector injector =
           InjectorFixture.createInjector(
-              UUID.randomUUID().toString(), "handler-tenant-injector", "handler-tenant-type");
+              injectorId, "handler-tenant-injector", "handler-tenant-type");
       injector.setTenantId(tenantId);
-      String injectorId = injectorRepository.save(injector).getId();
+      String savedId = injectorRepository.save(injector).getId();
       entityManager.flush();
-      return injectorId;
+      return savedId;
     }
 
     private ConnectorInstanceInMemory inMemoryInstanceIn(String tenantId, String injectorId) {
