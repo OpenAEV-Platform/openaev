@@ -1719,7 +1719,7 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
       assertThat(JsonPath.<String>read(body, "$.content[0].finding_assets[0].asset_id"))
           .isEqualTo(savedEndpoint.getId());
       assertThat(JsonPath.<String>read(body, "$.content[0].finding_assets[0].asset_type"))
-          .isEqualTo(savedEndpoint.getType());
+          .isEqualTo(AssetType.Values.ENDPOINT_TYPE);
       assertThat(JsonPath.<String>read(body, "$.content[0].finding_asset_groups[0].asset_group_id"))
           .isEqualTo(savedAssetGroup.getId());
       assertThat(JsonPath.<String>read(body, "$.content[0].finding_inject.inject_id"))

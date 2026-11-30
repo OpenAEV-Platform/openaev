@@ -52,6 +52,7 @@ public class FindingService {
   private final AssetRepository assetRepository;
   private final TeamRepository teamRepository;
   private final UserRepository userRepository;
+  private final FindingAssetGroupFilterResolver assetGroupFilterResolver;
 
   // -- CRUD --
 
@@ -102,7 +103,7 @@ public class FindingService {
         (specification, pageable) ->
             this.findingRepository.findAll(
                 scope.and(FindingSpecification.matching(specification)), pageable),
-        searchPaginationInput,
+        this.assetGroupFilterResolver.resolve(searchPaginationInput),
         Finding.class);
   }
 
