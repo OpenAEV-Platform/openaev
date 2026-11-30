@@ -118,10 +118,8 @@ class SecurityCoverageInjectServiceWriteTenantContractTest extends IntegrationTe
                 + " resolved for the scenario's own tenant")
         .isEqualTo(1L);
 
-    // The inject's own tenant_id must be the scenario's tenant, not whatever the caller's ambient
-    // TenantContext happened to carry: TenantBaseListener only stamps a tenant when none is set
-    // explicitly, so an unset tenant here would silently land in the ambient default instead of
-    // the scenario's own (non-default) tenant.
+    // The inject's own tenant_id is the scenario's tenant, set by the creator from its parent; an
+    // inject that names no tenant is refused by the NOT NULL column.
     Number placeholderInjectInScenarioTenant =
         (Number)
             entityManager

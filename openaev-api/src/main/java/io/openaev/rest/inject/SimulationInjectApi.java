@@ -362,7 +362,7 @@ public class SimulationInjectApi extends RestBehavior {
             .injectorContractByIdInTenant(input.getInjectorContract(), exercise.getTenant().getId())
             .orElseThrow(() -> new ElementNotFoundException("Threat arsenal item not found"));
     Injector injector = injectUtils.resolveInjector(input.getInjectorId(), injectorContract);
-    Inject inject = input.toInject(injectorContract, injector);
+    Inject inject = input.toInject(exercise.getTenant(), injectorContract, injector);
     inject.setUser(
         this.userRepository
             .findById(currentUser().getId())

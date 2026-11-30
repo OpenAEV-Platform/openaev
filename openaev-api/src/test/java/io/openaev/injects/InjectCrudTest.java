@@ -8,6 +8,7 @@ import io.openaev.database.model.Inject;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.ExerciseRepository;
 import io.openaev.database.repository.InjectRepository;
+import io.openaev.utils.InjectUtils;
 import io.openaev.utils.fixtures.InjectorContractFixture;
 import io.openaev.utilstest.RabbitMQTestListener;
 import java.util.List;
@@ -43,7 +44,7 @@ class InjectCrudTest extends IntegrationTest {
     Inject inject = new Inject();
     inject.setTitle("test");
     inject.setInjectorContract(injectorContractFixture.getWellKnownSingleEmailContract());
-    inject.setExercise(exerciseCreated);
+    InjectUtils.attachToExercise(inject, exerciseCreated);
     inject.setDependsDuration(0L);
 
     // -- EXECUTE --
