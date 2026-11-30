@@ -41,8 +41,8 @@ propose an alternative, or reopen one of its decisions, in code, in a pull reque
 comment. The decisions below are settled:
 
 - the identity is Type + normalized Value + Location, per tenant; the inject is not part of it;
-- a location is one asset or one user (phishing), never a set of assets; team-only findings were attached to each
-  user of the team, and teams are not locations;
+- a location is one asset or one user (phishing), never a team or an asset group; team-only findings were attached
+  to each user of the team;
 - no legacy model is kept in parallel and no feature flag exists for this refactor: every reader moves to the new
   model, and existing dashboards and API read it directly;
 - deleting an inject sets the inject of its occurrences to null: neither the occurrence nor the finding is deleted;
