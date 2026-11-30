@@ -71,8 +71,10 @@ any conflict as blocking.
   detection on the same location is one finding.
 - **Occurrences**: the inject is no longer part of the identity. Each detection is a `FindingOccurrence` (inject,
   field) of the finding. Readers reach injects, simulations and scenarios through the occurrences.
-- **Single write path**: `FindingRecordingService` is the only entry point that writes findings. Never save a
-  `Finding` from another service.
+- **Single write path**: every write goes through `FindingService` (`rest/finding`):
+  `recordFindingsByInject` for detections, `generateFindings` for a structured output. It delegates to
+  `FindingRecordingService`, the only writer, and retries once when two batches create the same row; never call
+  `FindingRecordingService` directly, and never save a `Finding` from another service.
 - **First seen / Last seen**: computed from the execution date of the injects of the occurrences, never from
   `updated_at`.
 
