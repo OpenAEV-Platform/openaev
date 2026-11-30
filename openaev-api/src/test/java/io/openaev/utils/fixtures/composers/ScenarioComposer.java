@@ -1,6 +1,5 @@
 package io.openaev.utils.fixtures.composers;
 
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.ScenarioRepository;
 import io.openaev.service.scenario.ScenarioService;
@@ -29,6 +28,11 @@ public class ScenarioComposer extends ComposerBase<Scenario> {
 
     public Composer(Scenario scenario) {
       this.scenario = scenario;
+    }
+
+    public Composer withTenant(Tenant tenant) {
+      this.scenario.setTenant(tenant);
+      return this;
     }
 
     public Composer withInjects(List<InjectComposer.Composer> injectComposers) {
@@ -81,10 +85,10 @@ public class ScenarioComposer extends ComposerBase<Scenario> {
 
     @Override
     public Composer persist() {
-      // The listener now fails fast on an unattributed write; stamp the ambient tenant here when
-      // the caller left it unset, mirroring EndpointComposer and SecurityPlatformComposer.
+      // An unattributed write fails on the not-null tenant column: a row the test left without a
+      // tenant takes the default one. withTenant, or a tenant set on the entity, attributes it.
       if (scenario.getTenant() == null) {
-        scenario.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+        scenario.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
       }
       // The scenario is saved, then saved again by createScenario: that second write is an UPDATE,
       // which must run in the scenario's tenant scope.

@@ -177,20 +177,23 @@ class BatchingInjectStatusServiceTenantScopeTest extends IntegrationTest {
   }
 
   private String seedPendingInject(String tenantId) {
-    TenantContext.setCurrentTenant(tenantId);
     String[] injectId = new String[1];
     rowTenantScope.write(
         tenantId,
         () -> {
-          InjectorContract contract = injectorContractFixture.getWellKnownSingleEmailContract();
+          InjectorContract contract =
+              injectorContractFixture.getWellKnownSingleEmailContract(tenantId);
+          Tenant tenant = new Tenant(tenantId);
           InjectComposer.Composer injectC =
               injectComposer
                   .forInject(InjectFixture.createInject(contract, "cb-scope-probe"))
+                  .withTenant(tenant)
                   .withInjectStatus(
                       injectStatusComposer.forInjectStatus(
                           InjectStatusFixture.createPendingInjectStatus()));
           exerciseComposer
               .forExercise(ExerciseFixture.createDefaultExercise())
+              .withTenant(tenant)
               .withInjects(List.of(injectC))
               .persist();
           injectId[0] = injectC.get().getId();

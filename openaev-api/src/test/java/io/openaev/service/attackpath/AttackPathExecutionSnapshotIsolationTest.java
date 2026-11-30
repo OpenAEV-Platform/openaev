@@ -12,6 +12,7 @@ import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectExpectationResult;
+import io.openaev.database.model.Injector;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Payload;
 import io.openaev.database.model.PreventionInjectExpectation;
@@ -43,6 +44,7 @@ import io.openaev.utils.fixtures.composers.StepComposer;
 import io.openaev.utils.fixtures.composers.WorkflowComposer;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -314,7 +316,6 @@ class AttackPathExecutionSnapshotIsolationTest extends IntegrationTest {
     // their own @BeforeEach, and a fixed id would collide with the previous test's row if its
     // @AfterEach cleanup ever lagged, causing a flaky duplicate-key failure unrelated to isolation.
     String suffix = suffixPrefix + "-" + UUID.randomUUID();
-    TenantContext.setCurrentTenant(tenant.getId());
 
     // The graph is written in the scope of the tenant that owns it, in one transaction.
     Graph graph =
@@ -331,6 +332,7 @@ class AttackPathExecutionSnapshotIsolationTest extends IntegrationTest {
                   AgentFixture.createDefaultAgentSession(
                       executorFixture.getDefaultExecutor(tenant.getId()));
               agent.setId("agt-" + suffix);
+              agent.setTenant(tenant);
               agent.setAsset(endpoint);
               agent.setExecutedByUser("agent-" + suffix);
               endpointComposer
@@ -343,13 +345,16 @@ class AttackPathExecutionSnapshotIsolationTest extends IntegrationTest {
               Payload payload =
                   payloadComposer
                       .forPayload(PayloadFixture.createDefaultCommand())
+                      .withTenant(tenant)
                       .withDetectionRemediation(
                           detectionRemediationComposer
                               .forDetectionRemediation(remediation)
                               .withSecurityPlatform(
-                                  securityPlatformComposer.forSecurityPlatform(
-                                      SecurityPlatformFixture.createDefault(
-                                          "EDR platform " + suffix, "EDR"))))
+                                  securityPlatformComposer
+                                      .forSecurityPlatform(
+                                          SecurityPlatformFixture.createDefault(
+                                              "EDR platform " + suffix, "EDR"))
+                                      .withTenant(tenant)))
                       .persist()
                       .get();
 
@@ -357,6 +362,12 @@ class AttackPathExecutionSnapshotIsolationTest extends IntegrationTest {
               exercise.setId(simulationId);
 
               InjectorContract contract = InjectorContractFixture.createDefaultInjectorContract();
+              // The fixture links an injector of the default tenant: re-link it in the tenant.
+              List<Injector> injectors = new ArrayList<>(contract.getInjectors());
+              contract.clearInjectors();
+              contract.setTenant(tenant);
+              injectors.forEach(injector -> injector.setTenantId(tenant.getId()));
+              contract.addInjectors(injectors);
               contract.setNeedsExecutor(true);
               contract.setPayload(payload);
 
@@ -377,7 +388,9 @@ class AttackPathExecutionSnapshotIsolationTest extends IntegrationTest {
               workflowComposer
                   .forWorkflow(WorkflowFixture.getDefaultWorkflowTemplate())
                   .withSimulation(
-                      exerciseComposer.forExercise(ExerciseFixture.createDefaultExercise()))
+                      exerciseComposer
+                          .forExercise(ExerciseFixture.createDefaultExercise())
+                          .withTenant(tenant))
                   .withStep(templateComposer)
                   .withStep(stepComposer.forStep(step).withStepTemplate(templateComposer))
                   .persist();
@@ -387,8 +400,6 @@ class AttackPathExecutionSnapshotIsolationTest extends IntegrationTest {
     Agent agent = graph.agent();
     Inject inject = graph.inject();
     Step step = graph.step();
-
-    TenantContext.clearCurrentTenant();
 
     runAsTheExecutorWould(() -> ingestionService.onRun(inject, step, "cme"));
 

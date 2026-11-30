@@ -22,6 +22,7 @@ import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectDocument;
 import io.openaev.database.model.Injection;
+import io.openaev.database.model.Injector;
 import io.openaev.database.model.Tenant;
 import io.openaev.execution.ExecutableInject;
 import io.openaev.executors.InjectorContext;
@@ -37,6 +38,7 @@ import io.openaev.utils.fixtures.DocumentFixture;
 import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.InjectFixture;
 import io.openaev.utils.fixtures.InjectorContractFixture;
+import io.openaev.utils.fixtures.InjectorFixture;
 import io.openaev.utils.fixtures.composers.DocumentComposer;
 import io.openaev.utils.fixtures.composers.InjectComposer;
 import io.openaev.utils.fixtures.composers.InjectorContractComposer;
@@ -454,21 +456,25 @@ class DocumentAttachmentScopeTest extends IntegrationTest {
     // Build the inject (and its same-tenant attachment) under a tenant the caller is a member of,
     // so the prefixed export route authorises and the same-tenant attachment resolves under it.
     String tenantA = createTenant("attach-export-a");
-    tenantHelper.switchToTenant(tenantA, entityManager);
     PlainTextFile inScopeFile =
         new PlainTextFile("attach-export-" + UUID.randomUUID(), UUID.randomUUID() + ".txt");
     Document inScopeDocument = DocumentFixture.getDocument(inScopeFile);
-    // documents is v2-active: the fixture stamps the default tenant, so attribute the in-scope
-    // attachment to tenantA explicitly instead of relying on the removed listener + switchToTenant.
+    // documents is v2-active: the fixture stamps the default tenant, so the in-scope attachment
+    // is attributed to tenantA explicitly.
     inScopeDocument.setTenant(new Tenant(tenantA));
     DocumentComposer.Composer inScopeDoc =
         documentComposer.forDocument(inScopeDocument).withInMemoryFile(inScopeFile);
+    Injector injector = InjectorFixture.createDefaultPayloadInjector();
+    injector.setTenantId(tenantA);
     Inject inject =
         injectComposer
             .forInject(InjectFixture.getDefaultInject())
+            .withTenant(new Tenant(tenantA))
             .withInjectorContract(
-                injectorContractComposer.forInjectorContract(
-                    InjectorContractFixture.createDefaultInjectorContract()))
+                injectorContractComposer
+                    .forInjectorContract(InjectorContractFixture.createDefaultInjectorContract())
+                    .withTenant(new Tenant(tenantA))
+                    .withInjector(injector))
             .withDocument(inScopeDoc)
             .persist()
             .get();

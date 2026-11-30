@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Agent;
@@ -12,6 +11,7 @@ import io.openaev.database.model.AssetAgentJob;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Inject;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.AssetAgentJobRepository;
 import io.openaev.database.specification.AssetAgentJobSpecification;
 import io.openaev.utils.fixtures.AgentFixture;
@@ -56,9 +56,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
  *
  * <p>NOT {@code @Transactional}: {@link TenantScopedTransaction#execute} refuses to open inside an
  * already-active transaction (see its javadoc; {@code AssetGroupBackgroundIsolationTest} is the
- * reference pattern this follows). Seeding sets the ambient v1 {@link TenantContext} explicitly and
- * uses the ordinary composers, exactly like {@code IntegrationTest}'s own base setup; cleanup goes
- * through an auto-committing {@link JdbcTemplate}.
+ * reference pattern this follows). Seeding names the tenant of each row on the ordinary composers;
+ * cleanup goes through an auto-committing {@link JdbcTemplate}.
  */
 @WithMockUser(isAdmin = true)
 @DisplayName("asset_agent_jobs deletion (WorkflowEndService) tenant scope")
@@ -93,52 +92,50 @@ class AssetAgentJobDeletionScopeTest extends IntegrationTest {
           "asset-agent-job-scope-" + id);
     }
 
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      // Each fixture is committed in the scope of the tenant that owns it, so the next one reads
-      // it.
-      TxCtx scope = TxCtx.forTenant(tenantId);
-      Exercise simulation =
-          tenantTx.execute(
-              scope,
-              () ->
-                  exerciseComposer
-                      .forExercise(ExerciseFixture.createDefaultExercise())
-                      .persist()
-                      .get());
-      simulationId = simulation.getId();
-      Inject inject =
-          tenantTx.execute(
-              scope,
-              () ->
-                  injectComposer
-                      .forInject(InjectFixture.getDefaultInject())
-                      .withExercise(exerciseComposer.forExercise(simulation))
-                      .persist()
-                      .get());
-      Endpoint endpoint =
-          tenantTx.execute(
-              scope,
-              () -> endpointComposer.forEndpoint(EndpointFixture.createEndpoint()).persist().get());
-      agentExternalReference = "scope-test-" + UUID.randomUUID();
-      Agent agent =
-          tenantTx.execute(
-              scope,
-              () ->
-                  agentComposer
-                      .forAgent(AgentFixture.createAgent(endpoint, agentExternalReference))
-                      .persist()
-                      .get());
-      AssetAgentJob job = new AssetAgentJob();
-      job.setCommand("whoami");
-      job.setAgent(agent);
-      job.setInject(inject);
-      job.setTenant(simulation.getTenant());
-      job.setCreatedAt(Instant.now());
-      assetAgentJobId = tenantTx.execute(scope, () -> assetAgentJobRepository.save(job)).getId();
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    // Each fixture is committed in the scope of the tenant that owns it, so the next one reads it.
+    Tenant owner = new Tenant(tenantId);
+    TxCtx scope = TxCtx.forTenant(tenantId);
+    Exercise simulation =
+        tenantTx.execute(
+            scope,
+            () ->
+                exerciseComposer
+                    .forExercise(ExerciseFixture.createDefaultExercise())
+                    .withTenant(owner)
+                    .persist()
+                    .get());
+    simulationId = simulation.getId();
+    Inject inject =
+        tenantTx.execute(
+            scope,
+            () ->
+                injectComposer
+                    .forInject(InjectFixture.getDefaultInject())
+                    .withTenant(owner)
+                    .withExercise(exerciseComposer.forExercise(simulation))
+                    .persist()
+                    .get());
+    Endpoint endpoint =
+        tenantTx.execute(
+            scope,
+            () ->
+                endpointComposer
+                    .forEndpoint(EndpointFixture.createEndpoint())
+                    .withTenant(owner)
+                    .persist()
+                    .get());
+    agentExternalReference = "scope-test-" + UUID.randomUUID();
+    Agent agentToSave = AgentFixture.createAgent(endpoint, agentExternalReference);
+    agentToSave.setTenant(owner);
+    Agent agent =
+        tenantTx.execute(scope, () -> agentComposer.forAgent(agentToSave).persist().get());
+    AssetAgentJob job = new AssetAgentJob();
+    job.setCommand("whoami");
+    job.setAgent(agent);
+    job.setInject(inject);
+    job.setTenant(simulation.getTenant());
+    job.setCreatedAt(Instant.now());
+    assetAgentJobId = tenantTx.execute(scope, () -> assetAgentJobRepository.save(job)).getId();
   }
 
   @AfterEach

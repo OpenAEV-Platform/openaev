@@ -51,24 +51,22 @@ class FindingServiceTest extends IntegrationTest {
   @WithMockUser
   class TenantIsolation {
 
-    // Switching tenants moves the v1 thread-local, which drives the injects this suite
-    // creates, and the v2 GUC, which findings
-    // read through. Setting only the v1 side left this class asserting an isolation nothing
-    // enforced: notBeReadableFromTenantY passed because, with an empty scope, NOTHING is
-    // readable, including tenant X's own rows.
-    private void switchToTenant(String tenantId) {
+    // Moving to a tenant sets the v2 GUC, which findings read through. With an empty scope
+    // NOTHING is readable, including tenant X's own rows, so notBeReadableFromTenantY would pass
+    // without asserting an isolation.
+    private void scopeToTenant(String tenantId) {
       entityManager.flush();
       entityManager.clear();
-      TenantContext.setCurrentTenant(tenantId);
       tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(tenantId));
     }
 
     private Finding createFindingInTenant(String tenantId) {
       String previousTenant = TenantContext.getCurrentTenant();
       try {
-        switchToTenant(tenantId);
+        scopeToTenant(tenantId);
 
         Inject inject = getDefaultInject();
+        inject.setTenant(new Tenant(tenantId));
         inject = injectRepository.save(inject);
 
         Finding finding = new Finding();
@@ -81,7 +79,7 @@ class FindingServiceTest extends IntegrationTest {
 
         return findingRepository.save(finding);
       } finally {
-        switchToTenant(previousTenant);
+        scopeToTenant(previousTenant);
       }
     }
 
@@ -93,7 +91,7 @@ class FindingServiceTest extends IntegrationTest {
       String tenantY = UUID.randomUUID().toString();
 
       Finding finding = createFindingInTenant(tenantX);
-      switchToTenant(tenantY);
+      scopeToTenant(tenantY);
 
       // -------- Act & Assert --------
       assertThrows(
@@ -108,7 +106,7 @@ class FindingServiceTest extends IntegrationTest {
       String tenantX = Tenant.DEFAULT_TENANT_UUID;
       Finding finding = createFindingInTenant(tenantX);
 
-      switchToTenant(tenantX);
+      scopeToTenant(tenantX);
 
       // -------- Act --------
       Finding result = findingService.finding(TxCtx.forTenant(tenantX), finding.getId());
@@ -125,7 +123,7 @@ class FindingServiceTest extends IntegrationTest {
       String tenantY = UUID.randomUUID().toString();
 
       Finding findingInTenantX = createFindingInTenant(tenantX);
-      switchToTenant(tenantY);
+      scopeToTenant(tenantY);
 
       // -------- Act --------
       List<Finding> findings = findingService.findings();

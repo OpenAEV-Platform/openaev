@@ -1,6 +1,5 @@
 package io.openaev.utils.fixtures.composers;
 
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.AttackPattern;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.AttackPatternRepository;
@@ -18,6 +17,11 @@ public class AttackPatternComposer extends ComposerBase<AttackPattern> {
       this.attackPattern = attackPattern;
     }
 
+    public Composer withTenant(Tenant tenant) {
+      this.attackPattern.setTenant(tenant);
+      return this;
+    }
+
     public Composer withId(String id) {
       this.attackPattern.setId(id);
       return this;
@@ -25,10 +29,10 @@ public class AttackPatternComposer extends ComposerBase<AttackPattern> {
 
     @Override
     public AttackPatternComposer.Composer persist() {
-      // The listener now fails fast on an unattributed write; stamp the ambient tenant here when
-      // the caller left it unset, mirroring EndpointComposer and SecurityPlatformComposer.
+      // An unattributed write fails on the not-null tenant column: a row the test left without a
+      // tenant takes the default one. withTenant, or a tenant set on the entity, attributes it.
       if (attackPattern.getTenant() == null) {
-        attackPattern.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+        attackPattern.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
       }
       attackPatternRepository.save(attackPattern);
       return this;

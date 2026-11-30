@@ -221,10 +221,9 @@ class FindingSearchApiTest extends IntegrationTest {
     }
 
     private TestData createFindingDataInTenant(String tenantId) {
-      tenantIsolationHelper.switchToTenant(tenantId, entityManager);
-
+      Tenant tenant = new Tenant(tenantId);
       EndpointComposer.Composer endpointWrapper =
-          endpointComposer.forEndpoint(EndpointFixture.createEndpoint());
+          endpointComposer.forEndpoint(EndpointFixture.createEndpoint()).withTenant(tenant);
       FindingComposer.Composer findingWrapper =
           findingComposer
               .forFinding(FindingFixture.createDefaultTextFindingWithRandomValue())
@@ -233,17 +232,20 @@ class FindingSearchApiTest extends IntegrationTest {
       InjectComposer.Composer injectWrapper =
           injectComposer
               .forInject(InjectFixture.getDefaultInject())
+              .withTenant(tenant)
               .withEndpoint(endpointWrapper)
               .withFinding(findingWrapper);
 
       ExerciseComposer.Composer simulationWrapper =
           exerciseComposer
               .forExercise(ExerciseFixture.createFinishedAttackExercise())
+              .withTenant(tenant)
               .withInject(injectWrapper);
 
       Scenario scenario =
           scenarioComposer
               .forScenario(ScenarioFixture.getScenario())
+              .withTenant(tenant)
               .withSimulation(simulationWrapper)
               .persist()
               .get();

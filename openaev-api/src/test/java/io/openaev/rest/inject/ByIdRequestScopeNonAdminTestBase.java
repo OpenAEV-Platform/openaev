@@ -69,38 +69,30 @@ abstract class ByIdRequestScopeNonAdminTestBase extends ByIdRequestScopeTestBase
       Grant.GRANT_RESOURCE_TYPE resourceType,
       Grant.GRANT_TYPE grantType) {
     tenantHelper.attachCurrentUserToTenant(tenantId);
-    String previousTenant =
-        TenantContext.hasCurrentTenant() ? TenantContext.getCurrentTenant() : null;
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      new TransactionTemplate(transactionManager)
-          .executeWithoutResult(
-              status -> {
-                // The role of the tenant is a row of an active table: written in its scope only
-                tenantScopedTransaction.setScopeOnCurrentTransaction(TxCtx.forTenant(tenantId));
-                User user = testUserHolder.get();
-                TenantRoleComposer.Composer roleComposer =
-                    tenantRoleComposer.forRole(TenantRoleFixture.getRole(Set.of()));
-                var group = TenantGroupFixture.getGroup();
-                group.setUsers(List.of(user));
-                GrantComposer.Composer grant =
-                    grantComposer.forGrant(
-                        GrantFixture.getGrant(resourceId, resourceType, grantType, null));
-                tenantGroupComposer
-                    .forGroup(group)
-                    .withRole(roleComposer)
-                    .withGrant(grant)
-                    .persist();
-                entityManager.flush();
-                entityManager.clear();
-              });
-    } finally {
-      if (previousTenant != null) {
-        TenantContext.setCurrentTenant(previousTenant);
-      } else {
-        TenantContext.clearCurrentTenant();
-      }
-    }
+    new TransactionTemplate(transactionManager)
+        .executeWithoutResult(
+            status -> {
+              // The role of the tenant is a row of an active table: written in its scope only
+              tenantScopedTransaction.setScopeOnCurrentTransaction(TxCtx.forTenant(tenantId));
+              User user = testUserHolder.get();
+              TenantRoleComposer.Composer roleComposer =
+                  tenantRoleComposer
+                      .forRole(TenantRoleFixture.getRole(Set.of()))
+                      .withTenant(tenantId);
+              var group = TenantGroupFixture.getGroup();
+              group.setUsers(List.of(user));
+              GrantComposer.Composer grant =
+                  grantComposer.forGrant(
+                      GrantFixture.getGrant(resourceId, resourceType, grantType, null));
+              tenantGroupComposer
+                  .forGroup(group)
+                  .withTenant(tenantId)
+                  .withRole(roleComposer)
+                  .withGrant(grant)
+                  .persist();
+              entityManager.flush();
+              entityManager.clear();
+            });
   }
 
   // -- ADDITIONAL REQUESTS --

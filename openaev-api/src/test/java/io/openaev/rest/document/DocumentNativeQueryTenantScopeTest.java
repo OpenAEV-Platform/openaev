@@ -142,8 +142,7 @@ class DocumentNativeQueryTenantScopeTest extends IntegrationTest {
     void given_twoTenants_should_returnOnlyCallersDocuments() {
       // rawAllDocuments carries no tenant predicate of its own since the activation removed the
       // v1 SpEL one: the statement inspector is the only scope, so the v2 scope set to A is what
-      // decides the list. The helper sets the ambient tenant alongside only to mirror a request
-      // thread, and this assertion does not depend on it.
+      // decides the list.
       List<RawDocument> documents = rawAllDocumentsAs(tenantA);
 
       List<String> ids = documents.stream().map(RawDocument::getDocument_id).toList();

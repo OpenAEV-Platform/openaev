@@ -338,26 +338,23 @@ class ScenarioExecutionJobTest extends IntegrationTest {
         hourToStart = hourToStart % 24;
 
         // save in tenant A
-        tenantIsolationTestHelper.switchToTenantNoFlush(tenantA.getId());
         Scenario scenarioTempA = ScenarioFixture.getScenario();
+        scenarioTempA.setTenant(tenantA);
         scenarioTempA.setRecurrence(
             "0 " + minuteToStart + " " + hourToStart + " * * *"); // Every day now + 1 minute
         Scenario recurringScenarioInTenantA = scenarioService.createScenario(scenarioTempA);
 
-        tenantIsolationTestHelper.switchToTenantNoFlush(tenantB.getId());
         Scenario scenarioTempB = ScenarioFixture.getScenario();
+        scenarioTempB.setTenant(tenantB);
         scenarioTempB.setRecurrence(
             "0 " + minuteToStart + " " + hourToStart + " * * *"); // Every day now + 1 minute
         Scenario recurringScenarioInTenantB = scenarioService.createScenario(scenarioTempB);
-
-        tenantIsolationTestHelper.switchToTenantNoFlush(Tenant.DEFAULT_TENANT_UUID);
 
         // ACT
         job.execute(null);
 
         // ASSERT
         for (Scenario scenario : List.of(recurringScenarioInTenantA, recurringScenarioInTenantB)) {
-          tenantIsolationTestHelper.switchToTenantNoFlush(scenario.getTenant().getId());
           List<Exercise> createdExercises =
               allSimulations().stream()
                   .filter(

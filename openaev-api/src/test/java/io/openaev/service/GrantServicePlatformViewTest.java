@@ -193,15 +193,11 @@ class GrantServicePlatformViewTest extends IntegrationTest {
     } else {
       Group group = TenantGroupFixture.getGroup(name);
       group.setUsers(new ArrayList<>(List.of(caller)));
-      TenantGroupComposer.Composer composer =
-          tenantGroupComposer.forGroup(group).withGrant(grantComposer.forGrant(grant));
-      // The composer writes the group in the tenant on the thread.
-      TenantContext.setCurrentTenant(tenantId);
-      try {
-        composer.persist();
-      } finally {
-        TenantContext.clearCurrentTenant();
-      }
+      tenantGroupComposer
+          .forGroup(group)
+          .withTenant(tenantId)
+          .withGrant(grantComposer.forGrant(grant))
+          .persist();
     }
     entityManager.flush();
     entityManager.clear();

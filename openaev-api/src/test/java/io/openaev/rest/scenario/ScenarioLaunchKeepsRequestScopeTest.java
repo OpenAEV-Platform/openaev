@@ -8,7 +8,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.Tenant;
@@ -26,7 +25,6 @@ import java.util.UUID;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -72,11 +70,6 @@ class ScenarioLaunchKeepsRequestScopeTest extends IntegrationTest {
     probe.reset();
   }
 
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-  }
-
   @Nested
   @DisplayName("on the tenant-prefixed route")
   class OnThePrefixedRoute {
@@ -88,7 +81,6 @@ class ScenarioLaunchKeepsRequestScopeTest extends IntegrationTest {
       String tenantA = tenantHelper.createTenantWithCapabilities("launch-scope-a", LAUNCH).getId();
       seedMarking(tenantA);
       String scenarioId = seedScenario(tenantA);
-      TenantContext.clearCurrentTenant();
 
       // -- ACT --
       mvc.perform(post(TENANT_SCENARIO_URI + RUNNING_EXERCISE, tenantA, scenarioId).with(csrf()))
@@ -127,7 +119,6 @@ class ScenarioLaunchKeepsRequestScopeTest extends IntegrationTest {
       tenantHelper.grantCapabilitiesInTenant(tenantB, LAUNCH);
       seedMarking(defaultTenant);
       String scenarioId = seedScenario(defaultTenant);
-      TenantContext.clearCurrentTenant();
 
       // -- ACT --
       mvc.perform(
@@ -151,7 +142,6 @@ class ScenarioLaunchKeepsRequestScopeTest extends IntegrationTest {
   // -- HELPERS --
 
   private String seedScenario(String tenantId) {
-    TenantContext.setCurrentTenant(tenantId);
     Scenario scenario = ScenarioFixture.getScenario();
     scenario.setTenant(new Tenant(tenantId));
     String scenarioId = scenarioComposer.forScenario(scenario).persist().get().getId();

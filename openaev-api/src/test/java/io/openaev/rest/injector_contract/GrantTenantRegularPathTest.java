@@ -13,9 +13,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Grant;
 import io.openaev.database.model.Group;
+import io.openaev.database.model.Injector;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.Tenant;
@@ -23,6 +23,7 @@ import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.GrantFixture;
 import io.openaev.utils.fixtures.InjectorContractFixture;
+import io.openaev.utils.fixtures.InjectorFixture;
 import io.openaev.utils.fixtures.ScenarioFixture;
 import io.openaev.utils.fixtures.TenantGroupFixture;
 import io.openaev.utils.fixtures.composers.GrantComposer;
@@ -37,7 +38,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -254,17 +254,20 @@ class GrantTenantRegularPathTest extends IntegrationTest {
   }
 
   private String createContractInTenantB(String label) {
-    TenantContext.setCurrentTenant(tenantB);
-    try {
-      InjectorContract contract = InjectorContractFixture.createDefaultInjectorContract();
-      contract.setLabels(Map.of("en", label));
-      String contractId =
-          injectorContractComposer.forInjectorContract(contract).persist().get().getId();
-      entityManager.flush();
-      return contractId;
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    InjectorContract contract = InjectorContractFixture.createDefaultInjectorContract();
+    contract.setLabels(Map.of("en", label));
+    Injector injector = InjectorFixture.createDefaultPayloadInjector();
+    injector.setTenantId(tenantB);
+    String contractId =
+        injectorContractComposer
+            .forInjectorContract(contract)
+            .withTenant(new Tenant(tenantB))
+            .withInjector(injector)
+            .persist()
+            .get()
+            .getId();
+    entityManager.flush();
+    return contractId;
   }
 
   private String grantedScenario() {
@@ -286,29 +289,22 @@ class GrantTenantRegularPathTest extends IntegrationTest {
   }
 
   private Scenario createScenarioInTenantB() {
-    return inTenantB(
-        () -> scenarioComposer.forScenario(ScenarioFixture.getScenario()).persist().get());
-  }
-
-  private <T> T inTenantB(Supplier<T> work) {
-    TenantContext.setCurrentTenant(tenantB);
-    try {
-      return work.get();
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    return scenarioComposer
+        .forScenario(ScenarioFixture.getScenario())
+        .withTenant(new Tenant(tenantB))
+        .persist()
+        .get();
   }
 
   private void grantThroughTenantBGroup(Grant grant) {
-    TenantContext.setCurrentTenant(tenantB);
-    try {
-      Group group = TenantGroupFixture.getGroup("Grant holders B");
-      group.setUsers(new ArrayList<>(List.of(testUserHolder.get())));
-      tenantGroupComposer.forGroup(group).withGrant(grantComposer.forGrant(grant)).persist();
-      entityManager.flush();
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    Group group = TenantGroupFixture.getGroup("Grant holders B");
+    group.setUsers(new ArrayList<>(List.of(testUserHolder.get())));
+    tenantGroupComposer
+        .forGroup(group)
+        .withTenant(tenantB)
+        .withGrant(grantComposer.forGrant(grant))
+        .persist();
+    entityManager.flush();
     reloadCurrentUser();
   }
 

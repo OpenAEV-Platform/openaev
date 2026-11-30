@@ -8,6 +8,7 @@ import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.InjectorContract;
+import io.openaev.database.model.Tenant;
 import io.openaev.rest.injector_contract.input.InjectorContractSearchPaginationInput;
 import io.openaev.service.threat_arsenal.ThreatArsenalService;
 import io.openaev.utils.TenantIsolationTestHelper;
@@ -69,29 +70,25 @@ class ThreatArsenalBulkDeleteCapabilityTenantTest extends IntegrationTest {
   }
 
   private String commitUnlinkedItem(String tenantId) {
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      String id =
-          new TransactionTemplate(transactionManager)
-              .execute(
-                  status -> {
-                    InjectorContract contract =
-                        InjectorContractFixture.createDefaultInjectorContract();
-                    contract.setCustom(true);
-                    contract.setExternalId("bulk-delete-capability-" + UUID.randomUUID());
-                    contract.setLabels(new HashMap<>(Map.of("en", "bulk-delete-capability")));
-                    contract.clearInjectors();
-                    return injectorContractComposer
-                        .forInjectorContract(contract)
-                        .persist()
-                        .get()
-                        .getId();
-                  });
-      contractIds.add(id);
-      return id;
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    String id =
+        new TransactionTemplate(transactionManager)
+            .execute(
+                status -> {
+                  InjectorContract contract =
+                      InjectorContractFixture.createDefaultInjectorContract();
+                  contract.setCustom(true);
+                  contract.setExternalId("bulk-delete-capability-" + UUID.randomUUID());
+                  contract.setLabels(new HashMap<>(Map.of("en", "bulk-delete-capability")));
+                  contract.clearInjectors();
+                  return injectorContractComposer
+                      .forInjectorContract(contract)
+                      .withTenant(new Tenant(tenantId))
+                      .persist()
+                      .get()
+                      .getId();
+                });
+    contractIds.add(id);
+    return id;
   }
 
   private static InjectorContractSearchPaginationInput selectionOf(String contractId) {

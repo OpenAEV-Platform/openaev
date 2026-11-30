@@ -13,7 +13,9 @@ import io.openaev.IntegrationTest;
 import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
+import io.openaev.database.model.Agent;
 import io.openaev.database.model.StepStatus;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.model.Workflow;
 import io.openaev.database.model.WorkflowStatus;
 import io.openaev.rest.inject.form.InjectExecutionAction;
@@ -256,21 +258,26 @@ class BatchedCallbackWorkflowUpdateEventTest extends IntegrationTest {
    * whose step runs that inject.
    */
   private Seeded seedChainedInject(String tenant) {
+    Tenant owner = new Tenant(tenant);
     return inTenant(
         tenant,
         () -> {
-          AgentComposer.Composer agent =
-              agentComposer.forAgent(AgentFixture.createDefaultAgentService());
+          Agent agentEntity = AgentFixture.createDefaultAgentService();
+          agentEntity.setTenant(owner);
+          AgentComposer.Composer agent = agentComposer.forAgent(agentEntity);
           InjectComposer.Composer inject =
               injectComposer
                   .forInject(InjectFixture.getDefaultInject())
+                  .withTenant(owner)
                   .withEndpoint(
                       endpointComposer
                           .forEndpoint(EndpointFixture.createEndpoint())
+                          .withTenant(owner)
                           .withAgent(agent));
           ExerciseComposer.Composer simulation =
               exerciseComposer
                   .forExercise(ExerciseFixture.createDefaultExercise())
+                  .withTenant(owner)
                   .withInject(inject)
                   .persist();
           StepComposer.Composer step =
@@ -285,11 +292,6 @@ class BatchedCallbackWorkflowUpdateEventTest extends IntegrationTest {
   }
 
   private <T> T inTenant(String tenant, Supplier<T> work) {
-    TenantContext.setCurrentTenant(tenant);
-    try {
-      return tenantTx.execute(TxCtx.forTenant(tenant), work);
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    return tenantTx.execute(TxCtx.forTenant(tenant), work);
   }
 }

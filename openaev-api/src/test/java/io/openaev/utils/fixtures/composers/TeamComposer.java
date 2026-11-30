@@ -1,6 +1,5 @@
 package io.openaev.utils.fixtures.composers;
 
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tag;
 import io.openaev.database.model.Team;
 import io.openaev.database.model.Tenant;
@@ -25,6 +24,11 @@ public class TeamComposer extends ComposerBase<Team> {
 
     public Composer(Team team) {
       this.team = team;
+    }
+
+    public Composer withTenant(Tenant tenant) {
+      this.team.setTenant(tenant);
+      return this;
     }
 
     public Composer withUser(UserComposer.Composer userComposer) {
@@ -59,10 +63,10 @@ public class TeamComposer extends ComposerBase<Team> {
       organisationComposer.ifPresent(OrganizationComposer.Composer::persist);
       userComposers.forEach(UserComposer.Composer::persist);
       tagComposers.forEach(TagComposer.Composer::persist);
-      // The listener now fails fast on an unattributed write; stamp the ambient tenant here when
-      // the caller left it unset, mirroring EndpointComposer and SecurityPlatformComposer.
+      // An unattributed write fails on the not-null tenant column: a row the test left without a
+      // tenant takes the default one. withTenant, or a tenant set on the entity, attributes it.
       if (team.getTenant() == null) {
-        team.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+        team.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
       }
       teamRepository.save(team);
       return this;

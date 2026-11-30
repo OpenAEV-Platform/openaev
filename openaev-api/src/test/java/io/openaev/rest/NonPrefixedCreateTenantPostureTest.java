@@ -16,8 +16,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.CustomDashboard;
+import io.openaev.database.model.Injector;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.CustomDashboardRepository;
@@ -25,6 +25,7 @@ import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.CustomDashboardFixture;
 import io.openaev.utils.fixtures.InjectorContractFixture;
+import io.openaev.utils.fixtures.InjectorFixture;
 import io.openaev.utils.fixtures.composers.InjectorContractComposer;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
@@ -605,18 +606,22 @@ class NonPrefixedCreateTenantPostureTest extends IntegrationTest {
   }
 
   private String contractIn(String tenantId) {
-    // The contract and its injector take the ambient tenant at build and persist time.
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      InjectorContract contract = InjectorContractFixture.createDefaultInjectorContract();
-      contract.setLabels(Map.of("en", "posture contract"));
-      String id = injectorContractComposer.forInjectorContract(contract).persist().get().getId();
-      // Written here, not inside the request: the fixture's link rows belong to the fixture.
-      entityManager.flush();
-      return id;
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    // The contract and its injector are both built for the given tenant.
+    InjectorContract contract = InjectorContractFixture.createDefaultInjectorContract();
+    contract.setLabels(Map.of("en", "posture contract"));
+    Injector injector = InjectorFixture.createDefaultPayloadInjector();
+    injector.setTenantId(tenantId);
+    String id =
+        injectorContractComposer
+            .forInjectorContract(contract)
+            .withTenant(new Tenant(tenantId))
+            .withInjector(injector)
+            .persist()
+            .get()
+            .getId();
+    // Written here, not inside the request: the fixture's link rows belong to the fixture.
+    entityManager.flush();
+    return id;
   }
 
   private String joinDefaultAndOtherTenant() throws Exception {

@@ -209,18 +209,11 @@ class ExerciseScenarioCreateTenantAttributionTest extends IntegrationTest {
       // Arrange
       String exerciseId = seedExercise(tenantA);
 
-      // Act: the duplicate is reached from the tenant route only, whose request sets the
-      // thread-local tenant the simulation lookup reads
-      Exercise duplicate;
-      TenantContext.setCurrentTenant(tenantA);
-      try {
-        duplicate =
-            tenantScopedJobRunner.supplyInTenant(
-                tenantA,
-                () -> exerciseService.getDuplicateExercise(TxCtx.forTenant(tenantA), exerciseId));
-      } finally {
-        TenantContext.clearCurrentTenant();
-      }
+      // Act: the duplicate is reached from the tenant route only, in the scope of its tenant
+      Exercise duplicate =
+          tenantScopedJobRunner.supplyInTenant(
+              tenantA,
+              () -> exerciseService.getDuplicateExercise(TxCtx.forTenant(tenantA), exerciseId));
 
       // Assert
       assertThat(duplicate.getId()).isNotEqualTo(exerciseId);

@@ -1,6 +1,5 @@
 package io.openaev.utils.helpers;
 
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.*;
 import io.openaev.service.finding.FindingOccurrenceService;
@@ -83,7 +82,7 @@ public class InjectTestHelper {
     // The listener no longer stamps an unattributed write; fall back to the ambient tenant when
     // the caller left it unset, mirroring PayloadComposer.
     if (payload.getTenant() == null) {
-      payload.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+      payload.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     }
     return payloadRepository.save(payload);
   }

@@ -8,7 +8,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Inject;
@@ -50,16 +49,15 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * An inject is written in the tenant of its owner: the simulation or the scenario it is created
- * under, or the single tenant its request pins when it has no owner. It never takes the ambient
- * tenant, which the non-prefixed route leaves on the default one while the owner lives in another
- * tenant: a caller of that tenant only then finds no inject of its own by id.
+ * under, or the single tenant its request pins when it has no owner. The non-prefixed route leaves
+ * the default tenant on the thread while the owner lives in another tenant: a caller of that tenant
+ * only then finds no inject of its own by id.
  *
- * <p>Each case runs with the ambient tenant cleared, as production's request thread starts, and the
- * owner in a tenant that is not the default one.
+ * <p>Each case puts the owner in a tenant that is not the default one.
  */
 @Transactional
 @WithMockUser(isAdmin = true)
-@DisplayName("An inject is created in the tenant of its owner, not in the ambient one")
+@DisplayName("An inject is created in the tenant of its owner")
 class InjectCreateTenantTest extends IntegrationTest {
 
   private static final String TENANT_HEADER = "X-Tenant-Ids";
@@ -93,10 +91,6 @@ class InjectCreateTenantTest extends IntegrationTest {
     input.setInjectorContract(contractId);
     input.setDependsDuration(0L);
     return input;
-  }
-
-  private void clearAmbientTenantAndCheckFallback() {
-    TenantContext.clearCurrentTenant();
   }
 
   private Exercise saveExercise() {
@@ -176,9 +170,6 @@ class InjectCreateTenantTest extends IntegrationTest {
     @DisplayName("given an owner in another tenant, should write the inject in the owner's tenant")
     void given_ownerInAnotherTenant_should_writeInjectInOwnerTenant(String name, Creation creation)
         throws Exception {
-      // Arrange
-      clearAmbientTenantAndCheckFallback();
-
       // Act
       List<Inject> created = creation.create(InjectCreateTenantTest.this);
 
@@ -209,14 +200,13 @@ class InjectCreateTenantTest extends IntegrationTest {
       injectRepository.save(scenarioInject);
       scenario.setInjects(new HashSet<>(Set.of(scenarioInject)));
       entityManager.flush();
-      clearAmbientTenantAndCheckFallback();
 
       // Act
       Exercise simulation = scenarioToExerciseService.toExercise(scenario, null, false, null);
 
       // Assert
       entityManager.flush();
-      // Raw SQL: a repository read would run under the ambient tenant filter, the default one here
+      // Raw SQL: a repository read runs under the scope of the caller, not the row tenant
       @SuppressWarnings("unchecked")
       List<String> tenants =
           entityManager
@@ -253,7 +243,6 @@ class InjectCreateTenantTest extends IntegrationTest {
     void given_simulationOfAnotherTenant_should_writeInjectInItOnTheTenantRoute() throws Exception {
       // Arrange
       Exercise simulation = saveExercise();
-      clearAmbientTenantAndCheckFallback();
 
       // Act
       create("/api/tenants/" + ownerTenant + "/exercises/" + simulation.getId() + "/injects", null);
@@ -268,7 +257,6 @@ class InjectCreateTenantTest extends IntegrationTest {
     void given_simulationOfAnotherTenant_should_writeInjectInItOnTheHeaderRoute() throws Exception {
       // Arrange
       Exercise simulation = saveExercise();
-      clearAmbientTenantAndCheckFallback();
 
       // Act
       create("/api/exercises/" + simulation.getId() + "/injects", ownerTenant);
@@ -292,7 +280,6 @@ class InjectCreateTenantTest extends IntegrationTest {
               injectorContractFixture.getWellKnownSingleEmailContract());
       InjectUtils.attachToExercise(origin, simulation);
       injectRepository.save(origin);
-      clearAmbientTenantAndCheckFallback();
 
       // Act
       injectDuplicateService.duplicateInjectForExercise(simulation, origin);
@@ -313,7 +300,6 @@ class InjectCreateTenantTest extends IntegrationTest {
       Inject inject = new Inject();
       inject.setTitle(title);
       inject.setDependsDuration(0L);
-      clearAmbientTenantAndCheckFallback();
 
       // Act & Assert
       assertThatThrownBy(() -> injectRepository.saveAndFlush(inject))
@@ -331,7 +317,6 @@ class InjectCreateTenantTest extends IntegrationTest {
       // Arrange
       AtomicTestingInput input = InjectFixture.createAtomicTesting(title, null);
       input.setInjectorContract(contractId);
-      clearAmbientTenantAndCheckFallback();
 
       // Act
       var created =

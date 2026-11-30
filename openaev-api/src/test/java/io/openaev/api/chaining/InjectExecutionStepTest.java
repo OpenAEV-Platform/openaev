@@ -50,7 +50,6 @@ import io.openaev.service.chaining.ConditionService;
 import io.openaev.service.chaining.ScopeService;
 import io.openaev.service.chaining.StepService;
 import io.openaev.utils.ConditionUtils;
-import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.*;
 import io.openaev.utils.fixtures.tenants.TenantFixture;
 import io.openaev.utils.helpers.InjectTestHelper;
@@ -100,7 +99,6 @@ public class InjectExecutionStepTest extends IntegrationTest {
   @Autowired AttackPathExecutionIngestionService attackPathExecutionIngestionService;
   ObjectMapper mapper = new ObjectMapper();
   @Autowired private InjectTestHelper injectTestHelper;
-  @Autowired private TenantIsolationTestHelper tenantIsolationTestHelper;
   @Autowired private EntityManager entityManager;
   @Autowired private PlatformTransactionManager transactionManager;
   String injectInputJson;
@@ -710,8 +708,8 @@ public class InjectExecutionStepTest extends IntegrationTest {
         .when(injectorContractService)
         .injectorContractInTenant(eq(otherContractSaved.getId()), eq(otherTenant.getId()));
 
-    // No explicit injector id: resolveInjector's bare-id branch resolves by TenantContext, which
-    // is this test's ambient tenant, not otherTenant, and is not the computation under test here.
+    // No explicit injector id: resolveInjector's bare-id branch resolves in the test's own tenant,
+    // not otherTenant, and is not the computation under test here.
     // Leaving the id blank exercises its other branch instead: auto-resolving from the contract's
     // own linked injectors, the injector the seed linked to otherContractSaved.
     String otherInjectInputJson =
@@ -1694,17 +1692,15 @@ public class InjectExecutionStepTest extends IntegrationTest {
     // foreign tenant to be stamped with, and the run-path lookup only reads documents.
     Tenant foreignTenant =
         tenantRepository.save(TenantFixture.getTenant("inject-doc-isolation-" + UUID.randomUUID()));
-    Document foreignDocument;
-    tenantIsolationTestHelper.switchToTenant(foreignTenant.getId(), entityManager);
-    try {
-      // documents is v2-active: the fixture stamps the default tenant, so attribute the foreign
-      // document to the foreign tenant explicitly instead of relying on the removed listener.
-      Document toSave = DocumentFixture.getDocumentJpeg();
-      toSave.setTenant(foreignTenant);
-      foreignDocument = documentRepository.save(toSave);
-    } finally {
-      tenantIsolationTestHelper.switchToTenant(currentTenantId, entityManager);
-    }
+    // documents is v2-active: the fixture stamps the default tenant, so the foreign document gets
+    // the foreign tenant explicitly. The flushes write each row before the run scope is set.
+    entityManager.flush();
+    entityManager.clear();
+    Document toSave = DocumentFixture.getDocumentJpeg();
+    toSave.setTenant(foreignTenant);
+    Document foreignDocument = documentRepository.save(toSave);
+    entityManager.flush();
+    entityManager.clear();
     ObjectNode data = (ObjectNode) mapper.readTree(readyStep.getData());
     ObjectNode link = mapper.createObjectNode();
     link.put("document_id", foreignDocument.getId());

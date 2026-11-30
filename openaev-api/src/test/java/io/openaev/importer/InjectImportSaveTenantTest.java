@@ -6,6 +6,7 @@ import io.openaev.IntegrationTest;
 import io.openaev.context.TenantContext;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Scenario;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.InjectRepository;
 import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.ScenarioFixture;
@@ -75,9 +76,12 @@ class InjectImportSaveTenantTest extends IntegrationTest {
     @DisplayName("given_parentInTenantA_and_ambientTenantC_should_writeInjectInTenantA")
     void given_parentInTenantA_and_ambientTenantC_should_writeInjectInTenantA() {
       // Arrange
-      TenantContext.setCurrentTenant(tenantA);
       Exercise exercise =
-          exerciseComposer.forExercise(ExerciseFixture.createDefaultExercise()).persist().get();
+          exerciseComposer
+              .forExercise(ExerciseFixture.createDefaultExercise())
+              .withTenant(new Tenant(tenantA))
+              .persist()
+              .get();
       TenantContext.setCurrentTenant(tenantC);
       String injectId = UUID.randomUUID().toString();
 
@@ -109,9 +113,12 @@ class InjectImportSaveTenantTest extends IntegrationTest {
     @DisplayName("given_parentInTenantA_and_ambientTenantC_should_writeInjectInTenantA")
     void given_parentInTenantA_and_ambientTenantC_should_writeInjectInTenantA() {
       // Arrange
-      TenantContext.setCurrentTenant(tenantA);
       Scenario scenario =
-          scenarioComposer.forScenario(ScenarioFixture.getScenario()).persist().get();
+          scenarioComposer
+              .forScenario(ScenarioFixture.getScenario())
+              .withTenant(new Tenant(tenantA))
+              .persist()
+              .get();
       TenantContext.setCurrentTenant(tenantC);
       String injectId = UUID.randomUUID().toString();
 

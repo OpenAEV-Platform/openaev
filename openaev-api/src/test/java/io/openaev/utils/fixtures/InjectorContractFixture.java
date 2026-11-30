@@ -22,7 +22,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.InjectorContractRepository;
 import io.openaev.injector_contract.Contract;
@@ -55,7 +54,7 @@ public class InjectorContractFixture {
   @Autowired private ManualInjectorIntegrationFactory manualInjectorIntegrationFactory;
 
   public InjectorContract getWellKnownSingleEmailContract() {
-    return getWellKnownSingleEmailContract(TenantContext.getCurrentTenant());
+    return getWellKnownSingleEmailContract(Tenant.DEFAULT_TENANT_UUID);
   }
 
   public InjectorContract getWellKnownSingleEmailContract(String tenantId) {
@@ -82,7 +81,7 @@ public class InjectorContractFixture {
   }
 
   public InjectorContract getWellKnownGlobalEmailContract() {
-    String tenantId = TenantContext.getCurrentTenant();
+    String tenantId = Tenant.DEFAULT_TENANT_UUID;
     Optional<InjectorContract> injectorContract =
         builtinConnectorRegistration.inScope(
             tenantId,
@@ -109,7 +108,7 @@ public class InjectorContractFixture {
   }
 
   private static void setDefaultTenant(InjectorContract injectorContract) {
-    injectorContract.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+    injectorContract.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
   }
 
   public static InjectorContract createPayloadInjectorContractWithFieldsContent(
@@ -447,7 +446,7 @@ public class InjectorContractFixture {
   }
 
   public InjectorContract getWellKnownSingleManualContract() {
-    String tenantId = TenantContext.getCurrentTenant();
+    String tenantId = Tenant.DEFAULT_TENANT_UUID;
     Optional<InjectorContract> injectorContract =
         injectorContractRepository.findByContractIdAndTenant(MANUAL_DEFAULT, tenantId);
     if (injectorContract.isPresent()) {

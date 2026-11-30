@@ -192,9 +192,7 @@ class V1_DataImporterContractTenantTest extends IntegrationTest {
       String externalId = "external-" + UUID.randomUUID();
       Inject source = composeSourceInject(externalId);
       byte[] zip = exportedZip(source);
-      TenantContext.setCurrentTenant(tenantB);
-      String contractInB = composeContract(externalId);
-      TenantContext.clearCurrentTenant();
+      String contractInB = composeContract(tenantB, externalId);
       String exerciseId = saveExercise(tenantB);
 
       // Act
@@ -337,9 +335,7 @@ class V1_DataImporterContractTenantTest extends IntegrationTest {
       // Arrange: the import writes into B, whose contract the step references by id, while the
       // ambient tenant of the thread is the default one (the non-prefixed route).
       String tenantB = tenantHelper.createTenantWithCurrentUser("importer-step-b").getId();
-      TenantContext.setCurrentTenant(tenantB);
-      String contractInB = composeContract("external-" + UUID.randomUUID());
-      TenantContext.clearCurrentTenant();
+      String contractInB = composeContract(tenantB, "external-" + UUID.randomUUID());
       DefaultTenantScopeTestListener.setAmbientScope(entityManager, tenantB);
       assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
       ObjectMapper mapper = new ObjectMapper();
@@ -459,15 +455,17 @@ class V1_DataImporterContractTenantTest extends IntegrationTest {
     return exercise.getInjects().getFirst();
   }
 
-  /** A contract of the ambient tenant, behind a payload with the given external id. */
-  private String composeContract(String payloadExternalId) {
+  /** A contract of the tenant, behind a payload with the given external id. */
+  private String composeContract(String tenantId, String payloadExternalId) {
     Payload payload = PayloadFixture.createDefaultCommand();
     payload.setExternalId(payloadExternalId);
+    Tenant tenant = new Tenant(tenantId);
     String id =
         injectorContractComposer
             .forInjectorContract(InjectorContractFixture.createDefaultInjectorContract())
-            .withInjector(injectorFixture.getWellKnownOaevImplantInjector())
-            .withPayload(payloadComposer.forPayload(payload))
+            .withTenant(tenant)
+            .withInjector(injectorFixture.getWellKnownOaevImplantInjector(tenantId))
+            .withPayload(payloadComposer.forPayload(payload).withTenant(tenant))
             .persist()
             .get()
             .getId();
