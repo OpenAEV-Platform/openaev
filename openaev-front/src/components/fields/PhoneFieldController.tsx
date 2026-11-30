@@ -1,0 +1,161 @@
+import {
+  Combobox,
+  ComboboxContent,
+  ComboboxControls,
+  ComboboxField,
+  ComboboxInput,
+  ComboboxLabel,
+  ComboboxTrigger,
+} from '@filigran/design-system';
+import { useTheme } from '@mui/material/styles';
+import { type FunctionComponent, useEffect, useRef, useState } from 'react';
+import { useController, useFormContext, useFormState, useWatch } from 'react-hook-form';
+
+import { type DialCodeOption, dialCodeOption, dialCodeOptions, splitPhoneNumber } from '../../utils/Option';
+import { useFormatter } from '../i18n';
+import TextFieldFds from './TextFieldFds';
+
+interface Props {
+  name: string;
+  label: string;
+  required?: boolean;
+  disabled?: boolean;
+  /** Name of the country field used to prefill the dial code. */
+  countryFieldName?: string;
+}
+
+const options = [...dialCodeOptions()];
+
+// Search by country name or dial code, the trigger only shows the dial code.
+const filterOptions = (list: DialCodeOption[], inputValue: string) => {
+  const query = inputValue.trim().toLowerCase();
+  return query
+    ? list.filter(option => `${option.label} ${option.dialCode}`.toLowerCase().includes(query))
+    : list;
+};
+
+const PhoneFieldController: FunctionComponent<Props> = ({
+  name,
+  label,
+  required = false,
+  disabled = false,
+  countryFieldName,
+}) => {
+  const { t } = useFormatter();
+  const theme = useTheme();
+  const { control } = useFormContext();
+  const {
+    field,
+    fieldState: { error },
+  } = useController({
+    name,
+    control,
+  });
+  const selectedCountryCode = useWatch({
+    control,
+    name: countryFieldName ?? '',
+    disabled: !countryFieldName,
+  }) as string | undefined;
+
+  const { dirtyFields } = useFormState({ control });
+  const countryIsDirty = !!countryFieldName && !!dirtyFields[countryFieldName];
+
+  const value: string = field.value ?? '';
+  const [countryCode, setCountryCode] = useState<string>(() => splitPhoneNumber(value).country?.id ?? '');
+  const valueRef = useRef(value);
+  valueRef.current = value;
+
+  // Keep the dial code in sync when the value is set from outside (form reset, initial values).
+  // Dial codes are not unique (+1 is shared), so only resync when the prefix really differs.
+  useEffect(() => {
+    const detected = splitPhoneNumber(value).country;
+    if (detected && detected.dialCode !== dialCodeOption(countryCode)?.dialCode) {
+      setCountryCode(detected.id);
+    }
+  }, [value]);
+
+  // Prefill the dial code from the selected country.
+  // Without a number only the local state changes, so nothing is persisted.
+  // With a number the prefix is rewritten, but only once the user actually changed the country
+  // (dirty), never on initial load or after a reset, to keep the saved number untouched.
+  useEffect(() => {
+    const option = selectedCountryCode ? dialCodeOption(selectedCountryCode) : undefined;
+    if (!option) {
+      return;
+    }
+    const { nationalNumber: currentNationalNumber } = splitPhoneNumber(valueRef.current);
+    if (!currentNationalNumber) {
+      setCountryCode(option.id);
+      return;
+    }
+    if (!countryIsDirty) {
+      return;
+    }
+    setCountryCode(option.id);
+    const nextValue = `${option.dialCode}${currentNationalNumber}`;
+    if (nextValue !== valueRef.current) {
+      field.onChange(nextValue);
+    }
+  }, [selectedCountryCode, countryIsDirty]);
+
+  const selectedCountry = dialCodeOption(countryCode) ?? null;
+  const dialCode = selectedCountry?.dialCode ?? '';
+  const nationalNumber = value.startsWith(dialCode) ? value.slice(dialCode.length) : value;
+
+  const handleCountryChange = (option: DialCodeOption | null) => {
+    setCountryCode(option?.id ?? '');
+    field.onChange(nationalNumber ? `${option?.dialCode ?? ''}${nationalNumber}` : '');
+  };
+
+  const handleNumberChange = (nextNationalNumber: string) => {
+    field.onChange(nextNationalNumber ? `${dialCode}${nextNationalNumber}` : '');
+  };
+
+  return (
+    <div style={{
+      display: 'flex',
+      gap: theme.spacing(1),
+      alignItems: 'flex-start',
+    }}
+    >
+      <div style={{ width: 120 }}>
+        <Combobox<DialCodeOption>
+          options={options}
+          value={selectedCountry}
+          onValueChange={option => handleCountryChange(option as DialCodeOption | null)}
+          getOptionLabel={option => option.dialCode}
+          isOptionEqualToValue={(option, selected) => option.id === selected.id}
+          filterOptions={filterOptions}
+          disabled={disabled}
+          error={!!error}
+          renderOption={option => (
+            <span style={{ whiteSpace: 'nowrap' }}>{`${option.label} (${option.dialCode})`}</span>
+          )}
+        >
+          <ComboboxLabel>{t('Dial code')}</ComboboxLabel>
+          <ComboboxField>
+            <ComboboxInput />
+            <ComboboxControls>
+              <ComboboxTrigger />
+            </ComboboxControls>
+          </ComboboxField>
+          <ComboboxContent style={{ minWidth: 260 }} />
+        </Combobox>
+      </div>
+      <TextFieldFds
+        ref={field.ref}
+        name={field.name}
+        label={label}
+        required={required}
+        disabled={disabled}
+        value={nationalNumber}
+        onChange={event => handleNumberChange(event.target.value)}
+        onBlur={field.onBlur}
+        error={error?.message}
+        style={{ flexGrow: 1 }}
+      />
+    </div>
+  );
+};
+
+export default PhoneFieldController;
