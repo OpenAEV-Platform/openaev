@@ -55,7 +55,6 @@ import {
   type Article,
   type Challenge,
   type ExpectationsDriftOutput,
-  type HealthCheck,
   type Inject,
   type Scenario,
   type ScenarioOutput,
@@ -81,6 +80,7 @@ import { DEFAULT_TIMEOUT_HOURS } from '../../autonomous/useAutonomousRunConfig';
 import EEChip from '../../common/entreprise_edition/EEChip';
 import HealthcheckIndicator from '../../common/healthchecks/HealthcheckIndicator';
 import isScopeLaunchBlocked from '../../common/healthchecks/scopeHealthcheck';
+import { latestInjectUpdate } from '../../common/healthchecks/useHealthchecks';
 import ExpectationsDriftIndicator from '../../common/injects/expectations/ExpectationsDriftIndicator';
 import { countDistinctInjectTargets } from '../../common/injects/utils';
 import SchedulingDialog from '../../common/scheduling/SchedulingDialog';
@@ -98,12 +98,11 @@ import {
   ScenarioConfigurationTab,
 } from '../ScenarioConfigurationTab';
 import ScenarioConfiguration from './ScenarioConfiguration';
+import { useScenarioHealthchecks } from './ScenarioHealthchecksContext';
 import ScenarioPopover from './ScenarioPopover';
 import { SCENARIO_TYPE_CHAINED, SCENARIO_TYPE_TIME_BASED } from './ScenarioType';
-import { latestInjectUpdate } from './useScenarioHealthchecks';
 
 interface ScenarioHeaderProps {
-  healthchecks: HealthCheck[];
   setOpenInstantiateSimulationAndStart: Dispatch<SetStateAction<boolean>>;
   openInstantiateSimulationAndStart: boolean;
   /** The autonomous run owning this scenario (plan-mode design session or a live autonomous launch),
@@ -119,7 +118,6 @@ interface ScenarioHeaderProps {
 }
 
 const ScenarioHeader = ({
-  healthchecks,
   openInstantiateSimulationAndStart,
   setOpenInstantiateSimulationAndStart,
   autonomousRun = null,
@@ -368,6 +366,7 @@ const ScenarioHeader = ({
   // Grant-only users without any of the manage / launch / delete permissions get no overflow menu
   // at all instead of a popover full of disabled entries.
   const canDisplayScenarioActions = canManage || canLaunch || canDelete;
+  const healthchecks = useScenarioHealthchecks();
   const isScopeMissing = isScenarioChaining && isScopeLaunchBlocked(healthchecks);
 
   // Local

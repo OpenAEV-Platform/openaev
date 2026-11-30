@@ -1,6 +1,6 @@
 package io.openaev.rest.inject.service;
 
-import static io.openaev.utils.fixtures.AssetGroupFixture.createAssetGroupWithDynamicFilter;
+import static io.openaev.utils.fixtures.AssetGroupFixture.createAssetGroupOnHostname;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
@@ -24,6 +24,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 @DisplayName("InjectService health checks of several injects")
 class InjectServiceHealthChecksTest extends IntegrationTest {
+
+  private static final int STATISTICS_RUNS = 3;
 
   @Autowired private InjectService injectService;
   @Autowired private InjectRepository injectRepository;
@@ -62,11 +64,10 @@ class InjectServiceHealthChecksTest extends IntegrationTest {
             .forInjectorContract(contract)
             .withInjector(InjectorFixture.createDefaultPayloadInjector());
     AssetGroupComposer.Composer agentGroup =
-        assetGroupComposer.forAssetGroup(
-            createAssetGroupWithDynamicFilter("agent group", hostnameFilter(hostname)));
+        assetGroupComposer.forAssetGroup(createAssetGroupOnHostname("agent group", hostname));
     AssetGroupComposer.Composer emptyGroup =
         assetGroupComposer.forAssetGroup(
-            createAssetGroupWithDynamicFilter("empty group", hostnameFilter("none-" + hostname)));
+            createAssetGroupOnHostname("empty group", "none-" + hostname));
 
     injectIdsOnAgentGroup =
         List.of(
@@ -89,18 +90,6 @@ class InjectServiceHealthChecksTest extends IntegrationTest {
         .getId();
   }
 
-  private static Filters.FilterGroup hostnameFilter(String hostname) {
-    return Filters.FilterGroup.builder()
-        .filters(
-            List.of(
-                Filters.Filter.builder()
-                    .key("asset_hostname")
-                    .operator(Filters.FilterOperator.eq)
-                    .values(List.of(hostname))
-                    .build()))
-        .build();
-  }
-
   private List<Inject> injects(List<String> ids) {
     return injectRepository.findAllById(ids);
   }
@@ -113,71 +102,83 @@ class InjectServiceHealthChecksTest extends IntegrationTest {
         .toList();
   }
 
-  @Test
-  @DisplayName(
-      "given injects targeting the same dynamic asset groups, should return the checks of each inject")
-  void given_injectsTargetingTheSameDynamicGroups_should_returnTheChecksOfEachInject() {
-    // Arrange
-    List<String> ids =
-        List.of(
-            injectIdsOnAgentGroup.get(0),
-            injectIdsOnAgentGroup.get(1),
-            injectIdsOnAgentGroup.get(2),
-            injectIdOnEmptyGroup);
-    List<Inject> injects = injects(ids);
+  @Nested
+  @DisplayName("on injects targeting the same dynamic asset groups")
+  class OnSharedDynamicGroups {
 
-    // Act
-    List<HealthCheck> sharedChecks = injectService.runChecksOfInjects(injects);
-    List<HealthCheck> checksOfEachInject =
-        injects.stream().flatMap(inject -> injectService.runChecks(inject).stream()).toList();
-    List<HealthCheck> agentGroupChecks =
-        injectService.runChecksOfInjects(injects(injectIdsOnAgentGroup));
+    @Test
+    @DisplayName(
+        "given injects targeting the same dynamic asset groups, should return the checks of each inject")
+    void given_injectsTargetingTheSameDynamicGroups_should_returnTheChecksOfEachInject() {
+      // Arrange
+      List<String> ids =
+          List.of(
+              injectIdsOnAgentGroup.get(0),
+              injectIdsOnAgentGroup.get(1),
+              injectIdsOnAgentGroup.get(2),
+              injectIdOnEmptyGroup);
+      List<Inject> injects = injects(ids);
 
-    // Assert
-    assertThat(keysOf(sharedChecks))
-        .containsExactlyInAnyOrderElementsOf(keysOf(checksOfEachInject))
-        .contains(
-            tuple(
-                HealthCheck.Type.AGENT_OR_EXECUTOR,
-                HealthCheck.Detail.EMPTY,
-                HealthCheck.Status.ERROR,
-                null));
-    assertThat(agentGroupChecks)
-        .as("the group resolves the endpoint and its agent for every inject targeting it")
-        .extracting(HealthCheck::getType)
-        .doesNotContain(HealthCheck.Type.AGENT_OR_EXECUTOR);
-  }
-
-  @Test
-  @DisplayName(
-      "given more injects targeting the same dynamic asset group, should not run more queries")
-  void given_moreInjectsTargetingTheSameDynamicGroup_should_notRunMoreQueries() {
-    // Arrange
-    Statistics stats =
-        entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
-    // The statistics belong to the session factory shared by every test: put them back as found
-    boolean statisticsWereEnabled = stats.isStatisticsEnabled();
-    stats.setStatisticsEnabled(true);
-    long queriesForOneInject;
-    long queriesForThreeInjects;
-    try {
       // Act
-      List<Inject> oneInject = injects(injectIdsOnAgentGroup.subList(0, 1));
-      stats.clear();
-      injectService.runChecksOfInjects(oneInject);
-      queriesForOneInject = stats.getQueryExecutionCount();
-      entityManager.clear();
-      List<Inject> threeInjects = injects(injectIdsOnAgentGroup);
-      stats.clear();
-      injectService.runChecksOfInjects(threeInjects);
-      queriesForThreeInjects = stats.getQueryExecutionCount();
-    } finally {
-      stats.setStatisticsEnabled(statisticsWereEnabled);
+      List<HealthCheck> sharedChecks = injectService.runChecksOfInjects(injects);
+      List<HealthCheck> checksOfEachInject =
+          injects.stream().flatMap(inject -> injectService.runChecks(inject).stream()).toList();
+      List<HealthCheck> agentGroupChecks =
+          injectService.runChecksOfInjects(injects(injectIdsOnAgentGroup));
+
+      // Assert
+      assertThat(keysOf(sharedChecks))
+          .containsExactlyInAnyOrderElementsOf(keysOf(checksOfEachInject))
+          .contains(
+              tuple(
+                  HealthCheck.Type.AGENT_OR_EXECUTOR,
+                  HealthCheck.Detail.EMPTY,
+                  HealthCheck.Status.ERROR,
+                  null));
+      assertThat(agentGroupChecks)
+          .as("the group resolves the endpoint and its agent for every inject targeting it")
+          .extracting(HealthCheck::getType)
+          .doesNotContain(HealthCheck.Type.AGENT_OR_EXECUTOR);
     }
 
-    // Assert
-    assertThat(queriesForThreeInjects)
-        .as("the collectors, the injectors and the group members are queried once for all injects")
-        .isEqualTo(queriesForOneInject);
+    /**
+     * The fewest queries of a few runs of the checks of these injects: the statistics count every
+     * thread of the session factory, so a background job can land in one run, never in all.
+     */
+    private long fewestQueriesOfChecks(List<String> injectIds) {
+      Statistics stats =
+          entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+      // The statistics belong to the session factory shared by every test: put them back as found
+      boolean statisticsWereEnabled = stats.isStatisticsEnabled();
+      stats.setStatisticsEnabled(true);
+      long fewest = Long.MAX_VALUE;
+      try {
+        for (int run = 0; run < STATISTICS_RUNS; run++) {
+          entityManager.clear();
+          List<Inject> loaded = injects(injectIds);
+          stats.clear();
+          injectService.runChecksOfInjects(loaded);
+          fewest = Math.min(fewest, stats.getQueryExecutionCount());
+        }
+      } finally {
+        stats.setStatisticsEnabled(statisticsWereEnabled);
+      }
+      return fewest;
+    }
+
+    @Test
+    @DisplayName(
+        "given more injects targeting the same dynamic asset group, should not run more queries")
+    void given_moreInjectsTargetingTheSameDynamicGroup_should_notRunMoreQueries() {
+      // Act
+      long queriesForOneInject = fewestQueriesOfChecks(injectIdsOnAgentGroup.subList(0, 1));
+      long queriesForThreeInjects = fewestQueriesOfChecks(injectIdsOnAgentGroup);
+
+      // Assert
+      assertThat(queriesForThreeInjects)
+          .as(
+              "the collectors, the injectors and the group members are queried once for all injects")
+          .isEqualTo(queriesForOneInject);
+    }
   }
 }

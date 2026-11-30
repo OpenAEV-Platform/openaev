@@ -673,10 +673,6 @@ public class InjectService {
     return resolveAllTargetedAssets(inject, this.assetGroupService::assetsFromAssetGroup);
   }
 
-  /**
-   * @param assetsOfGroup the assets of an asset group, by group id: lets a caller checking several
-   *     injects resolve each group once
-   */
   private List<AssetToExecute> resolveAllTargetedAssets(
       Inject inject, Function<String, List<Asset>> assetsOfGroup) {
     List<AssetToExecute> assetToExecutes = new ArrayList<>();

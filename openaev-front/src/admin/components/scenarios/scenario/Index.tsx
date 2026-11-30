@@ -30,8 +30,8 @@ import { DocumentContext, type DocumentContextType, InjectContext, PermissionsCo
 import EntityGraph from '../../graph/EntityGraph';
 import injectContextForScenario from './ScenarioContext';
 import ScenarioHeader from './ScenarioHeader';
+import ScenarioHealthchecks from './ScenarioHealthchecks';
 import buildScenarioTabs from './scenarioTabs';
-import useScenarioHealthchecks from './useScenarioHealthchecks';
 
 const ScenarioComponent = lazy(() => import('./Scenario'));
 const Injects = lazy(() => import('./injects/ScenarioInjects'));
@@ -128,8 +128,6 @@ const IndexScenarioComponent: FunctionComponent<{
     tabValue = `/admin/scenarios/${scenario.scenario_id}/tests`;
   }
   const [openInstantiateSimulationAndStart, setOpenInstantiateSimulationAndStart] = useState<boolean>(false);
-  // Shown by the header and the overview: loaded here once for both.
-  const healthchecks = useScenarioHealthchecks(scenario.scenario_id);
 
   // Chained scenarios expose Scope / Logic / Attack path (workflow-backed); time-based scenarios
   // keep the classic Injects / Tests / Lessons tab set. The Lessons tab is available in both
@@ -167,7 +165,6 @@ const IndexScenarioComponent: FunctionComponent<{
   // panel, and Scope / Logic still go read-only while the orchestrator owns them (see hasCockpit).
   const overviewElement = errorWrapper(ScenarioComponent)({
     autonomousRun,
-    healthchecks,
     setOpenInstantiateSimulationAndStart,
     onAutonomousRunCleared,
     timelineEvents: hasCockpit ? cockpitTimeline : undefined,
@@ -175,99 +172,100 @@ const IndexScenarioComponent: FunctionComponent<{
 
   return (
     <PermissionsContext.Provider value={permissionsContext}>
-      <DocumentContext.Provider value={documentContext}>
-        <>
-          <Box sx={{
-            paddingRight: contentPaddingRight,
-            transition: 'padding-right 200ms ease',
-          }}
-          >
-            <Breadcrumbs
-              variant="list"
-              elements={[
-                {
-                  label: t('Scenarios'),
-                  link: '/admin/scenarios',
-                },
-                {
-                  label: scenario.scenario_name,
-                  current: true,
-                },
-              ]}
-            />
-            <ScenarioHeader
-              healthchecks={healthchecks}
-              setOpenInstantiateSimulationAndStart={setOpenInstantiateSimulationAndStart}
-              openInstantiateSimulationAndStart={openInstantiateSimulationAndStart}
-              autonomousRun={autonomousRun}
-              onAutonomousRunUpdate={onAutonomousRunUpdate}
-              onAutonomousRunCleared={onAutonomousRunCleared}
-            />
-            <Box
-              sx={{
-                borderBottom: 1,
-                borderColor: 'divider',
-                marginBottom: 2,
-              }}
+      <ScenarioHealthchecks scenarioId={scenario.scenario_id}>
+        <DocumentContext.Provider value={documentContext}>
+          <>
+            <Box sx={{
+              paddingRight: contentPaddingRight,
+              transition: 'padding-right 200ms ease',
+            }}
             >
-              {renderTabs()}
+              <Breadcrumbs
+                variant="list"
+                elements={[
+                  {
+                    label: t('Scenarios'),
+                    link: '/admin/scenarios',
+                  },
+                  {
+                    label: scenario.scenario_name,
+                    current: true,
+                  },
+                ]}
+              />
+              <ScenarioHeader
+                setOpenInstantiateSimulationAndStart={setOpenInstantiateSimulationAndStart}
+                openInstantiateSimulationAndStart={openInstantiateSimulationAndStart}
+                autonomousRun={autonomousRun}
+                onAutonomousRunUpdate={onAutonomousRunUpdate}
+                onAutonomousRunCleared={onAutonomousRunCleared}
+              />
+              <Box
+                sx={{
+                  borderBottom: 1,
+                  borderColor: 'divider',
+                  marginBottom: 2,
+                }}
+              >
+                {renderTabs()}
+              </Box>
+              <Suspense fallback={<Loader />}>
+                <Routes>
+                  <Route path="" element={overviewElement} />
+                  {/* Definition merged into the Injects authoring tab; redirect old links. */}
+                  <Route path="definition" element={<Navigate to={`/admin/scenarios/${scenario.scenario_id}/injects`} replace />} />
+                  <Route path="injects" element={errorWrapper(Injects)()} />
+                  <Route path="injects/create" element={errorWrapper(InjectCreation)()} />
+                  <Route path="injects/create/:contractId" element={errorWrapper(InjectCreation)()} />
+                  <Route path="assistant" element={errorWrapper(ScenarioAssistant)()} />
+                  <Route path="tests/:statusId?" element={errorWrapper(Tests)()} />
+                  <Route path="lessons" element={errorWrapper(Lessons)()} />
+                  <Route path="findings" element={errorWrapper(ScenarioFindings)()} />
+                  {isChained && <Route path="attack-path" element={errorWrapper(ScenarioAttackPath)()} />}
+                  {/* Live execution of the scenario's latest simulation - available for every scenario
+                      type, mirroring the simulation Execution tab. */}
+                  <Route path="execution" element={errorWrapper(ScenarioExecution)()} />
+                  {installedVersion && <Route path="versions" element={errorWrapper(ScenarioVersions)()} />}
+                  {/* Scenario-scoped custom dashboard, surfaced as the Statistics tab. */}
+                  <Route path="statistics" element={errorWrapper(ScenarioStatistics)()} />
+                  {/* The scenario's graph: its injects, their targets and the latest results. */}
+                  {graphEnabled && <Route path="graph" element={<EntityGraph type="SCENARIO" entityId={scenario.scenario_id} variant="embedded" />} />}
+                  {/* Statistics replaced the hero dashboard quick action and the old
+                      Analysis tab; keep redirects for old links. */}
+                  <Route path="dashboard" element={<Navigate to={`/admin/scenarios/${scenario.scenario_id}/statistics`} replace />} />
+                  <Route path="analysis" element={<Navigate to={`/admin/scenarios/${scenario.scenario_id}/statistics`} replace />} />
+                  <Route
+                    path="scope"
+                    element={hasCockpit
+                      ? errorWrapper(ScenarioScope)({
+                          readOnly: true,
+                          autonomousTimeoutSeconds: autonomousRun?.autonomous_run_timeout_seconds,
+                        })
+                      : errorWrapper(ScenarioScope)()}
+                  />
+                  <Route
+                    path="logic"
+                    element={hasCockpit
+                      ? errorWrapper(ScenarioLogic)({ readOnly: true })
+                      : errorWrapper(ScenarioLogic)()}
+                  />
+                  {/* Not found */}
+                  <Route path="*" element={<NotFound />} />
+                </Routes>
+              </Suspense>
             </Box>
-            <Suspense fallback={<Loader />}>
-              <Routes>
-                <Route path="" element={overviewElement} />
-                {/* Definition merged into the Injects authoring tab; redirect old links. */}
-                <Route path="definition" element={<Navigate to={`/admin/scenarios/${scenario.scenario_id}/injects`} replace />} />
-                <Route path="injects" element={errorWrapper(Injects)()} />
-                <Route path="injects/create" element={errorWrapper(InjectCreation)()} />
-                <Route path="injects/create/:contractId" element={errorWrapper(InjectCreation)()} />
-                <Route path="assistant" element={errorWrapper(ScenarioAssistant)()} />
-                <Route path="tests/:statusId?" element={errorWrapper(Tests)()} />
-                <Route path="lessons" element={errorWrapper(Lessons)()} />
-                <Route path="findings" element={errorWrapper(ScenarioFindings)()} />
-                {isChained && <Route path="attack-path" element={errorWrapper(ScenarioAttackPath)()} />}
-                {/* Live execution of the scenario's latest simulation - available for every scenario
-                    type, mirroring the simulation Execution tab. */}
-                <Route path="execution" element={errorWrapper(ScenarioExecution)()} />
-                {installedVersion && <Route path="versions" element={errorWrapper(ScenarioVersions)()} />}
-                {/* Scenario-scoped custom dashboard, surfaced as the Statistics tab. */}
-                <Route path="statistics" element={errorWrapper(ScenarioStatistics)()} />
-                {/* The scenario's graph: its injects, their targets and the latest results. */}
-                {graphEnabled && <Route path="graph" element={<EntityGraph type="SCENARIO" entityId={scenario.scenario_id} variant="embedded" />} />}
-                {/* Statistics replaced the hero dashboard quick action and the old
-                    Analysis tab; keep redirects for old links. */}
-                <Route path="dashboard" element={<Navigate to={`/admin/scenarios/${scenario.scenario_id}/statistics`} replace />} />
-                <Route path="analysis" element={<Navigate to={`/admin/scenarios/${scenario.scenario_id}/statistics`} replace />} />
-                <Route
-                  path="scope"
-                  element={hasCockpit
-                    ? errorWrapper(ScenarioScope)({
-                        readOnly: true,
-                        autonomousTimeoutSeconds: autonomousRun?.autonomous_run_timeout_seconds,
-                      })
-                    : errorWrapper(ScenarioScope)()}
-                />
-                <Route
-                  path="logic"
-                  element={hasCockpit
-                    ? errorWrapper(ScenarioLogic)({ readOnly: true })
-                    : errorWrapper(ScenarioLogic)()}
-                />
-                {/* Not found */}
-                <Route path="*" element={<NotFound />} />
-              </Routes>
-            </Suspense>
-          </Box>
-          {hasCockpit && autonomousRun && (
-            <AutonomousReasoningPanel
-              run={autonomousRun}
-              onRunUpdate={onAutonomousRunUpdate}
-              onTimelineEvents={setCockpitTimeline}
-              width={panelWidth}
-              onWidthChange={setPanelWidth}
-            />
-          )}
-        </>
-      </DocumentContext.Provider>
+            {hasCockpit && autonomousRun && (
+              <AutonomousReasoningPanel
+                run={autonomousRun}
+                onRunUpdate={onAutonomousRunUpdate}
+                onTimelineEvents={setCockpitTimeline}
+                width={panelWidth}
+                onWidthChange={setPanelWidth}
+              />
+            )}
+          </>
+        </DocumentContext.Provider>
+      </ScenarioHealthchecks>
     </PermissionsContext.Provider>
   );
 };

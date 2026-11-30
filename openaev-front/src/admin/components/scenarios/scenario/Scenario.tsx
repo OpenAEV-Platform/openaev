@@ -36,7 +36,7 @@ import octiDark from '../../../../static/images/xtm/octi_dark.png';
 import octiLight from '../../../../static/images/xtm/octi_light.png';
 import { useHelper } from '../../../../store';
 import {
-  type ExerciseSimple, type ExpectationResultsByType, type HealthCheck, type Inject,
+  type ExerciseSimple, type ExpectationResultsByType, type Inject,
   type InjectExpectationResultsByAttackPattern,
   type KillChainPhase,
   type Scenario as ScenarioType,
@@ -62,10 +62,9 @@ import SimulationList from '../../simulations/SimulationList';
 import { CONTEXTUAL_POSTURE_WIDGET_ID, contextualResultsUrl } from '../../workspaces/custom_dashboards/results/contextualWidgets';
 import SamplePreview from '../../workspaces/custom_dashboards/widgets/viz/sample/SamplePreview';
 import ScenarioDistributionByExercise from './ScenarioDistributionByExercise';
+import { useScenarioHealthchecks } from './ScenarioHealthchecksContext';
 
-const Scenario = ({ healthchecks, setOpenInstantiateSimulationAndStart, autonomousRun = null, onAutonomousRunCleared, timelineEvents }: {
-  // Loaded once by the scenario page, for this overview and the header.
-  healthchecks: HealthCheck[];
+const Scenario = ({ setOpenInstantiateSimulationAndStart, autonomousRun = null, onAutonomousRunCleared, timelineEvents }: {
   setOpenInstantiateSimulationAndStart: Dispatch<SetStateAction<boolean>>;
   // The autonomous run owning this scenario, if any - ACTIVE (the orchestrator is planning / driving)
   // or SETTLED (planned / done). The AI outcome (mission, decision timeline, capability gaps, proofs)
@@ -115,6 +114,7 @@ const Scenario = ({ healthchecks, setOpenInstantiateSimulationAndStart, autonomo
     setEEFeatureDetectedInfo,
   } = useEnterpriseEdition();
 
+  const healthchecks = useScenarioHealthchecks();
   const isScopeMissing = isScenarioChaining && isScopeLaunchBlocked(healthchecks);
 
   useDataLoader(() => {
