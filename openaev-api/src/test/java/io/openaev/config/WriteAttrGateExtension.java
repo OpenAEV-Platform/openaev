@@ -19,6 +19,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.extension.AfterEachCallback;
@@ -57,8 +58,10 @@ import org.junit.jupiter.api.extension.ExtensionContext;
  */
 public class WriteAttrGateExtension implements BeforeEachCallback, AfterEachCallback {
 
-  private static final boolean ENABLED =
-      "on".equals(System.getProperty("openaev.writeattr.detector"));
+  /** The flag that arms this gate; every API shard of the pull request CI sets it to {@code on}. */
+  static final String DETECTOR_PROPERTY = "openaev.writeattr.detector";
+
+  private static final boolean ENABLED = "on".equals(System.getProperty(DETECTOR_PROPERTY));
   private static final String BASELINE_RESOURCE = "/writeattr-baseline.txt";
 
   /** Per-JVM waiver report, written next to the surefire reports. */
@@ -90,11 +93,20 @@ public class WriteAttrGateExtension implements BeforeEachCallback, AfterEachCall
   private static final Set<String> EMPTY_SCOPE = ConcurrentHashMap.newKeySet();
 
   /**
-   * Per-JVM instrumentation-failure report, written next to the surefire reports. A statement whose
-   * warning chain could not be read is a gap the detector cannot see through, not a passing signal.
+   * Per-JVM instrumentation-failure report, written next to the surefire reports. A trigger that
+   * failed to install, or a statement whose warning chain failed to read, is a gap the detector
+   * cannot see through, not a passing signal. The CI step fails the shard on a non-zero count,
+   * which also covers a failure recorded after the last test.
    */
   static final String INSTRUMENTATION_FAILURE_REPORT_FILE =
       "writeattr-instrumentation-failures.txt";
+
+  /** Opening line of the failure message of a test during which the detector went blind. */
+  static final String INSTRUMENTATION_FAILURE_MARKER =
+      "Write-attribution: the detector failed to observe every write";
+
+  /** How many instrumentation failures of this JVM a test has already failed on. */
+  private static final AtomicInteger INSTRUMENTATION_FAILURES_REPORTED = new AtomicInteger();
 
   public WriteAttrGateExtension() {
     if (ENABLED) {
@@ -119,6 +131,7 @@ public class WriteAttrGateExtension implements BeforeEachCallback, AfterEachCall
     lastKeyed = keyed(violations);
     lastKeyed.forEach(PRODUCED::add);
     recordEmptyScope(violations);
+    failOnFreshInstrumentationFailures();
     List<String> offending = offendingSignatures(violations);
     if (!offending.isEmpty()) {
       fail(
@@ -132,6 +145,33 @@ public class WriteAttrGateExtension implements BeforeEachCallback, AfterEachCall
               + "tenant-scoped primitive in background code). If it is intentional and safe, add the "
               + "signature to writeattr-baseline.txt with a reason.");
     }
+  }
+
+  /**
+   * Fails the test when an instrumentation failure is recorded between the close of the last test
+   * and the close of this one, context startup included. Each failure fails one test only.
+   */
+  private static void failOnFreshInstrumentationFailures() {
+    List<String> all = WriteAttrDetectorRecorder.instrumentationFailures();
+    List<String> fresh =
+        freshInstrumentationFailures(all, INSTRUMENTATION_FAILURES_REPORTED.getAndSet(all.size()));
+    if (!fresh.isEmpty()) {
+      fail(
+          INSTRUMENTATION_FAILURE_MARKER
+              + " (a gap, not a pass):\n  "
+              + String.join("\n  ", fresh)
+              + "\nThe report "
+              + INSTRUMENTATION_FAILURE_REPORT_FILE
+              + " lists every failure of this JVM.");
+    }
+  }
+
+  /**
+   * The failures recorded after the first {@code alreadyReported} ones. A list shorter than that (a
+   * test discarded its own deliberate failure) yields nothing.
+   */
+  static List<String> freshInstrumentationFailures(List<String> all, int alreadyReported) {
+    return all.size() <= alreadyReported ? List.of() : all.subList(alreadyReported, all.size());
   }
 
   /**
@@ -326,9 +366,9 @@ public class WriteAttrGateExtension implements BeforeEachCallback, AfterEachCall
   }
 
   /**
-   * Writes the statements whose warning chain could not be read next to the surefire reports. Never
-   * a pass/fail signal on its own, same rule as {@link #writeEmptyScopeReport()}: a broken
-   * instrument must stay visible without turning the job red. Best effort, never throws.
+   * Writes the trigger installs and statements the detector failed to observe next to the surefire
+   * reports, for diagnosis. The CI step fails the shard when the count is not zero, and when the
+   * file is missing, since an armed JVM always writes it. Best effort, never throws.
    */
   static void writeInstrumentationFailureReport() {
     try {
