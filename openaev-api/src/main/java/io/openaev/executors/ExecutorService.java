@@ -4,6 +4,7 @@ import static io.openaev.helper.StreamHelper.fromIterable;
 import static io.openaev.service.FileService.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.model.Executor;
 import io.openaev.database.repository.ConnectorInstanceConfigurationRepository;
@@ -101,11 +102,12 @@ public class ExecutorService extends AbstractConnectorService<Executor, Executor
   /**
    * Retrieve all executors.
    *
+   * @param ctx the request scope
    * @param isIncludeNext Include pending executors.
    * @return List of executor output
    */
-  public Iterable<ExecutorOutput> executorsOutput(boolean isIncludeNext) {
-    return getConnectorsOutput(isIncludeNext);
+  public Iterable<ExecutorOutput> executorsOutput(TxCtx ctx, boolean isIncludeNext) {
+    return getConnectorsOutput(ctx, isIncludeNext);
   }
 
   /**

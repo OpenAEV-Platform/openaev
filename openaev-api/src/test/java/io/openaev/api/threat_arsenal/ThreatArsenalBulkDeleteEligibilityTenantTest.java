@@ -2,7 +2,6 @@ package io.openaev.api.threat_arsenal;
 
 import static io.openaev.api.threat_arsenal.ThreatArsenalApi.TENANT_THREAT_ARSENAL_URL;
 import static io.openaev.api.threat_arsenal.ThreatArsenalApi.THREAT_ARSENAL_URL;
-import static io.openaev.rest.exception.TenantScopeForbiddenException.MESSAGE;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
@@ -220,16 +219,13 @@ class ThreatArsenalBulkDeleteEligibilityTenantTest extends IntegrationTest {
 
   /**
    * Sends a bulk delete and checks the endpoint's own access check refused it: the right is missing
-   * in at least one tenant of the request scope (#6393), before the per-item eligibility check in
-   * the write tenant ever runs.
+   * in the tenant of the request scope (#6393), before the per-item eligibility check in the write
+   * tenant ever runs.
    */
   private void assertRefusedForMissingRightInScope(MockHttpServletRequestBuilder request)
       throws Exception {
     MockHttpServletResponse response = send(request);
     assertThat(response.getStatus()).as("the bulk delete is refused").isEqualTo(403);
-    assertThat(JsonPath.<String>read(response.getContentAsString(), "$.message"))
-        .as("the body names the scope rule and its remedy")
-        .isEqualTo(MESSAGE);
   }
 
   /**

@@ -108,10 +108,11 @@ class ThreatArsenalGrantLookupScopeTest extends IntegrationTest {
   private boolean holdsRead(String tenantId, User user, String contract) {
     return permissionService.holdsInTenant(
         tenantId,
-        () ->
+        user,
+        caller ->
             permissionService.hasPermissionInTenant(
                 TxCtx.forTenant(tenantId),
-                user,
+                caller,
                 contract,
                 ResourceType.THREAT_ARSENAL,
                 Action.READ));

@@ -19,7 +19,7 @@ import io.openaev.service.UserService;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -38,9 +38,12 @@ class NotificationRecipientFilterTest {
   void setUp() {
     permissionService = mock(PermissionService.class);
     userService = mock(UserService.class);
-    // holdsInTenant enters the tenant and runs the decision: run it as is here.
-    when(permissionService.holdsInTenant(eq(TENANT), any()))
-        .thenAnswer(invocation -> invocation.<BooleanSupplier>getArgument(1).getAsBoolean());
+    // holdsInTenant takes the decision on the user's rights in the tenant: take it on the user
+    // here.
+    when(permissionService.holdsInTenant(eq(TENANT), any(), any()))
+        .thenAnswer(
+            invocation ->
+                invocation.<Predicate<User>>getArgument(2).test(invocation.getArgument(1)));
     filter = new NotificationRecipientFilter(permissionService, userService);
   }
 

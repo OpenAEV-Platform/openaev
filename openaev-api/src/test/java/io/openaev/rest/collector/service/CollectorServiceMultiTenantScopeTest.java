@@ -35,8 +35,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
  *
  * <p>The dedup must also FIND the write tenant's own row when it is there. A lookup that misses it
  * concludes the type is absent and re-inserts it, which violates {@code
- * collector_types_name_tenant_unique}. That was the shape behind the repeated unique-violation
- * errors the shadow runs reported while this table was read through the name-only lookup.
+ * collector_types_name_tenant_unique}. A lookup by name alone, across several tenants, has that
+ * shape.
  *
  * <p>Deliberately NOT {@code @Transactional}: {@link TenantScopedTransaction#execute} refuses to
  * open inside an active transaction. Seed and clean through auto-committed JDBC.

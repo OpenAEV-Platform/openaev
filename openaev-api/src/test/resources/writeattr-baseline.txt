@@ -82,7 +82,7 @@ users_tenants DEFAULT io.openaev.api.platform.users.PlatformUserApi.create
 users_tenants DEFAULT io.openaev.api.platform.users.PlatformUserApi.update
 
 # --- RETIRED by the documents activation (#7904), confirmed on a re-check
-# (KillChainPhaseImportAttributionTest under the shadow arguments produces neither the write-attribution
+# (KillChainPhaseImportAttributionTest with both detectors on produces neither the write-attribution
 # nor the fail-closed violation any more). The nine lines that used to sit here (scenarios, payloads,
 # injects, injectors_injector_contracts, injectors_contracts_domains, injectors_contracts,
 # injectors_contracts_attack_patterns, domains, attack_patterns, all DEFAULT against

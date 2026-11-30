@@ -104,6 +104,15 @@ public final class WriteAttrDetectorRecorder {
     INSTRUMENTATION_FAILURES.add(detail);
   }
 
+  /**
+   * Drops the instrumentation failures that match {@code deliberate}. For the detector's own tests
+   * that force a failure and assert on it: once they have, it must neither fail the test through
+   * the gate nor count in the shard report.
+   */
+  static void discardInstrumentationFailures(Predicate<String> deliberate) {
+    INSTRUMENTATION_FAILURES.removeIf(deliberate);
+  }
+
   public static List<String> instrumentationFailures() {
     return Collections.unmodifiableList(INSTRUMENTATION_FAILURES);
   }

@@ -37,6 +37,7 @@ import io.openaev.finding.identity.LocationIdentity.UserLocation;
 import io.openaev.rest.finding.FindingService;
 import io.openaev.service.attackpath.ingestion.AttackPathFindingIngestionService;
 import io.openaev.service.finding.FindingOccurrenceService;
+import jakarta.persistence.EntityManager;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -53,6 +54,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class PhishingTrackingServiceTest {
 
   @Mock private PhishingResultRepository phishingResultRepository;
+  @Mock private EntityManager entityManager;
   @Mock private InjectExpectationRepository injectExpectationRepository;
   @Mock private InjectRepository injectRepository;
   @Mock private UserRepository userRepository;

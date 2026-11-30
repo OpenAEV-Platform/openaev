@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
 import io.openaev.config.OpenAEVConfig;
 import io.openaev.context.TenantContext;
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.PreviewFeatureService;
@@ -87,6 +88,12 @@ public class SecurityCoverageServiceTest extends IntegrationTest {
         .thenReturn(true);
 
     stixParser = new Parser(mapper);
+  }
+
+  private Bundle bundleOf(List<SecurityCoverageSendJob> sendJobs)
+      throws ParsingException, JsonProcessingException {
+    return securityCoverageService.createBundleFromSendJobs(
+        TxCtx.forTenant(sendJobs.getFirst().getSimulation().getTenant().getId()), sendJobs);
   }
 
   /*
@@ -296,7 +303,7 @@ public class SecurityCoverageServiceTest extends IntegrationTest {
       assertThat(job).isNotEmpty();
 
       // act
-      Bundle bundle = securityCoverageService.createBundleFromSendJobs(List.of(job.orElseThrow()));
+      Bundle bundle = bundleOf(List.of(job.orElseThrow()));
 
       // assert
       SecurityCoverage generatedCoverage = securityCoverageComposer.generatedItems.getFirst();
@@ -440,8 +447,7 @@ public class SecurityCoverageServiceTest extends IntegrationTest {
         assertThat(job).isNotEmpty();
 
         // act
-        Bundle bundle =
-            securityCoverageService.createBundleFromSendJobs(List.of(job.orElseThrow()));
+        Bundle bundle = bundleOf(List.of(job.orElseThrow()));
 
         // assert
         SecurityCoverage generatedCoverage = securityCoverageComposer.generatedItems.getFirst();
@@ -517,7 +523,7 @@ public class SecurityCoverageServiceTest extends IntegrationTest {
         assertThat(job).isNotEmpty();
 
         // act
-        Bundle bundle = securityCoverageService.createBundleFromSendJobs(List.of(job.get()));
+        Bundle bundle = bundleOf(List.of(job.get()));
 
         // assert
         SecurityCoverage generatedCoverage = securityCoverageComposer.generatedItems.getFirst();
@@ -577,10 +583,8 @@ public class SecurityCoverageServiceTest extends IntegrationTest {
         assertThat(job).isNotEmpty();
 
         // act
-        Bundle bundle1 =
-            securityCoverageService.createBundleFromSendJobs(List.of(job.orElseThrow()));
-        Bundle bundle2 =
-            securityCoverageService.createBundleFromSendJobs(List.of(job.orElseThrow()));
+        Bundle bundle1 = bundleOf(List.of(job.orElseThrow()));
+        Bundle bundle2 = bundleOf(List.of(job.orElseThrow()));
 
         // assert
         assertThat(bundle1).isNotNull();
@@ -702,7 +706,7 @@ public class SecurityCoverageServiceTest extends IntegrationTest {
     assertThat(job).isNotEmpty();
 
     // act
-    Bundle bundle = securityCoverageService.createBundleFromSendJobs(List.of(job.get()));
+    Bundle bundle = bundleOf(List.of(job.get()));
 
     // assert
     SecurityCoverage generatedCoverage = securityCoverageComposer.generatedItems.getFirst();
@@ -913,9 +917,7 @@ public class SecurityCoverageServiceTest extends IntegrationTest {
     entityManager.refresh(newExercise);
 
     // act
-    Bundle bundle =
-        securityCoverageService.createBundleFromSendJobs(
-            securityCoverageSendJobComposer.generatedItems);
+    Bundle bundle = bundleOf(securityCoverageSendJobComposer.generatedItems);
 
     // assert
     for (RelationshipObject sro : bundle.getRelationshipObjects()) {
@@ -990,7 +992,7 @@ public class SecurityCoverageServiceTest extends IntegrationTest {
     assertThat(job).isNotEmpty();
 
     // act
-    Bundle bundle = securityCoverageService.createBundleFromSendJobs(List.of(job.get()));
+    Bundle bundle = bundleOf(List.of(job.get()));
 
     // assert
     for (RelationshipObject sro : bundle.getRelationshipObjects()) {
@@ -1060,7 +1062,7 @@ public class SecurityCoverageServiceTest extends IntegrationTest {
     assertThat(job).isNotEmpty();
 
     // act
-    Bundle bundle = securityCoverageService.createBundleFromSendJobs(List.of(job.get()));
+    Bundle bundle = bundleOf(List.of(job.get()));
 
     // assert
     for (RelationshipObject sro : bundle.getRelationshipObjects()) {
@@ -1156,7 +1158,7 @@ public class SecurityCoverageServiceTest extends IntegrationTest {
     assertThat(job).isNotEmpty();
 
     // act
-    Bundle bundle = securityCoverageService.createBundleFromSendJobs(List.of(job.orElseThrow()));
+    Bundle bundle = bundleOf(List.of(job.orElseThrow()));
 
     // assert the indicator is reported as covered by the DNS inject
     List<RelationshipObject> indicatorSros =

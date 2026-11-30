@@ -8,7 +8,6 @@ import static io.openaev.utils.pagination.SearchUtilsJpa.computeSearchJpa;
 
 import io.openaev.api.threat_arsenal.dto.*;
 import io.openaev.config.TenantWriteScopeResolver;
-import io.openaev.context.AmbientTenantBridge;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.Injector;
@@ -65,7 +64,6 @@ public class ThreatArsenalService {
   private final ThreatArsenalMapper threatArsenalMapper;
   private final DetectionRemediationService detectionRemediationService;
   private final BulkDeleteExecutor bulkDeleteExecutor;
-  private final AmbientTenantBridge ambientTenantBridge;
   private final ProvidingFilterSpecificationBuilder providingFilterSpecificationBuilder;
   private final UserService userService;
   private final TenantWriteScopeResolver writeScopeResolver;
@@ -494,12 +492,11 @@ public class ThreatArsenalService {
    * the same id, so a selection replayed in a second tenant would delete namesake rows the caller
    * never selected.
    *
-   * <p>The eligibility and the deletion are both read in that tenant. The ambient tenant follows it
-   * for the injector contracts, and every read and chunk transaction carries its scope for the
-   * injectors and payloads that InjectorContract#getInjectorType()/getPayload() resolve through.
-   * The delete right is checked there too: the endpoint's access check reads the request context
-   * tenant, which is the default one on the non-prefixed route, while the write tenant is the one
-   * the selector names.
+   * <p>The eligibility and the deletion are both read in that tenant: every read and chunk
+   * transaction carries its scope for the injectors and payloads that
+   * InjectorContract#getInjectorType()/getPayload() resolve through. The delete right is checked
+   * there too: the endpoint's access check reads the request context tenant, which is the default
+   * one on the non-prefixed route, while the write tenant is the one the selector names.
    *
    * @param ctx the request scope, which the write tenant is resolved from
    * @param input the search + selection input
@@ -508,22 +505,23 @@ public class ThreatArsenalService {
   public List<String> bulkDelete(TxCtx ctx, InjectorContractSearchPaginationInput input) {
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     User caller = userService.currentUser();
-    return ambientTenantBridge.callInTenant(
-        tenantId,
-        () ->
-            mayDeleteInTenant(caller, tenantId)
-                ? bulkDeleteInTenant(tenantId, input)
-                : List.<String>of());
+    return mayDeleteInTenant(caller, tenantId)
+        ? bulkDeleteInTenant(tenantId, input)
+        : List.<String>of();
   }
 
   /**
-   * The decision the endpoint's access check takes, read in the write tenant: the caller's
-   * capabilities are the ones of its groups in the ambient tenant (User#getCapabilities), which the
-   * bridge has moved to the write tenant. The scope is passed for the reads the check itself makes.
+   * The decision the endpoint's access check takes, read in the write tenant: the permission
+   * service reads the capabilities of the caller in the tenant it is given. The scope is passed for
+   * the reads the check itself makes.
    */
   private boolean mayDeleteInTenant(User caller, String tenantId) {
-    return permissionService.hasPermissionInTenant(
-        TxCtx.forTenant(tenantId), caller, "", ResourceType.THREAT_ARSENAL, Action.DELETE);
+    return permissionService.holdsInTenant(
+        tenantId,
+        caller,
+        pinned ->
+            permissionService.hasPermissionInTenant(
+                TxCtx.forTenant(tenantId), pinned, "", ResourceType.THREAT_ARSENAL, Action.DELETE));
   }
 
   private List<String> bulkDeleteInTenant(

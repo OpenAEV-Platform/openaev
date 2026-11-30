@@ -6,10 +6,12 @@ import io.openaev.api.chaining.DataInputStep;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.Injector;
 import io.openaev.database.model.InjectorContract;
+import io.openaev.database.model.Tenant;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -70,8 +72,11 @@ public class InjectInput implements DataInputStep {
   private boolean enabled = true;
 
   public Inject toInject(
-      @NotNull final InjectorContract injectorContract, @NotNull final Injector injector) {
+      @NotNull final Tenant tenant,
+      @NotNull final InjectorContract injectorContract,
+      @NotNull final Injector injector) {
     Inject inject = new Inject();
+    inject.setTenant(Objects.requireNonNull(tenant, "an inject names the tenant of its parent"));
     inject.setTitle(getTitle());
     inject.setDescription(getDescription());
     inject.setContent(getContent());

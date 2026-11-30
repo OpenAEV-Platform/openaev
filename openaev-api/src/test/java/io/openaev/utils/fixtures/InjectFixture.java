@@ -83,19 +83,18 @@ public class InjectFixture {
 
   public static Inject createTechnicalInject(
       InjectorContract injectorContract, String title, Asset asset) {
-    Inject inject = new Inject();
+    Inject inject = newInject();
     inject.setTitle(title);
     inject.setInjectorContract(injectorContract);
     inject.setAssets(List.of(asset));
     inject.setEnabled(true);
     inject.setDependsDuration(0L);
-    inject.setTenant(new Tenant(TenantContext.getCurrentTenant()));
     return inject;
   }
 
   public static Inject createTechnicalInjectWithAssetGroup(
       InjectorContract injectorContract, String title, AssetGroup assetGroup) {
-    Inject inject = new Inject();
+    Inject inject = newInject();
     inject.setTitle(title);
     inject.setInjectorContract(injectorContract);
     inject.setAssetGroups(List.of(assetGroup));
@@ -185,9 +184,20 @@ public class InjectFixture {
 
   private static Inject createInjectWithTitle(String title) {
     String new_title = title == null ? "inject-%s".formatted(UUID.randomUUID()) : title;
-    Inject inject = new Inject();
+    Inject inject = newInject();
     inject.setDependsDuration(0L);
     inject.setTitle(new_title);
+    return inject;
+  }
+
+  /**
+   * An inject carries the tenant of its parent row. A fixture knows no parent, so it takes the
+   * tenant of the test thread; a test that attaches the inject to a row of another tenant sets that
+   * tenant on the inject.
+   */
+  private static Inject newInject() {
+    Inject inject = new Inject();
+    inject.setTenant(new Tenant(TenantContext.getCurrentTenant()));
     return inject;
   }
 }

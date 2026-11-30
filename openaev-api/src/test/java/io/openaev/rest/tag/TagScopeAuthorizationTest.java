@@ -6,7 +6,6 @@ import static io.openaev.utils.fixtures.TagFixture.getTagWithText;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -136,7 +135,7 @@ class TagScopeAuthorizationTest extends IntegrationTest {
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(Mutation.class)
-    @DisplayName("A header naming B refuses the change")
+    @DisplayName("A header naming B refuses the change, the right being held in no tenant of it")
     void given_headerNamingTenantWithoutTheRight_should_refuseTheChange(Mutation mutation)
         throws Exception {
       // Arrange
@@ -148,7 +147,13 @@ class TagScopeAuthorizationTest extends IntegrationTest {
           perform(nonPrefixed(mutation.request(tagId)).header(TENANT_IDS_HEADER, tenantB));
 
       // Assert
-      assertRefusedInScopeAndUntouched(response, tagId);
+      assertAll(
+          () -> assertEquals(HttpStatus.FORBIDDEN.value(), response.getStatus(), "refused"),
+          () ->
+              assertFalse(
+                  response.getContentAsString().contains("TENANT_SCOPE_FORBIDDEN"),
+                  "no scope rule in the body"),
+          () -> assertEquals(NAME, storedName(tagId), "the tag is untouched"));
     }
 
     @ParameterizedTest(name = "{0}, tenant without the right sorts first: {1}")
@@ -230,9 +235,9 @@ class TagScopeAuthorizationTest extends IntegrationTest {
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(Mutation.class)
-    @DisplayName("No header: the ambient refusal keeps its own body")
-    void given_noHeaderAndNoRightInAmbientTenant_should_refuseWithoutTheScopeRule(Mutation mutation)
-        throws Exception {
+    @DisplayName("No header: the scope holds the default tenant too, so the change is refused")
+    void given_noHeaderAndNoRightInDefaultTenant_should_requireTheRightInEveryScopeTenant(
+        Mutation mutation) throws Exception {
       // Arrange
       String tagId = seedTagInTenantB(READ_RIGHT, WRITE_RIGHTS);
 
@@ -240,18 +245,25 @@ class TagScopeAuthorizationTest extends IntegrationTest {
       MockHttpServletResponse response = perform(nonPrefixed(mutation.request(tagId)));
 
       // Assert
-      assertAll(
-          () -> assertEquals(HttpStatus.FORBIDDEN.value(), response.getStatus(), "refused"),
-          () -> assertNotNull(response.getErrorMessage(), "the ambient refusal reason"),
-          () ->
-              assertTrue(
-                  response.getErrorMessage().startsWith("Access denied for user"),
-                  "the ambient refusal reason"),
-          () ->
-              assertFalse(
-                  response.getContentAsString().contains("TENANT_SCOPE_FORBIDDEN"),
-                  "no scope rule in the body"),
-          () -> assertEquals(NAME, storedName(tagId), "the tag is untouched"));
+      assertRefusedInScopeAndUntouched(response, tagId);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Mutation.class)
+    @DisplayName("A header naming B: the change is applied")
+    void given_headerNamingTenantWithTheRight_should_applyTheChange(Mutation mutation)
+        throws Exception {
+      // Arrange
+      String tagId = seedTagInTenantB(READ_RIGHT, WRITE_RIGHTS);
+      String tenantB = tenantOf(tagId);
+
+      // Act
+      int status =
+          perform(nonPrefixed(mutation.request(tagId)).header(TENANT_IDS_HEADER, tenantB))
+              .getStatus();
+
+      // Assert
+      assertApplied(mutation, status, tagId);
     }
   }
 

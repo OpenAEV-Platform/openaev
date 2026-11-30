@@ -710,7 +710,9 @@ class AttackPathIngestionTenantAttributionTest extends IntegrationTest {
         execId,
         findId);
 
-    tenantTx.execute(TxCtx.forTenant(tenant.getId()), () -> exerciseService.deleteById(simId));
+    tenantTx.execute(
+        TxCtx.forTenant(tenant.getId()),
+        () -> exerciseService.deleteById(TxCtx.forTenant(tenant.getId()), simId));
     TenantContext.clearCurrentTenant();
 
     assertThat(

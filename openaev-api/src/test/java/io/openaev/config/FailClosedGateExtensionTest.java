@@ -66,8 +66,8 @@ class FailClosedGateExtensionTest {
   /**
    * Same gap already measured on the write-attribution detector: {@code TestUserHolder.get}
    * (package {@code io.openaev.utils.mockUser}, class name does not end {@code Test}/{@code
-   * IT}/{@code Benchmark}) was reported as a production caller in every tenant-creating test under
-   * the shadow arguments. Both gates share this rule; folded here too.
+   * IT}/{@code Benchmark}) reads as a production caller in every tenant-creating test unless the
+   * rule names its package. Both gates share this rule.
    */
   @Test
   @DisplayName("the mock-user fixture plumbing is auto-waived")
@@ -280,140 +280,6 @@ class FailClosedGateExtensionTest {
 
       // Assert
       assertEquals(List.of(site), offending);
-    }
-  }
-
-  /**
-   * The gate asserts per test in the normal pipeline and reports instead under a shadow mode. Three
-   * directions, because a gate measured in two of them is not measured: the normal path still
-   * fails, the shadow path does not fail, and a signature new to the armed mode's own list still
-   * reaches the shadow report.
-   */
-  @Nested
-  @DisplayName("per-mode shadow reporting")
-  class ShadowMode {
-
-    private static final String NEW_SITE = "io.openaev.service.NewlyBrokenService.readActiveTable";
-
-    @Test
-    @DisplayName("with no shadow mode armed the gate still fails the test")
-    void given_noShadowModeArmed_should_failThePerTestAssertion() {
-      // Arrange + Act + Assert: the decision the afterEach callback takes on a non-empty
-      // offending set. Empty mode means the normal pipeline, which must keep failing.
-      assertTrue(
-          FailClosedGateExtension.failsPerTest(""),
-          "the normal pipeline must keep failing a test on a new production signature");
-      assertTrue(FailClosedGateExtension.failsPerTest(null));
-    }
-
-    @Test
-    @DisplayName("the running JVM's own mode and the gate's decision agree, in either pipeline")
-    void given_thisJvm_should_decideFromItsOwnArmedMode() {
-      // Arrange + Act: the live value, not a crafted one. It is empty in the pipeline and set by a
-      // run armed by hand with a shadow mode, so asserting emptiness here would fail that run.
-      // What must hold in both is that the decision follows the mode actually armed.
-      String armed = FailClosedGateExtension.armedShadowMode();
-
-      // Assert
-      assertEquals(
-          armed.isEmpty(),
-          FailClosedGateExtension.failsPerTest(armed),
-          "the per-test assertion must fire exactly when no shadow mode is armed, and this JVM's"
-              + " armed mode is '"
-              + armed
-              + "'");
-      if (!armed.isEmpty()) {
-        assertTrue(
-            FailClosedGateExtension.SHADOW_MODES.contains(armed),
-            "a shadow run must arm a mode the gate accepts, got '" + armed + "'");
-      }
-    }
-
-    @Test
-    @DisplayName("with a shadow mode armed the gate does not fail the test")
-    void given_shadowModeArmed_should_notFailThePerTestAssertion() {
-      // Arrange + Act + Assert
-      assertFalse(FailClosedGateExtension.failsPerTest("shadow-prod"));
-      assertFalse(FailClosedGateExtension.failsPerTest("shadow-all"));
-    }
-
-    @Test
-    @DisplayName("a signature absent from the armed mode's list is new")
-    void given_signatureAbsentFromTheModeList_should_beNew() {
-      // Arrange
-      Set<String> modeList = Set.of("io.openaev.service.KnownService.read");
-
-      // Act
-      List<String> fresh =
-          FailClosedGateExtension.newSignatures(
-              List.of(NEW_SITE, "io.openaev.service.KnownService.read"), modeList);
-
-      // Assert
-      assertEquals(List.of(NEW_SITE), fresh);
-    }
-
-    @Test
-    @DisplayName("a signature in the armed mode's list is not new")
-    void given_signatureInTheModeList_should_notBeNew() {
-      // Arrange + Act
-      List<String> fresh =
-          FailClosedGateExtension.newSignatures(List.of(NEW_SITE), Set.of(NEW_SITE));
-
-      // Assert
-      assertTrue(
-          fresh.isEmpty(), "a signature in the mode's own list must not be new, got " + fresh);
-    }
-
-    @Test
-    @DisplayName("the shadow report marks a new signature so a reader can count it")
-    void given_aNewSignature_should_bePrefixedNewInTheReport() {
-      // Arrange + Act
-      String content =
-          FailClosedGateExtension.shadowReportContent(
-              "shadow-prod",
-              List.of(NEW_SITE, "io.openaev.service.KnownService.read"),
-              Set.of("io.openaev.service.KnownService.read"));
-
-      // Assert
-      assertTrue(
-          content.contains(FailClosedGateExtension.NEW_PREFIX + NEW_SITE),
-          "a reader counts lines prefixed '"
-              + FailClosedGateExtension.NEW_PREFIX
-              + "', got:\n"
-              + content);
-      assertTrue(
-          content.contains(
-              FailClosedGateExtension.KNOWN_PREFIX + "io.openaev.service.KnownService.read"),
-          "a listed signature stays visible as known, got:\n" + content);
-      assertTrue(content.startsWith("# "), "the report opens with a header line, got:\n" + content);
-      assertTrue(
-          content.contains("shadow-prod"), "the header names the armed mode, got:\n" + content);
-    }
-
-    @Test
-    @DisplayName("a clean shadow report has no new line at all")
-    void given_everySignatureListed_should_produceNoNewLine() {
-      // Arrange + Act
-      String content =
-          FailClosedGateExtension.shadowReportContent(
-              "shadow-all", List.of(NEW_SITE), Set.of(NEW_SITE));
-
-      // Assert
-      assertFalse(
-          content.contains("\n" + FailClosedGateExtension.NEW_PREFIX),
-          "nothing may be new when the mode's list covers it, got:\n" + content);
-    }
-
-    @Test
-    @DisplayName("an unknown shadow mode is refused rather than silently unarmed")
-    void given_anUnknownMode_should_beRefused() {
-      // Arrange + Act + Assert: a typo must not read as "no mode armed", which would turn the
-      // shadow back into a per-test gate without anyone noticing.
-      assertThrows(
-          IllegalArgumentException.class, () -> FailClosedGateExtension.shadowMode("shadow-prd"));
-      assertEquals("shadow-prod", FailClosedGateExtension.shadowMode(" shadow-prod "));
-      assertEquals("", FailClosedGateExtension.shadowMode(null));
-      assertEquals("", FailClosedGateExtension.shadowMode("  "));
     }
   }
 

@@ -42,7 +42,6 @@ import io.openaev.api.threat_arsenal.ThreatArsenalApiExporter;
 import io.openaev.api.xtmhub.XtmHubApi;
 import io.openaev.config.TenantUriUtils;
 import io.openaev.config.TenantWriteScopeResolver;
-import io.openaev.context.AmbientTenantBridge;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Article;
@@ -3366,8 +3365,7 @@ class TenantActiveTableAccessArchTest {
             + " prefix only"),
     // Reached from delete and from the bulk delete chain bulkDelete -> bulkDeleteInTenant ->
     // resolveEligibleIds -> resolveCandidateIds, each the only caller of the next. bulkDelete calls
-    // tenantForWrite
-    // before it hands the chain to ambientTenantBridge.callInTenant.
+    // tenantForWrite before it hands the chain to bulkDeleteInTenant.
     allowPinned(
         ThreatArsenalService.class,
         "isEligibleForDeletion",
@@ -3375,7 +3373,10 @@ class TenantActiveTableAccessArchTest {
         "reached from delete (tenant-prefixed route only) and from the bulk delete chain that"
             + " bulkDelete enters after tenantForWrite refused a scope of several tenants",
         Pin.tenantForWrite(
-            ThreatArsenalService.class, "bulkDelete", AmbientTenantBridge.class, "callInTenant")),
+            ThreatArsenalService.class,
+            "bulkDelete",
+            ThreatArsenalService.class,
+            "bulkDeleteInTenant")),
     allow(
         ThreatArsenalApiExporter.class,
         "export",

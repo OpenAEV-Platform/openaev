@@ -56,6 +56,12 @@ The failure names the site, its tables and the thread that ran the statement. Cl
   for a production read or write that is safe by design, with a comment giving the reason and the test
   that pins it.
 
+`DetectorFlagsCanaryExtension` fails every test class of a CI run whose JVM lacks either flag. A shard
+also fails when the write-attribution trigger cannot be installed or a statement's warnings cannot be
+read: the test during which it happens fails, and the CI step fails on a non-zero count in
+`writeattr-instrumentation-failures.txt`. A detector test that forces such a failure removes it with
+`WriteAttrDetectorRecorder.discardInstrumentationFailures` once it has asserted it.
+
 ## Integration Tests (Service)
 
 - Extend `IntegrationTest` (same base as API tests)

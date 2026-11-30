@@ -106,10 +106,9 @@ public class WriteAttrDetectorListener implements QueryExecutionListener {
       // in-scope write.
       statement.clearWarnings();
     } catch (SQLException e) {
-      // Fail safe: never turn an observation error into a test failure. But never swallow it
-      // either: getWarnings() is the only bridge from the trigger to this listener, so a driver
-      // problem here is an undetectable gap, not a harmless one. Recorded loudly for the shutdown
-      // report rather than dropped.
+      // Never swallowed: getWarnings() is the only bridge from the trigger to this listener, so a
+      // driver problem here is an undetectable gap, not a harmless one. Recorded for the shutdown
+      // report, and the gate fails the test that saw it.
       WriteAttrDetectorRecorder.recordInstrumentationFailure(
           "getWarnings() failed: " + e.getMessage());
     }

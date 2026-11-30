@@ -4,6 +4,7 @@ import static io.openaev.helper.StreamHelper.fromIterable;
 import static io.openaev.service.FileService.INJECTORS_IMAGES_BASE_PATH;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.openaev.context.TxCtx;
 import io.openaev.database.audit.AuditLoggedService;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.AttackPatternRepository;
@@ -235,11 +236,12 @@ public class InjectorService extends AbstractConnectorService<Injector, Injector
   /**
    * Retrieve all injectors.
    *
+   * @param ctx the request scope
    * @param isIncludeNext Include pending injectors.
    * @return List of injector output
    */
-  public Iterable<InjectorOutput> injectorsOutput(boolean isIncludeNext) {
-    return getConnectorsOutput(isIncludeNext);
+  public Iterable<InjectorOutput> injectorsOutput(TxCtx ctx, boolean isIncludeNext) {
+    return getConnectorsOutput(ctx, isIncludeNext);
   }
 
   /**

@@ -644,10 +644,12 @@ public class PayloadService {
   /** The payloads of one tenant the user can read there: by capability, or by an OBSERVER grant. */
   private Specification<Payload> readableInTenant(
       @NotBlank final String tenantId, @NotNull final User user) {
-    boolean adminOrBypass = permissionService.holdsInTenant(tenantId, user::isAdminOrBypass);
+    boolean adminOrBypass = permissionService.holdsInTenant(tenantId, user, User::isAdminOrBypass);
     boolean hasCapability =
         permissionService.holdsInTenant(
-            tenantId, () -> user.getCapabilities().contains(Capability.ACCESS_PAYLOADS));
+            tenantId,
+            user,
+            caller -> caller.getCapabilities().contains(Capability.ACCESS_PAYLOADS));
     return ((Specification<Payload>)
             (root, query, cb) -> cb.equal(root.get("tenant").get("id"), tenantId))
         .and(

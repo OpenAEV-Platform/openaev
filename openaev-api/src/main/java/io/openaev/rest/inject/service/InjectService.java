@@ -87,6 +87,8 @@ import io.openaev.utils.mapper.InjectMapper;
 import io.openaev.utils.mapper.InjectStatusMapper;
 import jakarta.annotation.Nullable;
 import jakarta.annotation.Resource;
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Subquery;
@@ -227,7 +229,11 @@ public class InjectService {
 
     // Get common attributes
     Injector injector = injectUtils.resolveInjector(input.getInjectorId(), injectorContract);
-    Inject inject = input.toInject(injectorContract, injector);
+    Inject inject =
+        input.toInject(
+            exercise != null ? exercise.getTenant() : scenario.getTenant(),
+            injectorContract,
+            injector);
     inject.setUser(this.userService.currentUser());
     inject.setTeams(
         fromIterable(teamRepository.findAllByIdInTenant(input.getTeams(), parentTenantId)));
@@ -407,7 +413,7 @@ public class InjectService {
    * of the three public entry points above carries its own.
    */
   private Optional<Inject> doFindInScope(final TxCtx ctx, final String injectId) {
-    Set<String> scope = TxCtxScopeUtils.requestReadScope(ctx);
+    Set<String> scope = TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
     return this.injectRepository
         .findById(injectId)
         .filter(inject -> scope.contains(inject.getTenant().getId()));
@@ -443,7 +449,7 @@ public class InjectService {
    */
   @Transactional(readOnly = true)
   public void requireInScopeForAgent(@NotNull final TxCtx ctx, final String injectId) {
-    Set<String> scope = TxCtxScopeUtils.requestReadScope(ctx);
+    Set<String> scope = TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
     boolean inScope =
         injectId != null
             && injectRepository.findTenantIdsByInjectIds(List.of(injectId)).stream()
@@ -1809,50 +1815,79 @@ public class InjectService {
 
       // Get allowed grant types
       List<Grant.GRANT_TYPE> allowedGrantTypes = grantType.andHigher();
-
-      // Create subquery for accessible scenarios
-      Subquery<String> accessibleScenarios =
-          SpecificationUtils.accessibleResourcesSubquery(
-              query,
-              cb,
-              currentUser.getId(),
-              currentUser.scopedTenantId(),
-              Grant.GRANT_RESOURCE_TYPE.SCENARIO,
-              allowedGrantTypes);
-      // Create subquery for accessible simulations
-      Subquery<String> accessibleSimulations =
-          SpecificationUtils.accessibleResourcesSubquery(
-              query,
-              cb,
-              currentUser.getId(),
-              currentUser.scopedTenantId(),
-              Grant.GRANT_RESOURCE_TYPE.SIMULATION,
-              allowedGrantTypes);
-      // Create subquery for accessible atomic testings
-      Subquery<String> accessibleAtomicTestings =
-          SpecificationUtils.accessibleResourcesSubquery(
-              query,
-              cb,
-              currentUser.getId(),
-              currentUser.scopedTenantId(),
-              Grant.GRANT_RESOURCE_TYPE.ATOMIC_TESTING,
-              allowedGrantTypes);
+      // A grant counts in the tenant of the group that holds it: the tenant of the inject.
+      Expression<String> injectTenant = root.get("tenant").get("id");
 
       return cb.or(
           // Case 1: atomic test (no parents, direct grant required)
           cb.and(
               cb.isNull(root.get("scenario")),
               cb.isNull(root.get("exercise")),
-              root.get("id").in(accessibleAtomicTestings)),
+              grantedOn(
+                  query,
+                  cb,
+                  currentUser,
+                  Grant.GRANT_RESOURCE_TYPE.ATOMIC_TESTING,
+                  allowedGrantTypes,
+                  root.get("id"),
+                  injectTenant)),
           // Case 2: linked to a scenario, and user has access
           cb.and(
               cb.isNotNull(root.get("scenario")),
-              root.get("scenario").get("id").in(accessibleScenarios)),
+              grantedOn(
+                  query,
+                  cb,
+                  currentUser,
+                  Grant.GRANT_RESOURCE_TYPE.SCENARIO,
+                  allowedGrantTypes,
+                  scenarioIdPath,
+                  injectTenant)),
           // Case 3: linked to a simulation, and user has access
           cb.and(
               cb.isNotNull(root.get("exercise")),
-              root.get("exercise").get("id").in(accessibleSimulations)));
+              grantedOn(
+                  query,
+                  cb,
+                  currentUser,
+                  Grant.GRANT_RESOURCE_TYPE.SIMULATION,
+                  allowedGrantTypes,
+                  exerciseIdPath,
+                  injectTenant)));
     };
+  }
+
+  /**
+   * Whether the user holds a grant on {@code resourceId}: through a platform group, which counts in
+   * every tenant, or through a group of {@code resourceTenant}. Both sets of grants are read once
+   * per statement, not once per row of the outer query.
+   */
+  private static Predicate grantedOn(
+      CriteriaQuery<?> query,
+      CriteriaBuilder cb,
+      User currentUser,
+      Grant.GRANT_RESOURCE_TYPE resourceType,
+      List<Grant.GRANT_TYPE> allowedGrantTypes,
+      Expression<String> resourceId,
+      Expression<String> resourceTenant) {
+    Subquery<String> platformGrants =
+        SpecificationUtils.accessibleResourcesSubquery(
+            query,
+            cb,
+            currentUser.getId(),
+            SpecificationUtils.GrantGroups.PLATFORM,
+            resourceType,
+            allowedGrantTypes);
+    Subquery<String> tenantGrants =
+        SpecificationUtils.accessibleResourcesSubquery(
+            query,
+            cb,
+            currentUser.getId(),
+            SpecificationUtils.GrantGroups.KEYED_BY_TENANT,
+            resourceType,
+            allowedGrantTypes);
+    return cb.or(
+        resourceId.in(platformGrants),
+        SpecificationUtils.tenantKey(cb, resourceId, resourceTenant).in(tenantGrants));
   }
 
   /**

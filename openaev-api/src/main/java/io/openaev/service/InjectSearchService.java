@@ -182,6 +182,7 @@ public class InjectSearchService {
         injectRoot.get("id").alias("inject_id"),
         injectRoot.get("title").alias("inject_title"),
         injectRoot.get("enabled").alias("inject_enabled"),
+        injectRoot.get("updatedAt").alias("inject_updated_at"),
         injectRoot.get("content").alias("inject_content"),
         injectRoot.get("allTeams").alias("inject_all_teams"),
         injectExerciseJoin.get("id").alias("inject_exercise"),
@@ -219,6 +220,7 @@ public class InjectSearchService {
               inject.setId(tuple.get("inject_id", String.class));
               inject.setTitle(tuple.get("inject_title", String.class));
               inject.setEnabled(tuple.get("inject_enabled", Boolean.class));
+              inject.setUpdatedAt(tuple.get("inject_updated_at", Instant.class));
               inject.setContent(tuple.get("inject_content", ObjectNode.class));
               inject.setAllTeams(tuple.get("inject_all_teams", Boolean.class));
               inject.setExercise(

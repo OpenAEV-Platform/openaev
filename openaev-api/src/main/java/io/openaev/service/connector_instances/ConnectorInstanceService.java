@@ -7,7 +7,6 @@ import static io.openaev.service.catalog_connectors.CatalogConnectorIngestionSer
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.audit.AuditLoggedService;
@@ -141,23 +140,6 @@ public class ConnectorInstanceService implements AuditLoggedService {
       log.error("Failed to get executor connector instances in memory", e);
     }
     return instancesInMemory;
-  }
-
-  /**
-   * Retrieves all connector instances in memory for a specific connector type, using the current
-   * tenant from the request context.
-   *
-   * <p>TODO: migrate all callers to {@link
-   * #getConnectorInstancesInMemoryByConnectorType(ConnectorType, String)} once tenant propagation
-   * is fully in place.
-   *
-   * @param connectorType the type of connector to filter by
-   * @return the list of connector instances in memory for the current tenant
-   */
-  public List<ConnectorInstanceInMemory> getConnectorInstancesInMemoryByConnectorType(
-      ConnectorType connectorType) {
-    return getConnectorInstancesInMemoryByConnectorType(
-        connectorType, TenantContext.getCurrentTenant());
   }
 
   /**

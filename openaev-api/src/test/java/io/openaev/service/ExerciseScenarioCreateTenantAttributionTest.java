@@ -217,7 +217,8 @@ class ExerciseScenarioCreateTenantAttributionTest extends IntegrationTest {
       try {
         duplicate =
             tenantScopedJobRunner.supplyInTenant(
-                tenantA, () -> exerciseService.getDuplicateExercise(exerciseId));
+                tenantA,
+                () -> exerciseService.getDuplicateExercise(TxCtx.forTenant(tenantA), exerciseId));
       } finally {
         TenantContext.clearCurrentTenant();
       }

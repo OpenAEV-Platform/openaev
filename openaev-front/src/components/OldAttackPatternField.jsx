@@ -1,6 +1,5 @@
 import { RouteOutlined } from '@mui/icons-material';
 import { Dialog, DialogContent, DialogTitle } from '@mui/material';
-import * as R from 'ramda';
 import { Component } from 'react';
 import { connect } from 'react-redux';
 import { withStyles } from 'tss-react/mui';
@@ -53,7 +52,6 @@ class OldAttackPatternFieldComponent extends Component {
         const newAttackPattern = result.entities.attackpatterns[result.result];
         const killChainPhase = newAttackPattern.attack_pattern_kill_chain_phases[0];
         const killChainName = killChainPhase ? killChainPhasesMap[killChainPhase]?.phase_kill_chain_name ?? null : null;
-        // Ramda's append treated a missing field value as an empty list
         const attackPatterns = [
           ...(values[name] || []),
           {
@@ -143,13 +141,9 @@ const select = (state) => {
   };
 };
 
-const OldAttackPatternField = R.compose(
-  connect(select, {
-    fetchAttackPatterns,
-    addAttackPattern,
-  }),
-  inject18n,
-  Component => withStyles(Component, styles),
-)(OldAttackPatternFieldComponent);
+const OldAttackPatternField = connect(select, {
+  fetchAttackPatterns,
+  addAttackPattern,
+})(inject18n(withStyles(OldAttackPatternFieldComponent, styles)));
 
 export default OldAttackPatternField;
