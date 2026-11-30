@@ -66,28 +66,14 @@ public class QueueChainingJob implements Job {
             // ScopeService.getValidAssets -> assetService.assets(ids) on the activated assets
             // table. That returns empty, expandTargetBatches takes its "scope resolves to no asset"
             // branch, and the delayed inject fires with no per-asset target. No exception, no log.
-            String tenantId = tenantOf(stepDelayQueue);
+            // The tenant is the one the entry names: its column is NOT NULL and the insert reads it
+            // from the run, so no entry reaches this point without one.
+            String tenantId = stepDelayQueue.getTenant().getId();
             // The previous entry's changes are written before its scope is left, whether it
             // succeeded or failed: flushed later, under this entry's tenant, an update of the
             // previous tenant's row matches nothing on an active table and fails the whole pass.
             entityManager.flush();
-            if (tenantId == null) {
-              // Cleared, not left alone. Every entry shares this transaction, so the PREVIOUS
-              // entry's scope is still set here: doing nothing would process a tenant-less entry
-              // under another tenant's scope and read that tenant's rows. Missing() denies every
-              // row instead, which is the degraded read the warning describes.
-              //
-              // Processed anyway rather than skipped: dropping a queued step would be the same
-              // silent loss this scoping exists to prevent.
-              tenantTx.setScopeOnCurrentTransaction(TxCtx.missing());
-              log.warn(
-                  "[Chaining] Delayed step {} has no simulation or scenario tenant, so it is"
-                      + " processed with no tenant scope: any read of an activated table will come"
-                      + " back empty.",
-                  stepDelayQueue.getId());
-            } else {
-              tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(tenantId));
-            }
+            tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(tenantId));
 
             // Guard: ignore if workflow run has already ended (e.g. timeout).
             if (workflowService.isWorkflowEnded(stepDelayQueue.getWorkflowRun().getId())) {
@@ -115,45 +101,19 @@ public class QueueChainingJob implements Job {
                       stepDelayQueue.getInput());
 
               stepService.enqueueReadySteps(readySteps, stepDelayQueue.getWorkflowRun());
-              if (readySteps.isEmpty() && tenantId != null) {
+              if (readySteps.isEmpty()) {
                 toEvaluate.add(Map.entry(stepDelayQueue.getWorkflowRun(), tenantId));
               }
             } catch (ChainingException e) {
               log.error("[Chaining] Delay consume failed : {}", e.getMessage(), e);
               // A ready step that could not be published was ended: nothing else will wake the
               // steps that depend on its template.
-              if (tenantId != null) {
-                toEvaluate.add(Map.entry(stepDelayQueue.getWorkflowRun(), tenantId));
-              }
+              toEvaluate.add(Map.entry(stepDelayQueue.getWorkflowRun(), tenantId));
             }
           }
         });
     for (Map.Entry<Workflow, String> run : toEvaluate) {
       stepEventService.evaluateAfterCommit(run.getKey(), run.getValue(), "a delayed step");
     }
-  }
-
-  /**
-   * The tenant a delayed step belongs to, read from the run's owner. {@code
-   * chk_workflow_simulation_or_scenario} allows exactly one of a simulation or a scenario, and both
-   * are {@code TenantBase}, so both have to be read. The run carries its own {@code tenant_id} too,
-   * and the two agree: the run takes its owner's tenant when it is inserted and refuses any other
-   * ({@code Workflow#attributeTenantFromOwner}), and neither column is updatable.
-   */
-  private static String tenantOf(StepDelayQueue stepDelayQueue) {
-    // chk_workflow_simulation_or_scenario guarantees exactly one of the two is set, and both
-    // Exercise and Scenario are TenantBase. Reading only the simulation left every
-    // scenario-backed workflow unscoped.
-    Workflow run = stepDelayQueue.getWorkflowRun();
-    if (run == null) {
-      return null;
-    }
-    if (run.getSimulation() != null && run.getSimulation().getTenant() != null) {
-      return run.getSimulation().getTenant().getId();
-    }
-    if (run.getScenario() != null && run.getScenario().getTenant() != null) {
-      return run.getScenario().getTenant().getId();
-    }
-    return null;
   }
 }
