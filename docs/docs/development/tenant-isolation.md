@@ -123,7 +123,8 @@ applies in every tenant.
 The tenant path and `X-Tenant-Ids` naming the same single tenant are checked alike. A caller that
 belongs to no tenant and calls the regular path with no selector has a scope with no tenant in it:
 its reads find no row of any tenant, and its access check counts its platform rights and its
-administrator flag, not the rights of its groups in a tenant.
+administrator flag, not the rights or the grants of its groups in a tenant, the default tenant
+included.
 
 On an endpoint whose `TxCtx` parameter is annotated `@RequireTenantSelector`, a caller with
 several memberships and no selector gets the default tenant as its scope when it belongs to it, so

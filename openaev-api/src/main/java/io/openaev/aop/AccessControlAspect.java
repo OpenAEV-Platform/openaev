@@ -127,8 +127,8 @@ public class AccessControlAspect {
     // caller must be authorized in each tenant of the scope, with the capabilities, the tenant
     // bypass and the grants it holds there: a grant counts in the tenant of the group that holds
     // it, and a platform group's grant in every tenant. A scope that names no tenant is decided on
-    // the caller as loaded. The resource's parent is resolved once, in the request's scope, and
-    // never again per tenant.
+    // the caller's platform rights. The resource's parent is resolved once, in the request's scope,
+    // and never again per tenant.
     final User user = principal;
     TxCtx requestCtx = requestTxCtx(args);
     PermissionService.CheckedResource resource =
@@ -144,7 +144,7 @@ public class AccessControlAspect {
     boolean permittedSomewhere = false;
     boolean refusedSomewhere = false;
     if (scopeTenants.isEmpty()) {
-      permittedSomewhere = permitted.test(user);
+      permittedSomewhere = permitted.test(permissionService.platformRightsOf(user));
       refusedSomewhere = !permittedSomewhere;
     }
     for (String tenantId : scopeTenants) {

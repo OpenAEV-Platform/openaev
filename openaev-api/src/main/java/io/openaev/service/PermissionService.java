@@ -198,6 +198,18 @@ public class PermissionService {
   }
 
   /**
+   * The user with the capabilities, grants and tenant bypass its platform groups give, for the
+   * decision of a request whose scope names no tenant: no tenant stands in for the missing one, so
+   * a group of the default tenant counts for nothing. A view for one decision, never persisted: see
+   * {@link UserMapper#withPlatformRightsOnly}.
+   *
+   * @param user the user the decision is about, as the request loaded it
+   */
+  public User platformRightsOf(@NotNull final User user) {
+    return UserMapper.withPlatformRightsOnly(user);
+  }
+
+  /**
    * Whether {@code decision} holds for {@code caller} in {@code tenantId}, on the caller as {@link
    * #rightsIn} gives it. For a permission decision a handler takes in its own code, on rows it
    * returns: those rows follow the request scope, which can name several tenants, so the decision
@@ -230,7 +242,7 @@ public class PermissionService {
    * Whether {@code decision} holds in every tenant of {@code ctx}, as {@link #holdsInTenant}
    * evaluates it. For a decision taken before the rows are read, or on rows whose tenant is not
    * known: they can come from any tenant of the scope. A scope that names no tenant takes the
-   * decision on the caller as the request loaded it.
+   * decision on the caller's platform rights.
    *
    * @param ctx the request scope
    * @param caller the caller, as the request loaded it
@@ -241,7 +253,7 @@ public class PermissionService {
       @NotNull final TxCtx ctx, @NotNull final User caller, final Predicate<User> decision) {
     Set<String> tenantIds = tenantIdsFromHTTPCtx(ctx);
     if (tenantIds.isEmpty()) {
-      return decision.test(caller);
+      return decision.test(platformRightsOf(caller));
     }
     return tenantIds.stream().allMatch(tenantId -> holdsInTenant(tenantId, caller, decision));
   }
@@ -300,7 +312,7 @@ public class PermissionService {
    * it. For a list whose rows can come from several tenants and whose decision, such as "every row,
    * or only the granted ones", must hold in the tenant of each row. A row of a tenant outside the
    * scope gets the decision only when it holds in every tenant of the scope. A scope that names no
-   * tenant takes the decision once, on the caller as the request loaded it.
+   * tenant takes the decision once, on the caller's platform rights.
    *
    * @param ctx the request scope
    * @param caller the caller, as the request loaded it
@@ -311,7 +323,7 @@ public class PermissionService {
       @NotNull final TxCtx ctx, @NotNull final User caller, final Predicate<User> decision) {
     Set<String> tenantIds = tenantIdsFromHTTPCtx(ctx);
     if (tenantIds.isEmpty()) {
-      return new TenantDecision(Set.of(), decision.test(caller));
+      return new TenantDecision(Set.of(), decision.test(platformRightsOf(caller)));
     }
     Set<String> holding = new HashSet<>();
     for (String tenantId : tenantIds) {
@@ -395,7 +407,7 @@ public class PermissionService {
    *
    * @param holding the tenants of the scope where the decision holds
    * @param everywhere whether it holds in every tenant of the scope, or, for a scope that names no
-   *     tenant, for the caller as the request loaded it
+   *     tenant, for the caller's platform rights
    */
   public record TenantDecision(Set<String> holding, boolean everywhere) {
 
@@ -516,7 +528,8 @@ public class PermissionService {
 
   /**
    * The tenants a grant lookup of {@code user} reads: the tenants of {@code scope}, or, for a scope
-   * that names none, the tenant the user's rights are read in.
+   * that names none, the tenant the user's rights are read in. None for a view of platform rights
+   * only.
    */
   private static Set<String> decisionTenants(User user, TxCtx scope) {
     Set<String> tenantIds = tenantIdsFromHTTPCtx(scope);

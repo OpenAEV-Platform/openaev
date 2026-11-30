@@ -231,6 +231,17 @@ public class User implements Base {
   private String rightsTenantId;
 
   /**
+   * True on a view built by {@code UserMapper#withPlatformRightsOnly} for the decision of a request
+   * whose scope names no tenant: only the platform groups count, and no tenant stands in for the
+   * missing one. Never set on an entity the persistence context or a lifecycle event holds. Never
+   * persisted, never serialized.
+   */
+  @Transient
+  @JsonIgnore
+  @Getter(NONE)
+  private boolean platformRightsOnly;
+
+  /**
    * Loads the organizations of the user. Call it inside the scoped transaction of an endpoint that
    * returns the raw user: {@code user_organization} is otherwise read after the commit, where the
    * tenant scope is gone and a lazy load of the v2-active {@code organizations} fails closed to
@@ -563,9 +574,13 @@ public class User implements Base {
    * user_grants} and the grant checks of the backend all resolve against it, so a grant applies in
    * the tenant of the group that holds it, and everywhere for a platform group. On a view built for
    * one decision it is the tenant of that view; on any other instance it is the ambient tenant,
-   * which falls back to the default tenant, see {@link #scopedGroups()}.
+   * which falls back to the default tenant, see {@link #scopedGroups()}. Null on a view of platform
+   * rights only, whose groups are the platform ones.
    */
   public String scopedTenantId() {
+    if (platformRightsOnly) {
+      return null;
+    }
     return rightsTenantId != null ? rightsTenantId : TenantContext.getCurrentTenant();
   }
 

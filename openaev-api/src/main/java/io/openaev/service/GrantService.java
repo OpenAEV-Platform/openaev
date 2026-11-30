@@ -8,6 +8,7 @@ import io.openaev.database.model.Grant.GRANT_TYPE;
 import io.openaev.database.model.Group;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.*;
+import jakarta.annotation.Nullable;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.util.ArrayList;
@@ -76,12 +77,18 @@ public class GrantService {
    * tenant (the plain route's {@code X-Tenant-Ids} naming a tenant other than the ambient one): the
    * query's own tenant parameter and the scope it runs under then always agree. Outside a
    * transaction there is no scope to narrow; every caller of this method runs inside one.
+   *
+   * <p>A view of platform rights only has no tenant: the grants count through a platform group
+   * alone, and the transaction is not narrowed to any tenant.
    */
   private boolean hasGrant(
       @NotBlank final String resourceId,
       @NotNull final User user,
       @NotNull final GRANT_TYPE grantType) {
     String tenantId = user.scopedTenantId();
+    if (tenantId == null) {
+      return hasGrant(resourceId, user, null, grantType);
+    }
     return tenantTx.executeOnCurrentTransaction(
         TxCtx.forTenant(tenantId), () -> hasGrant(resourceId, user, tenantId, grantType));
   }
@@ -89,7 +96,7 @@ public class GrantService {
   private boolean hasGrant(
       @NotBlank final String resourceId,
       @NotNull final User user,
-      final String tenantId,
+      @Nullable final String tenantId,
       @NotNull final GRANT_TYPE grantType) {
     return this.grantRepository.existsByUserIdAndGroupTenantAndResourceIdAndNameIn(
         user.getId(), tenantId, resourceId, grantType.andHigher());

@@ -27,6 +27,12 @@ public class UserMapper {
           ReflectionUtils.findField(User.class, "rightsTenantId"),
           "User has no rightsTenantId field");
 
+  /** The field marking a view whose rights are the platform ones only. */
+  private static final Field PLATFORM_RIGHTS_ONLY =
+      Objects.requireNonNull(
+          ReflectionUtils.findField(User.class, "platformRightsOnly"),
+          "User has no platformRightsOnly field");
+
   private UserMapper() {}
 
   /**
@@ -64,6 +70,20 @@ public class UserMapper {
     User view = copyOf(user);
     ReflectionUtils.makeAccessible(RIGHTS_TENANT_ID);
     ReflectionUtils.setField(RIGHTS_TENANT_ID, view, tenantId);
+    return view;
+  }
+
+  /**
+   * A detached copy of the user whose capabilities, grants and tenant bypass are the ones its
+   * platform groups give, for the decision of a request whose scope names no tenant. No tenant
+   * stands in for the missing one. Built as {@link #withRightsIn} builds a view: never persisted.
+   *
+   * @param user the user the decision is about
+   */
+  public static User withPlatformRightsOnly(User user) {
+    User view = copyOf(user);
+    ReflectionUtils.makeAccessible(PLATFORM_RIGHTS_ONLY);
+    ReflectionUtils.setField(PLATFORM_RIGHTS_ONLY, view, true);
     return view;
   }
 

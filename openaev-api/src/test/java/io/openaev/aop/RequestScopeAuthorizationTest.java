@@ -15,6 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import io.openaev.IntegrationTest;
 import io.openaev.authorisation.AuthorisationService;
 import io.openaev.context.TenantContext;
+import io.openaev.context.TenantScopedTransaction;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Grant;
@@ -69,6 +70,7 @@ class RequestScopeAuthorizationTest extends IntegrationTest {
   @Autowired private GrantRepository grantRepository;
   @Autowired private ExerciseRepository exerciseRepository;
   @Autowired private AuthorisationService authorisationService;
+  @Autowired private TenantScopedTransaction tenantScopedTransaction;
 
   private String tenantA;
   private String tenantB;
@@ -262,6 +264,50 @@ class RequestScopeAuthorizationTest extends IntegrationTest {
     }
   }
 
+  /**
+   * A caller that belongs to no tenant has a scope that names none: a grant counts only through a
+   * platform group, as its capabilities do. A group of the default tenant, which the caller does
+   * not belong to, grants nothing.
+   */
+  @Nested
+  @DisplayName("A grant check for a caller that belongs to no tenant")
+  class GrantCheckForCallerOfNoTenant {
+
+    @BeforeEach
+    void memberOfNoTenant() {
+      tenantHelper.detachCurrentUserFromTenant(tenantA);
+      tenantHelper.detachCurrentUserFromTenant(tenantB);
+    }
+
+    @Test
+    @DisplayName("given a grant only through a default tenant group should refuse with no selector")
+    void given_grantOnlyThroughDefaultTenantGroup_should_refuseWithNoSelector() throws Exception {
+      // Arrange
+      String scenarioId = scenarioIn(Tenant.DEFAULT_TENANT_UUID);
+      groupIn(
+          Tenant.DEFAULT_TENANT_UUID,
+          Grant.GRANT_TYPE.OBSERVER,
+          scenarioId,
+          Grant.GRANT_RESOURCE_TYPE.SCENARIO);
+
+      // Act + Assert
+      mvc.perform(noTenantOnThread(get(SCENARIO_URI + "/{scenarioId}", scenarioId)))
+          .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("given a grant through a platform group should pass the access check")
+    void given_grantThroughPlatformGroup_should_passTheAccessCheck() throws Exception {
+      // Arrange
+      String scenarioId = scenarioIn(Tenant.DEFAULT_TENANT_UUID);
+      groupIn(null, Grant.GRANT_TYPE.OBSERVER, scenarioId, Grant.GRANT_RESOURCE_TYPE.SCENARIO);
+
+      // Act + Assert: the check passes, and the scope that names no tenant then finds no scenario
+      mvc.perform(noTenantOnThread(get(SCENARIO_URI + "/{scenarioId}", scenarioId)))
+          .andExpect(status().isNotFound());
+    }
+  }
+
   @Nested
   @DisplayName("A simulation planner check")
   class SimulationPlannerCheck {
@@ -336,14 +382,20 @@ class RequestScopeAuthorizationTest extends IntegrationTest {
     return simulationId;
   }
 
-  /** A group of the tenant holding one grant, whose only member is the caller. */
+  /**
+   * A group of the tenant, or a platform group when {@code tenantId} is null, holding one grant,
+   * whose only member is the caller.
+   */
   private void groupIn(
       String tenantId,
       Grant.GRANT_TYPE grantType,
       String resourceId,
       Grant.GRANT_RESOURCE_TYPE resourceType) {
     Group group = TenantGroupFixture.getGroup("request-scope-authz-" + UUID.randomUUID());
-    group.setTenant(new Tenant(tenantId));
+    if (tenantId == null) {
+      tenantScopedTransaction.setPlatformWriteOnCurrentTransaction();
+    }
+    group.setTenant(tenantId == null ? null : new Tenant(tenantId));
     group.setUsers(new ArrayList<>(List.of(testUserHolder.get())));
     Group saved = groupRepository.save(group);
     Grant grant = grantRepository.save(Grant.of(grantType, saved, resourceId, resourceType));
