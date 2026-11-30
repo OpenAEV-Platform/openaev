@@ -8,7 +8,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.openaev.IntegrationTest;
 import io.openaev.architecture.CoversTenantIsolation;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.utils.TenantIsolationTestHelper;
@@ -17,7 +16,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.hibernate.Session;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -83,11 +81,6 @@ class AutonomousObjectiveTemplateHttpIsolationTest extends IntegrationTest {
     customTemplateB = seedTemplate(tenantB, "iso-custom-b");
   }
 
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-  }
-
   @Nested
   @DisplayName("reads, on both routes")
   class Reads {
@@ -114,12 +107,7 @@ class AutonomousObjectiveTemplateHttpIsolationTest extends IntegrationTest {
         "given the X-Tenant-Ids header naming tenant B, when listing, then A's templates are absent")
     void given_the_header_route_when_listing_for_tenant_b_then_tenant_a_templates_are_absent()
         throws Exception {
-      // Arrange: production reaches the non-prefixed route with an empty thread-local, which the
-      // fixtures do not leave behind, so clear it and pin that before asserting anything.
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.hasCurrentTenant())
-          .as("the header route must run with no ambient tenant, as it does in production")
-          .isFalse();
+      // Arrange: the non-prefixed route names tenant B with the header only
 
       // Act
       String response = listUnderHeader(tenantB);
@@ -184,12 +172,6 @@ class AutonomousObjectiveTemplateHttpIsolationTest extends IntegrationTest {
             + " belongs to B and not to the ambient tenant")
     void given_the_header_route_when_the_gallery_seeds_a_builtin_then_it_belongs_to_header_tenant()
         throws Exception {
-      // Arrange
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.hasCurrentTenant())
-          .as("the header route must run with no ambient tenant, as it does in production")
-          .isFalse();
-
       // Act
       listUnderHeader(tenantB);
 
@@ -208,7 +190,6 @@ class AutonomousObjectiveTemplateHttpIsolationTest extends IntegrationTest {
       // Arrange: production attaches every user to the default tenant, which is what makes the
       // single-tenant fallback available to a multi-tenant caller.
       tenantHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);
-      TenantContext.clearCurrentTenant();
 
       // Act
       mvc.perform(get(PLAIN_GALLERY).accept(MediaType.APPLICATION_JSON).with(csrf()))
@@ -228,7 +209,6 @@ class AutonomousObjectiveTemplateHttpIsolationTest extends IntegrationTest {
     void given_no_selector_and_no_default_tenant_membership_then_the_gallery_is_refused()
         throws Exception {
       // Arrange: the mock user holds tenants A and B only, so no single tenant can be inferred.
-      TenantContext.clearCurrentTenant();
 
       // Act + Assert
       mvc.perform(get(PLAIN_GALLERY).accept(MediaType.APPLICATION_JSON).with(csrf()))

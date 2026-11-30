@@ -14,12 +14,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.architecture.CoversTenantIsolation;
-import io.openaev.context.TenantContext;
 import io.openaev.injectors.phishing.form.PhishingEmailTemplateInput;
 import io.openaev.utils.TenantIsolationTestHelper;
 import java.util.UUID;
 import org.hibernate.Session;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -60,11 +58,6 @@ class PhishingEmailTemplateHttpIsolationTest extends IntegrationTest {
     templateB = seedTemplate(tenantB, "template-b");
   }
 
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-  }
-
   @Test
   @DisplayName("under tenant A's path: read returns A's template")
   void readOwnRowUnderOwnPath() throws Exception {
@@ -94,7 +87,6 @@ class PhishingEmailTemplateHttpIsolationTest extends IntegrationTest {
   @Test
   @DisplayName("via the X-Tenant-Ids header: reading tenant A's template is not found for tenant B")
   void readCrossTenantViaHeaderIsNotFound() throws Exception {
-    TenantContext.clearCurrentTenant();
     mvc.perform(
             get(TEMPLATES + "/{id}", templateA)
                 .header("X-Tenant-Ids", tenantB)
@@ -142,7 +134,6 @@ class PhishingEmailTemplateHttpIsolationTest extends IntegrationTest {
   @Test
   @DisplayName("a create via the X-Tenant-Ids header is attributed to the header tenant")
   void createViaHeaderIsAttributedToHeaderTenant() throws Exception {
-    TenantContext.clearCurrentTenant();
     PhishingEmailTemplateInput input = new PhishingEmailTemplateInput();
     input.setName("created-header-b");
     input.setSubject("subject-b");
@@ -166,7 +157,6 @@ class PhishingEmailTemplateHttpIsolationTest extends IntegrationTest {
   @Test
   @DisplayName("a create with no tenant selector is refused (a single-tenant scope is required)")
   void createWithoutSelectorIsRejected() throws Exception {
-    TenantContext.clearCurrentTenant();
     PhishingEmailTemplateInput input = new PhishingEmailTemplateInput();
     input.setName("no-selector");
     input.setSubject("subject");

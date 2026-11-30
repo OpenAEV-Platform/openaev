@@ -184,7 +184,8 @@ public class TenantIsolationTestHelper {
 
     // The role and group composers resolve the tenant via TenantContext.getCurrentTenant(), and a
     // role of that tenant is writable only in a scope that holds it.
-    String previousTenantId = TenantContext.getCurrentTenant();
+    boolean hadTenant = TenantContext.hasCurrentTenant();
+    String previousTenantId = hadTenant ? TenantContext.getCurrentTenant() : null;
     String previousScope = currentScope();
     TenantContext.setCurrentTenant(tenantId);
     setCurrentScope(previousScope.isEmpty() ? tenantId : previousScope + "," + tenantId);
@@ -204,7 +205,11 @@ public class TenantIsolationTestHelper {
       entityManager.clear();
     } finally {
       setCurrentScope(previousScope);
-      TenantContext.setCurrentTenant(previousTenantId);
+      if (hadTenant) {
+        TenantContext.setCurrentTenant(previousTenantId);
+      } else {
+        TenantContext.clearCurrentTenant();
+      }
     }
   }
 

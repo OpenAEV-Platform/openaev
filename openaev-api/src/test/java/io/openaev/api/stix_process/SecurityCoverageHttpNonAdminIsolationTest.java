@@ -108,7 +108,6 @@ class SecurityCoverageHttpNonAdminIsolationTest extends IntegrationTest {
       jdbc.update("DELETE FROM security_coverages WHERE tenant_id IN (?, ?)", tenantA, tenantB);
       tenantHelper.deleteCommittedTenants(tenantA, tenantB);
     }
-    TenantContext.clearCurrentTenant();
   }
 
   @Test

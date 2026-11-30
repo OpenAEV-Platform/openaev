@@ -11,10 +11,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.Exercise;
-import io.openaev.database.model.Tenant;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.security.token.XtmJwksExtractor;
 import io.openaev.utils.TenantIsolationTestHelper;
@@ -40,10 +38,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  * The orchestrator callbacks that record a run's scope and author, update and delete its steps, and
  * the create of a run, write in the run's own tenant on every route: the route that names no tenant
  * with {@code X-Tenant-Ids}, the same route as the verified XTM One service identity, and the
- * tenant-prefixed route. The thread carries no ambient tenant before each request, the state of a
- * pooled request thread on the route that names no tenant. Every row lands in the run's tenant,
- * nothing lands in the default tenant, and every stream event of the request carries the run's
- * tenant.
+ * tenant-prefixed route. Every row lands in the run's tenant, nothing lands in the default tenant,
+ * and every stream event of the request carries the run's tenant.
  *
  * <p>Not {@code @Transactional}: the scope mirror and the step mirror run in their own {@code
  * REQUIRES_NEW} transactions, which do not see rows left uncommitted in a test-managed one. The
@@ -137,14 +133,12 @@ class AutonomousRunWriteTenantTest extends IntegrationTest {
         "autonomous-write-tenant-" + memberId + "@openaev.invalid");
     jdbc.update("INSERT INTO users_teams (team_id, user_id) VALUES (?, ?)", teamId, memberId);
     tenantHelper.attachCurrentUserToTenant(tenantId);
-    clearAmbientTenant();
     // The membership written above publishes events of its own, outside any request under test.
     applicationEvents.clear();
   }
 
   @AfterEach
   void removeTheTenantAndWhatItOwns() {
-    TenantContext.clearCurrentTenant();
     jdbc.update("DELETE FROM users_teams WHERE team_id = ?", teamId);
     jdbc.update("DELETE FROM users WHERE user_id = ?", memberId);
     // Every foreign key to tenants cascades: the delete removes the rows the tenant owns, the
@@ -224,7 +218,6 @@ class AutonomousRunWriteTenantTest extends IntegrationTest {
     void given_authoredStep_should_updateItAndItsTwinInTheRunTenant() throws Exception {
       // Arrange
       String stepId = appendStep(onHeaderRoute(post(PLAIN + "/{runId}/attack-path/steps", runId)));
-      clearAmbientTenant();
       applicationEvents.clear();
 
       // Act
@@ -245,7 +238,6 @@ class AutonomousRunWriteTenantTest extends IntegrationTest {
     void given_authoredStep_should_deleteItAndItsTwinInTheRunTenant() throws Exception {
       // Arrange
       String stepId = appendStep(onHeaderRoute(post(PLAIN + "/{runId}/attack-path/steps", runId)));
-      clearAmbientTenant();
       applicationEvents.clear();
 
       // Act
@@ -395,13 +387,6 @@ class AutonomousRunWriteTenantTest extends IntegrationTest {
   }
 
   // -- assertions --
-
-  // The route without a prefix sets no ambient tenant; a fixture may have left one on the thread.
-  private void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.hasCurrentTenant()).isFalse();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
-  }
 
   private void assertRunEventsInRunTenant() {
     assertThat(

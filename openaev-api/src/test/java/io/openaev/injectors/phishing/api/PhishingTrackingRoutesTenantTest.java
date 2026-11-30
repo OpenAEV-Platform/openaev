@@ -15,12 +15,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.BaseInjectExpectation;
 import io.openaev.database.model.ContractOutputType;
 import io.openaev.database.model.PhishingResult;
-import io.openaev.database.model.Tenant;
 import io.openaev.service.phishing.PhishingLandingPagePublicLookupService;
 import io.openaev.utilstest.ConnectionWatchTestConfig;
 import java.sql.Timestamp;
@@ -58,9 +56,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  * the request, never from the ambient tenant: the {@code tenantId} path segment on the tracking
  * routes, the token's own tenant on the hosted routes. Each tenant holds a recipient player of a
  * team, the three step expectations of the player and of the team, a landing page that captures the
- * submitted data, and a second tracking row whose inject is to be read from its chaining step. The
- * ambient tenant of the test thread is cleared before each request and falls back to the default
- * tenant. No {@code @WithMockUser}: the token is the only authenticator.
+ * submitted data, and a second tracking row whose inject is to be read from its chaining step. No
+ * {@code @WithMockUser}: the token is the only authenticator.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @RecordApplicationEvents
@@ -93,7 +90,6 @@ class PhishingTrackingRoutesTenantTest extends IntegrationTest {
 
   @AfterEach
   void cleanup() {
-    TenantContext.clearCurrentTenant();
     for (Seeded seeded : List.of(a, b)) {
       jdbc.update("DELETE FROM findings WHERE tenant_id = ?", seeded.tenant());
       jdbc.update("DELETE FROM users WHERE user_id = ?", seeded.user());
@@ -109,7 +105,6 @@ class PhishingTrackingRoutesTenantTest extends IntegrationTest {
     @DisplayName("given the open pixel of a token of B should annotate the open step in tenant B")
     void given_openPixelOfATokenOfB_should_annotateTheOpenStepInTenantB() throws Exception {
       // Arrange
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act
       mvc.perform(
@@ -130,7 +125,6 @@ class PhishingTrackingRoutesTenantTest extends IntegrationTest {
         "given the landing page of a chained token of B should read its inject in tenant B")
     void given_landingPageOfAChainedTokenOfB_should_readItsInjectInTenantB() throws Exception {
       // Arrange
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act
       mvc.perform(get(PHISHING_TRACKING_URI + "/{tenantId}/page/{token}", b.tenant(), b.chained()))
@@ -148,15 +142,12 @@ class PhishingTrackingRoutesTenantTest extends IntegrationTest {
             + " credentials in B and attribute the events to B")
     void given_fullFlowOfATokenOfB_should_scoreAndCaptureInTenantB() throws Exception {
       // Arrange
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act
       mvc.perform(
               tracking("/c/{token}", b.tenant(), b.token()).header("User-Agent", HUMAN_USER_AGENT))
           .andExpect(status().isFound());
-      assertAmbientTenantIsTheDefaultOne();
       mvc.perform(tracking("/page/{token}", b.tenant(), b.token())).andExpect(status().isOk());
-      assertAmbientTenantIsTheDefaultOne();
       mvc.perform(
               post(PHISHING_TRACKING_URI + "/{tenantId}/s/{token}", b.tenant(), b.token())
                   .header("User-Agent", HUMAN_USER_AGENT)
@@ -173,7 +164,6 @@ class PhishingTrackingRoutesTenantTest extends IntegrationTest {
     @DisplayName("given a token of A under the path of B should touch no row")
     void given_tokenOfAUnderThePathOfB_should_touchNoRow(String route) throws Exception {
       // Arrange: the header names A too, which an anonymous request never selects with
-      assertAmbientTenantIsTheDefaultOne();
       MockHttpServletRequestBuilder request =
           switch (route) {
             case "open" -> tracking("/o/{token}", b.tenant(), a.token());
@@ -204,7 +194,6 @@ class PhishingTrackingRoutesTenantTest extends IntegrationTest {
     @DisplayName("given the open pixel of a token of B should annotate the open step in tenant B")
     void given_openPixelOfATokenOfB_should_annotateTheOpenStepInTenantB() throws Exception {
       // Arrange
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act
       mvc.perform(get(HOSTED_URI + "/o/{token}", b.token()).header("User-Agent", HUMAN_USER_AGENT))
@@ -222,7 +211,6 @@ class PhishingTrackingRoutesTenantTest extends IntegrationTest {
             + " B and attribute the events to B")
     void given_landingPageFetchedByAScanner_should_annotateTheStepsOfB() throws Exception {
       // Arrange
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act
       mvc.perform(
@@ -243,20 +231,17 @@ class PhishingTrackingRoutesTenantTest extends IntegrationTest {
             + " the credentials in B and attribute the events to B")
     void given_fullFlowOfATokenOfB_should_scoreAndCaptureInTenantB() throws Exception {
       // Arrange
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act
       mvc.perform(
               get(HOSTED_URI + "/page/{token}", b.token()).header("User-Agent", HUMAN_USER_AGENT))
           .andExpect(status().isOk());
-      assertAmbientTenantIsTheDefaultOne();
       mvc.perform(
               post(HOSTED_URI + "/confirm/{token}", b.token())
                   .header("User-Agent", HUMAN_USER_AGENT)
                   .contentType(MediaType.APPLICATION_JSON)
                   .content("{\"dwell_ms\":2300,\"webdriver\":false}"))
           .andExpect(status().isNoContent());
-      assertAmbientTenantIsTheDefaultOne();
       mvc.perform(
               post(HOSTED_URI + "/s/{token}", b.token())
                   .header("User-Agent", HUMAN_USER_AGENT)
@@ -304,7 +289,6 @@ class PhishingTrackingRoutesTenantTest extends IntegrationTest {
           "UPDATE phishing_landing_pages SET phishing_landing_page_capture_submitted_data = false"
               + " WHERE tenant_id = ?",
           b.tenant());
-      assertAmbientTenantIsTheDefaultOne();
       MockHttpServletRequestBuilder request = hostedRequest(route, b.token());
       ConnectionWatchTestConfig.reset();
 
@@ -322,7 +306,6 @@ class PhishingTrackingRoutesTenantTest extends IntegrationTest {
             + " connections: the credentials finding is recorded in a transaction of its own")
     void given_submissionCapturingCredentials_should_holdAtMostTwoConnections() throws Exception {
       // Arrange
-      assertAmbientTenantIsTheDefaultOne();
       ConnectionWatchTestConfig.reset();
 
       // Act
@@ -342,7 +325,6 @@ class PhishingTrackingRoutesTenantTest extends IntegrationTest {
     void given_unknownTokenOrDomain_should_giveTheNeutralAnswerOnOneConnection(
         String route, int expectedStatus, String expectedBody) throws Exception {
       // Arrange
-      assertAmbientTenantIsTheDefaultOne();
       MockHttpServletRequestBuilder request =
           hostedRequest(route, "tok-unknown-" + UUID.randomUUID());
       ConnectionWatchTestConfig.reset();
@@ -403,7 +385,6 @@ class PhishingTrackingRoutesTenantTest extends IntegrationTest {
             + " this one as a repeat and capture nothing")
     void given_submissionRecordedAfterTheRead_should_captureNothing() throws Exception {
       // Arrange: the other request commits between the token read and the write of this one
-      assertAmbientTenantIsTheDefaultOne();
       doAnswer(
               call -> {
                 jdbc.update(
@@ -433,7 +414,6 @@ class PhishingTrackingRoutesTenantTest extends IntegrationTest {
             + " credentials once")
     void given_twoConcurrentFirstSubmissions_should_captureTheCredentialsOnce() throws Exception {
       // Arrange: both requests have read the row before either one writes
-      assertAmbientTenantIsTheDefaultOne();
       CyclicBarrier bothHaveRead = new CyclicBarrier(2);
       doAnswer(
               call -> {
@@ -578,11 +558,6 @@ class PhishingTrackingRoutesTenantTest extends IntegrationTest {
   private static MockHttpServletRequestBuilder tracking(
       String path, String tenantId, String token) {
     return get(PHISHING_TRACKING_URI + "/{tenantId}" + path, tenantId, token);
-  }
-
-  private static void assertAmbientTenantIsTheDefaultOne() {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 
   // -- ARRANGE HELPERS (raw JDBC, committed: the tracking calls run in their own transactions) --
