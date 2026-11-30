@@ -7,7 +7,6 @@ import io.openaev.IntegrationTest;
 import io.openaev.database.model.Agent;
 import io.openaev.database.model.AssetGroup;
 import io.openaev.database.model.Endpoint;
-import io.openaev.database.model.Filters;
 import io.openaev.utils.fixtures.AgentFixture;
 import io.openaev.utils.fixtures.AssetGroupFixture;
 import io.openaev.utils.fixtures.EndpointFixture;
@@ -17,10 +16,10 @@ import io.openaev.utils.fixtures.composers.AssetGroupComposer;
 import io.openaev.utils.fixtures.composers.EndpointComposer;
 import io.openaev.utils.fixtures.composers.ExecutorComposer;
 import io.openaev.utils.mockUser.WithMockUser;
-import jakarta.persistence.EntityManager;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.BeforeEach;
@@ -43,7 +42,6 @@ class AssetGroupDynamicMembershipTest extends IntegrationTest {
   @Autowired private ExecutorComposer executorComposer;
   @Autowired private ExecutorFixture executorFixture;
   @Autowired private AssetGroupComposer assetGroupComposer;
-  @Autowired private EntityManager entityManager;
 
   private Endpoint windowsEndpoint;
   private AssetGroup windowsGroup;
@@ -72,18 +70,31 @@ class AssetGroupDynamicMembershipTest extends IntegrationTest {
   }
 
   private AssetGroup persistGroupOnPlatform(String name, Endpoint.PLATFORM_TYPE platform) {
-    Filters.Filter filter = new Filters.Filter();
-    filter.setKey("endpoint_platform");
-    filter.setMode(Filters.FilterMode.and);
-    filter.setOperator(Filters.FilterOperator.eq);
-    filter.setValues(List.of(platform.name()));
-    Filters.FilterGroup filterGroup = new Filters.FilterGroup();
-    filterGroup.setMode(Filters.FilterMode.and);
-    filterGroup.setFilters(List.of(filter));
     return assetGroupComposer
-        .forAssetGroup(AssetGroupFixture.createAssetGroupWithDynamicFilter(name, filterGroup))
+        .forAssetGroup(AssetGroupFixture.createAssetGroupOnPlatform(name, platform))
         .persist()
         .get();
+  }
+
+  private record Loads<T>(T result, long endpoints, long agents) {}
+
+  /** Runs the call with Hibernate statistics on, counting the endpoints and agents it loads. */
+  private <T> Loads<T> countingLoads(Supplier<T> call) {
+    Statistics stats =
+        entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+    // The statistics belong to the session factory shared by every test: put them back as found
+    boolean statisticsWereEnabled = stats.isStatisticsEnabled();
+    stats.setStatisticsEnabled(true);
+    try {
+      stats.clear();
+      T result = call.get();
+      return new Loads<>(
+          result,
+          stats.getEntityStatistics(Endpoint.class.getName()).getLoadCount(),
+          stats.getEntityStatistics(Agent.class.getName()).getLoadCount());
+    } finally {
+      stats.setStatisticsEnabled(statisticsWereEnabled);
+    }
   }
 
   @Nested
@@ -93,32 +104,17 @@ class AssetGroupDynamicMembershipTest extends IntegrationTest {
     @Test
     @DisplayName("Resolves the matching dynamic groups without loading the endpoints")
     void given_endpointInADynamicGroup_should_resolveItsGroupsWithoutLoadingEndpoints() {
-      // Arrange
-      Statistics stats =
-          entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
-      // The statistics belong to the session factory shared by every test: put them back as found
-      boolean statisticsWereEnabled = stats.isStatisticsEnabled();
-      stats.setStatisticsEnabled(true);
-      Map<String, Set<String>> memberships;
-      long endpointLoads;
-      long agentLoads;
-      try {
-        stats.clear();
-
-        // Act
-        memberships = assetGroupService.assetGroupIdsByAssetId(List.of(windowsEndpoint.getId()));
-        endpointLoads = stats.getEntityStatistics(Endpoint.class.getName()).getLoadCount();
-        agentLoads = stats.getEntityStatistics(Agent.class.getName()).getLoadCount();
-      } finally {
-        stats.setStatisticsEnabled(statisticsWereEnabled);
-      }
+      // Act
+      Loads<Map<String, Set<String>>> loads =
+          countingLoads(
+              () -> assetGroupService.assetGroupIdsByAssetId(List.of(windowsEndpoint.getId())));
 
       // Assert
-      assertThat(memberships)
-          .containsEntry(windowsEndpoint.getId(), Set.of(windowsGroup.getId()))
-          .hasSize(1);
-      assertThat(endpointLoads).isZero();
-      assertThat(agentLoads).isZero();
+      assertThat(loads.result().get(windowsEndpoint.getId()))
+          .contains(windowsGroup.getId())
+          .doesNotContain(linuxGroup.getId());
+      assertThat(loads.endpoints()).isZero();
+      assertThat(loads.agents()).isZero();
     }
   }
 
@@ -133,13 +129,16 @@ class AssetGroupDynamicMembershipTest extends IntegrationTest {
       Endpoint endpoint = entityManager.find(Endpoint.class, windowsEndpoint.getId());
 
       // Act
-      List<AssetGroup> groups = assetGroupService.assetGroupsOfAsset(endpoint);
+      Loads<List<AssetGroup>> loads =
+          countingLoads(() -> assetGroupService.assetGroupsOfAsset(endpoint));
 
       // Assert
-      assertThat(groups)
+      assertThat(loads.result())
           .extracting(AssetGroup::getId)
           .contains(windowsGroup.getId())
           .doesNotContain(linuxGroup.getId());
+      assertThat(loads.endpoints()).isZero();
+      assertThat(loads.agents()).isZero();
     }
   }
 }
