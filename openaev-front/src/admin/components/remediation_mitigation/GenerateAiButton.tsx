@@ -1,6 +1,4 @@
-import { Button, type ButtonProps } from '@filigran/design-system';
-import { SvgIcon } from '@mui/material';
-import { LogoXtmOneIcon } from 'filigran-icon';
+import { Button, type ButtonProps, Icon } from '@filigran/design-system';
 import { type FunctionComponent } from 'react';
 
 // Same look as the "Generate with AI" button of the Remediation tab (DetectionRemediationUseAriane):
@@ -10,7 +8,7 @@ const GenerateAiButton: FunctionComponent<Omit<ButtonProps, 'variant' | 'priorit
     variant="ia"
     priority="secondary"
     type="button"
-    startIcon={<SvgIcon component={LogoXtmOneIcon} fontSize="small" inheritViewBox />}
+    startIcon={<Icon name="custom/xtmone" size={16} aria-hidden />}
     style={{
       whiteSpace: 'nowrap',
       ...style,

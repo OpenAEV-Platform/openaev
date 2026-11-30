@@ -66,8 +66,6 @@ export interface RemediationMitigationItem {
   applies_to?: string;
   // Where the change is made: host, directory / domain, application or network.
   apply_layer?: ApplyLayer;
-  // AI items start as 'needs_review' until a person marks them as reviewed.
-  review_state?: 'needs_review' | 'reviewed';
 }
 
 export const MITIGATION_CONTROL_TYPES: ControlType[] = ['detection', 'prevention'];

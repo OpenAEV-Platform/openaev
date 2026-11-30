@@ -1,6 +1,4 @@
-// fds:keep-mui Dialog: the library has no dialog component yet
-import { Button, Text } from '@filigran/design-system';
-import { Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
+import { Button, Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogTitle, Text } from '@filigran/design-system';
 import { useEffect, useState } from 'react';
 
 import { useFormatter } from '../../../components/i18n';
@@ -115,71 +113,72 @@ const GenerateDialog = ({ open, onClose, payload, category, scopeKey, context, d
   };
 
   return (
-    <Dialog open={open} onClose={loading ? undefined : onClose} fullWidth maxWidth="sm">
-      <DialogTitle>{isMitigation ? t('Generate mitigation') : t('Generate remediation')}</DialogTitle>
-      <DialogContent>
-        <div style={{
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 16,
-          paddingTop: 4,
-        }}
-        >
-          <Text variant="content-compact" className="text-default-secondary">
-            {`${t('Payload')}: ${payload.name}${context?.findingType ? ` · ${t('finding type')}: ${context.findingType}` : ''}`}
-          </Text>
-          {isMitigation
-            ? (
-                <>
-                  <Choice<MitigationControl>
-                    label={t('Control type')}
-                    value={controlType}
-                    options={[
-                      {
-                        value: 'detection',
-                        label: t('Detection'),
-                      },
-                      {
-                        value: 'prevention',
-                        label: t('Prevention'),
-                      },
-                    ]}
-                    onChange={setControlType}
-                  />
-                  <Choice<CollectorType>
-                    label={t('Collector')}
-                    value={collector}
-                    options={(Object.keys(COLLECTOR_LABELS) as CollectorType[]).map(key => ({
-                      value: key,
-                      label: COLLECTOR_LABELS[key],
-                    }))}
-                    onChange={setCollector}
-                  />
-                  {controlType === 'prevention' && !unsupported && (
-                    <Text variant="content-caption" className="text-default-secondary">
-                      {t('A prevention rule is generated to run in monitor/detect mode first.')}
-                    </Text>
-                  )}
-                  {unsupported && <Text variant="content-compact">{t(unsupported)}</Text>}
-                </>
-              )
-            : (
-                <Text variant="content-compact">
-                  {t('A remediation depends on the target platform of the payload, not on a security tool: there is nothing else to choose.')}
-                </Text>
-              )}
-          {loading && <Text variant="content-compact">{t('Generating…')}</Text>}
-          {noSuggestion && (
-            <Text variant="content-compact">
-              {`${isMitigation ? t('XTM One has no mitigation suggestion for this request.') : t('XTM One has no remediation suggestion for this request.')} ${noSuggestion}`}
-            </Text>
-          )}
-        </div>
+    <Dialog open={open} onOpenChange={(next) => { if (!next && !loading) onClose(); }}>
+      <DialogContent size="sm" hideCloseButton={loading}>
+        <DialogTitle>{isMitigation ? t('Generate mitigation') : t('Generate remediation')}</DialogTitle>
+        <DialogBody>
+          <div style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 16,
+          }}
+          >
+            <DialogDescription>
+              {`${t('Payload')}: ${payload.name}${context?.findingType ? ` · ${t('finding type')}: ${context.findingType}` : ''}`}
+            </DialogDescription>
+            {isMitigation
+              ? (
+                  <>
+                    <Choice<MitigationControl>
+                      label={t('Control type')}
+                      value={controlType}
+                      options={[
+                        {
+                          value: 'detection',
+                          label: t('Detection'),
+                        },
+                        {
+                          value: 'prevention',
+                          label: t('Prevention'),
+                        },
+                      ]}
+                      onChange={setControlType}
+                    />
+                    <Choice<CollectorType>
+                      label={t('Collector')}
+                      value={collector}
+                      options={(Object.keys(COLLECTOR_LABELS) as CollectorType[]).map(key => ({
+                        value: key,
+                        label: COLLECTOR_LABELS[key],
+                      }))}
+                      onChange={setCollector}
+                    />
+                    {controlType === 'prevention' && !unsupported && (
+                      <Text variant="content-caption" className="text-default-secondary">
+                        {t('A prevention rule is generated to run in monitor/detect mode first.')}
+                      </Text>
+                    )}
+                    {unsupported && <Text variant="content-compact">{t(unsupported)}</Text>}
+                  </>
+                )
+              : (
+                  <Text variant="content-compact">
+                    {t('A remediation depends on the target platform of the payload, not on a security tool: there is nothing else to choose.')}
+                  </Text>
+                )}
+            {loading && <Text variant="content-compact">{t('Generating…')}</Text>}
+            {noSuggestion && (
+              <Text variant="content-compact">
+                {`${isMitigation ? t('XTM One has no mitigation suggestion for this request.') : t('XTM One has no remediation suggestion for this request.')} ${noSuggestion}`}
+              </Text>
+            )}
+          </div>
+        </DialogBody>
+        <DialogFooter>
+          <Button priority="secondary" disabled={loading} onClick={onClose}>{t('Cancel')}</Button>
+          <Button variant="ia" disabled={loading || !!unsupported} onClick={generate}>{t('Generate')}</Button>
+        </DialogFooter>
       </DialogContent>
-      <DialogActions>
-        <Button priority="secondary" disabled={loading} onClick={onClose}>{t('Cancel')}</Button>
-        <Button variant="ia" disabled={loading || !!unsupported} onClick={generate}>{t('Generate')}</Button>
-      </DialogActions>
     </Dialog>
   );
 };

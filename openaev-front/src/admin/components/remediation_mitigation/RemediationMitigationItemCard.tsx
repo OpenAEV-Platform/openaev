@@ -1,6 +1,5 @@
-import { Button, Chip, type ChipSeverity, Paper, Text } from '@filigran/design-system';
-import { WarningAmberOutlined } from '@mui/icons-material';
-import { CheckIndeterminateIcon, EditIcon, LogoXtmOneIcon } from 'filigran-icon';
+import { Button, Chip, type ChipSeverity, Icon, Paper, Text } from '@filigran/design-system';
+import { CheckIndeterminateIcon, EditIcon } from 'filigran-icon';
 import { type FunctionComponent, type ReactNode, useState } from 'react';
 
 import CodeBlock from '../../../components/common/overview/CodeBlock';
@@ -9,12 +8,12 @@ import { useFormatter } from '../../../components/i18n';
 import { humanizeEnum } from '../assets/asset-categories';
 import { type CombinedCriticality } from './itemCriticality';
 import { type AuthorRule, type RemediationMitigationItem } from './remediationMitigationMock';
-import { deleteItem, editItem, markReviewed } from './remediationMitigationStore';
+import { deleteItem, editItem } from './remediationMitigationStore';
 import useRemediationMitigationLabels, { AUTHOR_SEVERITY, COLLECTOR_LABELS, PLATFORM_LABELS } from './useRemediationMitigationLabels';
 
 const authorIcon = (author: AuthorRule) => {
   if (author === 'HUMAN') return <EditIcon fontSize="small" />;
-  if (author === 'AI') return <LogoXtmOneIcon fontSize="small" />;
+  if (author === 'AI') return <Icon name="custom/xtmone" size={20} aria-hidden />;
   return <CheckIndeterminateIcon fontSize="small" />;
 };
 
@@ -115,8 +114,7 @@ const RemediationMitigationItemCard = ({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const editableText = item.category === 'mitigation' ? item.content ?? '' : item.summary;
-  const needsReview = item.review_state === 'needs_review';
-  // A remediation (patch) is made once for the action and never changes: it can be reviewed, not edited or deleted.
+  // A remediation (patch) is made once for the action and never changes: it cannot be edited or deleted.
   const locked = item.control_type === 'patch';
   // What must be true before applying: the prerequisites of every action and the assumptions, once each.
   const prerequisites = [...new Set([
@@ -164,7 +162,8 @@ const RemediationMitigationItemCard = ({
         <Chip label={labels.combinedTag(item)} severity="info" />
         <Chip label={PLATFORM_LABELS[item.platform]} severity="neutral" />
         <Chip startIcon={authorIcon(item.author_rule)} label={labels.author[item.author_rule]} severity={AUTHOR_SEVERITY[item.author_rule]} />
-        {item.review_state === 'reviewed' && <Chip label={t('Reviewed')} severity="low" />}
+        {' '}
+
       </div>
 
       {editing && item.category === 'remediation'
@@ -182,7 +181,7 @@ const RemediationMitigationItemCard = ({
             gap: 8,
           }}
         >
-          <WarningAmberOutlined fontSize="small" />
+          <Icon name="triangle-alert" size={20} aria-hidden />
           {item.verify && <Text variant="content-compact">{t('Verify this guidance against your environment before applying it.')}</Text>}
           {item.category === 'mitigation' && item.control_type === 'prevention' && (
             <Text variant="content-compact">
@@ -282,9 +281,6 @@ const RemediationMitigationItemCard = ({
               )
             : (
                 <>
-                  {needsReview && (
-                    <Button size="sm" onClick={() => markReviewed(scopeKey, item.id)}>{t('Mark as reviewed')}</Button>
-                  )}
                   {!locked && (
                     <>
                       <Button

@@ -455,7 +455,6 @@ const seedItems = (scopeKey: string): RemediationMitigationItem[] => {
           ...item,
           ...ITEM_APPLICATION[item.id],
           id: `${scopeKey}:${item.id}`,
-          review_state: item.author_rule === 'AI' ? 'needs_review' as const : undefined,
         }]
       : [];
   });
@@ -540,16 +539,6 @@ const patchItems = (scopeKey: string, change: (items: RemediationMitigationItem[
   });
 };
 
-export const markReviewed = (scopeKey: string, itemId: string) => patchItems(
-  scopeKey,
-  items => items.map(item => (item.id === itemId
-    ? {
-        ...item,
-        review_state: 'reviewed' as const,
-      }
-    : item)),
-);
-
 export const deleteItem = (scopeKey: string, itemId: string) => patchItems(
   scopeKey,
   items => items.filter(item => item.id !== itemId),
@@ -564,7 +553,6 @@ export const editItem = (scopeKey: string, itemId: string, text: string) => patc
         ...item,
         ...(item.category === 'mitigation' ? { content: text } : { summary: text }),
         author_rule: item.author_rule === 'AI' ? 'AI' as const : item.author_rule,
-        review_state: item.author_rule === 'AI' ? 'needs_review' as const : item.review_state,
       })),
 );
 
@@ -835,7 +823,6 @@ export const generateItem = (input: GenerateInput): Promise<GenerateResult> => n
         category: 'remediation',
         scope: 'generic',
         author_rule: 'AI',
-        review_state: 'needs_review',
         applies_to: `${input.payload.platform === 'linux' ? 'Linux' : 'Windows'} hosts exposed to ${input.payload.name}`,
         apply_layer: 'host',
       };
@@ -851,7 +838,6 @@ export const generateItem = (input: GenerateInput): Promise<GenerateResult> => n
         summary: `Generated from the command of ${input.payload.name}. Review it before use.`,
         platform: input.payload.platform,
         author_rule: 'AI',
-        review_state: 'needs_review',
         content: generated.content,
         applies_to: input.collector === 'splunk'
           ? `${input.payload.platform === 'linux' ? 'Linux' : 'Windows'} logs collected in Splunk`

@@ -1,6 +1,4 @@
-// fds:keep-mui Alert: the library has no banner/alert component yet
-import { Button, Chip, Paper, Tabs, TabsList, TabsTrigger, Text } from '@filigran/design-system';
-import { Alert } from '@mui/material';
+import { Alert, Button, Chip, Paper, Tabs, TabsList, TabsTrigger, Text } from '@filigran/design-system';
 import { type ReactNode, useMemo, useState } from 'react';
 
 import Empty from '../../../components/Empty';
@@ -299,13 +297,10 @@ const RemediationMitigationPanel = ({
       body = (
         <Alert
           severity="info"
-          variant="outlined"
-          action={onSwitchToMitigation && <Button size="sm" onClick={onSwitchToMitigation}>{t('See Mitigation')}</Button>}
-        >
-          <Text variant="content-base-bold">{t('XTM One found no patch or fix for this action.')}</Text>
-          <Text variant="content-compact">{reason}</Text>
-          <Text variant="content-compact">{t('The weakness itself cannot be removed, so reduce the risk with a mitigation.')}</Text>
-        </Alert>
+          title={t('XTM One found no patch or fix for this action.')}
+          description={`${reason} ${t('The weakness itself cannot be removed, so reduce the risk with a mitigation.')}`}
+          action={onSwitchToMitigation && <Button size="sm" priority="secondary" onClick={onSwitchToMitigation}>{t('See Mitigation')}</Button>}
+        />
       );
     } else {
       body = <Empty message={t('Ask XTM One whether a patch or a fix exists for this action.')} />;
@@ -366,11 +361,10 @@ const RemediationMitigationPanel = ({
         <Alert
           key={hint.key}
           severity="warning"
-          variant="outlined"
-          action={<Button size="sm" variant="ia" onClick={() => openDialog(hint.defaults)}>{hintLabel(hint.key)}</Button>}
-        >
-          {`${hint.text}. ${t('Suggested next step')}: ${hintLabel(hint.key)}.`}
-        </Alert>
+          title={`${hint.text}.`}
+          description={`${t('Suggested next step')}: ${hintLabel(hint.key)}.`}
+          action={<Button size="sm" priority="secondary" variant="ia" onClick={() => openDialog(hint.defaults)}>{hintLabel(hint.key)}</Button>}
+        />
       ))}
 
       {isMitigation && !mitigationMode && (
