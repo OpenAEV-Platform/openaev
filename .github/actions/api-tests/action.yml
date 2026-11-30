@@ -236,7 +236,7 @@ runs:
         fi
         # Both detectors run on every shard. The gates fail the test that produces an unwaived
         # signature, so a new unscoped read or a wrong-tenant write fails the pull request that
-        # adds it.
+        # adds it. DetectorFlagsCanaryExtension fails every test class when either flag is missing.
         ARGS+=(
           -Dopenaev.failclosed.detector=on
           -Dopenaev.writeattr.detector=on
@@ -245,9 +245,11 @@ runs:
           initialize surefire:test@default-test jacoco:report@report \
           "${ARGS[@]}"
 
-    # A statement whose warning chain the write-attribution detector cannot read is a gap it cannot
-    # see through. The report is written next to the surefire reports at the end of the test JVM.
-    - name: Report write-attribution instrumentation failures (shard ${{ inputs.shard }})
+    # The write-attribution detector cannot see through a trigger that failed to install or a statement
+    # whose warning chain failed to read, so either fails the shard. The test JVM writes the report
+    # next to the surefire reports when it exits; an armed JVM always writes it, so a missing or
+    # unreadable report fails the shard too.
+    - name: Check write-attribution instrumentation (shard ${{ inputs.shard }})
       if: ${{ !cancelled() }}
       shell: bash
       env:
@@ -255,19 +257,26 @@ runs:
       run: |
         REPORT=openaev-api/target/surefire-reports/writeattr-instrumentation-failures.txt
         if [ ! -f "$REPORT" ]; then
-          echo "No write-attribution instrumentation report on this shard."
-          exit 0
+          echo "::error title=Write-attribution detector::no instrumentation report on shard ${SHARD}: the detector did not reach the end of the test JVM"
+          exit 1
         fi
         COUNT=$(sed -n '1s/.*failures: \([0-9][0-9]*\).*/\1/p' "$REPORT")
-        if [ "${COUNT:-0}" != "0" ]; then
-          echo "::warning title=Write-attribution detector::${COUNT} statement(s) the detector cannot read on shard ${SHARD}; see the job summary"
+        if [ -z "$COUNT" ]; then
+          echo "::error title=Write-attribution detector::unreadable instrumentation report on shard ${SHARD}"
+          cat "$REPORT"
+          exit 1
+        fi
+        if [ "$COUNT" != "0" ]; then
+          echo "::error title=Write-attribution detector::${COUNT} instrumentation failure(s) on shard ${SHARD}; see the job summary"
           {
             echo "### Write-attribution instrumentation failures (shard ${SHARD})"
             echo '```'
             cat "$REPORT"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          exit 1
         fi
+        echo "Write-attribution instrumentation: no failure on shard ${SHARD}."
 
     - name: Remove compiled OpenAEV artifacts before caching
       if: ${{ !cancelled() && inputs.no-cache != 'true' && github.ref == 'refs/heads/main' && inputs.shard == '1' && steps.maven-cache.outputs.cache-hit != 'true' }}

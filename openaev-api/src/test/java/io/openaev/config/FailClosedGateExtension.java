@@ -7,8 +7,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
@@ -18,8 +16,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.extension.AfterEachCallback;
 import org.junit.jupiter.api.extension.BeforeEachCallback;
@@ -38,27 +34,13 @@ import org.junit.jupiter.api.extension.ExtensionContext;
  * from production code must be listed in {@code failclosed-baseline.txt} (by {@code class.method},
  * optionally limited to the tables it names, see {@link #isWaived}); anything else fails, i.e. a
  * genuinely new unscoped production path as tables are onboarded (WS2/WS3).
- *
- * <p><strong>Shadow modes.</strong> A shadow run reads the suite as a whole, so a production method
- * reading a gated table may be absent from {@code failclosed-baseline.txt} by construction. Failing
- * each test on it reports the same handful of signatures over and over while destroying the other
- * half of what the shadow is for, namely whether the suite passes under activation. So when {@value
- * #SHADOW_MODE_PROPERTY} arms a mode, the per-test assertion goes inert: the gate accumulates the
- * signatures and writes them to {@value #SHADOW_REPORT_FILE} next to the surefire reports, each
- * marked {@value #NEW_PREFIX} or {@value #KNOWN_PREFIX} against <em>that mode's own</em> stored
- * list ({@code failclosed-shadow-prod.txt}, {@code failclosed-shadow-all.txt}), so the number a
- * shadow run reports is "signatures new since the last curation of the list". No CI job arms a
- * shadow mode: a run sets the property by hand and reads the report itself.
- *
- * <p>The three lists stay separate on purpose. {@code failclosed-baseline.txt} is the normal
- * pipeline's reference and carries the curated per-signature reasons; a mode list says only which
- * signatures that armed set is already known to produce. A signature waived in the baseline is
- * waived in every mode too, since the baseline filter runs first.
  */
 public class FailClosedGateExtension implements BeforeEachCallback, AfterEachCallback {
 
-  private static final boolean ENABLED =
-      "on".equals(System.getProperty("openaev.failclosed.detector"));
+  /** The flag that arms this gate; every API shard of the pull request CI sets it to {@code on}. */
+  static final String DETECTOR_PROPERTY = "openaev.failclosed.detector";
+
+  private static final boolean ENABLED = "on".equals(System.getProperty(DETECTOR_PROPERTY));
   private static final String UNKNOWN_CALLER = FailClosedDetectorListener.UNKNOWN_CALLER;
   private static final String BASELINE_RESOURCE = "/failclosed-baseline.txt";
   private static final Map<String, Set<String>> WAIVED =
@@ -70,49 +52,9 @@ public class FailClosedGateExtension implements BeforeEachCallback, AfterEachCal
    */
   static final String TABLES_QUALIFIER = " tables=";
 
-  /**
-   * System property carrying the armed shadow mode. Absent or blank means the normal pipeline,
-   * where the gate asserts per test. Set by hand on a run that measures a mode.
-   */
-  static final String SHADOW_MODE_PROPERTY = "openaev.failclosed.shadow-mode";
-
-  /** The modes a shadow run may arm. Each ships its own stored signature list. */
-  static final Set<String> SHADOW_MODES = Set.of("shadow-prod", "shadow-all");
-
-  /**
-   * Per-JVM shadow report, written next to the surefire reports. It is the only channel a shadow
-   * run has: the per-test assertion does not fire, so nothing lands in the surefire report text,
-   * and the listener's {@code [FAILCLOSED]} markers go to the fork's stdout, which surefire does
-   * not relay. Same rule as the write-side gate's reports.
-   */
-  static final String SHADOW_REPORT_FILE = "failclosed-shadow.txt";
-
-  /**
-   * Line prefix of a signature absent from the armed mode's list. A reader of the report counts
-   * these lines to find the signatures new to the mode.
-   */
-  static final String NEW_PREFIX = "new ";
-
-  /** Line prefix of a signature the armed mode's list already covers. Reported, never failed. */
-  static final String KNOWN_PREFIX = "known ";
-
-  private static final String SHADOW_MODE = shadowMode(System.getProperty(SHADOW_MODE_PROPERTY));
-  private static final Set<String> MODE_LIST =
-      SHADOW_MODE.isEmpty() ? Set.of() : loadSignatureList(modeListResource(SHADOW_MODE));
-
-  /**
-   * Production signatures this JVM observed under a shadow mode, across every test it ran. Never
-   * compared against {@link #WAIVED} a second time (they are already filtered out when they are
-   * recorded) and never able to fail a test.
-   */
-  private static final Set<String> OBSERVED = ConcurrentHashMap.newKeySet();
-
-  private static final AtomicBoolean SHADOW_HOOK_REGISTERED = new AtomicBoolean(false);
-
-  public FailClosedGateExtension() {
-    if (ENABLED && !SHADOW_MODE.isEmpty()) {
-      registerShadowReport();
-    }
+  /** Whether the gate is armed in this JVM. */
+  static boolean isEnabled() {
+    return ENABLED;
   }
 
   @Override
@@ -135,10 +77,6 @@ public class FailClosedGateExtension implements BeforeEachCallback, AfterEachCal
     Set<String> waivedByTheTest = waivedReadsOf(context);
     List<String> offending = offendingSignatures(violations, waivedByTheTest);
     if (offending.isEmpty()) {
-      return;
-    }
-    if (!failsPerTest(SHADOW_MODE)) {
-      OBSERVED.addAll(offending);
       return;
     }
     fail(
@@ -193,111 +131,6 @@ public class FailClosedGateExtension implements BeforeEachCallback, AfterEachCal
       }
     }
     return reads;
-  }
-
-  /**
-   * Whether a non-empty offending set must fail the test. True only when no shadow mode is armed: a
-   * shadow run reports its signature set and nothing else, because its armed table list makes every
-   * newly gated read new against the baseline by construction. Extracted so both directions are
-   * unit-tested without the JUnit lifecycle and without a system property.
-   */
-  static boolean failsPerTest(String shadowMode) {
-    return shadowMode == null || shadowMode.isBlank();
-  }
-
-  /** The shadow mode armed in this JVM, empty when none. */
-  static String armedShadowMode() {
-    return SHADOW_MODE;
-  }
-
-  /**
-   * Validates the raw property value. A blank value means no mode. An unrecognised one is refused
-   * rather than read as "no mode armed": that would silently put the per-test assertion back in
-   * front of a shadow run, which is the state this gate moved away from, and nothing downstream
-   * would say so.
-   */
-  static String shadowMode(String raw) {
-    if (raw == null || raw.isBlank()) {
-      return "";
-    }
-    String mode = raw.trim();
-    if (!SHADOW_MODES.contains(mode)) {
-      throw new IllegalArgumentException(
-          "unknown "
-              + SHADOW_MODE_PROPERTY
-              + ": '"
-              + mode
-              + "' (expected one of "
-              + new TreeSet<>(SHADOW_MODES)
-              + ", or nothing at all for the normal pipeline)");
-    }
-    return mode;
-  }
-
-  /** The classpath resource holding a mode's own stored signature list. */
-  static String modeListResource(String mode) {
-    return "/failclosed-" + mode + ".txt";
-  }
-
-  /** The observed signatures absent from the armed mode's own list, sorted. */
-  static List<String> newSignatures(Collection<String> observed, Set<String> modeList) {
-    return observed.stream().filter(sig -> !modeList.contains(sig)).distinct().sorted().toList();
-  }
-
-  /**
-   * The content {@link #writeShadowReport()} writes, factored out so the format is unit-tested
-   * without the shutdown hook or the filesystem: a header naming the armed mode and the two counts,
-   * then one sorted line per observed signature, prefixed {@value #NEW_PREFIX} or {@value
-   * #KNOWN_PREFIX}. Both kinds are listed, because a mode's list is curated by reading this file.
-   */
-  static String shadowReportContent(
-      String mode, Collection<String> observed, Set<String> modeList) {
-    List<String> fresh = newSignatures(observed, modeList);
-    StringBuilder out = new StringBuilder();
-    out.append("# fail-closed shadow ")
-        .append(mode)
-        .append(": ")
-        .append(new HashSet<>(observed).size())
-        .append(" production signatures observed, ")
-        .append(fresh.size())
-        .append(" new to this mode's list\n");
-    new TreeSet<>(observed)
-        .forEach(
-            sig ->
-                out.append(modeList.contains(sig) ? KNOWN_PREFIX : NEW_PREFIX)
-                    .append(sig)
-                    .append('\n'));
-    return out.toString();
-  }
-
-  private void registerShadowReport() {
-    if (!SHADOW_HOOK_REGISTERED.compareAndSet(false, true)) {
-      return;
-    }
-    Runtime.getRuntime()
-        .addShutdownHook(
-            new Thread(FailClosedGateExtension::writeShadowReport, "failclosed-shadow-report"));
-  }
-
-  /**
-   * Writes this JVM's observed signatures next to the surefire reports. Written even when empty: a
-   * missing file means the gate never ran, which is a broken instrument rather than a pass. Best
-   * effort, never throws; a shard sees only its own classes, so the count is per shard and a mode's
-   * list is curated from every shard together.
-   */
-  static void writeShadowReport() {
-    try {
-      Path reports = Path.of(System.getProperty("basedir", ""), "target", "surefire-reports");
-      if (!Files.isDirectory(reports)) {
-        return;
-      }
-      Files.writeString(
-          reports.resolve(SHADOW_REPORT_FILE),
-          shadowReportContent(SHADOW_MODE, new HashSet<>(OBSERVED), MODE_LIST),
-          StandardCharsets.UTF_8);
-    } catch (IOException | RuntimeException e) {
-      // nothing readable can act on a shutdown-time failure
-    }
   }
 
   /**
@@ -434,7 +267,7 @@ public class FailClosedGateExtension implements BeforeEachCallback, AfterEachCal
 
   /**
    * One signature per line, {@code #} comments and blank lines ignored. A missing resource yields
-   * an empty set, which for a mode list means every signature reads as new: loud, never silent.
+   * an empty set.
    */
   private static Set<String> loadSignatureList(String resource) {
     Set<String> waived = new HashSet<>();

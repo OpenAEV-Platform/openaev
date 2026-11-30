@@ -25,6 +25,8 @@ import org.junit.jupiter.api.Test;
 @DisplayName("Write-attribution listener: a statement whose warnings cannot be read is recorded")
 class WriteAttrDetectorListenerInstrumentationTest {
 
+  private static final String DRIVER_DISCONNECTED = "driver disconnected";
+
   private final WriteAttrDetectorListener listener =
       new WriteAttrDetectorListener(
           () -> new WriteAttrTableClassifier(Set.of(), Set.of(), Set.of()));
@@ -34,9 +36,15 @@ class WriteAttrDetectorListenerInstrumentationTest {
     WriteAttrDetectorRecorder.start();
   }
 
+  /**
+   * The failure this test forces is deliberate: once asserted, it leaves the JVM-wide list, so the
+   * write-attribution gate does not fail the test and the shard report does not count it.
+   */
   @AfterEach
   void tearDown() {
     WriteAttrDetectorRecorder.stop();
+    WriteAttrDetectorRecorder.discardInstrumentationFailures(
+        detail -> detail.contains(DRIVER_DISCONNECTED));
   }
 
   @Nested
@@ -48,7 +56,7 @@ class WriteAttrDetectorListenerInstrumentationTest {
     void given_getWarningsThrows_should_recordAnInstrumentationFailure() throws SQLException {
       // Arrange
       Statement statement = mock(Statement.class);
-      when(statement.getWarnings()).thenThrow(new SQLException("driver disconnected"));
+      when(statement.getWarnings()).thenThrow(new SQLException(DRIVER_DISCONNECTED));
       ExecutionInfo execInfo = mock(ExecutionInfo.class);
       when(execInfo.getStatement()).thenReturn(statement);
       int before = WriteAttrDetectorRecorder.instrumentationFailures().size();
@@ -59,7 +67,7 @@ class WriteAttrDetectorListenerInstrumentationTest {
       // Assert
       List<String> failures = WriteAttrDetectorRecorder.instrumentationFailures();
       assertThat(failures.size()).isEqualTo(before + 1);
-      assertThat(failures.get(failures.size() - 1)).contains("driver disconnected");
+      assertThat(failures.get(failures.size() - 1)).contains(DRIVER_DISCONNECTED);
     }
   }
 }

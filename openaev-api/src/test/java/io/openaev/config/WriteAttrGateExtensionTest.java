@@ -208,4 +208,36 @@ class WriteAttrGateExtensionTest {
           "scenarios DEFAULT " + CONTROLLER + "\n    on thread main, rabbit-consumer-1", described);
     }
   }
+
+  /**
+   * A statement whose warning chain the detector cannot read, or a trigger it cannot install, is a
+   * gap the gate cannot see through, so the test during which it is recorded fails.
+   */
+  @Nested
+  @DisplayName("instrumentation failures")
+  class InstrumentationFailures {
+
+    @Test
+    @DisplayName("given failures recorded since the last check, should report only those")
+    void given_failuresRecordedSinceTheLastCheck_should_reportOnlyThose() {
+      // Act
+      List<String> fresh =
+          WriteAttrGateExtension.freshInstrumentationFailures(
+              List.of("checked", "trigger install failed", "getWarnings() failed"), 1);
+
+      // Assert
+      assertEquals(List.of("trigger install failed", "getWarnings() failed"), fresh);
+    }
+
+    @Test
+    @DisplayName("given no failure since the last check, should report nothing")
+    void given_noFailureSinceTheLastCheck_should_reportNothing() {
+      // Act
+      List<String> fresh =
+          WriteAttrGateExtension.freshInstrumentationFailures(List.of("checked"), 1);
+
+      // Assert
+      assertTrue(fresh.isEmpty(), "a failure already reported must not fail a second test");
+    }
+  }
 }
