@@ -148,8 +148,8 @@ public class WriteAttrGateExtension implements BeforeEachCallback, AfterEachCall
   }
 
   /**
-   * Fails the test when an instrumentation failure was recorded since the last test closed: during
-   * this test, or during the context startup that preceded it. Each failure fails one test only.
+   * Fails the test when an instrumentation failure is recorded between the close of the last test
+   * and the close of this one, context startup included. Each failure fails one test only.
    */
   private static void failOnFreshInstrumentationFailures() {
     List<String> all = WriteAttrDetectorRecorder.instrumentationFailures();

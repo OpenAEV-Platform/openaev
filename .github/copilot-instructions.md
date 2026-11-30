@@ -47,7 +47,7 @@ ignore unless your changes touch these.
 
 ### Testing
 
-**Backend**: `mvn test` (requires services running), at least 80% of the backend lines a PR changes covered
+**Backend**: `mvn test -Dopenaev.failclosed.detector=on -Dopenaev.writeattr.detector=on` (requires services running; on GitHub Actions a test class fails when either flag is missing), at least 80% of the backend lines a PR changes covered
 **Frontend**: `yarn test` (Vitest), `yarn test:e2e` (Playwright, requires app running)
 **Coverage check**: after `mvn test`, `python3 .github/scripts/check-patch-coverage.py --report openaev-api/target/site/jacoco/jacoco.xml --base origin/main --fail-under 80` (same counting as CI and Codecov: a line where only some branches ran is not covered)
 
