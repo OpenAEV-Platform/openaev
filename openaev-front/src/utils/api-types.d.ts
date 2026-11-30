@@ -15870,11 +15870,7 @@ export interface XtmHubContactUsInput {
 }
 
 export interface XtmHubRegisterInput {
-  /**
-   * The name of the XTM Hub organization the platform is registered in
-   * @minLength 0
-   * @maxLength 255
-   */
+  /** The name of the XTM Hub organization the platform is registered in */
   organization_name?: string;
   /**
    * The registration token
