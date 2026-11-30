@@ -8,6 +8,7 @@ import io.openaev.database.model.AssetGroup;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Executor;
 import io.openaev.database.model.Tenant;
+import io.openaev.executors.ExecutorService;
 import io.openaev.executors.mde.client.MdeExecutorClient;
 import io.openaev.executors.mde.config.MdeExecutorConfig;
 import io.openaev.executors.mde.model.MdeDevice;
@@ -42,6 +43,7 @@ public class MdeExecutorService implements Runnable {
   private final AgentService agentService;
   private final AssetGroupService assetGroupService;
   private final TenantScopedTransaction tenantTx;
+  private final ExecutorService executorService;
   private Executor executor;
 
   public static Endpoint.PLATFORM_TYPE toPlatform(@NotNull final String osPlatform) {
@@ -77,7 +79,8 @@ public class MdeExecutorService implements Runnable {
       EndpointService endpointService,
       AgentService agentService,
       AssetGroupService assetGroupService,
-      TenantScopedTransaction tenantTx) {
+      TenantScopedTransaction tenantTx,
+      ExecutorService executorService) {
     this.executor = executor;
     this.client = client;
     this.config = config;
@@ -85,6 +88,7 @@ public class MdeExecutorService implements Runnable {
     this.agentService = agentService;
     this.assetGroupService = assetGroupService;
     this.tenantTx = tenantTx;
+    this.executorService = executorService;
   }
 
   @Override
@@ -119,13 +123,16 @@ public class MdeExecutorService implements Runnable {
         List<MdeDevice> devices = client.devicesAll();
         if (devices.isEmpty()) {
           log.info("No active MDE devices found");
-          return;
+        } else {
+          log.info("MDE executor provisioning {} devices (no group filter)", devices.size());
+          endpointService.syncAgentsEndpoints(
+              toAgentEndpoint(devices, recentActivity, advancedHuntingAvailable, toleranceMinutes),
+              agentService.getAgentsByExecutorIdAndTenantId(
+                  executor.getId(), executor.getTenantId()),
+              executor.getTenantId());
         }
-        log.info("MDE executor provisioning {} devices (no group filter)", devices.size());
-        endpointService.syncAgentsEndpoints(
-            toAgentEndpoint(devices, recentActivity, advancedHuntingAvailable, toleranceMinutes),
-            agentService.getAgentsByExecutorIdAndTenantId(executor.getId(), executor.getTenantId()),
-            executor.getTenantId());
+        // The pass reached MDE and synced: that is the executor's heartbeat.
+        executorService.heartbeat(executor);
         return;
       }
 
@@ -173,6 +180,8 @@ public class MdeExecutorService implements Runnable {
         assetGroupService.createOrUpdateAssetGroupWithoutDynamicAssets(
             assetGroup, executor.getTenantId());
       }
+      // Only a successful pass is a heartbeat: a failing one leaves it stale on purpose.
+      executorService.heartbeat(executor);
     } catch (Exception e) {
       log.error("Error during MDE executor endpoint gathering: {}", e.getMessage(), e);
     }

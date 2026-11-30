@@ -400,6 +400,37 @@ public class InjectorContractContentUtils {
   }
 
   /**
+   * Stores the value of each single choice field (a select or a choice of cardinality 1) as a
+   * scalar: the contract carries every default as a list, so a client that copies the default as it
+   * is writes {@code ["plain-text"]} where the executors read {@code "plain-text"}. A one-element
+   * array is replaced by its element in place; an empty or longer array and any other field are
+   * left as they are.
+   */
+  public void unwrapSingleChoiceValues(InjectorContract injectorContract, ObjectNode content) {
+    if (content == null) {
+      return;
+    }
+    fields(injectorContract)
+        .forEach(
+            (key, field) -> {
+              String type = field.path(CONTRACT_ELEMENT_CONTENT_TYPE).asText();
+              String cardinality = field.path(CONTRACT_ELEMENT_CONTENT_CARDINALITY).asText();
+              boolean singleChoice =
+                  (ContractFieldType.Select.label.equals(type)
+                          || ContractFieldType.Choice.label.equals(type))
+                      && !MULTIPLE.equals(cardinality);
+              JsonNode value = content.get(key);
+              if (singleChoice
+                  && value != null
+                  && value.isArray()
+                  && value.size() == 1
+                  && value.get(0).isValueNode()) {
+                content.set(key, value.get(0));
+              }
+            });
+  }
+
+  /**
    * The ids an inject content holds under a field key: one id for a cardinality 1 field, the list
    * for a cardinality n one; blank values are left out.
    */

@@ -438,6 +438,61 @@ public class InjectorContractContentUtilsTest {
   }
 
   @Test
+  @DisplayName("A single choice field stores the contract default array as its scalar")
+  void shouldUnwrapSingleChoiceValues() throws Exception {
+    ObjectNode contractContent =
+        (ObjectNode)
+            mapper.readTree(
+                """
+                {"fields": [
+                  {"key": "obfuscator", "type": "choice", "cardinality": "1",
+                   "defaultValue": ["plain-text"]},
+                  {"key": "mode", "type": "select", "cardinality": "1"},
+                  {"key": "targets", "type": "select", "cardinality": "n"},
+                  {"key": "tags", "type": "tags", "cardinality": "1"}
+                ]}
+                """);
+    InjectorContract contract = InjectorContractFixture.createInjectorContract(contractContent);
+    ObjectNode content =
+        (ObjectNode)
+            mapper.readTree(
+                """
+                {"obfuscator": ["plain-text"], "mode": "fast", "targets": ["a"],
+                 "tags": ["t1"]}
+                """);
+
+    injectorContractContentUtils.unwrapSingleChoiceValues(contract, content);
+
+    assertEquals("plain-text", content.get("obfuscator").asText());
+    assertTrue(content.get("obfuscator").isTextual());
+    assertEquals("fast", content.get("mode").asText());
+    assertTrue(content.get("targets").isArray());
+    assertTrue(content.get("tags").isArray());
+  }
+
+  @Test
+  @DisplayName("A default inject content takes the scalar of a single choice default")
+  void shouldStoreSingleChoiceDefaultAsScalar() throws Exception {
+    ObjectNode contractContent =
+        (ObjectNode)
+            mapper.readTree(
+                """
+                {"fields": [
+                  {"key": "obfuscator", "type": "choice", "cardinality": "1",
+                   "defaultValue": ["plain-text"]}
+                ]}
+                """);
+    InjectorContract contract = InjectorContractFixture.createInjectorContract(contractContent);
+
+    ObjectNode result =
+        injectorContractContentUtils.getDynamicInjectorContractFieldsForInject(contract);
+
+    assertNotNull(result);
+    assertTrue(result.get("obfuscator").isTextual());
+    assertEquals("plain-text", result.get("obfuscator").asText());
+  }
+
+  @Test
   void shouldDeserializeAssetTypeFromContract() throws Exception {
 
     String contractJson =

@@ -131,6 +131,19 @@ public interface AgentRepository
 
   long countByStatus(AgentStatus status);
 
+  /**
+   * Agents per tenant: rows of {@code [tenant id, total, agents in the given status]}, one per
+   * tenant the scope of the transaction reads. Used by the XTM One health snapshot to report each
+   * tenant apart.
+   */
+  @Query(
+      """
+      SELECT a.tenant.id, COUNT(a), SUM(CASE WHEN a.status = :status THEN 1 ELSE 0 END)
+        FROM Agent a
+        GROUP BY a.tenant.id
+      """)
+  List<Object[]> countPerTenantWithStatus(@Param("status") AgentStatus status);
+
   @Query(
       """
       SELECT a FROM Agent a

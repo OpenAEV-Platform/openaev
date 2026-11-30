@@ -4151,6 +4151,8 @@ export interface CveCreateInput {
    * @example 7.5
    */
   cve_cvss_v31: number;
+  /** Affected products and version ranges (NVD configurations). Absent: the stored ones are kept; empty: they are cleared */
+  cve_affected_products?: VulnerabilityAffectedProductInput[];
   /**
    * Date when action is due by CISA
    * @format date-time
@@ -10805,7 +10807,7 @@ export interface PayloadCustomizationOutput {
 
 export interface PayloadCustomizationUpdateInput {
   /** Keep mine or take Filigran's, for every conflicting block */
-  update_choices?: Record<string, "KEEP_MINE" | "TAKE_APPLIED">;
+  update_choices?: Record<string, "KEEP_MINE" | "TAKE_APPLIED" | "EDIT">;
   /**
    * The Filigran version reviewed
    * @minLength 1
@@ -10825,11 +10827,12 @@ export interface PayloadCustomizationUpdateOutput {
 }
 
 export interface PayloadFieldUpdateOutput {
+  field_applied?: JsonNode;
   /** The value of the base version; empty when it has none */
   field_base?: JsonNode;
   /** The fields of a block conflict together: one choice settles them all */
   field_block: "EXECUTION" | "PLATFORMS";
-  field_filigran?: JsonNode;
+  field_local?: JsonNode;
   field_name:
     | "COMMAND_EXECUTOR"
     | "COMMAND_CONTENT"
@@ -10839,8 +10842,7 @@ export interface PayloadFieldUpdateOutput {
     | "ARGUMENTS"
     | "PREREQUISITES";
   /** What the update does with the field; a conflict needs a choice */
-  field_status: "TAKE_APPLIED" | "KEEP_MINE" | "CONFLICT";
-  field_yours?: JsonNode;
+  field_status: "TAKE_APPLIED" | "KEEP_MINE" | "CONFLICT" | "ADDED" | "REMOVED";
 }
 
 export interface PayloadInput {
@@ -15130,6 +15132,36 @@ export interface VariableInput {
   variable_value?: string;
 }
 
+/** A product affected by a vulnerability and the affected version range */
+export interface VulnerabilityAffectedProductInput {
+  /**
+   * CPE 2.3 match criteria
+   * @example "cpe:2.3:a:google:chrome:*:*:*:*:*:*:*:*"
+   */
+  cpe?: string;
+  /**
+   * Product, as written in the CPE criteria
+   * @example "chrome"
+   */
+  product?: string;
+  /**
+   * Vendor, as written in the CPE criteria
+   * @example "google"
+   */
+  vendor?: string;
+  /**
+   * First fixed version: versions below it are affected
+   * @example "1.2.3"
+   */
+  version_end_excluding?: string;
+  /** Last affected version, included */
+  version_end_including?: string;
+  /** Lower bound of the affected versions, excluded */
+  version_start_excluding?: string;
+  /** First affected version, included */
+  version_start_including?: string;
+}
+
 export interface VulnerabilityBulkInsertInput {
   initial_dataset_completed?: boolean;
   /** @format int32 */
@@ -15149,6 +15181,8 @@ export interface VulnerabilityCreateInput {
    * @example 7.5
    */
   vulnerability_cvss_v31: number;
+  /** Affected products and version ranges (NVD configurations). Absent: the stored ones are kept; empty: they are cleared */
+  vulnerability_affected_products?: VulnerabilityAffectedProductInput[];
   /**
    * Date when action is due by CISA
    * @format date-time
@@ -15242,6 +15276,8 @@ export interface VulnerabilityOutput {
    * @example 7.8
    */
   vulnerability_cvss_v31: number;
+  /** Affected products and version ranges */
+  vulnerability_affected_products?: VulnerabilityAffectedProductInput[];
   /**
    * CISA required action due date
    * @format date-time
@@ -15313,6 +15349,8 @@ export interface VulnerabilitySimple {
 
 /** Payload to update a vulnerability */
 export interface VulnerabilityUpdateInput {
+  /** Affected products and version ranges (NVD configurations). Absent: the stored ones are kept; empty: they are cleared */
+  vulnerability_affected_products?: VulnerabilityAffectedProductInput[];
   /**
    * Date when action is due by CISA
    * @format date-time

@@ -2,6 +2,7 @@ package io.openaev.executors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 import io.openaev.context.TenantContext;
@@ -15,6 +16,8 @@ import io.openaev.service.catalog_connectors.CatalogConnectorService;
 import io.openaev.service.connector_instances.ConnectorInstanceService;
 import io.openaev.utils.mapper.CatalogConnectorMapper;
 import io.openaev.utils.mapper.ExecutorMapper;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -209,6 +212,31 @@ class ExecutorServiceTest {
       verify(connectorInstanceService, never()).deleteById(any());
       verify(endpointService).removeSourceTagsForExecutor("exec-manual", "tenant-001");
       verify(executorRepository).deleteByExecutorId("exec-manual");
+    }
+  }
+
+  @Nested
+  @DisplayName("heartbeat - liveness of an executor that runs inside the platform")
+  class Heartbeat {
+
+    @Test
+    @DisplayName("Given a stale executor, heartbeat moves updated_at to now in its own tenant")
+    void given_staleExecutor_should_touchUpdatedAtInItsTenant() {
+      Executor executor = new Executor();
+      executor.setId("exec-mde");
+      executor.setTenantId("tenant-b");
+      Instant stale = Instant.now().minus(13, ChronoUnit.DAYS);
+      executor.setUpdatedAt(stale);
+      Instant before = Instant.now();
+
+      executorService.heartbeat(executor);
+
+      ArgumentCaptor<Instant> at = ArgumentCaptor.forClass(Instant.class);
+      verify(executorRepository).touchUpdatedAt(eq("exec-mde"), eq("tenant-b"), at.capture());
+      assertThat(at.getValue()).isAfterOrEqualTo(before);
+      assertThat(executor.getUpdatedAt()).isEqualTo(at.getValue());
+      // A liveness signal, not a change: the entity is never saved through the listener path.
+      verify(executorRepository, never()).save(any());
     }
   }
 }

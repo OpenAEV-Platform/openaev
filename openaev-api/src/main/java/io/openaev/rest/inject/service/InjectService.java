@@ -305,6 +305,7 @@ public class InjectService {
       inject.setContent(
           injectorContractContentUtils.getDynamicInjectorContractFieldsForInject(injectorContract));
     }
+    injectorContractContentUtils.unwrapSingleChoiceValues(injectorContract, inject.getContent());
     checkAssetGroupReferences(injectorContract, inject.getContent(), parentTenantId);
 
     return inject;
@@ -1207,6 +1208,8 @@ public class InjectService {
       input.setDependsDuration(inject.getDependsDuration());
     }
     inject.setUpdateAttributes(input);
+    injectorContractContentUtils.unwrapSingleChoiceValues(
+        inject.getInjectorContract().orElse(null), inject.getContent());
     checkAssetGroupReferences(
         inject.getInjectorContract().orElse(null), inject.getContent(), inject.getTenant().getId());
 
