@@ -8,14 +8,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.openaev.IntegrationTest;
 import io.openaev.architecture.CoversTenantIsolation;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.Set;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -73,11 +71,6 @@ class AutonomousObjectiveTemplateNonAdminIsolationTest extends IntegrationTest {
             .getId();
     customTemplateA = insertTemplate(tenantA, "nonadmin-custom-a");
     customTemplateB = insertTemplate(tenantB, "nonadmin-custom-b");
-  }
-
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Test

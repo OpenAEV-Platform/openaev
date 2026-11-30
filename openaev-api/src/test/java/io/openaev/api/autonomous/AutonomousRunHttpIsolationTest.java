@@ -16,7 +16,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.architecture.CoversTenantIsolation;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.autonomous.AutonomousRunStatus;
@@ -611,10 +610,7 @@ class AutonomousRunHttpIsolationTest extends IntegrationTest {
   @DisplayName("given_headerSelectingTenantA_should_createRunScenarioAndSimulationInTenantA")
   void given_headerSelectingTenantA_should_createRunScenarioAndSimulationInTenantA()
       throws Exception {
-    // Arrange: the header route carries no ambient tenant, so anything still stamped from it
-    // falls back to the default tenant, outside the selected scope.
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
+    // Arrange: the header selects tenant A, and the default tenant is outside the selected scope
 
     // Act
     String response =
@@ -651,8 +647,6 @@ class AutonomousRunHttpIsolationTest extends IntegrationTest {
       // Arrange
       setDefaultTenantMembership(true);
       String scenarioId = seedChainingScenario(tenantA);
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
 
       // Act
       String response = createFromScenario(post(PLAIN), scenarioId).getContentAsString();
@@ -669,7 +663,6 @@ class AutonomousRunHttpIsolationTest extends IntegrationTest {
       // Arrange
       setDefaultTenantMembership(false);
       String scenarioId = seedChainingScenario(tenantA);
-      TenantContext.clearCurrentTenant();
 
       // Act
       String response = createFromScenario(post(PLAIN), scenarioId).getContentAsString();
@@ -694,7 +687,6 @@ class AutonomousRunHttpIsolationTest extends IntegrationTest {
       // the caller, wider than the one tenant the scope rules are written in.
       setDefaultTenantMembership(true);
       String scenarioId = seedChainingScenario(tenantA);
-      TenantContext.clearCurrentTenant();
       String ruleValue = "10.20.30.40";
 
       // Act
@@ -722,7 +714,6 @@ class AutonomousRunHttpIsolationTest extends IntegrationTest {
       // Arrange
       setDefaultTenantMembership(true);
       String scenarioId = seedChainingScenario(tenantA);
-      TenantContext.clearCurrentTenant();
       String ruleValue = "10.20.30.50";
 
       // Act
@@ -756,7 +747,6 @@ class AutonomousRunHttpIsolationTest extends IntegrationTest {
       tenantRepository.removeUserFromTenant(userId, foreignTenant);
       tenantMembershipCacheManager.evict(userId, foreignTenant);
       String scenarioId = seedChainingScenario(foreignTenant);
-      TenantContext.clearCurrentTenant();
 
       // Act
       mvc.perform(createFromScenarioRequest(post(PLAIN), scenarioId))
@@ -774,7 +764,6 @@ class AutonomousRunHttpIsolationTest extends IntegrationTest {
         throws Exception {
       // Arrange: the caller belongs to the scenario's tenant but selects only another one.
       String scenarioId = seedChainingScenario(tenantA);
-      TenantContext.clearCurrentTenant();
 
       // Act
       mvc.perform(
@@ -798,7 +787,6 @@ class AutonomousRunHttpIsolationTest extends IntegrationTest {
       String key = "iso-template-" + UUID.randomUUID();
       seedObjectiveTemplate(tenantA, key, "Prompt of tenant A");
       seedObjectiveTemplate(tenantB, key, "Prompt of tenant B");
-      TenantContext.clearCurrentTenant();
 
       // Act
       String response =
@@ -833,7 +821,6 @@ class AutonomousRunHttpIsolationTest extends IntegrationTest {
       String key = "iso-template-" + UUID.randomUUID();
       seedObjectiveTemplate(Tenant.DEFAULT_TENANT_UUID, key, "Prompt of the default tenant");
       seedObjectiveTemplate(tenantA, key, "Prompt of tenant A");
-      TenantContext.clearCurrentTenant();
 
       // Act
       String response =
@@ -864,7 +851,6 @@ class AutonomousRunHttpIsolationTest extends IntegrationTest {
         throws Exception {
       // Arrange
       setDefaultTenantMembership(false);
-      TenantContext.clearCurrentTenant();
 
       // Act
       mvc.perform(
@@ -885,7 +871,6 @@ class AutonomousRunHttpIsolationTest extends IntegrationTest {
     void given_runInScenarioTenantReadWithoutSelector_should_keepTheRunStatus() throws Exception {
       // Arrange
       String createdRunId = createRunInTenantA();
-      clearAmbientTenant();
 
       // Act
       String response =
@@ -911,7 +896,6 @@ class AutonomousRunHttpIsolationTest extends IntegrationTest {
       String simulationId =
           rawColumn(
               "autonomous_runs", "autonomous_run_simulation_id", "autonomous_run_id", createdRunId);
-      clearAmbientTenant();
 
       // Act
       String response =
@@ -937,7 +921,6 @@ class AutonomousRunHttpIsolationTest extends IntegrationTest {
       String scenarioId =
           rawColumn(
               "autonomous_runs", "autonomous_run_scenario_id", "autonomous_run_id", createdRunId);
-      clearAmbientTenant();
 
       // Act
       String response =
@@ -963,7 +946,6 @@ class AutonomousRunHttpIsolationTest extends IntegrationTest {
       String scenarioId =
           rawColumn(
               "autonomous_runs", "autonomous_run_scenario_id", "autonomous_run_id", createdRunId);
-      clearAmbientTenant();
 
       // Act
       mvc.perform(post(PLAIN + "/from-scenario/{scenarioId}", scenarioId).with(csrf()))
@@ -990,7 +972,6 @@ class AutonomousRunHttpIsolationTest extends IntegrationTest {
       exerciseRepository.deleteById(simulationId);
       entityManager.flush();
       assertThat(rawCount("exercises", "exercise_id", simulationId)).isZero();
-      clearAmbientTenant();
 
       // Act
       String response =
@@ -1013,7 +994,6 @@ class AutonomousRunHttpIsolationTest extends IntegrationTest {
     private String createRunInTenantA() throws Exception {
       setDefaultTenantMembership(true);
       String scenarioId = seedChainingScenario(tenantA);
-      clearAmbientTenant();
       String response = createFromScenario(post(PLAIN), scenarioId).getContentAsString();
       assertRunAndSimulationIn(response, scenarioId, tenantA);
       String createdRunId = JsonPath.read(response, "$.autonomous_run_id");
@@ -1022,13 +1002,6 @@ class AutonomousRunHttpIsolationTest extends IntegrationTest {
                   "autonomous_runs", "autonomous_run_status", "autonomous_run_id", createdRunId))
           .isEqualTo(AutonomousRunStatus.CREATED.name());
       return createdRunId;
-    }
-
-    // The route without a prefix sets no ambient tenant, so a read there falls back to the
-    // default one; a fixture may have left another tenant on the test thread.
-    private void clearAmbientTenant() {
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     }
 
     private void setDefaultTenantMembership(boolean member) {

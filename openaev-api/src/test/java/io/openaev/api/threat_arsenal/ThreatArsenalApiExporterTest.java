@@ -15,10 +15,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalActionCreateInput;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Document;
 import io.openaev.database.model.Domain;
 import io.openaev.database.model.InjectorContract;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.integration.impl.injectors.openaev.OpenaevInjectorIntegrationFactory;
 import io.openaev.utils.fixtures.BuiltinConnectorRegistration;
@@ -73,7 +73,7 @@ class ThreatArsenalApiExporterTest extends IntegrationTest {
   @BeforeEach
   void beforeEach() throws Exception {
     builtinConnectorRegistration.register(
-        openaevInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        openaevInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     injectorContractComposer.reset();
     domainComposer.reset();
     documentComposer.reset();
@@ -248,7 +248,7 @@ class ThreatArsenalApiExporterTest extends IntegrationTest {
       User testUser = userTestHelper.createTestUser(userType, List.of()).persist().get();
       Authentication auth = buildAuthenticationToken(testUser);
 
-      String tenantId = TenantContext.getCurrentTenant();
+      String tenantId = Tenant.DEFAULT_TENANT_UUID;
       tenantRepository.addUserToTenant(testUser.getId(), tenantId);
 
       String exportUrl = EXPORT_CSV_URL.replace("{tenantId}", tenantId);

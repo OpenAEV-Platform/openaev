@@ -93,7 +93,7 @@ class AttackPathSecurityPlatformsTest extends IntegrationTest {
     siem.setExternalReference("ext-siem");
     siem.setName("Splunk");
     siem.setSecurityPlatformType(SECURITY_PLATFORM_TYPE.SIEM);
-    siem.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+    siem.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     siem = securityPlatformRepository.save(siem);
   }
 

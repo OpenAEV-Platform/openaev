@@ -14,7 +14,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import io.openaev.IntegrationTest;
 import io.openaev.config.cache.TenantMembershipCacheManager;
 import io.openaev.config.security.SecurityService;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
@@ -108,7 +107,6 @@ class TenantRoleRightsAtEntryPointsTest extends IntegrationTest {
       tenantA = tenantHelper.createTenant("roles-entry-points-a").getId();
     } finally {
       SecurityContextHolder.clearContext();
-      TenantContext.clearCurrentTenant();
     }
     guardRoleInA = newUser("guard-role-in-a");
     otherRoleInA = newUser("other-role-in-a");
@@ -134,7 +132,6 @@ class TenantRoleRightsAtEntryPointsTest extends IntegrationTest {
     userService.createUserToken(guardRoleInA, tokenOfGuardRoleInA);
     tokenOfGuardRoleInDefault = UUID.randomUUID().toString();
     userService.createUserToken(guardRoleInDefault, tokenOfGuardRoleInDefault);
-    TenantContext.clearCurrentTenant();
   }
 
   @AfterAll
@@ -157,7 +154,6 @@ class TenantRoleRightsAtEntryPointsTest extends IntegrationTest {
       jdbc.update("DELETE FROM users WHERE user_id = ?", userId);
     }
     tenantHelper.deleteCommittedTenants(tenantA);
-    TenantContext.clearCurrentTenant();
   }
 
   private User newUser(String label) {

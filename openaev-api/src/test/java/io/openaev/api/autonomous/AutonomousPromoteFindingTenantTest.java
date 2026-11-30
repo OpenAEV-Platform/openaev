@@ -8,7 +8,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Tenant;
 import io.openaev.ee.EnterpriseEditionService;
@@ -71,8 +70,6 @@ class AutonomousPromoteFindingTenantTest extends IntegrationTest {
     runOfA = seedActiveRun(tenantA);
     findingOfA = seedFinding(tenantA, VALUE_OF_A);
     findingOfB = seedFinding(tenantB, VALUE_OF_B);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     assertThat(rawTenantOf("autonomous_runs", "autonomous_run_id", runOfA)).isEqualTo(tenantA);
     assertThat(rawTenantOf("findings", "finding_id", findingOfA)).isEqualTo(tenantA);
     assertThat(rawTenantOf("findings", "finding_id", findingOfB)).isEqualTo(tenantB);
@@ -81,7 +78,6 @@ class AutonomousPromoteFindingTenantTest extends IntegrationTest {
   @AfterEach
   void deleteTheTenantsAndWhatTheyHold() {
     tenantHelper.deleteCommittedTenants(tenantA, tenantB);
-    TenantContext.clearCurrentTenant();
   }
 
   private static MockHttpServletRequestBuilder asVerifiedServiceIdentity(

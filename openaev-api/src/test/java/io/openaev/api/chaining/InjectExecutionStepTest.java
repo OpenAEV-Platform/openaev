@@ -19,7 +19,6 @@ import com.google.gson.JsonPrimitive;
 import io.openaev.IntegrationTest;
 import io.openaev.api.chaining.dto.ConditionCreateInput;
 import io.openaev.api.chaining.dto.StepsCreateInput;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
@@ -138,7 +137,7 @@ public class InjectExecutionStepTest extends IntegrationTest {
     Inject injectExecuted = new Inject();
     injectExecuted.setId("INJECT-ID");
 
-    injectExecuted.setTenant(new Tenant(io.openaev.context.TenantContext.getCurrentTenant()));
+    injectExecuted.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
 
     ExecutionTrace executionTrace = new ExecutionTrace();
     executionTrace.setStatus(ExecutionTraceStatus.EXECUTED);
@@ -342,7 +341,7 @@ public class InjectExecutionStepTest extends IntegrationTest {
    * built in memory, so they take the tenant of the test's fixtures here.
    */
   private static Step inTestTenant(Step step) {
-    step.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+    step.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     return step;
   }
 
@@ -701,7 +700,7 @@ public class InjectExecutionStepTest extends IntegrationTest {
         tenantRepository.save(
             TenantFixture.getTenant("inject-execution-step-other-" + UUID.randomUUID()));
     entityManager.flush();
-    String currentTenantId = TenantContext.getCurrentTenant();
+    String currentTenantId = Tenant.DEFAULT_TENANT_UUID;
     InjectorContract otherContractSaved = seedLinkedInjectorAndContractIn(otherTenant);
     // The caller belongs to both tenants and names neither, so the request scope holds both.
     tenantTx.setScopeOnCurrentTransaction(
@@ -787,7 +786,7 @@ public class InjectExecutionStepTest extends IntegrationTest {
   public void given_stepDocumentInTheSimulationsTenant_should_linkIt() throws Exception {
     // PREPARE: a document that exists in the simulation's own tenant (this test's ambient one).
     Document ownDocument = DocumentFixture.getDocumentJpeg();
-    ownDocument.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+    ownDocument.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     ownDocument = documentRepository.save(ownDocument);
     entityManager.flush();
 
@@ -1622,7 +1621,7 @@ public class InjectExecutionStepTest extends IntegrationTest {
     Step readyStep = emailReadyStep(List.of(), List.of(attachment));
 
     // Act: scope the run-path resolution to the current tenant, as the production queue run does.
-    tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(TenantContext.getCurrentTenant()));
+    tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID));
     Inject inject =
         ReflectionTestUtils.invokeMethod(
             injectExecutionStep, "getInjectFromDataStep", inTestTenant(readyStep));
@@ -1648,7 +1647,7 @@ public class InjectExecutionStepTest extends IntegrationTest {
     readyStep.setData(mapper.writeValueAsString(data));
 
     // Act: scope the run-path resolution to the current tenant, as the production queue run does.
-    tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(TenantContext.getCurrentTenant()));
+    tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID));
     Inject inject =
         ReflectionTestUtils.invokeMethod(
             injectExecutionStep, "getInjectFromDataStep", inTestTenant(readyStep));
@@ -1667,7 +1666,7 @@ public class InjectExecutionStepTest extends IntegrationTest {
     // to the current tenant first, as the production queue run does, so both the scoped delete and
     // the run-path resolution run under it (documents is v2-active: the inspector scopes deletes).
     Document attachment = documentRepository.save(DocumentFixture.getDocumentJpeg());
-    tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(TenantContext.getCurrentTenant()));
+    tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID));
     Step readyStep = emailReadyStep(List.of(), List.of(attachment));
     documentRepository.delete(attachment);
 
@@ -1690,7 +1689,7 @@ public class InjectExecutionStepTest extends IntegrationTest {
     // that a foreign-tenant document is not resolved, so a disabled scope or a bypass of the
     // inspector would resolve it and fail here.
     Step readyStep = emailReadyStep(List.of());
-    String currentTenantId = TenantContext.getCurrentTenant();
+    String currentTenantId = Tenant.DEFAULT_TENANT_UUID;
     // A bare tenant row is enough here (no provisioning side effects): the document only needs a
     // foreign tenant to be stamped with, and the run-path lookup only reads documents.
     Tenant foreignTenant =
@@ -1806,7 +1805,7 @@ public class InjectExecutionStepTest extends IntegrationTest {
       throws Exception {
     // Arrange: an injector and a contract of tenant B, a ready step of B naming them, and the
     // default tenant as the ambient one
-    String defaultTenantId = TenantContext.getCurrentTenant();
+    String defaultTenantId = Tenant.DEFAULT_TENANT_UUID;
     Tenant tenantB =
         tenantRepository.save(
             TenantFixture.getTenant("inject-execution-step-reader-" + UUID.randomUUID()));
@@ -2343,7 +2342,7 @@ public class InjectExecutionStepTest extends IntegrationTest {
   void given_injectWithPayloadCommands_whenGetCommand_thenResolvePayloadVariables() {
     // Arrange
     Inject inject = new Inject();
-    inject.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+    inject.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     InjectorContract contract = new InjectorContract();
     Command payload = new Command();
     payload.setExecutor("bash");

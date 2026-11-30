@@ -3,7 +3,6 @@ package io.openaev.api.autonomous;
 import static io.openaev.api.autonomous.AutonomousRunApi.AUTONOMOUS_URI;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.never;
@@ -11,7 +10,6 @@ import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
@@ -101,7 +99,6 @@ class AutonomousRunScopeAuthorizationTest extends IntegrationTest {
     }
     tenantHelper.deleteCommittedTenants(tenantB);
     exerciseComposer.reset();
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -120,7 +117,7 @@ class AutonomousRunScopeAuthorizationTest extends IntegrationTest {
       runId = seedRunningRunInDefaultTenant(simulationId);
 
       // Act
-      int status = performWithoutAmbientTenant();
+      int status = performWithoutSelector();
 
       // Assert
       assertAll(
@@ -132,11 +129,7 @@ class AutonomousRunScopeAuthorizationTest extends IntegrationTest {
     }
   }
 
-  private int performWithoutAmbientTenant() throws Exception {
-    // The non-prefixed route never sets the ambient tenant: reproduce production's empty
-    // thread-local instead of inheriting what the fixtures left on the test thread.
-    TenantContext.clearCurrentTenant();
-    assertFalse(TenantContext.hasCurrentTenant(), "precondition: no ambient tenant");
+  private int performWithoutSelector() throws Exception {
     return mvc.perform(get(RUN_BY_ID_URI, runId)).andReturn().getResponse().getStatus();
   }
 
@@ -170,11 +163,6 @@ class AutonomousRunScopeAuthorizationTest extends IntegrationTest {
   }
 
   private <T> T inDefaultTenant(Supplier<T> work) {
-    TenantContext.setCurrentTenant(DEFAULT_TENANT);
-    try {
-      return tenantTx.execute(TxCtx.forTenant(DEFAULT_TENANT), work);
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    return tenantTx.execute(TxCtx.forTenant(DEFAULT_TENANT), work);
   }
 }

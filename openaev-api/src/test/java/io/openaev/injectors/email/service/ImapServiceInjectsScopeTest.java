@@ -1,7 +1,6 @@
 package io.openaev.injectors.email.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.openaev.IntegrationTest;
@@ -145,9 +144,6 @@ class ImapServiceInjectsScopeTest extends IntegrationTest {
   }
 
   private void parseOnThePollerThread(Message... messages) {
-    // The poller thread carries no ambient tenant; fixtures leave one on the test thread.
-    TenantContext.clearCurrentTenant();
-    assertFalse(TenantContext.hasCurrentTenant());
     ImapService target = AopTestUtils.getUltimateTargetObject(imapService);
     ReflectionTestUtils.invokeMethod(target, "parseMessages", messages, false);
   }
