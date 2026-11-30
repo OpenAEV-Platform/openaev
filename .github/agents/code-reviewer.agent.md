@@ -24,6 +24,7 @@ Load conditionally based on the diff:
 - **Frontend files (`.tsx`, `.ts`)** → read `.github/instructions/frontend.instructions.md`
 - **Migration files** → read `.github/instructions/migration.instructions.md`
 - **Workflow or composite action files (`.github/workflows/**`, `.github/actions/**`)** → read `.github/instructions/ci.instructions.md`
+- **Findings files (`**/finding/**`, `**/findings/**`, `Finding*` entities)** → read `.github/instructions/findings-refactoring.instructions.md`
 
 Then:
 - **Follow `.claude/skills/review-code/SKILL.md`** step-by-step — run every command
@@ -39,6 +40,7 @@ Then:
 | **Description** | Does the PR describe what and why? |
 | **Tests** | Are there new/updated tests? |
 | **Migration** | If schema changed, is there a migration? |
+| **Ongoing refactor** | [code-review.instructions.md › Refactoring in Progress](../instructions/code-review.instructions.md#refactoring-in-progress) → 🔴 when it conflicts |
 
 ### Phase 2 — Architecture & Conventions
 
