@@ -24,7 +24,10 @@ import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.FindingRepository;
+import io.openaev.rest.finding.form.FindingOutputDeprecatedAttribute;
+import io.openaev.rest.finding.form.FindingSearchInput;
 import io.openaev.rest.finding.form.FindingSimple;
+import io.openaev.rest.finding.form.FindingSimpleDeprecatedAttribute;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.*;
 import io.openaev.utils.fixtures.composers.*;
@@ -38,10 +41,14 @@ import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
+import java.util.stream.Collectors;
 import net.javacrumbs.jsonunit.core.Option;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -1305,6 +1312,172 @@ class FindingApiTest extends IntegrationTest {
           .andExpect(
               jsonPath("$.content.[0].finding_type").value(savedFinding.getType().getLabel()))
           .andExpect(jsonPath("$.content.[0].finding_value").value("text_value"));
+    }
+
+    @Nested
+    @DisplayName("When choosing the deprecated attributes to include")
+    class WhenChoosingTheIncludedAttributes {
+
+      private Finding persistedFinding;
+
+      @BeforeEach
+      void persistFinding() {
+        Finding finding = FindingFixture.createDefaultTextFinding();
+        finding.setLocation(persistAssetLocation(savedEndpoint));
+        persistedFinding =
+            findingComposer
+                .forFinding(finding)
+                .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
+                .withInject(injectWrapper)
+                .withTag(tagComposer.forTag(TagFixture.getTagWithText("Finding")))
+                .persist()
+                .get();
+        entityManager.flush();
+        entityManager.clear();
+      }
+
+      // A null list is every attribute: what the clients that predate the field read
+      private Set<String> namedNames(String included) {
+        if (included == null) {
+          return null;
+        }
+        return included.isEmpty() ? Set.of() : Set.of(included.split(","));
+      }
+
+      private FindingSearchInput searchInput(String included) {
+        SearchPaginationInput filters =
+            buildDefaultFilters(
+                ContractOutputType.Text,
+                persistedFinding,
+                savedSimulation,
+                savedScenario,
+                savedEndpoint,
+                savedAssetGroup);
+        FindingSearchInput input = new FindingSearchInput();
+        input.setFilterGroup(filters.getFilterGroup());
+        Set<String> names = namedNames(included);
+        input.setIncludedAttributeValues(
+            names == null
+                ? null
+                : Arrays.stream(FindingSimpleDeprecatedAttribute.values())
+                    .filter(attribute -> names.contains(attribute.getJsonName()))
+                    .collect(Collectors.toSet()));
+        return input;
+      }
+
+      private long statementsToSearch(String included) throws Exception {
+        entityManager.flush();
+        entityManager.clear();
+        Statistics stats =
+            entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true);
+        stats.clear();
+        performCallbackRequest(FINDING_URI + "/search", searchInput(included));
+        return stats.getPrepareStatementCount();
+      }
+
+      @ParameterizedTest(name = "included_attribute_values = [{0}]")
+      @NullAndEmptySource
+      @ValueSource(strings = {"finding_scenario", "finding_asset_groups,finding_simulation"})
+      @DisplayName("A search fills only the deprecated attributes it names")
+      void given_includedAttributes_should_fillOnlyTheDeprecatedAttributesNamedInSearch(
+          String included) throws Exception {
+        // Act
+        String response =
+            performCallbackRequest(FINDING_URI + "/search", searchInput(included))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        // Assert
+        Map<String, Object> row = JsonPath.read(response, "$.content[0]");
+        assertThat(row)
+            .containsKeys(
+                "finding_id",
+                "finding_type",
+                "finding_value",
+                "finding_asset",
+                "finding_first_seen",
+                "finding_last_seen");
+        Set<String> names = namedNames(included);
+        for (FindingSimpleDeprecatedAttribute attribute :
+            FindingSimpleDeprecatedAttribute.values()) {
+          assertThat(row.containsKey(attribute.getJsonName()))
+              .as(attribute.getJsonName())
+              .isEqualTo(names == null || names.contains(attribute.getJsonName()));
+        }
+      }
+
+      @Test
+      @DisplayName("A search that names no deprecated attribute runs fewer statements than all")
+      void given_noIncludedAttribute_should_runFewerStatementsThanAllAttributes() throws Exception {
+        // Act
+        long all = statementsToSearch(null);
+        long none = statementsToSearch("");
+
+        // Assert
+        assertThat(none).isLessThan(all);
+      }
+
+      @Test
+      @DisplayName("A search naming an unknown attribute is refused")
+      void given_unknownIncludedAttribute_should_refuseTheSearch() throws Exception {
+        // Act & Assert
+        mvc.perform(
+                post(FINDING_URI + "/search")
+                    .content("{\"included_attribute_values\":[\"finding_unknown\"]}")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .with(csrf()))
+            .andExpect(status().isBadRequest());
+      }
+
+      @ParameterizedTest(name = "included_attribute_values = [{0}]")
+      @NullAndEmptySource
+      @ValueSource(strings = {"finding_scenario", "finding_asset_groups,finding_simulation"})
+      @DisplayName("A read fills only the deprecated attributes it names")
+      void given_includedAttributes_should_fillOnlyTheDeprecatedAttributesNamedInRead(
+          String included) throws Exception {
+        // Arrange
+        var request = get(FINDING_URI + "/" + persistedFinding.getId()).with(csrf());
+        if (included != null) {
+          request = request.param("included_attribute_values", included);
+        }
+
+        // Act
+        String response =
+            mvc.perform(request)
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        // Assert
+        Map<String, Object> finding = JsonPath.read(response, "$");
+        assertThat(finding).containsKeys("finding_id", "finding_type", "finding_value");
+        Set<String> names = namedNames(included);
+        for (FindingOutputDeprecatedAttribute attribute :
+            FindingOutputDeprecatedAttribute.values()) {
+          // The contract output field of the fixture occurrence may be empty, which is left out
+          // even when asked for: it is only checked when it must be absent
+          if (names == null && attribute == FindingOutputDeprecatedAttribute.FIELD) {
+            continue;
+          }
+          assertThat(finding.containsKey(attribute.getJsonName()))
+              .as(attribute.getJsonName())
+              .isEqualTo(names == null || names.contains(attribute.getJsonName()));
+        }
+      }
+
+      @Test
+      @DisplayName("A read naming an unknown attribute is refused")
+      void given_unknownIncludedAttribute_should_refuseTheRead() throws Exception {
+        // Act & Assert
+        mvc.perform(
+                get(FINDING_URI + "/" + persistedFinding.getId())
+                    .param("included_attribute_values", "finding_unknown")
+                    .with(csrf()))
+            .andExpect(status().isBadRequest());
+      }
     }
 
     @Nested

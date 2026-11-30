@@ -1,38 +1,45 @@
 import { simpleCall, simplePostCall } from '../../utils/Action';
-import { type SearchPaginationInput } from '../../utils/api-types';
+import { type FindingSearchInput, type SearchPaginationInput } from '../../utils/api-types';
 
 const FINDING_URI = '/api/findings';
 
+// The lists and the overview read none of the deprecated attributes, which are costly to compute:
+// an empty list asks for none, while leaving it out would ask for all of them.
+const searchBody = (searchPaginationInput: SearchPaginationInput): FindingSearchInput => ({
+  ...searchPaginationInput,
+  included_attribute_values: [],
+});
+
 export const fetchFinding = (findingId: string) => {
-  return simpleCall(`${FINDING_URI}/${findingId}`);
+  return simpleCall(`${FINDING_URI}/${findingId}?included_attribute_values=`);
 };
 
 export const searchFindings = (searchPaginationInput: SearchPaginationInput) => {
-  const data = searchPaginationInput;
+  const data = searchBody(searchPaginationInput);
   const uri = `${FINDING_URI}/search`;
   return simplePostCall(uri, data);
 };
 
 export const searchFindingsForInjects = (injectId: string, searchPaginationInput: SearchPaginationInput) => {
-  const data = searchPaginationInput;
+  const data = searchBody(searchPaginationInput);
   const uri = `${FINDING_URI}/injects/${injectId}/search`;
   return simplePostCall(uri, data);
 };
 
 export const searchFindingsOnEndpoint = (endpointId: string, searchPaginationInput: SearchPaginationInput) => {
-  const data = searchPaginationInput;
+  const data = searchBody(searchPaginationInput);
   const uri = `${FINDING_URI}/endpoints/${endpointId}/search`;
   return simplePostCall(uri, data);
 };
 
 export const searchFindingsForSimulations = (simulationId: string, searchPaginationInput: SearchPaginationInput) => {
-  const data = searchPaginationInput;
+  const data = searchBody(searchPaginationInput);
   const uri = `${FINDING_URI}/exercises/${simulationId}/search`;
   return simplePostCall(uri, data);
 };
 
 export const searchFindingsForScenarios = (scenarioId: string, searchPaginationInput: SearchPaginationInput) => {
-  const data = searchPaginationInput;
+  const data = searchBody(searchPaginationInput);
   const uri = `${FINDING_URI}/scenarios/${scenarioId}/search`;
   return simplePostCall(uri, data);
 };

@@ -10,8 +10,10 @@ import io.openaev.database.model.Finding;
 import io.openaev.database.model.ResourceType;
 import io.openaev.database.specification.FindingSpecification;
 import io.openaev.rest.finding.form.FindingOutput;
+import io.openaev.rest.finding.form.FindingOutputDeprecatedAttribute;
 import io.openaev.rest.finding.form.FindingRetestInput;
 import io.openaev.rest.finding.form.FindingRetestOutput;
+import io.openaev.rest.finding.form.FindingSearchInput;
 import io.openaev.rest.finding.form.FindingSimple;
 import io.openaev.rest.finding.form.FindingSummaryOutput;
 import io.openaev.rest.helper.RestBehavior;
@@ -20,12 +22,14 @@ import io.openaev.service.finding.FindingOccurrenceService;
 import io.openaev.service.finding.FindingRetestService;
 import io.openaev.utils.TxCtxScopeUtils;
 import io.openaev.utils.mapper.FindingMapper;
-import io.openaev.utils.pagination.SearchPaginationInput;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.util.List;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.jpa.domain.Specification;
@@ -63,11 +67,23 @@ public class FindingApi extends RestBehavior {
       resourceId = "#id",
       actionPerformed = Action.READ,
       resourceType = ResourceType.FINDING)
-  public ResponseEntity<FindingOutput> finding(TxCtx ctx, @PathVariable @NotNull final String id) {
+  public ResponseEntity<FindingOutput> finding(
+      TxCtx ctx,
+      @PathVariable @NotNull final String id,
+      @Parameter(
+              description =
+                  "Deprecated attributes to fill: absent for all of them, empty for none.",
+              array =
+                  @ArraySchema(
+                      schema = @Schema(implementation = FindingOutputDeprecatedAttribute.class)))
+          @RequestParam(value = "included_attribute_values", required = false)
+          final Set<String> includedAttributeValues) {
     Finding finding = this.findingService.finding(ctx, id);
     return ResponseEntity.ok(
         this.findingMapper.toFindingOutput(
-            finding, this.findingOccurrenceService.countOccurrences(id)));
+            finding,
+            this.findingOccurrenceService.countOccurrences(id),
+            FindingOutputDeprecatedAttribute.fromJsonNames(includedAttributeValues)));
   }
 
   @GetMapping({FINDING_URI + "/{id}/summary", TENANT_FINDING_URI + "/{id}/summary"})
@@ -93,11 +109,11 @@ public class FindingApi extends RestBehavior {
   @AccessControl(actionPerformed = Action.SEARCH, resourceType = ResourceType.FINDING)
   public Page<FindingSimple> findings(
       TxCtx ctx,
-      @RequestBody @Valid final SearchPaginationInput searchPaginationInput,
+      @RequestBody @Valid final FindingSearchInput searchInput,
       @Parameter(deprecated = true, description = DISTINCT_DEPRECATION)
           @RequestParam(value = "distinct", required = false)
           final Boolean distinct) {
-    return search(Specification.unrestricted(), searchPaginationInput);
+    return search(Specification.unrestricted(), searchInput);
   }
 
   @LogExecutionTime
@@ -113,12 +129,12 @@ public class FindingApi extends RestBehavior {
   public Page<FindingSimple> findingsByInject(
       TxCtx ctx,
       @PathVariable @NotNull final String injectId,
-      @RequestBody @Valid final SearchPaginationInput searchPaginationInput,
+      @RequestBody @Valid final FindingSearchInput searchInput,
       @Parameter(deprecated = true, description = DISTINCT_DEPRECATION)
           @RequestParam(value = "distinct", required = false)
           final Boolean distinct) {
     injectService.existsInScope(ctx, injectId);
-    return search(FindingSpecification.findFindingsForInject(injectId), searchPaginationInput);
+    return search(FindingSpecification.findFindingsForInject(injectId), searchInput);
   }
 
   @LogExecutionTime
@@ -134,12 +150,11 @@ public class FindingApi extends RestBehavior {
   public Page<FindingSimple> findingsBySimulation(
       TxCtx ctx,
       @PathVariable @NotNull final String simulationId,
-      @RequestBody @Valid final SearchPaginationInput searchPaginationInput,
+      @RequestBody @Valid final FindingSearchInput searchInput,
       @Parameter(deprecated = true, description = DISTINCT_DEPRECATION)
           @RequestParam(value = "distinct", required = false)
           final Boolean distinct) {
-    return search(
-        FindingSpecification.findFindingsForSimulation(simulationId), searchPaginationInput);
+    return search(FindingSpecification.findFindingsForSimulation(simulationId), searchInput);
   }
 
   @LogExecutionTime
@@ -155,11 +170,11 @@ public class FindingApi extends RestBehavior {
   public Page<FindingSimple> findingsByScenario(
       TxCtx ctx,
       @PathVariable @NotNull final String scenarioId,
-      @RequestBody @Valid final SearchPaginationInput searchPaginationInput,
+      @RequestBody @Valid final FindingSearchInput searchInput,
       @Parameter(deprecated = true, description = DISTINCT_DEPRECATION)
           @RequestParam(value = "distinct", required = false)
           final Boolean distinct) {
-    return search(FindingSpecification.findFindingsForScenario(scenarioId), searchPaginationInput);
+    return search(FindingSpecification.findFindingsForScenario(scenarioId), searchInput);
   }
 
   @LogExecutionTime
@@ -175,17 +190,17 @@ public class FindingApi extends RestBehavior {
   public Page<FindingSimple> findingsByEndpoint(
       TxCtx ctx,
       @PathVariable @NotNull final String endpointId,
-      @RequestBody @Valid final SearchPaginationInput searchPaginationInput,
+      @RequestBody @Valid final FindingSearchInput searchInput,
       @Parameter(deprecated = true, description = DISTINCT_DEPRECATION)
           @RequestParam(value = "distinct", required = false)
           final Boolean distinct) {
-    return search(FindingSpecification.findFindingsForEndpoint(endpointId), searchPaginationInput);
+    return search(FindingSpecification.findFindingsForEndpoint(endpointId), searchInput);
   }
 
-  private Page<FindingSimple> search(
-      Specification<Finding> scope, SearchPaginationInput searchPaginationInput) {
+  private Page<FindingSimple> search(Specification<Finding> scope, FindingSearchInput searchInput) {
     return this.findingMapper.toFindingSimplePage(
-        this.findingService.searchFindings(scope, searchPaginationInput));
+        this.findingService.searchFindings(scope, searchInput),
+        searchInput.getIncludedAttributeValues());
   }
 
   // -- LIFECYCLE --

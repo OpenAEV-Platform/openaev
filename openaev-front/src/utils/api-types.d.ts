@@ -6699,6 +6699,42 @@ export interface FindingRetestOutput {
   retest_inject_id: string;
 }
 
+export interface FindingSearchInput {
+  /** Filter object to search within filterable attributes */
+  filterGroup?: FilterGroup;
+  /**
+   * Deprecated attributes to fill in each row: absent for all of them (what the clients that predate this field read), empty for none. This only shapes the rows: it never filters or sorts.
+   * @uniqueItems true
+   */
+  included_attribute_values?: (
+    | "finding_created_at"
+    | "finding_updated_at"
+    | "finding_assets"
+    | "finding_asset_groups"
+    | "finding_inject"
+    | "finding_simulation"
+    | "finding_scenario"
+    | "finding_teams"
+    | "finding_users"
+  )[];
+  /**
+   * Page number to get
+   * @format int32
+   * @min 0
+   */
+  page: number;
+  /**
+   * Element number by page
+   * @format int32
+   * @max 1000
+   */
+  size: number;
+  /** List of sort fields : a field is composed of a property (for instance "label" and an optional direction ("asc" is assumed if no direction is specified) : ("desc", "asc") */
+  sorts?: SortField[];
+  /** Text to search within searchable attributes */
+  textSearch?: string;
+}
+
 export interface FindingSimple {
   /** Asset the finding was detected on, null when it is not on an asset */
   finding_asset?: EndpointSimple;
@@ -6713,7 +6749,7 @@ export interface FindingSimple {
    * @deprecated
    * @uniqueItems true
    */
-  finding_assets: EndpointSimple[];
+  finding_assets?: EndpointSimple[];
   /**
    * Deprecated: when the finding row was created, a storage time. Read finding_first_seen for the detection.
    * @deprecated

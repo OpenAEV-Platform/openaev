@@ -23,6 +23,9 @@ import lombok.Builder;
  * fields the search rows carried before a finding became one row per (type, value, location), kept
  * so the API clients that read them keep working. New code reads {@code finding_asset} and the
  * occurrences of the finding.
+ *
+ * <p>A deprecated component is null, and so left out of the JSON, when the search did not name it
+ * in {@code included_attribute_values}: that is not an empty value, it was not computed.
  */
 @Builder
 public record FindingSimple(
@@ -51,6 +54,7 @@ public record FindingSimple(
                 "Deprecated: when the finding row was created, a storage time. Read"
                     + " finding_first_seen for the detection.")
         @JsonProperty("finding_created_at")
+        @JsonInclude(NON_NULL)
         Instant creationDate,
     @Schema(
             deprecated = true,
@@ -58,18 +62,20 @@ public record FindingSimple(
                 "Deprecated: when the finding row was last written, any write moves it. Read"
                     + " finding_last_seen for the last detection.")
         @JsonProperty("finding_updated_at")
+        @JsonInclude(NON_NULL)
         Instant updateDate,
     @Schema(
             deprecated = true,
             description =
                 "Deprecated: assets linked to the finding (any asset type), use finding_asset.")
         @JsonProperty("finding_assets")
-        @NotNull
+        @JsonInclude(NON_NULL)
         Set<EndpointSimple> assets,
     @Schema(
             deprecated = true,
             description = "Deprecated: asset groups that contain an asset of the finding.")
         @JsonProperty("finding_asset_groups")
+        @JsonInclude(NON_NULL)
         Set<AssetGroupSimple> assetGroups,
     @Schema(
             deprecated = true,
@@ -93,7 +99,9 @@ public record FindingSimple(
         ScenarioSimple scenario,
     @Schema(deprecated = true, description = "Deprecated: teams linked to the finding.")
         @JsonProperty("finding_teams")
+        @JsonInclude(NON_NULL)
         Set<TargetSimple> teams,
     @Schema(deprecated = true, description = "Deprecated: players linked to the finding.")
         @JsonProperty("finding_users")
+        @JsonInclude(NON_NULL)
         Set<TargetSimple> users) {}
