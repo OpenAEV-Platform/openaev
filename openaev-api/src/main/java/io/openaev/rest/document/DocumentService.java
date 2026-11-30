@@ -6,7 +6,6 @@ import static io.openaev.injectors.challenge.ChallengeContract.CHALLENGE_PUBLISH
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.openaev.context.AmbientTenantBridge;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.model.hash.FileFingerprint;
@@ -53,7 +52,6 @@ public class DocumentService {
   private final TagRepository tagRepository;
   private final ReportingGenerationRepository reportingGenerationRepository;
   private final FileService fileService;
-  private final AmbientTenantBridge ambientTenantBridge;
 
   // -- CRUD --
 
@@ -95,30 +93,13 @@ public class DocumentService {
       DocumentCreateInput input,
       String tenantId)
       throws Exception {
-    // Documents, simulations, scenarios and tags are v2, so the bridge protects nothing on this
-    // path: the parents the caller names are read in the scope of the caller, which is the write
-    // tenant alone on the upload endpoints (tenantForWrite refuses a scope that holds several).
-    return ambientTenantBridge.callInTenantChecked(
-        tenantId,
-        () -> upsertInTenant(fileName, fileIS, fileSize, fileContentType, input, tenantId));
-  }
-
-  private Document upsertInTenant(
-      String fileName,
-      InputStream fileIS,
-      long fileSize,
-      String fileContentType,
-      DocumentCreateInput input,
-      String tenantId)
-      throws Exception {
     fileName = sanitizeFileName(fileName);
     byte[] content = fileIS.readAllBytes();
     String extension = FilenameUtils.getExtension(fileName);
     FileFingerprint fingerprint = FileFingerprint.of(content, extension);
     String fileTarget = fingerprint.storageName();
-    // Scope both duplicate lookups to the resolved write tenant: an unscoped lookup runs under the
-    // ambient tenant filter, so on the header route an upsert scoped to B would find and mutate the
-    // default tenant's document with the same bytes or name.
+    // Both duplicate lookups name the write tenant: the same bytes or name in another tenant of the
+    // request scope is another document.
     Optional<Document> targetDocument =
         documentRepository.findFirstByTargetAndTenantIdOrderByIdAsc(fileTarget, tenantId);
     // Document already exists by hash

@@ -1058,7 +1058,7 @@ public class ExerciseApi extends RestBehavior {
             .filter(c -> hasAttachment(c, file))
             .orElseThrow(ElementNotFoundException::new);
     String tenantId = communication.getInject().getTenant().getId();
-    if (!TxCtxScopeUtils.requestReadScope(ctx).contains(tenantId)) {
+    if (!TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx).contains(tenantId)) {
       throw new ElementNotFoundException();
     }
     // Attachments uploaded before the storage path fix (#7961) were written under the default

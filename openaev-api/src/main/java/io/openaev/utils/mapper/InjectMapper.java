@@ -362,6 +362,7 @@ public class InjectMapper {
     output.setSecretReferences(
         inject.getSecretReferences().stream().map(SecretReference::getId).toList());
     output.setExpectations(toOutputs(inject.getExpectations()));
+    output.setUpdatedAt(inject.getUpdatedAt());
     return output;
   }
 }

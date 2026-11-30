@@ -81,7 +81,7 @@ class SimulationChallengeApiPlayerLegacyRouteTest extends IntegrationTest {
           + " the simulation is not found")
   void given_anonymousCallerOnRouteWithNoTenant_should_answerNotFound() throws Exception {
     // -- ARRANGE --
-    // No explicit tenant is set: TenantBaseListener stamps the platform default tenant.
+    // The fixture names the platform default tenant.
     Challenge challenge = ChallengeFixture.createDefaultChallenge();
     challengeComposer.forChallenge(challenge).persist();
 

@@ -190,8 +190,7 @@ class AssetGroupHttpIsolationTest extends IntegrationTest {
     // An unscoped create must be refused loudly rather than attributed to whichever tenant the v1
     // thread-local happens to hold. The refusal happens upstream, in TenantWriteScopeResolver,
     // before the row is ever built, so it is a 400 rather than a row quietly landing in the ambient
-    // tenant (AssetGroup still carries TenantBaseListener, which #7844 removes) or, once that
-    // listener is gone, a constraint violation on the NOT NULL tenant column.
+    // tenant or a constraint violation on the NOT NULL tenant column.
     AssetGroupInput input = new AssetGroupInput();
     input.setName("no-selector-" + UUID.randomUUID());
     mvc.perform(

@@ -7,7 +7,6 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Scenario;
@@ -81,7 +80,6 @@ class QueueChainingJobPendingChangesTest extends IntegrationTest {
 
   @AfterEach
   void cleanup() {
-    TenantContext.clearCurrentTenant();
     // The chaining tables are armed: with no scope the reads below find nothing and leave the rows
     // behind.
     tenantTx.execute(

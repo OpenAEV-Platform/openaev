@@ -7,7 +7,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Setting;
 import io.openaev.database.model.TenantSettingKeys;
 import io.openaev.database.repository.SettingRepository;
@@ -15,7 +14,6 @@ import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.xtmone.XtmOneClient;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -45,11 +43,6 @@ class AutonomousDefaultAgentsSingleTenantTest extends IntegrationTest {
   @MockitoBean private EnterpriseEditionService enterpriseEditionService;
   @MockitoBean private XtmOneClient xtmOneClient;
 
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-  }
-
   private String storedValue(String tenantId) {
     entityManager.flush();
     entityManager.clear();
@@ -64,7 +57,6 @@ class AutonomousDefaultAgentsSingleTenantTest extends IntegrationTest {
   void given_noSelectorOnTheNonPrefixedRoute_should_storeTheOnlyTenantsRow() throws Exception {
     // Arrange
     String tenant = tenantHelper.createTenantWithCurrentUser("default-agents-single").getId();
-    TenantContext.clearCurrentTenant();
 
     // Act
     mvc.perform(

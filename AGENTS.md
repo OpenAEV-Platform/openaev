@@ -43,6 +43,8 @@ and do not expect a list of ongoing work in this file.
 2. **Ongoing refactors** — list the open issues and epics labeled `refactoring-in-progress`, and read their
    description to see which modules or paths they cover:
    `gh issue list --repo OpenAEV-Platform/openaev --label "refactoring-in-progress" --state open`
+   When the task touches one of them, the design described in that issue and its sub-issues takes priority over
+   the task and over the current code: build on the new model, never on the one being replaced.
 3. **Open pull requests** — look for open PRs, drafts included, that reference the same issue or touch the
    same area. Searching by issue number is the surest way to find a duplicate:
    ```bash
@@ -60,7 +62,9 @@ the user coordinate with the maintainers on the issue; never work around it.
 
 > **Maintainers**: when you start a refactor that contributors should not touch, add the `refactoring-in-progress`
 > label to its issue or epic and list the affected modules or paths in its description. Remove the label when the
-> refactor is merged.
+> refactor is merged. When other pull requests keep changing the same code, also add a temporary instruction file
+> scoped to those paths, as `findings-refactoring.instructions.md` does: the automatic Copilot review reads it on
+> every pull request that touches them, which it does not do with this file.
 
 ## Where to find conventions
 
@@ -82,6 +86,7 @@ Do NOT look for conventions here — they live in dedicated instruction files, a
 | **CI** (workflows, composite actions, template injection) | [ci.instructions.md](.github/instructions/ci.instructions.md) | `.github/workflows/**`, `.github/actions/**` |
 | **Code Review** (review checklist) | [code-review.instructions.md](.github/instructions/code-review.instructions.md) | All files |
 | **Chaining Engine** (steps, conditions, queues, state, workflows) | [chaining-engine.instructions.md](.github/instructions/chaining-engine.instructions.md) | `**/chaining/**`, `QueueChainingJob`, `WorkflowTimeoutJob`, workflow entities and repositories |
+| **Findings Refactoring** (temporary: target model of epic #7848, what is being removed) | [findings-refactoring.instructions.md](.github/instructions/findings-refactoring.instructions.md) | `**/finding/**`, `**/findings/**`, `Finding*` entities, repositories and migrations |
 
 
 ## Skills (step-by-step procedures)
@@ -236,6 +241,7 @@ The mapping is:
 | `testing.instructions.md` | `test-specialist.agent.md` |
 | `code-review.instructions.md` | `code-reviewer.agent.md` |
 | `ci.instructions.md` | `code-reviewer.agent.md` |
+| `findings-refactoring.instructions.md` | `code-reviewer.agent.md` |
 
 If no agent exists yet for a new instruction file → create one following the pattern in `migration-reviewer.agent.md`.
 

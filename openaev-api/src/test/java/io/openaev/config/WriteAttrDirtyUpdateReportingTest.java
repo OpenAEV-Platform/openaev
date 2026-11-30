@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.openaev.IntegrationTest;
 import io.openaev.config.WriteAttrDetectorRecorder.Violation;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.UserRepository;
@@ -82,7 +81,6 @@ class WriteAttrDirtyUpdateReportingTest extends IntegrationTest {
 
   @AfterEach
   void clear() {
-    TenantContext.clearCurrentTenant();
     WriteAttrDetectorRecorder.stop();
     // The membership row written in the default tenant under scope B is this class's specimen,
     // asserted on in each test; the gate must not judge it again as a production write. Any other
@@ -99,7 +97,6 @@ class WriteAttrDirtyUpdateReportingTest extends IntegrationTest {
         "Given a production method loaded the entity, should attribute the change to the method")
     void given_methodLoadedTheEntity_should_attributeToTheMethod() {
       // Arrange
-      TenantContext.clearCurrentTenant();
       WriteAttrDetectorRecorder.start();
       setScope(tenantB);
       User loaded = userService.user(userId);
@@ -128,7 +125,6 @@ class WriteAttrDirtyUpdateReportingTest extends IntegrationTest {
       // Arrange: the user enters the persistence context outside the recording window, so no
       // frame is captured for it; the production read is then a cache hit that raises no load
       // event.
-      TenantContext.clearCurrentTenant();
       WriteAttrDetectorRecorder.stop();
       userRepository.findById(userId).orElseThrow();
       WriteAttrDetectorRecorder.start();

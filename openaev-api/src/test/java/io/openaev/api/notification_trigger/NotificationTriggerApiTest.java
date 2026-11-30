@@ -287,7 +287,7 @@ public class NotificationTriggerApiTest extends IntegrationTest {
     otherTrigger.setWatchedResourceType(ResourceType.SCENARIO);
     otherTrigger.setEventTypes(List.of(NotificationTriggerEventType.CREATE));
     otherTrigger.setOwner(otherUser);
-    // Attributed explicitly: TenantBaseListener no longer stamps notification_triggers, and the
+    // Attributed explicitly: nothing stamps notification_triggers, and the
     // mock user of this test belongs to the default tenant (autoJoinDefaultTenant).
     otherTrigger.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     String otherTriggerId = notificationTriggerRepository.save(otherTrigger).getId();

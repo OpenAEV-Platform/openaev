@@ -75,7 +75,6 @@ class PhishingResultTenantScopeTest extends IntegrationTest {
     tokenB = "tok-scope-b-" + UUID.randomUUID();
     seedPhishingResult(tenantA, tokenA, injectA.getId());
     seedPhishingResult(tenantB, tokenB, injectB.getId());
-    TenantContext.clearCurrentTenant();
   }
 
   @AfterEach
@@ -83,7 +82,6 @@ class PhishingResultTenantScopeTest extends IntegrationTest {
     jdbc.update("DELETE FROM phishing_results WHERE tenant_id IN (?, ?)", tenantA, tenantB);
     injectRepository.deleteAllById(List.of(injectA.getId(), injectB.getId()));
     jdbc.update("DELETE FROM tenants WHERE tenant_id IN (?, ?)", tenantA, tenantB);
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested

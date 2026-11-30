@@ -9,7 +9,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.SecurityCoverageSendJob;
@@ -23,7 +22,6 @@ import io.openaev.stix.objects.Bundle;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -68,11 +66,6 @@ class SecurityCoverageJobTest {
             })
         .when(tenantTx)
         .execute(any(), any(Runnable.class));
-  }
-
-  @AfterEach
-  void tearDown() {
-    TenantContext.clearCurrentTenant();
   }
 
   private SecurityCoverageSendJob pendingJobForTenant() {

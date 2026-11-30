@@ -10,11 +10,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.api.groups.TenantGroupApi;
-import io.openaev.context.TenantContext;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
 import org.hibernate.Session;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.MethodOrderer;
@@ -64,18 +62,12 @@ class WriteAttrPendingWriteLimitTest extends IntegrationTest {
     entityManager.unwrap(Session.class).doWork(c -> WriteAttrDetectorTrigger.install(c));
   }
 
-  @AfterEach
-  void clear() {
-    TenantContext.clearCurrentTenant();
-  }
-
   @Test
   @Order(1)
   @DisplayName(
       "Given a request write that never autoflushes, should reach no SQL while the recorder is on")
   void given_requestWriteLeftPending_should_reachNoSqlWhileRecording() throws Exception {
     // Arrange
-    TenantContext.clearCurrentTenant();
     WriteAttrDetectorRecorder.start();
 
     // Act: the header-route create asks for a wrong-tenant insert that stays pending.

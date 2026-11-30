@@ -5,8 +5,8 @@ package io.openaev.database.model;
  * rather than from the tenant of the request or job thread, which background and scheduled paths do
  * not always carry.
  *
- * <p>No {@code TenantBaseListener} on these entities on purpose: its thread-local fallback would
- * hide a write path that has no parent to take a tenant from. Such a write is refused instead.
+ * <p>A write path that has no parent to take a tenant from is refused: no thread-local fallback
+ * fills the tenant.
  */
 final class ParentTenant {
 

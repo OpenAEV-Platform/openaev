@@ -23,6 +23,7 @@ import io.openaev.database.repository.UserRepository;
 import io.openaev.database.specification.UserSpecification;
 import io.openaev.multitenancy.DependenciesManager;
 import io.openaev.rest.exception.ElementNotFoundException;
+import io.openaev.rest.exception.TenantMembershipRequiredException;
 import io.openaev.rest.exception.TenantWriteScopeException;
 import io.openaev.service.UserCreationScope;
 import io.openaev.service.UserService;
@@ -234,12 +235,15 @@ public class TenantUserService implements DependenciesManager {
   // -- INTERNAL --
 
   /**
-   * The tenant a read answers for: the one the request's scope pins. A request that resolves no
-   * scope (a caller with no membership on the non-prefixed route) reads the ambient tenant, as it
-   * did before the scope existed; a scope of several tenants has no single answer and is refused.
+   * The tenant a read answers for: the one the request's scope pins. A scope of several tenants has
+   * no single answer, and a scope of none (a caller with no membership on the non-prefixed route)
+   * reads no tenant: both are refused.
    */
   private String readTenant(TxCtx ctx) {
-    Set<String> scoped = TxCtxScopeUtils.requestReadScope(ctx);
+    Set<String> scoped = TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
+    if (scoped.isEmpty()) {
+      throw new TenantMembershipRequiredException();
+    }
     if (scoped.size() != 1) {
       throw new TenantWriteScopeException(
           "A read of users needs a single-tenant scope; the request scope holds "

@@ -33,10 +33,9 @@ import org.springframework.transaction.annotation.Transactional;
  * intermediate service. Without a TxCtx on these two handlers, once connector_instances is
  * v2-active the count silently reads zero for every tenant instead of that tenant's own count.
  *
- * <p>Seeding goes through the composers (not a raw INSERT) because the entity is still on v1 at
- * this stage of the activation: {@code TenantBaseListener} needs {@link TenantContext} set to
- * attribute {@code tenant_id} at persist time. {@code CatalogConnector} itself is platform-level
- * (no tenant_id) and is shared by both tenants' instances.
+ * <p>Seeding goes through the composers (not a raw INSERT) because they attribute {@code tenant_id}
+ * at persist time. {@code CatalogConnector} itself is platform-level (no tenant_id) and is shared
+ * by both tenants' instances.
  */
 @Transactional
 @WithMockUser(isAdmin = true)

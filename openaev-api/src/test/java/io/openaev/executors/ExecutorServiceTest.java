@@ -5,7 +5,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Executor;
 import io.openaev.database.repository.ConnectorInstanceConfigurationRepository;
 import io.openaev.database.repository.ExecutionTraceRepository;
@@ -39,16 +38,6 @@ class ExecutorServiceTest {
   @Mock private CatalogConnectorMapper catalogConnectorMapper;
   @Mock private EndpointService endpointService;
   @InjectMocks private ExecutorService executorService;
-
-  @BeforeEach
-  void setUp() {
-    TenantContext.setCurrentTenant("tenant-001");
-  }
-
-  @AfterEach
-  void tearDown() {
-    TenantContext.clearCurrentTenant();
-  }
 
   @Nested
   @DisplayName("register - Composite join fix (executor_id + tenant_id)")

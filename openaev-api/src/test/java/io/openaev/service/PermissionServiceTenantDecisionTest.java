@@ -22,7 +22,6 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.StreamSupport;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -63,12 +62,8 @@ class PermissionServiceTenantDecisionTest extends IntegrationTest {
   void setUp() throws Exception {
     tenantHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);
     tenantB = tenantHelper.createTenantWithCurrentUser("tenant-decision-b").getId();
+    // The decisions under test are taken in the ambient tenant, so the test names it here.
     TenantContext.setCurrentTenant(Tenant.DEFAULT_TENANT_UUID);
-  }
-
-  @AfterEach
-  void tearDown() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -89,7 +84,6 @@ class PermissionServiceTenantDecisionTest extends IntegrationTest {
 
       // -- ASSERT --
       assertThat(decision.holding()).containsExactly(Tenant.DEFAULT_TENANT_UUID);
-      assertThat(decision.notHolding()).containsExactly(tenantB);
       assertThat(decision.holdsIn(Tenant.DEFAULT_TENANT_UUID)).isTrue();
       assertThat(decision.holdsIn(tenantB)).isFalse();
     }
@@ -142,10 +136,12 @@ class PermissionServiceTenantDecisionTest extends IntegrationTest {
       assertThat(listed).containsExactlyInAnyOrder(ofDefault, grantedOfB);
     }
 
+    /**
+     * A row outside the scope gets the decision only when it holds in every tenant of the scope.
+     */
     @Test
-    @DisplayName(
-        "given a scope naming only B should decide the rows of the ambient tenant in the ambient tenant")
-    void given_scopeNamingOnlyB_should_decideAmbientRowsInAmbientTenant() {
+    @DisplayName("given a scope naming only B should not read a row outside the scope as held")
+    void given_scopeNamingOnlyB_should_notReadRowOutsideScopeAsHeld() {
       // -- ARRANGE --
       Row ofDefault = new Row("row-of-default", Tenant.DEFAULT_TENANT_UUID);
       Row ofB = new Row("row-of-b", tenantB);
@@ -155,7 +151,7 @@ class PermissionServiceTenantDecisionTest extends IntegrationTest {
           listInEachTenant(TxCtx.forTenant(tenantB), List.of(ofDefault, ofB), List.of());
 
       // -- ASSERT --
-      assertThat(listed).containsExactly(ofDefault);
+      assertThat(listed).isEmpty();
     }
 
     @Test
@@ -188,9 +184,8 @@ class PermissionServiceTenantDecisionTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName(
-        "given a scope naming only B should filter the tags of the ambient tenant in the ambient tenant")
-    void given_scopeNamingOnlyB_should_filterAmbientTagsInAmbientTenant() {
+    @DisplayName("given a scope naming only B should filter a tag outside the scope as not held")
+    void given_scopeNamingOnlyB_should_filterTagOutsideScopeAsNotHeld() {
       // -- ARRANGE --
       Tags tags = seedTags();
 
@@ -198,8 +193,7 @@ class PermissionServiceTenantDecisionTest extends IntegrationTest {
       List<String> read = filterInEachTenant(TxCtx.forTenant(tenantB), tags);
 
       // -- ASSERT --
-      assertThat(read)
-          .containsExactlyInAnyOrder(tags.ofDefault(), tags.grantedOfDefault(), tags.grantedOfB());
+      assertThat(read).containsExactlyInAnyOrder(tags.grantedOfDefault(), tags.grantedOfB());
     }
   }
 

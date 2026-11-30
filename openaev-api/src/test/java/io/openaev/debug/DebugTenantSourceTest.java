@@ -2,28 +2,20 @@ package io.openaev.debug;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.openaev.context.TenantContext;
 import java.util.Map;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.servlet.HandlerMapping;
 
-@DisplayName("DebugTenantSource (compatible with both tenant mechanisms)")
+@DisplayName("DebugTenantSource")
 class DebugTenantSourceTest {
 
   private final DebugTenantSource source = new DebugTenantSource();
 
-  @AfterEach
-  void cleanup() {
-    TenantContext.clearCurrentTenant();
-  }
-
   @Test
   @DisplayName("uses the v2 path selector when present")
   void v2PathSelector() {
-    TenantContext.setCurrentTenant("v1-tenant"); // present, but the v2 selector wins
     MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/tenants/abc/mappers");
     request.setAttribute(
         HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE, Map.of("tenantId", "tenant-from-path"));
@@ -53,31 +45,19 @@ class DebugTenantSourceTest {
   }
 
   @Test
-  @DisplayName("a selector with no tenant-id characters falls back to the v1 context")
-  void blankAfterSanitisationFallsBack() {
-    TenantContext.setCurrentTenant("v1-tenant");
+  @DisplayName("a selector with no tenant-id characters gives no tenant")
+  void blankAfterSanitisationGivesNoTenant() {
     MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/mappers");
     request.addHeader("X-Tenant-Ids", "\n\t  ");
 
-    assertThat(source.currentTenant(request)).isEqualTo("v1-tenant");
+    assertThat(source.currentTenant(request)).isNull();
   }
 
   @Test
-  @DisplayName("falls back to the v1 tenant context when no v2 selector is present")
-  void v1Fallback() {
-    TenantContext.setCurrentTenant("v1-tenant");
+  @DisplayName("a request that names no tenant gives no tenant")
+  void noSelectorGivesNoTenant() {
     MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/tags");
 
-    assertThat(source.currentTenant(request)).isEqualTo("v1-tenant");
-  }
-
-  @Test
-  @DisplayName("falls back to the default tenant when nothing is set")
-  void defaultWhenNothing() {
-    MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/tags");
-
-    assertThat(source.currentTenant(request))
-        .isNotBlank()
-        .isEqualTo(TenantContext.getCurrentTenant());
+    assertThat(source.currentTenant(request)).isNull();
   }
 }

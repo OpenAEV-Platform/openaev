@@ -1,7 +1,6 @@
 package io.openaev.rest.tag;
 
 import static io.openaev.rest.tag.TagApi.TAG_URI;
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -32,9 +31,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Pins that a capability-based create on the non-prefixed route never writes a row in a tenant
- * where the caller lacks the create capability, whether that tenant is the ambient one or the one
- * the {@code X-Tenant-Ids} header names. The caller is not an admin and holds the create capability
- * in one tenant and only read access in the other.
+ * where the caller lacks the create capability, and decides on the tenants the {@code X-Tenant-Ids}
+ * header names alone. The caller is not an admin and holds the create capability in one tenant and
+ * only read access in the other.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Transactional
@@ -106,8 +105,8 @@ class TagCreateHeaderRouteAuthorizationTest extends IntegrationTest {
   class CreateCapabilityInOtherTenantOnly {
 
     @Test
-    @DisplayName("A header naming B writes no row outside B")
-    void given_headerNamingTenantWithCreateCapability_should_notWriteOutsideThatTenant()
+    @DisplayName("A header naming B writes in B only")
+    void given_headerNamingTenantWithCreateCapability_should_writeInThatTenantOnly()
         throws Exception {
       // Arrange
       String tenantB = createInNewTenantReadOnlyInDefault();
@@ -116,10 +115,8 @@ class TagCreateHeaderRouteAuthorizationTest extends IntegrationTest {
       int status = perform(createTag().header(TENANT_IDS_HEADER, tenantB));
 
       // Assert
-      // The caller must also hold the right in the ambient tenant, the default one on this route.
-      assertAll(
-          () -> assertEquals(HttpStatus.FORBIDDEN.value(), status, "the create is refused"),
-          () -> assertThat(rowTenants()).as("the row's tenant").isSubsetOf(tenantB));
+      // The scope is B: the right held in B decides, and the default tenant is not read.
+      assertWrittenIn(status, tenantB);
     }
 
     @Test

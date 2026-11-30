@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.openaev.IntegrationTest;
 import io.openaev.config.WriteAttrDetectorRecorder.Violation;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.executors.ExecutorService;
 import io.openaev.utils.TenantIsolationTestHelper;
@@ -62,7 +61,6 @@ class WriteAttrCompositeKeyAttributionTest extends IntegrationTest {
 
   @AfterEach
   void clear() {
-    TenantContext.clearCurrentTenant();
     WriteAttrDetectorRecorder.stop();
   }
 
@@ -76,7 +74,6 @@ class WriteAttrCompositeKeyAttributionTest extends IntegrationTest {
     void given_compositeKeyInsertFlushedFromTestFrame_should_attributeToTheService()
         throws Exception {
       // Arrange
-      TenantContext.clearCurrentTenant();
       WriteAttrDetectorRecorder.start();
       setScope(tenantB);
       String id = "wattr-exec-" + UUID.randomUUID();
@@ -127,7 +124,6 @@ class WriteAttrCompositeKeyAttributionTest extends IntegrationTest {
       // for. The first row is written through the service (captured frame = SERVICE); the second,
       // same id, different tenant, is written by raw SQL straight from this test method (no
       // production frame on the stack at all).
-      TenantContext.clearCurrentTenant();
       WriteAttrDetectorRecorder.start();
       String sharedId = "wattr-shared-" + UUID.randomUUID();
       String tenantC = tenantHelper.createTenantWithCurrentUser("wattr-ck-c").getId();
@@ -179,7 +175,6 @@ class WriteAttrCompositeKeyAttributionTest extends IntegrationTest {
     void given_aSecondWriteToTheSameRowLaterInTheTest_should_notInheritTheFirstFrame()
         throws Exception {
       // Arrange: the service writes and flushes the row once (captured frame = SERVICE).
-      TenantContext.clearCurrentTenant();
       WriteAttrDetectorRecorder.start();
       setScope(tenantB);
       String id = "wattr-reuse-" + UUID.randomUUID();

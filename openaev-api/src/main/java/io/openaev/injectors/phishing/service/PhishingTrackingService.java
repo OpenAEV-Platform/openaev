@@ -29,6 +29,8 @@ import io.openaev.service.InjectExpectationUtils;
 import io.openaev.service.attackpath.ingestion.AttackPathFindingIngestionService;
 import io.openaev.service.chaining.StepService;
 import io.openaev.service.finding.FindingOccurrenceService;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.security.SecureRandom;
@@ -261,6 +263,7 @@ public class PhishingTrackingService {
   private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
   private final PhishingResultRepository phishingResultRepository;
+  private final EntityManager entityManager;
   private final InjectExpectationRepository injectExpectationRepository;
   private final InjectRepository injectRepository;
   private final UserRepository userRepository;
@@ -347,6 +350,19 @@ public class PhishingTrackingService {
     return result;
   }
 
+  /**
+   * Same as {@link #resolveAndBackfillByToken(String)}, on the row as it stands once its lock is
+   * held. A repeat or concurrent submission then waits for the first one to commit and reads its
+   * outcome: the persistence context of a web request outlives each service transaction and hands
+   * back the row as an earlier read left it, so the state is reloaded under the lock.
+   */
+  private Optional<PhishingResult> resolveAndLockByToken(final String token) {
+    Optional<PhishingResult> result = phishingResultRepository.findByToken(token);
+    result.ifPresent(row -> entityManager.refresh(row, LockModeType.PESSIMISTIC_WRITE));
+    result.ifPresent(this::backfillInjectFromStep);
+    return result;
+  }
+
   private void backfillInjectFromStep(final PhishingResult result) {
     if (result.getInject() != null || result.getStep() == null) {
       return;
@@ -409,6 +425,7 @@ public class PhishingTrackingService {
    * scope: once {@code phishing_results} is tenant-active, an unscoped native read here would fail
    * closed.
    */
+  @Transactional(propagation = Propagation.SUPPORTS)
   public Optional<String> resolveTenantIdByToken(@NotBlank final String token) {
     return publicLookupService.tenantIdByToken(token);
   }
@@ -416,10 +433,9 @@ public class PhishingTrackingService {
   /**
    * Entry point for the token-only public routes ({@code HostedPublicApi}): the caller has already
    * resolved the token's owning tenant (via {@link #resolveTenantIdByToken}) and hands it back here
-   * as an explicit {@link TxCtx}. Runs in its own {@code REQUIRES_NEW} transaction so the tenant
-   * scope can be set for it without redefining the scope of the outer HTTP transaction, which
-   * opened with no tenant (the request itself never names one). See {@code
-   * TenantScopeTransactionAspect}.
+   * as an explicit {@link TxCtx}. Runs in its own {@code REQUIRES_NEW} transaction, so the tenant
+   * scope is set for this call alone. The hosted routes open no transaction around it, and the
+   * request names no tenant. See {@code TenantScopeTransactionAspect}.
    */
   @Transactional(propagation = Propagation.REQUIRES_NEW)
   public Optional<PhishingResult> resolveAndBackfillByToken(
@@ -491,11 +507,10 @@ public class PhishingTrackingService {
 
   /**
    * Initializes the lazy {@code landingPage} proxy before a {@code REQUIRES_NEW} scoped method
-   * returns it: that method's own transaction commits at return, closing the session the proxy is
-   * bound to, so the caller (a different bean, on the outer HTTP transaction) would otherwise hold
-   * a detached proxy with no session. {@code HostedPublicApi} only reads the identifier off it,
-   * which a proxy answers without a session, but the returned entity is a public contract and the
-   * next caller to read a column would get a lazy-initialization failure instead.
+   * gives the entity back, so the caller can read the page whichever session it holds: the method's
+   * own transaction commits at return. {@code HostedPublicApi} only reads the identifier off it,
+   * which a proxy answers without a session, but the entity the method gives back is a public
+   * contract.
    */
   private void initializeLandingPage(final PhishingResult result) {
     Hibernate.initialize(result.getLandingPage());
@@ -643,7 +658,7 @@ public class PhishingTrackingService {
       final String ip,
       final String userAgent,
       final PhishingLandingPage resolvedLandingPage) {
-    Optional<PhishingResult> optResult = resolveAndBackfillByToken(token);
+    Optional<PhishingResult> optResult = resolveAndLockByToken(token);
     return optResult.map(
         result -> {
           // A sandbox detonator auto-submitting the form with synthetic data must not score

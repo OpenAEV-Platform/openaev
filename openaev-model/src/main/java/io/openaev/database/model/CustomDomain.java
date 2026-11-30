@@ -30,8 +30,8 @@ import org.hibernate.annotations.UuidGenerator;
  * request scope. All admin CRUD stays tenant-scoped through the v2 statement inspector.
  *
  * <p>This entity is fully switched to v2 tenant isolation (statement inspector + {@code
- * can_access_tenant}). Keep the v1 {@code @Filter} and {@code TenantBaseListener} removed to avoid
- * mixed isolation/write-attribution modes.
+ * can_access_tenant}). The v1 {@code @Filter} must not come back: it would add a second isolation
+ * mode.
  */
 @Getter
 @Setter

@@ -256,6 +256,10 @@ class ScenarioInjectApiTest extends IntegrationTest {
     // -- ASSERT --
     assertNotNull(response);
     assertEquals(injectTitle, JsonPath.read(response, "$.inject_title"));
+    assertTrue(
+        Instant.parse(JsonPath.read(response, "$.inject_updated_at"))
+            .isAfter(inject.getUpdatedAt()),
+        "the page follows the inject changes by this date");
   }
 
   @DisplayName("Delete inject for scenario")
@@ -412,7 +416,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
       // Arrange: tenant B, with its own attack pattern, well-known injector and technical
       // contract - none of it reachable through the caller's ambient (default) tenant. Calls
       // InjectAssistantService directly rather than through the assistant HTTP endpoint: scenarios
-      // is still on v1 isolation (@Filter + TenantBaseListener), so a scenario outside the ambient
+      // is still on v1 isolation (@Filter), so a scenario outside the ambient
       // tenant cannot be read back on the non-prefixed route at all yet (an unrelated, known gap,
       // closed only when scenarios activates on v2) - calling the service directly reproduces the
       // one thing this fix changes, the candidate-contract tenant, without that unrelated gap.
@@ -997,6 +1001,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
       // -- ASSERT --
       assertNotNull(response);
       assertEquals(composer.get().getId(), JsonPath.read(response, "$[0].inject_scenario"));
+      assertNotNull(JsonPath.read(response, "$[0].inject_updated_at"));
 
       // -- CLEAN --
       composer.delete();

@@ -19,7 +19,7 @@ import org.hibernate.annotations.UuidGenerator;
 @Table(name = "tenant_xtmhub_registrations")
 @EntityListeners({ModelBaseListener.class})
 // tenant_xtmhub_registrations is fully on v2 tenant isolation (TenantStatementInspector +
-// can_access_tenant). Do NOT restore the v1 @Filter or TenantBaseListener: reads are scoped by the
+// can_access_tenant). Do NOT restore the v1 @Filter: reads are scoped by the
 // inspector and writes are attributed explicitly by TenantWriteScopeResolver in XtmHubService.
 public class TenantXtmHubRegistration implements TenantBase {
 

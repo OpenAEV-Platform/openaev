@@ -585,7 +585,7 @@ public class ScenarioService {
   public Optional<Scenario> findInScope(
       @NotNull final TxCtx ctx, @NotBlank final String scenarioId) {
     return this.scenarioRepository.findByIdAndTenantIdIn(
-        scenarioId, TxCtxScopeUtils.requestReadScope(ctx));
+        scenarioId, TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx));
   }
 
   /**
@@ -598,7 +598,7 @@ public class ScenarioService {
   @Transactional(readOnly = true)
   public Optional<Scenario> findByIdInScope(
       @NotNull final TxCtx ctx, @NotBlank final String scenarioId) {
-    Set<String> scope = TxCtxScopeUtils.requestReadScope(ctx);
+    Set<String> scope = TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
     return this.scenarioRepository
         .findById(scenarioId)
         .filter(scenario -> scope.contains(scenario.getTenant().getId()));
@@ -733,7 +733,7 @@ public class ScenarioService {
   /** The scenario of a simulation, provided it lies inside the request's tenant scope. */
   public Scenario scenarioFromSimulationId(
       @NotNull final TxCtx ctx, @NotBlank final String simulationId) {
-    Set<String> scope = TxCtxScopeUtils.requestReadScope(ctx);
+    Set<String> scope = TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
     return this.scenarioRepository
         .findByExercises_Id(simulationId)
         .filter(scenario -> scope.contains(scenario.getTenant().getId()))
@@ -808,7 +808,7 @@ public class ScenarioService {
   /** Validates that the scenario exists inside the request's tenant scope. Throws if not. */
   public void existsInScope(@NotNull final TxCtx ctx, @NotBlank final String scenarioId) {
     if (!this.scenarioRepository.existsByIdAndTenantIdIn(
-        scenarioId, TxCtxScopeUtils.requestReadScope(ctx))) {
+        scenarioId, TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx))) {
       throw new ElementNotFoundException("Scenario not found");
     }
   }
@@ -1726,10 +1726,8 @@ public class ScenarioService {
     // add them to the result
     List<HealthCheck> injectsHealthChecks =
         healthCheckUtils.removeDuplicates(
-            scenario.getInjects().stream()
-                .filter(Inject::isEnabled)
-                .flatMap(inject -> injectService.runChecks(inject).stream())
-                .toList());
+            injectService.runChecksOfInjects(
+                scenario.getInjects().stream().filter(Inject::isEnabled).toList()));
 
     // Since Injects healthchecks now have the "Missing Content" (and maybe others) checks details,
     // we dont want them into the Scenario checks.

@@ -955,6 +955,9 @@ public class StreamServiceTest {
     FluxSink<Object> adminSink = registerSecondConsumer(admin);
     Inject inject = InjectFixture.getDefaultInject();
     inject.setId(RESOURCE_ID);
+    // The read checks are stubbed without a tenant, as for the tenantless scenario: the fixture
+    // carries the thread's tenant, so it is cleared here.
+    inject.setTenant(null);
     stubRead(mockUser, inject, true);
     stubRead(admin, inject, true);
     StreamVisibility visibility = mock(StreamVisibility.class);

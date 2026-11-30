@@ -13,7 +13,6 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Exercise;
@@ -43,7 +42,6 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -56,8 +54,8 @@ import org.mockito.quality.Strictness;
 import org.springframework.test.util.ReflectionTestUtils;
 
 /**
- * Scheduled inject execution runs in a transaction scoped to the inject's tenant and sets no
- * thread-local {@link TenantContext}: every tenant table is read under that scope.
+ * Scheduled inject execution runs in a transaction scoped to the inject's tenant: every tenant
+ * table is read under that scope.
  *
  * <p>The guard: an execution run in the default tenant resolves the default tenant's asset groups,
  * endpoints and agents, and creates a customer simulation's expectations against them.
@@ -99,8 +97,6 @@ class InjectsExecutionJobTenantScopeTest {
 
   @BeforeEach
   void setUp() throws Exception {
-    // A Quartz worker starts with no thread-local tenant; the test harness leaves the default one.
-    TenantContext.clearCurrentTenant();
     ReflectionTestUtils.setField(job, "auditLogger", Optional.empty());
 
     // The scoping is what this suite asserts, so the runner is the real one over the mocked
@@ -173,20 +169,9 @@ class InjectsExecutionJobTenantScopeTest {
         .persistErrorStatusInTransaction(anyString(), anyString());
   }
 
-  /**
-   * The tenant the work runs in: the scope of the transaction it runs in, when no thread-local
-   * tenant is set.
-   */
+  /** The tenant the work runs in: the scope of the transaction it runs in. */
   private String tenantOfTheWork() {
-    if (TenantContext.hasCurrentTenant()) {
-      return "thread-local " + TenantContext.getCurrentTenant();
-    }
     return scopeOfThisThread.get() == null ? null : scopeOfThisThread.get().toGuc();
-  }
-
-  @AfterEach
-  void clearScope() {
-    TenantContext.clearCurrentTenant();
   }
 
   /** The poll returns these injects' ids, and each id reloads to its executable inject. */
@@ -252,31 +237,6 @@ class InjectsExecutionJobTenantScopeTest {
 
     assertThat(primitiveScope.get()).isNotNull();
     assertThat(primitiveScope.get().toGuc()).isEqualTo(INJECT_TENANT);
-  }
-
-  @Test
-  @DisplayName("the thread-local scope is restored once the inject is done")
-  void scopeDoesNotLeakOntoThePooledThread() throws Exception {
-    // The job borrows shared ForkJoinPool threads (including this caller): a scope the thread
-    // carried before the sweep must survive it (restore semantics, not a blanket clear). Note
-    // DefaultTenantExtension pre-sets the default tenant on every test thread, so "starts empty"
-    // is not a premise this suite can rely on.
-    String preexistingScope = "99999999-8888-7777-6666-555555555555";
-    TenantContext.setCurrentTenant(preexistingScope);
-
-    job.execute(null);
-
-    assertThat(TenantContext.hasCurrentTenant() ? TenantContext.getCurrentTenant() : null)
-        .as("the pre-existing scope of the borrowed thread must be restored, not overwritten")
-        .isEqualTo(preexistingScope);
-
-    // And a thread that had no scope at all must end with none.
-    TenantContext.clearCurrentTenant();
-    job.execute(null);
-
-    assertThat(TenantContext.hasCurrentTenant() ? TenantContext.getCurrentTenant() : null)
-        .as("a scope-less thread must leave the sweep scope-less")
-        .isNull();
   }
 
   @Test

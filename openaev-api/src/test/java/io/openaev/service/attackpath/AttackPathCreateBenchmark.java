@@ -1,7 +1,6 @@
 package io.openaev.service.attackpath;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Agent;
 import io.openaev.database.model.Command;
 import io.openaev.database.model.Endpoint;
@@ -79,7 +78,6 @@ class AttackPathCreateBenchmark extends IntegrationTest {
     tenant =
         tenantRepository.saveAndFlush(
             TenantFixture.getTenant("ap-create-bench-" + UUID.randomUUID()));
-    TenantContext.clearCurrentTenant();
   }
 
   @AfterEach

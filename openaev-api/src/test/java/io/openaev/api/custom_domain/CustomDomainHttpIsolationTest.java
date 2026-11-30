@@ -14,11 +14,9 @@ import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.api.custom_domain.form.CustomDomainInput;
 import io.openaev.architecture.CoversTenantIsolation;
-import io.openaev.context.TenantContext;
 import io.openaev.utils.TenantIsolationTestHelper;
 import java.util.UUID;
 import org.hibernate.Session;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -63,11 +61,6 @@ class CustomDomainHttpIsolationTest extends IntegrationTest {
     domainB = seedDomain(tenantB, "b-" + System.currentTimeMillis() + ".example.test");
   }
 
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-  }
-
   @Test
   @DisplayName("under tenant A's path: read returns A's domain")
   void readOwnRowUnderOwnPath() throws Exception {
@@ -97,7 +90,6 @@ class CustomDomainHttpIsolationTest extends IntegrationTest {
   @Test
   @DisplayName("via the X-Tenant-Ids header: reading tenant A's domain is not found for tenant B")
   void readCrossTenantViaHeaderIsNotFound() throws Exception {
-    TenantContext.clearCurrentTenant();
     mvc.perform(
             get(CUSTOM_DOMAINS + "/{id}", domainA)
                 .header("X-Tenant-Ids", tenantB)
@@ -151,7 +143,6 @@ class CustomDomainHttpIsolationTest extends IntegrationTest {
   @Test
   @DisplayName("a create via the X-Tenant-Ids header is attributed to the header tenant")
   void createViaHeaderIsAttributedToHeaderTenant() throws Exception {
-    TenantContext.clearCurrentTenant();
     CustomDomainInput input = new CustomDomainInput();
     input.setHostname("created-header-b-" + System.currentTimeMillis() + ".example.test");
 
@@ -174,7 +165,6 @@ class CustomDomainHttpIsolationTest extends IntegrationTest {
   @Test
   @DisplayName("a create with no tenant selector is refused (a single-tenant scope is required)")
   void createWithoutSelectorIsRejected() throws Exception {
-    TenantContext.clearCurrentTenant();
     CustomDomainInput input = new CustomDomainInput();
     input.setHostname("no-selector-" + System.currentTimeMillis() + ".example.test");
 

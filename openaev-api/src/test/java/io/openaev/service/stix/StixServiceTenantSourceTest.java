@@ -88,7 +88,7 @@ class StixServiceTenantSourceTest extends IntegrationTest {
         .as(
             "the coverage must belong to the tenant the transaction was scoped to, not the ambient one")
         .containsExactly(tenantA);
-    // The scenario is a still-v1 row, stamped by TenantBaseListener from TenantContext. Without the
+    // The scenario is a v1 row whose tenant comes from TenantContext. Without the
     // bridge it took the ambient tenant and the bundle split across two tenants: a v2 coverage in A
     // owning a v1 scenario in B.
     assertThat(tenantsOwningScenarioOf(externalId))

@@ -1,6 +1,5 @@
 package io.openaev.service.catalog.event;
 
-import io.openaev.context.AmbientTenantBridge;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Payload;
 import io.openaev.database.model.Scenario;
@@ -26,18 +25,14 @@ public class CatalogAutoInstallListener {
 
   private final CatalogPayloadInstaller catalogPayloadInstaller;
   private final CatalogScenarioInstaller catalogScenarioInstaller;
-  private final AmbientTenantBridge ambientTenantBridge;
   private final ApplicationEventPublisher eventPublisher;
 
   // Off the request thread and after its transaction: each install opens its own, scoped by the
-  // TxCtx; the bridge keeps the tables not tenant-active yet (injector contracts) in the tenant.
-  // Payloads first: a scenario then finds the payload versions it runs already installed.
+  // TxCtx. Payloads first: a scenario then finds the payload versions it runs already installed.
   @Async
   @TransactionalEventListener
   public void onReleaseApplied(CatalogReleaseApplied event) {
-    InstalledAutomatically installed =
-        ambientTenantBridge.callInTenant(
-            event.tenantId(), () -> autoInstall(event, TxCtx.forTenant(event.tenantId())));
+    InstalledAutomatically installed = autoInstall(event, TxCtx.forTenant(event.tenantId()));
     if (!installed.isEmpty()) {
       eventPublisher.publishEvent(installed);
     }

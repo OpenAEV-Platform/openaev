@@ -46,7 +46,6 @@ class SimulationChallengeApiSecurityCoverageIsolationTest extends IntegrationTes
   @AfterEach
   void cleanUp() {
     tenantHelper.deleteCommittedTenants(tenantA, tenantB);
-    TenantContext.clearCurrentTenant();
   }
 
   @Test

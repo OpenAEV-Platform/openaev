@@ -9,7 +9,6 @@ import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.autonomous.AutonomousScopeTarget;
@@ -140,7 +139,6 @@ class AutonomousScenarioMirrorScopeTest extends IntegrationTest {
         memberId,
         "autonomous-mirror-" + memberId + "@openaev.invalid");
     jdbc.update("INSERT INTO users_teams (team_id, user_id) VALUES (?, ?)", teamId, memberId);
-    TenantContext.clearCurrentTenant();
 
     serviceLogger = (Logger) LoggerFactory.getLogger(AutonomousRunService.class);
     // The test profile logs at ERROR only
@@ -170,7 +168,6 @@ class AutonomousScenarioMirrorScopeTest extends IntegrationTest {
     jdbc.update("DELETE FROM assets WHERE tenant_id = ?", tenantId);
     jdbc.update("DELETE FROM injectors_contracts WHERE tenant_id = ?", tenantId);
     jdbc.update("DELETE FROM tenants WHERE tenant_id = ?", tenantId);
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested

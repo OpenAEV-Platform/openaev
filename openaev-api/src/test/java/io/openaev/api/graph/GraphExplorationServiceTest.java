@@ -22,7 +22,6 @@ import io.openaev.api.graph.dto.GraphOverviewGroupOutput;
 import io.openaev.api.graph.dto.GraphOverviewOutput;
 import io.openaev.api.graph.dto.GraphResult;
 import io.openaev.api.graph.dto.GraphStartingPointOutput;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Asset;
@@ -33,6 +32,7 @@ import io.openaev.database.model.Filters;
 import io.openaev.database.model.Finding;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.Scenario;
+import io.openaev.database.model.Tenant;
 import io.openaev.service.AssetGroupService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.AssetGroupFixture;
@@ -116,7 +116,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
     exerciseComposer.reset();
     scenarioComposer.reset();
     landingCache.clear();
-    tenant = TenantContext.getCurrentTenant();
+    tenant = Tenant.DEFAULT_TENANT_UUID;
     scope = List.of(tenant);
     tenantHelper.attachCurrentUserToTenant(tenant);
 

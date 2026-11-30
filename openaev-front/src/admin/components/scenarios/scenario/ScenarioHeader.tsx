@@ -39,7 +39,6 @@ import {
   fetchScenarioTeams,
   launchScenario,
   realignScenarioExpectations,
-  searchScenarioHealthcheks,
   updateScenarioRecurrence,
 } from '../../../../actions/scenarios/scenario-actions';
 import { type ScenariosHelper } from '../../../../actions/scenarios/scenario-helper';
@@ -56,7 +55,6 @@ import {
   type Article,
   type Challenge,
   type ExpectationsDriftOutput,
-  type HealthCheck,
   type Inject,
   type Scenario,
   type ScenarioOutput,
@@ -82,6 +80,7 @@ import { DEFAULT_TIMEOUT_HOURS } from '../../autonomous/useAutonomousRunConfig';
 import EEChip from '../../common/entreprise_edition/EEChip';
 import HealthcheckIndicator from '../../common/healthchecks/HealthcheckIndicator';
 import isScopeLaunchBlocked from '../../common/healthchecks/scopeHealthcheck';
+import { latestInjectUpdate } from '../../common/healthchecks/useHealthchecks';
 import ExpectationsDriftIndicator from '../../common/injects/expectations/ExpectationsDriftIndicator';
 import { countDistinctInjectTargets } from '../../common/injects/utils';
 import SchedulingDialog from '../../common/scheduling/SchedulingDialog';
@@ -99,6 +98,7 @@ import {
   ScenarioConfigurationTab,
 } from '../ScenarioConfigurationTab';
 import ScenarioConfiguration from './ScenarioConfiguration';
+import { useScenarioHealthchecks } from './ScenarioHealthchecksContext';
 import ScenarioPopover from './ScenarioPopover';
 import { SCENARIO_TYPE_CHAINED, SCENARIO_TYPE_TIME_BASED } from './ScenarioType';
 
@@ -144,7 +144,6 @@ const ScenarioHeader = ({
   const [openConfiguration, setOpenConfiguration] = useState(false);
   const [configurationInitialTab, setConfigurationInitialTab] = useState<ScenarioConfigurationTab>(ScenarioConfigurationTab.TEAMS);
   const [openScheduling, setOpenScheduling] = useState(false);
-  const [healthchecks, setHealthchecks] = useState<HealthCheck[]>([]);
   const [expectationsDrift, setExpectationsDrift] = useState<ExpectationsDriftOutput | null>(null);
   // Number of authored attack-path steps on the scenario's chaining workflow. A chained scenario
   // builds its attack path as workflow step templates, not classic scenario injects, so this is the
@@ -367,6 +366,7 @@ const ScenarioHeader = ({
   // Grant-only users without any of the manage / launch / delete permissions get no overflow menu
   // at all instead of a popover full of disabled entries.
   const canDisplayScenarioActions = canManage || canLaunch || canDelete;
+  const healthchecks = useScenarioHealthchecks();
   const isScopeMissing = isScenarioChaining && isScopeLaunchBlocked(healthchecks);
 
   // Local
@@ -399,16 +399,6 @@ const ScenarioHeader = ({
       filterValuesMap,
     );
 
-  useEffect(() => {
-    const refreshHealthchecks = () => {
-      searchScenarioHealthcheks(scenarioId).then((result: { data: HealthCheck[] }) => setHealthchecks(result.data));
-    };
-    refreshHealthchecks();
-    // Step changes in the Logic tab touch none of the dependencies below: it signals them instead.
-    const subscription = MESSAGING$.refreshHealthchecks.subscribe(refreshHealthchecks);
-    return () => subscription.unsubscribe();
-  }, [scenarioId, scenario, workflowConfiguration]);
-
   // Count the attack-path steps that back the hero stat, read from the scenario's chaining workflow
   // (its authored step templates).
   useEffect(() => {
@@ -428,7 +418,8 @@ const ScenarioHeader = ({
   }, [scenarioWorkflowId]);
 
   // Expectation drift between the injector contract templates and the inject
-  // content - recomputed when the scenario or its inject set changes.
+  // content - recomputed when the scenario or one of its injects changes.
+  const injectsUpdatedAt = latestInjectUpdate(injects ?? []);
   useEffect(() => {
     // The header survives scenario switches (no remount): a stale response from
     // the previous scenario must not overwrite the current one. simpleCall has
@@ -442,7 +433,7 @@ const ScenarioHeader = ({
     return () => {
       stale = true;
     };
-  }, [scenarioId, scenario, injectsCount]);
+  }, [scenarioId, scenario.scenario_updated_at, injectsCount, injectsUpdatedAt]);
 
   const onRealignExpectations = async () => {
     await realignScenarioExpectations(scenarioId);

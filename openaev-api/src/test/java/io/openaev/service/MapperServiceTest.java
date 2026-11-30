@@ -15,7 +15,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.opencsv.CSVReaderBuilder;
 import io.openaev.IntegrationTest;
 import io.openaev.config.TenantWriteScopeResolver;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.AttackPattern;
 import io.openaev.database.model.Domain;
@@ -422,40 +421,31 @@ public class MapperServiceTest extends IntegrationTest {
 
   @DisplayName("createImportMapper resolves the importer contracts under the write-scope tenant")
   @Test
-  void given_writeScopeTenant_should_lookUpContractsUnderThatTenant_notTheThreadLocal() {
-    // The ambient thread-local is deliberately a different tenant than the write scope, to prove
-    // the
-    // lookup follows the resolved scope and not TenantContext (the v1 thread-local that v2
-    // retires).
-    TenantContext.setCurrentTenant("ambient-tenant");
-    try {
-      ImportMapperAddInput input = new ImportMapperAddInput();
-      input.setName("mapper");
-      input.setInjectTypeColumn("A");
-      InjectImporterAddInput importer = new InjectImporterAddInput();
-      importer.setInjectTypeValue("x");
-      importer.setInjectorContractId("contract-1");
-      importer.setRuleAttributes(List.of());
-      input.setImporters(List.of(importer));
-      when(injectorContractRepository.findAllById(any())).thenReturn(List.of());
+  void given_writeScopeTenant_should_lookUpContractsUnderThatTenant() {
+    ImportMapperAddInput input = new ImportMapperAddInput();
+    input.setName("mapper");
+    input.setInjectTypeColumn("A");
+    InjectImporterAddInput importer = new InjectImporterAddInput();
+    importer.setInjectTypeValue("x");
+    importer.setInjectorContractId("contract-1");
+    importer.setRuleAttributes(List.of());
+    input.setImporters(List.of(importer));
+    when(injectorContractRepository.findAllById(any())).thenReturn(List.of());
 
-      mapperService.createAndSaveImportMapper("write-scope-tenant", input);
+    mapperService.createAndSaveImportMapper("write-scope-tenant", input);
 
-      @SuppressWarnings("unchecked")
-      ArgumentCaptor<Iterable<InjectorContractId>> captor = ArgumentCaptor.forClass(Iterable.class);
-      verify(injectorContractRepository).findAllById(captor.capture());
-      List<String> tenants =
-          StreamSupport.stream(captor.getValue().spliterator(), false)
-              .map(InjectorContractId::getTenantId)
-              .distinct()
-              .toList();
-      assertEquals(
-          List.of("write-scope-tenant"),
-          tenants,
-          "importer contracts must be looked up under the write-scope tenant, not the thread-local");
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    @SuppressWarnings("unchecked")
+    ArgumentCaptor<Iterable<InjectorContractId>> captor = ArgumentCaptor.forClass(Iterable.class);
+    verify(injectorContractRepository).findAllById(captor.capture());
+    List<String> tenants =
+        StreamSupport.stream(captor.getValue().spliterator(), false)
+            .map(InjectorContractId::getTenantId)
+            .distinct()
+            .toList();
+    assertEquals(
+        List.of("write-scope-tenant"),
+        tenants,
+        "importer contracts must be looked up under the write-scope tenant");
   }
 
   @DisplayName(
