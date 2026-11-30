@@ -118,6 +118,9 @@ public class SessionApiTest extends IntegrationTest {
 
       @Test
       @DisplayName("Can read all specific user active sessions")
+      @WithMockUser(
+          withCapabilities = {Capability.MANAGE_SESSIONS},
+          autoJoinDefaultTenant = true)
       void canReadSpecificUserActiveSessions() throws Exception {
         User me = testUserHolder.get();
         mockMvc
@@ -159,6 +162,9 @@ public class SessionApiTest extends IntegrationTest {
 
       @Test
       @DisplayName("Given no active session, then can not find user sessions to delete")
+      @WithMockUser(
+          withCapabilities = {Capability.MANAGE_SESSIONS},
+          autoJoinDefaultTenant = true)
       void given_noActiveSession_then_canNotFindUserSessionsToDelete() throws Exception {
         User me = testUserHolder.get();
         mockMvc
