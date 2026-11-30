@@ -8,7 +8,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.openaev.ProductionTablesIntegrationTest;
+import io.openaev.IntegrationTest;
 import io.openaev.api.chaining.dto.StepsCreateInput;
 import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
@@ -95,7 +95,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 // class drives InjectExecutionStep and StepEventService directly and needs no scheduled job.
 @io.openaev.utils.mockUser.WithMockUser(isAdmin = true)
 @DisplayName("attack path: a chaining run drives the ingestion (run-level wiring)")
-class AttackPathRunWiringTest extends ProductionTablesIntegrationTest {
+class AttackPathRunWiringTest extends IntegrationTest {
 
   // Spy, not mock: tenant provisioning (createTenantWithCurrentUser) uses the real injectorContract
   // resolution; a full mock returns null and NPEs on getPayload() during provisioning.
@@ -353,18 +353,10 @@ class AttackPathRunWiringTest extends ProductionTablesIntegrationTest {
     stepRun.setId("step-update-wiring");
     stepRun.setData("{\"inject_id\":\"" + fixtureInject.getId() + "\"}");
 
-    try {
-      injectExecutionStep.update(stepRun);
-    } catch (Exception ignored) {
-      // downstream of the copy call; irrelevant here
-    }
+    updateInTenantScope(stepRun);
     verify(attackPathFindingIngestion).copyFindings(any(), any());
 
-    try {
-      injectExecutionStep.update(stepRun);
-    } catch (Exception ignored) {
-      // downstream of the copy call; irrelevant here
-    }
+    updateInTenantScope(stepRun);
     verify(attackPathFindingIngestion, times(2)).copyFindings(any(), any());
   }
 
@@ -411,9 +403,14 @@ class AttackPathRunWiringTest extends ProductionTablesIntegrationTest {
         InjectExecutionStep.getInjectAsStepsCreateInput(injectInput);
     Step stepTemplate = createTemplateInTransaction(stepInput, workflowTemplate);
     Workflow workflowRun = WorkflowFixture.getDefaultWorkflowExecution(WorkflowStatus.RUN);
-    return injectExecutionStep
-        .ready(stepTemplate, "{\"input\":\"do defined\"}", workflowRun)
-        .orElseThrow();
+    Step ready =
+        injectExecutionStep
+            .ready(stepTemplate, "{\"input\":\"do defined\"}", workflowRun)
+            .orElseThrow();
+    // A saved ready step takes its workflow's tenant; this one stays in memory, so it takes the
+    // tenant its run is scoped to.
+    ready.setTenant(tenant);
+    return ready;
   }
 
   // Commits the READY step (its workflow_run and its TEMPLATE step) so the consumer's
@@ -497,5 +494,22 @@ class AttackPathRunWiringTest extends ProductionTablesIntegrationTest {
         "SELECT count(*) FROM attackpath_execution WHERE attackpath_execution_simulation_id = ?",
         Integer.class,
         "SIM-WIRING");
+  }
+
+  /** Runs update() in the scope of the run's tenant, as the queue consumer that calls it does. */
+  private void updateInTenantScope(Step stepRun) {
+    try {
+      tenantTx.execute(
+          TxCtx.forTenant(tenant.getId()),
+          () -> {
+            try {
+              return injectExecutionStep.update(stepRun);
+            } catch (Exception e) {
+              throw new IllegalStateException(e);
+            }
+          });
+    } catch (Exception ignored) {
+      // downstream of the copy call; irrelevant here
+    }
   }
 }

@@ -15,7 +15,8 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
-import io.openaev.ProductionTablesIntegrationTest;
+import io.openaev.IntegrationTest;
+import io.openaev.config.ExpectsEmptyScopeReads;
 import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
@@ -98,7 +99,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @WithMockUser(isAdmin = true)
 @TestInstance(PER_CLASS)
 @DisplayName("A chained inject update notifies its step in the simulation's tenant")
-class WorkflowUpdateEventOutOfScopeCallersTest extends ProductionTablesIntegrationTest {
+class WorkflowUpdateEventOutOfScopeCallersTest extends IntegrationTest {
 
   private record Seeded(String injectId, String expectationId, String stepId) {}
 
@@ -176,6 +177,8 @@ class WorkflowUpdateEventOutOfScopeCallersTest extends ProductionTablesIntegrati
       assertRefusedWithNothingPublished(httpStatus);
     }
 
+    @ExpectsEmptyScopeReads(
+        "a caller with no tenant membership reads no inject and notifies nothing")
     @Test
     @DisplayName("given no tenant membership should refuse the update and notify no step")
     void given_anExpectationUpdateWithNoTenantMembership_should_refuseItAndNotifyNoStep()
@@ -239,6 +242,8 @@ class WorkflowUpdateEventOutOfScopeCallersTest extends ProductionTablesIntegrati
       assertRefusedWithNothingPublished(httpStatus);
     }
 
+    @ExpectsEmptyScopeReads(
+        "a caller with no tenant membership reads no inject and notifies nothing")
     @Test
     @DisplayName("given no tenant membership should refuse the report and notify nothing")
     void given_anExecutionReportWithNoTenantMembership_should_refuseItAndNotifyNothing()

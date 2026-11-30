@@ -11,6 +11,7 @@ import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.model.Agent.DEPLOYMENT_MODE;
 import io.openaev.database.model.Agent.PRIVILEGE;
+import io.openaev.executors.ExecutorService;
 import io.openaev.executors.caldera.client.CalderaExecutorClient;
 import io.openaev.executors.caldera.config.CalderaExecutorConfig;
 import io.openaev.executors.model.AgentRegisterInput;
@@ -39,6 +40,7 @@ public class CalderaExecutorService implements Runnable {
   private final PlatformSettingsService platformSettingsService;
   private final AgentService agentService;
   private final TenantScopedTransaction tenantTx;
+  private final ExecutorService executorService;
 
   /**
    * Runs the banner writes. {@link #run()} holds a connection for its whole transaction, so the
@@ -76,7 +78,8 @@ public class CalderaExecutorService implements Runnable {
       PlatformSettingsService platformSettingsService,
       AgentService agentService,
       TenantScopedTransaction tenantTx,
-      java.util.concurrent.Executor bannerExecutor) {
+      java.util.concurrent.Executor bannerExecutor,
+      ExecutorService executorService) {
     this.client = client;
     this.endpointService = endpointService;
     this.calderaExecutorContextService = calderaExecutorContextService;
@@ -86,6 +89,7 @@ public class CalderaExecutorService implements Runnable {
     this.executor = executor;
     this.tenantTx = tenantTx;
     this.bannerExecutor = bannerExecutor;
+    this.executorService = executorService;
   }
 
   @Override
@@ -122,6 +126,10 @@ public class CalderaExecutorService implements Runnable {
     }
     // Outside the try: only Caldera's own answer decides the banner, never the banner write.
     requestBanner(available);
+    // Only a pass Caldera answered is a heartbeat: an unreachable Caldera leaves it stale.
+    if (available) {
+      executorService.heartbeat(executor);
+    }
   }
 
   /**

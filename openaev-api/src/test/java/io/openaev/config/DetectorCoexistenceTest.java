@@ -16,15 +16,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Both detectors must see every statement when both are enabled in one JVM. Each detector installs
  * a datasource-proxy listener through its own bean post-processor; if one wrapper wins the
- * datasource and the other is silently dropped, a detector looks armed but observes nothing. This
- * is the shape that ships in the shadow CI job, where {@code -Dopenaev.failclosed.detector=on} and
- * {@code -Dopenaev.writeattr.detector=on} run together.
+ * datasource and the other is silently dropped, a detector looks armed but observes nothing. Every
+ * API shard of the pull request CI runs this shape, with {@code -Dopenaev.failclosed.detector=on}
+ * and {@code -Dopenaev.writeattr.detector=on} together.
  *
  * <p>The test wires both detectors on one context, then in a single unit does an unscoped read of
  * an active table (which the fail-closed detector must flag) and a wrong-tenant write (which the
@@ -35,7 +34,6 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Transactional
 @Import({FailClosedDetectorTestConfig.class, WriteAttrDetectorTestConfig.class})
-@TestPropertySource(properties = "openaev.tenant.active-tables=mitigations")
 @WithMockUser(isAdmin = true)
 @DisplayName("Fail-closed and write-attribution detectors coexist in one JVM, each sees its signal")
 class DetectorCoexistenceTest extends IntegrationTest {

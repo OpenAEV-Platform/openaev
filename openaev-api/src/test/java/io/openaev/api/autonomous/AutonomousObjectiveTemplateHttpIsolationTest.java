@@ -24,7 +24,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,15 +42,14 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>Before this table was activated the endpoint returned every tenant's templates to any
  * authenticated caller, and the lazy seed decided "already seeded" from a cross-tenant lookup, so
  * the second tenant to open the gallery was served the first tenant's catalog and never got its
- * own. Both are pinned here: every cross-tenant assertion below goes red when the table is removed
- * from the armed list.
+ * own. Both are pinned here: every cross-tenant assertion below goes red when the statement
+ * inspector leaves the table ungated.
  *
  * <p>Rows belonging to another tenant are seeded with a raw native INSERT carrying an explicit
  * tenant_id, never through the ambient tenant.
  */
 @CoversTenantIsolation("autonomous_objective_templates")
 @Transactional
-@TestPropertySource(properties = "openaev.tenant.active-tables=autonomous_objective_templates")
 @WithMockUser(isAdmin = true)
 @DisplayName("autonomous objective template isolation through the real gallery endpoint")
 class AutonomousObjectiveTemplateHttpIsolationTest extends IntegrationTest {
