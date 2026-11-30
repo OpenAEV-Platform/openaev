@@ -43,7 +43,7 @@ describe('PlatformBanners', () => {
     BANNER_TEST_IDS.forEach(testId => expect(screen.queryByTestId(testId)).not.toBeInTheDocument());
   });
 
-  it('given a report page of the admin should still display the top banners', () => {
+  it('given an admin route ending in /render should still display the top banners', () => {
     renderBanners('/admin/reporting/report-1/render');
 
     BANNER_TEST_IDS.forEach(testId => expect(screen.getByTestId(testId)).toBeInTheDocument());
