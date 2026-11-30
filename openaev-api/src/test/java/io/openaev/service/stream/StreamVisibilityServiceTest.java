@@ -518,7 +518,9 @@ class StreamVisibilityServiceTest {
   class InjectorTargets {
 
     @Test
-    @DisplayName("each reader keeps the traces of the targets they see, and NOT_VISIBLE if not all")
+    @DisplayName(
+        "each reader keeps the traces of the targets they see; NOT_VISIBLE and no global trace if"
+            + " not all")
     void given_injectorScanOfAHiddenAsset_should_hideItsTracesAndVerdict() {
       // Arrange: the injector scanned GREEN and RED, and reported one verdict for both
       ExecutionTrace verdict = new ExecutionTrace();
@@ -547,7 +549,7 @@ class StreamVisibilityServiceTest {
       // Assert
       JsonNode amber = visibility.payloadFor(AMBER);
       assertThat(idsAt(amber, "inject_status.status_traces", "execution_trace_id"))
-          .containsExactly("trace-global", "sent-to-g");
+          .containsExactly("sent-to-g");
       assertThat(amber.at("/inject_status/status_name").asText()).isEqualTo("NOT_VISIBLE");
       JsonNode redPayload = visibility.payloadFor(RED);
       assertThat(idsAt(redPayload, "inject_status.status_traces", "execution_trace_id"))
