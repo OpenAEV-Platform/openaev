@@ -190,6 +190,10 @@ final class HandledErrorRollbackRules {
               "SimulationInjectApi#executeInject -> ManagerCreator.createManager",
               "known defect, reported by the #8102 sweep"),
           entry(
+              "SimulationInjectApi#executeInject -> AgentServiceAccountPrivilegeService.findTokenUserServiceAccountByTenant",
+              "known defect, same catch of the executor launch as the entries above, reported by the"
+                  + " #8102 sweep"),
+          entry(
               "BatchingInjectStatusService#processTenantCallbacks -> InjectRepository.updateUpdatedAt",
               "known defect, reported by the #8102 sweep; queue ack semantics are the inject team's call"),
           entry(
