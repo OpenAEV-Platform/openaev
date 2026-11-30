@@ -57,4 +57,20 @@ public class AssetGroupFixture {
     assetGroup.setDynamicFilter(dynamicFilter);
     return assetGroup;
   }
+
+  /** A dynamic group whose members are the endpoints with this hostname. */
+  public static AssetGroup createAssetGroupOnHostname(
+      @NotNull final String name, @NotNull final String hostname) {
+    return createAssetGroupWithDynamicFilter(
+        name,
+        Filters.FilterGroup.builder()
+            .filters(
+                List.of(
+                    Filters.Filter.builder()
+                        .key("asset_hostname")
+                        .operator(Filters.FilterOperator.eq)
+                        .values(List.of(hostname))
+                        .build()))
+            .build());
+  }
 }
