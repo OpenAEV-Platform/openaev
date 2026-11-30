@@ -3,7 +3,6 @@ package io.openaev.service.attackpath.ingestion;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.service.attackpath.AttackPathIds;
 import io.openaev.service.attackpath.ingestion.AttackPathFindingWriter.FindingRow;
@@ -45,7 +44,6 @@ class AttackPathFindingWriterTest extends IntegrationTest {
   void setUp() throws Exception {
     jdbc = new JdbcTemplate(dataSource);
     tenant = tenantHelper.createTenantWithCurrentUser("ap-writer-idem");
-    TenantContext.setCurrentTenant(tenant.getId());
   }
 
   @AfterEach
@@ -54,7 +52,6 @@ class AttackPathFindingWriterTest extends IntegrationTest {
         "DELETE FROM attackpath_execution WHERE attackpath_execution_simulation_id = ?", SIM);
     jdbc.update("DELETE FROM attackpath_finding WHERE attackpath_finding_simulation_id = ?", SIM);
     tenantHelper.deleteCommittedTenants(tenant.getId());
-    TenantContext.clearCurrentTenant();
   }
 
   @Test

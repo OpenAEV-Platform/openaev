@@ -3,7 +3,6 @@ package io.openaev.service.attackpath;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.AssetCriticality;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Inject;
@@ -42,7 +41,6 @@ import java.time.Instant;
 import java.util.Map;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -76,11 +74,6 @@ class AttackPathGraphServiceTest extends IntegrationTest {
   private Tenant tenant;
   private String exec1Id;
   private String exec2Id;
-
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-  }
 
   @BeforeEach
   void seedGraph() {

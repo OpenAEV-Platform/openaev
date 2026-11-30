@@ -9,7 +9,6 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
 import io.openaev.config.OpenAEVConfig;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.rest.settings.PreviewFeature;
@@ -347,7 +346,7 @@ public class SecurityCoverageServiceTest extends IntegrationTest {
                     new StixString(
                         openAEVConfig.getBaseUrl()
                             + "/"
-                            + TenantContext.getCurrentTenant()
+                            + Tenant.DEFAULT_TENANT_UUID
                             + "/admin/simulations/"
                             + exerciseWrapper.get().getScenario().getId()),
                     ExtendedProperties.COVERAGE.toString(),
@@ -404,7 +403,7 @@ public class SecurityCoverageServiceTest extends IntegrationTest {
                     new StixString(
                         openAEVConfig.getBaseUrl()
                             + "/"
-                            + TenantContext.getCurrentTenant()
+                            + Tenant.DEFAULT_TENANT_UUID
                             + "/admin/scenarios/"
                             + exerciseWrapper.get().getScenario().getId()),
                     ExtendedProperties.COVERAGE.toString(),
@@ -485,7 +484,7 @@ public class SecurityCoverageServiceTest extends IntegrationTest {
                       new StixString(
                           openAEVConfig.getBaseUrl()
                               + "/"
-                              + TenantContext.getCurrentTenant()
+                              + Tenant.DEFAULT_TENANT_UUID
                               + "/admin/scenarios/"
                               + exerciseWrapper.get().getScenario().getId()),
                       ExtendedProperties.COVERAGE.toString(),
@@ -767,7 +766,7 @@ public class SecurityCoverageServiceTest extends IntegrationTest {
                   new StixString(
                       openAEVConfig.getBaseUrl()
                           + "/"
-                          + TenantContext.getCurrentTenant()
+                          + Tenant.DEFAULT_TENANT_UUID
                           + "/admin/scenarios/"
                           + scenarioWrapper.get().getId()),
                   ExtendedProperties.COVERAGE.toString(),
@@ -827,7 +826,7 @@ public class SecurityCoverageServiceTest extends IntegrationTest {
                   new StixString(
                       openAEVConfig.getBaseUrl()
                           + "/"
-                          + TenantContext.getCurrentTenant()
+                          + Tenant.DEFAULT_TENANT_UUID
                           + "/admin/scenarios/"
                           + scenarioWrapper.get().getId()),
                   ExtendedProperties.COVERAGE.toString(),

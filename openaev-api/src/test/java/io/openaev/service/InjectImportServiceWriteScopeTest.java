@@ -3,7 +3,6 @@ package io.openaev.service;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.ImportMapper;
 import io.openaev.database.model.Scenario;
@@ -15,7 +14,6 @@ import io.openaev.utils.fixtures.ScenarioFixture;
 import io.openaev.utils.fixtures.XlsFixture;
 import io.openaev.utils.fixtures.import_mapper.ImportMapperFixture;
 import io.openaev.utils.mockUser.WithMockUser;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,14 +33,9 @@ class InjectImportServiceWriteScopeTest extends IntegrationTest {
   @Autowired private ScenarioRepository scenarioRepository;
   @Autowired private TenantIsolationTestHelper tenantHelper;
 
-  @AfterEach
-  void clearContext() {
-    TenantContext.clearCurrentTenant();
-  }
-
   @Test
-  @DisplayName("given_noAmbientTenantAndScenarioInB_should_writeImportedInjectInB")
-  void given_noAmbientTenantAndScenarioInB_should_writeImportedInjectInB() throws Exception {
+  @DisplayName("given_scenarioInB_should_writeImportedInjectInB")
+  void given_scenarioInB_should_writeImportedInjectInB() throws Exception {
     // Arrange
     String tenantB = tenantHelper.createTenantWithCurrentUser("xls-import-scope-b").getId();
     Scenario scenario = ScenarioFixture.createDefaultCrisisScenario();
@@ -51,8 +44,6 @@ class InjectImportServiceWriteScopeTest extends IntegrationTest {
     String importId = XlsFixture.createDefaultXlsFile();
     ImportMapper importMapper =
         ImportMapperFixture.createImportMapper(XlsFixture.DEFAULT_INJECT_TYPE);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
 
     // Act
     ImportTestSummary result =

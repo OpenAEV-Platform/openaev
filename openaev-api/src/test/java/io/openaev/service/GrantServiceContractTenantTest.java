@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Injector;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Tenant;
@@ -14,7 +13,6 @@ import io.openaev.utils.fixtures.InjectorContractFixture;
 import io.openaev.utils.fixtures.InjectorFixture;
 import io.openaev.utils.fixtures.composers.InjectorContractComposer;
 import io.openaev.utils.mockUser.WithMockUser;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,25 +33,13 @@ class GrantServiceContractTenantTest extends IntegrationTest {
   @Autowired private InjectorContractComposer injectorContractComposer;
   @Autowired private InjectorFixture injectorFixture;
 
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-  }
-
   @Test
   @DisplayName("given_contractOnlyInAnotherTenantOfTheScope_should_refuseItForTheGroupsTenant")
   void given_contractOnlyInAnotherTenantOfTheScope_should_refuseItForTheGroupsTenant()
       throws Exception {
     // -- ARRANGE --
     String otherTenantId = tenantHelper.createTenantWithCurrentUser("grant-contract-b").getId();
-    String previousTenant = TenantContext.getCurrentTenant();
-    TenantContext.setCurrentTenant(otherTenantId);
-    Injector injector;
-    try {
-      injector = injectorFixture.getWellKnownOaevImplantInjector();
-    } finally {
-      TenantContext.setCurrentTenant(previousTenant);
-    }
+    Injector injector = injectorFixture.getWellKnownOaevImplantInjector(otherTenantId);
     InjectorContract contractInOtherTenant =
         InjectorContractFixture.createDefaultInjectorContract();
     contractInOtherTenant.setTenant(new Tenant(otherTenantId));

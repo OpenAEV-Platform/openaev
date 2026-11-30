@@ -72,16 +72,16 @@ public class InjectorFixture {
   }
 
   private Injector initializeBuiltInInjector(
-      BuiltinIntegrationFactory factory, String injectorType) {
+      BuiltinIntegrationFactory factory, String injectorType, String tenantId) {
     try {
-      builtinConnectorRegistration.register(factory, TenantContext.getCurrentTenant());
+      builtinConnectorRegistration.register(factory, tenantId);
     } catch (Exception e) {
       throw new RuntimeException("Failed to initialize injector: " + injectorType, e);
     }
 
     return injectorRepository.findAll().stream()
         .filter(i -> injectorType.equals(i.getType()))
-        .filter(i -> TenantContext.getCurrentTenant().equals(i.getTenantId()))
+        .filter(i -> tenantId.equals(i.getTenantId()))
         .findFirst()
         .orElseThrow(
             () ->
@@ -90,13 +90,13 @@ public class InjectorFixture {
   }
 
   private Injector getWellKnownInjector(
-      String injectorType, BuiltinIntegrationFactory factory, boolean isPayload) {
+      String injectorType, BuiltinIntegrationFactory factory, boolean isPayload, String tenantId) {
     Injector injector =
         injectorRepository.findAll().stream()
             .filter(i -> injectorType.equals(i.getType()))
-            .filter(i -> TenantContext.getCurrentTenant().equals(i.getTenantId()))
+            .filter(i -> tenantId.equals(i.getTenantId()))
             .findFirst()
-            .orElseGet(() -> initializeBuiltInInjector(factory, injectorType));
+            .orElseGet(() -> initializeBuiltInInjector(factory, injectorType, tenantId));
     // ensure the injector is marked for payloads
     // some tests not running in a transaction may flip this
     injector.setPayloads(isPayload);
@@ -105,12 +105,21 @@ public class InjectorFixture {
 
   @org.springframework.transaction.annotation.Transactional
   public Injector getWellKnownOaevImplantInjector() {
+    return getWellKnownOaevImplantInjector(TenantContext.getCurrentTenant());
+  }
+
+  @org.springframework.transaction.annotation.Transactional
+  public Injector getWellKnownOaevImplantInjector(String tenantId) {
     return getWellKnownInjector(
-        OpenAEVImplantContract.TYPE, openaevInjectorIntegrationFactory, true);
+        OpenAEVImplantContract.TYPE, openaevInjectorIntegrationFactory, true, tenantId);
   }
 
   @org.springframework.transaction.annotation.Transactional
   public Injector getWellKnownEmailInjector(boolean isPayload) {
-    return getWellKnownInjector(EmailContract.TYPE, emailInjectorIntegrationFactory, isPayload);
+    return getWellKnownInjector(
+        EmailContract.TYPE,
+        emailInjectorIntegrationFactory,
+        isPayload,
+        TenantContext.getCurrentTenant());
   }
 }

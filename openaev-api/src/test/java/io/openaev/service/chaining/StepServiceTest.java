@@ -14,7 +14,6 @@ import io.openaev.api.chaining.dto.ConditionCreateInput;
 import io.openaev.api.chaining.dto.StepInput;
 import io.openaev.api.chaining.dto.StepOutput;
 import io.openaev.api.chaining.dto.StepsCreateInput;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
@@ -101,11 +100,6 @@ class StepServiceTest {
         .when(tenantScopedTransaction)
         .execute(any(), any(Runnable.class));
     workflow = mock(Workflow.class);
-  }
-
-  @org.junit.jupiter.api.AfterEach
-  void tearDown() {
-    TenantContext.clearCurrentTenant();
   }
 
   /* ============================================================

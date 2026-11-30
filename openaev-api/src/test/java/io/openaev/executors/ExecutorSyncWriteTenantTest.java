@@ -6,11 +6,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Executor;
-import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.ExecutorRepository;
 import io.openaev.executors.crowdstrike.client.CrowdStrikeExecutorClient;
 import io.openaev.executors.crowdstrike.config.CrowdStrikeExecutorConfig;
@@ -45,7 +43,6 @@ import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -57,9 +54,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 
 /**
  * An EDR executor of a non-default tenant writes the endpoints, agents, asset groups and source
- * tags it syncs in its own tenant, with no ambient tenant on the scheduler thread. Each creator
- * names the executor's tenant, so the default-tenant fallback of {@link TenantContext} plays no
- * part.
+ * tags it syncs in its own tenant, on the scheduler thread. Each creator names the executor's
+ * tenant.
  *
  * <p>NOT {@code @Transactional}: each run opens its own transaction through {@link
  * TenantScopedTransaction}, as on the scheduler thread, and the rows are read back by raw JDBC,
@@ -90,29 +86,17 @@ class ExecutorSyncWriteTenantTest extends IntegrationTest {
       tenantB = tenantHelper.createTenant("executor-sync-b").getId();
     } finally {
       SecurityContextHolder.clearContext();
-      TenantContext.clearCurrentTenant();
     }
   }
 
   @AfterAll
   void deleteTenant() {
     tenantHelper.deleteCommittedTenants(tenantB);
-    TenantContext.clearCurrentTenant();
-  }
-
-  @BeforeEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   private Executor saveInTenantB(Executor executor) {
     executor.setTenantId(tenantB);
     return tenantTx.execute(TxCtx.forTenant(tenantB), () -> executorRepository.save(executor));
-  }
-
-  private void assertNoAmbientTenant() {
-    assertThat(TenantContext.hasCurrentTenant()).isFalse();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 
   private List<String> agentTenants(Executor executor) {
@@ -222,14 +206,12 @@ class ExecutorSyncWriteTenantTest extends IntegrationTest {
       // Arrange
       Executor executor = saveInTenantB(executorFixture.createCrowdstrikeExecutor());
       CrowdStrikeExecutorService service = crowdStrikeSync(executor, crowdStrikeDevice());
-      assertNoAmbientTenant();
 
       // Act
       service.run();
 
       // Assert
       assertEveryRowInTenantB(executor);
-      assertNoAmbientTenant();
     }
 
     @Test
@@ -248,7 +230,6 @@ class ExecutorSyncWriteTenantTest extends IntegrationTest {
               agentService,
               executor,
               tenantTx);
-      assertNoAmbientTenant();
 
       // Act
       garbageCollector.run();
@@ -259,7 +240,6 @@ class ExecutorSyncWriteTenantTest extends IntegrationTest {
       assertThat(actions.getValue())
           .extracting(CrowdStrikeAction::getAgentExternalReference)
           .containsExactly(device.getDevice_id());
-      assertNoAmbientTenant();
     }
   }
 
@@ -289,7 +269,6 @@ class ExecutorSyncWriteTenantTest extends IntegrationTest {
               assetGroupService,
               tenantTx,
               executorService);
-      assertNoAmbientTenant();
 
       // Act
       service.run();
@@ -303,7 +282,6 @@ class ExecutorSyncWriteTenantTest extends IntegrationTest {
                   agent.getAccountId(), agent.getSiteId(), agent.getGroupId()))
           .containsExactly(tenantB);
       assertThat(sourceTagTenants(executor)).containsExactly(tenantB);
-      assertNoAmbientTenant();
     }
   }
 
@@ -340,14 +318,12 @@ class ExecutorSyncWriteTenantTest extends IntegrationTest {
               assetGroupService,
               tenantTx,
               executorService);
-      assertNoAmbientTenant();
 
       // Act
       service.run();
 
       // Assert
       assertEveryRowInTenantB(executor);
-      assertNoAmbientTenant();
     }
   }
 }

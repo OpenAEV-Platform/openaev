@@ -11,7 +11,6 @@ import static org.mockito.Mockito.when;
 
 import io.openaev.IntegrationTest;
 import io.openaev.aop.AccessControlAspect;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.EvaluationRepository;
@@ -327,7 +326,7 @@ public class PermissionServiceTest extends IntegrationTest {
     when(grantService.hasWriteGrant(RESOURCE_ID, user)).thenReturn(true);
     assertTrue(
         permissionService.hasPermissionInTenant(
-            TxCtx.forTenant(TenantContext.getCurrentTenant()),
+            TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
             user,
             injectId,
             ResourceType.INJECT,
@@ -346,7 +345,7 @@ public class PermissionServiceTest extends IntegrationTest {
     when(grantService.hasWriteGrant(RESOURCE_ID, user)).thenReturn(false);
     assertFalse(
         permissionService.hasPermissionInTenant(
-            TxCtx.forTenant(TenantContext.getCurrentTenant()),
+            TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
             user,
             injectId,
             ResourceType.INJECT,
@@ -515,7 +514,7 @@ public class PermissionServiceTest extends IntegrationTest {
     when(grantService.hasLaunchGrant(injectId, user)).thenReturn(true);
     assertTrue(
         permissionService.hasPermissionInTenant(
-            TxCtx.forTenant(TenantContext.getCurrentTenant()),
+            TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
             user,
             injectId,
             ResourceType.INJECT,
@@ -535,7 +534,7 @@ public class PermissionServiceTest extends IntegrationTest {
     when(grantService.hasLaunchGrant(injectId, user)).thenReturn(false);
     assertFalse(
         permissionService.hasPermissionInTenant(
-            TxCtx.forTenant(TenantContext.getCurrentTenant()),
+            TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
             user,
             injectId,
             ResourceType.INJECT,
@@ -662,7 +661,7 @@ public class PermissionServiceTest extends IntegrationTest {
     Group group = new Group();
     group.setId("testid");
     group.setRoles(roles);
-    group.setTenant(entityManager.getReference(Tenant.class, TenantContext.getCurrentTenant()));
+    group.setTenant(entityManager.getReference(Tenant.class, Tenant.DEFAULT_TENANT_UUID));
     return group;
   }
 }
