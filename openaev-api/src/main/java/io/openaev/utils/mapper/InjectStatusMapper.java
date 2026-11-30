@@ -17,31 +17,46 @@ public class InjectStatusMapper {
   private final AgentMapper agentMapper;
   private final InjectVisibleStatusService injectVisibleStatusService;
 
+  /**
+   * Builds the status output with the global traces only. A reader shown NOT_VISIBLE gets none: an
+   * injector's global traces hold its output for every target, the hidden ones included.
+   */
   public InjectStatusOutput toInjectStatusOutput(Optional<InjectStatus> injectStatus) {
     return injectStatus
         .map(
-            status ->
-                this.<InjectStatusOutput>buildInjectStatusOutput(
-                    InjectStatusOutput.builder().build(),
-                    status,
-                    injectVisibleStatusService.visibleStatus(status),
-                    status.getTraces().stream().filter(ExecutionTrace::isGlobal).toList()))
+            status -> {
+              ExecutionStatus visible = injectVisibleStatusService.visibleStatus(status);
+              return this.<InjectStatusOutput>buildInjectStatusOutput(
+                  InjectStatusOutput.builder().build(),
+                  status,
+                  visible,
+                  status.getTraces().stream()
+                      .filter(trace -> trace.isGlobal() && visible != ExecutionStatus.NOT_VISIBLE)
+                      .toList());
+            })
         .orElseGet(() -> InjectStatusOutput.builder().build());
   }
 
   /**
    * Builds the status output with EVERY execution trace (global orchestration traces plus each
    * agent's own traces), for the complete execution log. Callers that only want the orchestration
-   * traces should use {@link #toInjectStatusOutput}.
+   * traces should use {@link #toInjectStatusOutput}, which leaves out the global traces for the
+   * same reason.
    */
   public InjectStatusOutput toInjectStatusOutputWithAllTraces(Optional<InjectStatus> injectStatus) {
     return injectStatus
         .map(
             status -> {
+              ExecutionStatus visible = injectVisibleStatusService.visibleStatus(status);
               InjectStatusOutput output = InjectStatusOutput.builder().build();
               output.setId(status.getId());
-              output.setName(injectVisibleStatusService.visibleStatus(status).name());
-              output.setTraces(toExecutionTracesOutput(status.getTraces()));
+              output.setName(visible.name());
+              output.setTraces(
+                  toExecutionTracesOutput(
+                      status.getTraces().stream()
+                          .filter(
+                              trace -> !trace.isGlobal() || visible != ExecutionStatus.NOT_VISIBLE)
+                          .toList()));
               output.setTrackingSentDate(status.getTrackingSentDate());
               output.setTrackingEndDate(status.getTrackingEndDate());
               return output;
