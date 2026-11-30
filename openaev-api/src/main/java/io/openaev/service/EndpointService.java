@@ -485,7 +485,7 @@ public class EndpointService implements AuditLoggedService {
                           && ag.getPrivilege().equals(privilege))
               .findFirst();
       if (existingAgent.isPresent()) {
-        agent = updateExistingAgent(existingAgent.get(), agentInput);
+        agent = updateExistingAgentAndEndpoint(existingAgent.get(), agentInput);
       } else {
         agent =
             updateExistingEndpointAndCreateAgent(
@@ -699,7 +699,7 @@ public class EndpointService implements AuditLoggedService {
     return agent;
   }
 
-  private Agent updateExistingAgent(Agent agent, AgentRegisterInput input) {
+  private Agent updateExistingAgentAndEndpoint(Agent agent, AgentRegisterInput input) {
     Endpoint endpoint = (Endpoint) agent.getAsset();
     // Capture significant state before mutation
     Map<String, Object> before = endpoint.significantState(objectMapper);
@@ -710,9 +710,11 @@ public class EndpointService implements AuditLoggedService {
     setUpdatedAgentAttributes(agent, input, endpoint);
 
     Map<String, Object> after = endpoint.significantState(objectMapper);
-    // A heartbeat that changes nothing on the endpoint leaves asset_updated_at alone: moving it
-    // would rewrite the asset row, restream it and re-index it every few minutes per agent. The
-    // agent's own changes (last seen, status) are flushed with the transaction.
+    // Both entities are managed, so the transaction flushes whatever changed on them. The agent
+    // row (last seen, status, version) is written on every heartbeat. asset_updated_at is the
+    // search-engine watermark of the endpoint, so it moves only when the endpoint changed: its
+    // host data, or its last seen, which markSeen moves at most once per SEEN_THROTTLE. Moving it
+    // on every heartbeat would re-index the endpoint every few minutes per agent.
     if (!before.equals(after) || !Objects.equals(lastSeenBefore, endpoint.getLastSeen())) {
       updateEndpoint(endpoint);
     }
