@@ -7770,6 +7770,11 @@ export interface InjectOutput {
   /** Type of the inject */
   inject_type?: string;
   /**
+   * Last update date of the inject
+   * @format date-time
+   */
+  inject_updated_at?: string;
+  /**
    * Count of users targeted by the inject
    * @format int64
    */

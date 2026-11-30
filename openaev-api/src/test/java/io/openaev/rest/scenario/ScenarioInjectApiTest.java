@@ -255,6 +255,10 @@ class ScenarioInjectApiTest extends IntegrationTest {
     // -- ASSERT --
     assertNotNull(response);
     assertEquals(injectTitle, JsonPath.read(response, "$.inject_title"));
+    assertTrue(
+        Instant.parse(JsonPath.read(response, "$.inject_updated_at"))
+            .isAfter(inject.getUpdatedAt()),
+        "the page follows the inject changes by this date");
   }
 
   @DisplayName("Delete inject for scenario")
@@ -839,6 +843,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
       // -- ASSERT --
       assertNotNull(response);
       assertEquals(composer.get().getId(), JsonPath.read(response, "$[0].inject_scenario"));
+      assertNotNull(JsonPath.read(response, "$[0].inject_updated_at"));
 
       // -- CLEAN --
       composer.delete();
