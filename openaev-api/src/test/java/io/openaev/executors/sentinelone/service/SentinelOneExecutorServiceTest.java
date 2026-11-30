@@ -13,7 +13,6 @@ import static org.mockito.Mockito.*;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import io.openaev.config.OpenAEVConfig;
 import io.openaev.config.cache.LicenseCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.database.model.*;
 import io.openaev.ee.EnterpriseEditionService;
@@ -68,7 +67,7 @@ public class SentinelOneExecutorServiceTest {
     sentinelOneExecutor = new Executor();
     sentinelOneExecutor.setName(SENTINELONE_EXECUTOR_NAME);
     sentinelOneExecutor.setType(SENTINELONE_EXECUTOR_TYPE);
-    sentinelOneExecutor.setTenantId(TenantContext.getCurrentTenant());
+    sentinelOneExecutor.setTenantId(Tenant.DEFAULT_TENANT_UUID);
     // The service wraps run() in tenantTx.execute(...): make the mock actually invoke the
     // supplied work, otherwise doRun() never happens and the tests below have nothing to verify.
     lenient()
@@ -91,7 +90,7 @@ public class SentinelOneExecutorServiceTest {
     ArgumentCaptor<String> executorIdCaptor = ArgumentCaptor.forClass(String.class);
     verify(agentService)
         .getAgentsByExecutorIdAndTenantId(
-            executorIdCaptor.capture(), eq(TenantContext.getCurrentTenant()));
+            executorIdCaptor.capture(), eq(Tenant.DEFAULT_TENANT_UUID));
     assertEquals(sentinelOneExecutor.getId(), executorIdCaptor.getValue());
 
     ArgumentCaptor<List<AgentRegisterInput>> inputsCaptor = ArgumentCaptor.forClass(List.class);

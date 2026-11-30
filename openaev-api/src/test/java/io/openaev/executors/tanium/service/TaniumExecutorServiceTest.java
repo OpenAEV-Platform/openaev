@@ -10,7 +10,6 @@ import static org.mockito.Mockito.*;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import io.openaev.config.OpenAEVConfig;
 import io.openaev.config.cache.LicenseCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.database.model.*;
 import io.openaev.ee.EnterpriseEditionService;
@@ -74,7 +73,7 @@ public class TaniumExecutorServiceTest {
     taniumExecutor = new Executor();
     taniumExecutor.setName(TaniumExecutorIntegration.TANIUM_EXECUTOR_NAME);
     taniumExecutor.setType(TaniumExecutorIntegration.TANIUM_EXECUTOR_TYPE);
-    taniumExecutor.setTenantId(TenantContext.getCurrentTenant());
+    taniumExecutor.setTenantId(Tenant.DEFAULT_TENANT_UUID);
     // The service wraps run() in tenantTx.execute(...): make the mock actually invoke the
     // supplied work, otherwise doRun() never happens and the tests below have nothing to verify.
     lenient()
@@ -104,7 +103,7 @@ public class TaniumExecutorServiceTest {
     ArgumentCaptor<String> executorIdCaptor = ArgumentCaptor.forClass(String.class);
     verify(agentService)
         .getAgentsByExecutorIdAndTenantId(
-            executorIdCaptor.capture(), eq(TenantContext.getCurrentTenant()));
+            executorIdCaptor.capture(), eq(Tenant.DEFAULT_TENANT_UUID));
     assertEquals(taniumExecutor.getId(), executorIdCaptor.getValue());
 
     ArgumentCaptor<List<AgentRegisterInput>> inputsCaptor = ArgumentCaptor.forClass(List.class);

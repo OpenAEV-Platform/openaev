@@ -17,7 +17,6 @@ import static org.mockito.Mockito.when;
 import io.openaev.IntegrationTest;
 import io.openaev.api.url_access_token.UrlAccessTokenService;
 import io.openaev.config.cache.LicenseCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
@@ -371,11 +370,6 @@ class ExerciseServiceIntegrationTest extends IntegrationTest {
   @WithMockUser(withCapabilities = {Capability.ACCESS_ASSESSMENT})
   class SimulationListDecision {
 
-    @AfterEach
-    void clearAmbientTenant() {
-      TenantContext.clearCurrentTenant();
-    }
-
     @Test
     @DisplayName(
         "given simulations of two tenants and the access right only outside B should list every default simulation and B's granted ones")
@@ -388,7 +382,6 @@ class ExerciseServiceIntegrationTest extends IntegrationTest {
           tenantIsolationTestHelper
               .createTenantWithCurrentUser("simulation-list-decision-b")
               .getId();
-      TenantContext.setCurrentTenant(Tenant.DEFAULT_TENANT_UUID);
       RawExerciseSimple ofDefault =
           rawSimulation("simulation-of-default", Tenant.DEFAULT_TENANT_UUID);
       RawExerciseSimple ofB = rawSimulation("simulation-of-b", tenantB);
@@ -415,8 +408,9 @@ class ExerciseServiceIntegrationTest extends IntegrationTest {
     @DisplayName("given a simulation should list it with its tenant")
     void given_simulation_should_listItWithItsTenant() {
       // -- ARRANGE --
-      TenantContext.setCurrentTenant(Tenant.DEFAULT_TENANT_UUID);
-      String simulationId = exerciseRepository.saveAndFlush(getExercise()).getId();
+      Exercise simulation = getExercise();
+      simulation.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
+      String simulationId = exerciseRepository.saveAndFlush(simulation).getId();
 
       // -- ACT --
       List<RawExerciseSimple> listed = exerciseRepository.rawAll();

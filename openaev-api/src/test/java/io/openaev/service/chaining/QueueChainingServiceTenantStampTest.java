@@ -5,7 +5,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.Step;
@@ -40,14 +39,13 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * A chaining event carries the tenant of the row it names, whatever the run's owner is, never the
- * tenant thread-local nor one taken from the transaction's tenant scope. The thread-local is set to
- * a tenant of its own throughout, so neither it nor the consumer's default-tenant fallback can pass
- * for the right answer. Each event that names a row is published in a scope of three tenants with
- * the run's tenant in the middle: the row stays readable, and neither the whole scope nor its first
- * or last entry can match the run's tenant. Runs and steps are saved without an explicit flush, as
- * the chaining services do, so the stamp must see rows still pending in the session. The broker is
- * replaced by a captor for each test and restored after it.
+ * A chaining event carries the tenant of the row it names, whatever the run's owner is, never one
+ * taken from the transaction's tenant scope. The consumer's default-tenant fallback cannot pass for
+ * the right answer either. Each event that names a row is published in a scope of three tenants
+ * with the run's tenant in the middle: the row stays readable, and neither the whole scope nor its
+ * first or last entry can match the run's tenant. Runs and steps are saved without an explicit
+ * flush, as the chaining services do, so the stamp must see rows pending in the session. The broker
+ * is replaced by a captor for each test and restored after it.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Transactional
@@ -91,19 +89,16 @@ class QueueChainingServiceTenantStampTest extends IntegrationTest {
     simulationTenant = persistTenant("stamp-simulation");
     scenarioTenant = persistTenant("stamp-scenario");
     bystanderTenant = persistTenant("stamp-bystander");
-    Tenant threadTenant = persistTenant("stamp-thread");
     simulation = ExerciseFixture.createDefaultExercise();
     simulation.setTenant(simulationTenant);
     exerciseComposer.forExercise(simulation).persist();
     scenario = ScenarioFixture.getScenario();
     scenario.setTenant(scenarioTenant);
     scenarioComposer.forScenario(scenario).persist();
-    TenantContext.setCurrentTenant(threadTenant.getId());
   }
 
   @AfterEach
   void restore() {
-    TenantContext.clearCurrentTenant();
     queueChainingService.setReadyQueueService(originalReadyQueue);
     queueChainingService.setUpdateQueueService(originalUpdateQueue);
   }

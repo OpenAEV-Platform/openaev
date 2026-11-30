@@ -17,7 +17,6 @@ import static org.mockito.Mockito.when;
 
 import io.openaev.IntegrationTest;
 import io.openaev.config.cache.LicenseCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.raw.RawPaginationScenario;
@@ -430,32 +429,29 @@ class ScenarioServiceTest extends IntegrationTest {
   void given_scenarioOwnedByNonDefaultTenant_should_attributeDuplicatedContextualTeamToItsTenant() {
     // -- PREPARE --
     Tenant tenant = tenantRepository.save(TenantFixture.getTenant("scenario-duplication-tenant"));
-    // The scenario belongs to that tenant, so the test runs in its scope on both channels: the v1
-    // ambient tenant and the transaction's tenant scope.
-    TenantContext.setCurrentTenant(tenant.getId());
+    // The scenario belongs to that tenant, so the test runs in its transaction scope.
     DefaultTenantScopeTestListener.setAmbientScope(entityManager, tenant.getId());
-    try {
-      List<Team> scenarioTeams = new ArrayList<>();
-      Team contextualTeam = this.teamRepository.save(getTeam(null, "fakeTeamName1", true));
-      scenarioTeams.add(contextualTeam);
-      Scenario scenario =
-          this.scenarioRepository.save(ScenarioFixture.getScenario(scenarioTeams, Set.of()));
-      entityManager.flush();
+    List<Team> scenarioTeams = new ArrayList<>();
+    Team team = getTeam(null, "fakeTeamName1", true);
+    team.setTenant(tenant);
+    Team contextualTeam = this.teamRepository.save(team);
+    scenarioTeams.add(contextualTeam);
+    Scenario scenarioToSave = ScenarioFixture.getScenario(scenarioTeams, Set.of());
+    scenarioToSave.setTenant(tenant);
+    Scenario scenario = this.scenarioRepository.save(scenarioToSave);
+    entityManager.flush();
 
-      // -- EXECUTE --
-      Scenario scenarioDuplicated =
-          scenarioService.getDuplicateScenario(TxCtx.forTenant(tenant.getId()), scenario.getId());
+    // -- EXECUTE --
+    Scenario scenarioDuplicated =
+        scenarioService.getDuplicateScenario(TxCtx.forTenant(tenant.getId()), scenario.getId());
 
-      // -- ASSERT --
-      Team duplicatedContextualTeam =
-          scenarioDuplicated.getTeams().stream()
-              .filter(Team::getContextual)
-              .findFirst()
-              .orElseThrow();
-      assertEquals(tenant.getId(), duplicatedContextualTeam.getTenant().getId());
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    // -- ASSERT --
+    Team duplicatedContextualTeam =
+        scenarioDuplicated.getTeams().stream()
+            .filter(Team::getContextual)
+            .findFirst()
+            .orElseThrow();
+    assertEquals(tenant.getId(), duplicatedContextualTeam.getTenant().getId());
   }
 
   @DisplayName("Should skip lesson data during scenario duplication when lessons are disabled")
@@ -772,11 +768,6 @@ class ScenarioServiceTest extends IntegrationTest {
   @WithMockUser(withCapabilities = {Capability.ACCESS_ASSESSMENT})
   class ScenarioListDecision {
 
-    @AfterEach
-    void clearAmbientTenant() {
-      TenantContext.clearCurrentTenant();
-    }
-
     @Test
     @DisplayName(
         "given scenarios of two tenants and the access right only outside B should list every default scenario and B's granted ones")
@@ -787,7 +778,6 @@ class ScenarioServiceTest extends IntegrationTest {
       tenantIsolationTestHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);
       String tenantB =
           tenantIsolationTestHelper.createTenantWithCurrentUser("scenario-list-decision-b").getId();
-      TenantContext.setCurrentTenant(Tenant.DEFAULT_TENANT_UUID);
       User caller = userRepository.findById(testUserHolder.get().getId()).orElseThrow();
       when(userService.currentUser()).thenReturn(caller);
       RawScenarioSimpleIndexing ofDefault =
@@ -814,9 +804,9 @@ class ScenarioServiceTest extends IntegrationTest {
     @DisplayName("given a scenario should list it with its tenant")
     void given_scenario_should_listItWithItsTenant() {
       // -- ARRANGE --
-      TenantContext.setCurrentTenant(Tenant.DEFAULT_TENANT_UUID);
-      String scenarioId =
-          scenarioRepository.saveAndFlush(ScenarioFixture.createDefaultCrisisScenario()).getId();
+      Scenario scenario = ScenarioFixture.createDefaultCrisisScenario();
+      scenario.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
+      String scenarioId = scenarioRepository.saveAndFlush(scenario).getId();
 
       // -- ACT --
       List<RawScenarioSimpleIndexing> listed = scenarioRepository.rawAll();

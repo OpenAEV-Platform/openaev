@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.SecurityCoverage;
@@ -82,12 +81,10 @@ class SecurityCoverageInjectServiceWriteTenantContractTest extends IntegrationTe
             new StixRefToExternalRef(
                 "vulnerability--" + UUID.randomUUID(), List.of(missingVulnerabilityExternalId))));
 
-    // A background-shaped call: no ambient tenant (falls back to the default). The v2 scope spans
-    // BOTH tenants that hold a copy of the built-in contract: a bare id/external-id lookup (the
+    // The v2 scope spans BOTH tenants that hold a copy of the built-in contract: a bare
+    // id/external-id lookup (the
     // pre-fix code) cannot pick one and throws, while the fix resolves it explicitly in the
     // scenario's own tenant regardless of how many other tenants share the request scope.
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     armScopeOn(otherTenantId + "," + Tenant.DEFAULT_TENANT_UUID);
 
     // -- ACT / ASSERT --
@@ -140,8 +137,8 @@ class SecurityCoverageInjectServiceWriteTenantContractTest extends IntegrationTe
 
   @Test
   @DisplayName(
-      "given no ambient tenant and unresolved attack-pattern and artifact refs, should attribute"
-          + " every placeholder inject to the scenario's own tenant")
+      "given unresolved attack-pattern and artifact refs, should attribute every placeholder"
+          + " inject to the scenario's own tenant")
   void
       given_scenarioOfANonDefaultTenantWithUnresolvedAttackPatternAndArtifactRefs_should_attributeEveryPlaceholderInjectToTheScenarioTenant() {
     // -- ARRANGE --
@@ -168,10 +165,8 @@ class SecurityCoverageInjectServiceWriteTenantContractTest extends IntegrationTe
             new StixRefToExternalRef(
                 "artifact--" + UUID.randomUUID(), List.of(missingDocumentId))));
 
-    // A background-shaped call: no ambient tenant (falls back to the default). The v2 scope spans
-    // BOTH tenants that hold a copy of the built-in contract, exactly like the sibling test above.
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
+    // The v2 scope spans BOTH tenants that hold a copy of the built-in contract, exactly like the
+    // sibling test above.
     armScopeOn(otherTenantId + "," + Tenant.DEFAULT_TENANT_UUID);
 
     // -- ACT --

@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.AssetGroup;
 import io.openaev.database.model.Inject;
@@ -25,8 +24,6 @@ import io.openaev.utils.mapper.PayloadMapper;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -76,16 +73,6 @@ class AtomicTestingServiceTest {
 
   private static final String INJECT_ID = "inject-001";
   private static final String TENANT_ID = "tenant-001";
-
-  @BeforeEach
-  void setUp() {
-    TenantContext.setCurrentTenant(TENANT_ID);
-  }
-
-  @AfterEach
-  void tearDown() {
-    TenantContext.clearCurrentTenant();
-  }
 
   @Nested
   @DisplayName("findById - must not mutate the managed assetGroups collection")

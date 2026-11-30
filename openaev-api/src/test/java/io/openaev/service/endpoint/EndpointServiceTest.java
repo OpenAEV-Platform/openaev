@@ -7,7 +7,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.audit.IndexEvent;
 import io.openaev.database.audit.ModelBaseListener;
@@ -193,13 +192,13 @@ class EndpointServiceTest {
       Endpoint ep = new Endpoint();
       String[] ips = {"10.0.0.1"};
       when(endpointRepository.findByHostnameAndAtleastOneIp(
-              "host1", ips, TenantContext.getCurrentTenant()))
+              "host1", ips, Tenant.DEFAULT_TENANT_UUID))
           .thenReturn(List.of(ep));
 
       // -------- Act --------
       List<Endpoint> result =
           endpointService.findEndpointByHostnameAndAtLeastOneIp(
-              "host1", ips, TenantContext.getCurrentTenant());
+              "host1", ips, Tenant.DEFAULT_TENANT_UUID);
 
       // -------- Assert --------
       assertEquals(1, result.size());
