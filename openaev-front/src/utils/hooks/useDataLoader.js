@@ -5,6 +5,7 @@ import { DATA_DELETE_SUCCESS } from '../../constants/ActionTypes';
 import { store } from '../../store';
 import { buildUri } from '../Action';
 import { ingestBulkOperation } from '../bulkOperations';
+import { openSharedStream } from '../sse/SharedEventSource';
 import { SseActionBatcher } from '../sse/SseActionBatcher';
 import { evaluateWatchdogTick } from '../sse/watchdogPolicy';
 
@@ -171,7 +172,7 @@ const useDataLoader = (loader = () => {}, refetchArg = []) => {
     // before the first ping of the new connection arrives.
     lastPingDate = new Date().getTime();
     lastWatchdogTickAt = new Date().getTime();
-    sseClient = new EventSource(buildUri('/api/stream'), { withCredentials: true });
+    sseClient = openSharedStream(buildUri('/api/stream'));
     autoReConnectIntervalId = setInterval(() => {
       if (listeners.size === 0) {
         clearInterval(autoReConnectIntervalId);

@@ -1,0 +1,220 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { SharedEventSource } from '../../../utils/sse/SharedEventSource';
+
+const STREAM_URL = '/api/tenants/t1/stream';
+
+// Lets the queued microtasks and timers of the fakes run.
+const flush = async () => {
+  for (let i = 0; i < 5; i += 1) {
+    // eslint-disable-next-line no-await-in-loop
+    await new Promise(resolve => setTimeout(resolve, 0));
+  }
+};
+
+class FakeEventSource {
+  static instances: FakeEventSource[] = [];
+
+  readonly url: string;
+
+  closed = false;
+
+  onerror: ((event: Event) => void) | null = null;
+
+  private readonly listeners = new Map<string, ((event: MessageEvent) => void)[]>();
+
+  constructor(url: string) {
+    this.url = url;
+    FakeEventSource.instances.push(this);
+  }
+
+  addEventListener(type: string, listener: (event: MessageEvent) => void) {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+  }
+
+  emit(type: string, data?: string) {
+    this.listeners.get(type)?.forEach(listener => listener(new MessageEvent(type, { data })));
+  }
+
+  close() {
+    this.closed = true;
+  }
+}
+
+// In-memory BroadcastChannel: delivers asynchronously to every other open channel of the same name.
+class FakeBroadcastChannel {
+  static open = new Set<FakeBroadcastChannel>();
+
+  readonly name: string;
+
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+
+  constructor(name: string) {
+    this.name = name;
+    FakeBroadcastChannel.open.add(this);
+  }
+
+  postMessage(data: unknown) {
+    FakeBroadcastChannel.open.forEach((other) => {
+      if (other !== this && other.name === this.name) {
+        queueMicrotask(() => {
+          if (FakeBroadcastChannel.open.has(other)) other.onmessage?.({ data });
+        });
+      }
+    });
+  }
+
+  close() {
+    FakeBroadcastChannel.open.delete(this);
+  }
+}
+
+interface LockOptions {
+  ifAvailable?: boolean;
+  signal?: AbortSignal;
+}
+type LockCallback = (lock: { name: string } | null) => unknown;
+
+// Exclusive Web Locks: one holder per name, a FIFO queue of waiters, callbacks always run asynchronously.
+class FakeLockManager {
+  private readonly held = new Set<string>();
+
+  private readonly queues = new Map<string, (() => void)[]>();
+
+  request(name: string, options: LockOptions, callback: LockCallback): Promise<unknown> {
+    if (!this.held.has(name)) return this.hold(name, callback);
+    if (options.ifAvailable) return Promise.resolve().then(() => callback(null));
+    return new Promise((resolve, reject) => {
+      const grant = () => {
+        this.hold(name, callback).then(resolve, reject);
+      };
+      this.queues.set(name, [...(this.queues.get(name) ?? []), grant]);
+      options.signal?.addEventListener('abort', () => {
+        this.queues.set(name, (this.queues.get(name) ?? []).filter(waiter => waiter !== grant));
+        reject(new DOMException('Aborted', 'AbortError'));
+      });
+    });
+  }
+
+  private async hold(name: string, callback: LockCallback) {
+    this.held.add(name);
+    try {
+      await Promise.resolve();
+      return await callback({ name });
+    } finally {
+      this.held.delete(name);
+      const next = this.queues.get(name)?.shift();
+      next?.();
+    }
+  }
+}
+
+describe('SharedEventSource', () => {
+  beforeEach(() => {
+    FakeEventSource.instances = [];
+    FakeBroadcastChannel.open.clear();
+    vi.stubGlobal('EventSource', FakeEventSource);
+    vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);
+    vi.stubGlobal('navigator', { locks: new FakeLockManager() });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  // Simulates one browser tab: its stream plus everything it received, by event type.
+  const openTab = (types: string[], url = STREAM_URL) => {
+    const received: Record<string, (string | undefined)[]> = {};
+    const stream = new SharedEventSource(url);
+    types.forEach((type) => {
+      received[type] = [];
+      stream.addEventListener(type, event => received[type].push(event.data));
+    });
+    return {
+      stream,
+      received,
+    };
+  };
+
+  it('given two tabs on the same stream, should open a single EventSource and deliver its events to both', async () => {
+    // Arrange
+    const leader = openTab(['open', 'message']);
+    await flush();
+    const follower = openTab(['open', 'message']);
+    await flush();
+
+    // Act
+    FakeEventSource.instances[0].emit('open');
+    FakeEventSource.instances[0].emit('message', '{"id":"1"}');
+    await flush();
+
+    // Assert
+    expect(FakeEventSource.instances).toHaveLength(1);
+    expect(leader.received.message).toEqual(['{"id":"1"}']);
+    expect(follower.received.message).toEqual(['{"id":"1"}']);
+    expect(follower.received.open.length).toBeGreaterThan(0);
+  });
+
+  it('given a tab joining a live stream, should get an open event so it loads its data', async () => {
+    // Arrange
+    openTab(['open']);
+    await flush();
+
+    // Act
+    const follower = openTab(['open']);
+    await flush();
+
+    // Assert
+    expect(FakeEventSource.instances).toHaveLength(1);
+    expect(follower.received.open).toHaveLength(1);
+  });
+
+  it('given an event type only a follower listens to, should still relay it', async () => {
+    // Arrange
+    openTab(['message']);
+    await flush();
+    const follower = openTab(['attack-path-version']);
+    await flush();
+
+    // Act
+    FakeEventSource.instances[0].emit('attack-path-version', '42');
+    await flush();
+
+    // Assert
+    expect(follower.received['attack-path-version']).toEqual(['42']);
+  });
+
+  it('given the leader closes its stream, should hand the connection over to the follower', async () => {
+    // Arrange
+    const leader = openTab(['message']);
+    await flush();
+    const follower = openTab(['message']);
+    await flush();
+
+    // Act
+    leader.stream.close();
+    await flush();
+    FakeEventSource.instances[1].emit('message', 'after-handover');
+    await flush();
+
+    // Assert
+    expect(FakeEventSource.instances).toHaveLength(2);
+    expect(FakeEventSource.instances[0].closed).toBe(true);
+    expect(FakeEventSource.instances[1].closed).toBe(false);
+    expect(follower.received.message).toEqual(['after-handover']);
+    expect(leader.received.message).toEqual([]);
+  });
+
+  it('given tabs on different tenants, should open one stream per tenant', async () => {
+    // Arrange & Act
+    openTab(['message'], '/api/tenants/t1/stream');
+    openTab(['message'], '/api/tenants/t2/stream');
+    await flush();
+
+    // Assert
+    expect(FakeEventSource.instances.map(source => source.url)).toEqual([
+      '/api/tenants/t1/stream',
+      '/api/tenants/t2/stream',
+    ]);
+  });
+});
