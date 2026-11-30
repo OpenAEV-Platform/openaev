@@ -88,8 +88,8 @@ Rejected: a marking carried in `Pair` / `WorkflowStateEntries.Input.values`. `Pa
      on every local delta (`WorkflowStateStore.append` takes it; `insertInputs` / `insertCorrelated` merge by union, H8).
    - **Read side**: `WorkflowStateStore.load` and the raw projections (`RawWorkflowStateInput`,
      `RawWorkflowStateEntry`) also return `marking_ids`; `WorkflowStateEntries` keeps them in a side map keyed by
-     `(key, value)`. `tryAddBatch` unions the markings of `comboPairs`; the filter contribution (H9) is one
-     aggregate query over the keys of the filter leaves; the target asset markings are added in
+     `(key, value)`. `tryAddBatch` unions the markings of `comboPairs`; the filter contribution (H9) is a union over the
+     entries `fetchFilterContext` already loads for the filter keys (no extra query, section 5); the target asset markings are added in
      `expandTargetBatches`, next to `addTargetToInput`: `asset.getMarkingIds()` for an ASSET target, and for a MANUAL
      target the markings of the global entries holding that IP (H12; `ScopeService` returns them with the manual
      targets, one aggregate read). The queue consumer must run at system clearance for the `Asset` entities to be
@@ -107,15 +107,15 @@ Done (see section 2): consumed entries, finding upsert, writers under a restrict
 marking definition delete (`isAssigned` and schema-driven scrub), the clearance of the engine paths, `getValidAssets`,
 asset deletion.
 
-- [ ] **Filter contribution (H9)**: confirm which keys the filter leaves read (`collectFilterKeyNames`) and that the aggregate query is a single statement per step evaluation.
+- [x] **Filter contribution (H9)** (checked 2026-11-30): `ConditionService.fetchFilterContext` (line 1197) already loads the input values of the filter leaf keys (`collectFilterKeyNames`), from the local and the global pool: `loadLocalEntries(..., keys, false, false)` and `loadGlobalEntries(..., keys, false)`, two statements. H9 needs **no separate aggregate query**: once the projections carry `marking_ids`, the contribution is a union over the entries already loaded. Still to confirm in slice 5: where `fetchFilterContext` is called, and what `resolveConditionKeyNames` returns for non-data keys (`EXECUTION_TIME`, `STEP_TEMPLATE_ID`), which carry no marking.
 - [x] **System clearance in the engine path**: `StepEventService.handleReadyStepEvent` runs in `tenantTx.execute`, and `QueueChainingJob` calls `setScopeOnCurrentTransaction`, which also sets the system marking scope (`setMarkingScope(systemClearance(...))`). So `getValidAssets` reads RED assets and their `marking_ids`. Only an evaluation started by an HTTP request (`WorkflowService`, `createReadySteps(step, run, null)`) runs at the caller's clearance: it can only drop RED asset targets (fail-closed), never mislabel, because `workflow_state_entries` is not filtered (H4). A dropped target has no committed hash, so a later evaluation readies it.
 - [x] **`getValidAssets`**: authored scope only (`ALLOWLIST` rules by asset id and by asset group, minus the denylist). No discovered asset, so H12 needs nothing more for ASSET targets.
-- [ ] **The primary-key lookup is filtered** (`findByIdAndSimulationId`): by construction (same inspector, `writePredicate` = `readPredicate`), but test it, copying `AttackPathGraphServiceExecutionDetailTenantScopeTest`.
-- [ ] **Activation**: the prod default (`application.properties:693`) is `assets` only. Adding the two tables there activates them on every deployment with the MARKING flag. Check that the tests pinning `assets` (`PinnedActiveTablesFixtures`, `MarkingCoexistsWithTenantV1Test`, the `@TestPropertySource` ones) do not depend on the exact list, and that the integration tests of this PR pin the three-table list themselves.
+- [ ] **The primary-key lookup is filtered** (`findByIdAndSimulationId`): by construction (same inspector, `writePredicate` = `readPredicate`). Not a pre-check: write the test in slice 7, copying `AttackPathGraphServiceExecutionDetailTenantScopeTest`.
+- [x] **Activation** (checked 2026-11-30): the tests pin `assets` themselves, in `src/test/resources/application.properties:254` and in six `@TestPropertySource` classes (`AssetLinkMarkingIsolationTest`, `AssetMarkingIsolationTest`, `PinnedActiveTablesFixtures`, `NotificationMarkingClearanceTenantScopeTest`, `CapabilityDecisionTenantTest`, `InjectVisibleStatusTest`). Changing the prod default at `application.properties:693` does not affect them. `MarkedTables.restrictTo` throws at startup when a listed table has no `marking_ids` column, so the migration and the config change must land together (slice 1). `PinnedActiveTablesFixtures` guards the tenant list, not the marking list. Not read: `MarkingCoexistsWithTenantV1Test`. The integration tests of this PR pin the three-table list themselves. Note for reviewers: `MarkingDerivedTables` filters derived tables live from the marked row ("nothing is copied"); this design deliberately differs (stored snapshot, H1) because the attack-path rows have no foreign key to `assets`.
 - [x] **Scrub and `isAssigned` cost** (H15): they scan every new table in full. Keep the `COALESCE` shape (it is the one the `assets` expression GIN index serves); do not rewrite the queries.
 - [x] **Asset deletion code**: nothing outside the attack-path services touches `attackpath_*` (only `StepEventService`, the ingestion, graph and seed services, and the model); no foreign key to `assets`.
-- [ ] **Seed services**: `AttackPathSeedService` and `AttackPathCausalSeedService` also write attack-path rows (not read yet). They write no marking, i.e. unmarked rows. Confirm that they only produce synthetic data, otherwise they need the same stamping.
-- [ ] **Migration timestamp**: later than `V6_20261126110000000` (the latest on `origin/main` on 2026-11-27); re-check at PR time.
+- [x] **Seed services** (checked 2026-11-30): both write synthetic data, so unmarked rows are fine and no stamping is needed. `AttackPathSeedService` uses batched raw JDBC with explicit column lists (the new nullable column needs no change). `AttackPathCausalSeedService` writes through `executionRepository.save` and `AttackPathFindingWriter.insertFindings` (lines 177 and 322): it must be updated only to compile with the new `FindingRow` / `insertFindings` signature (pass no marking).
+- [x] **Migration timestamp** (checked 2026-11-30 after `git fetch`): the latest on `origin/main` is `V6_20261129080000000`. The new migration must be later; re-check at PR time.
 
 ## 6. Events and known limits
 
@@ -176,10 +176,26 @@ Slices (each reviewable alone): (1) migration + columns + `active-tables` for th
 **Size**: the schema, the writers and the read side are small. The engine part (side map on the read side, merge by
 union on the state inserts, copy to local states, filter contribution) is the heavy one: L.
 
-## 9. Open questions
+## 9. Pre-task checks and scope (2026-11-30)
 
-None. Decided: filter contribution pool-wide per key (H9), plain union (H10), no backfill (H11), manual targets (H12),
-`isAssigned` keeps counting snapshot rows (H13), union on the finding upsert (H14), no new index (H15).
+### Checks
 
-Left before coding: the unchecked items of section 5 (filter keys, the primary-key lookup test, activation and the
-tests that pin `assets`, the seed services, the migration timestamp at PR time).
+- **#10005** `feat(findings): chunk 6 connect the finding process to the new management`: may touch the finding ingestion changed in slice 6.
+
+### Files in scope
+
+Paths marked "confirm" come from the brainstorm or a grep and are not opened yet.
+
+| Area | Files |
+|---|---|
+| New | Migration `V6_<later than 20261129080000000>__Add_marking_ids_to_attack_path_and_workflow_state.java` (three nullable `text[]` columns, rule 5 of `migration.instructions.md` for `workflow_state_entries`); the pure `union` helper (location to decide) and its unit test; integration tests (section 8); guard test (`workflow_state_entries` never in `active-tables`); primary-key lookup test |
+| Model (`openaev-model`) | `AttackPathExecution` and `AttackPathFinding` entities (confirm paths): `marking_ids` field. `WorkflowStateEntry`, `WorkflowStateEntries` (side map), `RawWorkflowStateInput`, `RawWorkflowStateEntry`: carry the marking. `WorkflowStateEntryRepository`: inserts merge by union (H8), native-query justification comments per `orm.instructions.md` |
+| Engine (`openaev-api`) | `WorkflowStateStore` (append and load with markings), `WorkflowStateService.syncState` (stamp global and local deltas), `InjectExecutionStep.processOutputAndStateSync`, `ConditionService` (`tryAddBatch` union, filter contribution from `fetchFilterContext`), `ScopeService` (marking data with the manual targets), `expandTargetBatches` (target contribution, location to confirm), `_chaining_markings` baked in the step data |
+| Attack-path writers | `AttackPathExecutionIngestionService.onRun`, `AttackPathFindingIngestionService.copy` / `copyOutputs`, `AttackPathFindingWriter` (column and union in the conflict branch), `AttackPathCausalSeedService` (signature only) |
+| Config and docs | `application.properties:693` -> `assets,attackpath_execution,attackpath_finding`; `docs/` marking page or a follow-up doc issue; this file |
+| Not touched | Frontend, `api-types.d.ts`, search index, `Finding` entity, Findings tab |
+
+### To settle before coding
+
+1. Link the PR to #9975 (`Closes #9975`)
+2. Read the diffs of #10005 for overlap
