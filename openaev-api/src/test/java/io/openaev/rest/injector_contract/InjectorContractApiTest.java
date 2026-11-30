@@ -355,30 +355,31 @@ public class InjectorContractApiTest extends IntegrationTest {
       @Test
       @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
       @DisplayName("Updating contract links the vulnerabilities whatever the case of their ext IDs")
-      void updateContractWithExtVulnIdsInAnyCaseLinksTheSameVulnerabilities() throws Exception {
-        // Arrange: the stored ids are "CVE-" followed by lower case characters
-        Vulnerability lowerCased =
-            vulnerabilityComposer
-                .forVulnerability(
-                    VulnerabilityFixture.createVulnerabilityInput(
-                        VulnerabilityFixture.getRandomExternalVulnerabilityId()))
-                .persist()
-                .get();
-        Vulnerability upperCased =
-            vulnerabilityComposer
-                .forVulnerability(
-                    VulnerabilityFixture.createVulnerabilityInput(
-                        VulnerabilityFixture.getRandomExternalVulnerabilityId()))
-                .persist()
-                .get();
+      void updateContractWithExtVulnIdsInAnyCaseLinksOnlyTheMatchingVulnerabilities()
+          throws Exception {
+        // Arrange: ids stored in genuinely different cases, a vulnerability that must stay out,
+        // and the same id as a linked one in another tenant
+        Vulnerability storedUpperSentLower =
+            persistVulnerability("CVE-" + UUID.randomUUID().toString().toUpperCase());
+        Vulnerability storedLowerSentUpper =
+            persistVulnerability("cve-" + UUID.randomUUID().toString().toLowerCase());
+        Vulnerability storedLowerSentAsStored =
+            persistVulnerability("cve-" + UUID.randomUUID().toString().toLowerCase());
+        Vulnerability unrelated =
+            persistVulnerability(VulnerabilityFixture.getRandomExternalVulnerabilityId());
+        Tenant otherTenant = tenantHelper.createTenant("other-tenant-vulnerabilities");
+        Vulnerability sameIdInOtherTenant =
+            persistVulnerabilityInTenant(storedUpperSentLower.getExternalId(), otherTenant);
         em.flush();
+        em.clear();
 
         InjectorContractUpdateInput input = new InjectorContractUpdateInput();
         input.setContent("{\"fields\":[], \"arbitrary_field\": \"test\"}");
         input.setVulnerabilityExternalIds(
             List.of(
-                lowerCased.getExternalId().toLowerCase(),
-                upperCased.getExternalId().toUpperCase()));
+                storedUpperSentLower.getExternalId().toLowerCase(),
+                storedLowerSentUpper.getExternalId().toUpperCase(),
+                storedLowerSentAsStored.getExternalId()));
 
         // Act
         String response =
@@ -394,11 +395,32 @@ public class InjectorContractApiTest extends IntegrationTest {
                 .getResponse()
                 .getContentAsString();
 
-        // Assert
+        // Assert: exactly the three matching vulnerabilities of the contract's tenant
         assertThatJson(response)
             .when(Option.IGNORING_ARRAY_ORDER)
             .node("injector_contract_vulnerabilities")
-            .isEqualTo(mapper.writeValueAsString(List.of(lowerCased.getId(), upperCased.getId())));
+            .isEqualTo(
+                mapper.writeValueAsString(
+                    List.of(
+                        storedUpperSentLower.getId(),
+                        storedLowerSentUpper.getId(),
+                        storedLowerSentAsStored.getId())));
+        assertThat(response)
+            .doesNotContain(unrelated.getId())
+            .doesNotContain(sameIdInOtherTenant.getId());
+      }
+
+      private Vulnerability persistVulnerability(String externalId) {
+        return vulnerabilityComposer
+            .forVulnerability(VulnerabilityFixture.createVulnerabilityInput(externalId))
+            .persist()
+            .get();
+      }
+
+      private Vulnerability persistVulnerabilityInTenant(String externalId, Tenant tenant) {
+        Vulnerability vulnerability = VulnerabilityFixture.createVulnerabilityInput(externalId);
+        vulnerability.setTenant(tenant);
+        return vulnerabilityComposer.forVulnerability(vulnerability).persist().get();
       }
     }
 
