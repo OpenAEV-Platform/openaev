@@ -146,6 +146,7 @@ Known limits, to state in the PR description (with a follow-up issue each):
 - Search index and dashboards (S4).
 - Live re-check or re-stamp when an asset's marking changes (options B and C, follow-up).
 - Filter contribution limited to the entries that matched (H9 follow-up).
+- A value produced by both a RED and a GREEN asset: the shared state entry is `{RED}` (H8 union) and hides the GREEN branch. Follow-up described in section 10.
 
 ## 8. Tests and slicing
 
@@ -199,3 +200,52 @@ Paths marked "confirm" come from the brainstorm or a grep and are not opened yet
 
 1. Link the PR to #9975 (`Closes #9975`)
 2. Read the diffs of #10005 for overlap
+
+## 10. TODO after this issue: a value produced by both a RED and a GREEN asset
+
+Decided: this PR keeps H8 as written (union, entries never split). This section records what a follow-up issue
+will need. Nothing here is built in this PR.
+
+### The case
+
+A RED asset and a GREEN asset both discover port 445. `workflow_state_entries` is keyed by value only (ADR-011,
+`uq_wse_input`), so there is one entry. H8 stamps the union, so the entry is `{RED}` once the RED step has written
+it. A step that consumes 445 inherits `{RED}` and is hidden from a GREEN reader, although the GREEN asset found the
+same value. What we want: the RED path stays hidden, the GREEN path continues and a GREEN reader sees it.
+
+### Why splitting the entries is not enough
+
+The anti-replay hash of a consumed combination is value-only (`ConditionService.comboIdentity`, then
+`ChainingHashUtils.hashCombo`). The step runs once per value, with whichever marking the entry had at the first
+evaluation. The run is evaluated right after each event commits (`StepEventService.evaluateAfterCommit`), so if the
+RED write comes first, the step has already run as `{RED}` and its hash blocks a second run for the GREEN branch.
+
+### What the follow-up needs
+
+| # | Piece | Detail |
+|---|---|---|
+| 1 | Entry marking | Either (A) one row per (value, marking): the marking joins `uq_wse_input` and `uq_wse_correlated`, which means new unique indexes built `CONCURRENTLY` on the whole table and the old ones dropped (ADR-023), inserts back to `DO NOTHING`, and a read side that keeps only the minimal markings per value; or (B) one row per value with the least restrictive marking, updated only when strictly less restrictive (`existing @> new AND existing <> new`, or new empty): no index change, a marking only decreases, so few updates. B is the cheaper start; A is needed only if one value must keep several incomparable markings (RED and AMBER, neither dominating), which is rare. Today's H8 union is replaced by either |
+| 2 | Marking in the execution hash | Append the combo marking to `hashCombo` only when it is non-empty, so unmarked combinations keep today's hash (its format must never change). When a value's marking drops from `{RED}` to `{}`, the combination gets a new hash and the step runs again, marked `{}`: that run is the one the GREEN reader sees. The `{RED}` run stays hidden |
+| 3 | Dominance on the read side | For one value keep only the minimal markings (`{}` dominates everything). `{}` plus `{RED}` gives one combination, `{}`: no second run when GREEN wrote first |
+| 4 | Tests | RED then GREEN: two runs, the first hidden from GREEN, the second visible. GREEN then RED: one run, visible. Legacy unmarked hash unchanged. Incomparable markings (RED, AMBER) |
+
+### Cost and risks to decide before building
+
+- **Duplicate execution.** In the order RED then GREEN, the same step runs twice on the same targets: a duplicate
+  inject with its traces and expectations. `expandTargetBatches` runs one inject per scoped asset, so the repeat is
+  one run per target if the target is part of the hash (the `commitHashes` javadoc says "or per-target
+  combinations"; not traced yet).
+- **Cascade.** The repeat produces the same values with the lower marking, so downstream entries drop too and their
+  consumers run again: the duplicate can propagate along the whole branch. Bound it, or accept it explicitly.
+- **Database cost is small** for B (a few extra `DO UPDATE`). For A it is dominated by the index rebuild on the
+  write-hot table. Nothing here is measured; the figures of ADR-011 are estimates too.
+- **Alternative without a second run**: re-stamp the first run's rows to `{}`. It needs downstream re-propagation,
+  already rejected for #8555 (options B and C of section 7).
+
+### What to keep compatible in this PR
+
+- `marking_ids` stays a nullable `text[]`, null or empty = unmarked.
+- All marking reads and writes of the state go through `WorkflowStateStore` and one lookup (the `(key, value)` side
+  map of section 4), so the follow-up replaces one implementation, not its callers.
+- The hash format does not change in this PR.
+- State the limit in the PR description and link the follow-up issue.
