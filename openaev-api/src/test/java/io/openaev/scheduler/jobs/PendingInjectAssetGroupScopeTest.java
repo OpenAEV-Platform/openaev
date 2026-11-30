@@ -18,7 +18,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 
 /**
  * {@code InjectsFinalizationJob.handlePendingInject} resolves the agents of every pending inject,
@@ -38,7 +37,6 @@ import org.springframework.test.context.TestPropertySource;
  * transaction, so seeding goes through an auto-committing {@link JdbcTemplate} and is swept
  * explicitly.
  */
-@TestPropertySource(properties = "openaev.tenant.active-tables=asset_groups")
 @WithMockUser(isAdmin = true)
 @DisplayName("resolving an inject's asset group needs a tenant scope, and the job has none")
 class PendingInjectAssetGroupScopeTest extends IntegrationTest {
@@ -89,7 +87,7 @@ class PendingInjectAssetGroupScopeTest extends IntegrationTest {
   @DisplayName("with no scope the lookup throws, which is what stops the finalization job")
   void unscopedLookupThrows() {
     // Asserted, not described: if this ever stops throwing, either the scope handling changed or
-    // the table left active-tables, and handlePendingInject's scoping must be revisited.
+    // the table is ungated, and handlePendingInject's scoping must be revisited.
     assertThrows(
         ElementNotFoundException.class,
         () -> assetGroupService.assetsFromAssetGroup(assetGroupId),

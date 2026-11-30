@@ -151,7 +151,13 @@ public class SentinelOneExecutorIntegration extends Integration {
             openAEVConfig);
     sentinelOneExecutorService =
         new SentinelOneExecutorService(
-            executor, client, endpointService, agentService, assetGroupService, tenantTx);
+            executor,
+            client,
+            endpointService,
+            agentService,
+            assetGroupService,
+            tenantTx,
+            executorService);
 
     sentinelOneGarbageCollectorService =
         new SentinelOneGarbageCollectorService(

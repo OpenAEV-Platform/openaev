@@ -732,8 +732,9 @@ class StixApiTest extends IntegrationTest {
           inject
               .getDescription()
               .contains(
-                  "This placeholder is disabled because the Vulnerability CVE-2023-48788 is currently not covered. "
-                      + "Please add the contracts related to this vulnerability."));
+                  "This placeholder is disabled because the Vulnerability CVE-2023-48788 is"
+                      + " currently not covered: no affected product or version range is stored"
+                      + " for it (the NVD collector sends them)."));
     }
 
     @Test

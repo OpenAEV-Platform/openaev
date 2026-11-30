@@ -428,6 +428,50 @@ public class MdeExecutorServiceTest {
     assertFalse(input.getLastSeen().isBefore(beforeRun));
   }
 
+  @Test
+  @DisplayName("given a successful sync pass, should record the executor heartbeat")
+  void given_successfulSync_should_recordHeartbeat() {
+    // Arrange
+    when(config.getDeviceGroup()).thenReturn(DEVICE_GROUP_ID);
+    when(client.devices(DEVICE_GROUP_ID)).thenReturn(List.of(mdeDevice));
+    mdeExecutorService.setExecutor(mdeExecutor);
+
+    // Act
+    mdeExecutorService.run();
+
+    // Assert: the built-in executor never re-registers, the sync pass is its only heartbeat.
+    verify(executorService).heartbeat(mdeExecutor);
+  }
+
+  @Test
+  @DisplayName("given a successful pass with no device, should still record the heartbeat")
+  void given_noDevice_should_recordHeartbeat() {
+    // Arrange
+    when(client.devicesAll()).thenReturn(List.of());
+    mdeExecutorService.setExecutor(mdeExecutor);
+
+    // Act
+    mdeExecutorService.run();
+
+    // Assert
+    verify(executorService).heartbeat(mdeExecutor);
+  }
+
+  @Test
+  @DisplayName("given a failing sync pass, should not record the heartbeat")
+  void given_failingSync_should_notRecordHeartbeat() {
+    // Arrange
+    when(config.getDeviceGroup()).thenReturn(DEVICE_GROUP_ID);
+    when(client.devices(DEVICE_GROUP_ID)).thenThrow(new IllegalStateException("MDE unreachable"));
+    mdeExecutorService.setExecutor(mdeExecutor);
+
+    // Act
+    mdeExecutorService.run();
+
+    // Assert: a failing executor goes stale so the health check still raises it.
+    verify(executorService, never()).heartbeat(any());
+  }
+
   @SuppressWarnings("unchecked")
   private List<AgentRegisterInput> captureSyncedInputs() {
     ArgumentCaptor<List<AgentRegisterInput>> inputsCaptor = ArgumentCaptor.forClass(List.class);

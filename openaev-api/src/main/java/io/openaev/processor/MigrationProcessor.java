@@ -1,8 +1,9 @@
 package io.openaev.processor;
 
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
+import io.openaev.database.audit.BaseEvent;
+import io.openaev.database.model.Base;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.TenantRepository;
 import io.openaev.multitenancy.DependenciesManager;
@@ -66,7 +67,6 @@ public class MigrationProcessor implements DependenciesManager {
             .sorted(Comparator.comparing(Processable::getSortKey))
             .toList();
     for (Tenant tenant : tenants) {
-      TenantContext.setCurrentTenant(tenant.getId());
       TxCtx ctx = TxCtx.forTenant(tenant.getId());
       long processed;
       if (TransactionSynchronizationManager.isActualTransactionActive()) {
@@ -74,8 +74,10 @@ public class MigrationProcessor implements DependenciesManager {
         // uncommitted Tenant row. Join it (setScopeOnCurrentTransaction) and run every
         // processable inline, never executeNew() — see
         // TenantScopedTransaction#setScopeOnCurrentTransaction's javadoc for why REQUIRES_NEW
-        // breaks FK-constrained writes here.
+        // breaks FK-constrained writes here. The tenant creation is a request on a route that
+        // names no tenant: its entity events take the new tenant.
         tenantTx.setScopeOnCurrentTransaction(ctx);
+        BaseEvent.attributeRequestEventsTo(tenant.getId(), Base.class);
         processed =
             allProcessables.stream()
                 .filter(
@@ -102,8 +104,6 @@ public class MigrationProcessor implements DependenciesManager {
   public void createDependencyForTenant(Tenant tenant) throws DependenciesManagerException {
     log.info("Tenant {} created — migrations and datapacks init", tenant.getId());
     try {
-      // Do NOT cleanup TenantContext here — subsequent DependenciesManagers (e.g. ManagerFactory)
-      // rely on TenantContext being set to the new tenant after this method returns.
       init(List.of(tenant));
     } catch (Exception e) {
       throw new DependenciesManagerException(

@@ -152,7 +152,14 @@ public class CrowdStrikeExecutorIntegration extends Integration {
             openAEVConfig);
     crowdStrikeExecutorService =
         new CrowdStrikeExecutorService(
-            executor, client, config, endpointService, agentService, assetGroupService, tenantTx);
+            executor,
+            client,
+            config,
+            endpointService,
+            agentService,
+            assetGroupService,
+            tenantTx,
+            executorService);
     crowdStrikeGarbageCollectorService =
         new CrowdStrikeGarbageCollectorService(
             config, crowdStrikeExecutorContextService, agentService, executor, tenantTx);

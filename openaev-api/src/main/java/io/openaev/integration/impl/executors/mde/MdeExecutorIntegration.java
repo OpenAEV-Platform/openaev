@@ -148,7 +148,14 @@ public class MdeExecutorIntegration extends Integration {
             openAEVConfig);
     mdeExecutorService =
         new MdeExecutorService(
-            executor, client, config, endpointService, agentService, assetGroupService, tenantTx);
+            executor,
+            client,
+            config,
+            endpointService,
+            agentService,
+            assetGroupService,
+            tenantTx,
+            executorService);
 
     Integer registerInterval = this.config.getApiRegisterInterval();
     long registerIntervalSeconds =

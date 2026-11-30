@@ -4,10 +4,13 @@ import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.AgentStatus;
 import io.openaev.database.model.BaseConnectorEntity;
+import io.openaev.database.model.Tenant;
+import io.openaev.database.model.TenantIdBase;
 import io.openaev.database.repository.AgentRepository;
 import io.openaev.database.repository.CollectorRepository;
 import io.openaev.database.repository.ExecutorRepository;
 import io.openaev.database.repository.InjectorRepository;
+import io.openaev.database.repository.TenantRepository;
 import io.openaev.healthcheck.dto.HealthCheck;
 import io.openaev.injectors.email.service.ImapService;
 import io.openaev.injectors.email.service.SmtpService;
@@ -35,14 +38,19 @@ import org.springframework.stereotype.Component;
  * <pre>
  * {"schema_version": 1,
  *  "healthchecks": [{"type": "smtp", "status": "ERROR", "count": 1}],
- *  "integrations": [{"id", "name", "kind": "injector" | "collector" | "executor", "updated_at"}],
- *  "agents": {"total": int, "offline": int}}
+ *  "integrations": [{"id", "name", "kind": "injector" | "collector" | "executor", "updated_at",
+ *                    "tenant_id", "tenant_name"}],
+ *  "agents": {"total": int, "offline": int,
+ *             "tenants": [{"tenant_id", "tenant_name", "total": int, "offline": int}]}}
  * </pre>
  *
- * <p>Counts and heartbeats only: no tenant name, no asset, no finding content leaves the platform.
- * Built-in integrations are left out, their heartbeat is the backend's own. The reads span every
- * tenant ({@link TxCtx#allTenants()}): the registration is platform-wide. A snapshot that cannot be
- * read is {@code null}, and the registration goes out without it: it never blocks the heartbeat.
+ * <p>Counts, heartbeats and tenant names only: no asset and no finding content leaves the platform.
+ * The tenant id and name are sent so XTM One names the tenant of each finding (decision of the CEO,
+ * 29 Nov 2026); the keys are additive to format 1, an older XTM One ignores them. Built-in
+ * integrations are left out, their heartbeat is the backend's own. The reads span every tenant
+ * ({@link TxCtx#allTenants()}): the registration is platform-wide, and each integration is sent
+ * once per tenant, never merged across tenants. A snapshot that cannot be read is {@code null}, and
+ * the registration goes out without it: it never blocks the heartbeat.
  */
 @Component
 @RequiredArgsConstructor
@@ -60,6 +68,7 @@ public class XtmOneHealthSnapshot {
   private final CollectorRepository collectorRepository;
   private final ExecutorRepository executorRepository;
   private final AgentRepository agentRepository;
+  private final TenantRepository tenantRepository;
   private final SmtpService smtpService;
   private final ImapService imapService;
 
@@ -78,11 +87,9 @@ public class XtmOneHealthSnapshot {
       tenantTx.execute(
           TxCtx.allTenants(),
           () -> {
-            snapshot.put("integrations", integrations());
-            Map<String, Object> agents = new LinkedHashMap<>();
-            agents.put("total", agentRepository.count());
-            agents.put("offline", agentRepository.countByStatus(AgentStatus.INACTIVE));
-            snapshot.put("agents", agents);
+            Map<String, String> tenantNames = tenantNames();
+            snapshot.put("integrations", integrations(tenantNames));
+            snapshot.put("agents", agents(tenantNames));
             return null;
           });
       return snapshot;
@@ -114,20 +121,31 @@ public class XtmOneHealthSnapshot {
     return check;
   }
 
+  /** The name of each live tenant by id. */
+  Map<String, String> tenantNames() {
+    Map<String, String> names = new HashMap<>();
+    for (Tenant tenant : tenantRepository.findAllByDeletedAtIsNull()) {
+      names.put(tenant.getId(), tenant.getName());
+    }
+    return names;
+  }
+
   /**
-   * External integrations with their last heartbeat, one entry per id (an integration registered in
-   * several tenants keeps its newest heartbeat), bounded at {@link #MAX_INTEGRATIONS}.
+   * External integrations with their last heartbeat, one entry per id and tenant (the same
+   * integration in two tenants is two entries, so a silent one is never hidden by a live one),
+   * bounded at {@link #MAX_INTEGRATIONS}.
    */
-  List<Map<String, Object>> integrations() {
+  List<Map<String, Object>> integrations(Map<String, String> tenantNames) {
     Map<String, Map<String, Object>> byKey = new LinkedHashMap<>();
-    collect(byKey, "injector", injectorRepository.findAll(), i -> i.getUpdatedAt());
-    collect(byKey, "collector", collectorRepository.findAll(), c -> c.getUpdatedAt());
-    collect(byKey, "executor", executorRepository.findAll(), e -> e.getUpdatedAt());
+    collect(byKey, tenantNames, "injector", injectorRepository.findAll(), i -> i.getUpdatedAt());
+    collect(byKey, tenantNames, "collector", collectorRepository.findAll(), c -> c.getUpdatedAt());
+    collect(byKey, tenantNames, "executor", executorRepository.findAll(), e -> e.getUpdatedAt());
     return byKey.values().stream().limit(MAX_INTEGRATIONS).toList();
   }
 
-  private static <T extends BaseConnectorEntity> void collect(
+  private static <T extends BaseConnectorEntity & TenantIdBase> void collect(
       Map<String, Map<String, Object>> byKey,
+      Map<String, String> tenantNames,
       String kind,
       Iterable<T> entities,
       Function<T, Instant> heartbeat) {
@@ -136,24 +154,49 @@ public class XtmOneHealthSnapshot {
         .filter(entity -> entity.getId() != null)
         .forEach(
             entity -> {
-              String key = kind + ":" + entity.getId();
-              Instant updatedAt = heartbeat.apply(entity);
-              Map<String, Object> known = byKey.get(key);
-              if (known != null && !isNewer(updatedAt, (String) known.get("updated_at"))) {
-                return;
-              }
+              String tenantId = entity.getTenantId();
               Map<String, Object> entry = new HashMap<>();
               entry.put("id", entity.getId());
               entry.put("name", entity.getName() != null ? entity.getName() : entity.getId());
               entry.put("kind", kind);
+              Instant updatedAt = heartbeat.apply(entity);
               if (updatedAt != null) {
                 entry.put("updated_at", updatedAt.toString());
               }
-              byKey.put(key, entry);
+              putTenant(entry, tenantId, tenantNames);
+              byKey.putIfAbsent(kind + ":" + entity.getId() + ":" + tenantId, entry);
             });
   }
 
-  private static boolean isNewer(Instant candidate, String known) {
-    return candidate != null && (known == null || candidate.isAfter(Instant.parse(known)));
+  /** Agents of the platform, with the same counts per tenant. */
+  Map<String, Object> agents(Map<String, String> tenantNames) {
+    long total = 0;
+    long offline = 0;
+    List<Map<String, Object>> tenants = new ArrayList<>();
+    for (Object[] row : agentRepository.countPerTenantWithStatus(AgentStatus.INACTIVE)) {
+      long tenantTotal = ((Number) row[1]).longValue();
+      long tenantOffline = row[2] == null ? 0L : ((Number) row[2]).longValue();
+      total += tenantTotal;
+      offline += tenantOffline;
+      Map<String, Object> tenant = new LinkedHashMap<>();
+      putTenant(tenant, (String) row[0], tenantNames);
+      tenant.put("total", tenantTotal);
+      tenant.put("offline", tenantOffline);
+      tenants.add(tenant);
+    }
+    Map<String, Object> agents = new LinkedHashMap<>();
+    agents.put("total", total);
+    agents.put("offline", offline);
+    agents.put("tenants", tenants);
+    return agents;
+  }
+
+  private static void putTenant(
+      Map<String, Object> entry, String tenantId, Map<String, String> tenantNames) {
+    if (tenantId == null) {
+      return;
+    }
+    entry.put("tenant_id", tenantId);
+    entry.put("tenant_name", tenantNames.getOrDefault(tenantId, tenantId));
   }
 }
