@@ -1497,7 +1497,8 @@ public class AttackPathGraphService {
           injectStatusRepository.findStatusNamesAndExpectedAgentCountsByInjectIds(
               new HashSet<>(injectIdByStepId.values()))) {
         if (row[0] instanceof String injectId && row[1] instanceof ExecutionStatus status) {
-          storedByInjectId.put(injectId, new StoredStatus(status, (Integer) row[2]));
+          storedByInjectId.put(
+              injectId, new StoredStatus(status, (Integer) row[2], Boolean.TRUE.equals(row[3])));
         }
       }
     }

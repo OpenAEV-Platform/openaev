@@ -14,6 +14,7 @@ import io.openaev.integration.ComponentRequest;
 import io.openaev.integration.Manager;
 import io.openaev.integration.ManagerFactory;
 import io.openaev.rest.inject.output.AgentsAndAssetsAgentless;
+import io.openaev.rest.inject.service.AssetToExecute;
 import io.openaev.rest.inject.service.InjectService;
 import io.openaev.rest.inject.service.ResolvedAssetsToExecute;
 import io.openaev.service.EndpointService;
@@ -36,6 +37,7 @@ import org.springframework.stereotype.Service;
 public class ExecutionExecutorService {
 
   private static final String ASSET_NOT_TARGETED_MESSAGE = "Asset not targeted";
+  static final String SENT_TO_INJECTOR_MESSAGE = "Sent to the injector";
 
   private final ManagerFactory managerFactory;
   private final ExecutionTraceRepository executionTraceRepository;
@@ -285,6 +287,28 @@ public class ExecutionExecutorService {
         injectStatus,
         ExecutionTraceStatus.ASSET_CLEARANCE_RESTRICTED,
         agent -> ASSET_NOT_TARGETED_MESSAGE);
+  }
+
+  /**
+   * Dispatch to an injector, which reports one verdict over all the assets sent to it: counts them
+   * and writes one INFO trace naming each, so that a reader who cannot see one of them is shown
+   * NOT_VISIBLE ({@code InjectStatusUtils.visibleStatus}). The assets refused to the launcher are
+   * never scanned, so the verdict does not cover them: they get their ASSET_CLEARANCE_RESTRICTED
+   * trace and are not counted.
+   */
+  public void saveInjectorTargetsTraces(
+      ResolvedAssetsToExecute resolvedAssets, InjectStatus injectStatus) {
+    Set<Asset> clearedAssets =
+        new HashSet<>(
+            resolvedAssets.cleared().stream()
+                .map(AssetToExecute::asset)
+                .collect(Collectors.toMap(Asset::getId, asset -> asset, (first, same) -> first))
+                .values());
+    injectStatus.setExpectedAgentCount(clearedAssets.size());
+    injectStatusRepository.save(injectStatus);
+    saveAssetTraces(
+        clearedAssets, injectStatus, ExecutionTraceStatus.INFO, asset -> SENT_TO_INJECTOR_MESSAGE);
+    saveAssetsWithoutClearanceTraces(resolvedAssets.withoutClearance(), injectStatus);
   }
 
   /**
