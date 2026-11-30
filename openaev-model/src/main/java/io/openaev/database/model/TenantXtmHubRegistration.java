@@ -77,7 +77,7 @@ public class TenantXtmHubRegistration implements TenantBase {
   @JsonProperty("registration_available_news_feed_types")
   private String[] availableNewsFeedTypes = new String[0];
 
-    @ManyToOne(fetch = FetchType.LAZY)
+  @ManyToOne(fetch = FetchType.LAZY)
   @JoinColumn(name = "tenant_id", updatable = false, nullable = false)
   @JsonIgnore
   private Tenant tenant;
