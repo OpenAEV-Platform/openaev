@@ -118,7 +118,7 @@ final class HandledErrorRollbackRules {
               "rethrows as ConnectorStatusException"),
           entry(
               "ExecutorApi#getExecutor -> ManagerCreator.createManager",
-              "rethrows as ResponseStatusException(404)"),
+              "the manager creation failure is caught in ConnectorInstanceService"),
           entry(
               "InjectExecutionStep#run -> AssetGroupService.assetsFromAssetGroup",
               "rethrows as ChainingException; the UnexecutableInjectException catch returns empty only"

@@ -28,7 +28,7 @@ The access check of every endpoint on these routes reads the caller's rights, ca
 
 | Caller | With `X-Tenant-Ids: B` | Without the header |
 |:--|:--|:--|
-| Holds the right in B only | allowed, as on `/api/tenants/B/...` | allowed when B is its only tenant; `403` with `TENANT_SCOPE_FORBIDDEN` when it also belongs to the default tenant |
+| Holds the right in B only | allowed, as on `/api/tenants/B/...` | allowed when B is its only tenant; `403` with `TENANT_SCOPE_FORBIDDEN` when it also belongs to another tenant where it lacks the right |
 | Holds the right in the default tenant only | `403` | `403` with `TENANT_SCOPE_FORBIDDEN` when it also belongs to B |
 | Holds the right in A and in B, header `A,B` | allowed | allowed when A and B are its only tenants |
 | Belongs to no tenant | `403`: a header names only tenants the caller belongs to | reads no tenant row: `400` with `TENANT_MEMBERSHIP_REQUIRED` on the user reads (`GET /api/users`, `/api/users/{id}`, `/api/users/find`, `/api/users/search`), `404` on a Scenario, Simulation, Inject or custom Dashboard read by id |
