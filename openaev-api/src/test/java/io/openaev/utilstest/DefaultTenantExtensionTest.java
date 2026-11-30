@@ -24,7 +24,7 @@ class DefaultTenantExtensionTest {
 
   @Nested
   @DisplayName("Hooks")
-  class Hooks {
+  class CallbackHooks {
 
     @Test
     @DisplayName("A tenant left on the thread is replaced by the default one before a test")
