@@ -8,7 +8,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Document;
 import io.openaev.database.model.Executable;
 import io.openaev.database.model.FileDrop;
@@ -24,7 +23,6 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.util.UUID;
 import org.hibernate.Session;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -65,15 +63,6 @@ class DocumentDeleteInUseScopeTest extends IntegrationTest {
     // tenant stays the default.
     tenantRepository.addUserToTenant(testUserHolder.get().getId(), Tenant.DEFAULT_TENANT_UUID);
     tenantB = tenantHelper.createTenantWithCurrentUser("doc-in-use-b").getId();
-    // Onboarding leaves B on the test thread, and the request thread of the header route carries
-    // none: the ambient tenant must fall back to the default one before the header requests.
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
-  }
-
-  @AfterEach
-  void clearContext() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested

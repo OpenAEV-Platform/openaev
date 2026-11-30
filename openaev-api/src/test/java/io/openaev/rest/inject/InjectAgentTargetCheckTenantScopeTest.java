@@ -105,7 +105,6 @@ class InjectAgentTargetCheckTenantScopeTest extends IntegrationTest {
   void cleanup() {
     injectExecutionCallbackService.setInjectTraceQueueService(savedQueueService);
     tenantHelper.deleteCommittedTenants(tenantA, tenantB);
-    TenantContext.clearCurrentTenant();
   }
 
   @Test

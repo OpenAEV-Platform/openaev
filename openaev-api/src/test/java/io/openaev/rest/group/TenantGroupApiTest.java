@@ -17,7 +17,6 @@ import io.openaev.IntegrationTest;
 import io.openaev.api.groups.dto.GroupUpdateMarkingsInput;
 import io.openaev.api.groups.dto.TenantGroupCreateInput;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.GrantRepository;
 import io.openaev.database.repository.GroupRepository;
@@ -497,7 +496,7 @@ public class TenantGroupApiTest extends IntegrationTest {
               .forGroup(TenantGroupFixture.getGroup("GroupWithOtherTenantRole"))
               .persist()
               .get();
-      String defaultTenantId = TenantContext.getCurrentTenant();
+      String defaultTenantId = Tenant.DEFAULT_TENANT_UUID;
       tenantIsolationHelper.grantCapabilitiesInTenant(
           defaultTenantId, Set.of(Capability.MANAGE_TENANT_USERS_GROUPS_AND_ROLES));
       // The caller stays a member of the default tenant only
@@ -714,7 +713,7 @@ public class TenantGroupApiTest extends IntegrationTest {
     void given_bypassInDefaultTenantOnly_should_forbidUpdateGroupRolesInOtherTenant()
         throws Exception {
       // -------- Arrange --------
-      String defaultTenantId = TenantContext.getCurrentTenant();
+      String defaultTenantId = Tenant.DEFAULT_TENANT_UUID;
       tenantIsolationHelper.grantCapabilitiesInTenant(defaultTenantId, Set.of(Capability.BYPASS));
       String otherTenantId =
           tenantIsolationHelper
@@ -790,7 +789,7 @@ public class TenantGroupApiTest extends IntegrationTest {
     private MarkingDefinition persistedMarking() {
       return markingDefinitionComposer
           .forMarkingDefinition(MarkingDefinitionFixture.createDefaultMarkingDefinition())
-          .withTenantId(TenantContext.getCurrentTenant())
+          .withTenantId(Tenant.DEFAULT_TENANT_UUID)
           .persist()
           .get();
     }
@@ -1019,7 +1018,7 @@ public class TenantGroupApiTest extends IntegrationTest {
     void given_assignMarkingInDefaultTenantOnly_should_forbidTurningItOnInOtherTenant()
         throws Exception {
       // -------- Arrange --------
-      String defaultTenantId = TenantContext.getCurrentTenant();
+      String defaultTenantId = Tenant.DEFAULT_TENANT_UUID;
       tenantIsolationHelper.grantCapabilitiesInTenant(
           defaultTenantId, Set.of(Capability.MANAGE_MARKING_ASSIGNMENT));
       String otherTenantId =
@@ -1060,7 +1059,7 @@ public class TenantGroupApiTest extends IntegrationTest {
           tenantGroupComposer.forGroup(TenantGroupFixture.getGroup("AutoOn")).persist().get();
       markingDefinitionComposer
           .forMarkingDefinition(MarkingDefinitionFixture.createDefaultMarkingDefinition())
-          .withTenantId(TenantContext.getCurrentTenant())
+          .withTenantId(Tenant.DEFAULT_TENANT_UUID)
           .persist();
       markingClearanceCacheManager.evictForUser(testUserHolder.get().getId());
 

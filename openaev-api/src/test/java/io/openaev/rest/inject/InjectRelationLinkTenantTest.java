@@ -15,7 +15,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.AssetGroup;
 import io.openaev.database.model.CredentialSecretReference;
 import io.openaev.database.model.Exercise;
@@ -35,7 +34,6 @@ import io.openaev.utils.fixtures.InjectorContractFixture;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utilstest.RowTenantScope;
 import java.util.List;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -128,13 +126,7 @@ class InjectRelationLinkTenantTest extends IntegrationTest {
     groupInDefault = saveGroup(Tenant.DEFAULT_TENANT_UUID);
     secretReferenceInDefault = saveSecretReference(Tenant.DEFAULT_TENANT_UUID);
 
-    TenantContext.clearCurrentTenant();
     injectorContract = injectorContractFixture.getWellKnownSingleEmailContract().getId();
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -358,10 +350,7 @@ class InjectRelationLinkTenantTest extends IntegrationTest {
     return secretReferenceRepository.save((SecretReference) reference).getId();
   }
 
-  /**
-   * Each seeded row carries the tenant the simulation relies on, then the ambient tenant is reset
-   * to the default one the request thread of the header route carries.
-   */
+  /** Each seeded row carries the tenant the simulation relies on. */
   private void armRequest() {
     assertThat(column(entityManager, "SELECT tenant_id FROM tags WHERE tag_id = ?", tagInOther))
         .containsExactly(otherTenant);
@@ -369,7 +358,5 @@ class InjectRelationLinkTenantTest extends IntegrationTest {
             column(
                 entityManager, "SELECT tenant_id FROM exercises WHERE exercise_id = ?", exercise))
         .containsExactly(Tenant.DEFAULT_TENANT_UUID);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 }

@@ -89,7 +89,6 @@ class AtomicTestingApiNonAdminTenantScopeTest extends IntegrationTest {
           });
     }
     tenantHelper.deleteCommittedTenants(tenantA);
-    TenantContext.clearCurrentTenant();
   }
 
   @Test

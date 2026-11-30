@@ -3,7 +3,6 @@ package io.openaev.rest.stream;
 import static io.openaev.config.TenantUriUtils.TENANT_ID_PATH_VARIABLE;
 import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 import static io.openaev.rest.objective.ExerciseObjectiveApi.EXERCISE_URI;
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -186,7 +185,6 @@ class StreamTenantlessRowRoutingTest extends IntegrationTest {
         simulations.get(Tenant.DEFAULT_TENANT_UUID).exerciseId());
     simulations.clear();
     tenantIsolationHelper.deleteCommittedTenants(tenantA, tenantB);
-    TenantContext.clearCurrentTenant();
     fanOut.close();
   }
 
@@ -323,8 +321,6 @@ class StreamTenantlessRowRoutingTest extends IntegrationTest {
    */
   private String createObjectiveOnTheHeaderRouteOf(String tenantId) throws Exception {
     tenantIsolationHelper.attachCurrentUserToTenant(tenantId);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     String body =
         mvc.perform(
                 post(EXERCISE_URI + simulations.get(tenantId).exerciseId() + "/objectives")
@@ -346,8 +342,6 @@ class StreamTenantlessRowRoutingTest extends IntegrationTest {
    */
   private String createObjectiveOnTheRouteWithNoTenantOf(String tenantId) throws Exception {
     tenantIsolationHelper.attachCurrentUserToTenant(tenantId);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     String body =
         mvc.perform(
                 post(EXERCISE_URI + simulations.get(tenantId).exerciseId() + "/objectives")

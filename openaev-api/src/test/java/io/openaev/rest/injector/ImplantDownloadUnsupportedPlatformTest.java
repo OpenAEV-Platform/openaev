@@ -129,7 +129,6 @@ class ImplantDownloadUnsupportedPlatformTest extends IntegrationTest {
 
   @AfterEach
   void tearDown() {
-    TenantContext.clearCurrentTenant();
     SecurityContextHolder.clearContext();
     tenantHelper.deleteCommittedTenants(tenant);
   }
@@ -222,11 +221,9 @@ class ImplantDownloadUnsupportedPlatformTest extends IntegrationTest {
   private MockHttpServletResponse download(
       Route route, String platform, String architecture, String injectId, String agentId)
       throws Exception {
-    // The platform's download command carries no credentials and runs without a tenant on the
-    // thread: the call carries no authentication, as in production.
-    TenantContext.clearCurrentTenant();
+    // The platform's download command carries no credentials: the call carries no authentication,
+    // as in production.
     SecurityContextHolder.clearContext();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     String base =
         route == Route.TENANT
             ? TENANT_BASE_PATH + tenant + "/implant/openaev"

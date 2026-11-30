@@ -20,7 +20,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Scenario;
@@ -383,14 +382,8 @@ class SimulationScenarioListDecisionTenantTest extends IntegrationTest {
     return "$.content[?(@." + idField + " == '" + id + "')]";
   }
 
-  /**
-   * The non-prefixed route naming the default tenant and B. The ambient tenant is cleared first:
-   * fixtures leave one on the test thread, and the request must see production's fallback to the
-   * default tenant.
-   */
+  /** The non-prefixed route naming the default tenant and B. */
   private MockHttpServletRequestBuilder inBothTenants(MockHttpServletRequestBuilder request) {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     return request
         .header(TENANT_IDS_HEADER, Tenant.DEFAULT_TENANT_UUID + "," + tenantB)
         .contentType(MediaType.APPLICATION_JSON)
@@ -399,7 +392,6 @@ class SimulationScenarioListDecisionTenantTest extends IntegrationTest {
 
   /** B's tenant route. */
   private MockHttpServletRequestBuilder inB(MockHttpServletRequestBuilder request) {
-    TenantContext.clearCurrentTenant();
     return request.contentType(MediaType.APPLICATION_JSON).with(csrf());
   }
 

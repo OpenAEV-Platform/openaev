@@ -9,7 +9,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.PaginationFixture;
@@ -96,9 +95,6 @@ class AttackPatternKillChainPhaseRouteScopeTest extends IntegrationTest {
     @DisplayName("on the non-prefixed route: the pattern's own phase, not the other tenant's")
     void given_a_pattern_linked_to_two_tenants_phases_should_return_its_own_on_the_header_route()
         throws Exception {
-      // Arrange: production starts a request with no ambient tenant; the fixtures leave one behind
-      TenantContext.clearCurrentTenant();
-
       // Act
       List<String> phases =
           phasesOf(

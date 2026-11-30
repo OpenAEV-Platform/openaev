@@ -11,7 +11,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Challenge;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.ChallengeRepository;
@@ -23,7 +22,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -68,11 +66,6 @@ class ChallengeTagLinkTenantTest extends IntegrationTest {
     tenantB = tenantHelper.createTenantWithCurrentUser("challenge-tag-link-b").getId();
     tagInB = saveTag(tagRepository, tenantB);
     tagInDefault = saveTag(tagRepository, Tenant.DEFAULT_TENANT_UUID);
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -180,10 +173,7 @@ class ChallengeTagLinkTenantTest extends IntegrationTest {
     return id;
   }
 
-  /**
-   * Each tag and the challenge carry the tenant the scenario relies on, then the ambient tenant is
-   * reset to the default one the request thread of the header route carries.
-   */
+  /** Each tag and the challenge carry the tenant the scenario relies on. */
   private void armRequest(String challenge) {
     assertThat(column(entityManager, "SELECT tenant_id FROM tags WHERE tag_id = ?", tagInB))
         .containsExactly(tenantB);
@@ -195,7 +185,5 @@ class ChallengeTagLinkTenantTest extends IntegrationTest {
                 "SELECT tenant_id FROM challenges WHERE challenge_id = ?",
                 challenge))
         .containsExactly(tenantB);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 }

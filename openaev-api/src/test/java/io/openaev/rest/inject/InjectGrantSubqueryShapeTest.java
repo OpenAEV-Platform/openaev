@@ -13,7 +13,6 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Grant;
 import io.openaev.database.model.Group;
 import io.openaev.database.model.Inject;
@@ -88,7 +87,6 @@ class InjectGrantSubqueryShapeTest extends IntegrationTest {
   void tearDown() {
     sqlLogger.detachAppender(statements);
     sqlLogger.setLevel(levelBefore);
-    TenantContext.clearCurrentTenant();
   }
 
   @Test
@@ -107,7 +105,6 @@ class InjectGrantSubqueryShapeTest extends IntegrationTest {
             .get()
             .getId();
     grantObserverThroughGroupOf(tenantB, scenarioId);
-    TenantContext.clearCurrentTenant();
     InjectExportFromSearchRequestInput input = new InjectExportFromSearchRequestInput();
     input.setSimulationOrScenarioId(scenarioId);
     input.setSearchPaginationInput(PaginationFixture.getDefault().build());

@@ -9,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.openaev.IntegrationTest;
 import io.openaev.architecture.CoversTenantIsolation;
 import io.openaev.config.ExpectsEmptyScopeReads;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.CustomDashboard;
@@ -21,7 +20,6 @@ import io.openaev.utils.fixtures.composers.WidgetComposer;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utilstest.WithoutTenantScope;
 import jakarta.persistence.EntityNotFoundException;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -76,16 +74,10 @@ class WidgetTenantScopeTest extends IntegrationTest {
     widgetIdB = widgetB.getId();
     dashboardIdA = widgetA.getCustomDashboard().getId();
     dashboardIdB = widgetB.getCustomDashboard().getId();
-    TenantContext.clearCurrentTenant();
     // The seeded rows must leave the persistence context, or findById answers from the first-level
     // cache and never issues the SELECT the scope is supposed to rewrite.
     entityManager.flush();
     entityManager.clear();
-  }
-
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested

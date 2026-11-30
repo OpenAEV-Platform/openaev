@@ -12,7 +12,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.model.Tag;
 import io.openaev.export.Mixins;
@@ -96,13 +95,13 @@ class ExerciseApiExportTest extends IntegrationTest {
     exerciseComposer.reset();
     payloadComposer.reset();
     builtinConnectorRegistration.register(
-        channelInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        channelInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     builtinConnectorRegistration.register(
-        challengeInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        challengeInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
 
     // delete the test files from the minio service
     for (String fileName : WELL_KNOWN_FILES.keySet()) {
-      fileService.deleteFile(TenantContext.getCurrentTenant(), fileName);
+      fileService.deleteFile(Tenant.DEFAULT_TENANT_UUID, fileName);
     }
   }
 

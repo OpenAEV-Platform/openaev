@@ -179,7 +179,6 @@ class ScenarioBulkInjectorContractsWriteTenantTest extends IntegrationTest {
   /** Sends from the request thread's empty ambient tenant, as production does. */
   private MockHttpServletResponse send(MockHttpServletRequestBuilder request) throws Exception {
     TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     return mvc.perform(request.with(csrf())).andReturn().getResponse();
   }
 

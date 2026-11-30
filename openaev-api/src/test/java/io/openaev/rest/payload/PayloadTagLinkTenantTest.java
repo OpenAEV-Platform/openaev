@@ -13,7 +13,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.TagRepository;
 import io.openaev.integration.ManagerFactory;
@@ -25,7 +24,6 @@ import io.openaev.utils.fixtures.BuiltinConnectorRegistration;
 import io.openaev.utils.fixtures.PayloadInputFixture;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -79,11 +77,6 @@ class PayloadTagLinkTenantTest extends IntegrationTest {
     otherTenant = tenantHelper.createTenantWithCurrentUser("payload-tag-link-o").getId();
     tagInOther = saveTag(tagRepository, otherTenant);
     tagInDefault = saveTag(tagRepository, Tenant.DEFAULT_TENANT_UUID);
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -165,7 +158,7 @@ class PayloadTagLinkTenantTest extends IntegrationTest {
     return JsonPath.read(response, "$.payload_id");
   }
 
-  /** The tags and the payload carry the tenant the scenario relies on, then the ambient reset. */
+  /** The tags and the payload carry the tenant the scenario relies on. */
   private void armRequest(String payload) {
     assertThat(
             column(entityManager, "SELECT tenant_id FROM payloads WHERE payload_id = ?", payload))
@@ -174,7 +167,5 @@ class PayloadTagLinkTenantTest extends IntegrationTest {
         .containsExactly(otherTenant);
     assertThat(column(entityManager, "SELECT tenant_id FROM tags WHERE tag_id = ?", tagInDefault))
         .containsExactly(Tenant.DEFAULT_TENANT_UUID);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 }

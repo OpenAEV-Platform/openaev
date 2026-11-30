@@ -151,7 +151,6 @@ class InjectLaunchClearanceOutsideSessionTest extends IntegrationTest {
     tenantHelper.deleteCommittedTenants(tenantId);
     jdbc.update("DELETE FROM users WHERE user_id = ?", launcherId);
     clearanceCache.evictForUser(launcherId);
-    TenantContext.clearCurrentTenant();
   }
 
   @Test

@@ -13,7 +13,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Domain;
 import io.openaev.database.model.Tenant;
@@ -31,7 +30,6 @@ import io.openaev.utils.fixtures.PayloadInputFixture;
 import io.openaev.utils.fixtures.files.AttackPatternFixture;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -103,11 +101,6 @@ class PayloadRelationLinkTenantTest extends IntegrationTest {
         attackPatternRepository
             .save(AttackPatternFixture.createDefaultAttackPattern(Tenant.DEFAULT_TENANT_UUID))
             .getId();
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -314,9 +307,8 @@ class PayloadRelationLinkTenantTest extends IntegrationTest {
   }
 
   /**
-   * The relations carry the tenant the scenario relies on, then the ambient tenant is reset to the
-   * default one the request thread of the header route carries. A payload id, when given, is
-   * checked to be of the default tenant.
+   * The relations carry the tenant the scenario relies on. A payload id, when given, is checked to
+   * be of the default tenant.
    */
   private void armRequest(String payload) {
     if (payload != null) {
@@ -334,7 +326,5 @@ class PayloadRelationLinkTenantTest extends IntegrationTest {
                 "SELECT tenant_id FROM attack_patterns WHERE attack_pattern_id = ?",
                 attackPatternInOther))
         .containsExactly(otherTenant);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 }

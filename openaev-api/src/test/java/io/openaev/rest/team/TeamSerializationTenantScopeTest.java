@@ -11,7 +11,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.TestUserHolder;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -70,7 +69,6 @@ class TeamSerializationTenantScopeTest extends IntegrationTest {
     }
     seededRows.clear();
     tenantHelper.deleteCommittedTenants(tenant);
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested

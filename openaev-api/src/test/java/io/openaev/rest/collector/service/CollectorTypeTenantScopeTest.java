@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.openaev.IntegrationTest;
 import io.openaev.architecture.CoversTenantIsolation;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.CollectorType;
@@ -17,7 +16,6 @@ import java.sql.PreparedStatement;
 import java.util.Optional;
 import java.util.UUID;
 import org.hibernate.Session;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -63,7 +61,6 @@ class CollectorTypeTenantScopeTest extends IntegrationTest {
   void seedTwoTenantsWithTheirOwnCollectorTypes() throws Exception {
     tenantA = tenantHelper.createTenantWithCurrentUser("collector-type-scope-a").getId();
     tenantB = tenantHelper.createTenantWithCurrentUser("collector-type-scope-b").getId();
-    TenantContext.clearCurrentTenant();
 
     typeNameA = "openaev_scope_a_" + UUID.randomUUID();
     typeNameB = "openaev_scope_b_" + UUID.randomUUID();
@@ -73,11 +70,6 @@ class CollectorTypeTenantScopeTest extends IntegrationTest {
     typeIdB = seedCollectorType(typeNameB, tenantB);
     seedCollectorType(sharedTypeName, tenantA);
     seedCollectorType(sharedTypeName, tenantB);
-  }
-
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested

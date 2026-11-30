@@ -10,7 +10,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.Tenant;
@@ -76,10 +75,6 @@ class SimulationScenarioLinkedIdResolutionTest extends IntegrationTest {
     scenarioInDefault = saveScenario(Tenant.DEFAULT_TENANT_UUID);
     entityManager.flush();
     entityManager.clear();
-    // Onboarding leaves B on the test thread and the request thread of the header route carries
-    // none: the ambient tenant must fall back to the default one here.
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 
   @Nested

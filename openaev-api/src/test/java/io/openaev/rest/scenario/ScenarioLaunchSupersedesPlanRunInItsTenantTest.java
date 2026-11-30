@@ -9,7 +9,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.Tenant;
@@ -123,12 +122,6 @@ class ScenarioLaunchSupersedesPlanRunInItsTenantTest extends IntegrationTest {
     return exerciseComposer.forExercise(simulation).persist().get();
   }
 
-  /** The request thread of the non-prefixed route carries no ambient tenant. */
-  private static void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
-  }
-
   private long count(String table, String column, String id) {
     DefaultTenantScopeTestListener.setAmbientScope(manager, scopeOfBothTenants());
     return ((Number)
@@ -155,7 +148,6 @@ class ScenarioLaunchSupersedesPlanRunInItsTenantTest extends IntegrationTest {
       // Arrange
       Rows rows = chainedScenarioOfASecondTenantWithAPlannedRun();
       scenarioTenant = rows.scenario().getTenant().getId();
-      clearAmbientTenant();
 
       // Act
       mvc.perform(

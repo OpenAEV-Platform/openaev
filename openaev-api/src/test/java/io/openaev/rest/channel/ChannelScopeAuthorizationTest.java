@@ -5,13 +5,11 @@ import static io.openaev.rest.exception.TenantScopeForbiddenException.MESSAGE;
 import static io.openaev.utils.fixtures.ChannelFixture.getChannel;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Channel;
 import io.openaev.database.model.Tenant;
@@ -20,7 +18,6 @@ import io.openaev.utils.fixtures.composers.ChannelComposer;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.Set;
 import org.hibernate.Session;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -70,11 +67,6 @@ class ChannelScopeAuthorizationTest extends IntegrationTest {
   @BeforeEach
   void resetComposers() {
     channelComposer.reset();
-  }
-
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -144,10 +136,6 @@ class ChannelScopeAuthorizationTest extends IntegrationTest {
   }
 
   private MockHttpServletResponse perform(MockHttpServletRequestBuilder request) throws Exception {
-    // The non-prefixed route never sets the ambient tenant: reproduce production's empty
-    // thread-local instead of inheriting what the fixtures left on the test thread.
-    TenantContext.clearCurrentTenant();
-    assertFalse(TenantContext.hasCurrentTenant(), "precondition: no ambient tenant");
     return mvc.perform(request).andReturn().getResponse();
   }
 

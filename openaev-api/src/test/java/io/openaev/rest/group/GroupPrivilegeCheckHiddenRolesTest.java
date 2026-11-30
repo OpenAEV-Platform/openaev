@@ -15,7 +15,6 @@ import io.openaev.api.groups.PlatformGroupUpdateRolesInput;
 import io.openaev.api.groups.PlatformGroupUpdateUsersInput;
 import io.openaev.api.groups.dto.PlatformGroupInput;
 import io.openaev.config.cache.TenantMembershipCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
@@ -106,7 +105,6 @@ class GroupPrivilegeCheckHiddenRolesTest extends IntegrationTest {
       tenantB = tenantHelper.createTenant("group-hidden-b").getId();
     } finally {
       SecurityContextHolder.clearContext();
-      TenantContext.clearCurrentTenant();
     }
 
     tenantCaller = newUser("tenant-caller");
@@ -146,7 +144,6 @@ class GroupPrivilegeCheckHiddenRolesTest extends IntegrationTest {
     membership(member, tenantB);
     membership(tenantAdmin, tenantB);
     membership(tenantBypass, tenantB);
-    TenantContext.clearCurrentTenant();
   }
 
   @AfterAll
@@ -173,7 +170,6 @@ class GroupPrivilegeCheckHiddenRolesTest extends IntegrationTest {
       jdbc.update("DELETE FROM users WHERE user_id = ?", userId);
     }
     tenantHelper.deleteCommittedTenants(tenantA, tenantB);
-    TenantContext.clearCurrentTenant();
   }
 
   private User newUser(String label) {
@@ -230,7 +226,6 @@ class GroupPrivilegeCheckHiddenRolesTest extends IntegrationTest {
     String groupId =
         tenantTx.executeAsPlatformWrite(
             TxCtx.forTenants(List.of(tenantA, tenantB)), () -> group(groupTenantId).getId());
-    TenantContext.clearCurrentTenant();
     inOwnTransaction(
         "SET LOCAL session_replication_role = replica",
         writer ->
@@ -268,7 +263,6 @@ class GroupPrivilegeCheckHiddenRolesTest extends IntegrationTest {
         tenantTx.executeAsPlatformWrite(
             TxCtx.forTenants(List.of(tenantA, tenantB)),
             () -> group(tenantId, role(tenantId, capability)).getId());
-    TenantContext.clearCurrentTenant();
     return groupId;
   }
 
@@ -276,7 +270,6 @@ class GroupPrivilegeCheckHiddenRolesTest extends IntegrationTest {
     String roleId =
         tenantTx.executeAsPlatformWrite(
             TxCtx.forTenants(List.of(tenantA, tenantB)), () -> role(tenantId, capability).getId());
-    TenantContext.clearCurrentTenant();
     return roleId;
   }
 

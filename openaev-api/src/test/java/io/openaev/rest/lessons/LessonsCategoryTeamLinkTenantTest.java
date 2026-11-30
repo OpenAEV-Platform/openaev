@@ -12,7 +12,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.LessonsCategory;
 import io.openaev.database.model.Scenario;
@@ -31,7 +30,6 @@ import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -79,11 +77,6 @@ class LessonsCategoryTeamLinkTenantTest extends IntegrationTest {
     tenantB = tenantHelper.createTenantWithCurrentUser("lessons-team-link-b").getId();
     teamInDefault = saveTeam(Tenant.DEFAULT_TENANT_UUID);
     teamInB = saveTeam(tenantB);
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -234,17 +227,12 @@ class LessonsCategoryTeamLinkTenantTest extends IntegrationTest {
     return id;
   }
 
-  /**
-   * Each team carries the tenant the scenario relies on, then the ambient tenant is reset to the
-   * default one the request thread of the header route carries.
-   */
+  /** Each team carries the tenant the scenario relies on. */
   private void armRequest() {
     assertThat(column(entityManager, "SELECT tenant_id FROM teams WHERE team_id = ?", teamInB))
         .containsExactly(tenantB);
     assertThat(
             column(entityManager, "SELECT tenant_id FROM teams WHERE team_id = ?", teamInDefault))
         .containsExactly(Tenant.DEFAULT_TENANT_UUID);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 }

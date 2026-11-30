@@ -9,7 +9,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.Tenant;
 import io.openaev.utils.TenantIsolationTestHelper;
@@ -195,14 +194,9 @@ class EndpointQueriesRequestScopeTest extends IntegrationTest {
     return mvc.perform(withTenantA(route, request)).andReturn().getResponse().getStatus();
   }
 
-  /**
-   * The fixtures leave an ambient tenant on the test thread; production has none before a request,
-   * so the header route starts from the default tenant's fallback, as it does in production.
-   */
+  /** Names tenant A as the request scope: by the path on one route, by the header on the other. */
   private MockHttpServletRequestBuilder withTenantA(
       Route route, MockHttpServletRequestBuilder request) {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     if (route == Route.TENANT_HEADER) {
       request.header("X-Tenant-Ids", tenantA);
     }

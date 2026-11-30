@@ -14,7 +14,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.AttackPattern;
 import io.openaev.database.model.KillChainPhase;
 import io.openaev.database.model.Scenario;
@@ -194,15 +193,6 @@ class ChainedScenarioWorkflowFollowsItsTenantTest extends IntegrationTest {
     tenantHelper.attachCurrentUserToTenant(other.getId());
   }
 
-  /**
-   * The request thread of the non-prefixed route carries no ambient tenant, while the fixtures
-   * leave one on the test thread: give the test thread the request's state before the call.
-   */
-  private static void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
-  }
-
   /** Counts the workflows of a scenario or simulation, read in the default tenant. */
   private long workflowsOf(String ownerColumn, String ownerId) {
     DefaultTenantScopeTestListener.setAmbientScope(manager, Tenant.DEFAULT_TENANT_UUID);
@@ -215,7 +205,6 @@ class ChainedScenarioWorkflowFollowsItsTenantTest extends IntegrationTest {
   }
 
   private String detail(String scenarioId) throws Exception {
-    clearAmbientTenant();
     return mvc.perform(get(SCENARIO_URI + "/" + scenarioId).accept(MediaType.APPLICATION_JSON))
         .andExpect(status().isOk())
         .andReturn()
@@ -224,7 +213,6 @@ class ChainedScenarioWorkflowFollowsItsTenantTest extends IntegrationTest {
   }
 
   private String postAndReadId(String uri, String idPath) throws Exception {
-    clearAmbientTenant();
     String response =
         mvc.perform(post(uri).accept(MediaType.APPLICATION_JSON).with(csrf()))
             .andExpect(status().isOk())
@@ -235,7 +223,6 @@ class ChainedScenarioWorkflowFollowsItsTenantTest extends IntegrationTest {
   }
 
   private String exportJson(Scenario scenario) throws Exception {
-    clearAmbientTenant();
     byte[] zip =
         mvc.perform(
                 get(SCENARIO_URI + "/" + scenario.getId() + "/export")
@@ -281,7 +268,6 @@ class ChainedScenarioWorkflowFollowsItsTenantTest extends IntegrationTest {
       // Arrange
       joinOtherTenantOnly();
       ChainedScenario rows = chainedScenario();
-      clearAmbientTenant();
 
       // Act & Assert
       mvc.perform(
@@ -334,7 +320,6 @@ class ChainedScenarioWorkflowFollowsItsTenantTest extends IntegrationTest {
       // Arrange
       joinOtherTenantOnly();
       ChainedScenario rows = chainedScenario();
-      clearAmbientTenant();
 
       // Act & Assert
       mvc.perform(
@@ -371,7 +356,6 @@ class ChainedScenarioWorkflowFollowsItsTenantTest extends IntegrationTest {
       // Arrange
       joinOtherTenantOnly();
       ChainedScenario rows = chainedScenario();
-      clearAmbientTenant();
 
       // Act & Assert
       mvc.perform(
@@ -409,7 +393,6 @@ class ChainedScenarioWorkflowFollowsItsTenantTest extends IntegrationTest {
       // Arrange
       joinOtherTenantOnly();
       ChainedScenario rows = chainedScenario();
-      clearAmbientTenant();
 
       // Act & Assert
       mvc.perform(
@@ -424,7 +407,6 @@ class ChainedScenarioWorkflowFollowsItsTenantTest extends IntegrationTest {
     void given_noTenantMembership_should_notReachTheScenario() throws Exception {
       // Arrange
       ChainedScenario rows = chainedScenario();
-      clearAmbientTenant();
 
       // Act & Assert
       mvc.perform(
@@ -466,7 +448,6 @@ class ChainedScenarioWorkflowFollowsItsTenantTest extends IntegrationTest {
     }
 
     private int statusOf(String path, String selector) throws Exception {
-      clearAmbientTenant();
       MockHttpServletRequestBuilder request = get(path).accept(MediaType.APPLICATION_JSON);
       if (selector != null) {
         request = request.header(TENANT_IDS_HEADER, selector);

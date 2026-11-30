@@ -15,7 +15,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Asset;
 import io.openaev.database.model.AssetCategory;
 import io.openaev.database.model.AssetGroup;
@@ -37,7 +36,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -84,11 +82,6 @@ class AssetTagLinkTenantTest extends IntegrationTest {
     tenantB = tenantHelper.createTenantWithCurrentUser("asset-tag-link-b").getId();
     tagInB = saveTag(tagRepository, tenantB);
     tagInDefault = saveTag(tagRepository, Tenant.DEFAULT_TENANT_UUID);
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -378,7 +371,5 @@ class AssetTagLinkTenantTest extends IntegrationTest {
                 "SELECT tenant_id FROM " + table + " WHERE " + idColumn + " = ?",
                 ownerId))
         .containsExactly(ownerTenant);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 }

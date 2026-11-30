@@ -11,7 +11,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Grant;
 import io.openaev.database.model.Group;
 import io.openaev.database.model.Scenario;
@@ -106,8 +105,6 @@ class FullTextSearchGrantScopeTest extends IntegrationTest {
   // -- HELPERS --
 
   private ResultActions searchScenarios(String tenantIds) throws Exception {
-    // A fixture leaves a tenant on the test thread; production starts a request with none.
-    TenantContext.clearCurrentTenant();
     SearchPaginationInput input = PaginationFixture.getDefault().textSearch(SEARCH_TERM).build();
     return mvc.perform(
             post(GLOBAL_SEARCH_URI + "/" + Scenario.class.getName())

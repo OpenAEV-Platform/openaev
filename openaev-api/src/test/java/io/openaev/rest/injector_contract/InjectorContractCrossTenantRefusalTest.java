@@ -14,7 +14,6 @@ import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.architecture.CoversTenantIsolation;
 import io.openaev.config.TenantUriUtils;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Tenant;
 import io.openaev.integration.impl.injectors.manual.ManualInjectorIntegrationFactory;
@@ -130,9 +129,6 @@ class InjectorContractCrossTenantRefusalTest extends IntegrationTest {
 
   private MockHttpServletRequestBuilder request(
       MockHttpServletRequestBuilder builder, Route route) {
-    // a fixture leaves a tenant on the test thread: production's thread starts with none
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     return route == Route.HEADER ? builder.header("X-Tenant-Ids", tenantA) : builder;
   }
 

@@ -40,10 +40,10 @@ class FindingServiceTest extends IntegrationTest {
   // through BatchingInjectStatusService's tenantTx.execute(TxCtx.forTenant(...)), the direct path
   // through InjectApi#injectExecutionCallback's TxCtx. Calling the service straight from a test
   // transaction reproduces neither, and the upsert's ON CONFLICT branch fails closed. Pinning the
-  // ambient tenant here is what makes this suite exercise the production shape.
+  // default tenant here is what makes this suite exercise the production shape.
   @BeforeEach
   void scopeTheTestTransaction() {
-    tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(TenantContext.getCurrentTenant()));
+    tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID));
   }
 
   @Nested
@@ -89,7 +89,7 @@ class FindingServiceTest extends IntegrationTest {
     @DisplayName("Finding created in tenant X should NOT be readable from tenant Y")
     void given_findingInTenantX_should_notBeReadableFromTenantY() {
       // -------- Arrange --------
-      String tenantX = TenantContext.getCurrentTenant();
+      String tenantX = Tenant.DEFAULT_TENANT_UUID;
       String tenantY = UUID.randomUUID().toString();
 
       Finding finding = createFindingInTenant(tenantX);
@@ -105,7 +105,7 @@ class FindingServiceTest extends IntegrationTest {
     @DisplayName("Finding created in tenant X should be readable from tenant X")
     void given_findingInTenantX_should_beReadableFromTenantX() {
       // -------- Arrange --------
-      String tenantX = TenantContext.getCurrentTenant();
+      String tenantX = Tenant.DEFAULT_TENANT_UUID;
       Finding finding = createFindingInTenant(tenantX);
 
       switchToTenant(tenantX);
@@ -121,7 +121,7 @@ class FindingServiceTest extends IntegrationTest {
     @DisplayName("Finding list in tenant Y should NOT return findings from tenant X")
     void given_findingInTenantX_should_notAppearInTenantYList() {
       // -------- Arrange --------
-      String tenantX = TenantContext.getCurrentTenant();
+      String tenantX = Tenant.DEFAULT_TENANT_UUID;
       String tenantY = UUID.randomUUID().toString();
 
       Finding findingInTenantX = createFindingInTenant(tenantX);

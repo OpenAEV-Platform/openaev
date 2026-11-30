@@ -14,7 +14,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.openaev.IntegrationTest;
 import io.openaev.api.users.dto.UserInput;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Organization;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
@@ -30,7 +29,6 @@ import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import java.util.List;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -78,17 +76,6 @@ public class TenantMembershipOrganizationScopeTest extends IntegrationTest {
     organizationOfB = organizationIn(tenantB);
     entityManager.flush();
     entityManager.clear();
-    // The fixtures leave B on the test thread; the header route reaches the handler with none.
-    TenantContext.clearCurrentTenant();
-    assertEquals(
-        Tenant.DEFAULT_TENANT_UUID,
-        TenantContext.getCurrentTenant(),
-        "The ambient tenant must be the default one for the header route to prove anything");
-  }
-
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   private Organization organizationIn(String tenantId) {
@@ -107,7 +94,6 @@ public class TenantMembershipOrganizationScopeTest extends IntegrationTest {
     userRepository.assignOrganization(managed, tenantB, organizationOfB);
     entityManager.flush();
     entityManager.clear();
-    TenantContext.clearCurrentTenant();
     return managed;
   }
 

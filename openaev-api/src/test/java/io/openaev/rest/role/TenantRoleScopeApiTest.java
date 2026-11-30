@@ -16,7 +16,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.config.ExpectsEmptyScopeReads;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Role;
 import io.openaev.database.model.Tenant;
@@ -90,22 +89,12 @@ class TenantRoleScopeApiTest extends IntegrationTest {
     return id;
   }
 
-  /**
-   * Production's thread-local when a request carries no path tenant: empty, so the default tenant.
-   * The fixtures leave a tenant on the thread, which a MockMvc call would otherwise inherit.
-   */
-  private void givenNoAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-    assertEquals(Tenant.DEFAULT_TENANT_UUID, TenantContext.getCurrentTenant());
-  }
-
   private RoleInput newRole(String name) {
     return new RoleInput(name, null, Set.of(Capability.ACCESS_TENANT_USERS_GROUPS_AND_ROLES));
   }
 
   private String createOnHeader(String tenantHeader, String name, int expectedStatus)
       throws Exception {
-    givenNoAmbientTenant();
     var request =
         post(ROLES_ON_HEADER)
             .contentType(MediaType.APPLICATION_JSON)
@@ -122,7 +111,6 @@ class TenantRoleScopeApiTest extends IntegrationTest {
   }
 
   private List<String> roleIdsOfListOnHeader(String tenantHeader) throws Exception {
-    givenNoAmbientTenant();
     var request = get(ROLES_ON_HEADER).accept(MediaType.APPLICATION_JSON).with(csrf());
     if (tenantHeader != null) {
       request.header(TENANT_HEADER, tenantHeader);
@@ -306,9 +294,6 @@ class TenantRoleScopeApiTest extends IntegrationTest {
     @Test
     @DisplayName("given a read of A's role selecting A by header, should find it")
     void given_readOfRoleOfASelectingAByHeader_should_findIt() throws Exception {
-      // Arrange
-      givenNoAmbientTenant();
-
       // Act / Assert
       mvc.perform(get(ROLES_ON_HEADER + "/" + roleA).header(TENANT_HEADER, tenantA))
           .andExpect(status().isOk());
@@ -317,9 +302,6 @@ class TenantRoleScopeApiTest extends IntegrationTest {
     @Test
     @DisplayName("given a read of B's role selecting A by header, should answer 404")
     void given_readOfRoleOfBSelectingAByHeader_should_answerNotFound() throws Exception {
-      // Arrange
-      givenNoAmbientTenant();
-
       // Act / Assert
       mvc.perform(get(ROLES_ON_HEADER + "/" + roleB).header(TENANT_HEADER, tenantA))
           .andExpect(status().isNotFound());
@@ -328,9 +310,6 @@ class TenantRoleScopeApiTest extends IntegrationTest {
     @Test
     @DisplayName("given an update of A's role selecting A by header, should rename it")
     void given_updateOfRoleOfASelectingAByHeader_should_renameIt() throws Exception {
-      // Arrange
-      givenNoAmbientTenant();
-
       // Act
       mvc.perform(
               put(ROLES_ON_HEADER + "/" + roleA)
@@ -347,9 +326,6 @@ class TenantRoleScopeApiTest extends IntegrationTest {
     @Test
     @DisplayName("given an update of B's role selecting A by header, should answer 404")
     void given_updateOfRoleOfBSelectingAByHeader_should_leaveItUntouched() throws Exception {
-      // Arrange
-      givenNoAmbientTenant();
-
       // Act
       mvc.perform(
               put(ROLES_ON_HEADER + "/" + roleB)
@@ -366,9 +342,6 @@ class TenantRoleScopeApiTest extends IntegrationTest {
     @Test
     @DisplayName("given a delete of A's role selecting A by header, should delete it")
     void given_deleteOfRoleOfASelectingAByHeader_should_deleteIt() throws Exception {
-      // Arrange
-      givenNoAmbientTenant();
-
       // Act
       mvc.perform(delete(ROLES_ON_HEADER + "/" + roleA).header(TENANT_HEADER, tenantA).with(csrf()))
           .andExpect(status().isOk());
@@ -381,9 +354,6 @@ class TenantRoleScopeApiTest extends IntegrationTest {
     @Test
     @DisplayName("given a delete of B's role selecting A by header, should answer 404 and keep it")
     void given_deleteOfRoleOfBSelectingAByHeader_should_keepIt() throws Exception {
-      // Arrange
-      givenNoAmbientTenant();
-
       // Act
       mvc.perform(delete(ROLES_ON_HEADER + "/" + roleB).header(TENANT_HEADER, tenantA).with(csrf()))
           .andExpect(status().isNotFound());
@@ -544,7 +514,6 @@ class TenantRoleScopeApiTest extends IntegrationTest {
     void given_capabilityNotHeldInA_should_refuseACreateInA() throws Exception {
       // Arrange
       givenBypassInDefaultAndOnlyManageRolesInA();
-      givenNoAmbientTenant();
       entityManager.flush();
       entityManager.clear();
 
@@ -577,7 +546,6 @@ class TenantRoleScopeApiTest extends IntegrationTest {
       // Arrange
       givenBypassInDefaultAndOnlyManageRolesInA();
       Set<String> before = rawCapabilitiesOf(roleA);
-      givenNoAmbientTenant();
       entityManager.flush();
       entityManager.clear();
 
@@ -615,7 +583,6 @@ class TenantRoleScopeApiTest extends IntegrationTest {
     void given_onlyCapabilitiesHeldInA_should_createTheRoleInA() throws Exception {
       // Arrange
       givenBypassInDefaultAndOnlyManageRolesInA();
-      givenNoAmbientTenant();
       entityManager.flush();
       entityManager.clear();
 

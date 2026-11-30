@@ -73,10 +73,10 @@ import org.springframework.test.web.servlet.request.AbstractMockHttpServletReque
 
 /**
  * Every storage object key names the tenant of the row it belongs to, whatever the ambient
- * thread-local holds. The caller belongs to two tenants, A and B, and the ambient tenant is cleared
- * first, so it falls back to the default tenant, as on a request thread of the non-prefixed route
- * or on a job thread. A key derived from the ambient tenant lands under the default tenant's prefix
- * and goes red here.
+ * thread-local holds. The caller belongs to two tenants, A and B, and the ambient tenant of the
+ * test thread reads as the default tenant, as on a request thread of the non-prefixed route or on a
+ * job thread. A key derived from the ambient tenant lands under the default tenant's prefix and
+ * goes red here.
  *
  * <p>Requests commit (no test transaction): the objects are real MinIO side effects, removed with
  * the tenants' prefixes on teardown, and the rows go with the committed tenants.
@@ -119,12 +119,9 @@ class StorageObjectKeyTenantTest extends IntegrationTest {
   private final List<String> injectorIds = new ArrayList<>();
 
   @BeforeEach
-  void seedTwoTenantsAndClearTheAmbientTenant() throws Exception {
+  void seedTwoTenants() throws Exception {
     tenantA = tenantHelper.createTenantWithCurrentUser("storage-key-a").getId();
     tenantB = tenantHelper.createTenantWithCurrentUser("storage-key-b").getId();
-    // Onboarding leaves a tenant on the test thread; production threads carry none.
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(DEFAULT_TENANT);
   }
 
   @AfterEach
@@ -138,7 +135,6 @@ class StorageObjectKeyTenantTest extends IntegrationTest {
     minioService.deleteDependencyForTenant(tenantA);
     minioService.deleteDependencyForTenant(tenantB);
     tenantHelper.deleteCommittedTenants(tenantA, tenantB);
-    TenantContext.clearCurrentTenant();
   }
 
   /** The tenant-prefixed route and the non-prefixed route with {@code X-Tenant-Ids}. */

@@ -895,13 +895,9 @@ class InHandlerPermissionTenantTest extends IntegrationTest {
 
   /**
    * The non-prefixed route with no selector: the scope is the caller's whole membership, so the
-   * rows come from the default tenant and from B at once. The ambient tenant is cleared first:
-   * fixtures leave one on the test thread, and the request must see production's fallback to the
-   * default tenant.
+   * rows come from the default tenant and from B at once.
    */
   private MockHttpServletRequestBuilder withoutSelector(MockHttpServletRequestBuilder request) {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     return request.contentType(MediaType.APPLICATION_JSON).with(csrf());
   }
 
