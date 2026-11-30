@@ -70,6 +70,7 @@ public class TaniumExecutorIntegration extends Integration {
   public TaniumExecutorIntegration(
       ConnectorInstance connectorInstance,
       ConnectorInstanceService connectorInstanceService,
+      String tenantId,
       EndpointService endpointService,
       AgentService agentService,
       AssetGroupService assetGroupService,
@@ -82,7 +83,7 @@ public class TaniumExecutorIntegration extends Integration {
       HttpClientFactory httpClientFactory,
       OpenAEVConfig openAEVConfig,
       TenantScopedTransaction tenantTx) {
-    super(componentRequestEngine, connectorInstance, connectorInstanceService);
+    super(componentRequestEngine, connectorInstance, connectorInstanceService, tenantId);
     this.endpointService = endpointService;
     this.agentService = agentService;
     this.assetGroupService = assetGroupService;
@@ -148,7 +149,14 @@ public class TaniumExecutorIntegration extends Integration {
             openAEVConfig);
     taniumExecutorService =
         new TaniumExecutorService(
-            executor, client, config, endpointService, agentService, assetGroupService, tenantTx);
+            executor,
+            client,
+            config,
+            endpointService,
+            agentService,
+            assetGroupService,
+            tenantTx,
+            executorService);
     taniumGarbageCollectorService =
         new TaniumGarbageCollectorService(
             config, taniumExecutorContextService, agentService, executor, tenantTx);

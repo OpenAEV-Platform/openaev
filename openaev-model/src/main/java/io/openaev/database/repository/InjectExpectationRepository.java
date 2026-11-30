@@ -300,6 +300,24 @@ public interface InjectExpectationRepository
               + "WHERE i.tenant_id = :tenantId "
               + "AND e.inject_expectation_score IS NULL "
               + "AND e.inject_expectation_created_at + (e.inject_expiration_time * interval '1 second') < now() "
+              // Already closed as untested (BaseInjectExpectation.UNTESTED_RESULT_PREFIX): its null
+              // score is an unknown outcome, not a pending one. A later proof re-scores it from
+              // the trace-ingestion path (findUntestedLeavesByInjectId)
+              + "AND NOT EXISTS (SELECT 1 FROM inject_expectation_results r "
+              + "  WHERE r.inject_expectation_result_inject_expectation_id = e.inject_expectation_id "
+              + "  AND r.inject_expectation_result_result LIKE 'Untested%') "
+              // A vulnerability expectation never expires while its execution on the target can
+              // still end: the inject is in progress and the target has no COMPLETE trace yet (the
+              // timeout reaper closes it at the execution timeout)
+              + "AND NOT (e.inject_expectation_type = 'VULNERABILITY' "
+              + "  AND EXISTS (SELECT 1 FROM injects_statuses s "
+              + "    WHERE s.status_inject = e.inject_id "
+              + "    AND s.status_name IN ('QUEUING', 'EXECUTING', 'PENDING') "
+              + "    AND (e.agent_id IS NULL OR NOT EXISTS (SELECT 1 FROM execution_traces t "
+              + "      WHERE t.execution_inject_status_id = s.status_id "
+              + "      AND t.tenant_id = :tenantId "
+              + "      AND t.execution_agent_id = e.agent_id "
+              + "      AND t.execution_action = 'COMPLETE')))) "
               + "AND NOT (e.asset_group_id IS NOT NULL "
               + "  AND e.asset_id IS NULL AND e.agent_id IS NULL) "
               + "AND NOT (e.asset_id IS NOT NULL AND e.agent_id IS NULL "
@@ -338,8 +356,22 @@ public interface InjectExpectationRepository
    */
   @Query(
       "SELECT COUNT(i) FROM InjectExpectation i WHERE i.exercise.id = :exerciseId "
-          + "AND i.score IS NULL")
+          + "AND i.score IS NULL "
+          // An untested expectation (BaseInjectExpectation.UNTESTED_RESULT_PREFIX) is closed
+          + "AND NOT EXISTS (SELECT r FROM InjectExpectationResult r "
+          + "  WHERE r.injectExpectation = i AND r.result LIKE 'Untested%')")
   long countOpenByExerciseId(@Param("exerciseId") String exerciseId);
+
+  /**
+   * The expectations of an inject closed as untested (no score, an untested result line, see
+   * BaseInjectExpectation.UNTESTED_RESULT_PREFIX): the candidates for a re-score when a proof that
+   * the test completed (a SUCCESS execution trace) arrives after the expiration.
+   */
+  @Query(
+      "SELECT DISTINCT i FROM InjectExpectation i JOIN i.results r "
+          + "WHERE i.inject.id = :injectId AND i.score IS NULL "
+          + "AND r.result LIKE 'Untested%'")
+  List<BaseInjectExpectation> findUntestedLeavesByInjectId(@Param("injectId") String injectId);
 
   @Query(value = "select i from InjectExpectation i where i.inject.id = :injectId")
   List<BaseInjectExpectation> findAllByInjectId(@Param("injectId") @NotBlank final String injectId);

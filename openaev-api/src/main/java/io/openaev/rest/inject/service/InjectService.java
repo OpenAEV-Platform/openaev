@@ -305,6 +305,7 @@ public class InjectService {
       inject.setContent(
           injectorContractContentUtils.getDynamicInjectorContractFieldsForInject(injectorContract));
     }
+    injectorContractContentUtils.unwrapSingleChoiceValues(injectorContract, inject.getContent());
     checkAssetGroupReferences(injectorContract, inject.getContent(), parentTenantId);
 
     return inject;
@@ -1207,6 +1208,8 @@ public class InjectService {
       input.setDependsDuration(inject.getDependsDuration());
     }
     inject.setUpdateAttributes(input);
+    injectorContractContentUtils.unwrapSingleChoiceValues(
+        inject.getInjectorContract().orElse(null), inject.getContent());
     checkAssetGroupReferences(
         inject.getInjectorContract().orElse(null), inject.getContent(), inject.getTenant().getId());
 
@@ -2070,7 +2073,7 @@ public class InjectService {
         if (operationId == null && page.getTotalElements() > 0) {
           operationId =
               bulkOperationMonitor.start(
-                  "create", "injects", (int) page.getTotalElements() * scenarios.size());
+                  ctx, "create", "injects", (int) page.getTotalElements() * scenarios.size());
         }
         List<InjectInput> injectInputs = toInjectInputs(page.getContent(), locale);
         if (!injectInputs.isEmpty()) {

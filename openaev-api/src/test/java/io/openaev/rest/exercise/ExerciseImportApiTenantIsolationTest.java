@@ -24,7 +24,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -37,7 +36,6 @@ import org.springframework.transaction.annotation.Transactional;
  * processing and the exercise lookup are stubbed so the positive case can get past the lookup.
  */
 @Transactional
-@TestPropertySource(properties = "openaev.tenant.active-tables=import_mappers")
 @WithMockUser(isAdmin = true)
 @DisplayName("ExerciseImportApi scopes the mapper lookup to the caller's tenants")
 class ExerciseImportApiTenantIsolationTest extends IntegrationTest {
@@ -63,7 +61,7 @@ class ExerciseImportApiTenantIsolationTest extends IntegrationTest {
     String tenantB = tenantHelper.createTenantWithCurrentUser("ex-iso-b").getId();
     mapperA = seedMapper(tenantA, "ex-mapper-a");
     mapperB = seedMapper(tenantB, "ex-mapper-b");
-    when(exerciseService.exercise(any())).thenReturn(new Exercise());
+    when(exerciseService.exercise(any(), any())).thenReturn(new Exercise());
     when(injectImportService.importInjectIntoExerciseFromXLS(
             any(), any(), any(), any(), any(), anyInt(), anyBoolean()))
         .thenReturn(new ImportTestSummary());

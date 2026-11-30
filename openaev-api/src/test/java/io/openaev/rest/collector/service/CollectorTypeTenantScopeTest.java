@@ -23,7 +23,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -45,7 +44,6 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @CoversTenantIsolation("collector_types")
 @Transactional
-@TestPropertySource(properties = "openaev.tenant.active-tables=collector_types")
 @WithMockUser(isAdmin = true)
 @DisplayName("collector_types read isolation under a tenant scope")
 class CollectorTypeTenantScopeTest extends IntegrationTest {
@@ -128,9 +126,8 @@ class CollectorTypeTenantScopeTest extends IntegrationTest {
     @WithoutTenantScope
     @DisplayName("with no scope at all: even the caller's own type fails closed")
     void given_noScopeSet_should_failClosedEvenForItsOwnTenant() {
-      // Act & Assert - the control for the test above, on a different line than the active-tables
-      // property: the lookup succeeds BECAUSE a scope is set, not because the name alone is enough
-      // once the table is active.
+      // Act & Assert - the control for the test above: the lookup succeeds BECAUSE a scope is set,
+      // not because the name alone is enough on a gated table.
       assertTrue(
           collectorTypeRepository.findByName(typeNameA).isEmpty(),
           "an active-table lookup with no tenant scope on the transaction must fail closed, never"

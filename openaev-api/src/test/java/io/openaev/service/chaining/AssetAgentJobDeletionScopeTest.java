@@ -32,7 +32,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 
 /**
  * Pins how {@link WorkflowEndService#deleteAllAssetAgentJobsBySimulationIds} stays correctly scoped
@@ -61,7 +60,6 @@ import org.springframework.test.context.TestPropertySource;
  * uses the ordinary composers, exactly like {@code IntegrationTest}'s own base setup; cleanup goes
  * through an auto-committing {@link JdbcTemplate}.
  */
-@TestPropertySource(properties = "openaev.tenant.active-tables=asset_agent_jobs")
 @WithMockUser(isAdmin = true)
 @DisplayName("asset_agent_jobs deletion (WorkflowEndService) tenant scope")
 class AssetAgentJobDeletionScopeTest extends IntegrationTest {
@@ -97,31 +95,47 @@ class AssetAgentJobDeletionScopeTest extends IntegrationTest {
 
     TenantContext.setCurrentTenant(tenantId);
     try {
+      // Each fixture is committed in the scope of the tenant that owns it, so the next one reads
+      // it.
+      TxCtx scope = TxCtx.forTenant(tenantId);
       Exercise simulation =
-          exerciseComposer.forExercise(ExerciseFixture.createDefaultExercise()).persist().get();
+          tenantTx.execute(
+              scope,
+              () ->
+                  exerciseComposer
+                      .forExercise(ExerciseFixture.createDefaultExercise())
+                      .persist()
+                      .get());
       simulationId = simulation.getId();
       Inject inject =
-          injectComposer
-              .forInject(InjectFixture.getDefaultInject())
-              .withExercise(exerciseComposer.forExercise(simulation))
-              .persist()
-              .get();
+          tenantTx.execute(
+              scope,
+              () ->
+                  injectComposer
+                      .forInject(InjectFixture.getDefaultInject())
+                      .withExercise(exerciseComposer.forExercise(simulation))
+                      .persist()
+                      .get());
       Endpoint endpoint =
-          endpointComposer.forEndpoint(EndpointFixture.createEndpoint()).persist().get();
+          tenantTx.execute(
+              scope,
+              () -> endpointComposer.forEndpoint(EndpointFixture.createEndpoint()).persist().get());
       agentExternalReference = "scope-test-" + UUID.randomUUID();
       Agent agent =
-          agentComposer
-              .forAgent(AgentFixture.createAgent(endpoint, agentExternalReference))
-              .persist()
-              .get();
-
+          tenantTx.execute(
+              scope,
+              () ->
+                  agentComposer
+                      .forAgent(AgentFixture.createAgent(endpoint, agentExternalReference))
+                      .persist()
+                      .get());
       AssetAgentJob job = new AssetAgentJob();
       job.setCommand("whoami");
       job.setAgent(agent);
       job.setInject(inject);
       job.setTenant(simulation.getTenant());
       job.setCreatedAt(Instant.now());
-      assetAgentJobId = assetAgentJobRepository.save(job).getId();
+      assetAgentJobId = tenantTx.execute(scope, () -> assetAgentJobRepository.save(job)).getId();
     } finally {
       TenantContext.clearCurrentTenant();
     }
@@ -191,10 +205,7 @@ class AssetAgentJobDeletionScopeTest extends IntegrationTest {
    * Both read endpoints ({@code POST /endpoints/jobs} and the deprecated {@code GET
    * /endpoints/jobs/{externalReference}}) resolve jobs with a Criteria specification that carries
    * no tenant predicate of its own, so their isolation rests entirely on {@code
-   * TenantStatementInspector}. This class is where that can be proven: {@code asset_agent_jobs} is
-   * the only active table here, so a cross-tenant read returning nothing cannot be explained by the
-   * join through {@code assets} (v2-active in production) or by any other table's scope. Removing
-   * the table from {@code openaev.tenant.active-tables} makes the second test below fail.
+   * TenantStatementInspector}, which gates {@code asset_agent_jobs} like every tenant table.
    */
   private long jobsVisibleToTenant(String readerTenantId) {
     return tenantTx.execute(

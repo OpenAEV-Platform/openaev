@@ -50,7 +50,6 @@ import org.hibernate.Hibernate;
 import org.hibernate.Session;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.context.ApplicationEventPublisher;
@@ -87,9 +86,6 @@ import org.springframework.web.util.HtmlUtils;
 @RequiredArgsConstructor
 @Slf4j
 public class UserService {
-
-  @Value("${openbas.admin.email:${openaev.admin.email:#{null}}}")
-  private String adminEmail;
 
   private record EmailChangeRequest(String confirmationCode, String newEmail) {}
 
@@ -232,8 +228,7 @@ public class UserService {
    * Collection)} once the tenant is attached (SSO).
    */
   @Transactional(rollbackFor = Exception.class)
-  public User createInternalUser(
-      String email, String firstname, String lastname, boolean isAdmin, String token) {
+  public User createInternalUser(String email, String firstname, String lastname, String token) {
     if (userRepository.findByEmailIgnoreCase(email).isPresent()) {
       throw new DataIntegrityViolationException("User with email " + email + " already exists");
     }
@@ -241,7 +236,6 @@ public class UserService {
     user.setEmail(email);
     user.setFirstname(firstname);
     user.setLastname(lastname);
-    user.setAdmin(isAdmin);
     return createUser(user, null, token, UserCreationScope.TENANT);
   }
 
@@ -895,12 +889,6 @@ public class UserService {
     SecurityContext context = SecurityContextHolder.createEmptyContext();
     context.setAuthentication(authentication);
     SecurityContextHolder.setContext(context);
-  }
-
-  /** Creates admin security session */
-  public void createAdminSession() {
-    User adminUser = this.userRepository.findByEmailIgnoreCase(this.adminEmail).orElseThrow();
-    this.createUserSession(adminUser);
   }
 
   /**

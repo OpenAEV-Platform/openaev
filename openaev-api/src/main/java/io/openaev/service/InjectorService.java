@@ -4,7 +4,6 @@ import static io.openaev.helper.StreamHelper.fromIterable;
 import static io.openaev.service.FileService.INJECTORS_IMAGES_BASE_PATH;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.openaev.context.TenantContext;
 import io.openaev.database.audit.AuditLoggedService;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.AttackPatternRepository;
@@ -244,12 +243,12 @@ public class InjectorService extends AbstractConnectorService<Injector, Injector
   }
 
   /**
-   * Checks whether at least one injector of the given type exists for the current tenant. Multiple
+   * Checks whether at least one injector of the given type exists in the given tenant. Multiple
    * injector instances of the same type are supported since V4_77 (Connector Manager).
    */
-  public boolean injectorTypeExists(@NotBlank final String injectorType) {
-    return injectorRepository.existsByTypeAndTenantId(
-        injectorType, TenantContext.getCurrentTenant());
+  public boolean injectorTypeExists(
+      @NotBlank final String injectorType, @NotBlank final String tenantId) {
+    return injectorRepository.existsByTypeAndTenantId(injectorType, tenantId);
   }
 
   /**
@@ -270,7 +269,9 @@ public class InjectorService extends AbstractConnectorService<Injector, Injector
       // Upload icon
       if (file.isPresent() && "image/png".equals(file.get().getContentType())) {
         fileService.uploadFile(
-            FileService.INJECTORS_IMAGES_BASE_PATH + input.getType() + ".png", file.get());
+            tenantId,
+            FileService.INJECTORS_IMAGES_BASE_PATH + input.getType() + ".png",
+            file.get());
       }
       String queueName = this.rabbitmqService.registerQueue(input.getId());
       // Contracts declared by an external injector are attributed to a publisher
@@ -484,7 +485,7 @@ public class InjectorService extends AbstractConnectorService<Injector, Injector
       throws InjectorRegistrationException {
 
     // Upload icon if available
-    uploadInjectorIcon(contractor);
+    uploadInjectorIcon(tenantId, contractor);
 
     // Get contracts from contractor
     List<Contract> staticContracts;
@@ -557,12 +558,12 @@ public class InjectorService extends AbstractConnectorService<Injector, Injector
         injectorId);
   }
 
-  private void uploadInjectorIcon(Contractor contractor) {
+  private void uploadInjectorIcon(String tenantId, Contractor contractor) {
     if (contractor.getIcon() != null) {
       try {
         InputStream iconData = contractor.getIcon().getData();
         fileService.uploadStream(
-            INJECTORS_IMAGES_BASE_PATH, contractor.getType() + ".png", iconData);
+            tenantId, INJECTORS_IMAGES_BASE_PATH, contractor.getType() + ".png", iconData);
       } catch (Exception e) {
         log.warn(
             "Failed to upload icon for injector '{}': {}", contractor.getType(), e.getMessage());

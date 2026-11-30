@@ -6,6 +6,7 @@ import com.google.common.annotations.VisibleForTesting;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
+import io.openaev.executors.ExecutorService;
 import io.openaev.executors.crowdstrike.client.CrowdStrikeExecutorClient;
 import io.openaev.executors.crowdstrike.config.CrowdStrikeExecutorConfig;
 import io.openaev.executors.crowdstrike.model.CrowdStrikeDevice;
@@ -31,6 +32,7 @@ public class CrowdStrikeExecutorService implements Runnable {
   private final AgentService agentService;
   private final AssetGroupService assetGroupService;
   private final TenantScopedTransaction tenantTx;
+  private final ExecutorService executorService;
   private Executor executor;
 
   public static Endpoint.PLATFORM_TYPE toPlatform(@NotBlank final String platform) {
@@ -57,13 +59,15 @@ public class CrowdStrikeExecutorService implements Runnable {
       EndpointService endpointService,
       AgentService agentService,
       AssetGroupService assetGroupService,
-      TenantScopedTransaction tenantTx) {
+      TenantScopedTransaction tenantTx,
+      ExecutorService executorService) {
     this.client = client;
     this.config = config;
     this.endpointService = endpointService;
     this.agentService = agentService;
     this.assetGroupService = assetGroupService;
     this.tenantTx = tenantTx;
+    this.executorService = executorService;
     this.executor = executor;
   }
 
@@ -128,6 +132,8 @@ public class CrowdStrikeExecutorService implements Runnable {
               assetGroup, executor.getTenantId());
         }
       }
+      // Only a successful pass is a heartbeat: a failing one leaves it stale on purpose.
+      executorService.heartbeat(executor);
     } catch (Exception e) {
       log.error(e.getMessage(), e);
     }

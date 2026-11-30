@@ -22,7 +22,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import io.openaev.api.url_access_token.UrlAccessTokenService;
 import io.openaev.config.cache.LicenseCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.audit.IndexEvent;
 import io.openaev.database.audit.ModelBaseListener;
@@ -213,28 +212,6 @@ public class ExerciseService {
   // -- READ --
 
   /**
-   * Validates that the exercise exists for the current tenant. Throws if not found. For work that
-   * runs without a request scope and sets the ambient tenant itself; a request uses {@link
-   * #existsInScope(TxCtx, String)}.
-   */
-  public void existsByIdAndTenantId(@NotBlank final String exerciseId) {
-    if (!this.exerciseRepository.existsByIdAndTenantId(
-        exerciseId, TenantContext.getCurrentTenant())) {
-      throw new ElementNotFoundException("Exercise not found");
-    }
-  }
-
-  /**
-   * Loads an exercise in the current tenant. For work that runs without a request scope and sets
-   * the ambient tenant itself; a request uses {@link #exercise(TxCtx, String)}.
-   */
-  public Exercise exercise(@NotBlank final String exerciseId) {
-    return this.exerciseRepository
-        .findByIdAndTenantId(exerciseId, TenantContext.getCurrentTenant())
-        .orElseThrow(() -> new ElementNotFoundException("Exercise not found"));
-  }
-
-  /**
    * Looks an exercise up by id inside the request's tenant scope: the path tenant on the tenant
    * route, the {@code X-Tenant-Ids} selector or the caller's memberships on the non-prefixed route.
    * The v1 ambient tenant is set only on the tenant route, so it does not carry the request scope
@@ -353,8 +330,8 @@ public class ExerciseService {
    * Duplicates a simulation in full: its authored content, plus the logic map when it is chained.
    *
    * <p>This is the entry point for the duplicate endpoint. The metadata-only {@link
-   * #getDuplicateExercise(String)} stays separate so that no other caller of it silently gains a
-   * second workflow copy.
+   * #getDuplicateExercise(TxCtx, String)} stays separate so that no other caller of it silently
+   * gains a second workflow copy.
    *
    * @param exerciseId the source simulation
    * @return the persisted duplicate
@@ -400,12 +377,13 @@ public class ExerciseService {
    * Duplicates a simulation's authored content only, without its chaining logic map. Use {@link
    * #duplicateExercise(TxCtx, String)} for the full duplicate.
    *
+   * @param ctx the request's tenant scope
    * @param exerciseId the source simulation
    * @return the persisted duplicate
    */
   @Transactional
-  public Exercise getDuplicateExercise(@NotBlank String exerciseId) {
-    return copyExerciseContent(exerciseId);
+  public Exercise getDuplicateExercise(@NotNull TxCtx ctx, @NotBlank String exerciseId) {
+    return copyExerciseContent(ctx, exerciseId);
   }
 
   /**
@@ -415,11 +393,6 @@ public class ExerciseService {
    */
   Exercise copyExerciseContent(@NotNull TxCtx ctx, @NotBlank String exerciseId) {
     return copyExerciseContent(exercise(ctx, exerciseId));
-  }
-
-  /** The metadata copy of a simulation of the current tenant, for work without a request scope. */
-  Exercise copyExerciseContent(@NotBlank String exerciseId) {
-    return copyExerciseContent(exercise(exerciseId));
   }
 
   private Exercise copyExerciseContent(@NotNull Exercise exerciseOrigin) {
@@ -754,15 +727,6 @@ public class ExerciseService {
   }
 
   /**
-   * @deprecated Use {@link #exercise(String)} instead — kept temporarily for backward
-   *     compatibility.
-   */
-  @Deprecated(forRemoval = true)
-  public Exercise findById(String simulationId) {
-    return exercise(simulationId);
-  }
-
-  /**
    * Save a simulation
    *
    * @param simulation simulation to save
@@ -783,17 +747,7 @@ public class ExerciseService {
     delete(exercise(ctx, simulationId));
   }
 
-  /**
-   * Delete a simulation of the current tenant, for work that runs without a request scope.
-   *
-   * @param simulationId ID of the simulation to delete
-   */
-  @Transactional(rollbackFor = Exception.class)
-  public void deleteById(String simulationId) {
-    delete(exercise(simulationId));
-  }
-
-  // The simulation is loaded by the caller, in the request scope or in the current tenant, so the
+  // The simulation is loaded by the caller, in the request scope, so the
   // tenant check and the workflow sweep's tenant come from the same row.
   private void delete(Exercise simulation) {
     String simulationId = simulation.getId();
@@ -890,23 +844,7 @@ public class ExerciseService {
   @Transactional(rollbackFor = Exception.class)
   public Exercise changeExerciseStatus(TxCtx ctx, ExerciseStatus status, String exerciseId)
       throws ChainingException {
-    return changeExerciseStatus(status, exerciseId, id -> this.exercise(ctx, id));
-  }
-
-  /**
-   * Changes the status of an exercise of the current tenant, for work that runs without a request
-   * scope.
-   */
-  @Transactional(rollbackFor = Exception.class)
-  public Exercise changeExerciseStatus(ExerciseStatus status, String exerciseId)
-      throws ChainingException {
-    return changeExerciseStatus(status, exerciseId, this::exercise);
-  }
-
-  private Exercise changeExerciseStatus(
-      ExerciseStatus status, String exerciseId, Function<String, Exercise> loadExercise)
-      throws ChainingException {
-    Exercise exercise = loadExercise.apply(exerciseId);
+    Exercise exercise = exercise(ctx, exerciseId);
     // Check if next status is possible
     List<ExerciseStatus> nextPossibleStatus = exercise.nextPossibleStatus();
     if (!nextPossibleStatus.contains(status)) {
@@ -944,7 +882,7 @@ public class ExerciseService {
       entityManager.clear();
       // Reload exercise after clearing entity manager to avoid detached entity issues and to ensure
       // the reset values are re-applied on a fresh managed instance before the final save.
-      exercise = loadExercise.apply(exerciseId);
+      exercise = exercise(ctx, exerciseId);
       exercise.setStart(null);
       exercise.setEnd(null);
       exercise.setCurrentPause(null);
@@ -1021,9 +959,8 @@ public class ExerciseService {
             workflowOwnerScope.call(
                 exercise, () -> workflowPauseService.resumeSimulationWorkflowRuns(exerciseId));
         if (isEnded) {
-          return loadExercise.apply(
-              exerciseId); // Reload the exercise to get the updated status after the workflow has
-          // ended
+          // Reload the exercise to get the updated status after the workflow has ended
+          return exercise(ctx, exerciseId);
         }
       }
     }
@@ -1479,17 +1416,6 @@ public class ExerciseService {
       @NotNull final Team team,
       @NotNull final List<String> playerIds) {
     return enablePlayers(this.exercise(ctx, exerciseId), team, playerIds);
-  }
-
-  /**
-   * Enables players of a team on an exercise of the current tenant, for work that runs without a
-   * request scope.
-   */
-  public Exercise enablePlayers(
-      @NotBlank final String exerciseId,
-      @NotNull final Team team,
-      @NotNull final List<String> playerIds) {
-    return enablePlayers(this.exercise(exerciseId), team, playerIds);
   }
 
   private Exercise enablePlayers(

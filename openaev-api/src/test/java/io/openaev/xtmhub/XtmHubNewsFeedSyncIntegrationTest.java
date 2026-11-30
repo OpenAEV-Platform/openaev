@@ -12,6 +12,8 @@ import static org.mockito.Mockito.when;
 
 import io.openaev.IntegrationTest;
 import io.openaev.config.OpenAEVConfig;
+import io.openaev.context.TenantScopedTransaction;
+import io.openaev.context.TxCtx;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.Group;
 import io.openaev.database.model.NewsFeedItem;
@@ -37,6 +39,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -50,6 +53,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
@@ -73,11 +77,13 @@ class XtmHubNewsFeedSyncIntegrationTest extends IntegrationTest {
   @Autowired private NewsFeedItemRepository newsFeedItemRepository;
   @Autowired private UserRepository userRepository;
   @Autowired private GroupFixtureWriter groupFixtureWriter;
+  @Autowired private TenantScopedTransaction tenantScopedTransaction;
   @Autowired private TenantXtmHubRegistrationRepository registrationRepository;
   @Autowired private TenantComposer tenantComposer;
   @Autowired private ApplicationEvents applicationEvents;
   @Autowired private OpenAEVConfig openAEVConfig;
   @Autowired private CacheManager cacheManager;
+  @Autowired private JdbcTemplate jdbcTemplate;
 
   @MockitoBean private XtmHubClient xtmHubClient;
 
@@ -102,8 +108,14 @@ class XtmHubNewsFeedSyncIntegrationTest extends IntegrationTest {
     newsFeedItemRepository.deleteAll();
     // Groups first, each in the scope it was written in: deleting a group drops its memberships.
     createdGroups.forEach(groupFixtureWriter::delete);
-    userRepository.deleteAllById(createdUsers.stream().map(User::getId).toList());
-    createdTenantIds.forEach(registrationRepository::deleteByTenantId);
+    // Removing a user serializes its teams, tags and organization for the stream event, which
+    // are active tables: the cleanup runs in the scope of every tenant it created rows in.
+    tenantScopedTransaction.execute(
+        TxCtx.allTenants(),
+        () -> {
+          userRepository.deleteAllById(createdUsers.stream().map(User::getId).toList());
+          createdTenantIds.forEach(registrationRepository::deleteByTenantId);
+        });
     createdTenantIds.forEach(tenantRepository::deleteById);
   }
 
@@ -150,7 +162,14 @@ class XtmHubNewsFeedSyncIntegrationTest extends IntegrationTest {
           FIRST_TOKEN,
           scenario("hub-1"),
           new ProvisionedNewsFeedItem(
-              "hub-1", "Updated title", "RESOURCE_SCENARIO", List.of(), null, CREATION_DATE, false),
+              "hub-1",
+              "Updated title",
+              "RESOURCE_SCENARIO",
+              List.of(),
+              null,
+              Map.of(),
+              CREATION_DATE,
+              false),
           scenario("hub-2"));
 
       // Act
@@ -253,7 +272,7 @@ class XtmHubNewsFeedSyncIntegrationTest extends IntegrationTest {
       saveRegistration(FIRST_TOKEN, firstTenant, LocalDateTime.now().minusDays(2));
       User unsubscribed = createUser(firstTenant);
       unsubscribed.setUnsubscribedNewsFeedTypes(new String[] {"RESOURCE_SCENARIO"});
-      userRepository.save(unsubscribed);
+      updateUser(unsubscribed);
       User subscribed = createUser(firstTenant);
       givenHubReturns(FIRST_TOKEN, scenario("hub-1"));
 
@@ -272,7 +291,7 @@ class XtmHubNewsFeedSyncIntegrationTest extends IntegrationTest {
       saveRegistration(FIRST_TOKEN, firstTenant, LocalDateTime.now().minusDays(2));
       User unsubscribed = createUser(firstTenant);
       unsubscribed.setUnsubscribedNewsFeedTypes(new String[] {NewsFeedUtils.ALL_TYPES});
-      userRepository.save(unsubscribed);
+      updateUser(unsubscribed);
       givenHubReturns(FIRST_TOKEN, scenario("hub-1"));
 
       // Act
@@ -280,6 +299,125 @@ class XtmHubNewsFeedSyncIntegrationTest extends IntegrationTest {
 
       // Assert
       assertThat(itemsOf(unsubscribed)).isEmpty();
+    }
+  }
+
+  @Nested
+  @DisplayName("Blogposts")
+  class BlogPosts {
+
+    private ProvisionedNewsFeedItem blogPost(Map<String, String> metadata) {
+      return new ProvisionedNewsFeedItem(
+          "hub-blog",
+          "Blogpost",
+          "BLOG_POST",
+          List.of("threat intel"),
+          "/redirect/blog/hub-blog",
+          metadata,
+          CREATION_DATE,
+          false);
+    }
+
+    @Test
+    @DisplayName(
+        "Given a blogpost, should store it with its metadata for the users subscribed to it")
+    void given_blogPost_should_storeItWithMetadataForSubscribedUsers() {
+      // Arrange
+      saveRegistration(FIRST_TOKEN, firstTenant, LocalDateTime.now().minusDays(2));
+      User subscribed = createUser(firstTenant);
+      User unsubscribed = createUser(firstTenant);
+      unsubscribed.setUnsubscribedNewsFeedTypes(new String[] {"BLOG_POST"});
+      updateUser(unsubscribed);
+      Map<String, String> metadata =
+          Map.of("description", "A description", "author_names", "[\"Jane\"]");
+      givenHubReturns(FIRST_TOKEN, blogPost(metadata), scenario("hub-1"));
+
+      // Act
+      xtmHubService.syncNewsFeed();
+
+      // Assert
+      NewsFeedItem stored =
+          itemsOf(subscribed).stream()
+              .filter(item -> "hub-blog".equals(item.getHubItemId()))
+              .findFirst()
+              .orElseThrow();
+      assertThat(stored.getType()).isEqualTo(NewsFeedType.BLOG_POST.name());
+      assertThat(metadataOf(stored)).isEqualTo(metadata);
+      assertThat(itemsOf(unsubscribed))
+          .extracting(NewsFeedItem::getHubItemId)
+          .containsExactly("hub-1");
+    }
+
+    @Test
+    @DisplayName("Given changed metadata, should replace the metadata of every user in full")
+    void given_changedMetadata_should_replaceThemInFull() {
+      // Arrange
+      saveRegistration(FIRST_TOKEN, firstTenant, LocalDateTime.now().minusDays(2));
+      User first = createUser(firstTenant);
+      User second = createUser(firstTenant);
+      givenHubReturns(
+          FIRST_TOKEN,
+          blogPost(Map.of("description", "Old", "image_url", "https://img.test/old.png")));
+      xtmHubService.syncNewsFeed();
+      Map<String, String> changed = Map.of("description", "New", "read_minutes", "4");
+      givenHubReturns(FIRST_TOKEN, blogPost(changed));
+
+      // Act
+      xtmHubService.syncNewsFeed();
+
+      // Assert
+      for (User user : List.of(first, second)) {
+        assertThat(itemsOf(user))
+            .singleElement()
+            .satisfies(item -> assertThat(metadataOf(item)).isEqualTo(changed));
+      }
+    }
+
+    @Test
+    @DisplayName(
+        "Given the types the Hub provisions, should store them on the registered tenants only")
+    void given_availableTypes_should_storeThemOnRegisteredTenants() {
+      // Arrange
+      saveRegistration(FIRST_TOKEN, firstTenant, LocalDateTime.now().minusDays(2));
+      saveRegistration(
+          SECOND_TOKEN,
+          secondTenant,
+          LocalDateTime.now().minusDays(1),
+          XtmHubRegistrationStatus.LOST_CONNECTIVITY);
+      when(xtmHubClient.consumeProvisionedNewsFeedItems(eq(FIRST_TOKEN), any()))
+          .thenReturn(
+              new NewsFeedFetchResult.Fetched(
+                  new ProvisionedNewsFeedItems(
+                      List.of(), List.of("RESOURCE_SCENARIO", "BLOG_POST"))));
+
+      // Act
+      xtmHubService.syncNewsFeed();
+
+      // Assert
+      assertThat(availableTypesOf(firstTenant)).containsExactly("RESOURCE_SCENARIO", "BLOG_POST");
+      assertThat(availableTypesOf(secondTenant)).isEmpty();
+    }
+
+    private Map<String, String> metadataOf(NewsFeedItem item) {
+      return jdbcTemplate
+          .queryForList(
+              "SELECT news_feed_item_metadata_key, news_feed_item_metadata_value"
+                  + " FROM news_feed_items_metadata WHERE news_feed_item_id = ?",
+              item.getId())
+          .stream()
+          .collect(
+              Collectors.toMap(
+                  row -> (String) row.get("news_feed_item_metadata_key"),
+                  row -> (String) row.get("news_feed_item_metadata_value")));
+    }
+
+    // Read with JDBC: the registrations are tenant-isolated, and the test runs no transaction.
+    private String[] availableTypesOf(Tenant tenant) {
+      return jdbcTemplate.queryForObject(
+          "SELECT registration_available_news_feed_types FROM tenant_xtmhub_registrations"
+              + " WHERE tenant_id = ?",
+          (rs, rowNum) -> (String[]) rs.getArray(1).getArray(),
+          tenant.getId());
     }
   }
 
@@ -294,6 +432,7 @@ class XtmHubNewsFeedSyncIntegrationTest extends IntegrationTest {
           "RESOURCE_SCENARIO",
           List.of("ransomware"),
           "/scenarios/renamed-" + hubItemId,
+          Map.of(),
           CREATION_DATE.plusSeconds(3600),
           false);
     }
@@ -305,6 +444,7 @@ class XtmHubNewsFeedSyncIntegrationTest extends IntegrationTest {
           "RESOURCE_SCENARIO",
           List.of(),
           null,
+          Map.of(),
           CREATION_DATE,
           true);
     }
@@ -331,7 +471,7 @@ class XtmHubNewsFeedSyncIntegrationTest extends IntegrationTest {
       markRead(first, "hub-1");
       // Unsubscribing keeps the rows already received: the deletion reaches them too
       second.setUnsubscribedNewsFeedTypes(new String[] {NewsFeedUtils.ALL_TYPES});
-      userRepository.save(second);
+      updateUser(second);
       givenHubReturns(FIRST_TOKEN, deleted("hub-1"));
       applicationEvents.clear();
 
@@ -420,7 +560,7 @@ class XtmHubNewsFeedSyncIntegrationTest extends IntegrationTest {
       User newcomer = createUser(firstTenant);
       User unsubscribed = createUser(firstTenant);
       unsubscribed.setUnsubscribedNewsFeedTypes(new String[] {"RESOURCE_SCENARIO"});
-      userRepository.save(unsubscribed);
+      updateUser(unsubscribed);
       givenHubReturns(FIRST_TOKEN, renamed("hub-1"));
 
       // Act
@@ -666,13 +806,21 @@ class XtmHubNewsFeedSyncIntegrationTest extends IntegrationTest {
           FIRST_TOKEN,
           scenario("hub-valid"),
           new ProvisionedNewsFeedItem(
-              "hub-deleted", "Deleted", "RESOURCE_SCENARIO", List.of(), null, CREATION_DATE, true),
+              "hub-deleted",
+              "Deleted",
+              "RESOURCE_SCENARIO",
+              List.of(),
+              null,
+              Map.of(),
+              CREATION_DATE,
+              true),
           new ProvisionedNewsFeedItem(
               "hub-unknown",
               "Unknown",
               "RESOURCE_PLAYBOOK",
               List.of(),
               null,
+              Map.of(),
               CREATION_DATE,
               false));
 
@@ -841,6 +989,14 @@ class XtmHubNewsFeedSyncIntegrationTest extends IntegrationTest {
     return saveUsers(users, tenants);
   }
 
+  /**
+   * Saving a user serializes its teams, tags and organization for the stream event, which are
+   * active tables: the update runs in the scope of every tenant.
+   */
+  private void updateUser(User user) {
+    tenantScopedTransaction.execute(TxCtx.allTenants(), () -> userRepository.save(user));
+  }
+
   /** A player: neither admin nor member of a group, only known through its teams. */
   private User createPlayer(Tenant... tenants) {
     User player = UserFixture.getUserWithDefaultEmail();
@@ -900,6 +1056,7 @@ class XtmHubNewsFeedSyncIntegrationTest extends IntegrationTest {
         "RESOURCE_SCENARIO",
         List.of("phishing"),
         "/scenarios/" + hubItemId,
+        Map.of(),
         CREATION_DATE,
         false);
   }

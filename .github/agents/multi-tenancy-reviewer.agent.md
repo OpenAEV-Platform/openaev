@@ -19,7 +19,6 @@ Your job is to ensure no code introduces cross-tenant data leaks or breaks tenan
 3. **Read `.github/instructions/multi-tenancy.instructions.md`** for tenant isolation patterns and anti-patterns
 4. **Read `.github/instructions/security.instructions.md`** for RBAC and tenant isolation rules
 5. **Read `.github/instructions/database.instructions.md`** for schema and migration conventions
-6. **Read `.claude/skills/activate-tenant-table/SKILL.md`** for how a table moves from v1 to v2 (eligibility gates, call-graph inventory) — needed to judge whether a v2 gap is a real regression or expected pre-activation state
 
 ## Review Procedure
 
@@ -33,11 +32,14 @@ Do not maintain a separate copy of these steps here.
 Steps whose order or severity matters (rules in `multi-tenancy.instructions.md`):
 
 - **Step 2b (table classification)** must run before Steps 2, 3, 5: whether
-  a table is in `active-tables` changes what "correct" looks like and what severity a gap
-  gets. Do not apply the explicit `WHERE tenant_id` checklist to an active table, or the
-  `TxCtx` checklist to an inactive one: each produces false positives on the other's table.
-- **Step 5 (background contexts)**: [Background Threads Carry Both Scopes](../instructions/multi-tenancy.instructions.md#background-threads-carry-both-scopes). Flag the *absence* of the ambient tenant as 🔴 CRITICAL,
-  never its presence, unless every removal condition of that section holds. A cross-tenant read through
+  a table is gated by the inspector or self-isolated (`TenantTables`) changes what "correct" looks
+  like and what severity a gap gets. Do not apply the explicit `WHERE tenant_id` checklist to a gated
+  table, or the `TxCtx` checklist to a self-isolated one: each produces false positives on the other's
+  table.
+- **Step 5 (background contexts)**: [Background Threads Carry Their Transaction Scope](../instructions/multi-tenancy.instructions.md#background-threads-carry-their-transaction-scope). Flag as 🔴 CRITICAL a background unit
+  that reads tenant rows with no transaction scope or writes a row that names no tenant, and as 🟠 HIGH
+  a write of a row with no tenant column under a scope of several tenants (its events carry the default
+  tenant). A cross-tenant read through
   `session.disableFilter("tenantFilter")` → ask for the primitive with an explicit scope. A line added to
   `v1-tenant-construct-baseline.txt` → 🟠 HIGH.
 - **Step 3 (native queries)**: [Critical Rules](../instructions/multi-tenancy.instructions.md#critical-rules) 2 and 8 — look at what the join is *keyed on*; an unwaived join on a
@@ -64,17 +66,17 @@ When the Test Specialist writes isolation tests, flag this agent to verify the p
 | Severity | Criteria | Action |
 |---|---|---|
 | 🔴 **CRITICAL** | Cross-tenant data leak: query returns data from other tenants | `issue (blocking):` — PR must not merge |
-| 🔴 **CRITICAL** | Entrypoint reaching a v2-active table without `TxCtx`: [Critical Rules](../instructions/multi-tenancy.instructions.md#critical-rules) 3 | `issue (blocking):` — silent empty-result regression |
+| 🔴 **CRITICAL** | Entrypoint reaching a gated table without `TxCtx`: [Critical Rules](../instructions/multi-tenancy.instructions.md#critical-rules) 3 | `issue (blocking):` — silent empty-result regression |
 | 🔴 **CRITICAL** | Hibernate `@Filter` or `enableFilter` / `disableFilter` call: [Critical Rules](../instructions/multi-tenancy.instructions.md#critical-rules) 4 | `issue (blocking):` |
 | 🟠 **HIGH** | Query on a self-isolated table without `WHERE tenant_id`: [Critical Rules](../instructions/multi-tenancy.instructions.md#critical-rules) 1 | `issue (blocking):` no ambient read isolation |
-| 🟠 **HIGH** | Native query shape on a v2-active table: [Critical Rules](../instructions/multi-tenancy.instructions.md#critical-rules) 2 | `issue (blocking):` — fails closed in production (#7007) |
+| 🟠 **HIGH** | Native query shape on a gated table: [Critical Rules](../instructions/multi-tenancy.instructions.md#critical-rules) 2 | `issue (blocking):` — fails closed in production (#7007) |
 | 🟠 **HIGH** | Global unique constraint: [Critical Rules](../instructions/multi-tenancy.instructions.md#critical-rules) 6 | `issue (blocking):` — blocks multi-tenant usage |
 | 🟠 **HIGH** | Dual-scope entity with one service, or unscoped `findAll()` / `findById()`: [Dual-Scope Pattern](../instructions/multi-tenancy.instructions.md#dual-scope-pattern) | `issue (blocking):` — cross-scope data leak risk |
 | 🟠 **HIGH** | Tenant-scoped endpoint also on `/api/...`: [Critical Rules](../instructions/multi-tenancy.instructions.md#critical-rules) 9 | `issue (blocking):` — ambiguous write for a user in several tenants |
 | 🟡 **MEDIUM** | Service calling `TenantContext` directly: [code-review › Multi-Tenancy](../instructions/code-review.instructions.md#multi-tenancy) | `suggestion (blocking):` — hidden coupling, breaks testability and async safety |
-| 🔴 **CRITICAL** | Background job / queue consumer / async task reading or writing tenant rows without `TenantScopedJobRunner` ([multi-tenancy › Background Threads Carry Both Scopes](../instructions/multi-tenancy.instructions.md#background-threads-carry-both-scopes)) | `issue (blocking):` — reads silently come back empty, writes land in the default tenant |
-| 🟡 **MEDIUM** | Background job still setting the ambient tenant when every removal condition of [Background Threads Carry Both Scopes](../instructions/multi-tenancy.instructions.md#background-threads-carry-both-scopes) holds | `suggestion (non-blocking):` — dead v1 call; a false positive reintroduces the DEFAULT_TENANT_UUID attribution bug |
-| 🟠 **HIGH** | Ambient tenant set on a pooled thread without a `finally` restore: [Background Threads Carry Both Scopes](../instructions/multi-tenancy.instructions.md#background-threads-carry-both-scopes) | `issue (blocking):` — leaks the scope into the next task on that thread |
+| 🔴 **CRITICAL** | Background job / queue consumer / async task reading tenant rows with no tenant scope, or writing rows that name no tenant (`TenantScopedJobRunner` sets the transaction scope only) ([multi-tenancy › Background Threads Carry Their Transaction Scope](../instructions/multi-tenancy.instructions.md#background-threads-carry-their-transaction-scope)) | `issue (blocking):` reads silently come back empty, writes land in the default tenant |
+| 🟡 **MEDIUM** | A baseline site setting the ambient tenant in background code whose rows all name their tenant and whose readers all take a `TxCtx` ([Background Threads Carry Their Transaction Scope](../instructions/multi-tenancy.instructions.md#background-threads-carry-their-transaction-scope)) | `suggestion (non-blocking):` remove the site and its baseline line |
+| 🟠 **HIGH** | Ambient tenant set on a pooled thread without a `finally` restore: [Background Threads Carry Their Transaction Scope](../instructions/multi-tenancy.instructions.md#background-threads-carry-their-transaction-scope) | `issue (blocking):` leaks the scope into the next task on that thread |
 | 🟡 **MEDIUM** | Cache key without the tenant: [Critical Rules](../instructions/multi-tenancy.instructions.md#critical-rules) 11 | `suggestion (non-blocking):` — cross-tenant cache poisoning risk |
 | 🟢 **LOW** | Entity could be tenant-scoped but isn't yet (tech debt tracking) | `note:` — informational |
 

@@ -31,10 +31,10 @@
 #
 # A waiver that is honest only while some table is still v1 (the path resolves cross-tenant, or runs
 # an unscoped read/write that a v2 activation would turn into a wrong-tenant access) must carry an
-# 'until-active:<table>' tag in its reason, naming that table. The build fails the day <table> is in
-# openaev.tenant.active-tables (or the allowlist is the '*' wildcard, which activates every strict
-# table), so the waiver cannot outlive the reason it was granted. The named table must be a real
-# tenant-aware table, or the tag can never expire and the guard rejects it.
+# 'until-active:<table>' tag in its reason, naming that table. The build fails while <table> is gated
+# by the statement inspector, which is the case of every tenant table but the self-isolated ones, so
+# such a waiver cannot be granted on a tenant table. The named table must be a real tenant-aware
+# table, or the tag can never expire and the guard rejects it.
 #
 # This file is hand-authored and reviewed. New entries are stopped only by review (the checks below
 # enforce that every entry carries a reason and that no entry is stale, not that the list only ever
@@ -92,7 +92,7 @@ io.openaev.executors.tanium.service.TaniumExecutorContextService  # touches-no-t
 # --- Event listeners: operate on already-loaded events, resolve the tenant per item ---------------
 io.openaev.engine.EngineListener  # platform-global: journals deleted ids into engine_deletions (no tenant column, @AllowRawJdbc) and bulk-deletes globally-unique UUIDs from the search engine; deletions are deliberately not tenant-filtered
 io.openaev.notification.engine.NotificationEngineListener  # delegates-to-NotificationEngineService#handleEvent: each catalog event is handled per-tenant by handleEvent under an explicit tenantId; the only unscoped access is resolveUserTenantIds resolving a user's tenants by global user id from the users_tenants membership rows (UserRepository.findTenantIdsByUserId, native query, NotificationEngineListener.java:87) on the async thread with no TxCtx: the read is meant to return every tenant the user belongs to, and users_tenants is a self-isolated table (TenantTables.selfIsolatedTables) that the statement inspector never gates, so no scope is needed for it
-io.openaev.service.StreamService  # delegates-to-PermissionService#hasPermissionInTenant: isVisibleForTenant holds a tenant-bearing row to consumers of that tenant, but returns true for a row outside the tenant model (a plain Base row such as Communication), which therefore reaches every tenant's consumers and is held back only by the per-event permission check and set TenantContext per consumer for the user's tenant-scoped capabilities. The per-event READ check runs through hasPermissionInTenant with TxCtx.forTenant of the event row's tenant (else the consumer's), so the parent lookup it may make (an inject whose parent the event could not capture) reads inside that v2 scope. A row with no tenant on a consumer with none is checked unscoped, and no such streamed row resolves its parent from a strict table. The attack-path nudge check reads grants only. Serializing the event instance on that thread is a separate path this reason does not cover
+io.openaev.service.StreamService  # delegates-to-PermissionService#hasPermissionInTenant: isVisibleForTenant holds a tenant-bearing row to consumers of that tenant, a row with no tenant column (a Communication, an objective, an expectation) to the consumers of the tenant its event carries, and a platform row (a user, a tenant, the connector catalogue, a row of one user) to the consumers of every tenant; the rights of each consumer are read in its tenant (PermissionService#inTenant). The per-event READ check runs through hasPermissionInTenant with TxCtx.forTenant of the event row's tenant (else the consumer's), so the parent lookup it may make (an inject whose parent the event did not capture) reads inside that v2 scope. A row with no tenant on a consumer with none is checked unscoped, and no such streamed row resolves its parent from a strict table. The attack-path nudge check reads grants only. Serializing the event instance on that thread is a separate path this reason does not cover
 io.openaev.service.NotificationEventService  # delegates-to-ScenarioNotificationEventHandler#handle: the listener dispatches to the handler, which sets the scope itself through the primitive
 io.openaev.notification.catalog.CatalogNotificationListener  # delegates-to-ContentNotifier#send: each catalogue event carries its tenant; the notifier reads the release news in a TenantScopedTransaction of that tenant, then the engine scopes every trigger it notifies through the primitive
 io.openaev.notification.payload.PayloadInstallNotificationListener  # delegates-to-ContentNotifier#send: the install event carries its tenant; the notifier reads the versions and the scenarios running them in a TenantScopedTransaction of that tenant, then the engine scopes every trigger it notifies through the primitive
@@ -135,7 +135,8 @@ io.openaev.telemetry.metric_collectors.ScopeMetricCollector  # touches-no-tenant
 io.openaev.telemetry.metric_collectors.UserMetricCollector  # touches-no-tenant-table: counts UserEvent (implements Base, no tenant column) via UserEventService#averageDailySuccessLogins
 
 # --- Collectors / XtmHub / XtmOne -----------------------------------------------------------------
-io.openaev.collectors.expectations_expiration_manager.ExpectationsExpirationManagerCollector  # delegates-to-ExpectationsExpirationManagerJob#run: only schedules the job; the scope is opened by TenantScopedTransaction.forEachTenant inside the job
+io.openaev.integration.impl.collectors.expiration_manager.ExpirationManagerIntegration  # delegates-to-ExpectationsExpirationManagerService#computeExpectations: reads tenantId from invocation
+io.openaev.integration.impl.collectors.expiration_manager.ExpirationManagerIntegrationFactory  # delegates-to-ExpectationsExpirationManagerService#computeExpectations: reads tenantId from invocation
 io.openaev.xtmhub.XtmHubClient  # platform-global: HTTP client to the XTM Hub GraphQL API; @PostConstruct builds the endpoint URL only, no tenant DB access
 io.openaev.xtmhub.XtmHubConnectivityService  # platform-global: @PostConstruct performs an HTTP HEAD reachability check against the XTM Hub URL, no DB access
 io.openaev.xtmhub.collector.XtmHubCollector  # delegates-to-XtmHubService#refreshConnectivityAllTenants: reads tenant_xtmhub_registrations (TenantBase) under tenantTx.execute(TxCtx.allTenants()) and writes each row back per-tenant under tenantTx.forEachTenant

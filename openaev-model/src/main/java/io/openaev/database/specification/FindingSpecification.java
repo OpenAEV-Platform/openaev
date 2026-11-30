@@ -77,11 +77,18 @@ public class FindingSpecification {
    * query's ORDER BY / pagination on {@code finding_updated_at} ("Last seen") matches the displayed
    * group value.
    *
-   * <p>Group membership honours {@code baseSpec}: it is applied to the candidate rows AND
-   * re-applied inside the "is there a newer sibling?" check, so the representative is the most
-   * recent occurrence <em>among the occurrences matching the filter</em>. A filter that matches
-   * only an older occurrence therefore makes that occurrence the representative rather than making
-   * the group vanish.
+   * <p>Group membership honours {@code baseSpec}: the candidate rows AND the rows of the "is there
+   * a newer sibling?" check must both match it, so the representative is the most recent occurrence
+   * <em>among the occurrences matching the filter</em>. A filter that matches only an older
+   * occurrence therefore makes that occurrence the representative rather than making the group
+   * vanish.
+   *
+   * <p>{@code baseSpec} is evaluated in uncorrelated subqueries of matching ids, never on the
+   * candidate or sibling row itself (#10034). Applied on the rows, a text search (an ILIKE over
+   * joins through occurrences, injects, simulations and scenarios) and a scope (an EXISTS on
+   * occurrences) ran once per candidate and once per (candidate, sibling) pair: on a simulation of
+   * about 1,000 findings the distinct search with a text search ran past 30 s. An uncorrelated
+   * subquery is computed once and probed by id, and the rows it selects are the same.
    */
   public static Specification<Finding> distinctTypeValueWithFilter(
       Specification<Finding> baseSpec) {
@@ -112,11 +119,9 @@ public class FindingSpecification {
                   cb.equal(other.get("updateDate"), candidate.get("updateDate")),
                   cb.lessThan(other.<String>get("id"), candidate.<String>get("id"))));
       Predicate newerWhere = cb.and(sameGroup, strictlyNewer);
-      if (baseSpec != null) {
-        Predicate otherSpec = baseSpec.toPredicate(other, query, cb);
-        if (otherSpec != null) {
-          newerWhere = cb.and(newerWhere, otherSpec);
-        }
+      Subquery<String> siblingMatches = matchingIds(newerSibling, query, cb, baseSpec);
+      if (siblingMatches != null) {
+        newerWhere = cb.and(newerWhere, other.get("id").in(siblingMatches));
       }
       newerSibling.where(newerWhere);
 
@@ -125,17 +130,39 @@ public class FindingSpecification {
       // tell two secrets displayed alike apart: it is left out, as it is from value search.
       Predicate candidateWhere =
           cb.and(cb.isNotNull(candidate.get("valueDisplay")), cb.not(cb.exists(newerSibling)));
-      if (baseSpec != null) {
-        Predicate candidateSpec = baseSpec.toPredicate(candidate, query, cb);
-        if (candidateSpec != null) {
-          candidateWhere = cb.and(candidateSpec, candidateWhere);
-        }
+      Subquery<String> candidateMatches = matchingIds(representatives, query, cb, baseSpec);
+      if (candidateMatches != null) {
+        candidateWhere = cb.and(candidate.get("id").in(candidateMatches), candidateWhere);
       }
       representatives.select(candidate.get("id"));
       representatives.where(candidateWhere);
 
       return root.get("id").in(representatives);
     };
+  }
+
+  /**
+   * The ids of the findings matching {@code spec}, as a subquery of {@code parent} that references
+   * no row of it, so the database computes it once whatever the number of rows probing it.
+   *
+   * @return the subquery, or {@code null} when {@code spec} restricts nothing
+   */
+  private static Subquery<String> matchingIds(
+      AbstractQuery<?> parent,
+      CriteriaQuery<?> query,
+      CriteriaBuilder cb,
+      Specification<Finding> spec) {
+    if (spec == null) {
+      return null;
+    }
+    Subquery<String> matches = parent.subquery(String.class);
+    Root<Finding> match = matches.from(Finding.class);
+    Predicate predicate = spec.toPredicate(match, query, cb);
+    if (predicate == null) {
+      return null;
+    }
+    matches.select(match.get("id")).where(predicate);
+    return matches;
   }
 
   public static Specification<Finding> withAssets() {
