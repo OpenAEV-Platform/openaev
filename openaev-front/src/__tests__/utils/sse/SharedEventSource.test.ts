@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SharedEventSource } from '../../../utils/sse/SharedEventSource';
 
 const STREAM_URL = '/api/tenants/t1/stream';
+const USER = 'user-1';
 
 // Lets the queued microtasks and timers of the fakes run.
 const flush = async () => {
@@ -13,9 +14,13 @@ const flush = async () => {
 };
 
 class FakeEventSource {
+  static readonly OPEN = 1;
+
   static instances: FakeEventSource[] = [];
 
   readonly url: string;
+
+  readyState = 0;
 
   closed = false;
 
@@ -33,11 +38,17 @@ class FakeEventSource {
   }
 
   emit(type: string, data?: string) {
+    if (type === 'open') this.readyState = FakeEventSource.OPEN;
     this.listeners.get(type)?.forEach(listener => listener(new MessageEvent(type, { data })));
+  }
+
+  fail() {
+    this.onerror?.(new Event('error'));
   }
 
   close() {
     this.closed = true;
+    this.readyState = 2;
   }
 }
 
@@ -116,16 +127,23 @@ describe('SharedEventSource', () => {
     vi.stubGlobal('EventSource', FakeEventSource);
     vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);
     vi.stubGlobal('navigator', { locks: new FakeLockManager() });
+    localStorage.clear();
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
   // Simulates one browser tab: its stream plus everything it received, by event type.
-  const openTab = (types: string[], url = STREAM_URL) => {
+  const openTab = (types: string[], {
+    url = STREAM_URL,
+    scope = USER,
+  } = {}) => {
     const received: Record<string, (string | undefined)[]> = {};
-    const stream = new SharedEventSource(url);
+    const errors: Event[] = [];
+    const stream = new SharedEventSource(url, scope);
+    stream.onerror = event => errors.push(event);
     types.forEach((type) => {
       received[type] = [];
       stream.addEventListener(type, event => received[type].push(event.data));
@@ -133,6 +151,7 @@ describe('SharedEventSource', () => {
     return {
       stream,
       received,
+      errors,
     };
   };
 
@@ -159,6 +178,8 @@ describe('SharedEventSource', () => {
     // Arrange
     openTab(['open']);
     await flush();
+    FakeEventSource.instances[0].emit('open');
+    await flush();
 
     // Act
     const follower = openTab(['open']);
@@ -167,6 +188,119 @@ describe('SharedEventSource', () => {
     // Assert
     expect(FakeEventSource.instances).toHaveLength(1);
     expect(follower.received.open).toHaveLength(1);
+  });
+
+  it('given a tab joining before the leader stream opened, should get a single open event once it opens', async () => {
+    // Arrange
+    openTab(['open']);
+    await flush();
+    const follower = openTab(['open']);
+    await flush();
+    expect(follower.received.open).toHaveLength(0);
+
+    // Act
+    FakeEventSource.instances[0].emit('open');
+    await flush();
+
+    // Assert
+    expect(follower.received.open).toHaveLength(1);
+  });
+
+  it('given a tab reopening its stream right after closing it as leader, should get a single open event', async () => {
+    // Arrange
+    const first = openTab(['open']);
+    await flush();
+    FakeEventSource.instances[0].emit('open');
+    await flush();
+
+    // Act
+    first.stream.close();
+    const second = openTab(['open']);
+    await flush();
+    const opensBeforeReconnect = second.received.open.length;
+    FakeEventSource.instances[1].emit('open');
+    await flush();
+
+    // Assert
+    expect(opensBeforeReconnect).toBe(0);
+    expect(second.received.open).toHaveLength(1);
+  });
+
+  it('given the leader stream fails, should report the error to the followers', async () => {
+    // Arrange
+    const leader = openTab(['open']);
+    await flush();
+    const follower = openTab(['open']);
+    await flush();
+
+    // Act
+    FakeEventSource.instances[0].fail();
+    await flush();
+
+    // Assert
+    expect(leader.errors).toHaveLength(1);
+    expect(follower.errors).toHaveLength(1);
+    expect(follower.received.open).toHaveLength(0);
+  });
+
+  it('given a leader whose stream went silent, should reopen it when a tab joins', async () => {
+    // Arrange
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const leader = openTab(['open']);
+    await flush();
+    FakeEventSource.instances[0].emit('open');
+    await flush();
+    vi.setSystemTime(Date.now() + 10000);
+
+    // Act
+    const follower = openTab(['open']);
+    await flush();
+    const followerOpensBeforeReopen = follower.received.open.length;
+    FakeEventSource.instances[1].emit('open');
+    await flush();
+
+    // Assert
+    expect(FakeEventSource.instances).toHaveLength(2);
+    expect(FakeEventSource.instances[0].closed).toBe(true);
+    expect(followerOpensBeforeReopen).toBe(0);
+    expect(follower.received.open).toHaveLength(1);
+    expect(leader.received.open).toHaveLength(2);
+  });
+
+  it('given a leader receiving pings, should not reopen its stream when a tab joins', async () => {
+    // Arrange
+    vi.useFakeTimers({ toFake: ['Date'] });
+    openTab(['open', 'ping']);
+    await flush();
+    FakeEventSource.instances[0].emit('open');
+    vi.setSystemTime(Date.now() + 10000);
+    FakeEventSource.instances[0].emit('ping');
+    await flush();
+
+    // Act
+    const follower = openTab(['open']);
+    await flush();
+
+    // Assert
+    expect(FakeEventSource.instances).toHaveLength(1);
+    expect(follower.received.open).toHaveLength(1);
+  });
+
+  it('given the EventSource cannot be created, should report an error to the tab', async () => {
+    // Arrange
+    vi.stubGlobal('EventSource', class {
+      constructor() {
+        throw new SyntaxError('Invalid URL');
+      }
+    });
+
+    // Act
+    const tab = openTab(['open']);
+    await flush();
+
+    // Assert
+    expect(tab.errors).toHaveLength(1);
+    expect(tab.received.open).toHaveLength(0);
   });
 
   it('given an event type only a follower listens to, should still relay it', async () => {
@@ -207,8 +341,8 @@ describe('SharedEventSource', () => {
 
   it('given tabs on different tenants, should open one stream per tenant', async () => {
     // Arrange & Act
-    openTab(['message'], '/api/tenants/t1/stream');
-    openTab(['message'], '/api/tenants/t2/stream');
+    openTab(['message'], { url: '/api/tenants/t1/stream' });
+    openTab(['message'], { url: '/api/tenants/t2/stream' });
     await flush();
 
     // Assert
@@ -216,5 +350,82 @@ describe('SharedEventSource', () => {
       '/api/tenants/t1/stream',
       '/api/tenants/t2/stream',
     ]);
+  });
+
+  it('given tabs of different users, should open one stream per user', async () => {
+    // Arrange
+    openTab(['message'], { scope: 'user-1' });
+    const otherUser = openTab(['message'], { scope: 'user-2' });
+    await flush();
+
+    // Act
+    FakeEventSource.instances[0].emit('message', 'for-user-1');
+    await flush();
+
+    // Assert
+    expect(FakeEventSource.instances).toHaveLength(2);
+    expect(otherUser.received.message).toEqual([]);
+  });
+
+  describe('without Web Locks (insecure context)', () => {
+    const tick = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+
+    beforeEach(() => {
+      vi.stubGlobal('navigator', {});
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    });
+
+    it('given two tabs, should open a single EventSource and deliver its events to both', async () => {
+      // Arrange
+      const leader = openTab(['message']);
+      await tick(200);
+      const follower = openTab(['message']);
+      await tick(2000);
+
+      // Act
+      FakeEventSource.instances[0].emit('message', 'shared');
+      await tick(0);
+
+      // Assert
+      expect(FakeEventSource.instances).toHaveLength(1);
+      expect(leader.received.message).toEqual(['shared']);
+      expect(follower.received.message).toEqual(['shared']);
+    });
+
+    it('given the leader closes its stream, should hand the connection over to the follower', async () => {
+      // Arrange
+      const leader = openTab(['message']);
+      await tick(200);
+      const follower = openTab(['message']);
+      await tick(200);
+
+      // Act
+      leader.stream.close();
+      await tick(2000);
+      FakeEventSource.instances[1].emit('message', 'after-handover');
+      await tick(0);
+
+      // Assert
+      expect(FakeEventSource.instances).toHaveLength(2);
+      expect(FakeEventSource.instances[0].closed).toBe(true);
+      expect(follower.received.message).toEqual(['after-handover']);
+    });
+
+    it('given a leader whose lease was taken over, should step down', async () => {
+      // Arrange
+      openTab(['message']);
+      await tick(200);
+      const key = `openaev-stream:${USER}:${STREAM_URL}`;
+
+      // Act
+      localStorage.setItem(key, JSON.stringify({
+        owner: 'another-tab',
+        expires: Date.now() + 60000,
+      }));
+      await tick(1500);
+
+      // Assert
+      expect(FakeEventSource.instances[0].closed).toBe(true);
+    });
   });
 });

@@ -6,38 +6,263 @@ type ChannelMessage
     type: string;
     data: string;
   }
+  // Leader → followers: its EventSource opened (or reopened), so every tab reloads its data.
   | { kind: 'open' }
+  // Leader → followers: its EventSource failed, so every tab backs off and reconnects.
+  | { kind: 'error' }
+  // Leader → followers, in answer to a hello: its EventSource is open and receiving.
+  | { kind: 'live' }
+  // Follower → leader: this tab just joined and listens to these types.
+  | {
+    kind: 'hello';
+    types: string[];
+  }
   | {
     kind: 'want';
     types: string[];
   }
+  // New leader → followers: tell me which types you listen to.
   | { kind: 'roll-call' };
 
 // Connection lifecycle types: each tab derives them locally, they are never relayed as stream events.
 const LOCAL_ONLY_TYPES = new Set(['open', 'error']);
 
+// The server pings every second: a leader that received nothing for this long holds a dead connection.
+const STALE_AFTER_MS = 5000;
+
+/** The subset of the EventSource API the data loader uses. */
+export interface StreamConnection {
+  onerror: ((event: Event) => void) | null;
+  addEventListener(type: string, listener: Listener): void;
+  close(): void;
+}
+
+/** Leadership of one stream among the tabs of a browser: at most one tab leads at a time. */
+interface Election {
+  /**
+   * Queues this tab for the leadership. `lead` runs once it is granted, and the leadership lasts until
+   * the promise `lead` returns resolves. `lost` aborts if the leadership is taken away meanwhile.
+   */
+  start(lead: (lost: AbortSignal) => Promise<void>): Promise<void>;
+  /** Called on stream activity, so a lease never lapses while the leader's stream is live. */
+  renew(): void;
+  /** Leaves the queue. A granted leadership ends when the promise returned by `lead` resolves. */
+  cancel(): void;
+}
+
+/** Web Locks: the browser grants the lock to one tab and hands it to the next one when released. */
+class WebLockElection implements Election {
+  private readonly name: string;
+
+  private readonly abort = new AbortController();
+
+  constructor(name: string) {
+    this.name = name;
+  }
+
+  async start(lead: (lost: AbortSignal) => Promise<void>): Promise<void> {
+    // A lock is never taken away from its holder.
+    const neverLost = new AbortController().signal;
+    await navigator.locks.request(this.name, { signal: this.abort.signal }, () => lead(neverLost));
+  }
+
+  renew(): void {
+    // Nothing to renew: the lock is held until released.
+  }
+
+  cancel(): void {
+    this.abort.abort();
+  }
+}
+
+const LEASE_MS = 5000;
+const LEASE_RENEW_MS = 1000;
+const LEASE_CONFIRM_MS = 100;
+
+interface Lease {
+  owner: string;
+  expires: number;
+}
+
 /**
- * One server-sent events connection per browser and stream URL, shared by every tab.
+ * Fallback for insecure contexts (plain HTTP), where Web Locks do not exist: a lease in localStorage.
+ *
+ * The leader renews it every second, on its stream events and on a timer; the other tabs poll it and
+ * claim it once it is released or has expired (leader tab closed or crashed). Two tabs claiming at
+ * once both write, the last write wins, and the other one sees it when it reads the lease back. A
+ * leader whose lease lapsed (its timers were throttled while hidden) sees another owner on its next
+ * renewal and steps down.
+ */
+class LeaseElection implements Election {
+  private readonly key: string;
+
+  private readonly id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+  private state: 'idle' | 'waiting' | 'claiming' | 'leading' | 'done' = 'idle';
+
+  private pollTimer: ReturnType<typeof setTimeout> | undefined;
+
+  private renewTimer: ReturnType<typeof setInterval> | undefined;
+
+  private lastRenewAt = 0;
+
+  private lost: AbortController | undefined;
+
+  private lead: ((lost: AbortSignal) => Promise<void>) | undefined;
+
+  private resolveStart: (() => void) | undefined;
+
+  private readonly onStorage = (event: StorageEvent) => {
+    // Released by the leader: claim it now rather than on the next poll.
+    if (event.key === this.key && event.newValue === null) this.tryClaim();
+  };
+
+  constructor(name: string) {
+    this.key = name;
+  }
+
+  start(lead: (lost: AbortSignal) => Promise<void>): Promise<void> {
+    this.lead = lead;
+    this.state = 'waiting';
+    window.addEventListener('storage', this.onStorage);
+    return new Promise<void>((resolve) => {
+      this.resolveStart = resolve;
+      this.tryClaim();
+    });
+  }
+
+  renew(force = false): void {
+    if (this.state !== 'leading') return;
+    const now = Date.now();
+    if (!force && now - this.lastRenewAt < LEASE_RENEW_MS) return;
+    if (this.read()?.owner !== this.id) {
+      this.lost?.abort();
+      return;
+    }
+    this.write(now);
+  }
+
+  cancel(): void {
+    if (this.state === 'waiting' || this.state === 'claiming' || this.state === 'idle') this.finish();
+  }
+
+  private tryClaim(): void {
+    if (this.state !== 'waiting') return;
+    clearTimeout(this.pollTimer);
+    const lease = this.read();
+    if (lease !== null && lease.owner !== this.id && lease.expires > Date.now()) {
+      this.pollTimer = setTimeout(() => this.tryClaim(), LEASE_RENEW_MS);
+      return;
+    }
+    this.write(Date.now());
+    this.state = 'claiming';
+    this.pollTimer = setTimeout(() => this.confirm(), LEASE_CONFIRM_MS);
+  }
+
+  private confirm(): void {
+    if (this.state !== 'claiming') return;
+    if (this.read()?.owner !== this.id) {
+      this.state = 'waiting';
+      this.tryClaim();
+      return;
+    }
+    this.state = 'leading';
+    const lost = new AbortController();
+    this.lost = lost;
+    this.renewTimer = setInterval(() => this.renew(true), LEASE_RENEW_MS);
+    (this.lead?.(lost.signal) ?? Promise.resolve()).finally(() => {
+      clearInterval(this.renewTimer);
+      this.renewTimer = undefined;
+      if (lost.signal.aborted && this.resolveStart !== undefined) {
+        // Taken over by another tab while this one still wants to stream: queue again.
+        this.state = 'waiting';
+        this.tryClaim();
+        return;
+      }
+      this.finish();
+    });
+  }
+
+  private finish(): void {
+    clearTimeout(this.pollTimer);
+    clearInterval(this.renewTimer);
+    window.removeEventListener('storage', this.onStorage);
+    if (this.read()?.owner === this.id) this.remove();
+    this.state = 'done';
+    const resolve = this.resolveStart;
+    this.resolveStart = undefined;
+    resolve?.();
+  }
+
+  private read(): Lease | null {
+    try {
+      const raw = localStorage.getItem(this.key);
+      return raw === null ? null : (JSON.parse(raw) as Lease);
+    } catch {
+      return null;
+    }
+  }
+
+  private write(now: number): void {
+    this.lastRenewAt = now;
+    try {
+      localStorage.setItem(this.key, JSON.stringify({
+        owner: this.id,
+        expires: now + LEASE_MS,
+      } satisfies Lease));
+    } catch {
+      // Storage full or blocked: the lease lapses and another tab takes over.
+    }
+  }
+
+  private remove(): void {
+    try {
+      localStorage.removeItem(this.key);
+    } catch {
+      // Blocked storage: the lease expires on its own.
+    }
+  }
+}
+
+const isLocalStorageUsable = (): boolean => {
+  try {
+    return typeof localStorage !== 'undefined' && typeof window !== 'undefined' && localStorage !== null;
+  } catch {
+    // Accessing localStorage throws where site data is blocked.
+    return false;
+  }
+};
+
+const hasWebLocks = (): boolean => typeof navigator !== 'undefined' && navigator.locks !== undefined;
+
+/**
+ * One server-sent events connection per browser, user and stream URL, shared by every tab.
  *
  * Over HTTP/1.1 the browser allows 6 connections per host, and an EventSource holds one for as long
  * as the tab is open: with one stream per tab, the 6th tab has no connection left for its API calls
  * and hangs. Here a single tab, the leader, owns the EventSource and relays every event to the other
  * tabs through a BroadcastChannel.
  *
- * The leader is the tab holding a Web Lock named after the stream URL. Every other tab queues for
- * that lock, so when the leader closes its stream (last loader unmounted, tab closed or crashed),
- * the browser hands the lock to the next tab, which opens the EventSource and takes over.
+ * The leader is elected with a Web Lock, or with a localStorage lease where Web Locks do not exist
+ * (plain HTTP). Every other tab queues for the leadership, so when the leader closes its stream (last
+ * loader unmounted, tab closed or crashed), the next tab opens the EventSource and takes over.
  *
- * It exposes the subset of the EventSource API the data loader uses (addEventListener, onerror,
- * close), so it is a drop-in replacement. The URL carries the tenant, so tabs on different tenants
- * never share a stream.
+ * A follower never assumes the leader's stream is up: it gets an open event only when the leader
+ * confirms its stream is live or reopens it, and an error event when the leader's stream fails, so
+ * the data loader's reload and backoff behave as with a per-tab EventSource. A leader holding a
+ * stream that went silent (half-open connection) reopens it when a tab joins.
+ *
+ * The stream is scoped by user as well as by URL (which carries the tenant): the server authorizes
+ * each event for the user who opened the stream, so tabs of different users never share one.
  */
-export class SharedEventSource {
+export class SharedEventSource implements StreamConnection {
   onerror: ((event: Event) => void) | null = null;
 
   private readonly url: string;
 
   private readonly channel: BroadcastChannel;
+
+  private readonly election: Election;
 
   private readonly listeners = new Map<string, Set<Listener>>();
 
@@ -49,22 +274,29 @@ export class SharedEventSource {
 
   private releaseLeadership: (() => void) | undefined;
 
-  private readonly followerAbort = new AbortController();
+  // Leader: last time its EventSource delivered anything.
+  private lastEventAt = 0;
+
+  // Follower: whether the leader's stream is known to be live, so joining it reloads only once.
+  private live = false;
 
   private closed = false;
 
-  constructor(url: string) {
+  constructor(url: string, scope: string) {
     this.url = url;
-    const name = `openaev-stream:${url}`;
+    const name = `openaev-stream:${scope}:${url}`;
     this.channel = new BroadcastChannel(name);
     this.channel.onmessage = (event: MessageEvent<ChannelMessage>) => this.onChannelMessage(event.data);
-    navigator.locks.request(name, { ifAvailable: true }, (lock) => {
-      if (this.closed) return undefined;
-      if (lock === null) {
-        this.follow(name);
-        return undefined;
-      }
-      return this.lead();
+    this.election = hasWebLocks() ? new WebLockElection(name) : new LeaseElection(name);
+    // Until it leads, this tab follows: a live leader answers so this tab loads its data.
+    this.post({
+      kind: 'hello',
+      types: [],
+    });
+    this.election.start(lost => this.lead(lost)).catch(() => {
+      // AbortError when this tab closes its stream while still queued. Any other failure (document
+      // no longer active) is reported like a broken connection, so the data loader retries.
+      if (!this.closed) this.onerror?.(new Event('error'));
     });
   }
 
@@ -75,93 +307,170 @@ export class SharedEventSource {
     if (this.source !== undefined) {
       this.forward(type);
     } else if (!LOCAL_ONLY_TYPES.has(type)) {
-      this.channel.postMessage({
+      this.post({
         kind: 'want',
         types: [type],
-      } satisfies ChannelMessage);
+      });
     }
   }
 
   close(): void {
     if (this.closed) return;
     this.closed = true;
-    this.followerAbort.abort();
+    this.election.cancel();
     this.source?.close();
     this.source = undefined;
     this.releaseLeadership?.();
+    this.releaseLeadership = undefined;
     this.channel.close();
   }
 
-  private follow(name: string): void {
-    // A leader is already streaming, so this tab is live right away: the open event makes the data
-    // loader fetch its initial data, as a fresh EventSource connection would.
-    this.announceWantedTypes();
-    this.dispatchLocal('open');
-    navigator.locks
-      .request(name, { signal: this.followerAbort.signal }, () => (this.closed ? undefined : this.lead()))
-      // AbortError when this tab closes its stream while still queued for the lock.
-      .catch(() => {});
-  }
-
-  // Resolves, releasing the lock, only when this tab closes its stream.
-  private lead(): Promise<void> {
+  // Resolves, releasing the leadership, when this tab closes its stream or loses the leadership.
+  private lead(lost: AbortSignal): Promise<void> {
+    if (this.closed) return Promise.resolve();
     return new Promise<void>((resolve) => {
       this.releaseLeadership = resolve;
-      const source = new EventSource(this.url, { withCredentials: true });
-      this.source = source;
-      source.addEventListener('open', () => {
-        // Followers reload too: they missed whatever happened while no tab was connected.
-        this.channel.postMessage({ kind: 'open' } satisfies ChannelMessage);
-        this.dispatchLocal('open');
-      });
-      source.onerror = event => this.onerror?.(event);
-      [...this.listeners.keys()].forEach(type => this.forward(type));
+      lost.addEventListener('abort', () => this.stepDown());
+      if (!this.connect()) return;
       // The previous leader knew which types the followers listen to; this one has to ask again.
-      this.channel.postMessage({ kind: 'roll-call' } satisfies ChannelMessage);
+      this.post({ kind: 'roll-call' });
     });
+  }
+
+  private connect(): boolean {
+    this.forwardedTypes.clear();
+    let source: EventSource;
+    try {
+      source = new EventSource(this.url, { withCredentials: true });
+    } catch {
+      this.releaseLeadership?.();
+      this.releaseLeadership = undefined;
+      this.post({ kind: 'error' });
+      queueMicrotask(() => {
+        if (!this.closed) this.onerror?.(new Event('error'));
+      });
+      return false;
+    }
+    this.source = source;
+    this.lastEventAt = Date.now();
+    source.addEventListener('open', () => {
+      this.touch();
+      // Followers reload too: they missed whatever happened while no tab was connected.
+      this.post({ kind: 'open' });
+      this.dispatchLocal('open');
+    });
+    // Tracks the server pings even when no tab listens to them, to detect a silent connection.
+    source.addEventListener('ping', () => this.touch());
+    source.onerror = (event) => {
+      this.post({ kind: 'error' });
+      this.onerror?.(event);
+    };
+    [...this.listeners.keys()].forEach(type => this.forward(type));
+    return true;
+  }
+
+  // Lease taken over by another tab: stop streaming and follow the new leader.
+  private stepDown(): void {
+    this.source?.close();
+    this.source = undefined;
+    this.forwardedTypes.clear();
+    this.live = false;
+    this.releaseLeadership?.();
+    this.releaseLeadership = undefined;
+    this.post({
+      kind: 'hello',
+      types: this.wantedTypes(),
+    });
+  }
+
+  private touch(): void {
+    this.lastEventAt = Date.now();
+    this.election.renew();
   }
 
   private forward(type: string): void {
     if (this.source === undefined || LOCAL_ONLY_TYPES.has(type) || this.forwardedTypes.has(type)) return;
     this.forwardedTypes.add(type);
     this.source.addEventListener(type, (event) => {
+      this.touch();
       const { data } = event as MessageEvent<string>;
-      this.channel.postMessage({
+      this.post({
         kind: 'event',
         type,
         data,
-      } satisfies ChannelMessage);
+      });
       this.dispatchLocal(type, data);
     });
   }
 
-  private announceWantedTypes(): void {
-    const types = [...this.listeners.keys()].filter(type => !LOCAL_ONLY_TYPES.has(type));
-    if (types.length > 0) {
-      this.channel.postMessage({
-        kind: 'want',
-        types,
-      } satisfies ChannelMessage);
+  private welcome(): void {
+    if (this.source === undefined || this.source.readyState !== EventSource.OPEN) {
+      // Still connecting: its open event will reach the newcomer.
+      return;
     }
+    if (Date.now() - this.lastEventAt > STALE_AFTER_MS) {
+      // No ping for a while: the connection died without an error. Reopen it; its open event makes
+      // every tab reload.
+      this.source.close();
+      this.connect();
+      return;
+    }
+    this.post({ kind: 'live' });
+  }
+
+  private wantedTypes(): string[] {
+    return [...this.listeners.keys()].filter(type => !LOCAL_ONLY_TYPES.has(type));
   }
 
   private onChannelMessage(message: ChannelMessage): void {
+    const leading = this.source !== undefined;
     switch (message.kind) {
       case 'event':
-        if (this.source === undefined) this.dispatchLocal(message.type, message.data);
+        if (!leading) this.dispatchLocal(message.type, message.data);
         break;
       case 'open':
-        if (this.source === undefined) this.dispatchLocal('open');
+        if (!leading) {
+          this.live = true;
+          this.dispatchLocal('open');
+        }
+        break;
+      case 'live':
+        if (!leading && !this.live) {
+          this.live = true;
+          this.dispatchLocal('open');
+        }
+        break;
+      case 'error':
+        if (!leading) {
+          this.live = false;
+          this.onerror?.(new Event('error'));
+        }
+        break;
+      case 'hello':
+        message.types.forEach(type => this.forward(type));
+        if (leading) this.welcome();
         break;
       case 'want':
         message.types.forEach(type => this.forward(type));
         break;
       case 'roll-call':
-        if (this.source === undefined) this.announceWantedTypes();
+        if (!leading) {
+          const types = this.wantedTypes();
+          if (types.length > 0) {
+            this.post({
+              kind: 'want',
+              types,
+            });
+          }
+        }
         break;
       default:
         break;
     }
+  }
+
+  private post(message: ChannelMessage): void {
+    this.channel.postMessage(message);
   }
 
   private dispatchLocal(type: string, data?: string): void {
@@ -180,12 +489,13 @@ export class SharedEventSource {
 }
 
 /**
- * Opens the platform stream, shared across tabs where the browser supports it (BroadcastChannel and
- * Web Locks), or as a plain per-tab EventSource otherwise.
+ * Opens the platform stream, shared across the tabs of a browser where it supports it
+ * (BroadcastChannel, and Web Locks or localStorage), or as a plain per-tab EventSource otherwise.
+ * `scope` identifies the user: tabs of different users never share a stream.
  */
-export const openSharedStream = (url: string): EventSource | SharedEventSource => {
-  if (typeof BroadcastChannel === 'undefined' || typeof navigator === 'undefined' || navigator.locks === undefined) {
+export const openSharedStream = (url: string, scope: string): StreamConnection => {
+  if (typeof BroadcastChannel === 'undefined' || (!hasWebLocks() && !isLocalStorageUsable())) {
     return new EventSource(url, { withCredentials: true });
   }
-  return new SharedEventSource(url);
+  return new SharedEventSource(url, scope);
 };

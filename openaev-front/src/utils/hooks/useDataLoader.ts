@@ -1,12 +1,12 @@
 import { normalize, schema } from 'normalizr';
-import { useEffect } from 'react';
+import { type DependencyList, useEffect } from 'react';
 
 import { DATA_DELETE_SUCCESS } from '../../constants/ActionTypes';
 import { store } from '../../store';
 import { buildUri } from '../Action';
 import { ingestBulkOperation } from '../bulkOperations';
-import { openSharedStream } from '../sse/SharedEventSource';
-import { SseActionBatcher } from '../sse/SseActionBatcher';
+import { openSharedStream, type StreamConnection } from '../sse/SharedEventSource';
+import { type NormalizedSsePayload, SseActionBatcher } from '../sse/SseActionBatcher';
 import { evaluateWatchdogTick } from '../sse/watchdogPolicy';
 
 const EVENT_TRY_DELAY = 1500;
@@ -18,25 +18,36 @@ const ERROR_2S_DELAY = 2000;
 const ERROR_10S_DELAY = 10000;
 const ERROR_30S_DELAY = 30000;
 
+type Loader = () => unknown;
+type StreamHandler = (event: MessageEvent) => void;
+
+interface StreamEntityEvent {
+  listened?: boolean;
+  attribute_schema?: string;
+  attribute_id?: string;
+  event_type: string;
+  instance: Record<string, unknown>;
+}
+
 // pristine is used to avoid duplicate requests at the launch of the app
 let pristine = true;
-let sseClient;
+let sseClient: StreamConnection | undefined;
 let lastPingDate = new Date().getTime();
 let lastWatchdogTickAt = new Date().getTime();
-let reconnectTimeoutId;
-const listeners = new Map();
+let reconnectTimeoutId: ReturnType<typeof setTimeout> | undefined;
+const listeners = new Set<Loader>();
 // Feature-scoped subscribers to named stream event types, keyed by type. Kept at module level
 // alongside the single EventSource so they survive — and are re-attached to — every reconnection.
-const streamEventSubscribers = new Map();
+const streamEventSubscribers = new Map<string, Set<StreamHandler>>();
 // One stable listener per type, so a type is attached at most once per connection (attaching per
 // subscriber would deliver an event twice to a type that already had one). It reads the subscriber
 // set at event time rather than closing over it, so subscribing and unsubscribing mid-connection
 // take effect immediately.
-const streamEventDispatchers = new Map();
-const dispatcherFor = (type) => {
+const streamEventDispatchers = new Map<string, StreamHandler>();
+const dispatcherFor = (type: string): StreamHandler => {
   let dispatcher = streamEventDispatchers.get(type);
   if (dispatcher === undefined) {
-    dispatcher = (event) => {
+    dispatcher = (event: MessageEvent) => {
       streamEventSubscribers.get(type)?.forEach((handler) => {
         try {
           handler(event);
@@ -61,16 +72,16 @@ const batcher = new SseActionBatcher();
 // the buffered events were dropped and a full reload of every registered
 // loader replaces them as soon as the tab is visible again.
 let needsResync = false;
-let batchTimeoutId;
-let idleCallbackId;
-let autoReConnectIntervalId;
+let batchTimeoutId: ReturnType<typeof setTimeout> | undefined;
+let idleCallbackId: number | undefined;
+let autoReConnectIntervalId: ReturnType<typeof setInterval> | undefined;
 
 const drainPendingActions = () => {
   batcher.drain().forEach(action => store.dispatch(action));
 };
 
 const reloadAllListeners = () => {
-  [...listeners.keys()].forEach(load => load());
+  [...listeners].forEach(load => load());
 };
 
 const flushPendingActions = () => {
@@ -151,8 +162,15 @@ if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', handleVisibilityChange);
 }
 
-const useDataLoader = (loader = () => {}, refetchArg = []) => {
-  const sseConnect = () => {
+// Scopes the shared stream to the logged user: the server authorizes its events for that user.
+const currentUserScope = (): string => {
+  // 'logged' holds a plain object once logged in, an empty Immutable map before.
+  const { app } = store.getState() as { app?: { get: (key: 'logged') => { user?: string } | null | undefined } };
+  return app?.get('logged')?.user ?? 'anonymous';
+};
+
+const useDataLoader = (loader: Loader = () => {}, refetchArg: DependencyList = []) => {
+  const sseConnect = (): StreamConnection | undefined => {
     // Bail out where EventSource is unavailable (jsdom/tests, older browsers)
     // so reconnect timers/intervals can never throw on `new EventSource(...)`.
     if (typeof EventSource === 'undefined') {
@@ -172,7 +190,8 @@ const useDataLoader = (loader = () => {}, refetchArg = []) => {
     // before the first ping of the new connection arrives.
     lastPingDate = new Date().getTime();
     lastWatchdogTickAt = new Date().getTime();
-    sseClient = openSharedStream(buildUri('/api/stream'));
+    const client = openSharedStream(buildUri('/api/stream'), currentUserScope());
+    sseClient = client;
     autoReConnectIntervalId = setInterval(() => {
       if (listeners.size === 0) {
         clearInterval(autoReConnectIntervalId);
@@ -194,25 +213,28 @@ const useDataLoader = (loader = () => {}, refetchArg = []) => {
       } else if (decision === 'reconnect') {
         clearInterval(autoReConnectIntervalId);
         autoReConnectIntervalId = undefined;
-        if (sseClient != null) {
-          sseClient.close();
-        }
+        sseClient?.close();
         sseConnect();
       }
     }, EVENT_TRY_DELAY);
-    sseClient.addEventListener('open', () => {
+    client.addEventListener('open', () => {
       pristine = false;
-      // The full reload below supersedes anything still buffered (or dropped)
-      // from the previous connection.
-      needsResync = false;
+      // The full reload supersedes anything still buffered (or dropped) from the previous connection.
       cancelPendingBatches();
+      if (isDocumentHidden()) {
+        // Hidden tab: defer the reload to the visibility transition, so background tabs never hammer
+        // the API (every tab gets this event when the shared stream changes hands).
+        needsResync = true;
+        return;
+      }
+      needsResync = false;
       reloadAllListeners();
     });
-    sseClient.addEventListener('message', (event) => {
+    client.addEventListener('message', (event) => {
       // Once a full resync is pending (the backlog overflowed while the tab
       // was hidden), individual events are stale: skip even the parse work.
       if (needsResync) return;
-      const data = JSON.parse(event.data);
+      const data = JSON.parse(event.data) as StreamEntityEvent;
       if (data.listened) {
         // A malformed event (missing schema/id - e.g. a backend entity whose @Id
         // lives deeper in its class hierarchy than the event builder inspects)
@@ -224,7 +246,7 @@ const useDataLoader = (loader = () => {}, refetchArg = []) => {
           console.warn('[SSE] Skipping malformed stream event (missing schema or id attribute)', data);
           return;
         }
-        const entityId = data.instance[data.attribute_id];
+        const entityId = data.instance[data.attribute_id] as string;
         if (data.event_type === DATA_DELETE_SUCCESS) {
           batcher.addDelete(data.attribute_schema, entityId);
         } else {
@@ -234,7 +256,7 @@ const useDataLoader = (loader = () => {}, refetchArg = []) => {
             {},
             schemaInfo,
           );
-          const dataNormalize = normalize(data.instance, schemas);
+          const dataNormalize = normalize(data.instance, schemas) as NormalizedSsePayload;
           batcher.addUpsert(data.event_type, data.attribute_schema, entityId, dataNormalize);
         }
         if (batcher.isOverCap()) {
@@ -255,10 +277,10 @@ const useDataLoader = (loader = () => {}, refetchArg = []) => {
     // refresh per delete on every open screen): they emit aggregated progress snapshots instead.
     // The header indicator renders them live, and the data of mounted screens is refreshed
     // exactly once, when an operation reaches a terminal state.
-    sseClient.addEventListener('bulk-operation', (event) => {
+    client.addEventListener('bulk-operation', (event) => {
       // A malformed payload must never break the SSE processing of this tab: skip it, the
       // periodic seed endpoint reconciles the indicator anyway.
-      let justFinished;
+      let justFinished: boolean;
       try {
         justFinished = ingestBulkOperation(JSON.parse(event.data));
       } catch {
@@ -277,17 +299,15 @@ const useDataLoader = (loader = () => {}, refetchArg = []) => {
     // Feature-scoped stream events (see subscribeStreamEvent): one dispatcher per type, re-attached
     // to every new connection, so a subscriber never has to know the connection was recycled.
     streamEventSubscribers.forEach((handlers, type) => {
-      sseClient.addEventListener(type, dispatcherFor(type));
+      client.addEventListener(type, dispatcherFor(type));
     });
-    sseClient.addEventListener('ping', () => {
+    client.addEventListener('ping', () => {
       lastPingDate = new Date().getTime();
     });
-    sseClient.onerror = () => {
+    client.onerror = () => {
       clearInterval(autoReConnectIntervalId);
       autoReConnectIntervalId = undefined;
-      if (sseClient != null) {
-        sseClient.close();
-      }
+      client.close();
       const timeFromLastPingDate = new Date().getTime() - lastPingDate;
       if (timeFromLastPingDate < ERROR_30S_MAX_TIME) {
         reconnectTimeoutId = setTimeout(sseConnect, ERROR_2S_DELAY);
@@ -297,10 +317,10 @@ const useDataLoader = (loader = () => {}, refetchArg = []) => {
         reconnectTimeoutId = setTimeout(sseConnect, ERROR_30S_DELAY);
       }
     };
-    return sseClient;
+    return client;
   };
   useEffect(() => {
-    listeners.set(loader, '');
+    listeners.add(loader);
     if (typeof EventSource !== 'undefined' && sseClient === undefined) {
       sseClient = sseConnect();
     } else if (!pristine) {
@@ -322,9 +342,7 @@ const useDataLoader = (loader = () => {}, refetchArg = []) => {
         }
         cancelPendingBatches();
         needsResync = false;
-        if (sseClient != null) {
-          sseClient.close();
-        }
+        sseClient?.close();
         sseClient = undefined;
       }
     };
@@ -339,8 +357,8 @@ const useDataLoader = (loader = () => {}, refetchArg = []) => {
  * one, so reconnections are invisible to the caller. Handlers are per-type and isolated — one that
  * throws never breaks the tab's SSE processing.
  */
-export const subscribeStreamEvent = (type, handler) => {
-  const handlers = streamEventSubscribers.get(type) ?? new Set();
+export const subscribeStreamEvent = (type: string, handler: StreamHandler): (() => void) => {
+  const handlers = streamEventSubscribers.get(type) ?? new Set<StreamHandler>();
   const isFirstOfType = handlers.size === 0;
   handlers.add(handler);
   streamEventSubscribers.set(type, handlers);
@@ -362,7 +380,7 @@ export const subscribeStreamEvent = (type, handler) => {
  * stream as a nudge use this to decide how hard they must poll as a safety net; an environment with
  * no EventSource at all is never healthy.
  */
-export const isStreamHealthy = () => {
+export const isStreamHealthy = (): boolean => {
   if (typeof EventSource === 'undefined' || sseClient === undefined) {
     return false;
   }
