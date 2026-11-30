@@ -1584,9 +1584,9 @@ class AutonomousRunServiceTest {
     prior.setSimulationId("plan-sim");
     when(runRepository.findByScenarioId("scenario-1")).thenReturn(Optional.of(prior));
 
-    service.supersedeSettledRunOnManualLaunch("scenario-1");
+    service.supersedeSettledRunOnManualLaunch(TX, "scenario-1");
 
-    verify(exerciseService).deleteById("plan-sim");
+    verify(exerciseService).deleteById(TX, "plan-sim");
     verify(directiveRepository).deleteByRunId("prior-run");
     verify(eventService).deleteByRun("prior-run");
     verify(runRepository).delete(prior);
@@ -1608,9 +1608,9 @@ class AutonomousRunServiceTest {
     prior.setSimulationId("live-sim");
     when(runRepository.findByScenarioId("scenario-1")).thenReturn(Optional.of(prior));
 
-    service.supersedeSettledRunOnManualLaunch("scenario-1");
+    service.supersedeSettledRunOnManualLaunch(TX, "scenario-1");
 
-    verify(exerciseService, never()).deleteById(anyString());
+    verify(exerciseService, never()).deleteById(any(TxCtx.class), anyString());
     verify(runRepository).delete(prior);
   }
 
@@ -1691,10 +1691,10 @@ class AutonomousRunServiceTest {
     prior.setStatus(AutonomousRunStatus.RUNNING);
     when(runRepository.findByScenarioId("scenario-1")).thenReturn(Optional.of(prior));
 
-    service.supersedeSettledRunOnManualLaunch("scenario-1");
+    service.supersedeSettledRunOnManualLaunch(TX, "scenario-1");
 
     verify(runRepository, never()).delete(any());
-    verify(exerciseService, never()).deleteById(anyString());
+    verify(exerciseService, never()).deleteById(any(TxCtx.class), anyString());
     verifyNoInteractions(xtmOneClient);
   }
 
@@ -1703,7 +1703,7 @@ class AutonomousRunServiceTest {
   void supersedeSettledRunOnManualLaunchNoOpWhenNoRun() {
     when(runRepository.findByScenarioId("scenario-1")).thenReturn(Optional.empty());
 
-    service.supersedeSettledRunOnManualLaunch("scenario-1");
+    service.supersedeSettledRunOnManualLaunch(TX, "scenario-1");
 
     verify(runRepository, never()).delete(any());
     verifyNoInteractions(xtmOneClient);

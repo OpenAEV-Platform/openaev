@@ -57,7 +57,6 @@ io.openaev.jsonapi.GenericJsonApiImporter#handleImportEntity | AmbientTenantBrid
 io.openaev.rest.document.DocumentApi#updateDocumentInformation | AmbientTenantBridge.callInTenant | 1 | write path aligns the ambient tenant on the write tenant for v1 tables
 io.openaev.rest.document.DocumentApi#uploadDocument | AmbientTenantBridge.callInTenantChecked | 1 | write path aligns the ambient tenant on the write tenant for v1 tables
 io.openaev.rest.document.DocumentService#upsert | AmbientTenantBridge.callInTenantChecked | 1 | write path aligns the ambient tenant on the write tenant for v1 tables
-io.openaev.rest.exercise.service.ExerciseService#exercise | TenantContext.getCurrentTenant | 1 | simulation and chaining services read the ambient tenant as the request tenant
 io.openaev.rest.inject.SimulationInjectApi#executeInject | AmbientTenantBridge.callInTenant | 1 | write path aligns the ambient tenant on the write tenant for v1 tables
 io.openaev.rest.scenario.ScenarioApi#createScenarioWithInjectorContracts | AmbientTenantBridge.callInTenant | 1 | write path aligns the ambient tenant on the write tenant for v1 tables
 io.openaev.rest.scenario.ScenarioApi#updateScenariosWithInjectorContracts | AmbientTenantBridge.callInTenant | 1 | write path aligns the ambient tenant on the write tenant for v1 tables

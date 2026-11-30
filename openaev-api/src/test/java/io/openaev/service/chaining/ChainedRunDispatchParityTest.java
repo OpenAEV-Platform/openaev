@@ -488,7 +488,8 @@ class ChainedRunDispatchParityTest extends IntegrationTest {
           user,
           () -> {
             try {
-              return exerciseService.changeExerciseStatus(ExerciseStatus.SCHEDULED, simulationId);
+              return exerciseService.changeExerciseStatus(
+                  TxCtx.forTenant(tenantId), ExerciseStatus.SCHEDULED, simulationId);
             } catch (ChainingException e) {
               throw new IllegalStateException(e);
             }
