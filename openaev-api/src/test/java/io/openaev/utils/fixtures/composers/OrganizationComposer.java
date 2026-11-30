@@ -1,6 +1,5 @@
 package io.openaev.utils.fixtures.composers;
 
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Organization;
 import io.openaev.database.model.Tag;
 import io.openaev.database.model.Tenant;
@@ -39,10 +38,10 @@ public class OrganizationComposer extends ComposerBase<Organization> {
     @Override
     public Composer persist() {
       this.tagComposers.forEach(TagComposer.Composer::persist);
-      // The listener now fails fast on an unattributed write; stamp the ambient tenant here when
-      // the caller left it unset, mirroring EndpointComposer and SecurityPlatformComposer.
+      // An unattributed write fails on the not-null tenant column: a row the test left without a
+      // tenant takes the default one. withTenant, or a tenant set on the entity, attributes it.
       if (organization.getTenant() == null) {
-        organization.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+        organization.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
       }
       organizationRepository.save(organization);
       return this;

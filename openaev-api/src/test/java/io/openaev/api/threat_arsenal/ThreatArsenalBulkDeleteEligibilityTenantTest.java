@@ -13,6 +13,7 @@ import io.openaev.IntegrationTest;
 import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Filters;
+import io.openaev.database.model.Injector;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Tenant;
 import io.openaev.rest.injector_contract.input.InjectorContractSearchPaginationInput;
@@ -20,6 +21,7 @@ import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.InjectorContractFixture;
 import io.openaev.utils.fixtures.composers.InjectorContractComposer;
 import io.openaev.utils.mockUser.WithMockUser;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -128,32 +130,32 @@ class ThreatArsenalBulkDeleteEligibilityTenantTest extends IntegrationTest {
 
   private CommittedItem commit(
       String tenantId, boolean linkedToInjector, String label, String contractId) {
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      return new TransactionTemplate(transactionManager)
-          .execute(
-              status -> {
-                InjectorContract contract = InjectorContractFixture.createDefaultInjectorContract();
-                contract.setCustom(true);
-                contract.setExternalId("bulk-delete-eligibility-" + UUID.randomUUID());
-                contract.setLabels(new HashMap<>(Map.of("en", label)));
-                if (!linkedToInjector) {
-                  contract.clearInjectors();
-                }
-                if (contractId != null) {
-                  contract.setId(contractId);
-                }
-                InjectorContract saved =
-                    injectorContractComposer.forInjectorContract(contract).persist().get();
-                return new CommittedItem(
-                    tenantId,
-                    saved.getId(),
-                    linkedToInjector ? saved.getInjectors().getFirst().getId() : null,
-                    label);
-              });
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    return new TransactionTemplate(transactionManager)
+        .execute(
+            status -> {
+              InjectorContract contract = InjectorContractFixture.createDefaultInjectorContract();
+              contract.setCustom(true);
+              contract.setExternalId("bulk-delete-eligibility-" + UUID.randomUUID());
+              contract.setLabels(new HashMap<>(Map.of("en", label)));
+              // The fixture links an injector of the default tenant: re-link it in the item's.
+              List<Injector> injectors = new ArrayList<>(contract.getInjectors());
+              contract.clearInjectors();
+              contract.setTenant(new Tenant(tenantId));
+              if (linkedToInjector) {
+                injectors.forEach(injector -> injector.setTenantId(tenantId));
+                contract.addInjectors(injectors);
+              }
+              if (contractId != null) {
+                contract.setId(contractId);
+              }
+              InjectorContract saved =
+                  injectorContractComposer.forInjectorContract(contract).persist().get();
+              return new CommittedItem(
+                  tenantId,
+                  saved.getId(),
+                  linkedToInjector ? saved.getInjectors().getFirst().getId() : null,
+                  label);
+            });
   }
 
   private static String newLabel() {

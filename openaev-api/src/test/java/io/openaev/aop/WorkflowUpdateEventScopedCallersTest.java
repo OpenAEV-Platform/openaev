@@ -19,6 +19,7 @@ import io.openaev.collectors.expectations_expiration_manager.service.Expectation
 import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
+import io.openaev.database.model.Agent;
 import io.openaev.database.model.BaseInjectExpectation;
 import io.openaev.database.model.StepStatus;
 import io.openaev.database.model.Tenant;
@@ -294,23 +295,28 @@ class WorkflowUpdateEventScopedCallersTest extends IntegrationTest {
    * from it, and a running workflow whose step runs that inject.
    */
   private Seeded seedChainedInject(BaseInjectExpectation expectation) {
+    Tenant owner = new Tenant(tenantId);
     return inTenant(
         tenantId,
         () -> {
-          AgentComposer.Composer agent =
-              agentComposer.forAgent(AgentFixture.createDefaultAgentService());
+          Agent agentEntity = AgentFixture.createDefaultAgentService();
+          agentEntity.setTenant(owner);
+          AgentComposer.Composer agent = agentComposer.forAgent(agentEntity);
           InjectComposer.Composer inject =
               injectComposer
                   .forInject(InjectFixture.getDefaultInject())
+                  .withTenant(owner)
                   .withEndpoint(
                       endpointComposer
                           .forEndpoint(EndpointFixture.createEndpoint())
+                          .withTenant(owner)
                           .withAgent(agent))
                   .withExpectation(
                       injectExpectationComposer.forExpectation(expectation).withAgent(agent));
           ExerciseComposer.Composer simulation =
               exerciseComposer
                   .forExercise(ExerciseFixture.createDefaultExercise())
+                  .withTenant(owner)
                   .withInject(inject)
                   .persist();
           StepComposer.Composer step =
@@ -325,17 +331,6 @@ class WorkflowUpdateEventScopedCallersTest extends IntegrationTest {
   }
 
   private <T> T inTenant(String tenant, Supplier<T> work) {
-    String previousTenant =
-        TenantContext.hasCurrentTenant() ? TenantContext.getCurrentTenant() : null;
-    TenantContext.setCurrentTenant(tenant);
-    try {
-      return tenantTx.execute(TxCtx.forTenant(tenant), work);
-    } finally {
-      if (previousTenant == null) {
-        TenantContext.clearCurrentTenant();
-      } else {
-        TenantContext.setCurrentTenant(previousTenant);
-      }
-    }
+    return tenantTx.execute(TxCtx.forTenant(tenant), work);
   }
 }

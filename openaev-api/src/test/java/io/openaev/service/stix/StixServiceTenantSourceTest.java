@@ -60,7 +60,6 @@ class StixServiceTenantSourceTest extends IntegrationTest {
   void seedTenants() throws Exception {
     tenantA = tenantHelper.createTenantWithCurrentUser("stix-tenant-source-a").getId();
     tenantB = tenantHelper.createTenantWithCurrentUser("stix-tenant-source-b").getId();
-    TenantContext.setCurrentTenant(tenantA);
 
     ConnectorBase connectorBase = mock(ConnectorBase.class);
     when(connectorBase.getUrl()).thenReturn("http://localhost/opencti");
@@ -88,9 +87,7 @@ class StixServiceTenantSourceTest extends IntegrationTest {
         .as(
             "the coverage must belong to the tenant the transaction was scoped to, not the ambient one")
         .containsExactly(tenantA);
-    // The scenario is a v1 row whose tenant comes from TenantContext. Without the
-    // bridge it took the ambient tenant and the bundle split across two tenants: a v2 coverage in A
-    // owning a v1 scenario in B.
+    // The scenario derived from the coverage takes the coverage's tenant, not the ambient one.
     assertThat(tenantsOwningScenarioOf(externalId))
         .as("everything derived from the coverage must land in the same tenant as the coverage")
         .containsExactly(tenantA);

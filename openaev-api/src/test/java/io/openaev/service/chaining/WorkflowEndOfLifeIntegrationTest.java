@@ -258,34 +258,29 @@ class WorkflowEndOfLifeIntegrationTest extends IntegrationTest {
         throws Exception {
       // -------- Arrange --------
       Tenant otherTenant = tenantHelper.createTenantWithCurrentUser("WorkflowEndOfLife-Other");
-      TenantContext.setCurrentTenant(otherTenant.getId());
-      Workflow workflowRun;
-      String assetAgentJobId;
-      try {
-        workflowRun = createPersistedRunWorkflow();
-        workflowRun.getSimulation().setStatus(ExerciseStatus.CANCELED);
-        exerciseRepository.save(workflowRun.getSimulation());
-        Inject inject = createPersistedActiveInject(workflowRun.getSimulation());
+      Workflow workflowRun = createPersistedRunWorkflow(otherTenant);
+      workflowRun.getSimulation().setStatus(ExerciseStatus.CANCELED);
+      exerciseRepository.save(workflowRun.getSimulation());
+      Inject inject = createPersistedActiveInject(workflowRun.getSimulation());
 
-        Endpoint endpoint = EndpointFixture.createEndpoint("WorkflowEndOfLife-Other-Endpoint");
-        endpoint.setTenant(otherTenant);
-        endpoint = entityManager.merge(endpoint);
-        Agent agent = AgentFixture.createAgent(endpoint, "workflow-end-of-life-other");
-        agent.setTenant(otherTenant);
-        agent = entityManager.merge(agent);
+      Endpoint endpoint = EndpointFixture.createEndpoint("WorkflowEndOfLife-Other-Endpoint");
+      endpoint.setTenant(otherTenant);
+      endpoint = entityManager.merge(endpoint);
+      Agent agent = AgentFixture.createAgent(endpoint, "workflow-end-of-life-other");
+      agent.setTenant(otherTenant);
+      agent = entityManager.merge(agent);
 
-        AssetAgentJob job = new AssetAgentJob();
-        job.setCommand("whoami");
-        job.setAgent(agent);
-        job.setInject(inject);
-        job.setTenant(otherTenant);
-        job.setCreatedAt(Instant.now());
-        assetAgentJobId = assetAgentJobRepository.save(job).getId();
-      } finally {
-        // The regression this pins: the header route never sets TenantContext at all, so the
-        // ambient value here is wrong (or absent) by the time manageWorkflowEnd runs, on purpose.
-        TenantContext.setCurrentTenant(Tenant.DEFAULT_TENANT_UUID);
-      }
+      AssetAgentJob job = new AssetAgentJob();
+      job.setCommand("whoami");
+      job.setAgent(agent);
+      job.setInject(inject);
+      job.setTenant(otherTenant);
+      job.setCreatedAt(Instant.now());
+      String assetAgentJobId = assetAgentJobRepository.save(job).getId();
+
+      // The regression this pins: the header route never sets TenantContext at all, so the
+      // ambient value here is wrong (or absent) by the time manageWorkflowEnd runs, on purpose.
+      TenantContext.setCurrentTenant(Tenant.DEFAULT_TENANT_UUID);
 
       // -------- Act --------
       workflowService.cancelSimulationEndWorkflowRun(List.of(workflowRun));
@@ -418,12 +413,16 @@ class WorkflowEndOfLifeIntegrationTest extends IntegrationTest {
   // ========================================================================
 
   private Workflow createPersistedRunWorkflow() {
+    return createPersistedRunWorkflow(new Tenant(Tenant.DEFAULT_TENANT_UUID));
+  }
+
+  private Workflow createPersistedRunWorkflow(Tenant tenant) {
     Workflow workflowRun = WorkflowFixture.getDefaultWorkflowExecution(WorkflowStatus.RUN);
     workflowRun.setTimeoutEnabled(true);
     workflowRun.setTimeoutSeconds(3600L);
 
     ExerciseComposer.Composer simComposer =
-        exerciseComposer.forExercise(ExerciseFixture.createDefaultExercise());
+        exerciseComposer.forExercise(ExerciseFixture.createDefaultExercise()).withTenant(tenant);
 
     return workflowComposer.forWorkflow(workflowRun).withSimulation(simComposer).persist().get();
   }
@@ -461,6 +460,7 @@ class WorkflowEndOfLifeIntegrationTest extends IntegrationTest {
 
   private Inject createPersistedActiveInject(Exercise simulation) {
     Inject inject = InjectFixture.getDefaultInject();
+    inject.setTenant(simulation.getTenant());
     return injectComposer
         .forInject(inject)
         .withExercise(exerciseComposer.forExercise(simulation))

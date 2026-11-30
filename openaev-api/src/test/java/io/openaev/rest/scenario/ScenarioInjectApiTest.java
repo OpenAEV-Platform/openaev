@@ -446,14 +446,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
           InjectorContractFixture.createInjectorContractWithPlatforms(allPlatforms);
       technicalContract.setTenant(new Tenant(tenantB.getId()));
 
-      String previousTenant = TenantContext.getCurrentTenant();
-      TenantContext.setCurrentTenant(tenantB.getId());
-      Injector injectorB;
-      try {
-        injectorB = injectorFixture.getWellKnownOaevImplantInjector();
-      } finally {
-        TenantContext.setCurrentTenant(previousTenant);
-      }
+      Injector injectorB = injectorFixture.getWellKnownOaevImplantInjector(tenantB.getId());
 
       InjectorContractComposer.Composer contractComposer =
           injectorContractComposer
@@ -473,6 +466,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
 
       // Act: no ambient tenant set, exactly as on the non-prefixed route (TenantInterceptor only
       // sets TenantContext on the tenant-prefixed path).
+      String previousTenant = TenantContext.getCurrentTenant();
       TenantContext.clearCurrentTenant();
       List<Inject> generated;
       try {
@@ -514,14 +508,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
       InjectorContract technicalContract = InjectorContractFixture.createDefaultInjectorContract();
       technicalContract.setTenant(new Tenant(tenantB.getId()));
 
-      String previousTenant = TenantContext.getCurrentTenant();
-      TenantContext.setCurrentTenant(tenantB.getId());
-      Injector injectorB;
-      try {
-        injectorB = injectorFixture.getWellKnownOaevImplantInjector();
-      } finally {
-        TenantContext.setCurrentTenant(previousTenant);
-      }
+      Injector injectorB = injectorFixture.getWellKnownOaevImplantInjector(tenantB.getId());
 
       InjectorContractComposer.Composer contractComposer =
           injectorContractComposer
@@ -544,6 +531,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
               .persist());
 
       // Act: no ambient tenant set, as on the non-prefixed route.
+      String previousTenant = TenantContext.getCurrentTenant();
       TenantContext.clearCurrentTenant();
       List<Inject> generated;
       try {
@@ -565,13 +553,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
     private Tenant tenantWithPayloadInjector(String name) throws Exception {
       Tenant tenant = tenantHelper.createTenantWithCurrentUser(name);
       builtinConnectorRegistration.register(manualInjectorIntegrationFactory, tenant.getId());
-      String previousTenant = TenantContext.getCurrentTenant();
-      TenantContext.setCurrentTenant(tenant.getId());
-      try {
-        injectorFixture.getWellKnownOaevImplantInjector();
-      } finally {
-        TenantContext.setCurrentTenant(previousTenant);
-      }
+      injectorFixture.getWellKnownOaevImplantInjector(tenant.getId());
       return tenant;
     }
 
@@ -590,14 +572,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
 
       // The placeholder is linked to the injector of the same tenant: the default fixture's
       // injector lives in the default tenant, and the link row must carry the contract's tenant.
-      String previousTenant = TenantContext.getCurrentTenant();
-      TenantContext.setCurrentTenant(tenant.getId());
-      Injector injector;
-      try {
-        injector = injectorFixture.getWellKnownOaevImplantInjector();
-      } finally {
-        TenantContext.setCurrentTenant(previousTenant);
-      }
+      Injector injector = injectorFixture.getWellKnownOaevImplantInjector(tenant.getId());
 
       InjectorContract placeholderContract =
           InjectorContractFixture.createDefaultInjectorContract();

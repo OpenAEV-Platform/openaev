@@ -71,7 +71,6 @@ class InjectSecretReferenceSinkTest extends IntegrationTest {
               } catch (Exception e) {
                 throw new IllegalStateException(e);
               }
-              tenantHelper.switchToTenant(tenantId, entityManager);
               Tenant tenant = new Tenant(tenantId);
 
               CredentialSecretReference credential =

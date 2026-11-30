@@ -7,7 +7,6 @@ import static io.openaev.injectors.email.EmailContract.EMAIL_GLOBAL;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.InjectorContractRepository;
 import io.openaev.database.repository.InjectorRepository;
@@ -45,6 +44,11 @@ public class InjectorContractComposer extends ComposerBase<InjectorContract> {
 
     public Composer(InjectorContract injectorContract) {
       this.injectorContract = injectorContract;
+    }
+
+    public Composer withTenant(Tenant tenant) {
+      this.injectorContract.setTenant(tenant);
+      return this;
     }
 
     public Composer withPayload(PayloadComposer.Composer payloadComposer) {
@@ -188,10 +192,10 @@ public class InjectorContractComposer extends ComposerBase<InjectorContract> {
             entityManager.persist(injector);
           }
         }
-        // The listener now fails fast on an unattributed write; stamp the ambient tenant here
-        // when the caller left it unset, mirroring EndpointComposer and SecurityPlatformComposer.
+        // An unattributed write fails on the not-null tenant column: a row the test left without a
+        // tenant takes the default one. withTenant, or a tenant set on the entity, attributes it.
         if (injectorContract.getTenant() == null) {
-          injectorContract.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+          injectorContract.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
         }
         entityManager.persist(injectorContract);
         for (Injector injector : new ArrayList<>(injectorContract.getInjectors())) {

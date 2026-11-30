@@ -17,7 +17,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
 import io.openaev.config.DefaultOpenAEVPrincipal;
 import io.openaev.config.OpenAEVPrincipal;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.audit.BaseEvent;
@@ -201,49 +200,45 @@ class StreamTenantlessRowRoutingTest extends IntegrationTest {
   }
 
   private Simulation seedSimulation(String tenantId) {
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      Exercise exercise = ExerciseFixture.createDefaultExercise();
-      exercise.setTenant(new Tenant(tenantId));
-      Inject inject = InjectFixture.getDefaultInject();
-      exerciseComposer.forExercise(exercise).withInject(injectComposer.forInject(inject)).persist();
-      return new Simulation(exercise.getId(), inject.getId());
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    Exercise exercise = ExerciseFixture.createDefaultExercise();
+    exercise.setTenant(new Tenant(tenantId));
+    Inject inject = InjectFixture.getDefaultInject();
+    inject.setTenant(new Tenant(tenantId));
+    exerciseComposer.forExercise(exercise).withInject(injectComposer.forInject(inject)).persist();
+    return new Simulation(exercise.getId(), inject.getId());
   }
 
   /** A user who is no admin, a member of {@code tenantId} only, reading simulations there. */
   private String readerOf(String tenantId) {
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      User[] reader = new User[1];
-      tenantTx.execute(
-          TxCtx.forTenant(tenantId),
-          () -> {
-            TenantRoleComposer.Composer role =
-                tenantRoleComposer.forRole(TenantRoleFixture.getRole(READER_CAPABILITIES));
-            TenantGroupComposer.Composer group =
-                tenantGroupComposer.forGroup(TenantGroupFixture.getGroup()).withRole(role);
-            reader[0] =
-                userComposer
-                    .forUser(
-                        UserFixture.getUser(
-                            "Stream", "Reader", UUID.randomUUID() + "@unittests.invalid"))
-                    .withGroup(group)
-                    .persist()
-                    .get();
-            if (Tenant.DEFAULT_TENANT_UUID.equals(tenantId)) {
-              defaultTenantGroupIds.add(group.get().getId());
-              defaultTenantRoleIds.add(role.get().getId());
-            }
-          });
-      readerIds.add(reader[0].getId());
-      tenantIsolationHelper.attachUserToTenant(reader[0].getId(), tenantId);
-      return reader[0].getId();
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    User[] reader = new User[1];
+    tenantTx.execute(
+        TxCtx.forTenant(tenantId),
+        () -> {
+          TenantRoleComposer.Composer role =
+              tenantRoleComposer
+                  .forRole(TenantRoleFixture.getRole(READER_CAPABILITIES))
+                  .withTenant(tenantId);
+          TenantGroupComposer.Composer group =
+              tenantGroupComposer
+                  .forGroup(TenantGroupFixture.getGroup())
+                  .withTenant(tenantId)
+                  .withRole(role);
+          reader[0] =
+              userComposer
+                  .forUser(
+                      UserFixture.getUser(
+                          "Stream", "Reader", UUID.randomUUID() + "@unittests.invalid"))
+                  .withGroup(group)
+                  .persist()
+                  .get();
+          if (Tenant.DEFAULT_TENANT_UUID.equals(tenantId)) {
+            defaultTenantGroupIds.add(group.get().getId());
+            defaultTenantRoleIds.add(role.get().getId());
+          }
+        });
+    readerIds.add(reader[0].getId());
+    tenantIsolationHelper.attachUserToTenant(reader[0].getId(), tenantId);
+    return reader[0].getId();
   }
 
   @SuppressWarnings("unchecked")

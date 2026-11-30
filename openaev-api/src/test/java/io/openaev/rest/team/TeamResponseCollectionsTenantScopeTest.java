@@ -418,14 +418,9 @@ class TeamResponseCollectionsTenantScopeTest extends IntegrationTest {
     }
   }
 
-  /** Runs the work in a committed transaction scoped to the tenant, the v1 thread-local too. */
+  /** Runs the work in a committed transaction scoped to the tenant. */
   private <T> T inTenantScope(String tenantId, Supplier<T> work) {
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      return tenantTx.execute(TxCtx.forTenant(tenantId), work);
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    return tenantTx.execute(TxCtx.forTenant(tenantId), work);
   }
 
   private Void deleteInject(String injectId) {

@@ -503,13 +503,14 @@ public class TenantGroupApiTest extends IntegrationTest {
       String otherTenantId = tenantIsolationHelper.createTenant("group-roles-other").getId();
       // createTenant enrols the creating user in the new tenant
       tenantIsolationHelper.detachCurrentUserFromTenant(otherTenantId);
-      tenantIsolationHelper.switchToTenant(otherTenantId, entityManager);
       Role role =
           tenantRoleComposer
               .forRole(TenantRoleFixture.getRole("RoleOfAnotherTenant", Set.of()))
+              .withTenant(otherTenantId)
               .persist()
               .get();
-      tenantIsolationHelper.switchToTenant(defaultTenantId, entityManager);
+      entityManager.flush();
+      entityManager.clear();
 
       // -------- Act & Assert --------
       assertEquals(
@@ -720,19 +721,21 @@ public class TenantGroupApiTest extends IntegrationTest {
               .createTenantWithCapabilities(
                   "roles-other-tenant", Set.of(Capability.MANAGE_TENANT_USERS_GROUPS_AND_ROLES))
               .getId();
-      tenantIsolationHelper.switchToTenant(otherTenantId, entityManager);
       Group group =
           tenantGroupComposer
               .forGroup(TenantGroupFixture.getGroup("RoleGroupOtherTenant"))
+              .withTenant(otherTenantId)
               .persist()
               .get();
       Role role =
           tenantRoleComposer
               .forRole(
                   TenantRoleFixture.getRole("RoleOtherTenant", Set.of(Capability.ACCESS_ASSETS)))
+              .withTenant(otherTenantId)
               .persist()
               .get();
-      tenantIsolationHelper.switchToTenant(defaultTenantId, entityManager);
+      entityManager.flush();
+      entityManager.clear();
       GroupUpdateRolesInput input =
           GroupUpdateRolesInput.builder().roleIds(List.of(role.getId())).build();
 
@@ -1027,13 +1030,14 @@ public class TenantGroupApiTest extends IntegrationTest {
                   "auto-marking-other-tenant",
                   Set.of(Capability.MANAGE_TENANT_USERS_GROUPS_AND_ROLES))
               .getId();
-      tenantIsolationHelper.switchToTenant(otherTenantId, entityManager);
       Group group =
           tenantGroupComposer
               .forGroup(TenantGroupFixture.getGroup("AutoOnOtherTenant"))
+              .withTenant(otherTenantId)
               .persist()
               .get();
-      tenantIsolationHelper.switchToTenant(defaultTenantId, entityManager);
+      entityManager.flush();
+      entityManager.clear();
 
       // -------- Act & Assert --------
       mvc.perform(

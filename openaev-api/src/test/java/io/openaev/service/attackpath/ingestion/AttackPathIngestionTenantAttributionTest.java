@@ -41,8 +41,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * The create as production actually runs it. {@code InjectsExecutionJob} is a cross-tenant
  * executor: it sets no tenant scope, so anything the run writes must carry its own attribution. The
- * existing ingestion tests set {@link TenantContext} by hand before calling the service, so they
- * cannot see what production does.
+ * existing ingestion tests call the service with the tenant of their rows at hand, so they cannot
+ * see what production does.
  *
  * <p>What production does is worse than losing the row. {@code TenantContext.getCurrentTenant()}
  * never returns null, it falls back to the default tenant, so code that takes its tenant from it
@@ -188,7 +188,6 @@ class AttackPathIngestionTenantAttributionTest extends IntegrationTest {
     Inject inject = injectFor(target.endpoint());
     runAsTheExecutorWould(() -> ingestionService.onRun(inject, step(), ""));
 
-    TenantContext.setCurrentTenant(tenant.getId());
     Inject persistedInject = InjectFixture.getDefaultInject();
     persistedInject.setTenant(tenant);
     persistedInject = saved(injectRepository, persistedInject);
@@ -204,7 +203,6 @@ class AttackPathIngestionTenantAttributionTest extends IntegrationTest {
     vulnerability.setResults(List.of(result));
     VulnerabilityInjectExpectation savedExpectation =
         saved(injectExpectationRepository, vulnerability);
-    TenantContext.clearCurrentTenant();
 
     // Act
     runAsTheExecutorWould(
@@ -240,7 +238,6 @@ class AttackPathIngestionTenantAttributionTest extends IntegrationTest {
     platform.setName("Trace platform");
     platform.setSecurityPlatformType(SecurityPlatform.SECURITY_PLATFORM_TYPE.EDR);
     platform.setTenant(tenant);
-    TenantContext.setCurrentTenant(tenant.getId());
     platform = saved(securityPlatformRepository, platform);
     Inject persistedInject = InjectFixture.getDefaultInject();
     persistedInject.setTenant(tenant);
@@ -264,7 +261,6 @@ class AttackPathIngestionTenantAttributionTest extends IntegrationTest {
     trace.setAlertLink("https://security.microsoft.com/alerts/trace-a");
     trace.setAlertDate(java.time.Instant.parse("2026-07-31T10:00:00Z"));
     saved(injectExpectationTraceRepository, trace);
-    TenantContext.clearCurrentTenant();
 
     // Act
     runAsTheExecutorWould(
@@ -314,7 +310,6 @@ class AttackPathIngestionTenantAttributionTest extends IntegrationTest {
     platform.setName("Ext-ref platform");
     platform.setSecurityPlatformType(SecurityPlatform.SECURITY_PLATFORM_TYPE.SIEM);
     platform.setTenant(tenant);
-    TenantContext.setCurrentTenant(tenant.getId());
     platform = saved(securityPlatformRepository, platform);
     Inject persistedInject = InjectFixture.getDefaultInject();
     persistedInject.setTenant(tenant);
@@ -338,7 +333,6 @@ class AttackPathIngestionTenantAttributionTest extends IntegrationTest {
     trace.setAlertLink("https://security.microsoft.com/alerts/ext-ref");
     trace.setAlertDate(java.time.Instant.parse("2026-08-01T11:00:00Z"));
     saved(injectExpectationTraceRepository, trace);
-    TenantContext.clearCurrentTenant();
 
     // Act
     runAsTheExecutorWould(
@@ -386,24 +380,22 @@ class AttackPathIngestionTenantAttributionTest extends IntegrationTest {
   void assetGroupMembersAreRecorded() {
     // Persist a group with one member endpoint (agent-backed), under the tenant, committed so the
     // run's readOnly resolution sees it.
-    TenantContext.setCurrentTenant(tenant.getId());
     AssetGroup group =
         inTenant(
             () -> {
+              AssetGroup groupToSave = AssetGroupFixture.createDefaultAssetGroup("ap-grp");
+              groupToSave.setTenant(tenant);
               AssetGroupComposer.Composer groupComposer =
                   assetGroupComposer
-                      .forAssetGroup(AssetGroupFixture.createDefaultAssetGroup("ap-grp"))
+                      .forAssetGroup(groupToSave)
                       .withAsset(
                           endpointComposer
                               .forEndpoint(EndpointFixture.createEndpoint())
-                              .withAgent(
-                                  agentComposer.forAgent(
-                                      AgentFixture.createDefaultAgentSession(
-                                          executorFixture.getDefaultExecutor(tenant.getId())))));
+                              .withTenant(tenant)
+                              .withAgent(agentComposer.forAgent(agentOfTenant())));
               groupComposer.persist();
               return groupComposer.get();
             });
-    TenantContext.clearCurrentTenant();
 
     Inject inject = new Inject();
     inject.setId(injectId);
@@ -432,10 +424,12 @@ class AttackPathIngestionTenantAttributionTest extends IntegrationTest {
     // inject (needsExecutor=false) with target_selector="assets" must record one injector->asset
     // row
     // per targeted asset. The source is the injector, so the endpoint needs no agent.
-    TenantContext.setCurrentTenant(tenant.getId());
     io.openaev.database.model.Endpoint endpoint =
-        endpointComposer.forEndpoint(EndpointFixture.createEndpoint()).persist().get();
-    TenantContext.clearCurrentTenant();
+        endpointComposer
+            .forEndpoint(EndpointFixture.createEndpoint())
+            .withTenant(tenant)
+            .persist()
+            .get();
 
     Inject inject = new Inject();
     inject.setId(injectId);
@@ -480,20 +474,16 @@ class AttackPathIngestionTenantAttributionTest extends IntegrationTest {
   @Test
   @DisplayName("a direct asset that is a lazy proxy is unproxied, not dropped")
   void proxiedDirectAssetIsNotDropped() {
-    TenantContext.setCurrentTenant(tenant.getId());
     io.openaev.database.model.Endpoint persisted =
         inTenant(
             () ->
                 endpointComposer
                     .forEndpoint(EndpointFixture.createEndpoint())
-                    .withAgent(
-                        agentComposer.forAgent(
-                            AgentFixture.createDefaultAgentSession(
-                                executorFixture.getDefaultExecutor(tenant.getId()))))
+                    .withTenant(tenant)
+                    .withAgent(agentComposer.forAgent(agentOfTenant()))
                     .persist()
                     .get());
     String endpointId = persisted.getId();
-    TenantContext.clearCurrentTenant();
 
     runAsTheExecutorWould(
         () -> {
@@ -667,7 +657,6 @@ class AttackPathIngestionTenantAttributionTest extends IntegrationTest {
   void hardDeleteClearsTheSimulationsChainingAttackPath() {
     // Attack-path rows have no FK to the simulation, so exercise deletion does not cascade them.
     // deleteById must clear them explicitly, else they orphan once the simulation is gone.
-    TenantContext.setCurrentTenant(tenant.getId());
     Exercise exercise =
         tenantTx.execute(
             TxCtx.forTenant(tenant.getId()),
@@ -675,6 +664,7 @@ class AttackPathIngestionTenantAttributionTest extends IntegrationTest {
               Exercise created =
                   exerciseComposer
                       .forExercise(ExerciseFixture.createDefaultExercise())
+                      .withTenant(tenant)
                       .persist()
                       .get();
               workflowService.creationWorkflow(created);
@@ -712,7 +702,6 @@ class AttackPathIngestionTenantAttributionTest extends IntegrationTest {
     tenantTx.execute(
         TxCtx.forTenant(tenant.getId()),
         () -> exerciseService.deleteById(TxCtx.forTenant(tenant.getId()), simId));
-    TenantContext.clearCurrentTenant();
 
     assertThat(
             jdbc.queryForObject(
@@ -863,25 +852,26 @@ class AttackPathIngestionTenantAttributionTest extends IntegrationTest {
   // tenant (Executor carries no ambient tenant default on v2), so it must run inside this scope
   // (the agents FK is composite on (executor, tenant_id)).
   private Target persistTarget() {
-    TenantContext.setCurrentTenant(tenant.getId());
-    try {
-      return tenantTx.execute(
-          TxCtx.forTenant(tenant.getId()),
-          () -> {
-            Agent agent =
-                AgentFixture.createDefaultAgentSession(
-                    executorFixture.getDefaultExecutor(tenant.getId()));
-            Endpoint endpoint =
-                endpointComposer
-                    .forEndpoint(EndpointFixture.createEndpoint())
-                    .withAgent(agentComposer.forAgent(agent))
-                    .persist()
-                    .get();
-            return new Target(endpoint, agent);
-          });
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    return tenantTx.execute(
+        TxCtx.forTenant(tenant.getId()),
+        () -> {
+          Agent agent = agentOfTenant();
+          Endpoint endpoint =
+              endpointComposer
+                  .forEndpoint(EndpointFixture.createEndpoint())
+                  .withTenant(tenant)
+                  .withAgent(agentComposer.forAgent(agent))
+                  .persist()
+                  .get();
+          return new Target(endpoint, agent);
+        });
+  }
+
+  private Agent agentOfTenant() {
+    Agent agent =
+        AgentFixture.createDefaultAgentSession(executorFixture.getDefaultExecutor(tenant.getId()));
+    agent.setTenant(tenant);
+    return agent;
   }
 
   // The engine hands the inject over in memory with its contract attached; only the EXECUTION rows

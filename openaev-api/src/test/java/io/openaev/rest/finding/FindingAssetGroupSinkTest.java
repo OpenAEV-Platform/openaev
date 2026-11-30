@@ -98,8 +98,6 @@ class FindingAssetGroupSinkTest extends IntegrationTest {
               } catch (Exception e) {
                 throw new IllegalStateException(e);
               }
-              tenantHelper.switchToTenant(tenantId, entityManager);
-
               Inject inject = InjectFixture.getDefaultInject();
               inject.setTenant(new Tenant(tenantId));
               entityManager.persist(inject);

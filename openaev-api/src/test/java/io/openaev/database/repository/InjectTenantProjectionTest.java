@@ -7,6 +7,7 @@ import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.InjectorContract;
+import io.openaev.database.model.Tenant;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.InjectFixture;
@@ -62,7 +63,6 @@ class InjectTenantProjectionTest extends IntegrationTest {
     tenantB = tenantHelper.createTenantWithCurrentUser("proj-b").getId();
     injectA = seedInjectInTenant(tenantA);
     injectB = seedInjectInTenant(tenantB);
-    TenantContext.clearCurrentTenant();
   }
 
   @AfterEach
@@ -113,17 +113,20 @@ class InjectTenantProjectionTest extends IntegrationTest {
   }
 
   private String seedInjectInTenant(String tenantId) {
-    TenantContext.setCurrentTenant(tenantId);
+    Tenant tenant = new Tenant(tenantId);
     String[] injectId = new String[1];
     rowTenantScope.write(
         tenantId,
         () -> {
-          InjectorContract contract = injectorContractFixture.getWellKnownSingleEmailContract();
+          InjectorContract contract =
+              injectorContractFixture.getWellKnownSingleEmailContract(tenantId);
           InjectComposer.Composer injectC =
-              injectComposer.forInject(
-                  InjectFixture.createInject(contract, "callback-tenant-probe"));
+              injectComposer
+                  .forInject(InjectFixture.createInject(contract, "callback-tenant-probe"))
+                  .withTenant(tenant);
           exerciseComposer
               .forExercise(ExerciseFixture.createDefaultExercise())
+              .withTenant(tenant)
               .withInjects(List.of(injectC))
               .persist();
           injectId[0] = injectC.get().getId();

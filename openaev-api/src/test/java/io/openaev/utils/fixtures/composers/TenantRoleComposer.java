@@ -16,16 +16,20 @@ public class TenantRoleComposer extends ComposerBase<Role> {
   public class Composer extends InnerComposerBase<Role> {
 
     private final Role role;
+    private String tenantId = Tenant.DEFAULT_TENANT_UUID;
 
     public Composer(Role role) {
       this.role = role;
     }
 
+    public TenantRoleComposer.Composer withTenant(String tenantId) {
+      this.tenantId = tenantId;
+      return this;
+    }
+
     @Override
     public TenantRoleComposer.Composer persist() {
-      role.setTenant(
-          entityManager.getReference(
-              Tenant.class, io.openaev.context.TenantContext.getCurrentTenant()));
+      role.setTenant(entityManager.getReference(Tenant.class, tenantId));
       roleRepository.save(this.role);
       return this;
     }

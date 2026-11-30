@@ -830,19 +830,16 @@ class FindingApiTest extends IntegrationTest {
   class TenantIsolation {
 
     private Finding createFindingInTenant(String tenantId) {
-      tenantIsolationHelper.switchToTenant(tenantId, entityManager);
-
       InjectComposer.Composer injectWrapper =
-          injectComposer.forInject(InjectFixture.getDefaultInject()).persist();
-      Finding finding =
-          findingComposer
-              .forFinding(createDefaultTextFindingWithRandomValue())
-              .withInject(injectWrapper)
-              .persist()
-              .get();
-
-      tenantIsolationHelper.switchToTenant(Tenant.DEFAULT_TENANT_UUID, entityManager);
-      return finding;
+          injectComposer
+              .forInject(InjectFixture.getDefaultInject())
+              .withTenant(new Tenant(tenantId))
+              .persist();
+      return findingComposer
+          .forFinding(createDefaultTextFindingWithRandomValue())
+          .withInject(injectWrapper)
+          .persist()
+          .get();
     }
 
     @Test

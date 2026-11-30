@@ -1357,7 +1357,6 @@ public class ConnectorInstanceApiTest extends IntegrationTest {
           tenantIsolationHelper.createTenantWithCapabilities(
               "Tenant Y", Set.of(Capability.ACCESS_TENANT_SETTINGS));
 
-      tenantIsolationHelper.switchToTenant(tenantX.getId(), entityManager);
       CatalogConnector catalogConnector = getCatalogConnector();
       ConnectorInstancePersisted connectorInstance =
           getConnectorInstance(tenantX.getId(), catalogConnector, new HashSet<>());
@@ -1386,7 +1385,6 @@ public class ConnectorInstanceApiTest extends IntegrationTest {
               "Tenant X",
               Set.of(Capability.ACCESS_TENANT_SETTINGS, Capability.MANAGE_TENANT_SETTINGS));
 
-      tenantIsolationHelper.switchToTenant(tenantX.getId(), entityManager);
       CatalogConnector catalogConnector = getCatalogConnector();
       ConnectorInstancePersisted connectorInstance =
           getConnectorInstance(tenantX.getId(), catalogConnector, new HashSet<>());
@@ -1426,7 +1424,6 @@ public class ConnectorInstanceApiTest extends IntegrationTest {
           tenantIsolationHelper.createTenantWithCapabilities(
               "Tenant Y", Set.of(Capability.ACCESS_TENANT_SETTINGS));
 
-      tenantIsolationHelper.switchToTenant(tenantX.getId(), entityManager);
       CatalogConnector catalogConnector = getCatalogConnector();
       ConnectorInstancePersisted connectorInstance =
           getConnectorInstance(tenantX.getId(), catalogConnector, new HashSet<>());

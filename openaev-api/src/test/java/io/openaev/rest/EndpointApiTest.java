@@ -921,9 +921,11 @@ class EndpointApiTest extends IntegrationTest {
        * Persists an endpoint, an agent and one asset agent job under {@code tenantId}, committed.
        */
       private AssetAgentJob createTenantAssetAgentJob(String tenantId) {
-        tenantHelper.switchToTenant(tenantId, entityManager);
         Endpoint endpoint = EndpointFixture.createEndpoint("Job Isolation Endpoint " + tenantId);
-        AgentComposer.Composer agentComposerX = agentComposer.forAgent(createDefaultAgentService());
+        endpoint.setTenant(new Tenant(tenantId));
+        Agent agentX = createDefaultAgentService();
+        agentX.setTenant(new Tenant(tenantId));
+        AgentComposer.Composer agentComposerX = agentComposer.forAgent(agentX);
         endpointComposer.forEndpoint(endpoint).withAgent(agentComposerX).persist();
 
         AssetAgentJob job = new AssetAgentJob();
@@ -1049,9 +1051,10 @@ class EndpointApiTest extends IntegrationTest {
        * external reference, so the reference is what the request has to carry.
        */
       private void createTenantAssetAgentJob(String tenantId, String externalReference) {
-        tenantHelper.switchToTenant(tenantId, entityManager);
         Endpoint endpoint = EndpointFixture.createEndpoint("Job Read Endpoint " + tenantId);
+        endpoint.setTenant(new Tenant(tenantId));
         Agent agent = createDefaultAgentService();
+        agent.setTenant(new Tenant(tenantId));
         agent.setExternalReference(externalReference);
         AgentComposer.Composer agentComposerX = agentComposer.forAgent(agent);
         endpointComposer.forEndpoint(endpoint).withAgent(agentComposerX).persist();
@@ -1343,8 +1346,6 @@ class EndpointApiTest extends IntegrationTest {
       void givenSameExecutorInTwoTenants_endpointShouldReturnAgentWithoutDuplicates()
           throws Exception {
         // -- Arrange --
-        String tenantA = Tenant.DEFAULT_TENANT_UUID;
-
         ExecutorComposer.Composer executorComposerA =
             executorComposer.forExecutor(executorFixture.getDefaultExecutor());
         Executor executorA = executorComposerA.get();
@@ -1362,14 +1363,13 @@ class EndpointApiTest extends IntegrationTest {
 
         // Create tenant B with the same executor ID to reproduce the cross-tenant join bug
         Tenant tenantB = tenantHelper.createTenantWithCurrentUser("TenantB-CompositeKey");
-        tenantHelper.switchToTenant(tenantB.getId(), entityManager);
 
         Executor executorB = executorFixture.createDefaultExecutor("OpenAEV-B");
         executorB.setId(executorA.getId());
+        executorB.setTenantId(tenantB.getId());
         executorComposer.forExecutor(executorB).persist().get();
-
-        // Switch back to tenant A
-        tenantHelper.switchToTenant(tenantA, entityManager);
+        entityManager.flush();
+        entityManager.clear();
 
         // -- Act --
         String response =

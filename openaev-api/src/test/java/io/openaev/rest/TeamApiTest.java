@@ -992,9 +992,10 @@ class TeamApiTest extends IntegrationTest {
       // is written with a native insert rather than through inject.setTeams(teamRepository
       // .findById(...)): on an active teams table that read runs on the bare test thread, which
       // has no scope, so the row the test just seeded is invisible to it.
-      tenantIsolationHelper.switchToTenant(tenantX.getId(), entityManager);
       Inject inject =
-          getInjectForEmailContract(injectorContractFixture.getWellKnownSingleEmailContract());
+          getInjectForEmailContract(
+              injectorContractFixture.getWellKnownSingleEmailContract(tenantX.getId()));
+      inject.setTenant(new Tenant(tenantX.getId()));
       injectRepository.save(inject);
       linkTeamToInject(teamId, inject.getId());
 
@@ -1044,9 +1045,10 @@ class TeamApiTest extends IntegrationTest {
       // is written with a native insert rather than through inject.setTeams(teamRepository
       // .findById(...)): on an active teams table that read runs on the bare test thread, which
       // has no scope, so the row the test just seeded is invisible to it.
-      tenantIsolationHelper.switchToTenant(tenantX.getId(), entityManager);
       Inject inject =
-          getInjectForEmailContract(injectorContractFixture.getWellKnownSingleEmailContract());
+          getInjectForEmailContract(
+              injectorContractFixture.getWellKnownSingleEmailContract(tenantX.getId()));
+      inject.setTenant(new Tenant(tenantX.getId()));
       injectRepository.save(inject);
       linkTeamToInject(teamId, inject.getId());
 

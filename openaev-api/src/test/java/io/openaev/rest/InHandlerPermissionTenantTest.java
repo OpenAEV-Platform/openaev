@@ -29,7 +29,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import io.openaev.IntegrationTest;
 import io.openaev.api.groups.dto.GroupUpdateMarkingsInput;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Exercise;
@@ -849,17 +848,10 @@ class InHandlerPermissionTenantTest extends IntegrationTest {
     Group group = TenantGroupFixture.getGroup("in-handler-" + UUID.randomUUID());
     group.setUsers(new ArrayList<>(members));
     group.setMarkings(new HashSet<>(markings));
-    // The group composer attributes the group to the ambient tenant.
-    String previousTenant = TenantContext.getCurrentTenant();
-    TenantContext.setCurrentTenant(tenantB);
-    try {
-      Group saved = tenantGroupComposer.forGroup(group).persist().get();
-      entityManager.flush();
-      clearanceCache.evictForUser(testUserHolder.get().getId());
-      return saved;
-    } finally {
-      TenantContext.setCurrentTenant(previousTenant);
-    }
+    Group saved = tenantGroupComposer.forGroup(group).withTenant(tenantB).persist().get();
+    entityManager.flush();
+    clearanceCache.evictForUser(testUserHolder.get().getId());
+    return saved;
   }
 
   /** An asset of B carrying the marking the caller is cleared for through its group in B. */

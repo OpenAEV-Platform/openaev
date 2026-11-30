@@ -8,8 +8,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Inject;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.InjectRepository;
 import io.openaev.utils.fixtures.InjectFixture;
 import io.openaev.utils.fixtures.composers.InjectComposer;
@@ -86,17 +86,11 @@ class HostedPublicApiIsolationTest extends IntegrationTest {
   }
 
   private Inject persistInject(String tenantId) {
-    String previous = TenantContext.hasCurrentTenant() ? TenantContext.getCurrentTenant() : null;
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      return injectComposer.forInject(InjectFixture.getDefaultInject()).persist().get();
-    } finally {
-      if (previous == null) {
-        TenantContext.clearCurrentTenant();
-      } else {
-        TenantContext.setCurrentTenant(previous);
-      }
-    }
+    return injectComposer
+        .forInject(InjectFixture.getDefaultInject())
+        .withTenant(new Tenant(tenantId))
+        .persist()
+        .get();
   }
 
   @Nested

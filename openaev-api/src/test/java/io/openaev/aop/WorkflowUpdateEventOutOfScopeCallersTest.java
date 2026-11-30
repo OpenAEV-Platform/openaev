@@ -20,6 +20,7 @@ import io.openaev.config.ExpectsEmptyScopeReads;
 import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
+import io.openaev.database.model.Agent;
 import io.openaev.database.model.BaseInjectExpectation;
 import io.openaev.database.model.ExecutionStatus;
 import io.openaev.database.model.InjectStatus;
@@ -53,7 +54,6 @@ import io.openaev.utils.fixtures.composers.StepComposer;
 import io.openaev.utils.fixtures.composers.WorkflowComposer;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.io.IOException;
-import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -352,28 +352,33 @@ class WorkflowUpdateEventOutOfScopeCallersTest extends IntegrationTest {
    * from it, and a running workflow whose step runs that inject.
    */
   private Seeded seedChainedInject() {
-    return inTenant(
-        ownerTenantId,
+    Tenant owner = new Tenant(ownerTenantId);
+    return tenantTx.execute(
+        TxCtx.forTenant(ownerTenantId),
         () -> {
           BaseInjectExpectation expectation =
               InjectExpectationFixture.createDefaultDetectionInjectExpectation();
-          AgentComposer.Composer agent =
-              agentComposer.forAgent(AgentFixture.createDefaultAgentService());
+          Agent agentEntity = AgentFixture.createDefaultAgentService();
+          agentEntity.setTenant(owner);
+          AgentComposer.Composer agent = agentComposer.forAgent(agentEntity);
           InjectStatus injectStatus = new InjectStatus();
           injectStatus.setName(ExecutionStatus.PENDING);
           InjectComposer.Composer inject =
               injectComposer
                   .forInject(InjectFixture.getDefaultInject())
+                  .withTenant(owner)
                   .withInjectStatus(injectStatusComposer.forInjectStatus(injectStatus))
                   .withEndpoint(
                       endpointComposer
                           .forEndpoint(EndpointFixture.createEndpoint())
+                          .withTenant(owner)
                           .withAgent(agent))
                   .withExpectation(
                       injectExpectationComposer.forExpectation(expectation).withAgent(agent));
           ExerciseComposer.Composer simulation =
               exerciseComposer
                   .forExercise(ExerciseFixture.createDefaultExercise())
+                  .withTenant(owner)
                   .withInject(inject)
                   .persist();
           StepComposer.Composer step =
@@ -385,14 +390,5 @@ class WorkflowUpdateEventOutOfScopeCallersTest extends IntegrationTest {
           workflowComposer.forWorkflow(workflow).withStep(step).persist();
           return new Seeded(inject.get().getId(), expectation.getId(), step.get().getId());
         });
-  }
-
-  private <T> T inTenant(String tenant, Supplier<T> work) {
-    TenantContext.setCurrentTenant(tenant);
-    try {
-      return tenantTx.execute(TxCtx.forTenant(tenant), work);
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
   }
 }

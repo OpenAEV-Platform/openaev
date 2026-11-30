@@ -66,11 +66,6 @@ class PhishingTrackingServiceWriteAttributionTest extends IntegrationTest {
 
     @AfterEach
     void tearDown() {
-      // The fixtures live in tenant B and Inject is still filtered on the ambient tenant, so the
-      // cleanup reads only find them under B.
-      if (tenantB != null) {
-        TenantContext.setCurrentTenant(tenantB.getId());
-      }
       if (created != null) {
         phishingResultRepository.deleteById(created.getId());
       }
@@ -91,7 +86,6 @@ class PhishingTrackingServiceWriteAttributionTest extends IntegrationTest {
               }
             });
       }
-      TenantContext.clearCurrentTenant();
     }
 
     @Test
@@ -99,8 +93,12 @@ class PhishingTrackingServiceWriteAttributionTest extends IntegrationTest {
     void given_injectInTenantBAndNoAmbientTenant_should_writeTenantBOnTheRow() throws Exception {
       // Arrange
       tenantB = tenantHelper.createTenantWithCurrentUser("wattr-phishing-b");
-      TenantContext.setCurrentTenant(tenantB.getId());
-      inject = injectComposer.forInject(InjectFixture.getDefaultInject()).persist().get();
+      inject =
+          injectComposer
+              .forInject(InjectFixture.getDefaultInject())
+              .withTenant(tenantB)
+              .persist()
+              .get();
       landingPage = new PhishingLandingPage();
       landingPage.setName("wattr phishing landing page");
       // Explicit: the fixture row needs a tenant of its own.
@@ -111,8 +109,7 @@ class PhishingTrackingServiceWriteAttributionTest extends IntegrationTest {
           .as("the fixture inject must be the one carrying tenant B")
           .isEqualTo(tenantB.getId());
       // Production's send loop runs with a tenant on the thread; clearing it here is what makes the
-      // assertion below discriminating. A test fixture leaves one behind, and nothing clears it
-      // before a call that is not an HTTP request.
+      // assertion below discriminating.
       TenantContext.clearCurrentTenant();
       assertThat(TenantContext.hasCurrentTenant())
           .as("no ambient tenant must be set, so only the inject can attribute the row")

@@ -223,8 +223,8 @@ public class InjectorApiTest extends IntegrationTest {
 
     @BeforeEach
     void grantCurrentUserDefaultTenant() {
-      // Fixture injectors are created under the ambient default tenant;
-      // the related-ids endpoint now requires a single-tenant scope to safely look up
+      // Fixture injectors are created in the default tenant; the related-ids endpoint now requires
+      // a single-tenant scope to safely look up
       // connector_instance_configurations (still v1, native query), so the mock user needs real
       // membership in that tenant.
       tenantHelper.grantCapabilitiesInTenant(
@@ -701,7 +701,6 @@ public class InjectorApiTest extends IntegrationTest {
       // -- Arrange --
       String tenantA = Tenant.DEFAULT_TENANT_UUID;
 
-      // The tenant comes from TenantContext
       Injector injectorA = getInjector("Email Injector");
 
       Inject injectA = InjectFixture.getDefaultInject();
@@ -713,13 +712,14 @@ public class InjectorApiTest extends IntegrationTest {
 
       // Create tenant B with same injector type
       Tenant tenantB = tenantHelper.createTenantWithCurrentUser("TenantB-Injector");
-      tenantHelper.switchToTenant(tenantB.getId(), em);
 
-      // The tenant B comes from TenantContext
-      getInjector("Email Injector");
+      Injector injectorB = createDefaultInjector("Email Injector");
+      injectorB.setTenantId(tenantB.getId());
+      injectorRepository.save(injectorB);
 
-      // Switch back to tenant A and reload the inject
-      tenantHelper.switchToTenant(tenantA, em);
+      // Reload the inject of tenant A
+      em.flush();
+      em.clear();
 
       Inject reloadedInject = injectRepository.findById(injectA.getId()).orElseThrow();
 
