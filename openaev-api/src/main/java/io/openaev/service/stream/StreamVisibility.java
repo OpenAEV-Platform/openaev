@@ -128,8 +128,9 @@ public final class StreamVisibility {
    * InjectStatusUtils#visibleStatus}): recomputed once the traces are pruned, against the persisted
    * expected agent count, as the REST path does. Not the agents of the payload's COMPLETE traces:
    * deleting an agent deletes its traces, and a count read from them would drop with it, showing a
-   * reader the stored verdict that includes the deleted agent's outcome. No-op on a payload that is
-   * not an inject.
+   * reader the stored verdict that includes the deleted agent's outcome. A reader shown NOT_VISIBLE
+   * gets no global trace, as on the REST path: an injector's global traces hold its output for
+   * every target, the hidden ones included. No-op on a payload that is not an inject.
    */
   private void showVisibleInjectStatus(ObjectNode filtered) {
     if (!(filtered.get("inject_status") instanceof ObjectNode status)
@@ -137,11 +138,18 @@ public final class StreamVisibility {
       return;
     }
     ExecutionStatus stored = ExecutionStatus.fromName(status.get("status_name").asText());
-    status.put(
-        "status_name",
+    ExecutionStatus visible =
         InjectStatusUtils.visibleStatus(
-                stored, expectedAgentCount, throughAgents, completeTraces(filtered))
-            .name());
+            stored, expectedAgentCount, throughAgents, completeTraces(filtered));
+    status.put("status_name", visible.name());
+    if (visible == ExecutionStatus.NOT_VISIBLE) {
+      keepOnly(filtered, "inject_status.status_traces", trace -> !isGlobal(trace));
+    }
+  }
+
+  /** {@code ExecutionTrace.isGlobal} on a serialized trace. */
+  private static boolean isGlobal(JsonNode trace) {
+    return !trace.hasNonNull("agent") && trace.path("execution_context_identifiers").isEmpty();
   }
 
   private static List<InjectStatusUtils.CompleteTrace> completeTraces(JsonNode injectPayload) {

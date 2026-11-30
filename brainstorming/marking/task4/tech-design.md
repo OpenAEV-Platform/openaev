@@ -703,7 +703,10 @@ Why each entry is needed:
 - **(6) `agents`, (7) `execution_traces`**: the API takes any target id
   (`GET /api/injects/execution-traces?targetId=…`, `GET /api/injects/{id}/execution-result?targetId=…`)
   and `Inject` responses embed `inject_status.status_traces`, so the output of a RED agent was
-  reachable by anyone who knew its asset id. Traces with no agent (the inject's global traces) stay.
+  reachable by anyone who knew its asset id. A trace with no agent is also hidden when its
+  `execution_context_identifiers` names a hidden asset (an injector's per-target result: Chunk 4, see "Through an
+  injector" below). Traces with no agent and naming no asset (the inject's global traces) stay, except for a
+  reader shown `NOT_VISIBLE`.
 
 The inspector itself is unchanged: `MarkingDimension.activeTables()` returns `assets` and its derived
 tables, so a statement on a derived table alone (e.g. `findings`) passes the fast gate and is
@@ -924,7 +927,7 @@ With V = the number of distinct agents whose COMPLETE trace the reader sees:
 | # | Condition | Shown | Why |
 |---|---|---|---|
 | 1 | Stored QUEUING / EXECUTING / PENDING / DRAFT | stored | Lifecycle, not a verdict |
-| 2 | E is null or 0 | stored | No agent dispatched (manual, mail, agentless injectors): the marking filter hides nothing. Injects launched before `V5_22` had no E: `V6_20261120120000000` backfills the closed ones with their distinct agents with a COMPLETE trace, the agents the stored verdict was computed from |
+| 2 | E is null or 0 | stored | No agent or asset dispatched (manual, mail and SMS, which target users): the marking filter hides nothing. An injector's assets count in E (see "Through an injector"). Injects launched before `V5_22` had no E: `V6_20261120120000000` backfills the closed ones with their distinct agents with a COMPLETE trace, the agents the stored verdict was computed from |
 | 3 | V = E | stored | The reader sees every agent: same as the admin, including for statuses set directly |
 | 4 | No visible COMPLETE trace counts | `NOT_VISIBLE` | Every agent is hidden: say nothing about them |
 | 5 | Otherwise | recomputed from the visible COMPLETE traces, the platform's (no agent) included | Some agents are hidden |
@@ -958,7 +961,8 @@ Examples, RED admin and AMBER reader:
 After an agent deletion E is unchanged, so every reader, the admin included, sees the status computed from the
 remaining targets (row 5), or `NOT_VISIBLE` when none remains. It matches the target list, where a deleted endpoint
 no longer shows. The stored verdict keeps the full outcome for the system, the dashboards and the index.
-`NOT_VISIBLE`'s tooltip names both causes: the reader's clearance, or deleted targets.
+`NOT_VISIBLE`'s tooltip names the reader's clearance only ("A target of this inject is not visible to you: your
+marking clearance does not cover it."): the deleted-target case is rare, and naming both causes read as vague.
 
 | Inject, then | Stored | Admin | AMBER |
 |---|---|---|---|
@@ -974,12 +978,66 @@ Rejected:
   but a column, two triggers (the endpoint's markings are gone by the time its agents cascade) and a clearance
   check in the four mappers and the batched query, for a history whose target no longer exists.
 
-**Before Chunk 4**: an agent-less COMPLETE trace naming a RED asset (agentless injector) is still visible. It
-is counted in row 5 like the others, and E is 0 for those injects (row 2), so it does not change the result.
+### Through an injector ([#9967](https://github.com/OpenAEV-Platform/openaev/issues/9967))
 
-**Inputs per place.** The REST places need E and the agent of each visible COMPLETE trace: `InjectStatus` carries E
-(`@JsonIgnore`, read on the entity) and its traces; the batched query of #1 and #3 returns `(inject id, trace
-status, agent id, E)` for the closed injects of the page. The stream (#5) does not need E: it has the publisher's
+An inject whose contract does not need an executor (`injector_contract_needs_executor` false: Nmap, Nuclei, and
+the email and SMS injectors) is sent to an injector, which runs it against every target and reports **one** verdict
+with no agent. The rule above did not see it: E was 0 (row 2), so a `TLP:GREEN` reader of a Nmap scan launched on a
+GREEN and a RED host read the stored EXECUTED. Its global traces ("Resolved targets", the command line, the summary)
+and its per-target results, which have no agent, named the RED host too.
+
+| | Through agents | Through an injector |
+|---|---|---|
+| E | Agents dispatched + agents above the launcher's clearance | Assets sent to the injector (cleared by the launcher), stored at dispatch |
+| What proves a target is visible | Its agent's COMPLETE trace | One COMPLETE `INFO` trace per asset, "Sent to the injector", no agent, naming the asset in `execution_context_identifiers`, written at dispatch (`ExecutionExecutorService.saveInjectorTargetsTraces`) |
+| V | Distinct agents with a visible COMPLETE trace | Distinct assets named by a visible "Sent to the injector" trace |
+| V = E | Stored | Stored |
+| V < E | Recomputed from the visible COMPLETE traces (row 5), or `NOT_VISIBLE` (row 4) | `NOT_VISIBLE`: the injector's single verdict covers the hidden targets too, so no verdict of the visible ones exists |
+
+- The "Sent to the injector" trace is `INFO`, so it is not counted (`isNotCounted`): it never changes a verdict,
+  stored or recomputed. Assets above the launcher's clearance keep their `ASSET_CLEARANCE_RESTRICTED` trace and
+  are not counted in E: they were never sent.
+- The trace is hidden from a reader who cannot see its asset by the named-assets rule (Chunk 4, below), on the
+  REST reads and in the stream alike, so V needs no extra marking check.
+- `throughAgents` reaches the rule from `injector_contract_needs_executor`: on `InjectStatus` for the mappers, as a
+  column of the batched query for #1 and #3, from the inject for the stream.
+
+**Chunk 4: traces naming a hidden asset** ([#9902](https://github.com/OpenAEV-Platform/openaev/issues/9902)).
+`execution_traces` is registered `linkedTo(agents).alsoNamingAssets("execution_context_identifiers")`: a trace is
+hidden when its agent's asset is hidden, or when one of the ids of that array is a hidden asset. Ids of anything
+else (users, teams, deleted assets) match no asset and change nothing.
+
+```sql
+(<agent predicate>
+ AND NOT EXISTS (SELECT 1 FROM assets mka0_assets
+                 WHERE mka0_assets.asset_id = ANY(t.execution_context_identifiers)
+                   AND NOT is_marking_set_allowed(mka0_assets.marking_ids)))
+```
+
+The stream applies the same rule on `status_traces` (`RowRule.namedAssetsProperty`): the named ids are read with
+the other asset markings of the event, and a trace fails closed when they could not be read.
+
+**Global traces of a `NOT_VISIBLE` inject.** "Resolved targets", the command line and the injector's summary have no
+agent and name no asset, but their text holds the output for every target. A reader shown `NOT_VISIBLE` gets none of
+them: `InjectStatusMapper` drops them from the execution details and the complete log, and
+`StreamVisibility.showVisibleInjectStatus` from the reader's copy of `status_traces`. A reader who sees every target
+keeps them.
+
+| Nmap on GREEN + RED, launched by RED | Admin | `TLP:GREEN` |
+|---|---|---|
+| Status | EXECUTED | `NOT_VISIBLE` |
+| "Sent to the injector" traces | GREEN, RED | GREEN |
+| Result naming RED | shown | hidden (Chunk 4) |
+| "Resolved targets", command line, summary | shown | hidden (`NOT_VISIBLE`) |
+
+**Injects launched before this change** have no "Sent to the injector" trace, and their E is 0 (set when they
+closed, from their agents, or by `V6_20261120120000000`): row 2 shows them the stored verdict and their global
+traces. Only their per-target results are hidden, by Chunk 4.
+
+**Inputs per place.** The REST places need E, whether the inject goes through agents, and the agent and named
+assets of each visible COMPLETE trace: `InjectStatus` carries E (`@JsonIgnore`, read on the entity) and its traces;
+the batched query of #1 and #3 returns `(inject id, trace status, agent id, identifiers)` and `(inject id, status, E,
+needs executor)` for the closed injects of the page. The stream (#5) does not need E: it has the publisher's
 payload before pruning, so it compares the COMPLETE traces before and after.
 
 ### Write path: unchanged
@@ -1219,6 +1277,8 @@ sequenceDiagram
   not `MarkingCtx.All`); every other reader gets the publisher's payload as is.
 - The recompute is one step after the pruning (`StreamVisibility.showVisibleInjectStatus`), a no-op on a payload
   with no `inject_status`: only `Inject` is streamed with its status (`InjectStatusService.publishInjectStatusUpdate`).
+- The pruning also drops a trace naming a hidden asset (Chunk 4), and, when the recompute gives `NOT_VISIBLE`, the
+  global traces, as the execution details do (see "Through an injector").
 
 ### Dashboards
 
