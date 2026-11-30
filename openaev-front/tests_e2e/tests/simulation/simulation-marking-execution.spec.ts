@@ -99,11 +99,11 @@ test.describe('Simulation - Execution status with asset marked', () => {
     const injectApiHelpers = new InjectApiHelpers(adminRequest);
     const suffix = `${Date.now()}-${Math.random()}`;
 
-    const [green, amber, red] = await Promise.all([
-      fakeAgentApiHelpers.register(`fake-green-${suffix}`),
-      fakeAgentApiHelpers.register(`fake-amber-${suffix}`),
-      fakeAgentApiHelpers.register(`fake-red-${suffix}`),
-    ]);
+    // Registered one after the other: the first registration creates the agent source tag, and concurrent
+    // registrations race on it (409 on tag_name_tenant_unique).
+    const green = await fakeAgentApiHelpers.register(`fake-green-${suffix}`);
+    const amber = await fakeAgentApiHelpers.register(`fake-amber-${suffix}`);
+    const red = await fakeAgentApiHelpers.register(`fake-red-${suffix}`);
     agents = {
       green,
       amber,
