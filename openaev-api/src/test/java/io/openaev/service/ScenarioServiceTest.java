@@ -386,7 +386,7 @@ class ScenarioServiceTest extends IntegrationTest {
     scenarioTeams.add(noContextualTeam);
 
     Inject inject = new Inject();
-    inject.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+    inject.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     inject.setTitle("test-inject");
     inject.setDependsDuration(0L);
     inject.setTeams(scenarioTeams);
