@@ -15,7 +15,6 @@ import io.openaev.aop.LogExecutionTime;
 import io.openaev.aop.UrlAccessControl;
 import io.openaev.config.RequireTenantSelector;
 import io.openaev.config.TenantWriteScopeResolver;
-import io.openaev.context.AmbientTenantBridge;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.model.hash.FileFingerprint;
@@ -94,7 +93,6 @@ public class DocumentApi extends RestBehavior {
   private final InjectService injectService;
   private final ChannelService channelService;
   private final TenantWriteScopeResolver writeScopeResolver;
-  private final AmbientTenantBridge ambientTenantBridge;
 
   @PostMapping({DOCUMENT_API, TENANT_DOCUMENT_API})
   @AccessControl(actionPerformed = Action.WRITE, resourceType = ResourceType.DOCUMENT)
@@ -108,24 +106,14 @@ public class DocumentApi extends RestBehavior {
     // must be refused with 400 whether the uploaded bytes match an existing document or not, not
     // only on the new-document branch. The new document below is attributed to this tenant.
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
-    // Documents, simulations, scenarios and tags are v2, so the bridge protects nothing on this
-    // path: the parents the caller names are read in the request scope, which is the write tenant
-    // alone because tenantForWrite refuses a scope that holds several.
-    return ambientTenantBridge.callInTenantChecked(
-        tenantId, () -> uploadDocumentInTenant(tenantId, input, file));
-  }
-
-  private Document uploadDocumentInTenant(
-      String tenantId, DocumentCreateInput input, MultipartFile file) throws Exception {
     String extension = FilenameUtils.getExtension(file.getOriginalFilename());
     FileFingerprint fingerprint;
     try (InputStream content = file.getInputStream()) {
       fingerprint = FileFingerprint.of(content, extension);
     }
     String fileTarget = fingerprint.storageName();
-    // Scope the duplicate lookup to the resolved write tenant: an unscoped lookup runs under the
-    // ambient tenant filter, so on the header route a request scoped to B would find and mutate the
-    // default tenant's document with the same bytes.
+    // The duplicate lookup names the write tenant: the request scope holds the caller's tenants,
+    // and the same bytes in another of them is another document.
     Optional<Document> targetDocument =
         documentRepository.findFirstByTargetAndTenantIdOrderByIdAsc(fileTarget, tenantId);
     if (targetDocument.isPresent()) {
@@ -314,16 +302,6 @@ public class DocumentApi extends RestBehavior {
     // the scoped lookup above, so a caller outside the document's tenant gets the same 404 as for a
     // missing document, not the 400 that discloses the id is a report output.
     documentService.assertNotReportingGenerationOutput(documentId);
-    // The bridge protects the inject attachments a removed simulation or scenario takes with it
-    // (injects are v1, scoped by the ambient tenant, which is the default one on the non-prefixed
-    // route). The simulations and scenarios themselves are v2: they follow the request scope and
-    // the update keeps those of the tenant of the document.
-    return ambientTenantBridge.callInTenant(
-        document.getTenant().getId(), () -> updateDocumentInTenant(document, input));
-  }
-
-  private Document updateDocumentInTenant(Document document, DocumentUpdateInput input) {
-    String documentId = document.getId();
     // The request scope can hold several tenants: a parent of another tenant is dropped like an
     // unknown id, so the document only links simulations and scenarios of its own tenant.
     String tenantId = document.getTenant().getId();

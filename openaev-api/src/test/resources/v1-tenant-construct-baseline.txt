@@ -17,7 +17,6 @@
 #
 # This list only shrinks. A removed site takes its line out and lowers BASELINE_SIZE in the same change; a new
 # site takes its tenant from an explicit scope rather than a line here.
-io.openaev.api.payload.PayloadImportService#importPayload | AmbientTenantBridge.callInTenantChecked | 1 | write path aligns the ambient tenant on the write tenant for v1 tables
 io.openaev.config.OrchestratorRunTenantInterceptor#afterCompletion | TenantContext.clearCurrentTenant | 1 | request entry sets and clears the ambient tenant from the path or token
 io.openaev.config.OrchestratorRunTenantInterceptor#afterConcurrentHandlingStarted | TenantContext.clearCurrentTenant | 1 | request entry sets and clears the ambient tenant from the path or token
 io.openaev.config.OrchestratorRunTenantInterceptor#preHandle | TenantContext.setCurrentTenant | 1 | request entry sets and clears the ambient tenant from the path or token
@@ -47,12 +46,4 @@ io.openaev.importer.V1_DataImporter#rewriteInjectInjector | TenantContext.getCur
 io.openaev.importer.V1_DataImporter#shouldResolveContractFromStepData | TenantContext.getCurrentTenant | 1 | import and export read the ambient tenant as the target tenant
 io.openaev.importer.V1_DataImporter#upsertDomainFromNode | TenantContext.getCurrentTenant | 1 | import and export read the ambient tenant as the target tenant
 io.openaev.jsonapi.GenericJsonApiImporter#handleImportEntity | AmbientTenantBridge.callInTenant | 1 | write path aligns the ambient tenant on the write tenant for v1 tables
-io.openaev.rest.document.DocumentApi#updateDocumentInformation | AmbientTenantBridge.callInTenant | 1 | write path aligns the ambient tenant on the write tenant for v1 tables
-io.openaev.rest.document.DocumentApi#uploadDocument | AmbientTenantBridge.callInTenantChecked | 1 | write path aligns the ambient tenant on the write tenant for v1 tables
-io.openaev.rest.document.DocumentService#upsert | AmbientTenantBridge.callInTenantChecked | 1 | write path aligns the ambient tenant on the write tenant for v1 tables
-io.openaev.rest.inject.SimulationInjectApi#executeInject | AmbientTenantBridge.callInTenant | 1 | write path aligns the ambient tenant on the write tenant for v1 tables
-io.openaev.rest.scenario.ScenarioApi#createScenarioWithInjectorContracts | AmbientTenantBridge.callInTenant | 1 | write path aligns the ambient tenant on the write tenant for v1 tables
-io.openaev.rest.scenario.ScenarioApi#updateScenariosWithInjectorContracts | AmbientTenantBridge.callInTenant | 1 | write path aligns the ambient tenant on the write tenant for v1 tables
 io.openaev.service.PermissionService#inTenant | AmbientTenantBridge.callInTenant | 1 | authorization aligns the ambient tenant on the resource tenant before checking
-io.openaev.service.catalog.event.CatalogAutoInstallListener#onReleaseApplied | AmbientTenantBridge.callInTenant | 1 | write path aligns the ambient tenant on the write tenant for v1 tables
-io.openaev.service.threat_arsenal.ThreatArsenalService#bulkDelete | AmbientTenantBridge.callInTenant | 1 | write path aligns the ambient tenant on the write tenant for v1 tables
