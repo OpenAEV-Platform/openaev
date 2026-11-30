@@ -4,6 +4,7 @@ import io.openaev.config.cache.TenantMembershipCacheManager;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Tenant;
 import io.openaev.rest.exception.TenantSelectorRequiredException;
+import io.openaev.rest.exception.TenantSingleScopeRequiredException;
 import io.openaev.security.token.XtmJwksExtractor;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -95,7 +96,14 @@ public class TxCtxArgumentResolver implements HandlerMethodArgumentResolver {
     if (selector.isEmpty() && required != null) {
       selector = fallbackSelector(authorized, required.refuseAmbiguousCaller());
     }
-    return scopeResolver.resolve(selector, authorized);
+    TxCtx resolved = scopeResolver.resolve(selector, authorized);
+    if (required != null
+        && required.singleTenant()
+        && resolved instanceof TxCtx.Restricted restricted
+        && restricted.tenantIds().size() > 1) {
+      throw new TenantSingleScopeRequiredException();
+    }
+    return resolved;
   }
 
   /**

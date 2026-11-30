@@ -41,8 +41,9 @@ import org.springframework.transaction.annotation.Transactional;
  * A communication check writes a status row for each player of the teams it names, among the teams
  * of the simulation's own tenant.
  *
- * <p>On the non-prefixed route {@code X-Tenant-Ids} can name several tenants. The team ids of the
- * body resolve in the tenant of the simulation alone. The status rows are read from {@code
+ * <p>On the non-prefixed route {@code X-Tenant-Ids} names the tenant of the simulation, and a route
+ * that writes rows with no tenant column refuses a header naming several tenants. The team ids of
+ * the body resolve in the tenant of the simulation alone. The status rows are read from {@code
  * comchecks_statuses} through JDBC on the test connection, which the statement inspector does not
  * rewrite.
  */
@@ -71,7 +72,8 @@ class ComcheckTeamLinkTenantTest extends IntegrationTest {
 
   @BeforeEach
   void seedBothTenants() throws Exception {
-    // The caller belongs to both tenants, so the header can name both of them.
+    // The caller belongs to both tenants: the foreign ids live in the tenant the header does not
+    // name.
     tenantHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);
     tenantB = tenantHelper.createTenantWithCurrentUser("comcheck-team-link-b").getId();
     playerInDefault = savePlayer();
@@ -86,8 +88,8 @@ class ComcheckTeamLinkTenantTest extends IntegrationTest {
   }
 
   @Nested
-  @DisplayName("Header route naming two tenants")
-  class HeaderRouteNamingTwoTenants {
+  @DisplayName("Header route naming the tenant of the simulation")
+  class HeaderRouteNamingTheOwnerTenant {
 
     @Test
     @DisplayName(
@@ -101,7 +103,7 @@ class ComcheckTeamLinkTenantTest extends IntegrationTest {
       String response =
           mvc.perform(
                   post(EXERCISE_URI + "/" + exercise + "/comchecks")
-                      .header(TENANT_HEADER, Tenant.DEFAULT_TENANT_UUID + "," + tenantB)
+                      .header(TENANT_HEADER, Tenant.DEFAULT_TENANT_UUID)
                       .contentType(MediaType.APPLICATION_JSON)
                       .content(objectMapper.writeValueAsString(body(teamInDefault, teamInB)))
                       .with(csrf()))

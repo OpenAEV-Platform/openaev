@@ -207,7 +207,9 @@ public class ScenarioApi extends RestBehavior {
       summary = "Duplicate a scenario",
       description =
           "Duplicates a scenario's authored content. A chained scenario also gets a copy of its logic map (workflow, steps and conditions); execution artefacts are never copied. Requires an Enterprise Edition license when the scenario is chained.")
-  public Scenario duplicateScenario(TxCtx ctx, @PathVariable @NotBlank final String scenarioId)
+  public Scenario duplicateScenario(
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable @NotBlank final String scenarioId)
       throws ChainingException {
     // A faithful copy keeps the targets the user is not cleared for; the response is read back
     // under their clearance. The copy starts from a cleared persistence context, so the scenario is

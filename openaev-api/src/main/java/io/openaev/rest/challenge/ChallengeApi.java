@@ -5,6 +5,7 @@ import static io.openaev.helper.StreamHelper.iterableToSet;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.LogExecutionTime;
+import io.openaev.config.RequireTenantSelector;
 import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
@@ -77,7 +78,9 @@ public class ChallengeApi extends RestBehavior {
       resourceType = ResourceType.CHALLENGE)
   @Transactional(rollbackFor = Exception.class)
   public Challenge updateChallenge(
-      TxCtx ctx, @PathVariable String challengeId, @Valid @RequestBody ChallengeInput input)
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable String challengeId,
+      @Valid @RequestBody ChallengeInput input)
       throws InputValidationException {
     challengeService.validateFlags(input.flags());
     Challenge challenge =
@@ -142,7 +145,8 @@ public class ChallengeApi extends RestBehavior {
       actionPerformed = Action.DELETE,
       resourceType = ResourceType.CHALLENGE)
   @Transactional(rollbackFor = Exception.class)
-  public void deleteChallenge(TxCtx ctx, @PathVariable String challengeId) {
+  public void deleteChallenge(
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx, @PathVariable String challengeId) {
     Challenge challenge =
         challengeRepository.findById(challengeId).orElseThrow(ElementNotFoundException::new);
     challengeRepository.delete(challenge);

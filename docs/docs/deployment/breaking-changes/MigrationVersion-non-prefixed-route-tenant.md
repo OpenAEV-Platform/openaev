@@ -25,6 +25,31 @@ The non-prefixed API routes (`/api/...`, without `/api/tenants/{tenantId}`) read
 | `GET /api/endpoints/{endpointId}`, `PUT /api/endpoints/{endpointId}` | endpoint of B, or of any tenant the header names; tags and linked user checked in the tenant of the endpoint | endpoint of the single tenant of the caller; for a caller of several tenants, the default tenant when the caller belongs to it, `400` otherwise |
 | `GET /api/agent/installer/openaev/token`, `GET /api/agent/installer/openaev/{platform}/{installationMode}` | token and install command of B; `400` when the header names several tenants | token and install command of the single tenant of the caller; for a caller of several tenants, the default tenant when the caller belongs to it, `400` otherwise |
 
+The write routes below name one tenant on the non-prefixed route. Each one acts on rows that carry no tenant of their own, found through a parent (a simulation, a scenario, a lessons template, an inject, a challenge, a mapper, a payload) that carries one:
+
+| Family | Endpoints (non-prefixed) |
+|:--|:--|
+| Objectives and evaluations | create, update and delete of an objective and of an evaluation, on a simulation and on a scenario |
+| Lessons | categories, questions, teams, apply a template, empty, reset answers, on a simulation and on a scenario |
+| Lessons templates | create, update and delete of a category, of a question, and delete of a template |
+| Logs | create, update and delete of a simulation log |
+| Articles | create, update and delete, on a simulation and on a scenario |
+| Variables | create, update and delete, on a simulation and on a scenario |
+| Comchecks | `POST` and `DELETE` of a communication check of a simulation |
+| Expectations | `PUT /api/expectations/{id}`, `PUT /api/expectations/{id}/{sourceId}/delete`, and the collector update `PUT /api/injects/expectations/{id}` and bulk update `PUT /api/injects/expectations/bulk` |
+| Challenge validation | `POST` of the answer of a player to a challenge of a simulation |
+| Duplicate and import | duplicate of a simulation and of a scenario, import of injects into a simulation and into a scenario |
+| Challenges | update and delete of a challenge |
+| Mappers, dashboards, detection remediation | update, delete and duplicate of an import mapper, update of a custom dashboard, rule generation for an inject and a security platform |
+
+| Caller | Without the header | With a header naming several tenants |
+|:--|:--|:--|
+| Belongs to one tenant | acts in that tenant | `403`: the header names a tenant the caller does not belong to |
+| Belongs to several tenants, the default one among them | acts in the default tenant: a parent of another tenant answers `404`, and the right is checked in the default tenant | `400` with `TENANT_SINGLE_SCOPE_REQUIRED` when every tenant the header names is one of the caller's, `403` otherwise |
+| Belongs to several tenants, not the default one | `400` with `TENANT_SELECTOR_REQUIRED` | `400` with `TENANT_SINGLE_SCOPE_REQUIRED` when every tenant the header names is one of the caller's, `403` otherwise |
+
+A child row named in the path is found through its parent: a category, a question or an expectation of another tenant answers `404`, even when its id is named under a parent of the request's tenant. A bulk update of expectations answers `404` when none of its ids belongs to an inject of the request's tenant.
+
 The access check of every endpoint on these routes reads the caller's rights, capabilities and grants in the tenants of the request scope, and requires them in each of those tenants. It does not check the default tenant on top of them:
 
 | Caller | With `X-Tenant-Ids: B` | Without the header |
@@ -54,7 +79,7 @@ The tenant-prefixed routes (`/api/tenants/{tenantId}/...`), which the web interf
 
 ## Impact
 
-API clients that call these endpoints on the non-prefixed route with an `X-Tenant-Ids` header naming a tenant other than the default one read and write that tenant, and are authorized with their rights in that tenant. A client in several tenants that sets an organization through `PUT /api/me/profile` without the header receives `400`.
+API clients that call these endpoints on the non-prefixed route with an `X-Tenant-Ids` header naming a tenant other than the default one read and write that tenant, and are authorized with their rights in that tenant. A client of several tenants that calls a write route of the table above without the header acts in the default tenant. A client in several tenants that sets an organization through `PUT /api/me/profile` without the header receives `400`.
 
 The collectors, the EDR integrations and the agent install scripts call the expectation polls, the endpoint read and update and the agent installer on the non-prefixed route, mostly without the header:
 
@@ -62,7 +87,8 @@ The collectors, the EDR integrations and the agent install scripts call the expe
 * A caller that belongs to several tenants, the default one among them, receives those of the default tenant, read with the rights it holds there.
 * A caller that belongs to several tenants but not to the default one receives `400`, and an empty list on the logging poll while the Logging expectation feature is disabled.
 * A caller that belongs to one tenant other than the default one and passes the access check on the non-prefixed route receives those of its own tenant, where it received those of the default tenant: an empty list of expectations, a `404` on the endpoint, the default tenant's token and install command.
-* A request whose header names a tenant the caller does not belong to receives `403`. A request whose header names several tenants receives `400` on the expectation polls and the agent installer.
+* A request whose header names a tenant the caller does not belong to receives `403`. A request whose header names several tenants receives `400` on the expectation polls, the agent installer and the write routes above.
+* A collector that answers an expectation with `PUT /api/injects/expectations/{id}` or `PUT /api/injects/expectations/bulk`, mostly without the header, follows the rule of the polls: a collector of one tenant acts in its tenant, a collector of several tenants acts in the default tenant when it belongs to it and receives `404` for an expectation of another tenant, and `400` otherwise.
 
 On the non-prefixed route, the access check of these endpoints reads the rights the caller holds in the tenants of the request scope, as the table above describes.
 

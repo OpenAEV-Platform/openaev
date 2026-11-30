@@ -68,6 +68,9 @@ import org.springframework.transaction.annotation.Transactional;
  * scope: a payload external id held by two tenants of the caller matches both rows, and one held
  * only by another tenant of the caller resolves that tenant's contract for this tenant's inject.
  *
+ * <p>The injects import route selects one tenant, the parent's, through the {@code X-Tenant-Ids}
+ * header.
+ *
  * <p>The row tenant is read with raw JDBC on the test connection, which the statement inspector
  * never rewrites.
  */
@@ -186,6 +189,7 @@ class V1_DataImporterContractTenantTest extends IntegrationTest {
       mvc.perform(
               multipart(EXERCISE_URI + "/{simulationId}/injects/import", exerciseId)
                   .file(new MockMultipartFile("file", zip))
+                  .header("X-Tenant-Ids", tenantB)
                   .with(csrf()))
           .andExpect(status().isOk());
 
@@ -224,6 +228,7 @@ class V1_DataImporterContractTenantTest extends IntegrationTest {
       mvc.perform(
               multipart(EXERCISE_URI + "/{simulationId}/injects/import", exerciseId)
                   .file(new MockMultipartFile("file", zip))
+                  .header("X-Tenant-Ids", tenantB)
                   .with(csrf()))
           .andExpect(status().isOk());
 
@@ -272,6 +277,7 @@ class V1_DataImporterContractTenantTest extends IntegrationTest {
       mvc.perform(
               multipart(EXERCISE_URI + "/{simulationId}/injects/import", exerciseId)
                   .file(new MockMultipartFile("file", zip))
+                  .header("X-Tenant-Ids", tenantB)
                   .with(csrf()))
           .andExpect(status().isOk());
 
@@ -300,6 +306,7 @@ class V1_DataImporterContractTenantTest extends IntegrationTest {
       mvc.perform(
               multipart(EXERCISE_URI + "/{simulationId}/injects/import", exerciseId)
                   .file(new MockMultipartFile("file", zip))
+                  .header("X-Tenant-Ids", tenantB)
                   .with(csrf()))
           .andExpect(status().isOk());
 
@@ -373,6 +380,7 @@ class V1_DataImporterContractTenantTest extends IntegrationTest {
         mvc.perform(
                 multipart(EXERCISE_URI + "/{simulationId}/injects/import", exerciseId)
                     .file(new MockMultipartFile("file", zip))
+                    .header("X-Tenant-Ids", tenantB)
                     .with(csrf()))
             .andReturn();
       } finally {

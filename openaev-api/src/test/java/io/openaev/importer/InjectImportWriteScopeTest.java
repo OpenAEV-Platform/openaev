@@ -276,14 +276,15 @@ class InjectImportWriteScopeTest extends IntegrationTest {
     @Test
     @DisplayName("given_multiTenantCallerAndParentInB_should_writeInjectsInB")
     void given_multiTenantCallerAndParentInB_should_writeInjectsInB() throws Exception {
-      // Arrange: no selector, so the caller's scope holds both tenants; the parent picks B.
+      // Arrange: the header selects B, the tenant of the parent.
       tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
       String tenantB = tenantHelper.createTenantWithCurrentUser("sim-inj-b").getId();
       byte[] zip = injectZip();
       String exerciseId = saveExercise(tenantB);
 
       // Act
-      importZip(multipart(EXERCISE_URI + "/{simulationId}/injects/import", exerciseId), zip)
+      importZip(
+              multipart(EXERCISE_URI + "/{simulationId}/injects/import", exerciseId), zip, tenantB)
           .andExpect(status().isOk());
 
       // Assert
@@ -294,10 +295,10 @@ class InjectImportWriteScopeTest extends IntegrationTest {
     @DisplayName("given_multiTenantCallerAndSameBytesInDefaultTenant_should_createDocumentInB")
     void given_multiTenantCallerAndSameBytesInDefaultTenant_should_createDocumentInB()
         throws Exception {
-      // Arrange: no selector, so the caller's read scope holds both tenants while the parent makes
-      // B the write tenant. The source inject's document lives in the default tenant with the same
-      // bytes the bundle carries: a lookup confined to the read scope alone would find and reuse
-      // it, binding B's inject to a document of the default tenant.
+      // Arrange: the header selects B, the tenant of the parent, which is the write tenant. The
+      // source inject's document lives in the default tenant with the same bytes the bundle
+      // carries: a lookup that ignored the tenant of the write would find and reuse it, binding
+      // B's inject to a document of the default tenant.
       tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
       String tenantB = tenantHelper.createTenantWithCurrentUser("sim-inj-doc-b").getId();
       byte[] zip = injectZipWithDocument();
@@ -305,7 +306,8 @@ class InjectImportWriteScopeTest extends IntegrationTest {
       importedDocumentTenant = tenantB;
 
       // Act
-      importZip(multipart(EXERCISE_URI + "/{simulationId}/injects/import", exerciseId), zip)
+      importZip(
+              multipart(EXERCISE_URI + "/{simulationId}/injects/import", exerciseId), zip, tenantB)
           .andExpect(status().isOk());
 
       // Assert

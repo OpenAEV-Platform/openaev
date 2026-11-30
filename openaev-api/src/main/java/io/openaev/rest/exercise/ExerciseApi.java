@@ -256,7 +256,9 @@ public class ExerciseApi extends RestBehavior {
       resourceType = ResourceType.SIMULATION)
   @Transactional(rollbackFor = Exception.class)
   public Log createLog(
-      TxCtx ctx, @PathVariable String exerciseId, @Valid @RequestBody LogCreateInput input) {
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable String exerciseId,
+      @Valid @RequestBody LogCreateInput input) {
     Exercise exercise = exerciseService.exercise(ctx, exerciseId);
     Log log = new Log();
     log.setUpdateAttributes(input);
@@ -281,7 +283,7 @@ public class ExerciseApi extends RestBehavior {
       resourceType = ResourceType.SIMULATION)
   @Transactional(rollbackFor = Exception.class)
   public Log updateLog(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String exerciseId,
       @PathVariable String logId,
       @Valid @RequestBody LogCreateInput input) {
@@ -303,7 +305,10 @@ public class ExerciseApi extends RestBehavior {
       actionPerformed = Action.DELETE,
       resourceType = ResourceType.SIMULATION)
   @Transactional(rollbackFor = Exception.class)
-  public void deleteLog(TxCtx ctx, @PathVariable String exerciseId, @PathVariable String logId) {
+  public void deleteLog(
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable String exerciseId,
+      @PathVariable String logId) {
     requireSimulationInScope(ctx, exerciseId);
     logRepository.delete(logOfExercise(exerciseId, logId));
   }
@@ -585,7 +590,9 @@ public class ExerciseApi extends RestBehavior {
       summary = "Duplicate a simulation",
       description =
           "Duplicates a simulation's authored content. A chained simulation also gets a copy of its logic map (workflow, steps and conditions); execution artefacts - including its runtime-generated injects - are never copied. Requires an Enterprise Edition license when the simulation is chained.")
-  public Exercise duplicateExercise(TxCtx ctx, @PathVariable @NotBlank final String exerciseId) {
+  public Exercise duplicateExercise(
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable @NotBlank final String exerciseId) {
     // A faithful copy keeps the targets the user is not cleared for; the response is read back
     // under their clearance. The copy starts from a cleared persistence context, so the simulation
     // is resolved in the request scope by id inside it.
