@@ -4604,8 +4604,7 @@ public class AutonomousRunService {
 
   /**
    * Transitions the chained simulation, surfacing an invalid transition as a 400. The simulation is
-   * loaded in the request scope: the ambient tenant is the default one on the non-prefixed route,
-   * whatever tenant the run and its simulation belong to.
+   * loaded in the request scope.
    */
   private void transitionSimulation(TxCtx ctx, AutonomousRun run, ExerciseStatus target) {
     if (run.getSimulationId() == null) {

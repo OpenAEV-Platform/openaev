@@ -1042,11 +1042,11 @@ public class ExerciseApi extends RestBehavior {
   //
   public void downloadAttachment(TxCtx ctx, @RequestParam String file, HttpServletResponse response)
       throws IOException {
-    // The communication id is embedded in the attachment path: a primary-key lookup (bypassing the
-    // Hibernate tenant filter, same as the inject load below), avoiding a scan of every
-    // communication's attachment array. This endpoint has no tenant-prefixed route, so the ambient
-    // TenantContext always falls back to the default tenant; the explicit scope check below
-    // refuses a caller resolving (and downloading) an attachment of a tenant outside its own
+    // The communication id is embedded in the attachment path: a primary-key lookup, avoiding a
+    // scan
+    // of every communication's attachment array. This endpoint has no tenant-prefixed route; the
+    // explicit scope check below refuses a caller resolving (and downloading) an attachment of a
+    // tenant outside its own
     // authorized scope, whatever tenant the path happens to name.
     Matcher matcher = COMMUNICATION_ID_IN_ATTACHMENT_PATTERN.matcher(file);
     if (!matcher.find()) {

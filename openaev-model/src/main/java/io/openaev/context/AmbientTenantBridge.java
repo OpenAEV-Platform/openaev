@@ -8,10 +8,9 @@ import org.springframework.stereotype.Component;
  * Runs a unit of work with the ambient {@link TenantContext} aligned on a resolved write tenant.
  *
  * <p>Code that has not moved to an explicit tenant argument takes its tenant from the ambient
- * context: tenant-bound lookups pass it explicitly. {@code TenantInterceptor} only sets it on the
- * {@code /api/tenants/{tenantId}/} route, so on the {@code X-Tenant-Ids} route it falls back to the
- * default tenant while the rows attributed explicitly follow the request scope, and one request
- * writes to two tenants. Running the work here holds the whole unit in the write tenant.
+ * context: tenant-bound lookups pass it explicitly. No request sets it, so it answers the default
+ * tenant while the rows attributed explicitly follow the request scope, and one request writes to
+ * two tenants. Running the work here holds the whole unit in the write tenant.
  *
  * <p>It does nothing when an ambient tenant is set and already is the write tenant. With none set,
  * {@link TenantContext#getCurrentTenant()} answers the default tenant, which does not count as set

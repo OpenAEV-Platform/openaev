@@ -209,8 +209,8 @@ final class WorkflowOwnerScopeCallerRules {
   static final Map<Class<?>, String> CALLER_RIGHTS_LOADERS =
       Map.of(
           PermissionService.class,
-          "withRolesInAmbientTenant passes the user it is given, whose groups in the ambient"
-              + " tenant the scope of the request does not hold");
+          "describedIn and describedInDefaultTenant pass the user they are given, whose groups in"
+              + " the tenant of the response the scope of the request does not hold");
 
   private WorkflowOwnerScopeCallerRules() {}
 

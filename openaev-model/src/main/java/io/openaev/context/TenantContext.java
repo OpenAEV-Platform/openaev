@@ -16,9 +16,8 @@ public class TenantContext {
   }
 
   /**
-   * DO NOT USE except to set the tenant id from the URL (TenantInterceptor) AND in very specific
-   * use cases before transactional annotations (like DataPack) because it could have some weird
-   * behaviors inside the BackEnd
+   * DO NOT USE except in very specific use cases before transactional annotations (like DataPack)
+   * because it can behave unexpectedly inside the BackEnd
    *
    * @param tenant id
    */

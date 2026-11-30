@@ -110,8 +110,7 @@ public class InjectApi extends RestBehavior {
   /**
    * Checks that the inject belongs to the given exercise, or answers not found. Loads the inject by
    * primary key inside the request's tenant scope, the shape {@link InjectService#findInScope}
-   * uses, rather than a derived query: {@code existsByIdAndExerciseId} runs under Inject's still-
-   * active v1 filter, keyed on the ambient tenant rather than the request's resolved scope.
+   * uses.
    */
   private void requireInjectBelongsToExercise(
       final TxCtx ctx, final String exerciseId, final String injectId) {

@@ -62,7 +62,7 @@ public class PayloadUsageMoveService {
     InjectorContract target =
         payloadVersionService.otherVersionAction(tenantId, source.getPayload(), targetPayloadId);
     Map<String, Usage> onSource = usagesOn(tenantId, source);
-    User user = userService.currentUser();
+    User user = permissionService.rightsIn(userService.currentUser(), tenantId);
 
     List<String> moved = new ArrayList<>();
     Map<String, Refusal> refused = new LinkedHashMap<>();

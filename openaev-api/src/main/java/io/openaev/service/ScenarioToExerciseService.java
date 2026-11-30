@@ -63,8 +63,7 @@ public class ScenarioToExerciseService {
       @Nullable final Instant start,
       final boolean isRunning,
       @Nullable final User launchedBy) {
-    // The simulation and its dashboard setting belong to the scenario's tenant, whatever the
-    // caller's ambient tenant.
+    // The simulation and its dashboard setting belong to the scenario's tenant.
     String tenantId = scenario.getTenant().getId();
     Exercise exercise = new Exercise();
     exercise.setTenant(scenario.getTenant());

@@ -255,7 +255,7 @@ public class TenantScopedTransaction {
    * <p>That tenant may lie outside the scope of the request that opened the transaction: this
    * method does not check that the caller may see it. So the work either runs in the tenant of a
    * row whose access the caller checked first, that row's own tenant ({@code WorkflowOwnerScope}),
-   * or loads a user with its eager associations in that user's ambient tenant, for a permission
+   * or loads a user with its eager associations in one tenant, for a response or a permission
    * decision ({@code CallerRightsInTenant}). Architecture tests limit the callers of this method to
    * these two classes, and the callers of each of them to an allowlist; they do not check which row
    * or which user those callers pass.

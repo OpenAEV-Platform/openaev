@@ -8,6 +8,7 @@ import static io.openaev.utils.pagination.PaginationUtils.buildPaginationCriteri
 import static io.openaev.utils.pagination.SearchUtilsJpa.computeSearchJpa;
 import static io.openaev.utils.pagination.SortUtilsCriteriaBuilder.toSortCriteriaBuilder;
 
+import io.openaev.api.users.dto.UserMapper;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Tag;
 import io.openaev.database.model.Team;
@@ -60,12 +61,7 @@ public class TeamService {
   private final ScenarioTeamUserRepository scenarioTeamUserRepository;
   private final BulkDeleteExecutor bulkDeleteExecutor;
 
-  /**
-   * Tenant ids a request may read teams from, taken from its resolved scope. Replaces the v1
-   * ambient tenant, which {@code TenantInterceptor} sets only on the tenant-prefixed route: off
-   * that route an ambient-keyed read saw the default tenant while the request scope was another
-   * tenant.
-   */
+  /** Tenant ids a request may read teams from, taken from its resolved scope. */
   public Set<String> readScope(@NotNull final TxCtx ctx) {
     return TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
   }
@@ -126,17 +122,22 @@ public class TeamService {
    * Loads the players of a team in scope with their tags, teams and organizations, for the endpoint
    * that returns the raw users: {@code tags}, {@code teams} and {@code organizations} are all
    * v2-active, so a lazy load at serialization time fails closed to an empty array. The player edit
-   * form is filled from that response, and an empty tag list erased the player's tags on save.
+   * form is filled from that response, and an empty tag list erased the player's tags on save. Each
+   * player is described in the tenant of the team: its organization, capabilities and flags are the
+   * ones it holds there.
    */
   public List<User> teamPlayersInScope(@NotNull final TxCtx ctx, @NotNull final String teamId) {
-    List<User> players = teamInScope(ctx, teamId).getUsers();
-    players.forEach(
-        player -> {
-          Hibernate.initialize(player.getTags());
-          Hibernate.initialize(player.getTeams());
-          player.loadOrganizations();
-        });
-    return players;
+    Team team = teamInScope(ctx, teamId);
+    String teamTenantId = team.getTenant().getId();
+    return team.getUsers().stream()
+        .map(
+            player -> {
+              Hibernate.initialize(player.getTags());
+              Hibernate.initialize(player.getTeams());
+              player.loadOrganizations();
+              return UserMapper.toResponseView(player, teamTenantId);
+            })
+        .toList();
   }
 
   /**

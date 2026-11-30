@@ -158,10 +158,10 @@ public class UserUpdateStreamAfterSessionTest extends IntegrationTest {
     // -- PREPARE --
     PermissionService permissions = mock(PermissionService.class);
     when(permissions.hasPermissionInTenant(any(), any(), any(), any(), any())).thenReturn(true);
-    when(permissions.inTenant(any(), any()))
+    when(permissions.rightsIn(any(), any()))
         .thenAnswer(
             invocation ->
-                permissionService.inTenant(invocation.getArgument(0), invocation.getArgument(1)));
+                permissionService.rightsIn(invocation.getArgument(0), invocation.getArgument(1)));
     StreamService stream =
         new StreamService(
             permissions,

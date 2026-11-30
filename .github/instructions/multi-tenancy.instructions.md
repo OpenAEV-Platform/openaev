@@ -90,10 +90,10 @@ unrelated read.
 
 ## Background Threads Carry Their Transaction Scope
 
-On an HTTP request `TenantInterceptor` sets the thread-local `TenantContext`, and
-`TxCtxArgumentResolver` resolves the v2 `TxCtx`. Nothing does either on a Quartz job, a queue
-consumer, an `@Async` task or a `parallelStream` worker, so a background entry point opens a
-transaction scoped to the tenant of what it handles:
+On an HTTP request `TxCtxArgumentResolver` resolves the v2 `TxCtx`, and `TenantInterceptor` checks
+that the caller belongs to the tenant of the path. No request sets a thread-local tenant. Nothing
+resolves a `TxCtx` on a Quartz job, a queue consumer, an `@Async` task or a `parallelStream` worker,
+so a background entry point opens a transaction scoped to the tenant of what it handles:
 
 ```java
 tenantScopedJobRunner.runInTenant(tenantId, () -> work());  // a transaction scoped to tenantId
@@ -116,8 +116,9 @@ thread-local tenant reads as `Tenant.DEFAULT_TENANT_UUID`. So background work me
   `BaseEvent` takes the tenant its transaction scope pins (`TransactionTenantScope.pinnedTenant()`),
   set by `TenantScopedTransaction` and by the transaction aspect alike. Only a scope of exactly one
   tenant pins it: a scope of several tenants (`allTenants()`, `forTenants(...)`) pins none, and the
-  event falls back to `Tenant.DEFAULT_TENANT_UUID`. The stream reads that tenant for the markings of
-  a row with no tenant column (an expectation, a status) and for the fields of a user, and the
+  event then takes the tenant column of its row. An event with no declared, pinned or row tenant
+  carries no tenant and reaches no stream consumer. The stream reads that tenant for the markings
+  of a row with no tenant column (an expectation, a status) and for the fields of a user, and the
   notification engine for the deletion of a grant-managed root (a scenario, a simulation, an atomic
   testing). So a write of such a row runs in a one-tenant scope.
 

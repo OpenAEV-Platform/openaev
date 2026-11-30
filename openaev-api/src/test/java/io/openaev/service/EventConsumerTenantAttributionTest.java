@@ -209,7 +209,7 @@ class EventConsumerTenantAttributionTest extends IntegrationTest {
     @Test
     @DisplayName(
         "given a row with no tenant written in a transaction scoped to two tenants, should carry"
-            + " the default tenant the thread falls back to, marked unattributed, and reach the"
+            + " no tenant, marked unattributed, and reach the"
             + " consumers of no tenant while a row of the default tenant reaches its consumer")
     void given_rowWithNoTenantWrittenInAScopeOfTwoTenants_should_reachNoTenantConsumer()
         throws Exception {
@@ -238,7 +238,7 @@ class EventConsumerTenantAttributionTest extends IntegrationTest {
             .isNotEmpty()
             .allSatisfy(
                 event -> {
-                  assertThat(event.getTenantId()).isEqualTo(DEFAULT_TENANT_UUID);
+                  assertThat(event.getTenantId()).isNull();
                   assertThat(event.isTenantAttributed()).isFalse();
                 });
         assertThat(probe.receivedInDefault)
@@ -290,7 +290,7 @@ class EventConsumerTenantAttributionTest extends IntegrationTest {
     @Test
     @DisplayName(
         "given a row with no tenant written on a request whose scope pins one tenant, should carry"
-            + " that tenant and not the default tenant the thread falls back to")
+            + " that tenant and not no tenant")
     void given_rowWithNoTenantWrittenOnARequestScopedToOneTenant_should_carryThatTenant()
         throws Exception {
       // Arrange
@@ -312,7 +312,7 @@ class EventConsumerTenantAttributionTest extends IntegrationTest {
     @Test
     @DisplayName(
         "given a row with no tenant written on a request whose scope holds two tenants, should"
-            + " carry the default tenant the thread falls back to, marked unattributed, and reach"
+            + " carry no tenant, marked unattributed, and reach"
             + " the stream consumers of no tenant")
     void given_rowWithNoTenantWrittenOnARequestScopedToTwoTenants_should_reachNoTenantConsumer()
         throws Exception {
@@ -330,12 +330,11 @@ class EventConsumerTenantAttributionTest extends IntegrationTest {
       // Act
       probe.feed(expectationEvents);
 
-      // Assert: the tenant the other listeners read is the fallback one; the stream holds the row
-      // back from every tenant, the fallback one included
+      // Assert: the event names no tenant; the stream holds the row back from every tenant
       assertThat(expectationEvents)
           .isNotEmpty()
           .extracting(BaseEvent::getTenantId)
-          .containsOnly(DEFAULT_TENANT_UUID);
+          .containsOnlyNulls();
       assertThat(expectationEvents).extracting(BaseEvent::isTenantAttributed).containsOnly(false);
       assertThat(probe.receivedInA).isEmpty();
       assertThat(probe.receivedInB).isEmpty();
@@ -345,7 +344,7 @@ class EventConsumerTenantAttributionTest extends IntegrationTest {
     @Test
     @DisplayName(
         "given a row with no tenant written on a request whose scope holds no tenant, should carry"
-            + " the default tenant the thread falls back to, marked unattributed, and reach the"
+            + " no tenant, marked unattributed, and reach the"
             + " stream consumers of no tenant")
     void given_rowWithNoTenantWrittenOnARequestScopedToNoTenant_should_reachNoTenantConsumer()
         throws Exception {
@@ -363,7 +362,7 @@ class EventConsumerTenantAttributionTest extends IntegrationTest {
       assertThat(expectationEvents)
           .isNotEmpty()
           .extracting(BaseEvent::getTenantId)
-          .containsOnly(DEFAULT_TENANT_UUID);
+          .containsOnlyNulls();
       assertThat(expectationEvents).extracting(BaseEvent::isTenantAttributed).containsOnly(false);
       assertThat(probe.receivedInA).isEmpty();
       assertThat(probe.receivedInB).isEmpty();

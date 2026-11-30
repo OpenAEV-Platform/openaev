@@ -419,7 +419,10 @@ public class ExerciseApiImportWithoutExistingItemsTest extends IntegrationTest {
     List<Organization> dbOrgs =
         new java.util.ArrayList<>(
             findImportedExerciseFromDb(exerciseWrapper.get().getName()).getTeams().stream()
-                .flatMap(team -> team.getUsers().stream().map(User::getOrganization))
+                .flatMap(
+                    team ->
+                        team.getUsers().stream()
+                            .map(user -> user.organizationOfTenant(Tenant.DEFAULT_TENANT_UUID)))
                 .filter(Objects::nonNull)
                 .toList());
     dbOrgs.addAll(

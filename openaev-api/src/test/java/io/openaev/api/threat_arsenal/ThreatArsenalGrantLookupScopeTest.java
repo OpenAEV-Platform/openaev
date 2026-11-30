@@ -246,32 +246,22 @@ class ThreatArsenalGrantLookupScopeTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("given_noScopeAndAmbientTenantA_should_takeThePayloadIdentityFromTenantACopy")
-    void given_noScopeAndAmbientTenantA_should_takeThePayloadIdentityFromTenantACopy() {
+    @DisplayName("given_noScopeAndAViewInTenantA_should_takeThePayloadIdentityFromTenantACopy")
+    void given_noScopeAndAViewInTenantA_should_takeThePayloadIdentityFromTenantACopy() {
       // Arrange
       String contract = "lookup-" + UUID.randomUUID();
       rights.cloneManualContract(contract, tenantA, "lookup-" + tenantA);
       String identityOfA = rights.withPayloadIdentity(contract, tenantA);
       grantHolder(tenantA, identityOfA);
-      var user = testUserHolder.get();
+      var user = permissionService.rightsIn(testUserHolder.get(), tenantA);
 
-      // Act: the context-less overload the stream listeners use, with tenant A ambient
-      TenantContext.setCurrentTenant(tenantA);
-      boolean allowed;
-      try {
-        allowed =
-            tenantTx.execute(
-                TxCtx.forTenant(tenantA),
-                () ->
-                    permissionService.hasPermission(
-                        user,
-                        Optional.empty(),
-                        contract,
-                        ResourceType.THREAT_ARSENAL,
-                        Action.READ));
-      } finally {
-        TenantContext.clearCurrentTenant();
-      }
+      // Act: the context-less overload the stream listeners use, with the rights read in tenant A
+      boolean allowed =
+          tenantTx.execute(
+              TxCtx.forTenant(tenantA),
+              () ->
+                  permissionService.hasPermission(
+                      user, Optional.empty(), contract, ResourceType.THREAT_ARSENAL, Action.READ));
 
       // Assert
       assertThat(allowed).isTrue();
