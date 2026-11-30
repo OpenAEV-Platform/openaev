@@ -3,6 +3,7 @@ package io.openaev.service.chaining;
 import static org.junit.jupiter.api.Assertions.*;
 
 import io.openaev.IntegrationTest;
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.StepRepository;
 import io.openaev.database.repository.WorkflowRepository;
@@ -30,6 +31,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 @DisplayName("Chained simulation duplication")
 class ChainedSimulationDuplicationIntegrationTest extends IntegrationTest {
+
+  private static final TxCtx CTX = TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID);
 
   @Autowired private WorkflowService workflowService;
   @Autowired private StepService stepService;
@@ -86,7 +89,7 @@ class ChainedSimulationDuplicationIntegrationTest extends IntegrationTest {
     void should_copy_the_authored_logic_map_and_no_execution_artefact() {
       // -- ARRANGE --
       Exercise source = launchedChainedSimulation();
-      Exercise duplicate = exerciseService.getDuplicateExercise(source.getId());
+      Exercise duplicate = exerciseService.getDuplicateExercise(CTX, source.getId());
 
       // -- ACT --
       Workflow copy = workflowService.duplicateSimulationWorkflow(source.getId(), duplicate);
@@ -111,7 +114,7 @@ class ChainedSimulationDuplicationIntegrationTest extends IntegrationTest {
     void should_reset_the_copy_to_a_brand_new_never_run_workflow() {
       // -- ARRANGE --
       Exercise source = launchedChainedSimulation();
-      Exercise duplicate = exerciseService.getDuplicateExercise(source.getId());
+      Exercise duplicate = exerciseService.getDuplicateExercise(CTX, source.getId());
 
       // -- ACT --
       Workflow copy = workflowService.duplicateSimulationWorkflow(source.getId(), duplicate);
@@ -135,7 +138,7 @@ class ChainedSimulationDuplicationIntegrationTest extends IntegrationTest {
       // -- ARRANGE --
       Exercise source = launchedChainedSimulation();
       long workflowsBefore = workflowRepository.findAllBySimulation_Id(source.getId()).size();
-      Exercise duplicate = exerciseService.getDuplicateExercise(source.getId());
+      Exercise duplicate = exerciseService.getDuplicateExercise(CTX, source.getId());
 
       // -- ACT --
       workflowService.duplicateSimulationWorkflow(source.getId(), duplicate);
@@ -156,7 +159,7 @@ class ChainedSimulationDuplicationIntegrationTest extends IntegrationTest {
       Exercise source = launchedChainedSimulation();
 
       // -- ACT --
-      Exercise duplicate = exerciseService.getDuplicateExercise(source.getId());
+      Exercise duplicate = exerciseService.getDuplicateExercise(CTX, source.getId());
 
       // -- ASSERT --
       // A chained simulation's injects are created at runtime by the chaining engine, so they are
@@ -182,7 +185,7 @@ class ChainedSimulationDuplicationIntegrationTest extends IntegrationTest {
       rule.setValueType(ScopeRuleValueType.IP);
       workflowScopeRuleRepository.save(rule);
 
-      Exercise duplicate = exerciseService.getDuplicateExercise(source.getId());
+      Exercise duplicate = exerciseService.getDuplicateExercise(CTX, source.getId());
 
       // -- ACT --
       Workflow copy = workflowService.duplicateSimulationWorkflow(source.getId(), duplicate);

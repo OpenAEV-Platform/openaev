@@ -20,6 +20,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.config.OpenAEVConfig;
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.*;
 import io.openaev.helper.InjectHelper;
@@ -574,7 +575,9 @@ public class ExerciseApiStatusTest extends IntegrationTest {
         JsonPath.read(response, "$.exercise_next_possible_status"));
 
     List<Inject> resetInjects =
-        exerciseService.exercise(exerciseWrapper.get().getId()).getInjects();
+        exerciseService
+            .exercise(TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), exerciseWrapper.get().getId())
+            .getInjects();
     assertThat(resetInjects).allSatisfy(inject -> assertThat(inject.getStatus()).isEmpty());
   }
 
@@ -669,7 +672,9 @@ public class ExerciseApiStatusTest extends IntegrationTest {
         JsonPath.read(response, "$.exercise_next_possible_status"));
 
     List<Inject> resetInjects =
-        exerciseService.exercise(exerciseWrapper.get().getId()).getInjects();
+        exerciseService
+            .exercise(TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), exerciseWrapper.get().getId())
+            .getInjects();
     assertThat(resetInjects).allSatisfy(inject -> assertThat(inject.getStatus()).isEmpty());
   }
 
