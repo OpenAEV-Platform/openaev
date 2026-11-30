@@ -61,6 +61,7 @@ const renderAndSubmit = (onCreate: () => void) => {
 describe('CreateTag', () => {
   beforeEach(() => {
     submission.result = undefined;
+    mockAddTag.mockReset();
   });
 
   afterEach(() => {
