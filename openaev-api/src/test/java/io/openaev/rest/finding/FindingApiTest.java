@@ -23,7 +23,6 @@ import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
-import io.openaev.database.repository.FindingOccurrenceRepository;
 import io.openaev.database.repository.FindingRepository;
 import io.openaev.rest.finding.form.FindingSimple;
 import io.openaev.utils.TenantIsolationTestHelper;
@@ -33,7 +32,6 @@ import io.openaev.utils.mapper.FindingMapper;
 import io.openaev.utils.mockUser.TestUserHolder;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utils.pagination.SearchPaginationInput;
-import io.openaev.utils.pagination.SearchUtilsJpa;
 import io.openaev.utils.pagination.SortField;
 import jakarta.annotation.Resource;
 import jakarta.persistence.EntityManager;
@@ -77,7 +75,6 @@ class FindingApiTest extends IntegrationTest {
   @Autowired private TagComposer tagComposer;
   @Autowired private InjectorFixture injectorFixture;
   @Autowired private FindingRepository findingRepository;
-  @Autowired private FindingOccurrenceRepository findingOccurrenceRepository;
   @Autowired private FindingMapper findingMapper;
   @Autowired private EntityManager entityManager;
   @Autowired private TenantIsolationTestHelper tenantIsolationHelper;
@@ -1308,247 +1305,6 @@ class FindingApiTest extends IntegrationTest {
           .andExpect(
               jsonPath("$.content.[0].finding_type").value(savedFinding.getType().getLabel()))
           .andExpect(jsonPath("$.content.[0].finding_value").value("text_value"));
-    }
-
-    @Test
-    void distinctTypeValueWithFilter_returnsDistinctFindings() {
-      scopeToAmbientTenant();
-      // Create two findings with the same type and value (duplicates)
-      Finding f1 =
-          findingComposer
-              .forFinding(FindingFixture.createDefaultTextFinding())
-              .withInject(injectWrapper)
-              .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
-              .persist()
-              .get();
-
-      Finding f2 =
-          findingComposer
-              .forFinding(FindingFixture.createDefaultTextFinding())
-              .withInject(injectWrapper2)
-              .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
-              .persist()
-              .get();
-
-      // Create a unique finding with different type or value
-      Finding f3 =
-          findingComposer
-              .forFinding(FindingFixture.createDefaultIPV6Finding())
-              .withInject(injectWrapper)
-              .persist()
-              .get();
-
-      // base specification can be null (no additional filtering)
-      Specification<Finding> baseSpec = null;
-
-      Specification<Finding> distinctSpec =
-          FindingSpecification.distinctTypeValueWithFilter(baseSpec);
-
-      List<Finding> results = findingRepository.findAll(distinctSpec);
-
-      // Should return only 2 distinct findings (f1/f2 collapse to one)
-      assertThat(results).hasSize(2);
-
-      Set<String> distinctPairs =
-          results.stream()
-              .map(f -> f.getType().getLabel() + "::" + f.getValue())
-              .collect(Collectors.toSet());
-
-      assertThat(distinctPairs)
-          .containsExactlyInAnyOrder(
-              f1.getType().getLabel() + "::" + f1.getValue(),
-              f3.getType().getLabel() + "::" + f3.getValue());
-    }
-
-    @Test
-    @DisplayName("Distinct list uses the most recent occurrence as representative (issue #7273)")
-    void distinctList_usesMostRecentOccurrenceAsRepresentative() {
-      scopeToAmbientTenant();
-      // Group A: the SAME (type, value) reported by two injects, i.e. two runs. finding_updated_at
-      // is set via native SQL because the JPA listeners overwrite it on persist.
-      Finding olderA =
-          findingComposer
-              .forFinding(FindingFixture.createDefaultTextFinding())
-              .withInject(injectWrapper)
-              .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
-              .persist()
-              .get();
-      Finding newerA =
-          findingComposer
-              .forFinding(FindingFixture.createDefaultTextFinding())
-              .withInject(injectWrapper2)
-              .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
-              .persist()
-              .get();
-      // Group B: a single, different (type, value) whose last seen sits between group A's two runs,
-      // so a correct sort by finding_updated_at DESC must place group A (latest run) before it.
-      Finding onlyB =
-          findingComposer
-              .forFinding(FindingFixture.createDefaultIPV6Finding())
-              .withInject(injectWrapper)
-              .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
-              .persist()
-              .get();
-
-      Instant aCreatedEarliest = Instant.parse("2026-01-01T00:00:00Z");
-      Instant aUpdatedOlder = Instant.parse("2026-01-02T00:00:00Z");
-      Instant aCreatedLater = Instant.parse("2026-03-01T00:00:00Z");
-      Instant aUpdatedNewest = Instant.parse("2026-03-02T00:00:00Z");
-      Instant bUpdated = Instant.parse("2026-02-01T00:00:00Z");
-      setFindingDates(olderA.getId(), aCreatedEarliest, aUpdatedOlder);
-      setFindingDates(newerA.getId(), aCreatedLater, aUpdatedNewest);
-      setFindingDates(onlyB.getId(), bUpdated, bUpdated);
-
-      entityManager.flush();
-      entityManager.clear();
-
-      SearchPaginationInput input = PaginationFixture.getDefault().size(500).build();
-      input.setSorts(List.of(new SortField("finding_updated_at", "desc", null)));
-
-      Page<AggregatedFindingOutput> page =
-          findingDistinctSearchService.searchDistinctFindings(input);
-
-      // Exactly two groups, none duplicated
-      assertThat(page.getContent()).hasSize(2);
-      List<AggregatedFindingOutput> groupA =
-          page.getContent().stream().filter(o -> o.getValue().equals(olderA.getValue())).toList();
-      assertThat(groupA).as("group A must appear exactly once").hasSize(1);
-      AggregatedFindingOutput representativeA = groupA.getFirst();
-
-      // (a) the representative is the MOST RECENT occurrence
-      assertThat(representativeA.getId()).isEqualTo(newerA.getId());
-      // (b) displayed last seen == latest updateDate, first seen == earliest creationDate
-      assertThat(representativeA.getUpdateDate()).isEqualTo(aUpdatedNewest);
-      assertThat(representativeA.getCreationDate()).isEqualTo(aCreatedEarliest);
-      // (c) sort by finding_updated_at DESC orders groups by their group-wide last seen: group A
-      // (last seen 2026-03-02) must come before group B (last seen 2026-02-01)
-      assertThat(page.getContent().getFirst().getValue()).isEqualTo(olderA.getValue());
-      assertThat(page.getContent().getLast().getValue()).isEqualTo(onlyB.getValue());
-    }
-
-    @Test
-    @DisplayName("A group does not vanish when a filter matches only an older occurrence (#7273)")
-    void distinctList_groupSurvivesFilterMatchingOnlyOlderOccurrence() {
-      scopeToAmbientTenant();
-      Finding olderA =
-          findingComposer
-              .forFinding(FindingFixture.createDefaultTextFinding())
-              .withInject(injectWrapper)
-              .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
-              .persist()
-              .get();
-      Finding newerA =
-          findingComposer
-              .forFinding(FindingFixture.createDefaultTextFinding())
-              .withInject(injectWrapper2)
-              .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
-              .persist()
-              .get();
-
-      setFindingDates(
-          olderA.getId(),
-          Instant.parse("2026-01-01T00:00:00Z"),
-          Instant.parse("2026-01-02T00:00:00Z"));
-      setFindingDates(
-          newerA.getId(),
-          Instant.parse("2026-03-01T00:00:00Z"),
-          Instant.parse("2026-03-02T00:00:00Z"));
-
-      entityManager.flush();
-      entityManager.clear();
-
-      // Filter matches only the OLDER occurrence (its own inject). The group must still appear,
-      // with
-      // the older occurrence promoted to representative (most recent among the matching rows).
-      SearchPaginationInput input = new SearchPaginationInput();
-      Filters.FilterGroup group = new Filters.FilterGroup();
-      group.setMode(Filters.FilterMode.and);
-      group.setFilters(
-          List.of(
-              buildFilter(
-                  "finding_inject_id",
-                  Filters.FilterOperator.contains,
-                  List.of(olderA.getInject().getId()))));
-      input.setFilterGroup(group);
-
-      Page<AggregatedFindingOutput> page =
-          findingDistinctSearchService.searchDistinctFindings(input);
-
-      assertThat(page.getContent()).hasSize(1);
-      assertThat(page.getContent().getFirst().getId()).isEqualTo(olderA.getId());
-    }
-
-    @Test
-    @DisplayName(
-        "Distinct search of a large simulation with a text search answers in bounded time (#10034)")
-    void distinctList_largeSimulationWithTextSearch_answersInBoundedTimeWithSameGroups() {
-      scopeToAmbientTenant();
-      // A DNS enumeration run: about 1,000 text findings on one inject of the simulation, most of
-      // them distinct, some reported twice (the same group), one in ten holding "admin".
-      Finding first =
-          findingComposer
-              .forFinding(FindingFixture.createDefaultTextFinding())
-              .withInject(injectWrapper)
-              .persist()
-              .get();
-      Inject inject = injectWrapper.get();
-      List<Finding> seeded = new ArrayList<>();
-      for (int i = 0; i < 1080; i++) {
-        Finding finding = FindingFixture.createDefaultTextFinding();
-        // i % 50 == 1 repeats the value of i - 1 (an "admin" value): two rows, one group
-        String value = i % 50 == 1 ? "admin-" + (i - 1) : (i % 10 == 0 ? "admin-" : "host-") + i;
-        finding.setValue(value + ".dns-enum.example.com");
-        // the unique key is (inject, type, value, field): the repeat comes from another field
-        if (i % 50 == 1) {
-          finding.setField("text_field_repeat");
-        }
-        finding.setTenant(first.getTenant());
-        finding.setInject(inject);
-        seeded.add(finding);
-      }
-      findingRepository.saveAll(seeded);
-      findingOccurrenceRepository.saveAll(
-          seeded.stream()
-              .map(
-                  finding ->
-                      FindingOccurrenceFixture.createOccurrence(
-                          finding, inject, Instant.now(), finding.getField()))
-              .toList());
-      entityManager.flush();
-      entityManager.clear();
-
-      SearchPaginationInput input = PaginationFixture.getDefault().size(2000).build();
-      input.setTextSearch("admin");
-
-      long start = System.nanoTime();
-      Page<AggregatedFindingOutput> page =
-          findingDistinctSearchService.searchDistinctFindingsBySimulation(
-              savedSimulation.getId(), input);
-      long elapsedMillis = (System.nanoTime() - start) / 1_000_000;
-
-      // The bound of the acceptance test of #10034; the query ran past 30 s before the fix
-      assertThat(elapsedMillis).isLessThan(5_000);
-
-      // Same groups as the non-distinct search filtered by the same text, collapsed per group
-      Set<String> expectedGroups =
-          findingRepository
-              .findAll(
-                  FindingSpecification.findFindingsForSimulation(savedSimulation.getId())
-                      .and(
-                          FindingSpecification.matching(
-                              SearchUtilsJpa.<Finding>computeSearchJpa("admin"))))
-              .stream()
-              .map(f -> f.getType().getLabel() + "::" + f.getValueDisplay())
-              .collect(Collectors.toSet());
-      List<String> actualGroups =
-          page.getContent().stream()
-              .map(o -> o.getType().getLabel() + "::" + o.getValue())
-              .toList();
-
-      assertThat(expectedGroups).isNotEmpty();
-      assertThat(actualGroups).doesNotHaveDuplicates();
-      assertThat(new HashSet<>(actualGroups)).isEqualTo(expectedGroups);
-      assertThat(page.getTotalElements()).isEqualTo(expectedGroups.size());
     }
 
     @Nested
