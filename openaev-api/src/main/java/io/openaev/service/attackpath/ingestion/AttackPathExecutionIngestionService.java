@@ -23,6 +23,7 @@ import io.openaev.service.EndpointService;
 import io.openaev.service.InjectExpectationTraceService;
 import io.openaev.service.attackpath.AttackPathIds;
 import io.openaev.service.attackpath.dto.AttackPathAlertDTO;
+import io.openaev.service.chaining.ChainingMarkings;
 import jakarta.annotation.Nullable;
 import jakarta.validation.constraints.NotBlank;
 import java.time.Instant;
@@ -373,6 +374,13 @@ public class AttackPathExecutionIngestionService {
           List<AttackPathExecution> rows = getAttackPathExecution(inject, step, command);
           if (rows.isEmpty()) {
             return; // nothing written, so nothing to version: never bump on an empty write
+          }
+          // Stamped now and never recomputed: a row hidden from a reader stays hidden.
+          String[] markingIds =
+              ChainingMarkings.union(List.of(ChainingMarkings.fromJson(step.getData())))
+                  .toArray(String[]::new);
+          if (markingIds.length > 0) {
+            rows.forEach(row -> row.setMarkingIds(markingIds));
           }
           // Bump and stamp inside this transaction, so the version a client can observe is never
           // ahead of the rows backing it (#6647, spec 002).

@@ -1,12 +1,14 @@
 package io.openaev.database.model.attackpath;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import io.hypersistence.utils.hibernate.type.array.StringArrayType;
 import io.openaev.annotation.ControlledUuidGeneration;
 import io.openaev.database.model.*;
 import jakarta.persistence.*;
 import java.time.Instant;
 import lombok.Getter;
 import lombok.Setter;
+import org.hibernate.annotations.Type;
 
 /**
  * One row = one attack-path edge (source → target) for a simulation (issue 6647). Carries the run
@@ -136,6 +138,16 @@ public class AttackPathExecution implements TenantBase {
   /** Heavy; loaded only when a terminal drawer opens, never by the graph read. */
   @Column(name = "attackpath_execution_terminal_output")
   private String terminalOutput;
+
+  /**
+   * The marking the step inherited from the data it consumed and from the asset it targets, frozen
+   * when the step runs and never recomputed. A reader sees the row only when their clearance holds
+   * every id: the statement inspector filters the table once it is on {@code
+   * openaev.marking.active-tables}. Null = unmarked = visible.
+   */
+  @Type(StringArrayType.class)
+  @Column(name = "marking_ids", columnDefinition = "text[]")
+  private String[] markingIds;
 
   public void setGlobalInformation(Step stepExecution, Inject inject) {
     this.tenant = inject.getTenant();

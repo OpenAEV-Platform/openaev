@@ -15,6 +15,7 @@ import io.openaev.database.repository.attackpath.AttackPathExecutionRepository;
 import io.openaev.service.attackpath.AttackPathIds;
 import io.openaev.service.attackpath.ingestion.AttackPathFindingWriter.FindingRow;
 import io.openaev.service.attackpath.ingestion.AttackPathFindingWriter.Link;
+import io.openaev.service.chaining.ChainingMarkings;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -59,9 +60,15 @@ public class AttackPathFindingIngestionService {
     }
     String simulationId = inject.getExercise().getId();
     String tenantId = inject.getTenant().getId();
+    String[] markingIds = markingIdsOf(step);
     tenantTx.executeNew(
         TxCtx.forTenant(tenantId),
-        () -> copy(inject.getId(), step.getId(), simulationId, tenantId));
+        () -> copy(inject.getId(), step.getId(), simulationId, tenantId, markingIds));
+  }
+
+  /** The marking the step inherited, stamped on every finding row it copies. */
+  private static String[] markingIdsOf(Step step) {
+    return ChainingMarkings.fromJson(step.getData()).toArray(String[]::new);
   }
 
   /**
@@ -83,6 +90,7 @@ public class AttackPathFindingIngestionService {
     String stepId = step.getId();
     String simulationId = inject.getExercise().getId();
     String tenantId = inject.getTenant().getId();
+    String[] markingIds = markingIdsOf(step);
     Supplier<List<Finding>> findingLoader =
         () ->
             findingRepository
@@ -96,11 +104,11 @@ public class AttackPathFindingIngestionService {
             if (TransactionSynchronizationManager.isActualTransactionActive()) {
               tenantTx.executeNew(
                   TxCtx.forTenant(tenantId),
-                  () -> copy(injectId, stepId, simulationId, tenantId, findingLoader));
+                  () -> copy(injectId, stepId, simulationId, tenantId, markingIds, findingLoader));
             } else {
               tenantTx.execute(
                   TxCtx.forTenant(tenantId),
-                  () -> copy(injectId, stepId, simulationId, tenantId, findingLoader));
+                  () -> copy(injectId, stepId, simulationId, tenantId, markingIds, findingLoader));
             }
           } catch (Exception e) {
             log.warn(
@@ -143,13 +151,18 @@ public class AttackPathFindingIngestionService {
     }
     String simulationId = inject.getExercise().getId();
     String tenantId = inject.getTenant().getId();
+    String[] markingIds = markingIdsOf(step);
     tenantTx.executeNew(
         TxCtx.forTenant(tenantId),
-        () -> copyOutputsTx(step.getId(), simulationId, tenantId, outputs));
+        () -> copyOutputsTx(step.getId(), simulationId, tenantId, markingIds, outputs));
   }
 
   private void copyOutputsTx(
-      String stepId, String simulationId, String tenantId, List<OutputValue> outputs) {
+      String stepId,
+      String simulationId,
+      String tenantId,
+      String[] markingIds,
+      List<OutputValue> outputs) {
     List<AttackPathExecution> rows = executionRepository.findByStepIdAndTenantId(stepId, tenantId);
     if (rows.isEmpty()) {
       return; // no frozen endpoint to attribute an output to yet
@@ -188,7 +201,8 @@ public class AttackPathFindingIngestionService {
                   endpointId,
                   endpointRaw,
                   endpointKey,
-                  false));
+                  false,
+                  markingIds));
         }
         if (seenLinks.add(row.getId() + '\u0000' + id)) {
           links.add(new Link(row.getId(), id));
@@ -205,12 +219,14 @@ public class AttackPathFindingIngestionService {
     versionService.publishChanged(simulationId, tenantId, version);
   }
 
-  private void copy(String injectId, String stepId, String simulationId, String tenantId) {
+  private void copy(
+      String injectId, String stepId, String simulationId, String tenantId, String[] markingIds) {
     copy(
         injectId,
         stepId,
         simulationId,
         tenantId,
+        markingIds,
         () -> findingRepository.findAllByInjectIdAndTenantId(injectId, tenantId));
   }
 
@@ -224,6 +240,7 @@ public class AttackPathFindingIngestionService {
       String stepId,
       String simulationId,
       String tenantId,
+      String[] markingIds,
       Supplier<List<Finding>> findingsLoader) {
     List<AttackPathExecution> rows = executionRepository.findByStepIdAndTenantId(stepId, tenantId);
     if (rows.isEmpty()) {
@@ -288,7 +305,8 @@ public class AttackPathFindingIngestionService {
                   endpointId,
                   endpointRaw,
                   endpointKey,
-                  true));
+                  true,
+                  markingIds));
         }
         if (seenLinks.add(row.getId() + '\u0000' + id)) {
           links.add(new Link(row.getId(), id));

@@ -25,6 +25,7 @@ import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -682,8 +683,12 @@ public class ConditionService {
     List<Condition> filterConditions =
         conditionTemplate.stream().filter(conditionUtils::isFilterCondition).toList();
 
+    // A filter is a gate on "any value of this key": the step also holds the marking of the values
+    // of those keys, or a RED scan could gate a GREEN step with no trace left on it.
+    List<String> filterMarkings = new ArrayList<>();
     if (!filterConditions.isEmpty()) {
-      if (!evaluateFilterConditions(filterConditions, workflowRun, nextStepTemplateToExecute)) {
+      if (!evaluateFilterConditions(
+          filterConditions, workflowRun, nextStepTemplateToExecute, filterMarkings)) {
         log.debug(
             "[Chaining] Filter conditions not satisfied for step template {}",
             nextStepTemplateToExecute.getId());
@@ -697,10 +702,30 @@ public class ConditionService {
 
     // No mapper means direct execution with the original input
     if (mapperConditions.isEmpty()) {
-      return List.of(new ExecutionBatch(input, new ArrayList<>(), null));
+      return List.of(
+          new ExecutionBatch(
+              ChainingMarkings.addToJson(input, filterMarkings), new ArrayList<>(), null));
     }
 
-    return prepareInputsForStepExecution(nextStepTemplateToExecute, workflowRun, mapperConditions);
+    return withFilterMarkings(
+        prepareInputsForStepExecution(nextStepTemplateToExecute, workflowRun, mapperConditions),
+        filterMarkings);
+  }
+
+  /** The batches, each holding {@code filterMarkings} too; unchanged when there are none. */
+  private static List<ExecutionBatch> withFilterMarkings(
+      List<ExecutionBatch> batches, List<String> filterMarkings) {
+    if (filterMarkings.isEmpty()) {
+      return batches;
+    }
+    return batches.stream()
+        .map(
+            batch ->
+                new ExecutionBatch(
+                    ChainingMarkings.addToJson(batch.inputString(), filterMarkings),
+                    batch.usedMappers(),
+                    batch.hash()))
+        .toList();
   }
 
   /**
@@ -772,10 +797,15 @@ public class ConditionService {
    * @param filterConditions list of root filter conditions to evaluate
    * @param workflowRun the running workflow for accessing the state pools
    * @param stepTemplate the step template for accessing local state
+   * @param markingsOut receives, once every filter is satisfied, the markings of the values of the
+   *     keys the filters read (local and global pools)
    * @return {@code true} if all filter conditions are satisfied
    */
   private boolean evaluateFilterConditions(
-      List<Condition> filterConditions, Workflow workflowRun, Step stepTemplate) {
+      List<Condition> filterConditions,
+      Workflow workflowRun,
+      Step stepTemplate,
+      List<String> markingsOut) {
 
     Supplier<WorkflowContext> contextSupplier =
         new Supplier<>() {
@@ -804,6 +834,13 @@ public class ConditionService {
       }
     }
 
+    WorkflowContext context = contextSupplier.get();
+    markingsOut.addAll(
+        ChainingMarkings.union(
+            Stream.of(context.localEntries(), context.globalEntries())
+                .filter(Objects::nonNull)
+                .map(WorkflowStateEntries::allMarkings)
+                .toList()));
     return true;
   }
 
@@ -1393,7 +1430,14 @@ public class ConditionService {
 
         for (List<WorkflowStateEntries.Pair> comboPairs :
             localEntries.cartesianProduct(perMapperPairs)) {
-          tryAddBatch(comboPairs, preparation, localEntries, mappers, pendingHashes, batches);
+          tryAddBatch(
+              comboPairs,
+              preparation,
+              localEntries,
+              globalEntries,
+              mappers,
+              pendingHashes,
+              batches);
         }
       }
     }
@@ -1401,7 +1445,8 @@ public class ConditionService {
     // Step 2: fallback cartesian (always runs; dedup skips duplicates from step 1)
     for (List<WorkflowStateEntries.Pair> comboPairs :
         localEntries.cartesianProduct(preparation.dynamicPairs())) {
-      tryAddBatch(comboPairs, preparation, localEntries, mappers, pendingHashes, batches);
+      tryAddBatch(
+          comboPairs, preparation, localEntries, globalEntries, mappers, pendingHashes, batches);
     }
 
     return batches;
@@ -1539,6 +1584,7 @@ public class ConditionService {
       List<WorkflowStateEntries.Pair> comboPairs,
       MapperInputPreparation preparation,
       WorkflowStateEntries localEntries,
+      WorkflowStateEntries globalEntries,
       List<Condition> mappers,
       Set<String> pendingHashes,
       List<ExecutionBatch> batches) {
@@ -1560,7 +1606,22 @@ public class ConditionService {
             .map(template -> toResolvedMapper(template, preparation.dynamicMappers(), comboPairs))
             .collect(Collectors.toList());
 
-    batches.add(new ConditionService.ExecutionBatch(gson.toJson(fullInput), resolvedMappers, hash));
+    // The step holds the marking of every entry it consumes: it only exists through that data.
+    List<String> consumedMarkings =
+        ChainingMarkings.union(
+            comboPairs.stream()
+                .filter(pair -> pair.value() != null)
+                .flatMap(
+                    pair ->
+                        Stream.of(localEntries, globalEntries)
+                            .filter(Objects::nonNull)
+                            .map(entries -> entries.markingOf(pair.key(), pair.value())))
+                .toList());
+    batches.add(
+        new ConditionService.ExecutionBatch(
+            ChainingMarkings.addToJson(gson.toJson(fullInput), consumedMarkings),
+            resolvedMappers,
+            hash));
     pendingHashes.add(hash);
   }
 

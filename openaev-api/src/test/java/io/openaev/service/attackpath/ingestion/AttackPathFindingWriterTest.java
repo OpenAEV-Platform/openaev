@@ -121,6 +121,52 @@ class AttackPathFindingWriterTest extends IntegrationTest {
   }
 
   @Test
+  @DisplayName("a finding copied under a marking carries it; an unmarked one stays unmarked")
+  void aMarkedFindingCarriesItsMarking() {
+    String marked = AttackPathIds.findingRow(SIM, "port", "text_field", "445", "asset-1");
+    String unmarked = AttackPathIds.findingRow(SIM, "port", "text_field", "80", "asset-1");
+
+    insertCopy(marked, "445", "red");
+    insertCopy(unmarked, "80");
+
+    assertThat(markingOf(marked)).isEqualTo("red");
+    assertThat(markingOf(unmarked)).isNull();
+  }
+
+  @Test
+  @DisplayName("a finding reached by a restricted path after an unrestricted one takes the marking")
+  void aFindingRediscoveredUnderAMarkingBecomesMarked() {
+    String id = AttackPathIds.findingRow(SIM, "port", "text_field", "445", "asset-1");
+    insertCopy(id, "445");
+
+    insertCopy(id, "445", "red");
+
+    assertThat(markingOf(id)).isEqualTo("red");
+  }
+
+  @Test
+  @DisplayName("an unmarked copy never erases a marking already stored")
+  void anUnmarkedCopyNeverErasesAMarking() {
+    String id = AttackPathIds.findingRow(SIM, "port", "text_field", "445", "asset-1");
+    insertCopy(id, "445", "red");
+
+    insertCopy(id, "445");
+
+    assertThat(markingOf(id)).isEqualTo("red");
+  }
+
+  @Test
+  @DisplayName("two markings merge by union, sorted and without duplicates")
+  void twoMarkingsMergeByUnion() {
+    String id = AttackPathIds.findingRow(SIM, "port", "text_field", "445", "asset-1");
+    insertCopy(id, "445", "red", "amber");
+
+    insertCopy(id, "445", "amber", "black");
+
+    assertThat(markingOf(id)).isEqualTo("amber,black,red");
+  }
+
+  @Test
   @DisplayName("a very long value inserts without overflowing the id, idempotently")
   void longValueInsertsAndIsIdempotent() {
     // ADR-004 lets arbitrarily long parsed outputs reach attackpath_finding. The value is hashed
@@ -170,6 +216,33 @@ class AttackPathFindingWriterTest extends IntegrationTest {
                 endpointKey,
                 isFinding)),
         rowVersion);
+  }
+
+  private void insertCopy(String id, String value, String... markingIds) {
+    findingWriter.insertFindings(
+        List.of(
+            new FindingRow(
+                id,
+                tenant.getId(),
+                SIM,
+                "port",
+                "text_field",
+                value,
+                "asset-1",
+                null,
+                "asset-1",
+                true,
+                markingIds)),
+        1L);
+  }
+
+  /** The marking ids of a finding row joined by a comma, or null when it is unmarked. */
+  private String markingOf(String findingId) {
+    return jdbc.queryForObject(
+        "SELECT array_to_string(marking_ids, ',') FROM attackpath_finding"
+            + " WHERE attackpath_finding_id = ?",
+        String.class,
+        findingId);
   }
 
   private boolean isFindingOf(String findingId) {

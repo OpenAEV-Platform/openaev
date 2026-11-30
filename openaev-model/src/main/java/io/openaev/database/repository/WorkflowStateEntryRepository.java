@@ -19,10 +19,11 @@ import org.springframework.transaction.annotation.Transactional;
  * can match the per-type partial indexes ({@code uq_wse_input}, {@code uq_wse_hash}, {@code
  * uq_wse_correlated}) on generic plans too.
  *
- * <p>Writes are native {@code INSERT ... ON CONFLICT DO NOTHING}: JPA cannot express an atomic
- * insert-or-ignore, and no session side effect is lost — {@link WorkflowStateEntry} is not indexed,
- * audited nor streamed (no entity listener), and inserted rows are never read back from the
- * session.
+ * <p>Writes are native {@code INSERT ... ON CONFLICT}, ignoring a duplicate entry (execution
+ * hashes) or merging its marking by union (input values and tuple fields): JPA cannot express an
+ * atomic insert-or-ignore, and no session side effect is lost — {@link WorkflowStateEntry} is not
+ * indexed, audited nor streamed (no entity listener), and inserted rows are never read back from
+ * the session.
  *
  * <p>Every insert orders its rows ({@code ORDER BY}): a multi-row insert locks the unique-index
  * keys it writes in row order, so two concurrent inserts of overlapping rows in different orders
@@ -36,7 +37,7 @@ public interface WorkflowStateEntryRepository extends JpaRepository<WorkflowStat
 
   /** INPUT values of a state, restricted to the given keys. */
   @Query(
-      "SELECT e.entryKey AS entryKey, e.entryValue AS entryValue"
+      "SELECT e.entryKey AS entryKey, e.entryValue AS entryValue, e.markingIds AS markingIds"
           + " FROM WorkflowStateEntry e"
           + " WHERE e.workflowState.id = :stateId"
           + " AND e.entryType = io.openaev.database.model.WorkflowStateEntry.EntryType.INPUT"
@@ -71,7 +72,8 @@ public interface WorkflowStateEntryRepository extends JpaRepository<WorkflowStat
       value =
           "SELECT entry_key AS \"entryKey\", entry_value AS \"entryValue\","
               + " correlation_hash AS \"correlationHash\","
-              + " correlation_type AS \"correlationType\""
+              + " correlation_type AS \"correlationType\","
+              + " array_to_string(marking_ids, ',') AS \"markingIds\""
               + " FROM workflow_state_entries"
               + " WHERE workflow_state_id = :stateId AND entry_type = 'CORRELATED'"
               + " AND correlation_hash = ANY(CAST(:hashes AS text[]))",
@@ -88,49 +90,76 @@ public interface WorkflowStateEntryRepository extends JpaRepository<WorkflowStat
 
   // -- Writes ------------------------------------------------------------------------------------
 
-  /** Inserts INPUT rows ({@code keys[i]} = {@code values[i]}), ignoring the ones already stored. */
-  // Native: atomic insert-or-ignore (ON CONFLICT) over unnest() arrays, not expressible in JPA;
-  // rows are not indexed, audited nor streamed.
+  /**
+   * Inserts INPUT rows ({@code keys[i]} = {@code values[i]}) under the marking {@code markingIds}
+   * (empty = unmarked). A value already stored keeps its row and takes the union of the two
+   * markings: a value found again by a step holding a wider marking must not stay under a narrower
+   * one. The row is rewritten only when the union adds an id, so a replay writes nothing and the
+   * cost of a sync still does not depend on the size of the state.
+   */
+  // Native: atomic insert-or-merge (ON CONFLICT DO UPDATE) over unnest() arrays, not expressible in
+  // JPA; rows are not indexed, audited nor streamed.
   @Transactional
   @Modifying
   @Query(
       value =
-          "INSERT INTO workflow_state_entries (workflow_state_id, entry_type, entry_key, entry_value)"
-              + " SELECT :stateId, 'INPUT', t.k, t.v"
+          "INSERT INTO workflow_state_entries"
+              + " (workflow_state_id, entry_type, entry_key, entry_value, marking_ids)"
+              + " SELECT :stateId, 'INPUT', t.k, t.v,"
+              + " NULLIF(CAST(:markingIds AS text[]), CAST('{}' AS text[]))"
               + " FROM unnest(CAST(:keys AS text[]), CAST(:values AS text[])) AS t(k, v)"
               + " ORDER BY t.k, t.v"
-              + " ON CONFLICT DO NOTHING",
+              + " ON CONFLICT (workflow_state_id, entry_key, md5(entry_value))"
+              + " WHERE entry_type = 'INPUT'"
+              + " DO UPDATE SET marking_ids = ARRAY(SELECT DISTINCT m FROM unnest("
+              + "COALESCE(workflow_state_entries.marking_ids, CAST('{}' AS text[]))"
+              + " || EXCLUDED.marking_ids) AS m ORDER BY m)"
+              + " WHERE EXCLUDED.marking_ids IS NOT NULL"
+              + " AND NOT (COALESCE(workflow_state_entries.marking_ids, CAST('{}' AS text[]))"
+              + " @> EXCLUDED.marking_ids)",
       nativeQuery = true)
   int insertInputs(
       @Param("stateId") String stateId,
       @Param("keys") String[] keys,
-      @Param("values") String[] values);
+      @Param("values") String[] values,
+      @Param("markingIds") String[] markingIds);
 
   /**
    * Inserts CORRELATED rows, one per tuple field (all fields of a tuple share its hash and type),
-   * ignoring the ones already stored.
+   * under the marking {@code markingIds} (empty = unmarked), merged by union like {@link
+   * #insertInputs}. The rows must be distinct: a conflict branch cannot touch a row twice in one
+   * statement.
    */
-  // Native: atomic insert-or-ignore (ON CONFLICT) over unnest() arrays, not expressible in JPA;
-  // rows are not indexed, audited nor streamed.
+  // Native: atomic insert-or-merge (ON CONFLICT DO UPDATE) over unnest() arrays, not expressible in
+  // JPA; rows are not indexed, audited nor streamed.
   @Transactional
   @Modifying
   @Query(
       value =
           "INSERT INTO workflow_state_entries"
               + " (workflow_state_id, entry_type, entry_key, entry_value,"
-              + " correlation_hash, correlation_type)"
-              + " SELECT :stateId, 'CORRELATED', t.k, t.v, t.h, t.ty"
+              + " correlation_hash, correlation_type, marking_ids)"
+              + " SELECT :stateId, 'CORRELATED', t.k, t.v, t.h, t.ty,"
+              + " NULLIF(CAST(:markingIds AS text[]), CAST('{}' AS text[]))"
               + " FROM unnest(CAST(:keys AS text[]), CAST(:values AS text[]),"
               + " CAST(:hashes AS text[]), CAST(:types AS text[])) AS t(k, v, h, ty)"
               + " ORDER BY t.h, t.k, t.v"
-              + " ON CONFLICT DO NOTHING",
+              + " ON CONFLICT (workflow_state_id, correlation_hash, entry_key, md5(entry_value))"
+              + " WHERE entry_type = 'CORRELATED'"
+              + " DO UPDATE SET marking_ids = ARRAY(SELECT DISTINCT m FROM unnest("
+              + "COALESCE(workflow_state_entries.marking_ids, CAST('{}' AS text[]))"
+              + " || EXCLUDED.marking_ids) AS m ORDER BY m)"
+              + " WHERE EXCLUDED.marking_ids IS NOT NULL"
+              + " AND NOT (COALESCE(workflow_state_entries.marking_ids, CAST('{}' AS text[]))"
+              + " @> EXCLUDED.marking_ids)",
       nativeQuery = true)
   int insertCorrelated(
       @Param("stateId") String stateId,
       @Param("keys") String[] keys,
       @Param("values") String[] values,
       @Param("hashes") String[] hashes,
-      @Param("types") String[] types);
+      @Param("types") String[] types,
+      @Param("markingIds") String[] markingIds);
 
   /**
    * Inserts execution hashes and returns only the ones actually inserted. This is the anti-replay
