@@ -1,66 +1,28 @@
 package io.openaev.integration.impl.collectors.expiration_manager;
 
-import io.openaev.collectors.expectations_expiration_manager.config.ExpectationsExpirationManagerConfig;
-import io.openaev.collectors.expectations_expiration_manager.service.ExpectationsExpirationManagerService;
+import io.openaev.collectors.expectations_expiration_manager.service.ExpirationManagerTenants;
 import io.openaev.database.model.ConnectorInstance;
 import io.openaev.integration.ComponentRequestEngine;
 import io.openaev.integration.Integration;
-import io.openaev.rest.collector.service.CollectorService;
-import io.openaev.scheduler.TenantScopedJobRunner;
 import io.openaev.service.connector_instances.ConnectorInstanceService;
-import java.time.Duration;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.concurrent.ScheduledFuture;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
+/** Starts and stops the tenant in {@code ExpectationsExpirationJob}, which does the expiration. */
 public class ExpirationManagerIntegration extends Integration {
-  private final ExpectationsExpirationManagerConfig expectationsExpirationManagerConfig;
-  private final ExpectationsExpirationManagerService expectationsExpirationManagerService;
-
-  private final ThreadPoolTaskScheduler taskScheduler;
-  private final CollectorService collectorService;
-  private final TenantScopedJobRunner tenantScopedJobRunner;
-  private final List<ScheduledFuture<?>> timers = new ArrayList<>();
+  private final ExpirationManagerTenants expirationManagerTenants;
 
   protected ExpirationManagerIntegration(
       ComponentRequestEngine componentRequestEngine,
       ConnectorInstance connectorInstance,
       ConnectorInstanceService connectorInstanceService,
       String tenantId,
-      ExpectationsExpirationManagerConfig expectationsExpirationManagerConfig,
-      ExpectationsExpirationManagerService expectationsExpirationManagerService,
-      ThreadPoolTaskScheduler taskScheduler,
-      CollectorService collectorService,
-      TenantScopedJobRunner tenantScopedJobRunner) {
+      ExpirationManagerTenants expirationManagerTenants) {
     super(componentRequestEngine, connectorInstance, connectorInstanceService, tenantId);
-    this.expectationsExpirationManagerConfig = expectationsExpirationManagerConfig;
-    this.expectationsExpirationManagerService = expectationsExpirationManagerService;
-    this.taskScheduler = taskScheduler;
-    this.collectorService = collectorService;
-    this.tenantScopedJobRunner = tenantScopedJobRunner;
+    this.expirationManagerTenants = expirationManagerTenants;
   }
 
   @Override
-  protected void innerStart() throws Exception {
-    this.timers.add(
-        taskScheduler.scheduleAtFixedRate(
-            () ->
-                tenantScopedJobRunner.runInTenant(
-                    this.getTenantId(),
-                    () ->
-                        expectationsExpirationManagerService.computeExpectations(
-                            this.getTenantId())),
-            Duration.ofSeconds(this.expectationsExpirationManagerConfig.getInterval())));
-    this.timers.add(
-        taskScheduler.scheduleAtFixedRate(
-            () ->
-                tenantScopedJobRunner.runInTenant(
-                    this.getTenantId(),
-                    () ->
-                        collectorService.updateLastExecution(
-                            expectationsExpirationManagerConfig.getId(), this.getTenantId())),
-            Duration.ofSeconds(this.expectationsExpirationManagerConfig.getInterval())));
+  protected void innerStart() {
+    expirationManagerTenants.start(this.getTenantId());
   }
 
   @Override
@@ -70,7 +32,6 @@ public class ExpirationManagerIntegration extends Integration {
 
   @Override
   protected void innerStop() {
-    this.timers.forEach(timer -> timer.cancel(true));
-    this.timers.clear();
+    expirationManagerTenants.stop(this.getTenantId());
   }
 }
