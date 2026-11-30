@@ -21,6 +21,18 @@ public class UserMapper {
           ReflectionUtils.findField(User.class, "organizationTenantId"),
           "User has no organizationTenantId field");
 
+  /** The field holding the tenant whose groups count on a rights view. */
+  private static final Field RIGHTS_TENANT_ID =
+      Objects.requireNonNull(
+          ReflectionUtils.findField(User.class, "rightsTenantId"),
+          "User has no rightsTenantId field");
+
+  /** The field marking a view whose rights are the platform ones only. */
+  private static final Field PLATFORM_RIGHTS_ONLY =
+      Objects.requireNonNull(
+          ReflectionUtils.findField(User.class, "platformRightsOnly"),
+          "User has no platformRightsOnly field");
+
   private UserMapper() {}
 
   /**
@@ -38,10 +50,46 @@ public class UserMapper {
    * @param tenantId the tenant the request works on
    */
   public static User toResponseView(User user, String tenantId) {
-    User view = new User();
-    ReflectionUtils.shallowCopyFieldState(Hibernate.unproxy(user), view);
+    User view = copyOf(user);
     ReflectionUtils.makeAccessible(ORGANIZATION_TENANT_ID);
     ReflectionUtils.setField(ORGANIZATION_TENANT_ID, view, tenantId);
+    return view;
+  }
+
+  /**
+   * A detached copy of the user whose capabilities, grants and tenant bypass are the ones its
+   * groups give in the given tenant, next to its platform groups, for one permission decision. The
+   * copy is made as {@link #toResponseView} makes it, never persisted, and shares the groups the
+   * user is loaded with: a group of a tenant the load does not read is absent.
+   *
+   * @param user the user the decision is about
+   * @param tenantId the tenant the decision is taken in
+   */
+  public static User withRightsIn(User user, String tenantId) {
+    Objects.requireNonNull(tenantId, "tenantId must not be null");
+    User view = copyOf(user);
+    ReflectionUtils.makeAccessible(RIGHTS_TENANT_ID);
+    ReflectionUtils.setField(RIGHTS_TENANT_ID, view, tenantId);
+    return view;
+  }
+
+  /**
+   * A detached copy of the user whose capabilities, grants and tenant bypass are the ones its
+   * platform groups give, for the decision of a request whose scope names no tenant. No tenant
+   * stands in for the missing one. Built as {@link #withRightsIn} builds a view: never persisted.
+   *
+   * @param user the user the decision is about
+   */
+  public static User withPlatformRightsOnly(User user) {
+    User view = copyOf(user);
+    ReflectionUtils.makeAccessible(PLATFORM_RIGHTS_ONLY);
+    ReflectionUtils.setField(PLATFORM_RIGHTS_ONLY, view, true);
+    return view;
+  }
+
+  private static User copyOf(User user) {
+    User view = new User();
+    ReflectionUtils.shallowCopyFieldState(Hibernate.unproxy(user), view);
     return view;
   }
 

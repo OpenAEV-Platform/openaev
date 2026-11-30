@@ -182,12 +182,11 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
   /**
    * The agent of a non-default tenant calls with its tenant's service-account token: the {@code
    * AGENT_RUNTIME_ACCESS} capability in that tenant, and no other membership. The capability is
-   * checked in the ambient tenant, which only the prefixed route sets, so that is the route it
-   * calls (the command line the platform builds carries {@code --tenant-id}).
+   * checked in the tenants of the request scope, which is that tenant on every route.
    */
   @Nested
   @WithMockUser
-  @DisplayName("An agent of a non-default tenant, on the prefixed route")
+  @DisplayName("An agent of a non-default tenant")
   class NonDefaultTenant {
 
     /** The tenant of the agent's service account: the caller's only membership. */
@@ -290,19 +289,19 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
 
     @ParameterizedTest(name = "{0} on {1}")
     @MethodSource(UNPREFIXED_CALLS)
-    @DisplayName("is refused on a route that sets no ambient tenant")
-    void given_nonPrefixedRoute_should_refuseAnAgentOfANonDefaultTenant(
+    @DisplayName("is served on the non-prefixed route for an inject of its own tenant")
+    void given_nonPrefixedRoute_should_serveAnAgentOfANonDefaultTenant(
         Endpoint endpoint, Route route) throws Exception {
-      // Arrange: the capability is held in the caller's tenant, and the ambient tenant of this
-      // route is the default one.
+      // Arrange: the capability is held in the caller's tenant only, and the thread of this route
+      // carries no tenant.
       Seeded seeded = inTenant(memberTenant, InjectImplantTenantScopeTest.this::seed);
 
       // Act
       ResultActions result = perform(endpoint, route, memberTenant, seeded);
 
       // Assert
-      result.andExpect(status().isForbidden());
-      assertThat(executionTraceCount(seeded.injectId())).isZero();
+      result.andExpect(status().is2xxSuccessful());
+      assertThat(executionTraceCount(seeded.injectId())).isPositive();
     }
   }
 
@@ -389,10 +388,8 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
 
   /**
    * A caller that holds the runtime capability in two tenants (A and B), with no capability in the
-   * default tenant. Only the prefixed route lets it past {@code @AccessControl}: the non-prefixed
-   * route checks the capability in the ambient tenant, which is the default one, before it looks at
-   * the scope. The scope on the prefixed route is the path tenant, never the union of the
-   * memberships.
+   * default tenant. The capability is checked in the tenants of the request scope: the path tenant
+   * on the prefixed route, the memberships or the tenants the selector names on the other one.
    */
   @Nested
   @WithMockUser
@@ -459,9 +456,9 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
 
     @ParameterizedTest(name = "{0} on {1}")
     @MethodSource(UNPREFIXED_CALLS)
-    @DisplayName("is refused on a route that sets no ambient tenant, even for its own tenant")
-    void given_nonPrefixedRoute_should_refuseBeforeTheScopeIsRead(Endpoint endpoint, Route route)
-        throws Exception {
+    @DisplayName("is served on the non-prefixed route for an inject of one of its tenants")
+    void given_nonPrefixedRoute_should_serveAnInjectOfOneOfItsTenants(
+        Endpoint endpoint, Route route) throws Exception {
       // Arrange
       Seeded seeded = inTenant(tenantB, InjectImplantTenantScopeTest.this::seed);
 
@@ -469,15 +466,15 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
       ResultActions result = perform(endpoint, route, tenantB, seeded);
 
       // Assert
-      result.andExpect(status().isForbidden());
-      assertThat(executionTraceCount(seeded.injectId())).isZero();
+      result.andExpect(status().is2xxSuccessful());
+      assertThat(executionTraceCount(seeded.injectId())).isPositive();
     }
   }
 
   /**
-   * The same caller with the capability in the default tenant too: the ambient tenant of the
-   * non-prefixed route then passes the capability check, and the scope is the whole membership set
-   * (no selector) or the tenant {@code X-Tenant-Ids} names.
+   * The same caller with the capability in the default tenant too: the scope of the non-prefixed
+   * route is the whole membership set (no selector) or the tenant {@code X-Tenant-Ids} names, and
+   * the capability holds in each of them.
    */
   @Nested
   @WithMockUser

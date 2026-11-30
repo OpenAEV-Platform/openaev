@@ -176,11 +176,9 @@ class ServiceAccountRoutesTenantTest extends IntegrationTest {
   }
 
   /**
-   * A service account of a tenant other than the default one is refused with 403 on the
-   * non-prefixed route, before its handler runs: the access check reads the caller's rights in the
-   * ambient tenant, which is the default tenant off the prefixed route, and the account holds none
-   * there. The prefixed route names its tenant and passes. These tests pin that refusal; the change
-   * that makes the access check read the request scope turns them into 200.
+   * A service account of a tenant other than the default one belongs to that tenant only, so the
+   * scope of its requests is that tenant on the non-prefixed route as on the prefixed one: the
+   * access check reads its rights there, and the handler answers with the rows of that tenant.
    */
   @Nested
   @DisplayName("Service accounts of tenant B")
@@ -188,41 +186,47 @@ class ServiceAccountRoutesTenantTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "given the agent account of B on the non-prefixed route should be refused by the access"
-            + " check of the ambient tenant")
-    void given_agentAccountOfBOnTheNonPrefixedRoute_should_beRefusedByTheAmbientAccessCheck()
+        "given the agent account of B on the non-prefixed route should read the installer token"
+            + " of B")
+    void given_agentAccountOfBOnTheNonPrefixedRoute_should_readTheInstallerTokenOfB()
         throws Exception {
       // Arrange
       String token = agentToken(tenantB);
       assertAmbientTenantIsTheDefaultOne();
 
-      // Act & Assert
-      mvc.perform(
-              get(AGENT_URI + INSTALLER_TOKEN_PATH)
-                  .accept(MediaType.TEXT_PLAIN)
-                  .header(HttpHeaders.AUTHORIZATION, bearer(token)))
-          .andExpect(status().isForbidden());
+      // Act
+      String response = installer(token, INSTALLER_TOKEN_PATH);
+
+      // Assert
+      assertThat(response).isEqualTo(token);
     }
 
     @Test
     @DisplayName(
-        "given the collector account of B on the non-prefixed route should be refused by the"
-            + " access check of the ambient tenant")
-    void given_collectorAccountOfBOnTheNonPrefixedRoute_should_beRefusedByTheAmbientAccessCheck()
-        throws Exception {
+        "given the collector account of B on the non-prefixed route should read the rows of B")
+    void given_collectorAccountOfBOnTheNonPrefixedRoute_should_readTheRowsOfB() throws Exception {
       // Arrange
       String token = collectorToken(tenantB);
       Seeded ofB = seed(tenantB);
       assertAmbientTenantIsTheDefaultOne();
 
-      // Act & Assert
-      mvc.perform(get(INJECTS_EXPECTATIONS_URI).header(HttpHeaders.AUTHORIZATION, bearer(token)))
-          .andExpect(status().isForbidden());
+      // Act
+      String response =
+          mvc.perform(
+                  get(INJECTS_EXPECTATIONS_URI).header(HttpHeaders.AUTHORIZATION, bearer(token)))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
       assertAmbientTenantIsTheDefaultOne();
       mvc.perform(
               get(ENDPOINT_URI + "/" + ofB.endpoint())
                   .header(HttpHeaders.AUTHORIZATION, bearer(token)))
-          .andExpect(status().isForbidden());
+          .andExpect(status().isOk());
+
+      // Assert
+      List<String> ids = JsonPath.read(response, "$[*].inject_expectation_id");
+      assertThat(ids).contains(ofB.manual());
     }
 
     @Test

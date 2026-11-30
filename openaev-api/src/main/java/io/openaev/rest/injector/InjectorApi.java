@@ -98,7 +98,7 @@ public class InjectorApi extends RestBehavior {
               required = false)
           @RequestParam(value = "include_next", required = false, defaultValue = "false")
           boolean includeNext) {
-    return injectorService.injectorsOutput(includeNext);
+    return injectorService.injectorsOutput(ctx, includeNext);
   }
 
   @GetMapping({

@@ -739,6 +739,7 @@ public class InjectExportTest extends IntegrationTest {
 
     @Test
     @DisplayName("Returned zip file contains json with correct injects")
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     public void returnedZipFileContainsJsonWithCorrectInjects() throws Exception {
 
       Inject inject = persistInject(createIndividualInjectWrapper("Other inject tag"));

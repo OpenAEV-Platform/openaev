@@ -54,12 +54,13 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Pins the rule in docs/docs/development/tenant-isolation.md: a grant counts in the tenant of the
- * group that holds it, and on the regular (non-prefixed) route the ambient tenant is the default
- * one and is always part of the check, whatever the {@code X-Tenant-Ids} header names or whether it
- * is sent at all. A grant held only through a group of another tenant B therefore never passes on
- * the regular route, with or without a header naming B, while it keeps access on the {@code
- * /api/tenants/B/...} route. A grant held through a platform group counts in every tenant and is
- * unaffected.
+ * group that holds it, and the check holds in each tenant of the request scope. On the regular
+ * (non-prefixed) route that scope is the tenants the {@code X-Tenant-Ids} header names, or with no
+ * header the caller's memberships, narrowed to the default tenant by an endpoint that needs a
+ * single tenant. A grant held only through a group of tenant B therefore passes when the header
+ * names B, as on the {@code /api/tenants/B/...} route, and does not pass when the scope also holds
+ * a tenant where the caller has no grant. A grant held through a platform group counts in every
+ * tenant.
  *
  * <p>The caller is a non-admin, a member of the default tenant and of tenant B, and holds no
  * capability in either: every access below comes from the grant alone.
@@ -67,7 +68,7 @@ import org.springframework.transaction.annotation.Transactional;
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Transactional
 @WithMockUser
-@DisplayName("On the regular route, a tenant-group grant counts only in the ambient tenant")
+@DisplayName("On the regular route, a tenant-group grant counts in the tenants the request selects")
 class GrantTenantRegularPathTest extends IntegrationTest {
 
   private static final String TENANT_IDS_HEADER = "X-Tenant-Ids";
@@ -120,21 +121,19 @@ class GrantTenantRegularPathTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("Header naming B: the grant does not count, the ambient tenant refuses")
-    void given_headerNamingGrantTenant_should_refuseWithAmbientBody() throws Exception {
+    @DisplayName("Header naming B: the grant counts")
+    void given_headerNamingGrantTenant_should_readContract() throws Exception {
       // Arrange
       String contractId = grantedContract();
 
-      // Act
-      MockHttpServletResponse response = perform(nonPrefixedWithHeader(CONTRACT_URI, contractId));
-
-      // Assert
-      assertAmbientRefusal(response);
+      // Act / Assert
+      mvc.perform(nonPrefixedWithHeader(CONTRACT_URI, contractId)).andExpect(status().isOk());
     }
 
+    /** The endpoint needs a single tenant: with no header, the scope is the default tenant. */
     @Test
-    @DisplayName("No selector: the grant does not count, the ambient tenant refuses")
-    void given_noSelector_should_refuseWithAmbientBody() throws Exception {
+    @DisplayName("No selector: the scope is the default tenant, where the grant does not count")
+    void given_noSelector_should_refuseInTheDefaultTenant() throws Exception {
       // Arrange
       String contractId = grantedContract();
 
@@ -142,7 +141,7 @@ class GrantTenantRegularPathTest extends IntegrationTest {
       MockHttpServletResponse response = perform(nonPrefixedNoHeader(CONTRACT_URI, contractId));
 
       // Assert
-      assertAmbientRefusal(response);
+      assertRefusedInEveryTenant(response);
     }
   }
 
@@ -161,22 +160,20 @@ class GrantTenantRegularPathTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("Header naming B: the grant does not count, the ambient tenant refuses")
-    void given_headerNamingGrantTenant_should_refuseWithAmbientBody() throws Exception {
+    @DisplayName("Header naming B: the grant counts")
+    void given_headerNamingGrantTenant_should_readRun() throws Exception {
       // Arrange
       String runId = runBoundToGrantedScenario();
 
-      // Act
-      MockHttpServletResponse response =
-          perform(nonPrefixedWithHeader(AUTONOMOUS_URI + "/{runId}", runId));
-
-      // Assert
-      assertAmbientRefusal(response);
+      // Act / Assert
+      mvc.perform(nonPrefixedWithHeader(AUTONOMOUS_URI + "/{runId}", runId))
+          .andExpect(status().isOk());
     }
 
     @Test
-    @DisplayName("No selector: the grant does not count, the ambient tenant refuses")
-    void given_noSelector_should_refuseWithAmbientBody() throws Exception {
+    @DisplayName(
+        "No selector: the scope also holds the default tenant, where the grant does not count")
+    void given_noSelector_should_refuseWithTheScopeRule() throws Exception {
       // Arrange
       String runId = runBoundToGrantedScenario();
 
@@ -185,7 +182,12 @@ class GrantTenantRegularPathTest extends IntegrationTest {
           perform(nonPrefixedNoHeader(AUTONOMOUS_URI + "/{runId}", runId));
 
       // Assert
-      assertAmbientRefusal(response);
+      assertAll(
+          () -> assertEquals(HttpStatus.FORBIDDEN.value(), response.getStatus(), "refused"),
+          () ->
+              assertTrue(
+                  response.getContentAsString().contains("TENANT_SCOPE_FORBIDDEN"),
+                  "the scope rule in the body"));
     }
 
     private String runBoundToGrantedScenario() {
@@ -346,22 +348,17 @@ class GrantTenantRegularPathTest extends IntegrationTest {
   }
 
   /**
-   * The ambient (default-tenant) refusal from {@code AccessControlAspect.methodRBACVerification}
-   * (openaev-api/src/main/java/io/openaev/aop/ AccessControlAspect.java:149-153): a plain 403 with
-   * no TENANT_SCOPE_FORBIDDEN body. The check in the ambient tenant fails before any other scope
-   * tenant is ever evaluated (grant-service.java :56-57: no grant counts for the default tenant,
-   * since the group holding it is tenant B's, not the default tenant's and not a platform group),
-   * so {@code TenantScopeForbiddenException} (thrown only past that first check, at
-   * AccessControlAspect.java :160) is never reached.
+   * The refusal of a request whose right holds in no tenant of its scope: a plain 403, with no
+   * TENANT_SCOPE_FORBIDDEN body, which marks a scope where the right holds in some tenants.
    */
-  private void assertAmbientRefusal(MockHttpServletResponse response) throws Exception {
+  private void assertRefusedInEveryTenant(MockHttpServletResponse response) throws Exception {
     assertAll(
         () -> assertEquals(HttpStatus.FORBIDDEN.value(), response.getStatus(), "refused"),
-        () -> assertNotNull(response.getErrorMessage(), "the ambient refusal reason"),
+        () -> assertNotNull(response.getErrorMessage(), "the refusal reason"),
         () ->
             assertTrue(
                 response.getErrorMessage().startsWith("Access denied for user"),
-                "the ambient refusal reason"),
+                "the refusal reason"),
         () ->
             assertFalse(
                 response.getContentAsString().contains("TENANT_SCOPE_FORBIDDEN"),
