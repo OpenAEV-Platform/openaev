@@ -1,5 +1,7 @@
 package io.openaev.xtmhub;
 
+import static io.openaev.database.model.TenantXtmHubRegistration.ORGANIZATION_NAME_MAX_LENGTH;
+
 import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
@@ -224,7 +226,7 @@ public class XtmHubService {
     registration.setRegistrationStatus(XtmHubRegistrationStatus.REGISTERED);
     registration.setRegistrationUserId(currentUser.getId());
     registration.setRegistrationUserName(currentUser.getNameOrEmail());
-    registration.setOrganizationName(organizationName);
+    registration.setOrganizationName(truncateOrganizationName(organizationName));
     registration.setLastConnectivityCheck(LocalDateTime.now());
     registration.setConnectivityEmailEligible(true);
     return tenantXtmHubRegistrationRepository.save(registration);
@@ -655,13 +657,21 @@ public class XtmHubService {
     }
     // Same for the organization name: an older or unreachable hub returns none.
     if (checkResult.organizationName() != null) {
-      registration.setOrganizationName(checkResult.organizationName());
+      registration.setOrganizationName(truncateOrganizationName(checkResult.organizationName()));
     }
 
     return tenantXtmHubRegistrationRepository.save(registration);
   }
 
   /** Encapsulates the result of a connectivity check */
+  /** The hub does not bound the name: a longer one would fail the save of the registration. */
+  private static String truncateOrganizationName(String organizationName) {
+    if (organizationName == null || organizationName.length() <= ORGANIZATION_NAME_MAX_LENGTH) {
+      return organizationName;
+    }
+    return organizationName.substring(0, ORGANIZATION_NAME_MAX_LENGTH);
+  }
+
   private record ConnectivityCheckResult(
       XtmHubConnectivityStatus status,
       XtmHubCommercialModel commercialModel,

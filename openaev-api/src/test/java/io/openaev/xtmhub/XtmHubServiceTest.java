@@ -1,5 +1,6 @@
 package io.openaev.xtmhub;
 
+import static io.openaev.database.model.TenantXtmHubRegistration.ORGANIZATION_NAME_MAX_LENGTH;
 import static org.apache.hc.core5.http.HttpHeaders.ACCEPT;
 import static org.apache.hc.core5.http.HttpHeaders.CONTENT_TYPE;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -48,12 +49,15 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.apache.hc.core5.util.Timeout;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
@@ -1271,6 +1275,15 @@ class XtmHubServiceTest {
     }
   }
 
+  /** An organization name from the hub, and the value stored for it. */
+  static Stream<Arguments> organizationNames() {
+    String longest = "a".repeat(ORGANIZATION_NAME_MAX_LENGTH);
+    return Stream.of(
+        Arguments.of("Filigran Workspace", "Filigran Workspace"),
+        Arguments.of(longest, longest),
+        Arguments.of(longest + "b", longest));
+  }
+
   @Nested
   @DisplayName("register")
   class Register {
@@ -1347,9 +1360,12 @@ class XtmHubServiceTest {
       assertThat(captor.getValue().getRegistrationUserName()).isEqualTo("blank@example.com");
     }
 
-    @Test
-    @DisplayName("Should store the name of the XTM Hub organization the platform is registered in")
-    void given_organizationName_should_storeIt() {
+    @ParameterizedTest(name = "organizationName #{index}")
+    @MethodSource("io.openaev.xtmhub.XtmHubServiceTest#organizationNames")
+    @DisplayName(
+        "Should store the name of the XTM Hub organization the platform is registered in, truncated"
+            + " to the column length")
+    void given_organizationName_should_storeIt(String given, String stored) {
       // Arrange
       User user = new User();
       user.setId("user-123");
@@ -1358,13 +1374,13 @@ class XtmHubServiceTest {
       when(tenantXtmHubRegistrationRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
       // Act
-      xtmHubService.register(defaultTenantScope(), "valid-token", "Filigran Workspace");
+      xtmHubService.register(defaultTenantScope(), "valid-token", given);
 
       // Assert
       ArgumentCaptor<TenantXtmHubRegistration> captor =
           ArgumentCaptor.forClass(TenantXtmHubRegistration.class);
       verify(tenantXtmHubRegistrationRepository).save(captor.capture());
-      assertThat(captor.getValue().getOrganizationName()).isEqualTo("Filigran Workspace");
+      assertThat(captor.getValue().getOrganizationName()).isEqualTo(stored);
     }
   }
 
@@ -2363,12 +2379,15 @@ class XtmHubServiceTest {
           .toList();
     }
 
-    @Test
-    @DisplayName("Should store the organization name returned by the single-tenant refresh")
-    void given_hubReturnsOrganizationName_should_storeIt() {
+    @ParameterizedTest(name = "organizationName #{index}")
+    @MethodSource("io.openaev.xtmhub.XtmHubServiceTest#organizationNames")
+    @DisplayName(
+        "Should store the organization name returned by the single-tenant refresh, truncated to the"
+            + " column length")
+    void given_hubReturnsOrganizationName_should_storeIt(String returned, String stored) {
       // Arrange
       givenDefaultTenantRegistration("Old Workspace");
-      whenHubReturnsOrganizationName("\"Filigran Workspace\"");
+      whenHubReturnsOrganizationName("\"%s\"".formatted(returned));
 
       // Act
       TenantXtmHubRegistration result = xtmHubService.refreshConnectivity(defaultTenantScope());
@@ -2377,7 +2396,7 @@ class XtmHubServiceTest {
       assertThat(recordedRefreshQueries())
           .singleElement()
           .satisfies(query -> assertThat(query).contains("organizationName"));
-      assertThat(result.getOrganizationName()).isEqualTo("Filigran Workspace");
+      assertThat(result.getOrganizationName()).isEqualTo(stored);
     }
 
     @ParameterizedTest(name = "organizationName: {0}")

@@ -23,6 +23,8 @@ import org.hibernate.annotations.UuidGenerator;
 // inspector and writes are attributed explicitly by TenantWriteScopeResolver in XtmHubService.
 public class TenantXtmHubRegistration implements TenantBase {
 
+  public static final int ORGANIZATION_NAME_MAX_LENGTH = 255;
+
   @Id
   @Column(name = "registration_id")
   @GeneratedValue(generator = "UUID")
@@ -64,7 +66,7 @@ public class TenantXtmHubRegistration implements TenantBase {
   @JsonProperty("registration_commercial_model")
   private XtmHubCommercialModel commercialModel;
 
-  @Column(name = "registration_organization_name")
+  @Column(name = "registration_organization_name", length = ORGANIZATION_NAME_MAX_LENGTH)
   @JsonProperty("registration_organization_name")
   private String organizationName;
 

@@ -40,7 +40,16 @@ const XtmHubRegisteredSection: React.FC = () => {
         </ExperienceDetailRow>
         {workspace && (
           <ExperienceDetailRow label={t('Workspace')} divider={false}>
-            <Text variant="content-base" data-testid="xtm-hub-workspace">{workspace}</Text>
+            <Text
+              variant="content-base"
+              data-testid="xtm-hub-workspace"
+              style={{
+                textAlign: 'right',
+                overflowWrap: 'anywhere',
+              }}
+            >
+              {workspace}
+            </Text>
           </ExperienceDetailRow>
         )}
       </div>
