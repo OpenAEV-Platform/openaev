@@ -42,7 +42,7 @@ of scope (section 7).
 | A chained step runs one inject per scoped asset (`expandTargetBatches`, block F) | Verified |
 | Markings: a row is visible when **all** of its `marking_ids` are in the reader's expanded set; null or empty = unmarked = visible. The reader's set is the highest order per type, expanded downward | Verified (`Asset.markingIds` javadoc, task2 design, `MarkingDimension`) |
 | **A table is markable when it has a column named exactly `marking_ids` of type `text[]`** (`MarkingFilteringConfig`, schema-driven). It is filtered only when listed in `openaev.marking.active-tables` (and the MARKING flag is on) | Verified |
-| The prod default is `openaev-api/src/main/resources/application.properties:690`: `openaev.marking.active-tables=assets`; the dev profile sets the same value (`application-dev.properties:281`). The test resources pin `assets` too (`src/test/resources/application.properties:254`, several `@TestPropertySource`) | Verified |
+| The prod default is `openaev-api/src/main/resources/application.properties:690`: `openaev.marking.active-tables=assets`; the dev profile sets the same value (`application-dev.properties:281`, a gitignored local file). The test resources pin `assets` too (`src/test/resources/application.properties:254`, several `@TestPropertySource`) | Verified |
 | `MarkingDimension.writePredicate` = `readPredicate`: an update or delete under a restricted clearance only reaches visible rows | Verified |
 | Every `TenantScopedTransaction.execute` / `executeNew` sets `app.current_markings` to the **system clearance** (every marking of the tenant). All attack-path writers use `tenantTx.executeNew(TxCtx.forTenant(...))`; `AttackPathFindingWriter` is raw JDBC, outside the inspector | Verified (`run()` calls `setMarkingScope(systemClearance(resolved))`) |
 | The marking-definition delete scrub (`UPDATE t SET marking_ids = array_remove(...) WHERE COALESCE(marking_ids,'{}') @> ARRAY[?]`) and `isAssigned` loop over `AllTablesWithMarkingIds.tableNames()`, derived from the schema, unconditional: the new columns are covered with no code change. **Only `assets` has an index for that shape**: an expression GIN `idx_assets_marking_ids ON assets USING GIN ((COALESCE(marking_ids,'{}'::text[])))` (`V6_20260921120000000__Mark_assets`). A plain or partial GIN on `marking_ids` would not match the `COALESCE`. The new tables would be scanned in full | Verified |
@@ -110,7 +110,7 @@ asset deletion.
 - [x] **Filter contribution (H9)** (checked 2026-11-30): `ConditionService.fetchFilterContext` (line 1197) already loads the input values of the filter leaf keys (`collectFilterKeyNames`), from the local and the global pool: `loadLocalEntries(..., keys, false, false)` and `loadGlobalEntries(..., keys, false)`, two statements. H9 needs **no separate aggregate query**: once the projections carry `marking_ids`, the contribution is a union over the entries already loaded. Still to confirm in slice 5: where `fetchFilterContext` is called, and what `resolveConditionKeyNames` returns for non-data keys (`EXECUTION_TIME`, `STEP_TEMPLATE_ID`), which carry no marking.
 - [x] **System clearance in the engine path**: `StepEventService.handleReadyStepEvent` runs in `tenantTx.execute`, and `QueueChainingJob` calls `setScopeOnCurrentTransaction`, which also sets the system marking scope (`setMarkingScope(systemClearance(...))`). So `getValidAssets` reads RED assets and their `marking_ids`. Only an evaluation started by an HTTP request (`WorkflowService`, `createReadySteps(step, run, null)`) runs at the caller's clearance: it can only drop RED asset targets (fail-closed), never mislabel, because `workflow_state_entries` is not filtered (H4). A dropped target has no committed hash, so a later evaluation readies it.
 - [x] **`getValidAssets`**: authored scope only (`ALLOWLIST` rules by asset id and by asset group, minus the denylist). No discovered asset, so H12 needs nothing more for ASSET targets.
-- [ ] **The primary-key lookup is filtered** (`findByIdAndSimulationId`): by construction (same inspector, `writePredicate` = `readPredicate`). Not a pre-check: write the test in slice 7, copying `AttackPathGraphServiceExecutionDetailTenantScopeTest`.
+- [x] **The primary-key lookup is filtered** (`findByIdAndSimulationId`): by construction (same inspector, `writePredicate` = `readPredicate`), and tested in `ChainedRunInheritedMarkingTest` (empty for GREEN, present for RED).
 - [x] **Activation** (checked 2026-11-30): the tests pin `assets` themselves, in `src/test/resources/application.properties:254` and in six `@TestPropertySource` classes (`AssetLinkMarkingIsolationTest`, `AssetMarkingIsolationTest`, `PinnedActiveTablesFixtures`, `NotificationMarkingClearanceTenantScopeTest`, `CapabilityDecisionTenantTest`, `InjectVisibleStatusTest`). Changing the prod default at `application.properties:690` (and the dev one at `application-dev.properties:281`) does not affect them. `MarkedTables.restrictTo` throws at startup when a listed table has no `marking_ids` column, so the migration and the config change must land together (slice 1). `PinnedActiveTablesFixtures` guards the tenant list, not the marking list. `openaev.tenant.active-tables` was retired by the rebase (#10015): the tenant inspector gates every tenant table, so the two new tables are tenant-gated from creation, and only `openaev.marking.active-tables` remains a per-table switch. `MarkingCoexistsWithTenantV1Test` changed in that rebase (17 lines) and was not re-read: read it before slice 1. The integration tests of this PR pin the three-table list themselves. Note for reviewers: `MarkingDerivedTables` filters derived tables live from the marked row ("nothing is copied"); this design deliberately differs (stored snapshot, H1) because the attack-path rows have no foreign key to `assets`.
 - [x] **Scrub and `isAssigned` cost** (H15): they scan every new table in full. Keep the `COALESCE` shape (it is the one the `assets` expression GIN index serves); do not rewrite the queries.
 - [x] **Asset deletion code**: nothing outside the attack-path services touches `attackpath_*` (only `StepEventService`, the ingestion, graph and seed services, and the model); no foreign key to `assets`.
@@ -150,24 +150,29 @@ Known limits, to state in the PR description (with a follow-up issue each):
 
 ## 8. Tests and slicing
 
-Integration tests in the style of `ChainedRunDispatchParityTest` (real DB, real GREEN and RED users):
+Tests, in the style of `ChainedRunDispatchParityTest` (real DB, real GREEN and RED users). The end-to-end ones chain the
+real engine components (target expansion, `syncState`, mapper batch, `ready`, `onRun`) and read the graph through a
+request made under the reader's authentication. They live in `ChainedRunMarkingScenario` (shared fixtures),
+`ChainedRunInheritedMarkingTest` (MARKING on, the three attack-path tables pinned on the activation list) and
+`ChainedRunInheritedMarkingFlagOffTest`. Injectors, executors and the HTTP layer are not reproduced.
 
-| Case | Expected |
-|---|---|
-| RED C -> value -> GREEN asset, GREEN reader | No row from C onward in the graph feed; `executionDetail` = 404; no finding node under the green asset |
-| Same, RED reader (control) | Everything, including alerts, remediation, command |
-| GREEN -> RED -> GREEN | The last stage is hidden (H2) |
-| RED scan value gates a GREEN step through a **filter** with a DEFAULT mapper | The GREEN step is hidden (H9) |
-| A RED scan discovers an IP, an external injector then targets it as a MANUAL target | The GREEN reader does not see that step (H12) |
-| Same finding reached by a RED and a GREEN path | The marking is the union after the upsert, and `NULL` never erases it |
-| Same value stored unmarked, then rediscovered by a RED step | The state entry marking becomes `{RED}` (H8) |
-| RED asset deleted, then GREEN reader | Still hidden |
-| Reset by a GREEN user | Rows that inherited a RED marking are removed (system clearance of the writers) |
-| `findByIdAndSimulationId` for a hidden row | Empty, tenant and marking |
-| `workflow_state_entries` in `active-tables` | Guard test fails |
-| MARKING off | Identical to today, no marking stored |
-| Unit: union function | Order per type, empty, null |
-
+| Case | Expected | Test |
+|---|---|---|
+| RED C -> value -> GREEN asset, GREEN reader | No row from C onward in the graph feed; `executionDetail` = 404 | `ChainedRunInheritedMarkingTest` (the finding node under the GREEN asset is not asserted there) |
+| Same, RED reader (control) | Everything | `ChainedRunInheritedMarkingTest` |
+| Marking handed to each step, and stored on the state entry | `{RED}`, `{RED, GREEN}`, `{GREEN}`; the entry is `{RED}` | `ChainedRunInheritedMarkingTest` |
+| GREEN -> RED -> GREEN | The last stage is hidden (H2) | `ChainedRunInheritedMarkingTest` |
+| RED scan value gates a GREEN step through a **filter** | The GREEN step is hidden (H9). Uses a filter with no mapper; a DEFAULT mapper is not tested separately | `ChainedRunInheritedMarkingTest` |
+| A RED scan discovers an IP, a step then targets it as a MANUAL target | The GREEN reader does not see that step (H12). The row is recorded by an agent-based inject on the GREEN asset: the marking is read from the step, not from the shape of the target | `ChainedRunInheritedMarkingTest` |
+| Reset by a GREEN user | Rows that inherited a RED marking are removed (system clearance of the writers) | `ChainedRunInheritedMarkingTest` |
+| `findByIdAndSimulationId` for a hidden row | Empty for GREEN, present for RED | `ChainedRunInheritedMarkingTest` |
+| MARKING off | No marking on a step, a state entry or a row; a GREEN reader sees every row | `ChainedRunInheritedMarkingFlagOffTest` |
+| Same finding reached by a RED and a GREEN path | The marking is the union after the upsert, and `NULL` never erases it | `AttackPathFindingWriterTest` (the writer only: the finding copy of an executed step is not run end to end) |
+| Same value stored unmarked, then rediscovered by a RED step | The state entry marking becomes `{RED}` (H8) | `WorkflowStateEntryRepositoryTest` |
+| `workflow_state_entries` in `active-tables` | Guard test fails | `MarkingActiveTablesGuardTest` (reads `src/main/resources/application.properties`; the dev profile file is gitignored) |
+| Unit: union function | Order, empty, null, blank | `ChainingMarkingsTest` |
+| Batch input carries the consumed marking, the filter marking, and keeps the combo hash | See H2, H9 | `ConditionServiceTest` |
+| RED asset deleted, then GREEN reader | Still hidden | **Not written** (the row carries its marking, so it should hold; no test yet) |
 Slices (each reviewable alone): (1) migration + columns + `active-tables` for the two attack-path tables + guard test;
 (2) union function; (3) state store: merge by union, read side with the side map; (4) engine: `syncState` stamp,
 `tryAddBatch` union, target markings (asset and manual IP, H12), `_chaining_markings` in the step data; (5) filter contribution (H9);
@@ -177,29 +182,30 @@ Slices (each reviewable alone): (1) migration + columns + `active-tables` for th
 **Size**: the schema, the writers and the read side are small. The engine part (side map on the read side, merge by
 union on the state inserts, copy to local states, filter contribution) is the heavy one: L.
 
+**Status (2026-11-30)**: slices 1 to 7 are implemented. Slice 8 (an index) is not: H15 stands.
+
 ## 9. Pre-task checks and scope (2026-11-30)
 
 ### Checks
 
 - **#10005** `feat(findings): chunk 6 connect the finding process to the new management`: may touch the finding ingestion changed in slice 6.
 
-### Files in scope
-
-Paths marked "confirm" come from the brainstorm or a grep and are not opened yet.
+### Files changed (implemented 2026-11-30)
 
 | Area | Files |
 |---|---|
-| New | Migration `V6_<later than 20261129080000000>__Add_marking_ids_to_attack_path_and_workflow_state.java` (three nullable `text[]` columns, rule 5 of `migration.instructions.md` for `workflow_state_entries`); the pure `union` helper (location to decide) and its unit test; integration tests (section 8); guard test (`workflow_state_entries` never in `active-tables`); primary-key lookup test |
-| Model (`openaev-model`) | `AttackPathExecution` and `AttackPathFinding` entities (confirm paths): `marking_ids` field. `WorkflowStateEntry`, `WorkflowStateEntries` (side map), `RawWorkflowStateInput`, `RawWorkflowStateEntry`: carry the marking. `WorkflowStateEntryRepository`: inserts merge by union (H8), native-query justification comments per `orm.instructions.md` |
-| Engine (`openaev-api`) | `WorkflowStateStore` (append and load with markings), `WorkflowStateService.syncState` (stamp global and local deltas), `InjectExecutionStep.processOutputAndStateSync`, `ConditionService` (`tryAddBatch` union, filter contribution from `fetchFilterContext`), `ScopeService` (marking data with the manual targets), `expandTargetBatches` (target contribution, location to confirm), `_chaining_markings` baked in the step data |
-| Attack-path writers | `AttackPathExecutionIngestionService.onRun`, `AttackPathFindingIngestionService.copy` / `copyOutputs`, `AttackPathFindingWriter` (column and union in the conflict branch), `AttackPathCausalSeedService` (signature only) |
-| Config and docs | `application.properties:690` and `application-dev.properties:281` -> `assets,attackpath_execution,attackpath_finding`; `docs/` marking page or a follow-up doc issue; this file |
+| New | Migration `V6_20261130120000000__Add_marking_ids_to_attack_path_and_workflow_state_entries.java` (three nullable `text[]` columns; `lock_timeout` and retry, outside a transaction); `ChainingMarkings` (union, JSON helpers, the `_chaining_markings` key) |
+| Model (`openaev-model`) | `WorkflowStateEntry`, `WorkflowStateEntries` (side map), `RawWorkflowStateInput`, `RawWorkflowStateEntry`, `WorkflowStateEntryRepository` (inserts merge by union, H8) and `AttackPathExecution` (`marking_ids`). The `AttackPathFinding` entity is **not** changed: its rows are written by the raw JDBC writer and read through projections |
+| Engine (`openaev-api`) | `WorkflowStateStore` (append and load with markings), `WorkflowStateService` (`syncState` overload with the marking; the unmarked path calls the plain append as before), `InjectExecutionStep` (bakes `_chaining_markings` into the step data, asset and IP target markings gated on the MARKING feature, `processOutputAndStateSync` passes the marking), `ConditionService` (`tryAddBatch` union, `checkCondition` filter markings), `StepService` (runtime step-data fields). `ScopeService` is **not** changed: the IP markings are read in `expandTargetBatches` with `loadGlobalEntries` |
+| Attack-path writers | `AttackPathExecutionIngestionService.onRun`, `AttackPathFindingIngestionService`, `AttackPathFindingWriter` (`FindingRow` gains `markingIds`; a 10-argument constructor keeps unmarked callers; union in the conflict branch). `AttackPathCausalSeedService` is **not** changed |
+| Config | `application.properties` -> `assets,attackpath_execution,attackpath_finding`. `application-dev.properties` holds the same value locally but is gitignored (`openaev-api/.gitignore`), so it is not in the PR |
+| Not done | `docs/` marking page or a follow-up doc issue (docs-reviewer rule) |
 | Not touched | Frontend, `api-types.d.ts`, search index, `Finding` entity, Findings tab |
-
+| Tests | `ChainingMarkingsTest`, `MarkingActiveTablesGuardTest`, `WorkflowStateEntryRepositoryTest`, `AttackPathFindingWriterTest`, `ConditionServiceTest` (new cases), `ChainedRunMarkingScenario`, `ChainedRunInheritedMarkingTest`, `ChainedRunInheritedMarkingFlagOffTest` |
 ### To settle before coding
 
-1. Link the PR to #9975 (`Closes #9975`)
-2. Read the diffs of #10005 for overlap
+1. Link the PR to #9975 (`Closes #9975`): still to do when the PR is opened.
+2. Read the diffs of #10005 for overlap: **not done**. Slice 6 changes `AttackPathFindingIngestionService`, which that PR may touch.
 
 ## 10. TODO after this issue: a value produced by both a RED and a GREEN asset
 

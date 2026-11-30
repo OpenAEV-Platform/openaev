@@ -89,11 +89,22 @@ public class WorkflowStateStore {
    * {@link #commitExecutionHashes}.
    */
   public void append(String stateId, WorkflowStateEntries delta) {
-    appendInputs(stateId, delta.getInputs());
-    appendCorrelated(stateId, delta.getCorrelated());
+    append(stateId, delta, List.of());
   }
 
-  private void appendInputs(String stateId, List<WorkflowStateEntries.Input> inputs) {
+  /**
+   * Same as {@link #append(String, WorkflowStateEntries)}, stamping {@code markingIds} on every
+   * entry of {@code delta}. An entry already stored takes the union of its marking and this one.
+   */
+  public void append(String stateId, WorkflowStateEntries delta, Collection<String> markingIds) {
+    String[] markings =
+        ChainingMarkings.union(Collections.singletonList(markingIds)).toArray(String[]::new);
+    appendInputs(stateId, delta.getInputs(), markings);
+    appendCorrelated(stateId, delta.getCorrelated(), markings);
+  }
+
+  private void appendInputs(
+      String stateId, List<WorkflowStateEntries.Input> inputs, String[] markings) {
     if (inputs == null || inputs.isEmpty()) {
       return;
     }
@@ -112,11 +123,12 @@ public class WorkflowStateStore {
     }
     if (!keys.isEmpty()) {
       workflowStateEntryRepository.insertInputs(
-          stateId, keys.toArray(String[]::new), values.toArray(String[]::new));
+          stateId, keys.toArray(String[]::new), values.toArray(String[]::new), markings);
     }
   }
 
-  private void appendCorrelated(String stateId, List<WorkflowStateEntries.Correlated> tuples) {
+  private void appendCorrelated(
+      String stateId, List<WorkflowStateEntries.Correlated> tuples, String[] markings) {
     if (tuples == null || tuples.isEmpty()) {
       return;
     }
@@ -124,6 +136,9 @@ public class WorkflowStateStore {
     List<String> values = new ArrayList<>();
     List<String> hashes = new ArrayList<>();
     List<String> types = new ArrayList<>();
+    // A conflict branch cannot touch a row twice in one statement: write each field once, even when
+    // the same tuple is in the delta twice.
+    Set<List<String>> seenFields = new HashSet<>();
     for (WorkflowStateEntries.Correlated tuple : tuples) {
       if (tuple.getValues() == null) {
         continue;
@@ -138,6 +153,9 @@ public class WorkflowStateStore {
       // Must stay consistent with the hash computed by the JSONB conversion migration.
       String hash = ChainingHashUtils.hashTuple(pairs);
       for (WorkflowStateEntries.Pair pair : pairs) {
+        if (!seenFields.add(List.of(hash, pair.key(), pair.value()))) {
+          continue;
+        }
         keys.add(pair.key());
         values.add(pair.value());
         hashes.add(hash);
@@ -150,7 +168,8 @@ public class WorkflowStateStore {
           keys.toArray(String[]::new),
           values.toArray(String[]::new),
           hashes.toArray(String[]::new),
-          types.toArray(String[]::new));
+          types.toArray(String[]::new),
+          markings);
     }
   }
 
@@ -188,16 +207,27 @@ public class WorkflowStateStore {
       for (RawWorkflowStateInput row :
           workflowStateEntryRepository.findInputs(stateId, distinctKeys)) {
         view.getInputByKey(row.getEntryKey()).getValues().add(row.getEntryValue());
+        view.putMarking(
+            row.getEntryKey(),
+            row.getEntryValue(),
+            row.getMarkingIds() == null ? null : Arrays.asList(row.getMarkingIds()));
       }
       if (withCorrelated) {
         List<String> candidateHashes =
             workflowStateEntryRepository.findCorrelationHashesHoldingKeys(stateId, distinctKeys);
         if (!candidateHashes.isEmpty()) {
-          view.getCorrelated()
-              .addAll(
-                  toTuples(
-                      workflowStateEntryRepository.findCorrelatedByHashes(
-                          stateId, candidateHashes.toArray(String[]::new))));
+          List<RawWorkflowStateEntry> rows =
+              workflowStateEntryRepository.findCorrelatedByHashes(
+                  stateId, candidateHashes.toArray(String[]::new));
+          view.getCorrelated().addAll(toTuples(rows));
+          rows.forEach(
+              row ->
+                  view.putMarking(
+                      row.getEntryKey(),
+                      row.getEntryValue(),
+                      row.getMarkingIds() == null
+                          ? null
+                          : Arrays.asList(row.getMarkingIds().split(","))));
         }
       }
     }

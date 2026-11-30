@@ -782,7 +782,8 @@ public class StepService {
           "inject_trigger_now_date",
           "inject_expectations_drift_dismissed",
           "inject_depends_on",
-          "_chaining_target");
+          "_chaining_target",
+          ChainingMarkings.KEY);
 
   /**
    * Rewrites the owning object of a {@code step_data} blob and strips its execution artefacts.
