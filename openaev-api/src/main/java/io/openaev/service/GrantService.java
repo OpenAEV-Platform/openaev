@@ -8,7 +8,6 @@ import io.openaev.database.model.Grant.GRANT_TYPE;
 import io.openaev.database.model.Group;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.*;
-import jakarta.annotation.Nullable;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.util.ArrayList;
@@ -87,7 +86,7 @@ public class GrantService {
       @NotNull final GRANT_TYPE grantType) {
     String tenantId = user.scopedTenantId();
     if (tenantId == null) {
-      return hasGrant(resourceId, user, null, grantType);
+      return hasPlatformGrant(resourceId, user, grantType);
     }
     return tenantTx.executeOnCurrentTransaction(
         TxCtx.forTenant(tenantId), () -> hasGrant(resourceId, user, tenantId, grantType));
@@ -96,10 +95,22 @@ public class GrantService {
   private boolean hasGrant(
       @NotBlank final String resourceId,
       @NotNull final User user,
-      @Nullable final String tenantId,
+      @NotBlank final String tenantId,
       @NotNull final GRANT_TYPE grantType) {
     return this.grantRepository.existsByUserIdAndGroupTenantAndResourceIdAndNameIn(
         user.getId(), tenantId, resourceId, grantType.andHigher());
+  }
+
+  /**
+   * The grant lookup of a view of platform rights, which holds no tenant: only a platform group
+   * counts. Platform group rows carry no tenant, so a scope that names no tenant reads them.
+   */
+  private boolean hasPlatformGrant(
+      @NotBlank final String resourceId,
+      @NotNull final User user,
+      @NotNull final GRANT_TYPE grantType) {
+    return this.grantRepository.existsByUserIdAndGroupTenantAndResourceIdAndNameIn(
+        user.getId(), null, resourceId, grantType.andHigher());
   }
 
   /**
