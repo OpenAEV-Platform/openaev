@@ -376,6 +376,41 @@ class PhishingTrackingRoutesTenantTest extends IntegrationTest {
   }
 
   @Nested
+  @DisplayName("Connections held by the tracking routes")
+  class TrackingRouteConnections {
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"open", "click", "page", "submit"})
+    @DisplayName("given a known token, should hold one connection at a time")
+    void given_knownToken_should_holdOneConnectionAtATime(String route) throws Exception {
+      // Arrange: a landing page that captures nothing, so the submission writes the tracking row
+      // only
+      jdbc.update(
+          "UPDATE phishing_landing_pages SET phishing_landing_page_capture_submitted_data = false"
+              + " WHERE tenant_id = ?",
+          b.tenant());
+      MockHttpServletRequestBuilder request =
+          switch (route) {
+            case "open" -> tracking("/o/{token}", b.tenant(), b.token());
+            case "click" -> tracking("/c/{token}", b.tenant(), b.token());
+            case "page" -> tracking("/page/{token}", b.tenant(), b.token());
+            default ->
+                post(PHISHING_TRACKING_URI + "/{tenantId}/s/{token}", b.tenant(), b.token())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(CREDENTIALS);
+          };
+      ConnectionWatchTestConfig.reset();
+
+      // Act
+      mvc.perform(request.header("User-Agent", HUMAN_USER_AGENT))
+          .andExpect(result -> assertThat(result.getResponse().getStatus()).isIn(200, 302));
+
+      // Assert
+      assertThat(ConnectionWatchTestConfig.peakOnThisThread()).isEqualTo(1);
+    }
+  }
+
+  @Nested
   @DisplayName("Repeated submissions on one token")
   class RepeatedSubmissions {
 
