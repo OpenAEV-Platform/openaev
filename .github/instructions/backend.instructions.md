@@ -167,7 +167,7 @@ public Page<{Entity}Output> search(...) { return service.search(input).map({Enti
 - Names: PascalCase classes, camelCase methods and fields
 - `Optional` for a value that may be absent; null-check external inputs
 - Prefer `final` fields and unmodifiable collections, except entity collections (see Hibernate)
-- Use descriptive method names, starting with a verb appropriate for the method's action (e.g. filter-, get-, delete-, ...)
+- Use descriptive method names, starting with a verb appropriate for the method's action (e.g. filter-, get-, delete-, ...). Exception: conversion methods that map an object of a class onto an object of another may be named with to- or from- prefixes ("to object", "from object"), e.g. toInject, fromEmail, etc... these method names do not need to contain a verb. Note it is OK for such methods to still be named after the general recommendation to use action verbs e.g. use a prefix like convert-.
 
 ## Code Comments
 
