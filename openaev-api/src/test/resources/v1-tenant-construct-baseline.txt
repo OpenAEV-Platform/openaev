@@ -54,34 +54,21 @@ io.openaev.importer.V1_DataImporter#rewriteInjectInjector | TenantContext.getCur
 io.openaev.importer.V1_DataImporter#shouldResolveContractFromStepData | TenantContext.getCurrentTenant | 1 | import and export read the ambient tenant as the target tenant
 io.openaev.importer.V1_DataImporter#upsertDomainFromNode | TenantContext.getCurrentTenant | 1 | import and export read the ambient tenant as the target tenant
 io.openaev.jsonapi.GenericJsonApiImporter#handleImportEntity | AmbientTenantBridge.callInTenant | 1 | write path aligns the ambient tenant on the write tenant for v1 tables
-io.openaev.processor.MigrationProcessor#init | TenantContext.setCurrentTenant | 1 | background job sets the ambient tenant of each item for v1 writes
 io.openaev.rest.document.DocumentApi#updateDocumentInformation | AmbientTenantBridge.callInTenant | 1 | write path aligns the ambient tenant on the write tenant for v1 tables
 io.openaev.rest.document.DocumentApi#uploadDocument | AmbientTenantBridge.callInTenantChecked | 1 | write path aligns the ambient tenant on the write tenant for v1 tables
 io.openaev.rest.document.DocumentService#upsert | AmbientTenantBridge.callInTenantChecked | 1 | write path aligns the ambient tenant on the write tenant for v1 tables
 io.openaev.rest.exercise.service.ExerciseService#exercise | TenantContext.getCurrentTenant | 1 | simulation and chaining services read the ambient tenant as the request tenant
 io.openaev.rest.inject.SimulationInjectApi#executeInject | AmbientTenantBridge.callInTenant | 1 | write path aligns the ambient tenant on the write tenant for v1 tables
-io.openaev.rest.reporting.service.PlaywrightReportingRenderer#execute | TenantContext.clearCurrentTenant | 1 | background job sets the ambient tenant of each item for v1 writes
-io.openaev.rest.reporting.service.PlaywrightReportingRenderer#execute | TenantContext.setCurrentTenant | 1 | background job sets the ambient tenant of each item for v1 writes
-io.openaev.rest.reporting.service.PlaywrightReportingRenderer#submit | TenantContext.clearCurrentTenant | 1 | background job sets the ambient tenant of each item for v1 writes
-io.openaev.rest.reporting.service.PlaywrightReportingRenderer#submit | TenantContext.setCurrentTenant | 1 | background job sets the ambient tenant of each item for v1 writes
-io.openaev.rest.reporting.service.ReportingScheduleService#executeSchedule | TenantContext.clearCurrentTenant | 1 | background job sets the ambient tenant of each item for v1 writes
-io.openaev.rest.reporting.service.ReportingScheduleService#executeSchedule | TenantContext.setCurrentTenant | 1 | background job sets the ambient tenant of each item for v1 writes
 io.openaev.rest.scenario.ScenarioApi#createScenarioWithInjectorContracts | AmbientTenantBridge.callInTenant | 1 | write path aligns the ambient tenant on the write tenant for v1 tables
 io.openaev.rest.scenario.ScenarioApi#updateScenariosWithInjectorContracts | AmbientTenantBridge.callInTenant | 1 | write path aligns the ambient tenant on the write tenant for v1 tables
 io.openaev.rest.security.SecurityExpression#isExercisePlayer | TenantContext.getCurrentTenant | 1 | authorization and entity state read the ambient tenant as the request tenant
 io.openaev.rest.security.SecurityExpression#isSimulationObserver | TenantContext.getCurrentTenant | 1 | authorization and entity state read the ambient tenant as the request tenant
 io.openaev.rest.security.SecurityExpression#isSimulationPlanner | TenantContext.getCurrentTenant | 1 | authorization and entity state read the ambient tenant as the request tenant
-io.openaev.scheduler.jobs.SecurityCoverageJob#execute | TenantContext.clearCurrentTenant | 1 | background job sets the ambient tenant of each item for v1 writes
-io.openaev.scheduler.jobs.SecurityCoverageJob#execute | TenantContext.setCurrentTenant | 1 | background job sets the ambient tenant of each item for v1 writes
 io.openaev.search.FullTextSearchService#searchSpecification | TenantContext.getCurrentTenant | 1 | service default reads the ambient tenant as the request tenant
 io.openaev.service.LogService#buildBaseAuditLog | TenantContext.getCurrentTenant | 1 | service default reads the ambient tenant as the request tenant
 io.openaev.service.PermissionService#checkedResource | AmbientTenantBridge.callInTenant | 1 | authorization aligns the ambient tenant on the resource tenant before checking
 io.openaev.service.PermissionService#inTenant | AmbientTenantBridge.callInTenant | 1 | authorization aligns the ambient tenant on the resource tenant before checking
 io.openaev.service.catalog.event.CatalogAutoInstallListener#onReleaseApplied | AmbientTenantBridge.callInTenant | 1 | write path aligns the ambient tenant on the write tenant for v1 tables
 io.openaev.service.connector_instances.ConnectorInstanceService#getConnectorInstancesInMemoryByConnectorType | TenantContext.getCurrentTenant | 1 | service default reads the ambient tenant as the request tenant
-io.openaev.service.stix.SecurityCoverageService#handleSecurityCoverageProcessing | TenantContext.clearCurrentTenant | 1 | background job sets the ambient tenant of each item for v1 writes
-io.openaev.service.stix.SecurityCoverageService#handleSecurityCoverageProcessing | TenantContext.getCurrentTenant | 1 | background job saves the ambient tenant to restore it after the item
-io.openaev.service.stix.SecurityCoverageService#handleSecurityCoverageProcessing | TenantContext.hasCurrentTenant | 1 | background job saves the ambient tenant to restore it after the item
-io.openaev.service.stix.SecurityCoverageService#handleSecurityCoverageProcessing | TenantContext.setCurrentTenant | 2 | background job sets the ambient tenant of each item for v1 writes
 io.openaev.service.threat_arsenal.ThreatArsenalService#bulkDelete | AmbientTenantBridge.callInTenant | 1 | write path aligns the ambient tenant on the write tenant for v1 tables
 io.openaev.utils.TxCtxScopeUtils#requestReadScope | TenantContext.getCurrentTenant | 1 | request read scope falls back to the ambient tenant without a header

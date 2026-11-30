@@ -71,9 +71,7 @@ public class ManagerFactory implements DependenciesManager {
    *
    * <p>Also registers all built-in connectors (injectors, executor) for the new tenant: {@link
    * ManagerCreator#createManager} joins the surrounding tenant-creation transaction ({@code
-   * REQUIRED} propagation), so the registration rolls back with it. {@link
-   * io.openaev.context.TenantContext} is already set to the new tenant by {@link
-   * io.openaev.service.tenants.TenantService} before this method is called.
+   * REQUIRED} propagation), so the registration rolls back with it.
    */
   @Override
   public void createDependencyForTenant(Tenant tenant) {

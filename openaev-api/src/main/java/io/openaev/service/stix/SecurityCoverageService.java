@@ -14,8 +14,8 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.aop.lock.Lock;
 import io.openaev.aop.lock.LockResourceType;
 import io.openaev.config.OpenAEVConfig;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
+import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.ScenarioRepository;
 import io.openaev.database.repository.SecurityCoverageRepository;
@@ -130,36 +130,23 @@ public class SecurityCoverageService {
                       + " security_coverages.tenant_id is NOT NULL. The caller must resolve a"
                       + " single tenant for this bundle.");
         };
-    // The scenario takes its coverage's tenant explicitly. TenantBaseListener stamps a row written
-    // with no tenant from TenantContext, which TenantInterceptor sets only on the
-    // /api/tenants/{tenantId}/ route: the resolved tenant is set on TenantContext for this
-    // transaction, so a row of the bundle written with no tenant takes it on both routes. Removing
-    // the bridge belongs to the v1 exit.
-    String previousTenant =
-        TenantContext.hasCurrentTenant() ? TenantContext.getCurrentTenant() : null;
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      // Telemetry: one CTI security coverage bundle processed (attempts semantics).
-      resultsMetricCollector.recordSecurityCoverageProcessed();
-      String bundleHash = md5Hex(bundle.toStix(objectMapper).toString());
+    // Every row of the bundle names this tenant. The request's entity events take it too: on the
+    // non-prefixed route the thread's tenant is the default one.
+    BaseEvent.attributeRequestEventsTo(tenantId, Base.class);
+    // Telemetry: one CTI security coverage bundle processed (attempts semantics).
+    resultsMetricCollector.recordSecurityCoverageProcessed();
+    String bundleHash = md5Hex(bundle.toStix(objectMapper).toString());
 
-      SecurityCoverage securityCoverage =
-          buildSecurityCoverageFromStix(
-              securityCoverageObj, bundle, securityCoverageStixId, bundleHash, tenantId);
-      Scenario scenario = buildScenarioFromSecurityCoverage(ctx, securityCoverage);
-      // Telemetry: a scenario was generated from the coverage.
-      resultsMetricCollector.recordCoverageScenarioGenerated();
+    SecurityCoverage securityCoverage =
+        buildSecurityCoverageFromStix(
+            securityCoverageObj, bundle, securityCoverageStixId, bundleHash, tenantId);
+    Scenario scenario = buildScenarioFromSecurityCoverage(ctx, securityCoverage);
+    // Telemetry: a scenario was generated from the coverage.
+    resultsMetricCollector.recordCoverageScenarioGenerated();
 
-      // FIXME: extract this behaviour into an async worker
-      pushSecurityCoverageBundleWithExternalURI(scenario);
-      return scenario;
-    } finally {
-      if (previousTenant == null) {
-        TenantContext.clearCurrentTenant();
-      } else {
-        TenantContext.setCurrentTenant(previousTenant);
-      }
-    }
+    // FIXME: extract this behaviour into an async worker
+    pushSecurityCoverageBundleWithExternalURI(scenario);
+    return scenario;
   }
 
   /**
@@ -542,9 +529,12 @@ public class SecurityCoverageService {
    * also pushes bundles to OpenCTI over HTTP): holding a pooled JDBC connection across external
    * network calls exhausted the Hikari pool in production. Jobs may arrive detached, so the
    * simulation is re-read within this transaction before navigating its lazy associations.
+   *
+   * @param ctx the scope the simulations of the send jobs are read in
    */
   @Transactional(readOnly = true)
-  public Bundle createBundleFromSendJobs(List<SecurityCoverageSendJob> securityCoverageSendJobs)
+  public Bundle createBundleFromSendJobs(
+      TxCtx ctx, List<SecurityCoverageSendJob> securityCoverageSendJobs)
       throws ParsingException, JsonProcessingException {
     List<ObjectBase> objects = new ArrayList<>();
     for (SecurityCoverageSendJob securityCoverageSendJob : securityCoverageSendJobs) {
@@ -554,7 +544,7 @@ public class SecurityCoverageService {
       // Re-attach: the job entity may come from a closed session (the scheduler loads jobs
       // outside a transaction). Lazy navigation on a detached Exercise would throw.
       Exercise simulation =
-          exerciseService.exercise(securityCoverageSendJob.getSimulation().getId());
+          exerciseService.exercise(ctx, securityCoverageSendJob.getSimulation().getId());
       if (simulation.getSecurityCoverage() == null) {
         continue;
       }
