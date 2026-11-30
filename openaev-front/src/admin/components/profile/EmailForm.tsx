@@ -1,5 +1,5 @@
+import { Button } from '@filigran/design-system';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Button } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { type FunctionComponent, type SyntheticEvent, useEffect } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
@@ -50,6 +50,7 @@ const EmailForm: FunctionComponent<UserFormProps> = ({
   return (
     <FormProvider {...methods}>
       <form
+        noValidate
         id="emailForm"
         onSubmit={handleSubmitWithoutPropagation}
         style={{
@@ -61,13 +62,12 @@ const EmailForm: FunctionComponent<UserFormProps> = ({
       >
         <TextFieldController required type="password" name="user_current_password" label={t('Current password')} />
         <TextFieldController required name="user_email" label={t('Email')} />
-        <div>
-          <Button
-            variant="contained"
-            color="primary"
-            type="submit"
-            disabled={!isValid || isSubmitting}
-          >
+        <div style={{
+          display: 'flex',
+          justifyContent: 'flex-end',
+        }}
+        >
+          <Button type="submit" size="sm" disabled={!isValid || isSubmitting}>
             {t('Update')}
           </Button>
         </div>
