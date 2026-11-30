@@ -51,9 +51,30 @@ public class ManagerCreator {
    * setScopeOnCurrentTransaction} only sets the GUC on the transaction already open here — it never
    * opens a new one, so it can't break tenant-creation's need to see the still-uncommitted {@code
    * Tenant} row, and it's a safe no-op re-assertion for callers that were already correctly scoped.
+   *
+   * <p>The scope and the clearance of the joined transaction are put back when the initialization
+   * ends: a request scoped to several tenants creates the managers it has not cached yet in the
+   * middle of its work, and the reads that follow see every tenant of its scope.
    */
   @Transactional
   public Manager createManager(@NotBlank final String tenantId) {
+    try (TenantScopedTransaction.CapturedScope ignored =
+        tenantTx.captureScopeOfCurrentTransaction()) {
+      return initializeManager(tenantId);
+    }
+  }
+
+  /**
+   * Same as {@link #createManager} for the tenant being created: like each step of the tenant's
+   * onboarding, it leaves the creation's transaction on the new tenant, which the steps that follow
+   * read and write in.
+   */
+  @Transactional
+  public Manager createManagerOfNewTenant(@NotBlank final String tenantId) {
+    return initializeManager(tenantId);
+  }
+
+  private Manager initializeManager(final String tenantId) {
     tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(tenantId));
     try {
       if (!TransactionSynchronizationManager.isCurrentTransactionReadOnly()) {

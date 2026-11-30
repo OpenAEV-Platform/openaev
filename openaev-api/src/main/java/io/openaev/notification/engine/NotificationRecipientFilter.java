@@ -80,9 +80,10 @@ public class NotificationRecipientFilter {
       // tenant, whatever tenant is ambient on this engine thread.
       return permissionService.holdsInTenant(
           tenantId,
-          () ->
+          user,
+          recipient ->
               permissionService.hasPermissionInTenant(
-                  ctx, user, entityId, entry.getAccessResourceType(), Action.READ));
+                  ctx, recipient, entityId, entry.getAccessResourceType(), Action.READ));
     } catch (Exception e) {
       log.debug(
           "Notification recipient {} dropped: READ on {} {} could not be checked",

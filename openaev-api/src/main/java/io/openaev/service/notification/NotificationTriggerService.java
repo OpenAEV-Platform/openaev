@@ -164,10 +164,11 @@ public class NotificationTriggerService {
     boolean allowed =
         permissionService.holdsInTenant(
             tenantId,
-            () ->
+            currentUser,
+            caller ->
                 permissionService.hasPermissionInTenant(
                     TxCtx.forTenant(tenantId),
-                    currentUser,
+                    caller,
                     null,
                     entry.getAccessResourceType(),
                     Action.SEARCH));

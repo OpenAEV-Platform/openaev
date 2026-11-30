@@ -160,7 +160,7 @@ public class GraphExplorationApi extends RestBehavior {
   }
 
   private static Set<String> scope(TxCtx ctx) {
-    return TxCtxScopeUtils.requestReadScope(ctx);
+    return TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
   }
 
   private static GraphNodeType type(String value) {

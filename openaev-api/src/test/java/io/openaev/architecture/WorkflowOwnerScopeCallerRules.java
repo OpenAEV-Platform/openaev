@@ -9,7 +9,6 @@ import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
-import io.openaev.aop.AccessControlAspect;
 import io.openaev.config.security.SecurityService;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.integration.ManagerCreator;
@@ -22,7 +21,6 @@ import io.openaev.rest.injector_contract.InjectorContractService;
 import io.openaev.runner.InitAdminCommandLineRunner;
 import io.openaev.scheduler.TenantScopedJobRunner;
 import io.openaev.scheduler.jobs.QueueChainingJob;
-import io.openaev.search.FullTextSearchService;
 import io.openaev.service.GrantService;
 import io.openaev.service.PermissionService;
 import io.openaev.service.ScenarioToExerciseService;
@@ -53,11 +51,9 @@ import java.util.function.Predicate;
  *       injector contract. That is safe only when the caller was granted that owner before passing
  *       it, so the callers of {@link WorkflowOwnerScope} are an allowlist, each with the check the
  *       owner it passes went through. {@link CallerRightsInTenant} passes the ambient tenant of the
- *       user it is given. Only the allowlist of {@link #CALLER_RIGHTS_LOADERS} calls it, and only
- *       the allowlist of {@link #AMBIENT_CALLER_READERS} calls {@link
- *       PermissionService#callerInAmbientTenant}, which passes it the user it is given. No rule
- *       checks that user: the callers of the {@link PermissionService} methods that pass on a
- *       caller are not followed.
+ *       user it is given. Only the allowlist of {@link #CALLER_RIGHTS_LOADERS} calls it. No rule
+ *       checks that user: the callers of the {@link PermissionService} methods that pass on a user
+ *       are not followed.
  *   <li>{@link TenantScopedTransaction#setScopeOnCurrentTransaction} sets the scope for the rest of
  *       the transaction. Its direct callers are a baseline, each with the scope it sets and where
  *       that scope comes from. The baseline shrinks when a caller is converted off it, and grows
@@ -146,10 +142,10 @@ final class WorkflowOwnerScopeCallerRules {
    * call left is removed in the same change.
    *
    * <p>"The request scope" below is the tenant scope of the request's {@code TxCtx}, read by {@code
-   * TxCtxScopeUtils#requestReadScope}: the path tenant on the {@code /api/tenants/{tenantId}}
-   * route, the {@code X-Tenant-Ids} selector or the caller's memberships on the non-prefixed route,
-   * and the ambient tenant when that scope is empty. "The ambient tenant" is the v1 thread-local
-   * {@link io.openaev.context.TenantContext#getCurrentTenant()}: the path tenant on the {@code
+   * TxCtxScopeUtils#tenantIdsFromHTTPCtx}: the path tenant on the {@code /api/tenants/{tenantId}}
+   * route, the {@code X-Tenant-Ids} selector or the caller's memberships on the non-prefixed route.
+   * "The ambient tenant" is the v1 thread-local {@link
+   * io.openaev.context.TenantContext#getCurrentTenant()}: the path tenant on the {@code
    * /api/tenants/{tenantId}} route, which {@code TenantInterceptor} sets once it has checked the
    * caller's membership of it, and the default tenant on the non-prefixed route, which sets it from
    * neither the caller's scope nor an {@code X-Tenant-Ids} header.
@@ -206,9 +202,6 @@ final class WorkflowOwnerScopeCallerRules {
               + " query's explicit tenant parameter and the scope it runs under always agree, for"
               + " a grant held through a group of a tenant the request's own scope does not hold");
 
-  /** The method of {@link PermissionService} that reaches {@link CallerRightsInTenant}. */
-  static final String AMBIENT_CALLER_METHOD = "callerInAmbientTenant";
-
   /**
    * The classes allowed to call {@link CallerRightsInTenant}, each with the user it passes. {@link
    * CallerRightsInTenant} itself is allowed too. Every entry must call it.
@@ -216,26 +209,8 @@ final class WorkflowOwnerScopeCallerRules {
   static final Map<Class<?>, String> CALLER_RIGHTS_LOADERS =
       Map.of(
           PermissionService.class,
-          AMBIENT_CALLER_METHOD
-              + " and withRolesInAmbientTenant pass the user they are given, whose rights or"
-              + " groups in the ambient tenant the scope of the request does not hold");
-
-  /**
-   * The classes allowed to call {@link PermissionService#callerInAmbientTenant}, each with the user
-   * it passes. Every entry must call it. The callers of the {@link PermissionService} methods that
-   * call it are not followed.
-   */
-  static final Map<Class<?>, String> AMBIENT_CALLER_READERS =
-      Map.of(
-          AccessControlAspect.class,
-          "the endpoint check passes the request's principal, read by"
-              + " UserService#currentUser, and the request's TxCtx",
-          PermissionService.class,
-          "holdsInScope and decideInEachTenant pass the caller and the TxCtx they are given;"
-              + " their own callers are not followed",
-          FullTextSearchService.class,
-          "the capability checks of the search pass the principal, read by"
-              + " UserService#currentUser, and the request's TxCtx");
+          "withRolesInAmbientTenant passes the user it is given, whose groups in the ambient"
+              + " tenant the scope of the request does not hold");
 
   private WorkflowOwnerScopeCallerRules() {}
 
@@ -264,34 +239,6 @@ final class WorkflowOwnerScopeCallerRules {
     Set<String> callers = callers(classes, WorkflowOwnerScopeCallerRules::reachesCallerRights);
     callers.remove(CallerRightsInTenant.class.getName());
     return callers;
-  }
-
-  /** {@link PermissionService#callerInAmbientTenant} is called only from the reasoned allowlist. */
-  static ArchRule ambientCallerReadOnlyFrom(Set<String> allowedCallers) {
-    Set<String> allowed = new TreeSet<>(allowedCallers);
-    allowed.add(PermissionService.class.getName());
-    return classes()
-        .should(
-            notAccessOutside(
-                "not call PermissionService."
-                    + AMBIENT_CALLER_METHOD
-                    + " outside the reasoned allowlist",
-                WorkflowOwnerScopeCallerRules::readsTheAmbientCaller,
-                allowed))
-        .because(
-            AMBIENT_CALLER_METHOD
-                + " loads the user it is given in the ambient tenant, outside the scope of the"
-                + " request");
-  }
-
-  /** The allowlist of {@link PermissionService#callerInAmbientTenant} as class names. */
-  static Set<String> ambientCallerReaderNames() {
-    return namesOf(AMBIENT_CALLER_READERS);
-  }
-
-  /** The top-level classes among {@code classes} that call it. */
-  static Set<String> ambientCallerReaders(JavaClasses classes) {
-    return callers(classes, WorkflowOwnerScopeCallerRules::readsTheAmbientCaller);
   }
 
   private static Set<String> namesOf(Map<Class<?>, String> reasoned) {
@@ -410,11 +357,6 @@ final class WorkflowOwnerScopeCallerRules {
 
   static boolean reachesCallerRights(JavaCodeUnitAccess<?> access) {
     return access.getTargetOwner().isAssignableTo(CallerRightsInTenant.class);
-  }
-
-  static boolean readsTheAmbientCaller(JavaCodeUnitAccess<?> access) {
-    return AMBIENT_CALLER_METHOD.equals(access.getName())
-        && access.getTargetOwner().isAssignableTo(PermissionService.class);
   }
 
   // A lambda or a nested class belongs to the top-level class that declares it.

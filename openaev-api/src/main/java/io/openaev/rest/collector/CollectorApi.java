@@ -68,7 +68,8 @@ public class CollectorApi extends RestBehavior {
               mediaType = "application/json",
               array = @ArraySchema(schema = @Schema(implementation = CollectorOutput.class))))
   // TxCtx is resolved from the request and applied by the transaction aspect; it scopes this read
-  // to the caller's tenants. The handler does not use it directly.
+  // to the caller's tenants, and names the tenants whose in-memory instances describe the
+  // collectors.
   public Iterable<CollectorOutput> collectors(
       TxCtx ctx,
       @Parameter(
@@ -77,7 +78,7 @@ public class CollectorApi extends RestBehavior {
               required = false)
           @RequestParam(value = "include_next", required = false, defaultValue = "false")
           boolean includeNext) {
-    return collectorService.collectorsOutput(includeNext);
+    return collectorService.collectorsOutput(ctx, includeNext);
   }
 
   private Collector applyCollectorUpdate(

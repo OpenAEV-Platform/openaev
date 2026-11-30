@@ -235,7 +235,7 @@ public class InjectorContractService implements DependenciesManager {
     String tenantId =
         stepRepository
             .findWorkflowTenantIdIfReferencesInjectorContract(
-                workflowId, injectorContractId, TxCtxScopeUtils.requestReadScope(ctx))
+                workflowId, injectorContractId, TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx))
             .orElseThrow(() -> new ElementNotFoundException("Threat arsenal item not found"));
     return injectorContractInTenant(injectorContractId, tenantId);
   }

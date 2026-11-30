@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -25,7 +24,6 @@ import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Tenant;
-import io.openaev.database.model.User;
 import io.openaev.database.repository.RoleRepository;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.rest.role.form.RoleInput;
@@ -38,7 +36,6 @@ import java.sql.ResultSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicReference;
 import org.hibernate.Session;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -265,28 +262,14 @@ class DualScopeRolesActivationTest extends IntegrationTest {
     }
 
     /**
-     * The plain route checks the rights of the caller in the default tenant as well as in the
-     * tenants of the scope. The caller holds them in the default tenant through a role of the
-     * default tenant, a row outside the scope of A that the check reads in the default tenant's
-     * scope, and in A through its role of A.
+     * The plain route checks the rights of the caller in the tenants of the scope, A here, on the
+     * caller the request loaded: it does not load the caller again in the default tenant.
      */
     @Test
     @DisplayName("given_aListSelectingAByHeader_should_returnTheTenantRolesOfAOnly")
     void given_aListSelectingAByHeader_should_returnTheTenantRolesOfAOnly() throws Exception {
       // Arrange
       givenNoAmbientTenant();
-      AtomicReference<String> ambientTenantOfTheLoad = new AtomicReference<>();
-      AtomicReference<Set<Capability>> loadedCapabilities = new AtomicReference<>();
-      doAnswer(
-              invocation -> {
-                User caller = invocation.getArgument(0);
-                ambientTenantOfTheLoad.set(caller.scopedTenantId());
-                User loaded = (User) invocation.callRealMethod();
-                loadedCapabilities.set(loaded.getCapabilities());
-                return loaded;
-              })
-          .when(callerRightsInTenant)
-          .loadInAmbientTenant(any());
 
       // Act
       String response =
@@ -300,11 +283,7 @@ class DualScopeRolesActivationTest extends IntegrationTest {
       // Assert
       List<String> ids = JsonPath.read(response, "$[*].role_id");
       assertThat(ids).contains(roleA).doesNotContain(roleB, PLATFORM_ADMIN_ROLE_ID);
-      verify(callerRightsInTenant).loadInAmbientTenant(any());
-      assertEquals(Tenant.DEFAULT_TENANT_UUID, ambientTenantOfTheLoad.get());
-      // The role of the caller's default-tenant group, unread in the scope of A, is read.
-      assertThat(loadedCapabilities.get())
-          .contains(Capability.DELETE_TENANT_USERS_GROUPS_AND_ROLES);
+      verify(callerRightsInTenant, never()).loadInAmbientTenant(any());
     }
 
     @Test
@@ -362,15 +341,24 @@ class DualScopeRolesActivationTest extends IntegrationTest {
     }
 
     /**
-     * The plain route checks the rights of the caller in the default tenant as well as in the
-     * tenants of the scope, and the caller holds none in the default tenant.
+     * The plain route checks the rights of the caller in the tenants of the scope only: the header
+     * names A, where the caller holds them, and the default tenant is not checked on top of it.
      */
     @Test
-    @DisplayName("given_aListSelectingAByHeader_should_refuseIt")
-    void given_aListSelectingAByHeader_should_refuseIt() throws Exception {
-      // Act + Assert
-      mvc.perform(get(ROLES_ON_HEADER).header(TENANT_HEADER, tenantA))
-          .andExpect(status().isForbidden());
+    @DisplayName("given_aListSelectingAByHeader_should_returnTheTenantRolesOfA")
+    void given_aListSelectingAByHeader_should_returnTheTenantRolesOfA() throws Exception {
+      // Act
+      String response =
+          body(
+              mvc.perform(
+                      get(ROLES_ON_HEADER)
+                          .header(TENANT_HEADER, tenantA)
+                          .accept(MediaType.APPLICATION_JSON))
+                  .andExpect(status().isOk()));
+
+      // Assert
+      List<String> ids = JsonPath.read(response, "$[*].role_id");
+      assertThat(ids).contains(roleA).doesNotContain(roleB);
     }
 
     @Test

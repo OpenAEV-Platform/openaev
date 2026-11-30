@@ -220,7 +220,7 @@ public class ExerciseService {
   public Optional<Exercise> findInScope(
       @NotNull final TxCtx ctx, @NotBlank final String exerciseId) {
     return this.exerciseRepository.findByIdAndTenantIdIn(
-        exerciseId, TxCtxScopeUtils.requestReadScope(ctx));
+        exerciseId, TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx));
   }
 
   /**
@@ -233,7 +233,7 @@ public class ExerciseService {
   @Transactional(readOnly = true)
   public Optional<Exercise> findByIdInScope(
       @NotNull final TxCtx ctx, @NotBlank final String exerciseId) {
-    Set<String> scope = TxCtxScopeUtils.requestReadScope(ctx);
+    Set<String> scope = TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
     return this.exerciseRepository
         .findById(exerciseId)
         .filter(exercise -> scope.contains(exercise.getTenant().getId()));
@@ -248,7 +248,7 @@ public class ExerciseService {
   /** Validates that the exercise exists inside the request's tenant scope. Throws if not. */
   public void existsInScope(@NotNull final TxCtx ctx, @NotBlank final String exerciseId) {
     if (!this.exerciseRepository.existsByIdAndTenantIdIn(
-        exerciseId, TxCtxScopeUtils.requestReadScope(ctx))) {
+        exerciseId, TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx))) {
       throw new ElementNotFoundException("Exercise not found");
     }
   }
