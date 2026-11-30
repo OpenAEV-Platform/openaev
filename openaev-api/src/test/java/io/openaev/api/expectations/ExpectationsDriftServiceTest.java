@@ -343,6 +343,25 @@ class ExpectationsDriftServiceTest {
   }
 
   @Test
+  @DisplayName("A contract field without a key does not break the report")
+  void contractFieldWithoutKeyIsSkipped() {
+    ObjectNode keyless = MAPPER.createObjectNode().put("type", "text");
+    ObjectNode content =
+        (ObjectNode)
+            contractWithExpectations(expectationNode("PREVENTION", false, 100, true))
+                .getConvertedContent();
+    ((ArrayNode) content.get("fields")).insert(0, keyless);
+    InjectorContract contract = contractWithContent(content);
+    Inject drifted = injectWith(contract, expectationNode("DETECTION", false, 100, true));
+    stubScenarioInjects(drifted);
+
+    ExpectationsDriftOutput output = service.scenarioDrift(SCENARIO_ID);
+
+    assertThat(output.driftedInjectCount()).isEqualTo(1);
+    assertThat(output.totalInjectCount()).isEqualTo(1);
+  }
+
+  @Test
   @DisplayName("A contract shared by several injects is parsed once per report")
   void sharedContractIsParsedOnce() {
     InjectorContractContentUtils contentUtils =

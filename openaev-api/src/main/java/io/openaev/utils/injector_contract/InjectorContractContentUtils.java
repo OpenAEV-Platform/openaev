@@ -187,7 +187,7 @@ public class InjectorContractContentUtils {
     }
 
     for (JsonNode field : convertedContent.get(FIELDS)) {
-      String key = field.get(CONTRACT_ELEMENT_CONTENT_KEY).asText();
+      String key = field.path(CONTRACT_ELEMENT_CONTENT_KEY).asText();
       if (CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS.equals(key)) {
         JsonNode available = field.get(AVAILABLE_EXPECTATIONS);
         if (available != null && available.isArray()) {
