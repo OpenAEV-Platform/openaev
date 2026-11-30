@@ -15,7 +15,7 @@ public class InjectCreationTenantFixtures {
     return inject;
   }
 
-  public Inject createsAndLeavesTheTenantToTheListener() {
+  public Inject createsAndLeavesTheTenantUnset() {
     return new Inject();
   }
 
@@ -29,12 +29,11 @@ public class InjectCreationTenantFixtures {
     InjectUtils.attachToScenario(inject, scenario);
   }
 
-  public void attachesAndLeavesTheTenantToTheListener(Inject inject, Scenario scenario) {
+  public void attachesAndLeavesTheTenantUnset(Inject inject, Scenario scenario) {
     inject.setScenario(scenario);
   }
 
-  public void attachesInALambdaAndLeavesTheTenantToTheListener(
-      List<Inject> injects, Scenario scenario) {
+  public void attachesInALambdaAndLeavesTheTenantUnset(List<Inject> injects, Scenario scenario) {
     injects.forEach(inject -> inject.setScenario(scenario));
   }
 

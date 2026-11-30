@@ -346,6 +346,9 @@ class ComchecksExecutionJobTest extends IntegrationTest {
       assertThat(injectOf(sent, otherExercise).getInjectorContract().orElseThrow().getTenant())
           .extracting(Tenant::getId)
           .isEqualTo(otherTenant);
+      assertThat(injectOf(sent, defaultExercise).getTenant().getId())
+          .isEqualTo(Tenant.DEFAULT_TENANT_UUID);
+      assertThat(injectOf(sent, otherExercise).getTenant().getId()).isEqualTo(otherTenant);
     }
   }
 

@@ -740,7 +740,11 @@ public class InjectExecutionStep implements ActionStep {
             data.getInjectorContract(), parentTenantId);
 
     Injector injector = injectUtils.resolveInjector(data.getInjectorId(), injectorContract);
-    Inject inject = data.toInject(injectorContract, injector);
+    Inject inject =
+        data.toInject(
+            simulation != null ? simulation.getTenant() : scenario.getTenant(),
+            injectorContract,
+            injector);
     inject.setUser(this.userService.currentUser());
 
     inject.setTeams(teamService.getTeamsByIds(data.getTeams()));

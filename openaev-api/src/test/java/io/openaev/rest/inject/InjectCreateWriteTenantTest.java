@@ -38,10 +38,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * injectors_contracts}, and the contract is resolved in the parent's tenant, so an inject stamped
  * with any other tenant is refused by the database. {@code InjectService} stamps the inject with
  * its parent's tenant through {@code InjectUtils#attachToScenario} and {@code
- * InjectUtils#attachToExercise}, so {@code TenantBaseListener} finds the tenant set and keeps it.
- * The ambient tenant plays no part: the non-prefixed route never sets it ({@code TenantInterceptor}
- * arms it on the tenant-prefixed route only), so a caller who belongs to several tenants reaches
- * the create with the platform default as the ambient tenant.
+ * InjectUtils#attachToExercise}, and the row is written with that tenant. The ambient tenant plays
+ * no part: the non-prefixed route never sets it ({@code TenantInterceptor} arms it on the
+ * tenant-prefixed route only), so a caller who belongs to several tenants reaches the create with
+ * the platform default as the ambient tenant.
  *
  * <p>The service is called directly, with a scope spanning the default tenant and the parent's: the
  * scenario and simulation inject endpoints do not find a parent of another tenant on the
