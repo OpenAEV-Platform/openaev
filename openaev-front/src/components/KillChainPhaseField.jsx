@@ -46,7 +46,6 @@ class KillChainPhaseFieldComponent extends Component {
     this.props.addKillChainPhase(data).then((result) => {
       if (result.result) {
         const newKillChainPhase = result.entities.killchainphases[result.result];
-        // Ramda's append treated a missing field value as an empty list
         const killChainPhases = [
           ...(values[name] || []),
           {
