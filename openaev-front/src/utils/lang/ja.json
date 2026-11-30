@@ -399,6 +399,7 @@
   "AllTenants is not valid - provide a single-tenant scope or an explicit tenant selector.": "AllTenantsは無効です。単一テナントのスコープ、または明示的なテナントセレクターを指定してください。",
   "Almost there": "もうすぐ完了します",
   "Also applies to your scheduled runs, until you revoke it": "この設定は、許可を取り消すまで、スケジュールされた実行にも適用されます",
+  "Also detected on :": "以下の場所でも検出されました：",
   "Always allowed": "常に許可",
   "Always on": "常時稼働",
   "an asset group write must carry the tenant that owns it": "アセットグループへの書き込みには、その所有テナントを指定する必要があります",

@@ -399,6 +399,7 @@
   "AllTenants is not valid - provide a single-tenant scope or an explicit tenant selector.": "AllTenants 无效——请提供单租户作用域或显式租户选择器。",
   "Almost there": "即将完成",
   "Also applies to your scheduled runs, until you revoke it": "也适用于您的定时任务，直到您撤销该设置",
+  "Also detected on :": "还检测到在：",
   "Always allowed": "始终允许",
   "Always on": "始终运行",
   "an asset group write must carry the tenant that owns it": "资产组写入操作必须包含其所属租户",

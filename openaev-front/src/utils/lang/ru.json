@@ -399,6 +399,7 @@
   "AllTenants is not valid - provide a single-tenant scope or an explicit tenant selector.": "AllTenants недействителен — укажите область действия для одного арендатора или явный селектор арендатора.",
   "Almost there": "Почти готово",
   "Also applies to your scheduled runs, until you revoke it": "Также применяется к вашим запланированным запускам, пока вы не отзовете разрешение",
+  "Also detected on :": "Также обнаружено на:",
   "Always allowed": "Всегда разрешено",
   "Always on": "Всегда работает",
   "an asset group write must carry the tenant that owns it": "при записи в группу активов необходимо указать арендатора, которому она принадлежит",
