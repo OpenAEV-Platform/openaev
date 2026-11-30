@@ -166,10 +166,10 @@ public class SessionApiTest extends IntegrationTest {
           withCapabilities = {Capability.MANAGE_SESSIONS},
           autoJoinDefaultTenant = true)
       void given_noActiveSession_then_canNotFindUserSessionsToDelete() throws Exception {
-        User me = testUserHolder.get();
+        User userWithNoSession = userComposer.forUser(UserFixture.getUser()).persist().get();
         mockMvc
             .perform(
-                delete(SESSION_URI + "/user/" + me.getId())
+                delete(SESSION_URI + "/user/" + userWithNoSession.getId())
                     .contentType(MediaType.APPLICATION_JSON)
                     .with(csrf()))
             .andExpect(status().isNotFound());
