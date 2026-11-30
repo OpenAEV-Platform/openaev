@@ -52,7 +52,7 @@ Every REST endpoint must have `@AccessControl`. See the annotation in `io.openae
 ## Admin Flag (`user_admin`)
 
 - `User.admin` bypasses every RBAC check and is reserved to the root user (`User.ADMIN_UUID`)
-- Only `InitAdminCommandLineRunner` sets it, and it clears it on every other user at startup
+- Only `UserRepository.createSuperAdmin` sets it, once, when `InitAdminCommandLineRunner` creates the root user at the first boot
 - Never call `setAdmin(true)` or write `user_admin = true` anywhere else, whatever the code path: grant a role holding `BYPASS`, or add the user to an admin group, instead
 
 ## Never Do

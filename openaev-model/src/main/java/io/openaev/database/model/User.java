@@ -265,8 +265,8 @@ public class User implements Base {
 
   /**
    * Global RBAC bypass, reserved to the root user ({@link #ADMIN_UUID}). Only {@code
-   * InitAdminCommandLineRunner} may set it to {@code true}, and it clears it on every other user at
-   * startup. Never set it to {@code true} anywhere else: grant a role holding {@code BYPASS}
+   * UserRepository.createSuperAdmin} sets it to {@code true}, once, when that user is first
+   * created. Never set it to {@code true} anywhere else: grant a role holding {@code BYPASS}
    * instead.
    */
   @Setter
