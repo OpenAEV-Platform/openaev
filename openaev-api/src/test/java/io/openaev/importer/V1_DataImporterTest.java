@@ -160,7 +160,8 @@ class V1_DataImporterTest extends IntegrationTest {
 
     Optional<User> user = this.userRepository.findByEmailIgnoreCase(USER_EMAIL);
     assertTrue(user.isPresent());
-    assertEquals(ORGANIZATION_NAME, user.get().getOrganization().getName());
+    assertEquals(
+        ORGANIZATION_NAME, user.get().organizationOfTenant(Tenant.DEFAULT_TENANT_UUID).getName());
     assertEquals(1, user.get().getTags().size());
 
     List<Organization> organization =

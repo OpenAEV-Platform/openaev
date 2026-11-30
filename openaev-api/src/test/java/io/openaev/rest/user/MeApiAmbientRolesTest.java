@@ -1,6 +1,7 @@
 package io.openaev.rest.user;
 
 import static io.openaev.rest.user.MeApi.ME_URI;
+import static io.openaev.rest.user.MeApi.TENANT_ME_URI;
 import static io.openaev.service.UserService.buildAuthenticationToken;
 import static io.openaev.utils.fixtures.UserFixture.RAW_PASSWORD;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -58,11 +59,12 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * The response of {@code /api/me} describes the user in the ambient tenant: the capabilities and
- * the flags derived from the roles of its groups are the ones it holds there. On the non-prefixed
- * route the ambient tenant is the default one while {@code X-Tenant-Ids} can name another, so the
- * roles of the request's scope are not the roles of the tenant the response describes, with {@code
- * roles} among the active tables.
+ * The response of {@code /api/me} describes the user in the tenant of the request: the capabilities
+ * and the flags derived from the roles of its groups are the ones it holds there. That tenant is
+ * the one the request's scope pins, and the default tenant when the scope names none or several. On
+ * the non-prefixed route the scope can name tenants other than the default one in {@code
+ * X-Tenant-Ids}, so the roles of the request's scope are not always the roles of the tenant the
+ * response describes, with {@code roles} among the active tables.
  *
  * <p>NOT {@code @Transactional}: the data is committed, and the caller is authenticated as {@code
  * TokenAuthenticationFilter} does it.
@@ -222,13 +224,46 @@ class MeApiAmbientRolesTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("given_aHeaderNamingTenantA_should_sendTheCapabilitiesOfTheDefaultTenant")
-    void given_aHeaderNamingTenantA_should_sendTheCapabilitiesOfTheDefaultTenant()
-        throws Exception {
-      // Act + Assert: the response describes the ambient tenant, the default one on this route
+    @DisplayName("given_aHeaderNamingTenantA_should_sendTheCapabilitiesOfTenantA")
+    void given_aHeaderNamingTenantA_should_sendTheCapabilitiesOfTenantA() throws Exception {
+      // Act + Assert: the response describes the one tenant of the scope
       mvc.perform(
               get(ME_URI)
                   .header(TENANT_HEADER, tenantA)
+                  .with(authentication(buildAuthenticationToken(member))))
+          .andExpect(status().isOk())
+          .andExpect(
+              jsonPath("$.user_capabilities[?(@ == '" + TENANT_A_CAPABILITY + "')]").exists())
+          .andExpect(
+              jsonPath("$.user_capabilities[?(@ == '" + DEFAULT_TENANT_CAPABILITY + "')]")
+                  .doesNotExist());
+    }
+
+    @Test
+    @DisplayName("given_thePathNamingTenantA_should_sendTheCapabilitiesOfTenantA")
+    void given_thePathNamingTenantA_should_sendTheCapabilitiesOfTenantA() throws Exception {
+      // Arrange: no thread carries a tenant, the path is the only source
+      TenantContext.clearCurrentTenant();
+
+      // Act + Assert
+      mvc.perform(
+              get(TENANT_ME_URI, tenantA).with(authentication(buildAuthenticationToken(member))))
+          .andExpect(status().isOk())
+          .andExpect(
+              jsonPath("$.user_capabilities[?(@ == '" + TENANT_A_CAPABILITY + "')]").exists())
+          .andExpect(
+              jsonPath("$.user_capabilities[?(@ == '" + DEFAULT_TENANT_CAPABILITY + "')]")
+                  .doesNotExist());
+    }
+
+    @Test
+    @DisplayName("given_aHeaderNamingBothTenants_should_sendTheCapabilitiesOfTheDefaultTenant")
+    void given_aHeaderNamingBothTenants_should_sendTheCapabilitiesOfTheDefaultTenant()
+        throws Exception {
+      // Act + Assert: a scope of several tenants pins none, the default tenant stands in
+      mvc.perform(
+              get(ME_URI)
+                  .header(TENANT_HEADER, Tenant.DEFAULT_TENANT_UUID + "," + tenantA)
                   .with(authentication(buildAuthenticationToken(member))))
           .andExpect(status().isOk())
           .andExpect(
@@ -254,14 +289,13 @@ class MeApiAmbientRolesTest extends IntegrationTest {
               + RAW_PASSWORD
               + "\",\"user_email\":\"me-roles-new@unittests.invalid\"}"
         })
-    @DisplayName(
-        "given_aHeaderNamingTenantA_should_answerASelfUpdateWithTheCapabilitiesOfTheDefaultTenant")
-    void given_aHeaderNamingTenantA_should_answerASelfUpdateWithTheCapabilitiesOfTheDefaultTenant(
+    @DisplayName("given_aHeaderNamingTenantA_should_answerASelfUpdateWithTheCapabilitiesOfTenantA")
+    void given_aHeaderNamingTenantA_should_answerASelfUpdateWithTheCapabilitiesOfTenantA(
         String ignoredName, String path, String body) throws Exception {
       // Arrange: the confirmation link of an email change is not sent
       doNothing().when(userService).requestEmailChange(any(), any());
 
-      // Act + Assert: the response describes the ambient tenant, the default one on this route
+      // Act + Assert: the response describes the one tenant of the scope
       mvc.perform(
               put(ME_URI + path)
                   .header(TENANT_HEADER, tenantA)
@@ -271,15 +305,15 @@ class MeApiAmbientRolesTest extends IntegrationTest {
                   .with(authentication(buildAuthenticationToken(member))))
           .andExpect(status().isOk())
           .andExpect(
-              jsonPath("$.user_capabilities[?(@ == '" + DEFAULT_TENANT_CAPABILITY + "')]").exists())
+              jsonPath("$.user_capabilities[?(@ == '" + TENANT_A_CAPABILITY + "')]").exists())
           .andExpect(
-              jsonPath("$.user_capabilities[?(@ == '" + TENANT_A_CAPABILITY + "')]")
+              jsonPath("$.user_capabilities[?(@ == '" + DEFAULT_TENANT_CAPABILITY + "')]")
                   .doesNotExist());
     }
   }
 
   @Nested
-  @DisplayName("the roles of the ambient tenant read again for a user of several groups")
+  @DisplayName("the roles of a tenant outside the scope read again for a user of several groups")
   class GroupsOfTheAmbientTenant {
 
     @Test
@@ -303,7 +337,6 @@ class MeApiAmbientRolesTest extends IntegrationTest {
     private Measure measureAmbientRolesLoad(User user) {
       Statistics statistics = emf.unwrap(SessionFactory.class).getStatistics();
       statistics.setStatisticsEnabled(true);
-      TenantContext.setCurrentTenant(Tenant.DEFAULT_TENANT_UUID);
       try {
         TxCtx scope = TxCtx.forTenant(tenantA);
         return tenantTx.execute(
@@ -311,12 +344,12 @@ class MeApiAmbientRolesTest extends IntegrationTest {
             () -> {
               User loaded = userRepository.findById(user.getId()).orElseThrow();
               statistics.clear();
-              User described = permissionService.withRolesInAmbientTenant(loaded, scope);
+              User described =
+                  permissionService.describedIn(loaded, scope, Tenant.DEFAULT_TENANT_UUID);
               return new Measure(
                   statistics.getPrepareStatementCount(), described.getCapabilities());
             });
       } finally {
-        TenantContext.clearCurrentTenant();
         statistics.setStatisticsEnabled(false);
       }
     }

@@ -6,7 +6,6 @@ import io.openaev.IntegrationTest;
 import io.openaev.context.TenantContext;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.CatalogConnector;
-import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.CatalogConnectorRepository;
 import io.openaev.utils.fixtures.CatalogConnectorFixture;
@@ -124,9 +123,9 @@ class GrantCheckEventAttributionTest extends IntegrationTest {
       // Assert
       BaseEvent before = eventOf(slugBefore);
       BaseEvent after = eventOf(slugAfter);
-      assertThat(before.isTenantAttributed()).isTrue();
-      assertThat(before.getTenantId()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
-      assertThat(after.isTenantAttributed()).isTrue();
+      assertThat(before.isTenantAttributed()).isFalse();
+      assertThat(before.getTenantId()).isNull();
+      assertThat(after.isTenantAttributed()).isEqualTo(before.isTenantAttributed());
       assertThat(after.getTenantId()).isEqualTo(before.getTenantId());
     }
   }

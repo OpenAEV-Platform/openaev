@@ -162,10 +162,10 @@ public class PlayerWriteStreamEventTest extends IntegrationTest {
     // gets its tenant scope; this test shares one transaction, so it is not what is under test.
     PermissionService permissions = mock(PermissionService.class);
     when(permissions.hasPermissionInTenant(any(), any(), any(), any(), any())).thenReturn(true);
-    when(permissions.inTenant(any(), any()))
+    when(permissions.rightsIn(any(), any()))
         .thenAnswer(
             invocation ->
-                permissionService.inTenant(invocation.getArgument(0), invocation.getArgument(1)));
+                permissionService.rightsIn(invocation.getArgument(0), invocation.getArgument(1)));
     StreamService stream =
         new StreamService(
             permissions,
@@ -336,10 +336,10 @@ public class PlayerWriteStreamEventTest extends IntegrationTest {
       // gets its tenant scope; this test shares one transaction, so it is not what is under test.
       PermissionService permissions = mock(PermissionService.class);
       when(permissions.hasPermissionInTenant(any(), any(), any(), any(), any())).thenReturn(true);
-      when(permissions.inTenant(any(), any()))
+      when(permissions.rightsIn(any(), any()))
           .thenAnswer(
               invocation ->
-                  permissionService.inTenant(invocation.getArgument(0), invocation.getArgument(1)));
+                  permissionService.rightsIn(invocation.getArgument(0), invocation.getArgument(1)));
       StreamService stream =
           new StreamService(
               permissions,
@@ -545,10 +545,10 @@ public class PlayerWriteStreamEventTest extends IntegrationTest {
     private Outcome deleteFromB(User player) throws Exception {
       PermissionService permissions = mock(PermissionService.class);
       when(permissions.hasPermissionInTenant(any(), any(), any(), any(), any())).thenReturn(true);
-      when(permissions.inTenant(any(), any()))
+      when(permissions.rightsIn(any(), any()))
           .thenAnswer(
               invocation ->
-                  permissionService.inTenant(invocation.getArgument(0), invocation.getArgument(1)));
+                  permissionService.rightsIn(invocation.getArgument(0), invocation.getArgument(1)));
       StreamService stream =
           new StreamService(
               permissions,

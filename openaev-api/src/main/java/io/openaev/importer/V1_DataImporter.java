@@ -2280,12 +2280,16 @@ public class V1_DataImporter implements Importer {
         .findInjectorContractByPayload(candidate)
         .filter(
             contract ->
-                permissionService.hasPermission(
+                permissionService.holdsInTenant(
+                    candidate.getTenant().getId(),
                     user,
-                    Optional.empty(),
-                    contract.getId(),
-                    ResourceType.INJECTOR_CONTRACT,
-                    Action.READ));
+                    reader ->
+                        permissionService.hasPermission(
+                            reader,
+                            Optional.empty(),
+                            contract.getId(),
+                            ResourceType.INJECTOR_CONTRACT,
+                            Action.READ)));
   }
 
   private List<DetectionRemediationInput> buildDetectionRemediationsJsonNode(

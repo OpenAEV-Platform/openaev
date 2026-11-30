@@ -1,22 +1,36 @@
 package io.openaev.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
+import io.openaev.aop.AccessControl;
 import io.openaev.config.cache.TenantMembershipCacheManager;
 import io.openaev.context.TenantContext;
-import io.openaev.database.model.Tenant;
+import io.openaev.database.model.ResourceType;
+import io.openaev.rest.exception.TenantAccessDeniedException;
 import io.openaev.utils.RequestUtils;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.HandlerMapping;
 
 @DisplayName("TenantInterceptor")
 class TenantInterceptorTest {
+
+  private static final String TENANT_ID = "tenant-123";
+  private static final String USER_ID = "user-1";
 
   private final TenantMembershipCacheManager tenantMembershipCacheManager =
       mock(TenantMembershipCacheManager.class);
@@ -24,51 +38,119 @@ class TenantInterceptorTest {
   private final TenantInterceptor interceptor =
       new TenantInterceptor(tenantMembershipCacheManager, tenantUriUtils);
 
+  @BeforeEach
   @AfterEach
   void cleanup() {
     TenantContext.clearCurrentTenant();
+    SecurityContextHolder.clearContext();
   }
 
-  private MockHttpServletRequest tenantScopedRequest(String tenantId) {
+  /** Targets of the handler-method cases: one tenant-scoped endpoint, one on the tenant itself. */
+  static class Handlers {
+    @AccessControl(resourceType = ResourceType.TENANT)
+    public void onTheTenant() {}
+
+    @AccessControl(resourceType = ResourceType.SCENARIO)
+    public void onAScenario() {}
+  }
+
+  private static HandlerMethod handler(String method) throws NoSuchMethodException {
+    return new HandlerMethod(new Handlers(), Handlers.class.getMethod(method));
+  }
+
+  private static MockHttpServletRequest tenantScopedRequest() {
     MockHttpServletRequest request =
-        new MockHttpServletRequest("GET", "/api/tenants/" + tenantId + "/x");
+        new MockHttpServletRequest("GET", "/api/tenants/" + TENANT_ID + "/x");
     request.setAttribute(
-        HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE, Map.of("tenantId", tenantId));
+        HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE, Map.of("tenantId", TENANT_ID));
     return request;
   }
 
-  @Test
-  @DisplayName("sets the tenant from the path variable and clears it on afterCompletion")
-  void setsAndClearsTenant() {
-    MockHttpServletRequest request = tenantScopedRequest("tenant-123");
-    MockHttpServletResponse response = new MockHttpServletResponse();
-
-    interceptor.preHandle(request, response, new Object());
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo("tenant-123");
-
-    interceptor.afterCompletion(request, response, new Object(), null);
-    assertThat(TenantContext.hasCurrentTenant()).isFalse();
+  private static void authenticateAsMember() {
+    OpenAEVPrincipal principal = mock(OpenAEVPrincipal.class);
+    when(principal.getId()).thenReturn(USER_ID);
+    SecurityContextHolder.getContext()
+        .setAuthentication(new UsernamePasswordAuthenticationToken(principal, null, List.of()));
   }
 
-  @Test
-  @DisplayName("clears the tenant when the request goes async, so the next request is not stale")
-  void clearsTenantOnAsyncDispatch() {
-    // Async requests (e.g. StreamingResponseBody) do not call afterCompletion on the initial
-    // dispatch: without afterConcurrentHandlingStarted the pooled servlet thread would keep the
-    // previous request's tenant in the TenantContext thread-local.
-    MockHttpServletRequest request = tenantScopedRequest("tenant-123");
-    MockHttpServletResponse response = new MockHttpServletResponse();
+  @Nested
+  @DisplayName("a request on the tenant-prefixed route")
+  class PrefixedRoute {
 
-    interceptor.preHandle(request, response, new Object());
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo("tenant-123");
+    @Test
+    @DisplayName("given_aPathTenant_should_setNoTenantOnTheThread")
+    void given_aPathTenant_should_setNoTenantOnTheThread() throws Exception {
+      // Arrange
+      authenticateAsMember();
+      when(tenantMembershipCacheManager.existsByUserIdAndTenantId(USER_ID, TENANT_ID))
+          .thenReturn(true);
 
-    interceptor.afterConcurrentHandlingStarted(request, response, new Object());
-    assertThat(TenantContext.hasCurrentTenant()).isFalse();
+      // Act
+      boolean proceeds =
+          interceptor.preHandle(
+              tenantScopedRequest(), new MockHttpServletResponse(), handler("onAScenario"));
 
-    // The next non-tenant-scoped request on this (pooled) thread resolves the default tenant,
-    // not the stale one.
-    MockHttpServletRequest nextRequest = new MockHttpServletRequest("GET", "/api/tags");
-    interceptor.preHandle(nextRequest, new MockHttpServletResponse(), new Object());
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
+      // Assert
+      assertThat(proceeds).isTrue();
+      assertThat(TenantContext.hasCurrentTenant()).isFalse();
+    }
+
+    @Test
+    @DisplayName("given_aCallerOutsideThePathTenant_should_refuseTheRequest")
+    void given_aCallerOutsideThePathTenant_should_refuseTheRequest() throws Exception {
+      // Arrange
+      authenticateAsMember();
+      when(tenantMembershipCacheManager.existsByUserIdAndTenantId(USER_ID, TENANT_ID))
+          .thenReturn(false);
+      HandlerMethod target = handler("onAScenario");
+
+      // Act + Assert
+      assertThatThrownBy(
+              () ->
+                  interceptor.preHandle(
+                      tenantScopedRequest(), new MockHttpServletResponse(), target))
+          .isInstanceOf(TenantAccessDeniedException.class);
+      assertThat(TenantContext.hasCurrentTenant()).isFalse();
+    }
+
+    @Test
+    @DisplayName("given_anEndpointOnTheTenantItself_should_skipTheMembershipCheck")
+    void given_anEndpointOnTheTenantItself_should_skipTheMembershipCheck() throws Exception {
+      // Arrange
+      authenticateAsMember();
+
+      // Act
+      boolean proceeds =
+          interceptor.preHandle(
+              tenantScopedRequest(), new MockHttpServletResponse(), handler("onTheTenant"));
+
+      // Assert
+      assertThat(proceeds).isTrue();
+      verifyNoInteractions(tenantMembershipCacheManager);
+    }
+  }
+
+  @Nested
+  @DisplayName("a request on the non-prefixed route")
+  class NonPrefixedRoute {
+
+    @Test
+    @DisplayName("given_noPathTenant_should_checkNoMembershipAndSetNoTenant")
+    void given_noPathTenant_should_checkNoMembershipAndSetNoTenant() throws Exception {
+      // Arrange
+      authenticateAsMember();
+
+      // Act
+      boolean proceeds =
+          interceptor.preHandle(
+              new MockHttpServletRequest("GET", "/api/tags"),
+              new MockHttpServletResponse(),
+              handler("onAScenario"));
+
+      // Assert
+      assertThat(proceeds).isTrue();
+      assertThat(TenantContext.hasCurrentTenant()).isFalse();
+      verifyNoInteractions(tenantMembershipCacheManager);
+    }
   }
 }

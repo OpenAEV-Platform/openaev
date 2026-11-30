@@ -38,20 +38,11 @@ public class MvcConfig implements WebMvcConfigurer {
 
   @Resource private ObjectMapper objectMapper;
   @Resource private TenantInterceptor tenantInterceptor;
-  @Resource private OrchestratorRunTenantInterceptor orchestratorRunTenantInterceptor;
   @Resource private TxCtxArgumentResolver txCtxArgumentResolver;
 
   @Override
   public void addInterceptors(InterceptorRegistry registry) {
     registry.addInterceptor(tenantInterceptor).addPathPatterns("/api/tenants/**");
-    // Sets the ambient TenantContext for the orchestrator callbacks on the non-prefixed
-    // autonomous route (the prefixed route names its tenant and is caller-scoped). Without it,
-    // the callbacks that persist Team, Finding or Inject rows stamp the DEFAULT tenant for a run
-    // owned by another tenant. See OrchestratorRunTenantInterceptor for why it is set at
-    // request entry.
-    registry
-        .addInterceptor(orchestratorRunTenantInterceptor)
-        .addPathPatterns("/api/autonomous-runs/**");
   }
 
   @Override

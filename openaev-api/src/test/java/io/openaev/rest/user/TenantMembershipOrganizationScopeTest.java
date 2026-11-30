@@ -4,6 +4,7 @@ import static io.openaev.rest.user.PlayerApi.PLAYER_URI;
 import static io.openaev.rest.user.TenantUserApi.USER_URI;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -27,6 +28,7 @@ import io.openaev.utils.fixtures.UserFixture;
 import io.openaev.utils.fixtures.composers.UserComposer;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utils.pagination.SearchPaginationInput;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -295,6 +297,41 @@ public class TenantMembershipOrganizationScopeTest extends IntegrationTest {
       assertEquals(
           sorted(organizationOfDefault.getId(), newOrganizationOfB),
           organizationsOf(member.getId()));
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true)
+    @DisplayName(
+        "An upsert naming no organization on a player holding one in the tenant updates it")
+    void given_playerHoldingAnOrganizationInB_should_updateWhenTheInputNamesNone()
+        throws Exception {
+      // -- PREPARE --
+      User member = memberWithAnOrganizationInEachTenant();
+      PlayerInput input = playerInput(member.getEmail(), null);
+      input.setFirstname(member.getFirstname());
+      input.setLastname(member.getLastname());
+      input.setCountry(member.getCountry());
+      input.setPhone(member.getPhone());
+      input.setPhone2(member.getPhone2());
+      input.setPgpKey(member.getPgpKey());
+      Instant before = userRepository.findById(member.getId()).orElseThrow().getUpdatedAt();
+      entityManager.clear();
+
+      // -- EXECUTE --
+      mvc.perform(
+              post(PLAYER_URI + "/upsert")
+                  .header(TENANT_HEADER, tenantB)
+                  .content(asJsonString(input))
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .accept(MediaType.APPLICATION_JSON)
+                  .with(csrf()))
+          // -- ASSERT --
+          .andExpect(status().is2xxSuccessful());
+      entityManager.flush();
+      entityManager.clear();
+      assertTrue(
+          userRepository.findById(member.getId()).orElseThrow().getUpdatedAt().isAfter(before),
+          "The organization of B differs from the input's, so the player must be updated");
     }
   }
 }

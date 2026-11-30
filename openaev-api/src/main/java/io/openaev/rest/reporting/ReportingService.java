@@ -600,9 +600,7 @@ public class ReportingService {
 
   private Reporting resolveReporting(final String id) {
     // Plain findById: reportings is tenant-active, so the statement inspector already scopes
-    // this read to the request's TxCtx on both routes. An explicit tenantId predicate taken from
-    // TenantContext would be wrong on the X-Tenant-Ids route, where that ambient value is never
-    // set by the request and falls back to the default tenant.
+    // this read to the request's TxCtx on both routes.
     return this.reportingRepository
         .findById(id)
         .orElseThrow(() -> new ElementNotFoundException("Reporting not found with id: " + id));

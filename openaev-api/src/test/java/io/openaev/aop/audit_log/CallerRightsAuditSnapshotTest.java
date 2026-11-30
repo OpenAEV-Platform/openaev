@@ -119,7 +119,7 @@ class CallerRightsAuditSnapshotTest extends IntegrationTest {
           .andExpect(status().isOk());
 
       // Assert
-      verify(callerRightsInTenant, never()).loadInAmbientTenant(any());
+      verify(callerRightsInTenant, never()).loadIn(any(), any());
       @SuppressWarnings("unchecked")
       ArgumentCaptor<Map<String, AuditLogContext.EntitySnapshot>> snapshots =
           ArgumentCaptor.forClass(Map.class);
@@ -163,7 +163,7 @@ class CallerRightsAuditSnapshotTest extends IntegrationTest {
         AuditLogContext.storeBefore(groupOfDefault, asTheRequestReadIt);
 
         // Act
-        User loaded = callerRightsInTenant.loadInAmbientTenant(caller);
+        User loaded = callerRightsInTenant.loadIn(caller, Tenant.DEFAULT_TENANT_UUID);
 
         // Assert
         assertThat(loaded.getUnscopedGroups())

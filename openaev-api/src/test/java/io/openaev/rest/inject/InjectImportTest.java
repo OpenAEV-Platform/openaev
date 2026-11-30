@@ -770,8 +770,10 @@ class InjectImportTest extends IntegrationTest {
           orgs.addAll(
               dest.getInjects().stream()
                   .flatMap(inject -> inject.getTeams().stream())
-                  .flatMap(team -> team.getUsers().stream())
-                  .map(User::getOrganization)
+                  .flatMap(
+                      team ->
+                          team.getUsers().stream()
+                              .map(user -> user.organizationOfTenant(team.getTenant().getId())))
                   .filter(Objects::nonNull)
                   .toList());
           orgs.addAll(
@@ -1146,8 +1148,10 @@ class InjectImportTest extends IntegrationTest {
           orgs.addAll(
               dest.getInjects().stream()
                   .flatMap(inject -> inject.getTeams().stream())
-                  .flatMap(team -> team.getUsers().stream())
-                  .map(User::getOrganization)
+                  .flatMap(
+                      team ->
+                          team.getUsers().stream()
+                              .map(user -> user.organizationOfTenant(team.getTenant().getId())))
                   .filter(Objects::nonNull)
                   .toList());
           orgs.addAll(
@@ -1411,8 +1415,10 @@ class InjectImportTest extends IntegrationTest {
           orgs.addAll(
               getImportedInjectsFromDb().stream()
                   .flatMap(inject -> inject.getTeams().stream())
-                  .flatMap(team -> team.getUsers().stream())
-                  .map(User::getOrganization)
+                  .flatMap(
+                      team ->
+                          team.getUsers().stream()
+                              .map(user -> user.organizationOfTenant(team.getTenant().getId())))
                   .filter(Objects::nonNull)
                   .toList());
           orgs.addAll(
@@ -1720,8 +1726,10 @@ class InjectImportTest extends IntegrationTest {
           orgs.addAll(
               dest.getInjects().stream()
                   .flatMap(inject -> inject.getTeams().stream())
-                  .flatMap(team -> team.getUsers().stream())
-                  .map(User::getOrganization)
+                  .flatMap(
+                      team ->
+                          team.getUsers().stream()
+                              .map(user -> user.organizationOfTenant(team.getTenant().getId())))
                   .filter(Objects::nonNull)
                   .toList());
           orgs.addAll(
@@ -2013,8 +2021,10 @@ class InjectImportTest extends IntegrationTest {
           orgs.addAll(
               dest.getInjects().stream()
                   .flatMap(inject -> inject.getTeams().stream())
-                  .flatMap(team -> team.getUsers().stream())
-                  .map(User::getOrganization)
+                  .flatMap(
+                      team ->
+                          team.getUsers().stream()
+                              .map(user -> user.organizationOfTenant(team.getTenant().getId())))
                   .filter(Objects::nonNull)
                   .toList());
           orgs.addAll(
@@ -2270,8 +2280,10 @@ class InjectImportTest extends IntegrationTest {
           orgs.addAll(
               getImportedInjectsFromDb().stream()
                   .flatMap(inject -> inject.getTeams().stream())
-                  .flatMap(team -> team.getUsers().stream())
-                  .map(User::getOrganization)
+                  .flatMap(
+                      team ->
+                          team.getUsers().stream()
+                              .map(user -> user.organizationOfTenant(team.getTenant().getId())))
                   .filter(Objects::nonNull)
                   .toList());
           orgs.addAll(

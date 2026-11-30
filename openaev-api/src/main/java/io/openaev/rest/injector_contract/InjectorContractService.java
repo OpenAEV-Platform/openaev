@@ -368,8 +368,7 @@ public class InjectorContractService implements DependenciesManager {
 
     // A contract lives in its injector's tenant, and InjectorContract has no listener that stamps
     // one, so the tenant is set here from the injector. The injector lookup above follows the
-    // request's TxCtx while TenantContext is only populated from the tenant path: a header-selected
-    // tenant takes the injector's tenant, not the default one.
+    // request's TxCtx: a header-selected tenant takes the injector's tenant.
     injectorContract.setTenant(new Tenant(injector.getTenantId()));
 
     // Authorship is a function of the creation's provenance (machine sync vs interactive),

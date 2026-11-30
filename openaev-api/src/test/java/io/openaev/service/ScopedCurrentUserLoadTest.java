@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.openaev.IntegrationTest;
 import io.openaev.aop.AccessControl;
+import io.openaev.api.users.dto.UserMapper;
 import io.openaev.config.cache.TenantMembershipCacheManager;
 import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
@@ -27,6 +28,7 @@ import io.openaev.database.repository.UserRepository;
 import io.openaev.rest.channel.ChannelApi;
 import io.openaev.utils.AdminSessionTestHelper;
 import io.openaev.utils.TenantIsolationTestHelper;
+import io.openaev.utils.TxCtxScopeUtils;
 import io.openaev.utils.fixtures.UserFixture;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
@@ -719,7 +721,7 @@ class ScopedCurrentUserLoadTest extends IntegrationTest {
                           .flatMap(group -> group.getRoles().stream())
                           .map(Role::getId)
                           .toList(),
-                      user.getCapabilities());
+                      UserMapper.withRightsIn(user, tenantA).getCapabilities());
                 });
 
         // Assert: no row of B's role comes back, and with it no capability
@@ -786,13 +788,11 @@ class ScopedCurrentUserLoadTest extends IntegrationTest {
    * the interceptor and the authentication filter leave the thread for a handler, and returns the
    * capabilities of the user it loaded, read once the loader has returned.
    */
-  private Set<Capability> asUser(User user, String ambientTenant, Supplier<User> loader) {
+  private Set<Capability> asUser(User user, String tenant, Supplier<User> loader) {
     SecurityContextHolder.getContext().setAuthentication(authenticated(user));
-    TenantContext.setCurrentTenant(ambientTenant);
     try {
-      return loader.get().getCapabilities();
+      return UserMapper.withRightsIn(loader.get(), tenant).getCapabilities();
     } finally {
-      TenantContext.clearCurrentTenant();
       SecurityContextHolder.clearContext();
     }
   }
@@ -804,6 +804,7 @@ class ScopedCurrentUserLoadTest extends IntegrationTest {
 
     private final UserService userService;
     private final UserRepository userRepository;
+    private final PermissionService permissionService;
 
     @GetMapping({GUARDED_URI, TENANT_GUARDED_URI})
     @Transactional
@@ -816,9 +817,10 @@ class ScopedCurrentUserLoadTest extends IntegrationTest {
     @Transactional
     @AccessControl(actionPerformed = Action.SEARCH, resourceType = ResourceType.CHANNEL)
     public Set<Capability> handlerCapabilities(TxCtx ctx) {
-      return userRepository
-          .findById(userService.currentUser().getId())
-          .orElseThrow()
+      return permissionService
+          .rightsIn(
+              userRepository.findById(userService.currentUser().getId()).orElseThrow(),
+              TxCtxScopeUtils.requireOneTenantOfScope(ctx))
           .getCapabilities();
     }
 
@@ -826,8 +828,11 @@ class ScopedCurrentUserLoadTest extends IntegrationTest {
     @Transactional
     @AccessControl(skipRBAC = true)
     public Map<String, Set<Capability>> loaders(TxCtx ctx) {
-      Set<Capability> orNull = userService.currentUserOrNull().getCapabilities();
-      Set<Capability> current = userService.currentUser().getCapabilities();
+      String tenantId = TxCtxScopeUtils.requireOneTenantOfScope(ctx);
+      Set<Capability> orNull =
+          permissionService.rightsIn(userService.currentUserOrNull(), tenantId).getCapabilities();
+      Set<Capability> current =
+          permissionService.rightsIn(userService.currentUser(), tenantId).getCapabilities();
       return Map.of("or_null", orNull, "current", current);
     }
   }

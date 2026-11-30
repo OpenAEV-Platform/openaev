@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 
 import io.openaev.IntegrationTest;
 import io.openaev.aop.AccessControlAspect;
+import io.openaev.api.users.dto.UserMapper;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.EvaluationRepository;
@@ -647,7 +648,7 @@ public class PermissionServiceTest extends IntegrationTest {
     User user = UserFixture.getUser();
     user.setAdmin(isAdmin);
     user.setId(id);
-    return user;
+    return UserMapper.withRightsIn(user, Tenant.DEFAULT_TENANT_UUID);
   }
 
   private Group getGroup(final Capability capability) {

@@ -839,10 +839,6 @@
     "seconds": 15.59,
     "tests": 2
   },
-  "io.openaev.config.OrchestratorRunTenantInterceptorTest": {
-    "seconds": 0.15,
-    "tests": 7
-  },
   "io.openaev.config.PayloadActivationConfigTest": {
     "seconds": 0.1,
     "tests": 1

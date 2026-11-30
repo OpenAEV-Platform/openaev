@@ -225,7 +225,7 @@ public class GraphExplorationApi extends RestBehavior {
 
       @Override
       public boolean countsGrantManaged() {
-        return user.isAdminOrBypass();
+        return permissionService.holdsInScope(ctx, user, User::isAdminOrBypass);
       }
 
       private boolean can(String id, ResourceType type) {
