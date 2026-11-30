@@ -1,5 +1,6 @@
 package io.openaev.rest.stream;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
 
@@ -18,6 +19,7 @@ import io.openaev.database.repository.InjectRepository;
 import io.openaev.execution.ExecutableInject;
 import io.openaev.healthcheck.utils.HealthCheckUtils;
 import io.openaev.helper.InjectHelper;
+import io.openaev.injectors.email.EmailContract;
 import io.openaev.scheduler.TenantScopedJobRunner;
 import io.openaev.scheduler.jobs.InjectsExecutionJob;
 import io.openaev.utils.fixtures.ExerciseFixture;
@@ -35,6 +37,7 @@ import java.lang.reflect.Method;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -43,6 +46,7 @@ import org.springframework.test.context.event.RecordApplicationEvents;
 
 @WithMockUser(isAdmin = true)
 @RecordApplicationEvents
+@DisplayName("Stream events of an executed inject")
 class ReproInjectTypeStreamTest extends IntegrationTest {
 
   @Autowired private TenantScopedTransaction tenantTx;
@@ -61,7 +65,9 @@ class ReproInjectTypeStreamTest extends IntegrationTest {
   @MockitoSpyBean private HealthCheckUtils healthCheckUtils;
 
   @Test
-  void repro() throws Exception {
+  @DisplayName("Every stream event of an executed inject should carry the type of its injector")
+  void given_executedEmailInject_should_carryTheInjectTypeInEveryStreamEvent() throws Exception {
+    // Arrange
     String tenant = Tenant.DEFAULT_TENANT_UUID;
     String injectId =
         tenantTx.execute(
@@ -94,46 +100,37 @@ class ReproInjectTypeStreamTest extends IntegrationTest {
               return inject.getId();
             });
     doReturn(List.of()).when(healthCheckUtils).runContentChecks(any(Inject.class));
+    Method executeInject =
+        InjectsExecutionJob.class.getDeclaredMethod("executeInject", ExecutableInject.class);
+    executeInject.setAccessible(true);
 
-    Method m = InjectsExecutionJob.class.getDeclaredMethod("executeInject", ExecutableInject.class);
-    m.setAccessible(true);
+    // Act
     runner.runInTenant(
         tenant,
         () -> {
           try {
-            m.invoke(job, injectHelper.executableInject(injectId).orElseThrow());
-          } catch (Exception e) {
-            System.out.println("REPRO execute FAILED " + e.getCause());
+            executeInject.invoke(job, injectHelper.executableInject(injectId).orElseThrow());
+          } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
           }
         });
 
+    // Assert
     List<BaseEvent> injectEvents =
         events.stream(BaseEvent.class)
             .filter(e -> e.getInstance() instanceof Inject)
             .filter(e -> injectId.equals(e.getInstance().getId()))
             .toList();
-    System.out.println("REPRO inject events = " + injectEvents.size());
-    for (BaseEvent e : injectEvents) {
-      JsonNode inTx = e.getInstanceData();
-      String re;
-      try {
-        JsonNode after = mapper.valueToTree(e.getInstance());
-        re =
-            String.valueOf(after.get("inject_type"))
-                + " status="
-                + after.path("inject_status").path("status_name");
-      } catch (Exception ex) {
-        re = "FAILED " + ex;
-      }
-      System.out.println(
-          "REPRO event "
-              + e.getType()
-              + " in-tx inject_type="
-              + inTx.get("inject_type")
-              + " status="
-              + inTx.path("inject_status").path("status_name")
-              + " | re-serialized inject_type="
-              + re);
+    assertThat(injectEvents).as("the execution publishes events for the inject").isNotEmpty();
+    for (BaseEvent event : injectEvents) {
+      JsonNode atPublication = event.getInstanceData();
+      assertThat(atPublication.path("inject_type").asText(null))
+          .as("inject_type of the %s event as published", event.getType())
+          .isEqualTo(EmailContract.TYPE);
+      JsonNode reserialized = mapper.valueToTree(event.getInstance());
+      assertThat(reserialized.path("inject_type").asText(null))
+          .as("inject_type of the %s event serialized again", event.getType())
+          .isEqualTo(EmailContract.TYPE);
     }
   }
 }
