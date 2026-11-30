@@ -260,9 +260,10 @@ public class AutonomousRunApi extends RestBehavior {
             run ->
                 permissionService.holdsInTenant(
                     run.getTenant().getId(),
-                    () ->
+                    user,
+                    caller ->
                         permissionService.hasPermission(
-                            user,
+                            caller,
                             Optional.empty(),
                             run.getId(),
                             ResourceType.AUTONOMOUS_RUN,

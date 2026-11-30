@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Condition;
 import io.openaev.database.model.ConditionType;
 import io.openaev.database.model.InjectorContract;
@@ -124,7 +123,7 @@ public class WorkflowExportInitializer {
       return;
     }
     filterAssetScopeRules(workflowObject, objectMapper);
-    enrichWorkflowScopeRuleTeamMembers(workflowObject, objectMapper);
+    enrichWorkflowScopeRuleTeamMembers(workflowObject, objectMapper, tenantId);
     JsonNode stepsNode = workflowObject.get(WORKFLOW_STEPS);
     if (!(stepsNode instanceof ArrayNode stepsArray)) {
       return;
@@ -411,10 +410,10 @@ public class WorkflowExportInitializer {
 
   /**
    * Serializes the users attached to each TEAM scope rule so chained imports can rebuild the same
-   * audience context.
+   * audience context. The teams are read in {@code tenantId}, the tenant of the export.
    */
   private void enrichWorkflowScopeRuleTeamMembers(
-      ObjectNode workflowObject, ObjectMapper objectMapper) {
+      ObjectNode workflowObject, ObjectMapper objectMapper, String tenantId) {
     JsonNode scopeRulesNode = workflowObject.get(WORKFLOW_SCOPE_RULES);
     if (!(scopeRulesNode instanceof ArrayNode scopeRulesArray)) {
       return;
@@ -433,7 +432,7 @@ public class WorkflowExportInitializer {
             return;
           }
           teamRepository
-              .findByIdAndTenantId(teamId, TenantContext.getCurrentTenant())
+              .findByIdAndTenantId(teamId, tenantId)
               .ifPresent(
                   team -> {
                     Hibernate.initialize(team.getUsers());

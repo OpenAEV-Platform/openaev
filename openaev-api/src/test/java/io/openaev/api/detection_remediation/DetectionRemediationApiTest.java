@@ -823,6 +823,7 @@ public class DetectionRemediationApiTest extends IntegrationTest {
 
   @Test
   @DisplayName("Generate AI rules detection remediation by inject id , EE not available")
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   public void getDetectionRemediationRuleByInjectWithoutLicenceEE() throws JsonProcessingException {
     // -- PREPARE -
     Inject inject = getInjectCommandWithPlatformsAndArchitectureAndAttackPatternAndArguments();
@@ -875,6 +876,7 @@ public class DetectionRemediationApiTest extends IntegrationTest {
   @Test
   @DisplayName(
       "Generate AI rules detection remediation for CrowdStrike using an inject of type command with detection remediation with content")
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   public void
       getDetectionRemediationRuleBasedInjectCommandCrowdStrikeWithDetectionRemediationWithContent() {
     // -- PREPARE -
@@ -1169,6 +1171,7 @@ public class DetectionRemediationApiTest extends IntegrationTest {
   @Test
   @DisplayName(
       "Generate AI rules detection remediation  for CrowdStrike using an inject id of type FileDrop")
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   public void
       getDetectionRemediationRuleBasedOnInjectFileDropCrowdStrikeWithoutDetectionRemediation()
           throws Exception {
@@ -1202,6 +1205,7 @@ public class DetectionRemediationApiTest extends IntegrationTest {
   @Test
   @DisplayName(
       "Generate AI rules detection remediation  for Splunk using an inject id of type FileDrop")
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   public void getDetectionRemediationRuleBasedOnInjectFileDropSplunkWithoutDetectionRemediation()
       throws Exception {
     // -- PREPARE -
@@ -1234,6 +1238,7 @@ public class DetectionRemediationApiTest extends IntegrationTest {
   @Test
   @DisplayName(
       "Generate AI rules detection remediation  for CrowdStrike using an inject id of type Executable")
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   public void
       getDetectionRemediationRuleBasedOnInjectExecutableCrowdStrikeWithoutDetectionRemediation()
           throws Exception {
@@ -1267,6 +1272,7 @@ public class DetectionRemediationApiTest extends IntegrationTest {
   @Test
   @DisplayName(
       "Generate AI rules detection remediation  for Splunk using an inject id of type Executable")
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   public void getDetectionRemediationRuleBasedOnInjectExecutableSplunkWithoutDetectionRemediation()
       throws Exception {
     // -- PREPARE -

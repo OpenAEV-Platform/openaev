@@ -176,7 +176,7 @@ class FullTextSearchHeaderRouteTest extends IntegrationTest {
       ResultActions result = count(otherTenantId);
 
       // Assert
-      result.andExpect(jsonPath("$['" + Scenario.class.getName() + "'].count").value(0));
+      result.andExpect(jsonPath("$['" + Scenario.class.getName() + "']").doesNotExist());
     }
 
     @Test

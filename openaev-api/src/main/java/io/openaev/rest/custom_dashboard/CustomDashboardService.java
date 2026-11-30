@@ -422,7 +422,7 @@ public class CustomDashboardService {
 
   private Optional<CustomDashboard> findTenantDefaultDashboardForResource(
       final TxCtx ctx, final String resourceId) {
-    Set<String> scope = TxCtxScopeUtils.requestReadScope(ctx);
+    Set<String> scope = TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
     Optional<Map.Entry<String, TenantSettingKeys>> scopedDashboardSetting =
         this.scenarioRepository
             .findById(resourceId)

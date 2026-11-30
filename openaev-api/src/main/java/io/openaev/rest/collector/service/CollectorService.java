@@ -5,6 +5,7 @@ import static io.openaev.service.FileService.COLLECTORS_IMAGES_BASE_PATH;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.openaev.context.TxCtx;
 import io.openaev.database.audit.AuditLoggedService;
 import io.openaev.database.model.*;
 import io.openaev.database.model.BaseInjectExpectation.EXPECTATION_TYPE;
@@ -159,11 +160,12 @@ public class CollectorService extends AbstractConnectorService<Collector, Collec
   /**
    * Retrieve all collectors.
    *
+   * @param ctx the request scope
    * @param isIncludeNext Include pending collectors.
    * @return List of collector output
    */
-  public Iterable<CollectorOutput> collectorsOutput(boolean isIncludeNext) {
-    return getConnectorsOutput(isIncludeNext);
+  public Iterable<CollectorOutput> collectorsOutput(TxCtx ctx, boolean isIncludeNext) {
+    return getConnectorsOutput(ctx, isIncludeNext);
   }
 
   /**
