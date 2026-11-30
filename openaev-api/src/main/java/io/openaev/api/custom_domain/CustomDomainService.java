@@ -28,6 +28,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -138,6 +139,7 @@ public class CustomDomainService {
    * unauthenticated request carries no tenant of its own, and the v2 statement inspector would
    * otherwise fail-closed on this table.
    */
+  @Transactional(propagation = Propagation.SUPPORTS)
   public boolean isHostnameVerified(final String hostname) {
     if (hostname == null || hostname.isBlank()) {
       return false;

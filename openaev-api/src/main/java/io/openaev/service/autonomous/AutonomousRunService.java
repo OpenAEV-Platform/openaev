@@ -1990,17 +1990,15 @@ public class AutonomousRunService {
    * orchestration.
    */
   @Transactional(rollbackFor = Exception.class)
-  public void supersedeSettledRunOnManualLaunch(String scenarioId) {
+  public void supersedeSettledRunOnManualLaunch(TxCtx ctx, String scenarioId) {
     if (!hasText(scenarioId)) {
       return;
     }
-    // Reached under the scenario owner's ambient tenant (WorkflowOwnerScope), without a request
-    // scope of its own.
     supersedePriorRun(
         scenarioId,
         "scenario relaunched as a normal simulation",
         false,
-        exerciseService::deleteById);
+        simulationId -> exerciseService.deleteById(ctx, simulationId));
   }
 
   // endregion
@@ -3731,7 +3729,11 @@ public class AutonomousRunService {
     }
 
     // Enable the players on the simulation so the email/SMS executor resolves them as recipients.
-    exerciseService.enablePlayers(simulationId, team, players.stream().map(User::getId).toList());
+    exerciseService.enablePlayers(
+        TxCtx.forTenant(runTenantId(run)),
+        simulationId,
+        team,
+        players.stream().map(User::getId).toList());
 
     List<String> enabledPlayerIds = team.getUsers().stream().map(User::getId).toList();
     eventService.append(

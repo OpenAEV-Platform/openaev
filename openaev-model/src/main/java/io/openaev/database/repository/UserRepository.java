@@ -71,16 +71,23 @@ public interface UserRepository
   @Query("select count(distinct u) from User u")
   long globalCount();
 
-  // -- ADMIN --
+  // -- SUPER ADMIN --
 
-  // Custom query to bypass ID generator on User property
+  /**
+   * Inserts the root user ({@code User.ADMIN_UUID}) with the admin flag, the global RBAC bypass no
+   * other user holds. Call it only once, from {@code InitAdminCommandLineRunner} at the first boot,
+   * when the root user does not exist yet: later boots update that user instead.
+   *
+   * <p>Native so the fixed id bypasses the User id generator; no listener side effect is lost, as
+   * it runs before any client is connected.
+   */
   @Modifying
   @Query(
       value =
           "insert into users(user_id, user_firstname, user_lastname, user_email, user_password, user_admin, user_status) "
               + "values (:id, :firstname, :lastName, :email, :password, true, 1)",
       nativeQuery = true)
-  void createAdmin(
+  void createSuperAdmin(
       @Param("id") String userId,
       @Param("firstname") String userFirstName,
       @Param("lastName") String userLastName,

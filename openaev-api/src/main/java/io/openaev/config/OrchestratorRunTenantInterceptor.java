@@ -13,9 +13,8 @@ import org.springframework.web.servlet.HandlerMapping;
 /**
  * Establishes the legacy v1 {@link TenantContext} for the orchestrator CALLBACK route, for two
  * reasons: the v1 listener stamps rows from this ThreadLocal, and some reads are keyed by {@link
- * TenantContext} explicitly (for example {@code ExerciseService#exercise(String)}). Both follow the
- * run's own tenant. It is the v1 counterpart of what {@link TxCtxArgumentResolver#runTenantScope}
- * does for the v2 {@code app.current_tenants} GUC.
+ * TenantContext} explicitly. Both follow the run's own tenant. It is the v1 counterpart of what
+ * {@link TxCtxArgumentResolver#runTenantScope} does for the v2 {@code app.current_tenants} GUC.
  *
  * <p>Why an interceptor and not per-method: the callbacks ride the legacy NON-prefixed route
  * ({@code /api/autonomous-runs/**}), which {@link TenantInterceptor} (registered only for {@code
