@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -21,8 +22,11 @@ import org.junit.jupiter.api.Test;
 @DisplayName("Write-attribution trigger install guard")
 class WriteAttrTriggerInstallGuardTest {
 
-  private static final String UNREACHABLE = "database unreachable";
-  private static final String DENIED = "permission denied";
+  /** Marks the failures these tests force, so the cleanup discards them and nothing else. */
+  private static final String FORCED = "forced by the install guard test " + UUID.randomUUID();
+
+  private static final String UNREACHABLE = "database unreachable (" + FORCED + ")";
+  private static final String DENIED = "permission denied (" + FORCED + ")";
 
   /**
    * The failures these tests force are deliberate: once asserted, they leave the JVM-wide list, so
@@ -30,8 +34,7 @@ class WriteAttrTriggerInstallGuardTest {
    */
   @AfterEach
   void discardDeliberateFailures() {
-    WriteAttrDetectorRecorder.discardInstrumentationFailures(
-        detail -> detail.contains(UNREACHABLE) || detail.contains(DENIED));
+    WriteAttrDetectorRecorder.discardInstrumentationFailures(detail -> detail.contains(FORCED));
   }
 
   @Nested

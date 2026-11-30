@@ -8,6 +8,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import net.ttddyy.dsproxy.ExecutionInfo;
 import net.ttddyy.dsproxy.QueryInfo;
 import org.junit.jupiter.api.AfterEach;
@@ -25,7 +26,9 @@ import org.junit.jupiter.api.Test;
 @DisplayName("Write-attribution listener: a statement whose warnings cannot be read is recorded")
 class WriteAttrDetectorListenerInstrumentationTest {
 
-  private static final String DRIVER_DISCONNECTED = "driver disconnected";
+  /** Marks the failure this test forces, so the cleanup discards it and nothing else. */
+  private static final String DRIVER_DISCONNECTED =
+      "driver disconnected (forced by the listener instrumentation test " + UUID.randomUUID() + ")";
 
   private final WriteAttrDetectorListener listener =
       new WriteAttrDetectorListener(
