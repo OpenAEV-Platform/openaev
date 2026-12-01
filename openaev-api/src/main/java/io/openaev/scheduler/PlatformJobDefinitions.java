@@ -35,6 +35,14 @@ public class PlatformJobDefinitions {
   }
 
   @Bean
+  public JobDetail getExpectationsExpiration() {
+    return JobBuilder.newJob(ExpectationsExpirationJob.class)
+        .storeDurably()
+        .withIdentity(jobKey("ExpectationsExpirationJob"))
+        .build();
+  }
+
+  @Bean
   public JobDetail getInjectsFinalization() {
     return JobBuilder.newJob(InjectsFinalizationJob.class)
         .storeDurably()

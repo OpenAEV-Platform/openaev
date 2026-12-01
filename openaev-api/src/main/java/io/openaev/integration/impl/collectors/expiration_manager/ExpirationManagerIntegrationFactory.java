@@ -6,50 +6,42 @@ import static io.openaev.collectors.utils.CollectorsUtils.FAKE_DETECTOR;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.collectors.expectations_expiration_manager.config.ExpectationsExpirationManagerConfig;
-import io.openaev.collectors.expectations_expiration_manager.service.ExpectationsExpirationManagerService;
+import io.openaev.collectors.expectations_expiration_manager.service.ExpirationManagerTenants;
 import io.openaev.database.model.ConnectorInstance;
 import io.openaev.database.model.ConnectorType;
 import io.openaev.integration.BuiltinIntegrationFactory;
 import io.openaev.integration.ComponentRequestEngine;
 import io.openaev.integration.Integration;
 import io.openaev.rest.collector.service.CollectorService;
-import io.openaev.scheduler.TenantScopedJobRunner;
 import io.openaev.service.catalog_connectors.CatalogConnectorService;
 import io.openaev.service.connector_instances.ConnectorInstanceService;
 import java.lang.reflect.InvocationTargetException;
 import java.util.List;
 import org.springframework.context.annotation.Profile;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.stereotype.Service;
 
 @Service
 @Profile("!test")
 public class ExpirationManagerIntegrationFactory extends BuiltinIntegrationFactory {
   private static final String FAKE_DETECTOR_COLLECTOR_NAME = "Expectations Expiration Manager";
-  private final ThreadPoolTaskScheduler taskScheduler;
   private final CollectorService collectorService;
-  private final ExpectationsExpirationManagerService fakeDetectorService;
   private final ComponentRequestEngine componentRequestEngine;
   private final ExpectationsExpirationManagerConfig expectationsExpirationManagerConfig;
-  private final TenantScopedJobRunner tenantScopedJobRunner;
+  private final ExpirationManagerTenants expirationManagerTenants;
 
   public ExpirationManagerIntegrationFactory(
       ConnectorInstanceService connectorInstanceService,
       CatalogConnectorService catalogConnectorService,
       HttpClientFactory httpClientFactory,
-      ThreadPoolTaskScheduler taskScheduler,
       ComponentRequestEngine componentRequestEngine,
       CollectorService collectorService,
-      ExpectationsExpirationManagerService fakeDetectorService,
       ExpectationsExpirationManagerConfig expectationsExpirationManagerConfig,
-      TenantScopedJobRunner tenantScopedJobRunner) {
+      ExpirationManagerTenants expirationManagerTenants) {
     super(connectorInstanceService, catalogConnectorService, httpClientFactory);
-    this.taskScheduler = taskScheduler;
-    this.fakeDetectorService = fakeDetectorService;
     this.collectorService = collectorService;
     this.componentRequestEngine = componentRequestEngine;
     this.expectationsExpirationManagerConfig = expectationsExpirationManagerConfig;
-    this.tenantScopedJobRunner = tenantScopedJobRunner;
+    this.expirationManagerTenants = expirationManagerTenants;
   }
 
   @Override
@@ -109,10 +101,6 @@ public class ExpirationManagerIntegrationFactory extends BuiltinIntegrationFacto
         instance,
         connectorInstanceService,
         tenantId,
-        expectationsExpirationManagerConfig,
-        fakeDetectorService,
-        taskScheduler,
-        collectorService,
-        tenantScopedJobRunner);
+        expirationManagerTenants);
   }
 }
