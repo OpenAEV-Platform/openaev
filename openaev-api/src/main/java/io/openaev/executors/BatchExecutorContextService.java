@@ -6,6 +6,7 @@ import io.openaev.database.model.Inject;
 import io.openaev.executors.exception.ExecutorBusyException;
 import io.openaev.executors.exception.ExecutorRefusedException;
 import java.net.ConnectException;
+import java.net.NoRouteToHostException;
 import java.net.UnknownHostException;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -15,7 +16,6 @@ import java.util.Optional;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Consumer;
 import javax.net.ssl.SSLHandshakeException;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.hc.client5.http.ConnectTimeoutException;
@@ -39,6 +39,7 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
       Map.of(
           ConnectException.class, "connection refused",
           ConnectTimeoutException.class, "connection timed out",
+          NoRouteToHostException.class, "no route to host",
           UnknownHostException.class, "unknown host",
           SSLHandshakeException.class, "TLS handshake failed");
 
@@ -47,7 +48,11 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
   /** The action that sends an inject's implant to one agent. */
   public record AgentAction<A>(Agent agent, A action) {}
 
-  private record Delivery<A>(A action, Consumer<String> onFailure) {}
+  /** The agent of an inject that a failed send is reported on. */
+  private record Target(String tenantId, String injectId, String agentId) {}
+
+  // No target for an action tied to no inject, such as the implant cleanup.
+  private record Delivery<A>(A action, Optional<Target> target) {}
 
   protected abstract void send(A action);
 
@@ -81,20 +86,17 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
 
   /** Sends actions tied to no inject, such as the implant cleanup: a failure is only logged. */
   protected final void dispatch(List<A> actions) {
-    sendInBatches(actions.stream().map(action -> new Delivery<>(action, reason -> {})).toList());
+    sendInBatches(
+        actions.stream().map(action -> new Delivery<>(action, Optional.<Target>empty())).toList());
   }
 
   /** Sends the implant of this inject: a failure ends the agent's execution in error. */
   protected final void dispatch(Inject inject, List<AgentAction<A>> actions) {
     String tenantId = inject.getTenant().getId();
-    String injectId = inject.getId();
     List<Delivery<A>> deliveries = new ArrayList<>();
     for (AgentAction<A> agentAction : actions) {
-      String agentId = agentAction.agent().getId();
-      deliveries.add(
-          new Delivery<>(
-              agentAction.action(),
-              reason -> executorService().reportSendFailure(tenantId, injectId, agentId, reason)));
+      Target target = new Target(tenantId, inject.getId(), agentAction.agent().getId());
+      deliveries.add(new Delivery<>(agentAction.action(), Optional.of(target)));
     }
     sendInBatches(deliveries);
   }
@@ -136,17 +138,44 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
         return;
       }
       log.error("Gave up on agent {}: {}", agentReference(action), e.getMessage(), e);
-      delivery
-          .onFailure()
-          .accept(
-              "The device or the EDR API stayed busy for "
-                  + retryDelay().multipliedBy(MAX_ATTEMPTS - 1).toMinutes()
-                  + " minutes, the payload was not sent");
+      String reason =
+          "The device or the EDR API stayed busy for "
+              + retryDelay().multipliedBy(MAX_ATTEMPTS - 1).toMinutes()
+              + " minutes, the payload was not sent";
+      reportOn(delivery, reason);
     } catch (RuntimeException e) {
       log.error("Sending to agent {} failed: {}", agentReference(action), e.getMessage(), e);
       notSentReason(e)
-          .ifPresent(
-              reason -> delivery.onFailure().accept("The payload could not be sent: " + reason));
+          .ifPresent(reason -> reportOn(delivery, "The payload could not be sent: " + reason));
+    }
+  }
+
+  private void reportOn(Delivery<A> delivery, String reason) {
+    delivery.target().ifPresent(target -> report(target, reason, 1));
+  }
+
+  // A report that comes before the launch saved the inject as PENDING is refused: try again later.
+  private void report(Target target, String reason, int attempt) {
+    try {
+      executorService()
+          .reportSendFailure(target.tenantId(), target.injectId(), target.agentId(), reason);
+    } catch (RuntimeException e) {
+      if (attempt < MAX_ATTEMPTS) {
+        log.warn(
+            "Could not report the send failure of agent {}, retry {}/{} in {}s: {}",
+            target.agentId(),
+            attempt,
+            MAX_ATTEMPTS - 1,
+            retryDelay().toSeconds(),
+            e.getMessage());
+        schedule(() -> report(target, reason, attempt + 1), retryDelay());
+        return;
+      }
+      log.error(
+          "Could not report the send failure on inject {} for agent {}",
+          target.injectId(),
+          target.agentId(),
+          e);
     }
   }
 

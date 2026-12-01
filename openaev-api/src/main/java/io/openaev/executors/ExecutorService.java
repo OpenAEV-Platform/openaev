@@ -16,7 +16,6 @@ import io.openaev.rest.executor.form.ExecutorOutput;
 import io.openaev.rest.inject.form.InjectExecutionAction;
 import io.openaev.rest.inject.form.InjectExecutionInput;
 import io.openaev.rest.inject.service.InjectExecutionCallbackService;
-import io.openaev.scheduler.TenantScopedJobRunner;
 import io.openaev.service.EndpointService;
 import io.openaev.service.FileService;
 import io.openaev.service.catalog_connectors.CatalogConnectorService;
@@ -32,13 +31,11 @@ import java.io.UncheckedIOException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-@Slf4j
 @Service
 public class ExecutorService extends AbstractConnectorService<Executor, ExecutorOutput> {
 
@@ -56,7 +53,6 @@ public class ExecutorService extends AbstractConnectorService<Executor, Executor
 
   // Lazy: the callback service reaches the execution engine, which reaches the executors.
   private final ObjectProvider<InjectExecutionCallbackService> injectExecutionCallbackService;
-  private final TenantScopedJobRunner tenantScopedJobRunner;
 
   @Autowired
   public ExecutorService(
@@ -69,8 +65,7 @@ public class ExecutorService extends AbstractConnectorService<Executor, Executor
       ExecutorMapper executorMapper,
       CatalogConnectorMapper catalogConnectorMapper,
       EndpointService endpointService,
-      ObjectProvider<InjectExecutionCallbackService> injectExecutionCallbackService,
-      TenantScopedJobRunner tenantScopedJobRunner) {
+      ObjectProvider<InjectExecutionCallbackService> injectExecutionCallbackService) {
     super(
         ConnectorType.EXECUTOR,
         connectorInstanceConfigurationRepository,
@@ -83,7 +78,6 @@ public class ExecutorService extends AbstractConnectorService<Executor, Executor
     this.executorMapper = executorMapper;
     this.endpointService = endpointService;
     this.injectExecutionCallbackService = injectExecutionCallbackService;
-    this.tenantScopedJobRunner = tenantScopedJobRunner;
   }
 
   @Override
@@ -327,6 +321,8 @@ public class ExecutorService extends AbstractConnectorService<Executor, Executor
 
   /**
    * Ends the agent's execution in error with the reason its executor could not send the payload.
+   *
+   * @throws RuntimeException when the result cannot be recorded, so the caller can try again
    */
   public void reportSendFailure(String tenantId, String injectId, String agentId, String reason) {
     InjectExecutionInput input = new InjectExecutionInput();
@@ -334,20 +330,11 @@ public class ExecutorService extends AbstractConnectorService<Executor, Executor
     input.setAction(InjectExecutionAction.complete);
     input.setMessage(reason);
     try {
-      tenantScopedJobRunner.runInTenant(
-          tenantId,
-          () -> {
-            try {
-              injectExecutionCallbackService
-                  .getObject()
-                  .injectExecutionCallback(agentId, injectId, input);
-            } catch (IOException e) {
-              throw new UncheckedIOException(e);
-            }
-          });
-    } catch (RuntimeException e) {
-      log.error(
-          "Could not report the send failure on inject {} for agent {}", injectId, agentId, e);
+      injectExecutionCallbackService
+          .getObject()
+          .recordPlatformCallback(tenantId, agentId, injectId, input);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
     }
   }
 }

@@ -1,6 +1,7 @@
 package io.openaev.executors.tanium.client;
 
-import static io.openaev.executors.utils.ExecutorUtils.EDR_API_TIMEOUT;
+import static io.openaev.executors.utils.ExecutorUtils.EDR_QUERY_TIMEOUT;
+import static io.openaev.executors.utils.ExecutorUtils.EDR_SEND_TIMEOUT;
 import static io.openaev.integration.impl.executors.tanium.TaniumExecutorIntegration.TANIUM_EXECUTOR_NAME;
 import static org.apache.hc.core5.http.HttpHeaders.CONTENT_TYPE;
 import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
@@ -9,6 +10,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.authorisation.HttpClientFactory;
+import io.openaev.executors.exception.ExecutorBusyException;
 import io.openaev.executors.exception.ExecutorException;
 import io.openaev.executors.exception.ExecutorRefusedException;
 import io.openaev.executors.tanium.config.TaniumExecutorConfig;
@@ -35,6 +37,7 @@ import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.core5.http.ClassicHttpResponse;
 import org.apache.hc.core5.http.io.entity.EntityUtils;
 import org.apache.hc.core5.http.io.entity.StringEntity;
+import org.apache.hc.core5.util.Timeout;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
@@ -222,17 +225,17 @@ public class TaniumExecutorClient {
   }
 
   private String postSync(@NotNull final Map<String, Object> body) throws IOException {
-    return post(body);
+    return post(body, EDR_QUERY_TIMEOUT);
   }
 
   @Async
   protected void postAsync(@NotNull final Map<String, Object> body) throws IOException {
-    post(body);
+    post(body, EDR_SEND_TIMEOUT);
   }
 
   // -- PRIVATE --
-  private String post(@NotNull final Map<String, Object> body) throws IOException {
-    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom(EDR_API_TIMEOUT)) {
+  private String post(@NotNull final Map<String, Object> body, Timeout timeout) throws IOException {
+    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom(timeout)) {
       HttpPost httpPost = new HttpPost(this.config.getGatewayUrl());
       // Headers
       httpPost.addHeader(KEY_HEADER, this.config.getApiKey());
@@ -277,6 +280,8 @@ public class TaniumExecutorClient {
               }
 
               return result;
+            } else if (status == HttpStatus.TOO_MANY_REQUESTS.value()) {
+              throw ExecutorBusyException.rateLimited(TANIUM_EXECUTOR_NAME);
             } else if (status < 500) {
               throw new ExecutorRefusedException(
                   "refused the call (HTTP " + status + ")",

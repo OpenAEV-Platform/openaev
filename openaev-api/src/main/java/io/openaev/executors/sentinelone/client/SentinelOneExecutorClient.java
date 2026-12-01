@@ -1,11 +1,14 @@
 package io.openaev.executors.sentinelone.client;
 
-import static io.openaev.executors.utils.ExecutorUtils.EDR_API_TIMEOUT;
+import static io.openaev.executors.utils.ExecutorUtils.EDR_QUERY_TIMEOUT;
+import static io.openaev.executors.utils.ExecutorUtils.EDR_SEND_TIMEOUT;
+import static io.openaev.executors.utils.ExecutorUtils.errorCodes;
 import static io.openaev.integration.impl.executors.sentinelone.SentinelOneExecutorIntegration.SENTINELONE_EXECUTOR_NAME;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.authorisation.HttpClientFactory;
+import io.openaev.executors.exception.ExecutorBusyException;
 import io.openaev.executors.exception.ExecutorException;
 import io.openaev.executors.exception.ExecutorRefusedException;
 import io.openaev.executors.sentinelone.config.SentinelOneExecutorConfig;
@@ -14,7 +17,6 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.io.IOException;
 import java.util.*;
-import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.hc.client5.http.ClientProtocolException;
@@ -22,6 +24,7 @@ import org.apache.hc.client5.http.classic.methods.HttpGet;
 import org.apache.hc.client5.http.classic.methods.HttpPost;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.core5.http.ClassicHttpResponse;
+import org.apache.hc.core5.http.HttpStatus;
 import org.apache.hc.core5.http.ParseException;
 import org.apache.hc.core5.http.io.entity.EntityUtils;
 import org.apache.hc.core5.http.io.entity.StringEntity;
@@ -136,13 +139,10 @@ public class SentinelOneExecutorClient {
       ResponseScriptExecute response =
           this.objectMapper.readValue(jsonResponse, new TypeReference<>() {});
       if (response.getErrors() != null && !response.getErrors().isEmpty()) {
-        String codes =
-            response.getErrors().stream()
-                .map(error -> String.valueOf(error.getCode()))
-                .distinct()
-                .collect(Collectors.joining(", "));
         throw new ExecutorRefusedException(
-            "refused the script (code " + codes + ")",
+            "refused the script (code "
+                + errorCodes(response.getErrors(), SentinelOneError::getCode)
+                + ")",
             describeErrors(
                 response.getErrors(),
                 "uri: " + EXECUTE_SCRIPT_URI + " agent: " + agentExternalReference),
@@ -160,6 +160,9 @@ public class SentinelOneExecutorClient {
 
   private String handleResponse(ClassicHttpResponse response, String target)
       throws IOException, ParseException {
+    if (response.getCode() == HttpStatus.SC_TOO_MANY_REQUESTS) {
+      throw ExecutorBusyException.rateLimited(SENTINELONE_EXECUTOR_NAME);
+    }
     if (response.getCode() == 401) {
       log.error("SentinelOne authentication failed: API key is invalid or expired (HTTP 401).");
       throw new ExecutorRefusedException(
@@ -169,7 +172,7 @@ public class SentinelOneExecutorClient {
   }
 
   private String get(@NotBlank final String uri) throws IOException {
-    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom(EDR_API_TIMEOUT)) {
+    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom(EDR_QUERY_TIMEOUT)) {
       HttpGet httpGet = new HttpGet(this.config.getApiUrl() + uri);
       // Headers
       httpGet.addHeader("Authorization", "Bearer " + this.config.getApiKey());
@@ -182,7 +185,7 @@ public class SentinelOneExecutorClient {
 
   private String post(@NotBlank final String uri, @NotNull final Map<String, Object> body)
       throws IOException {
-    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom(EDR_API_TIMEOUT)) {
+    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom(EDR_SEND_TIMEOUT)) {
       HttpPost httpPost = new HttpPost(this.config.getApiUrl() + uri);
       // Headers
       httpPost.addHeader("Authorization", "Bearer " + this.config.getApiKey());

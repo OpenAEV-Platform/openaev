@@ -1,6 +1,8 @@
 package io.openaev.executors.crowdstrike.client;
 
-import static io.openaev.executors.utils.ExecutorUtils.EDR_API_TIMEOUT;
+import static io.openaev.executors.utils.ExecutorUtils.EDR_QUERY_TIMEOUT;
+import static io.openaev.executors.utils.ExecutorUtils.EDR_SEND_TIMEOUT;
+import static io.openaev.executors.utils.ExecutorUtils.errorCodes;
 import static io.openaev.integration.impl.executors.crowdstrike.CrowdStrikeExecutorIntegration.CROWDSTRIKE_EXECUTOR_NAME;
 
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -8,6 +10,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.executors.crowdstrike.config.CrowdStrikeExecutorConfig;
 import io.openaev.executors.crowdstrike.model.*;
+import io.openaev.executors.exception.ExecutorBusyException;
 import io.openaev.executors.exception.ExecutorException;
 import io.openaev.executors.exception.ExecutorRefusedException;
 import io.openaev.service.EndpointService;
@@ -23,7 +26,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.hc.client5.http.ClientProtocolException;
@@ -31,6 +33,7 @@ import org.apache.hc.client5.http.classic.methods.HttpGet;
 import org.apache.hc.client5.http.classic.methods.HttpPost;
 import org.apache.hc.client5.http.entity.UrlEncodedFormEntity;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.core5.http.HttpStatus;
 import org.apache.hc.core5.http.NameValuePair;
 import org.apache.hc.core5.http.io.entity.EntityUtils;
 import org.apache.hc.core5.http.io.entity.StringEntity;
@@ -179,6 +182,8 @@ public class CrowdStrikeExecutorClient {
       ResourcesSession sessions =
           this.objectMapper.readValue(jsonSessionResponse, new TypeReference<>() {});
       session = sessions.getResources().getFirst();
+    } catch (ExecutorRefusedException | ExecutorBusyException e) {
+      throw e;
     } catch (IOException | RuntimeException e) {
       throw new ExecutorRefusedException(
           e, "cannot open a session on the device", CROWDSTRIKE_EXECUTOR_NAME);
@@ -198,7 +203,7 @@ public class CrowdStrikeExecutorClient {
     if (this.lastAuthentication.isBefore(Instant.now().minusSeconds(AUTH_TIMEOUT))) {
       this.authenticate();
     }
-    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom(EDR_API_TIMEOUT)) {
+    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom(EDR_QUERY_TIMEOUT)) {
       HttpGet httpGet = new HttpGet(this.config.getApiUrl() + uri);
       // Headers
       httpGet.addHeader("Authorization", "Bearer " + this.token);
@@ -214,7 +219,7 @@ public class CrowdStrikeExecutorClient {
     if (this.lastAuthentication.isBefore(Instant.now().minusSeconds(AUTH_TIMEOUT))) {
       this.authenticate();
     }
-    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom(EDR_API_TIMEOUT)) {
+    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom(EDR_SEND_TIMEOUT)) {
       HttpPost httpPost = new HttpPost(this.config.getApiUrl() + uri);
       // Headers
       httpPost.addHeader("Authorization", "Bearer " + this.token);
@@ -223,7 +228,14 @@ public class CrowdStrikeExecutorClient {
       StringEntity entity = new StringEntity(this.objectMapper.writeValueAsString(body));
       httpPost.setEntity(entity);
       String responseEntity =
-          httpClient.execute(httpPost, response -> EntityUtils.toString(response.getEntity()));
+          httpClient.execute(
+              httpPost,
+              response -> {
+                if (response.getCode() == HttpStatus.SC_TOO_MANY_REQUESTS) {
+                  throw ExecutorBusyException.rateLimited(CROWDSTRIKE_EXECUTOR_NAME);
+                }
+                return EntityUtils.toString(response.getEntity());
+              });
       ResourcesGroups resourcesGroups =
           this.objectMapper.readValue(responseEntity, new TypeReference<>() {});
       throwIfCrowdStrikeErrors(
@@ -255,7 +267,7 @@ public class CrowdStrikeExecutorClient {
   }
 
   private void authenticate() throws IOException {
-    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom(EDR_API_TIMEOUT)) {
+    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom(EDR_SEND_TIMEOUT)) {
       HttpPost httpPost = new HttpPost(this.config.getApiUrl() + OAUTH_URI);
       // Headers
       httpPost.addHeader("content-type", "application/x-www-form-urlencoded");
@@ -281,7 +293,9 @@ public class CrowdStrikeExecutorClient {
               .append(".");
         }
         throw new ExecutorRefusedException(
-            "authentication failed (code " + errorCodes(auth.getErrors()) + ")",
+            "authentication failed (code "
+                + errorCodes(auth.getErrors(), CrowdstrikeError::getCode)
+                + ")",
             msg.toString(),
             CROWDSTRIKE_EXECUTOR_NAME);
       }
@@ -322,15 +336,8 @@ public class CrowdStrikeExecutorClient {
           .append(".");
     }
     throw new ExecutorRefusedException(
-        "refused the call (code " + errorCodes(errors) + ")",
+        "refused the call (code " + errorCodes(errors, CrowdstrikeError::getCode) + ")",
         message.toString(),
         CROWDSTRIKE_EXECUTOR_NAME);
-  }
-
-  private static String errorCodes(List<CrowdstrikeError> errors) {
-    return errors.stream()
-        .map(error -> String.valueOf(error.getCode()))
-        .distinct()
-        .collect(Collectors.joining(", "));
   }
 }

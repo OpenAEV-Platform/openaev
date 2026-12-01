@@ -1,11 +1,13 @@
 package io.openaev.executors.paloaltocortex.client;
 
-import static io.openaev.executors.utils.ExecutorUtils.EDR_API_TIMEOUT;
+import static io.openaev.executors.utils.ExecutorUtils.EDR_QUERY_TIMEOUT;
+import static io.openaev.executors.utils.ExecutorUtils.EDR_SEND_TIMEOUT;
 import static io.openaev.integration.impl.executors.paloaltocortex.PaloAltoCortexExecutorIntegration.PALOALTOCORTEX_EXECUTOR_NAME;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.authorisation.HttpClientFactory;
+import io.openaev.executors.exception.ExecutorBusyException;
 import io.openaev.executors.exception.ExecutorException;
 import io.openaev.executors.exception.ExecutorRefusedException;
 import io.openaev.executors.paloaltocortex.config.PaloAltoCortexExecutorConfig;
@@ -21,8 +23,10 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.hc.client5.http.ClientProtocolException;
 import org.apache.hc.client5.http.classic.methods.HttpPost;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.core5.http.HttpStatus;
 import org.apache.hc.core5.http.io.entity.EntityUtils;
 import org.apache.hc.core5.http.io.entity.StringEntity;
+import org.apache.hc.core5.util.Timeout;
 import org.springframework.stereotype.Service;
 
 @RequiredArgsConstructor
@@ -99,7 +103,7 @@ public class PaloAltoCortexExecutorClient {
       bodyEndpoint.setFilters(List.of(filterGroupName, filterLastSeen));
       Map<String, Object> bodyCommand = new HashMap<>();
       bodyCommand.put("request_data", bodyEndpoint);
-      String jsonResponse = this.post(ENDPOINTS_URI, bodyCommand);
+      String jsonResponse = this.post(ENDPOINTS_URI, bodyCommand, EDR_QUERY_TIMEOUT);
       if (jsonResponse.isBlank()) {
         ResponseEndpoint response = new ResponseEndpoint();
         response.setReply(new PaloAltoCortexEndpointReply());
@@ -136,7 +140,7 @@ public class PaloAltoCortexExecutorClient {
       bodyScriptRun.setFilters(List.of(filter));
       Map<String, Object> bodyCommand = new HashMap<>();
       bodyCommand.put("request_data", bodyScriptRun);
-      String jsonResponse = this.post(RUN_SCRIPT_URI, bodyCommand);
+      String jsonResponse = this.post(RUN_SCRIPT_URI, bodyCommand, EDR_SEND_TIMEOUT);
       ResponseScriptRun response =
           this.objectMapper.readValue(jsonResponse, new TypeReference<>() {});
       if (response == null || response.getReply() == null) {
@@ -168,9 +172,10 @@ public class PaloAltoCortexExecutorClient {
     }
   }
 
-  private String post(@NotBlank final String uri, @NotNull final Map<String, Object> body)
+  private String post(
+      @NotBlank final String uri, @NotNull final Map<String, Object> body, Timeout timeout)
       throws IOException {
-    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom(EDR_API_TIMEOUT)) {
+    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom(timeout)) {
       HttpPost httpPost = new HttpPost(this.config.getApiUrl() + uri);
       // Headers
       httpPost.addHeader("x-xdr-auth-id", this.config.getApiKeyId());
@@ -183,6 +188,9 @@ public class PaloAltoCortexExecutorClient {
           httpPost,
           response -> {
             int code = response.getCode();
+            if (code == HttpStatus.SC_TOO_MANY_REQUESTS) {
+              throw ExecutorBusyException.rateLimited(PALOALTOCORTEX_EXECUTOR_NAME);
+            }
             if (code >= 400 && code < 500) {
               throw new ExecutorRefusedException(
                   "refused the call (HTTP " + code + ")",

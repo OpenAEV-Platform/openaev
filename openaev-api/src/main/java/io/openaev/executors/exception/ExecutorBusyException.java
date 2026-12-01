@@ -6,4 +6,8 @@ public class ExecutorBusyException extends ExecutorException {
   public ExecutorBusyException(String message, String executorName) {
     super(message, executorName);
   }
+
+  public static ExecutorBusyException rateLimited(String executorName) {
+    return new ExecutorBusyException("rate limited (HTTP 429)", executorName);
+  }
 }

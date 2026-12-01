@@ -1,6 +1,7 @@
 package io.openaev.executors.mde.client;
 
-import static io.openaev.executors.utils.ExecutorUtils.EDR_API_TIMEOUT;
+import static io.openaev.executors.utils.ExecutorUtils.EDR_QUERY_TIMEOUT;
+import static io.openaev.executors.utils.ExecutorUtils.EDR_SEND_TIMEOUT;
 import static io.openaev.integration.impl.executors.mde.MdeExecutorIntegration.MDE_EXECUTOR_NAME;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -38,10 +39,12 @@ import org.apache.hc.client5.http.classic.methods.HttpGet;
 import org.apache.hc.client5.http.classic.methods.HttpPost;
 import org.apache.hc.client5.http.entity.UrlEncodedFormEntity;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.core5.http.HttpStatus;
 import org.apache.hc.core5.http.NameValuePair;
 import org.apache.hc.core5.http.io.entity.EntityUtils;
 import org.apache.hc.core5.http.io.entity.StringEntity;
 import org.apache.hc.core5.http.message.BasicNameValuePair;
+import org.apache.hc.core5.util.Timeout;
 import org.springframework.stereotype.Service;
 
 @RequiredArgsConstructor
@@ -56,7 +59,6 @@ public class MdeExecutorClient {
   private static final String MACHINE_ACTIONS_URI = "/machineactions";
   private static final String ADVANCED_QUERIES_URI = "/advancedqueries/run";
   private static final String ACTIVE_REQUEST_ALREADY_EXISTS = "ActiveRequestAlreadyExists";
-  private static final int TOO_MANY_REQUESTS = 429;
 
   /**
    * MDE {@code onboardingStatus} of a device that actually runs the Defender sensor and can execute
@@ -84,7 +86,8 @@ public class MdeExecutorClient {
       String filterValue =
           URLEncoder.encode(
               buildDevicesFilter(null, activeSinceThresholdIso()), StandardCharsets.UTF_8);
-      String json = get(MACHINES_URI + "?$filter=" + filterValue + "&$top=10000");
+      String json =
+          get(MACHINES_URI + "?$filter=" + filterValue + "&$top=10000", EDR_QUERY_TIMEOUT);
       MdeDeviceListResponse response = objectMapper.readValue(json, new TypeReference<>() {});
       return response.getValue() != null ? response.getValue() : List.of();
     } catch (Exception e) {
@@ -105,7 +108,8 @@ public class MdeExecutorClient {
       String filterValue =
           URLEncoder.encode(
               buildDevicesFilter(deviceGroupId, activeSinceThresholdIso()), StandardCharsets.UTF_8);
-      String json = get(MACHINES_URI + "?$filter=" + filterValue + "&$top=10000");
+      String json =
+          get(MACHINES_URI + "?$filter=" + filterValue + "&$top=10000", EDR_QUERY_TIMEOUT);
       MdeDeviceListResponse response = objectMapper.readValue(json, new TypeReference<>() {});
       return response.getValue() != null ? response.getValue() : List.of();
     } catch (Exception e) {
@@ -153,7 +157,7 @@ public class MdeExecutorClient {
           "Dispatching MDE Live Response RunScript: machineId={}, scriptName='{}'",
           machineId,
           scriptName);
-      post(MACHINES_URI + "/" + machineId + "/runliveresponse", body);
+      post(MACHINES_URI + "/" + machineId + "/runliveresponse", body, EDR_SEND_TIMEOUT);
     } catch (IOException e) {
       throw new ExecutorException(e, e.getMessage(), MDE_EXECUTOR_NAME);
     }
@@ -174,7 +178,7 @@ public class MdeExecutorClient {
     try {
       Map<String, Object> body = new HashMap<>();
       body.put("Query", buildRecentActivityQuery(windowMinutes));
-      String json = post(ADVANCED_QUERIES_URI, body);
+      String json = post(ADVANCED_QUERIES_URI, body, EDR_QUERY_TIMEOUT);
       MdeAdvancedQueryResponse response = objectMapper.readValue(json, new TypeReference<>() {});
       if (response.getResults() == null) {
         // No "Results" field means the call did not succeed (error body): treat as unavailable.
@@ -263,7 +267,7 @@ public class MdeExecutorClient {
           URLEncoder.encode(
               "machineId eq '" + machineId + "' and type eq 'LiveResponse' and status eq 'Pending'",
               StandardCharsets.UTF_8);
-      String json = get(MACHINE_ACTIONS_URI + "?$filter=" + filter + "&$top=50");
+      String json = get(MACHINE_ACTIONS_URI + "?$filter=" + filter + "&$top=50", EDR_SEND_TIMEOUT);
       MdeMachineActionListResponse response =
           objectMapper.readValue(json, new TypeReference<>() {});
       if (response.getValue() == null || response.getValue().isEmpty()) {
@@ -304,13 +308,13 @@ public class MdeExecutorClient {
   private void cancelMachineAction(@NotBlank final String actionId) throws IOException {
     Map<String, Object> body = new HashMap<>();
     body.put("Comment", "OpenAEV: cancel stale pending Live Response blocking new sessions");
-    post(MACHINE_ACTIONS_URI + "/" + actionId + "/cancel", body);
+    post(MACHINE_ACTIONS_URI + "/" + actionId + "/cancel", body, EDR_SEND_TIMEOUT);
     log.info("Cancelled stale pending MDE Live Response action {}", actionId);
   }
 
-  private String get(@NotBlank final String uri) throws IOException {
+  private String get(@NotBlank final String uri, Timeout timeout) throws IOException {
     ensureValidToken();
-    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom(EDR_API_TIMEOUT)) {
+    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom(timeout)) {
       HttpGet httpGet = new HttpGet(config.getApiUrl() + uri);
       httpGet.addHeader("Authorization", "Bearer " + token);
       httpGet.addHeader("Accept", "application/json");
@@ -336,10 +340,11 @@ public class MdeExecutorClient {
     }
   }
 
-  private String post(@NotBlank final String uri, @NotNull final Map<String, Object> body)
+  private String post(
+      @NotBlank final String uri, @NotNull final Map<String, Object> body, Timeout timeout)
       throws IOException {
     ensureValidToken();
-    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom(EDR_API_TIMEOUT)) {
+    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom(timeout)) {
       HttpPost httpPost = new HttpPost(config.getApiUrl() + uri);
       httpPost.addHeader("Authorization", "Bearer " + token);
       httpPost.addHeader("Content-Type", "application/json");
@@ -385,7 +390,8 @@ public class MdeExecutorClient {
 
   // MDE runs one Live Response session per device and allows 10 calls per minute.
   private boolean isBusy(int code, String body) {
-    return code == TOO_MANY_REQUESTS || ACTIVE_REQUEST_ALREADY_EXISTS.equals(errorCode(body));
+    return code == HttpStatus.SC_TOO_MANY_REQUESTS
+        || ACTIVE_REQUEST_ALREADY_EXISTS.equals(errorCode(body));
   }
 
   // The short code of an MDE error, such as DisallowedOperation; empty when the body has none.
@@ -410,7 +416,7 @@ public class MdeExecutorClient {
 
   private void authenticate() throws IOException {
     String tokenUrl = config.getAuthUrl() + "/" + config.getAzureTenantId() + "/oauth2/v2.0/token";
-    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom(EDR_API_TIMEOUT)) {
+    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom(EDR_SEND_TIMEOUT)) {
       HttpPost httpPost = new HttpPost(tokenUrl);
       httpPost.addHeader("Content-Type", "application/x-www-form-urlencoded");
       List<NameValuePair> params = new ArrayList<>();

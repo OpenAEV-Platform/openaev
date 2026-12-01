@@ -9,6 +9,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.apache.hc.core5.util.Timeout;
@@ -18,8 +19,10 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class ExecutorUtils {
 
-  // A stuck EDR call would hold up the sends to every other device of the batch.
-  public static final Timeout EDR_API_TIMEOUT = Timeout.ofSeconds(60);
+  // A stuck send would hold up the sends to every other device of the batch.
+  public static final Timeout EDR_SEND_TIMEOUT = Timeout.ofSeconds(60);
+  // Device listings and hunting queries, which a large tenant answers slowly.
+  public static final Timeout EDR_QUERY_TIMEOUT = Timeout.ofMinutes(5);
 
   private final AssetAgentJobRepository assetAgentJobRepository;
   private final RuntimeSettingsService runtimeSettingsService;
@@ -90,6 +93,15 @@ public class ExecutorUtils {
    * @param platform to filter
    * @return agents matching the given OS
    */
+  /** The distinct codes of the errors an EDR answered, as {@code 403, 404}. */
+  public static <E> String errorCodes(List<E> errors, Function<E, Integer> code) {
+    return errors.stream()
+        .map(code)
+        .distinct()
+        .map(String::valueOf)
+        .collect(Collectors.joining(", "));
+  }
+
   public static List<Agent> getAgentsFromOS(List<Agent> agents, Endpoint.PLATFORM_TYPE platform) {
     return agents.stream()
         .filter(agent -> ((Endpoint) agent.getAsset()).getPlatform().equals(platform))
