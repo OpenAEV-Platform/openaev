@@ -383,7 +383,7 @@ public class EndpointService implements AuditLoggedService {
         endpointToSave = (Endpoint) agentToUpdate.getAsset();
         setUpdatedEndpointAttributes(endpointToSave, inputToSave);
         // Ensure the endpoint tenant is always consistent with the executor's tenant.
-        // Guards against stale cross-tenant data created before TenantContext was set correctly.
+        // Guards against stale cross-tenant endpoint rows.
         endpointToSave.setTenant(new Tenant(inputToSave.getExecutor().getTenantId()));
         agentToUpdate.setAsset(endpointToSave);
         agentToUpdate.setLastSeen(inputToSave.getLastSeen());

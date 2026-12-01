@@ -11,8 +11,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.InjectorContract;
+import io.openaev.database.model.Tenant;
 import io.openaev.integration.impl.injectors.challenge.ChallengeInjectorIntegrationFactory;
 import io.openaev.integration.impl.injectors.channel.ChannelInjectorIntegrationFactory;
 import io.openaev.integration.impl.injectors.email.EmailInjectorIntegrationFactory;
@@ -50,13 +50,13 @@ class InjectorContratApiTest extends IntegrationTest {
   public void before() throws Exception {
     injectorContractComposer.reset();
     builtinConnectorRegistration.register(
-        emailInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        emailInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     builtinConnectorRegistration.register(
-        challengeInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        challengeInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     builtinConnectorRegistration.register(
-        channelInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        channelInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     builtinConnectorRegistration.register(
-        manualInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        manualInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
   }
 
   @Nested

@@ -91,7 +91,7 @@ unrelated read.
 ## Background Threads Carry Their Transaction Scope
 
 On an HTTP request `TxCtxArgumentResolver` resolves the v2 `TxCtx`, and `TenantInterceptor` checks
-that the caller belongs to the tenant of the path. No request sets a thread-local tenant. Nothing
+that the caller belongs to the tenant of the path. Nothing
 resolves a `TxCtx` on a Quartz job, a queue consumer, an `@Async` task or a `parallelStream` worker,
 so a background entry point opens a transaction scoped to the tenant of what it handles:
 
@@ -101,8 +101,7 @@ tenantScopedJobRunner.runInTenant(tenantId, () -> work());  // a transaction sco
 
 Without that scope, a read on a gated table returns no rows (`can_access_tenant` is false when no tenant is set).
 
-The runner sets the transaction scope only: it sets no thread-local tenant, and off a request the
-thread-local tenant reads as `Tenant.DEFAULT_TENANT_UUID`. So background work meets three conditions:
+The runner sets the transaction scope only. So background work meets three conditions:
 
 - every row it writes names its tenant, set from the owning row, or takes it from its parent row
   (`ParentTenant.inherit`). A persist that names no tenant fails on `tenant_id NOT NULL`; a native
@@ -110,8 +109,7 @@ thread-local tenant reads as `Tenant.DEFAULT_TENANT_UUID`. So background work me
   default tenant. A write that resolves its references in the wrong tenant fails nowhere: scheduled
   inject execution resolved another tenant's endpoints and created a customer simulation's
   expectations against them (`InjectsExecutionJob#executeInTenant`);
-- no code it reaches reads the ambient tenant (`TenantContext`): each such
-  reader takes the tenant of its row or a `TxCtx` first;
+- every reader it reaches takes the tenant of its row or a `TxCtx`, never a default tenant;
 - the entity events it publishes take their tenant from the transaction scope. Off a request, a
   `BaseEvent` takes the tenant its transaction scope pins (`TransactionTenantScope.pinnedTenant()`),
   set by `TenantScopedTransaction` and by the transaction aspect alike. Only a scope of exactly one
@@ -127,12 +125,10 @@ deliberately cross-tenant sweep must set the tenant explicitly on anything it wr
 read goes through `TenantScopedTransaction` with an explicit scope; there is no Hibernate filter to
 disable, and `TenantFilterRemovedArchTest` fails any call that tries.
 
-**No new v1 construct in production code**: a call to `TenantContext`, an `@EntityListeners` naming a
-listener that reads the ambient tenant, or a `#tenantContext` SpEL expression in a `@Query` fails
-`V1TenantConstructArchTest`. Its baseline, `v1-tenant-construct-baseline.txt`, lists no site, and
-`BASELINE_SIZE` pins it at 0: a new site takes its tenant from an explicit scope (`TxCtx`, the
-background primitive). A job names the tenant of every row it writes: no runner sets the ambient
-tenant for it.
+**No thread-local tenant**: a tenant comes from an explicit scope (`TxCtx`, the background primitive)
+or from the owning row, never from a thread-local, and no `@Query` reads a `#tenantContext` SpEL
+variable. A job names the tenant of every row it writes. `ThreadLocalFieldsArchTest` lists the
+thread-local fields of the platform and `TenantSpelExtensionRemovedArchTest` refuses a SpEL extension.
 
 ## Anti-Patterns
 
@@ -142,9 +138,8 @@ tenant for it.
 | `@Column(unique = true)` on tenant-scoped field | Composite `UNIQUE (field, tenant_id)` |
 | Single service for dual-scope entity | Split `PlatformXxxService` / `TenantXxxService` |
 | `tenant_id` in API response | `@JsonIgnore` on tenant relation |
-| Background job writing a row that names no tenant, relying on the ambient tenant to fill it | Name the tenant of every row it writes, from the owning row or its parent (`ParentTenant.inherit`); `TenantScopedJobRunner` sets the transaction scope only, and a new direct call to `TenantContext` fails `V1TenantConstructArchTest` |
+| Background job writing a row that names no tenant, relying on a default tenant to fill it | Name the tenant of every row it writes, from the owning row or its parent (`ParentTenant.inherit`); `TenantScopedJobRunner` sets the transaction scope only |
 | Background write of a row with no tenant column under a scope of several tenants | Run it in a one-tenant scope (`runInTenant`, `TxCtx.forTenant`), so its entity events carry that tenant |
-| Relying on the `TenantContext` default fallback | Pass the owning row's tenant explicitly |
 | Entrypoint reaching a gated table with no `TxCtx` param | Add `TxCtx ctx` and register it in `TenantScopedEntrypointsTxCtxArchTest` |
 | A Hibernate `@Filter` or `enableFilter` call on a tenant entity | Leave it out: the inspector gates the table and `TenantFilterRemovedArchTest` forbids the filter |
 | New tenant-scoped endpoint also mapped on `/api/{entities}` | Map it on `TENANT_PREFIX + "/{entities}"` only |

@@ -29,7 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * phishing_email_templates read/write isolation through the real HTTP endpoint (v2 activation,
  * #7901), on both routes: the tenant path and the {@code X-Tenant-Ids} header. Every row is seeded
- * with a raw native INSERT carrying an explicit tenant_id, never through v1 TenantContext.
+ * with a raw native INSERT carrying an explicit tenant_id.
  */
 @CoversTenantIsolation("phishing_email_templates")
 @Transactional

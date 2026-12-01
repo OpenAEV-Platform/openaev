@@ -3,7 +3,6 @@ package io.openaev.service;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Grant;
 import io.openaev.database.model.Group;
 import io.openaev.database.model.User;
@@ -168,9 +167,8 @@ class GrantServicePlatformViewTest extends IntegrationTest {
     }
   }
 
-  /** Scopes the test transaction to tenant A, with no tenant on the thread. */
+  /** Scopes the test transaction to tenant A. */
   private void scopeToTenantA() {
-    TenantContext.clearCurrentTenant();
     DefaultTenantScopeTestListener.setAmbientScope(entityManager, tenantA);
   }
 

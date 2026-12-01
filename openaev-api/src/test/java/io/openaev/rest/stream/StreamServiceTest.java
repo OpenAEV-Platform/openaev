@@ -15,7 +15,6 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.api.users.dto.UserMapper;
 import io.openaev.config.OpenAEVPrincipal;
 import io.openaev.context.MarkingCtx;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TransactionTenantScope;
 import io.openaev.context.TxCtx;
 import io.openaev.database.audit.BaseEvent;
@@ -328,7 +327,7 @@ public class StreamServiceTest {
 
   /**
    * A scenario that belongs to no tenant, the premise of the tests that check permissions without a
-   * tenant: the scenario fixture now carries the ambient tenant.
+   * tenant: the scenario fixture carries a tenant of its own.
    */
   private static Scenario tenantlessScenario() {
     Scenario scenario = ScenarioFixture.getScenario();
@@ -981,7 +980,7 @@ public class StreamServiceTest {
     Inject inject = InjectFixture.getDefaultInject();
     inject.setId(RESOURCE_ID);
     // The read checks are stubbed without a tenant, as for the tenantless scenario: the fixture
-    // carries the thread's tenant, so it is cleared here.
+    // carries a tenant of its own, so it is cleared here.
     inject.setTenant(null);
     stubRead(mockUser, inject, true);
     stubRead(admin, inject, true);
@@ -1274,15 +1273,13 @@ public class StreamServiceTest {
 
   /**
    * The event of {@code row} built on a request whose transaction scope holds two tenants and pins
-   * none, the ambient tenant set to {@link #TENANT_ID}: a short route with no header, for a caller
-   * in several tenants.
+   * none: a short route with no header, for a caller in several tenants.
    */
   private static BaseEvent eventOfARequestScopedToTwoTenants(Base row) {
     RequestContextHolder.setRequestAttributes(
         new ServletRequestAttributes(new MockHttpServletRequest()));
     TransactionSynchronizationManager.initSynchronization();
     TransactionSynchronizationManager.setActualTransactionActive(true);
-    TenantContext.setCurrentTenant(TENANT_ID);
     try {
       TransactionTenantScope.write(
           mock(EntityManager.class, RETURNS_DEEP_STUBS), TENANT_ID + "," + OTHER_TENANT_ID);
@@ -1292,7 +1289,6 @@ public class StreamServiceTest {
           .forEach(sync -> sync.afterCompletion(TransactionSynchronization.STATUS_COMMITTED));
       TransactionSynchronizationManager.clear();
       RequestContextHolder.resetRequestAttributes();
-      TenantContext.clearCurrentTenant();
     }
   }
 
@@ -1300,7 +1296,7 @@ public class StreamServiceTest {
   @ValueSource(strings = {TENANT_ID, OTHER_TENANT_ID})
   public void given_rowWithoutTenantColumn_when_writtenOnARequestOfTwoTenants_should_notBeVisible(
       String consumerTenantId) throws Exception {
-    // Arrange: the consumer of the ambient tenant and the one of the other tenant of the scope
+    // Arrange: a consumer of each of the two tenants of the scope
     Communication communication = new Communication();
     communication.setId(RESOURCE_ID);
     BaseEvent event = eventOfARequestScopedToTwoTenants(communication);

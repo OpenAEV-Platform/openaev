@@ -6,7 +6,6 @@ import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TransactionTenantScope;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.Tag;
@@ -33,7 +32,6 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 class BaseEventRequestAttributionTest {
 
   private static final String WRITE_TENANT = "tenant-write";
-  private static final String AMBIENT_TENANT = "tenant-ambient";
   private static final String OTHER_TENANT = "tenant-other";
   private static final String EARLIER_TENANT = "0-tenant-earlier";
 
@@ -41,9 +39,8 @@ class BaseEventRequestAttributionTest {
   private final MockHttpServletRequest request = new MockHttpServletRequest();
 
   @BeforeEach
-  void inARequestWhoseThreadCarriesAnotherTenant() {
+  void inARequest() {
     RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
-    TenantContext.setCurrentTenant(AMBIENT_TENANT);
   }
 
   @AfterEach
@@ -54,7 +51,6 @@ class BaseEventRequestAttributionTest {
       TransactionSynchronizationManager.clear();
     }
     RequestContextHolder.resetRequestAttributes();
-    TenantContext.clearCurrentTenant();
   }
 
   /**
@@ -172,7 +168,7 @@ class BaseEventRequestAttributionTest {
     @Test
     @DisplayName("given_noPinnedTenantAndTheDefaultTenantDeclared_should_stampTheDefaultTenant")
     void given_noPinnedTenantAndTheDefaultTenantDeclared_should_stampTheDefaultTenant() {
-      // Arrange: a declared tenant sorts before the default one, and the thread carries another
+      // Arrange: a declared tenant sorts before the default one
       BaseEvent.attributeRequestEventsToOneOf(
           List.of(WRITE_TENANT, Tenant.DEFAULT_TENANT_UUID, EARLIER_TENANT), User.class);
 
@@ -186,9 +182,9 @@ class BaseEventRequestAttributionTest {
     @Test
     @DisplayName("given_noPinnedTenantAndNoDefaultTenantDeclared_should_stampTheFirstDeclared")
     void given_noPinnedTenantAndNoDefaultTenantDeclared_should_stampTheFirstDeclared() {
-      // Arrange: the thread carries one of the declared tenants, which plays no part
+      // Arrange: three declared tenants, none pinned
       BaseEvent.attributeRequestEventsToOneOf(
-          List.of(WRITE_TENANT, AMBIENT_TENANT, EARLIER_TENANT), User.class);
+          List.of(WRITE_TENANT, OTHER_TENANT, EARLIER_TENANT), User.class);
 
       // Act
       BaseEvent event = new BaseEvent(DATA_UPDATE, savedUser(), mapper);
@@ -233,7 +229,7 @@ class BaseEventRequestAttributionTest {
     @Test
     @DisplayName("given_aScopePinningOneTenant_should_stampAnEventWithThatTenant")
     void given_aScopePinningOneTenant_should_stampAnEventWithThatTenant() {
-      // Arrange: the scope of the header route, the ambient tenant left at another one
+      // Arrange: the scope of the header route
       inATransactionScopedTo(WRITE_TENANT);
       Tag tag = TagFixture.getTagWithText("header-route");
 
@@ -363,7 +359,7 @@ class BaseEventRequestAttributionTest {
       // Act
       BaseEvent event = new BaseEvent(DATA_UPDATE, tag, mapper);
 
-      // Assert: the thread carries another tenant, which plays no part
+      // Assert: the row's own tenant is stamped, whatever tenants the scope names
       assertThat(event.getTenantId()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
       assertThat(event.isTenantAttributed()).isTrue();
     }

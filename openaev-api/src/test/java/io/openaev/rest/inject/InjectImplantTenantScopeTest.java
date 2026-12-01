@@ -28,7 +28,6 @@ import io.openaev.aop.lock.Lock;
 import io.openaev.aop.lock.LockResourceType;
 import io.openaev.collectors.expectations_expiration_manager.config.ExpectationsExpirationManagerConfig;
 import io.openaev.config.ShutdownService;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.audit.BaseEvent;
@@ -1214,11 +1213,7 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
             injectId);
   }
 
-  /**
-   * The request an implant sends, on one of the three ways to reach the platform. No fixture leaves
-   * a tenant on the thread of the request: the non-prefixed route runs with no ambient tenant, as
-   * in production.
-   */
+  /** The request an implant sends, on one of the three ways to reach the platform. */
   private ResultActions perform(Endpoint endpoint, Route route, String callerTenant, Seeded seeded)
       throws Exception {
     return perform(endpoint, route, callerTenant, callerTenant, seeded);
@@ -1228,7 +1223,6 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
   private ResultActions perform(
       Endpoint endpoint, Route route, String callerTenant, String selector, Seeded seeded)
       throws Exception {
-    TenantContext.clearCurrentTenant();
     String base = route == Route.PREFIXED ? tenantInjectUri(callerTenant) : INJECT_URI;
     MockHttpServletRequestBuilder request =
         switch (endpoint) {
@@ -1247,7 +1241,6 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
 
   /** The callback on the non-prefixed route, with no selector. */
   private ResultActions performEventWriter(EventWriter writer, Seeded seeded) throws Exception {
-    TenantContext.clearCurrentTenant();
     String uri =
         switch (writer) {
           case LEGACY_CALLBACK -> INJECT_URI + "/execution/callback/" + seeded.injectId();

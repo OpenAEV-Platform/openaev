@@ -3,12 +3,12 @@ package io.openaev.config;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.config.cache.TenantMembershipCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.ResourceType;
 import io.openaev.rest.exception.TenantAccessDeniedException;
 import io.openaev.utils.RequestUtils;
@@ -41,7 +41,6 @@ class TenantInterceptorTest {
   @BeforeEach
   @AfterEach
   void cleanup() {
-    TenantContext.clearCurrentTenant();
     SecurityContextHolder.clearContext();
   }
 
@@ -78,8 +77,8 @@ class TenantInterceptorTest {
   class PrefixedRoute {
 
     @Test
-    @DisplayName("given_aPathTenant_should_setNoTenantOnTheThread")
-    void given_aPathTenant_should_setNoTenantOnTheThread() throws Exception {
+    @DisplayName("given_aMemberOfThePathTenant_should_letTheRequestProceed")
+    void given_aMemberOfThePathTenant_should_letTheRequestProceed() throws Exception {
       // Arrange
       authenticateAsMember();
       when(tenantMembershipCacheManager.existsByUserIdAndTenantId(USER_ID, TENANT_ID))
@@ -92,7 +91,7 @@ class TenantInterceptorTest {
 
       // Assert
       assertThat(proceeds).isTrue();
-      assertThat(TenantContext.hasCurrentTenant()).isFalse();
+      verify(tenantMembershipCacheManager).existsByUserIdAndTenantId(USER_ID, TENANT_ID);
     }
 
     @Test
@@ -110,7 +109,6 @@ class TenantInterceptorTest {
                   interceptor.preHandle(
                       tenantScopedRequest(), new MockHttpServletResponse(), target))
           .isInstanceOf(TenantAccessDeniedException.class);
-      assertThat(TenantContext.hasCurrentTenant()).isFalse();
     }
 
     @Test
@@ -135,8 +133,8 @@ class TenantInterceptorTest {
   class NonPrefixedRoute {
 
     @Test
-    @DisplayName("given_noPathTenant_should_checkNoMembershipAndSetNoTenant")
-    void given_noPathTenant_should_checkNoMembershipAndSetNoTenant() throws Exception {
+    @DisplayName("given_noPathTenant_should_checkNoMembership")
+    void given_noPathTenant_should_checkNoMembership() throws Exception {
       // Arrange
       authenticateAsMember();
 
@@ -149,7 +147,6 @@ class TenantInterceptorTest {
 
       // Assert
       assertThat(proceeds).isTrue();
-      assertThat(TenantContext.hasCurrentTenant()).isFalse();
       verifyNoInteractions(tenantMembershipCacheManager);
     }
   }

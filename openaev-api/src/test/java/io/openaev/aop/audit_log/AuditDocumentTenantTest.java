@@ -18,7 +18,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.openaev.IntegrationTest;
 import io.openaev.config.ShutdownService;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.engine.model.log.LogEvent;
 import io.openaev.rest.tag.form.TagCreateInput;
@@ -28,7 +27,6 @@ import io.openaev.utils.log.dispatcher.AuditLogTransportDispatcherUtils;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.Set;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -81,11 +79,6 @@ class AuditDocumentTenantTest extends IntegrationTest {
     tenantB = tenantHelper.createTenantWithCurrentUser("audit-tenant-b").getId();
   }
 
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-  }
-
   @Nested
   @DisplayName("A write")
   class Write {
@@ -97,8 +90,7 @@ class AuditDocumentTenantTest extends IntegrationTest {
       grant(tenantB, Capability.MANAGE_TAGS);
 
       // Act
-      mvc.perform(noTenantOnThread(createTag(TAG_URI)).header(TENANT_IDS_HEADER, tenantB))
-          .andExpect(status().isOk());
+      mvc.perform(createTag(TAG_URI).header(TENANT_IDS_HEADER, tenantB)).andExpect(status().isOk());
 
       // Assert
       assertThat(auditedTenant()).isEqualTo(tenantB);
@@ -111,7 +103,7 @@ class AuditDocumentTenantTest extends IntegrationTest {
       grant(tenantB, Capability.MANAGE_TAGS);
 
       // Act
-      mvc.perform(noTenantOnThread(createTag(TENANT_TAG_URI.replace("{tenantId}", tenantB))))
+      mvc.perform(createTag(TENANT_TAG_URI.replace("{tenantId}", tenantB)))
           .andExpect(status().isOk());
 
       // Assert
@@ -130,7 +122,7 @@ class AuditDocumentTenantTest extends IntegrationTest {
       grant(tenantA, Capability.ACCESS_CHANNELS);
 
       // Act
-      mvc.perform(noTenantOnThread(get(CHANNEL_URI)).header(TENANT_IDS_HEADER, tenantB))
+      mvc.perform(get(CHANNEL_URI).header(TENANT_IDS_HEADER, tenantB))
           .andExpect(status().isForbidden());
 
       // Assert
@@ -149,8 +141,7 @@ class AuditDocumentTenantTest extends IntegrationTest {
       grant(tenantB, Capability.ACCESS_CHANNELS);
 
       // Act
-      mvc.perform(
-              noTenantOnThread(get(CHANNEL_URI)).header(TENANT_IDS_HEADER, tenantA + "," + tenantB))
+      mvc.perform(get(CHANNEL_URI).header(TENANT_IDS_HEADER, tenantA + "," + tenantB))
           .andExpect(status().isForbidden());
 
       // Assert
@@ -164,16 +155,6 @@ class AuditDocumentTenantTest extends IntegrationTest {
     ArgumentCaptor<LogEvent> documents = ArgumentCaptor.forClass(LogEvent.class);
     verify(dispatcher, timeout(5000)).dispatch(documents.capture(), any());
     return documents.getValue().getTenantId();
-  }
-
-  /**
-   * A request on the route that names no tenant in the thread. The fixtures leave a tenant on the
-   * test thread; production starts a request with none.
-   */
-  private MockHttpServletRequestBuilder noTenantOnThread(MockHttpServletRequestBuilder request) {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.hasCurrentTenant()).as("precondition: no ambient tenant").isFalse();
-    return request;
   }
 
   private MockHttpServletRequestBuilder createTag(String uri) {

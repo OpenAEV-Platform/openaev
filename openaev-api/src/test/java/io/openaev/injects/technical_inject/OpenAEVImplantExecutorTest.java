@@ -10,7 +10,6 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
 import io.openaev.collectors.utils.CollectorsUtils;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.InjectExpectationRepository;
 import io.openaev.execution.ExecutableInject;
@@ -141,7 +140,7 @@ public class OpenAEVImplantExecutorTest extends IntegrationTest {
     expectation.setExpectationGroup(false);
 
     builtinConnectorRegistration.register(
-        openaevInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        openaevInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     io.openaev.executors.Injector openAEVImplantExecutor =
         new OpenAEVImplantExecutor(injectorContext, injectExpectationService, injectService);
 
@@ -216,7 +215,7 @@ public class OpenAEVImplantExecutorTest extends IntegrationTest {
     expectation.setExpectationGroup(false);
 
     builtinConnectorRegistration.register(
-        openaevInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        openaevInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     io.openaev.executors.Injector openAEVImplantExecutor =
         new OpenAEVImplantExecutor(injectorContext, injectExpectationService, injectService);
 

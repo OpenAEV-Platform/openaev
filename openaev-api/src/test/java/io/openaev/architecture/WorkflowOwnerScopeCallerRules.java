@@ -50,10 +50,10 @@ import java.util.function.Predicate;
  *       passes. {@link WorkflowOwnerScope} passes the tenant of a simulation, a scenario or an
  *       injector contract. That is safe only when the caller was granted that owner before passing
  *       it, so the callers of {@link WorkflowOwnerScope} are an allowlist, each with the check the
- *       owner it passes went through. {@link CallerRightsInTenant} passes the ambient tenant of the
- *       user it is given. Only the allowlist of {@link #CALLER_RIGHTS_LOADERS} calls it. No rule
- *       checks that user: the callers of the {@link PermissionService} methods that pass on a user
- *       are not followed.
+ *       owner it passes went through. {@link CallerRightsInTenant} passes the tenant it is given
+ *       for the user it is given. Only the allowlist of {@link #CALLER_RIGHTS_LOADERS} calls it. No
+ *       rule checks that user: the callers of the {@link PermissionService} methods that pass on a
+ *       user are not followed.
  *   <li>{@link TenantScopedTransaction#setScopeOnCurrentTransaction} sets the scope for the rest of
  *       the transaction. Its direct callers are a baseline, each with the scope it sets and where
  *       that scope comes from. The baseline shrinks when a caller is converted off it, and grows
@@ -144,11 +144,6 @@ final class WorkflowOwnerScopeCallerRules {
    * <p>"The request scope" below is the tenant scope of the request's {@code TxCtx}, read by {@code
    * TxCtxScopeUtils#tenantIdsFromHTTPCtx}: the path tenant on the {@code /api/tenants/{tenantId}}
    * route, the {@code X-Tenant-Ids} selector or the caller's memberships on the non-prefixed route.
-   * "The ambient tenant" is the v1 thread-local {@link
-   * io.openaev.context.TenantContext#getCurrentTenant()}: the path tenant on the {@code
-   * /api/tenants/{tenantId}} route, which {@code TenantInterceptor} sets once it has checked the
-   * caller's membership of it, and the default tenant on the non-prefixed route, which sets it from
-   * neither the caller's scope nor an {@code X-Tenant-Ids} header.
    */
   static final Map<Class<?>, String> OWNER_SCOPE_CALLERS =
       Map.of(
@@ -161,22 +156,21 @@ final class WorkflowOwnerScopeCallerRules {
               + " scope, and scopes only its workflow reads",
           ExerciseService.class,
           "every call passes a simulation from ExerciseService#exercise, findByIdAndTenantIdIn on"
-              + " the request scope or, for work without a request, findByIdAndTenantId on the"
-              + " ambient tenant, or the duplicate copyExercise built from one, which carries its"
+              + " the request scope or, for work without a request, findByIdAndTenantId on an"
+              + " explicit tenant, or the duplicate copyExercise built from one, which carries its"
               + " tenant",
           ScenarioLaunchService.class,
           "the launch passes the scenario from ScenarioService#scenario(TxCtx, String),"
               + " findByIdAndTenantIdIn on the request scope",
           ScenarioService.class,
           "every call passes a scenario from ScenarioService#scenario, findByIdAndTenantIdIn on"
-              + " the request scope or, for work without a request, findByIdAndTenantId on the"
-              + " ambient tenant, or the duplicate copyScenario built from one, which carries its"
+              + " the request scope or, for work without a request, findByIdAndTenantId on an"
+              + " explicit tenant, or the duplicate copyScenario built from one, which carries its"
               + " tenant",
           InjectorContractService.class,
           "the step sweep of a deleted contract passes the contract it deletes, loaded by"
-              + " deleteInjectorContract(String) under the tenantFilter armed on the ambient"
-              + " tenant, or by deleteInjectorContractById on the ambient tenant, after the DELETE"
-              + " access check",
+              + " deleteInjectorContract(String) in the scope of its transaction, or by"
+              + " deleteInjectorContractById on an explicit tenant, after the DELETE access check",
           WorkflowUpdateEventPublisher.class,
           "the update-event bridge passes the tenant of the inject or expectation that changed,"
               + " read from its own row, after the change itself was granted and written");
@@ -193,7 +187,7 @@ final class WorkflowOwnerScopeCallerRules {
           "passes the tenant of a simulation, a scenario or an injector contract its allowlisted"
               + " callers were granted",
           CallerRightsInTenant.class,
-          "passes the ambient tenant of the user it is given, and loads that user there, in a"
+          "passes the tenant it is given for the user it is given, and loads that user there, in a"
               + " session of its own, with its eager associations; only the classes of"
               + " CALLER_RIGHTS_LOADERS call it",
           GrantService.class,
@@ -225,8 +219,8 @@ final class WorkflowOwnerScopeCallerRules {
                 WorkflowOwnerScopeCallerRules::reachesCallerRights,
                 allowed))
         .because(
-            "CallerRightsInTenant moves the request's transaction to the ambient tenant to load"
-                + " the user it is given, which it does not check");
+            "CallerRightsInTenant moves the request's transaction to the tenant it is given to"
+                + " load the user it is given, which it does not check");
   }
 
   /** The allowlist of {@link CallerRightsInTenant} as class names. */

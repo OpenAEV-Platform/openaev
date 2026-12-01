@@ -3,7 +3,6 @@ package io.openaev.database.model;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.api.users.dto.UserMapper;
-import io.openaev.context.TenantContext;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -99,20 +98,13 @@ class UserOrganizationTest {
     }
 
     @Test
-    @DisplayName("It is null when no tenant is described, whatever tenant the thread carries")
+    @DisplayName("It is null when no tenant is described")
     void given_noViewOfATenant_should_returnNull() {
       // Arrange
       User user = new User();
       user.setOrganizationForTenant(TENANT_A, organization("org-a", TENANT_A));
-      TenantContext.setCurrentTenant(TENANT_A);
-
       // Act
-      Organization current;
-      try {
-        current = user.getOrganization();
-      } finally {
-        TenantContext.clearCurrentTenant();
-      }
+      Organization current = user.getOrganization();
 
       // Assert
       assertThat(current).isNull();

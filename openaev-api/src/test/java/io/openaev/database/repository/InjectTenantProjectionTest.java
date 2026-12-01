@@ -3,7 +3,6 @@ package io.openaev.database.repository;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.InjectorContract;
@@ -67,7 +66,6 @@ class InjectTenantProjectionTest extends IntegrationTest {
 
   @AfterEach
   void deleteTheTenants() {
-    TenantContext.clearCurrentTenant();
     tenantHelper.deleteCommittedTenants(tenantA, tenantB);
   }
 

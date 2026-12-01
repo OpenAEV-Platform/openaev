@@ -31,9 +31,8 @@ public class Finding implements TenantBase {
 
   // findings is on multi-tenancy v2 (#6420 / #6421 / #6442).
   //
-  // The v1 @Filter is GONE and must not come back: reads are scoped by TenantStatementInspector
-  // from app.current_tenants, and re-adding the filter would AND a thread-local predicate onto the
-  // rewritten one, silently emptying every result reached without TenantContext.
+  // No Hibernate @Filter is declared: reads are scoped by TenantStatementInspector from
+  // app.current_tenants, and a filter would add a second tenant predicate to the rewritten query.
   //
   // No entity listener stamps the tenant: an unattributed write is a NOT NULL violation on
   // findings.tenant_id. Both production create paths resolve the tenant explicitly from the inject

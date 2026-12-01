@@ -10,7 +10,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Base;
 import io.openaev.database.model.Document;
@@ -314,15 +313,13 @@ class V1_DataImporterContractTenantTest extends IntegrationTest {
   class ChainingStepResolvability {
 
     @Test
-    @DisplayName("given_contractOnlyInTheWriteTenantAndAnotherAmbientTenant_should_keepTheStep")
-    void given_contractOnlyInTheWriteTenantAndAnotherAmbientTenant_should_keepTheStep()
-        throws Exception {
-      // Arrange: the import writes into B, whose contract the step references by id, while the
-      // ambient tenant of the thread is the default one: a distractor the import must ignore.
+    @DisplayName("given_contractOnlyInTheWriteTenant_should_notReportTheStepAsMissing")
+    void given_contractOnlyInTheWriteTenant_should_notReportTheStepAsMissing() throws Exception {
+      // Arrange: the import writes into B, whose contract the step references by id; the default
+      // tenant holds no such contract.
       String tenantB = tenantHelper.createTenantWithCurrentUser("importer-step-b").getId();
       String contractInB = composeContract(tenantB, "external-" + UUID.randomUUID());
       DefaultTenantScopeTestListener.setAmbientScope(entityManager, tenantB);
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
       ObjectMapper mapper = new ObjectMapper();
       ObjectNode stepData = mapper.createObjectNode();
       stepData.put("inject_title", "step-" + UUID.randomUUID());
@@ -404,7 +401,7 @@ class V1_DataImporterContractTenantTest extends IntegrationTest {
 
   // -- Helpers --
 
-  /** One inject with its contract, injector and payload, composed in the ambient tenant. */
+  /** One inject with its contract, injector and payload, composed in the default tenant. */
   private Inject composeSourceInject(String payloadExternalId) throws Exception {
     return composeSourceInject(payloadExternalId, null);
   }

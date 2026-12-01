@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
 import io.openaev.architecture.CoversTenantIsolation;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Agent;
@@ -113,8 +112,6 @@ class AttackPathExecutionSnapshotIsolationTest extends IntegrationTest {
     jdbc = new JdbcTemplate(dataSource);
     tenantA = tenantHelper.createTenantWithCurrentUser("attackpath-snapshot-iso-a");
     tenantB = tenantHelper.createTenantWithCurrentUser("attackpath-snapshot-iso-b");
-    TenantContext.clearCurrentTenant();
-
     SeededRun runA = seedRun(tenantA, SIM_A, "iso-a");
     SeededRun runB = seedRun(tenantB, SIM_B, "iso-b");
     executionIdA = runA.executionId;
@@ -136,7 +133,6 @@ class AttackPathExecutionSnapshotIsolationTest extends IntegrationTest {
         "DELETE FROM collectors WHERE tenant_id IN (?, ?)", tenantA.getId(), tenantB.getId());
     tenantHelper.deleteCommittedTenants(tenantA.getId());
     tenantHelper.deleteCommittedTenants(tenantB.getId());
-    TenantContext.clearCurrentTenant();
   }
 
   @Test

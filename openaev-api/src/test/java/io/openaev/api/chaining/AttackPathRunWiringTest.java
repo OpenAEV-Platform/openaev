@@ -10,7 +10,6 @@ import static org.mockito.Mockito.verify;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
 import io.openaev.api.chaining.dto.StepsCreateInput;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Agent;
@@ -269,16 +268,13 @@ class AttackPathRunWiringTest extends IntegrationTest {
 
   @Test
   @DisplayName(
-      "W4 — #6357 consumer: handleReadyStepEvent scopes the run to the EVENT's tenant with no ambient"
-          + " scope; the v1 @Filter contract resolves and the row lands")
-  void consumerScopesRunToEventTenantWithoutAmbientScope() throws Exception {
+      "W4 — #6357 consumer: handleReadyStepEvent scopes the run to the EVENT's tenant; the contract"
+          + " resolves and the row lands")
+  void consumerScopesRunToEventTenant() throws Exception {
     Step committedStep = persistCommittedReadyStep();
-    // The real chaining worker carries NO tenant scope: the fix must restore it from the event, not
-    // from an ambient ThreadLocal. Clear it so a regression that drops the propagation goes red
-    // (the
-    // v1 injector_contract read would resolve under the default tenant and find nothing).
-    TenantContext.clearCurrentTenant();
-
+    // The real chaining worker carries NO tenant scope: the run takes its tenant from the event. A
+    // regression that drops the propagation goes red (the injector_contract read would resolve
+    // under the default tenant and find nothing).
     stepEventService.handleReadyStepEvent(
         StepEvent.builder().stepId(committedStep.getId()).tenantId(tenant.getId()).build());
 
@@ -298,8 +294,6 @@ class AttackPathRunWiringTest extends IntegrationTest {
           + " so the run writes no row")
   void consumerWithWrongEventTenantResolvesNothing() throws Exception {
     Step committedStep = persistCommittedReadyStep();
-    TenantContext.clearCurrentTenant();
-
     // The default tenant is not tenant B: its scope cannot see the committed injector_contract, so
     // getInjectFromDataStep finds nothing and the run ends before onRun. Proves the scoping is a
     // real
@@ -321,14 +315,9 @@ class AttackPathRunWiringTest extends IntegrationTest {
           + " any thread)")
   void tenantProjectionsResolveTheRunTenant() throws Exception {
     Step committedStep = persistCommittedReadyStep();
-    // The producers run on scheduler/queue threads with NO tenant scope: clear TenantContext so
-    // this
-    // proves the projections are context-free (not silently relying on the ambient v1
-    // tenantFilter).
-    TenantContext.clearCurrentTenant();
-
+    // The producers run on scheduler/queue threads with NO tenant scope.
     // The producer stamps events with these projections (the step and workflow rows' own tenant).
-    // Assert they resolve the tenant on a real graph regardless of ambient scope.
+    // Assert they resolve the tenant on a real graph.
     // steps and workflows are tenant-active: the projections follow the scope of the transaction
     // they run in, which every producer sets to the run's own tenant.
     TxCtx scope = TxCtx.forTenant(tenant.getId());

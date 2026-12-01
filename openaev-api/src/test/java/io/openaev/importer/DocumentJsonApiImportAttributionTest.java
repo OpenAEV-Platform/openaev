@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Document;
 import io.openaev.database.model.Tag;
 import io.openaev.database.model.Tenant;
@@ -40,11 +39,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * The generic JSON:API importer persists documents reflectively and uploads their objects. The
- * {@code tenant_id} of a document is non-nullable and nothing stamps it from the ambient tenant, so
- * the importer must attribute the document to the resolved write tenant and store its object under
- * the same tenant, independently of the ambient {@link TenantContext} of the import thread. This
- * pins both: with the ambient tenant set to a different tenant than the write scope, the row and
- * the object land under the write scope.
+ * {@code tenant_id} of a document is non-nullable and nothing stamps it, so the importer must
+ * attribute the document to the resolved write tenant and store its object under the same tenant.
+ * This pins both: with a second tenant present, the row and the object land under the write scope.
  *
  * <p>It does not arm {@code documents}: the attribution is the explicit write tenant (the listener
  * is gone), read back with a native query the statement inspector never rewrites, so arming would
@@ -85,12 +82,11 @@ class DocumentJsonApiImportAttributionTest extends IntegrationTest {
   }
 
   @Test
-  @DisplayName("given_ambientTenantDiffersFromWriteScope_should_attributeReflectiveRowToWriteScope")
+  @DisplayName("given_writeScopeTenantB_should_attributeReflectiveRowToWriteScope")
   @SuppressWarnings("unchecked")
-  void given_ambientTenantDiffersFromWriteScope_should_attributeReflectiveRowToWriteScope() {
-    // Arrange: a bundle whose root is a document, imported to tenant B while the ambient context is
-    // A. A reflectively persisted document with no tenant would violate documents.tenant_id NOT
-    // NULL.
+  void given_writeScopeTenantB_should_attributeReflectiveRowToWriteScope() {
+    // Arrange: a bundle whose root is a document, imported to tenant B. A reflectively persisted
+    // document with no tenant violates documents.tenant_id NOT NULL.
     String documentName = "jsonapi-import-doc-" + UUID.randomUUID();
     String target = DigestUtils.md5Hex(documentName) + ".txt";
     ResourceObject data =
@@ -106,8 +102,6 @@ class DocumentJsonApiImportAttributionTest extends IntegrationTest {
                 target),
             null);
     JsonApiDocument<ResourceObject> doc = new JsonApiDocument<>(data, null);
-    // Ambient tenant A is a distractor: the import writes under the write scope.
-    TenantContext.setCurrentTenant(tenantA);
 
     // Act
     importer.handleImportEntity(doc, null, null, tenantB, ImportTypes.ANY);
@@ -116,18 +110,15 @@ class DocumentJsonApiImportAttributionTest extends IntegrationTest {
     assertEquals(
         tenantB,
         rowTenant(documentName),
-        "the reflectively imported document must belong to the write scope (B), not the ambient"
-            + " tenant (A)");
+        "the reflectively imported document must belong to the write scope (B), not tenant A");
   }
 
   @Test
-  @DisplayName("given_ambientTenantDiffersFromWriteScope_should_storeImportedObjectUnderWriteScope")
+  @DisplayName("given_writeScopeTenantB_should_storeImportedObjectUnderWriteScope")
   @SuppressWarnings("unchecked")
-  void given_ambientTenantDiffersFromWriteScope_should_storeImportedObjectUnderWriteScope()
-      throws Exception {
+  void given_writeScopeTenantB_should_storeImportedObjectUnderWriteScope() throws Exception {
     // Arrange: an included document resource shaped like the export (type "documents", extras
-    // keyed by document_target, read back from the archive as a map), imported to tenant B while
-    // the ambient context is A.
+    // keyed by document_target, read back from the archive as a map), imported to tenant B.
     byte[] bytes = ("jsonapi-import-body-" + UUID.randomUUID()).getBytes(StandardCharsets.UTF_8);
     String target = DigestUtils.md5Hex(new ByteArrayInputStream(bytes)) + ".txt";
     ResourceObject includedDocument =
@@ -140,8 +131,6 @@ class DocumentJsonApiImportAttributionTest extends IntegrationTest {
         new JsonApiDocument<>(
             null, List.of(objectMapper.convertValue(includedDocument, Map.class)));
     Map<String, byte[]> extras = Map.of(target, bytes);
-    // Ambient tenant A is a distractor: the import writes under the write scope.
-    TenantContext.setCurrentTenant(tenantA);
 
     // Act
     importer.handleImportDocument(doc, extras, tenantB);
@@ -155,7 +144,7 @@ class DocumentJsonApiImportAttributionTest extends IntegrationTest {
     assertEquals(
         0,
         minioService.countObjects(tenantA + "/" + target),
-        "the imported object must not be stored under the ambient tenant's prefix (A)");
+        "the imported object must not be stored under tenant A's prefix");
   }
 
   @Test
@@ -250,7 +239,7 @@ class DocumentJsonApiImportAttributionTest extends IntegrationTest {
       "given_relatedTagOfTheSameNameInAnotherTenantOfTheScope_should_createOneInTheWriteTenant")
   void given_relatedTagOfTheSameNameInAnotherTenantOfTheScope_should_createOneInTheWriteTenant() {
     // Arrange: tenant A holds a tag named like the one the bundle carries, and the import writes
-    // into B with A on the ambient thread, inside a scope that holds both tenants.
+    // into B, inside a scope that holds both tenants.
     String tagName = "jsonapi-import-tag-" + UUID.randomUUID();
     Tag foreign = TagFixture.getTagWithText(tagName);
     foreign.setTenant(new Tenant(tenantA));

@@ -3,7 +3,6 @@ package io.openaev.aop.audit_log;
 import static io.openaev.api.groups.TenantGroupApi.GROUP_URI;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
@@ -14,7 +13,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.openaev.IntegrationTest;
 import io.openaev.api.groups.dto.TenantGroupCreateInput;
-import io.openaev.context.TenantContext;
 import io.openaev.database.audit.AuditLogContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Group;
@@ -55,7 +53,7 @@ import org.springframework.web.context.request.ServletRequestAttributes;
  * than the default one, the permission check reads the caller's rights in that tenant on the caller
  * the request loaded: it does not load the caller again in another tenant ({@link
  * CallerRightsInTenant}), whose load would read none of the roles of the tenant the header names. A
- * profile response, which describes the caller in the ambient tenant, loads it there: that load
+ * profile response, which describes the caller in the default tenant, loads it there: that load
  * leaves the audit snapshots of the request as they were.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -104,8 +102,6 @@ class CallerRightsAuditSnapshotTest extends IntegrationTest {
       String roleOfA = rawRoleOf(groupOfA);
       TenantGroupCreateInput input = new TenantGroupCreateInput();
       input.setName("audit-snapshot-renamed");
-      TenantContext.clearCurrentTenant();
-      assertEquals(Tenant.DEFAULT_TENANT_UUID, TenantContext.getCurrentTenant());
       // A request starts with an empty persistence context: it reads the group itself.
       entityManager.clear();
 
@@ -137,7 +133,7 @@ class CallerRightsAuditSnapshotTest extends IntegrationTest {
   }
 
   /**
-   * {@link CallerRightsInTenant} loads the caller again in the ambient tenant for the profile
+   * {@link CallerRightsInTenant} loads the caller again in the default tenant for the profile
    * responses ({@code MeApi}, {@code UserApi}). That load runs in a session of its own on the
    * request thread, so the entity listeners of its groups store before-snapshots there. No endpoint
    * changes a tracked entity after that load today, so the restore is pinned on the load itself:
@@ -146,7 +142,7 @@ class CallerRightsAuditSnapshotTest extends IntegrationTest {
   @Nested
   @WithMockUser
   @DisplayName("a caller member of a group of the default tenant, loaded again there")
-  class LoadInTheAmbientTenant {
+  class LoadInTheDefaultTenant {
 
     @Test
     @DisplayName("given_aGroupTheRequestRead_should_leaveItsBeforeSnapshotAsTheRequestReadIt")
@@ -156,7 +152,6 @@ class CallerRightsAuditSnapshotTest extends IntegrationTest {
       String groupOfDefault = rawGroupOfCallerIn(Tenant.DEFAULT_TENANT_UUID);
       User caller = userRepository.findById(testUserHolder.get().getId()).orElseThrow();
       Map<String, Object> asTheRequestReadIt = Map.of("group_name", "as-the-request-read-it");
-      TenantContext.clearCurrentTenant();
       RequestContextHolder.setRequestAttributes(
           new ServletRequestAttributes(new MockHttpServletRequest()));
       try {

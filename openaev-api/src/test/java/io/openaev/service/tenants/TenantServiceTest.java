@@ -15,7 +15,6 @@ import io.openaev.IntegrationTest;
 import io.openaev.api.tenants.TenantInput;
 import io.openaev.api.tenants.TenantOutput;
 import io.openaev.config.MinioConfig;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Group;
@@ -147,7 +146,7 @@ class TenantServiceTest extends IntegrationTest {
     // the copy step has a contract-with-link to copy. Without this the copy step is a no-op and the
     // foreign-key path is never exercised.
     builtinConnectorRegistration.register(
-        emailInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        emailInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     entityManager.flush();
     entityManager.clear();
 

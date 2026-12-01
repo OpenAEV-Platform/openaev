@@ -26,9 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>The tenant travels EXPLICITLY through every append ({@code autonomous_events} is
  * tenant-active, so the row must be attributed at creation): callers pass the parent run's tenant,
- * and the same id drives the attack-path nudge. The previous {@code TenantContext} thread-local
- * defaulted to the default tenant on the orchestrator's non-prefixed callback route, which would
- * have both mis-attributed rows and nudged the wrong tenant's SSE channel.
+ * and the same id drives the attack-path nudge.
  */
 @Service
 @RequiredArgsConstructor

@@ -33,7 +33,6 @@ import io.openaev.utils.fixtures.platform.PlatformGroupFixture;
 import io.openaev.utils.fixtures.tenants.TenantComposer;
 import io.openaev.utils.fixtures.tenants.TenantFixture;
 import io.openaev.utils.mockUser.WithMockUser;
-import io.openaev.utilstest.DefaultTenantExtension;
 import io.openaev.utilstest.GroupFixtureWriter;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -49,7 +48,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
@@ -64,7 +62,6 @@ import org.springframework.test.context.event.RecordApplicationEvents;
  */
 @TestInstance(TestInstance.Lifecycle.PER_METHOD)
 @WithMockUser(isAdmin = true)
-@ExtendWith(DefaultTenantExtension.class)
 @RecordApplicationEvents
 @DisplayName("XtmHubService news feed sync integration tests")
 class XtmHubNewsFeedSyncIntegrationTest extends IntegrationTest {

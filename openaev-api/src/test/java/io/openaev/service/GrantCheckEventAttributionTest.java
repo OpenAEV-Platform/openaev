@@ -3,7 +3,6 @@ package io.openaev.service;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.CatalogConnector;
 import io.openaev.database.model.User;
@@ -68,7 +67,6 @@ class GrantCheckEventAttributionTest extends IntegrationTest {
             + " VALUES (?, ?, now(), now())",
         tenantId,
         "grant-event-" + tenantId);
-    TenantContext.clearCurrentTenant();
     applicationContext.addApplicationListener(eventRecorder);
   }
 

@@ -135,12 +135,11 @@ class HostedPublicApiTest extends IntegrationTest {
 
   /**
    * {@code GET page} and {@code POST s}: the anonymous caller carries no {@code {tenantId}} path
-   * segment, so its own {@code TxCtx} resolves to {@code missing()} regardless of the recipient's
-   * tenant bound onto the legacy {@code TenantContext} - a lazy load of {@code
+   * segment, so its own {@code TxCtx} resolves to {@code missing()} - a lazy load of {@code
    * phishing_landing_pages} run directly under that scope admits no row (fail-closed) and the
-   * reader's field access throws. {@code HostedPublicApi} must instead resolve the landing page
-   * through {@code PhishingLandingPagePublicLookupService}, scoped to the one tenant the token
-   * already resolved.
+   * reader's field access throws. {@code HostedPublicApi} must resolve the landing page through
+   * {@code PhishingLandingPagePublicLookupService}, scoped to the one tenant the token already
+   * resolved.
    *
    * <p>Seeded under {@link Tenant#DEFAULT_TENANT_UUID}: {@code PhishingTrackingRoutesTenantTest}
    * covers a token of another tenant on the same routes.

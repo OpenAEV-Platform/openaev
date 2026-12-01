@@ -16,7 +16,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.AttackPattern;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.InjectorContract;
@@ -89,12 +88,11 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * One import request attributes every row it creates to one tenant: the request's write tenant.
  *
- * <p>On the non-prefixed route the write tenant comes from {@code X-Tenant-Ids} while the ambient
- * {@link TenantContext} stays on the default tenant. The import reads no ambient tenant: every row
- * it creates, document, exercise, inject and payload alike, is attributed to the header tenant. The
- * ground truth is read through raw JDBC on the test connection, which the statement inspector never
- * rewrites: the rows held by any tenant other than the write tenant must not change across the
- * import, whatever the table.
+ * <p>On the non-prefixed route the write tenant comes from {@code X-Tenant-Ids}, which differs from
+ * the default tenant. Every row the import creates, document, exercise, inject and payload alike,
+ * is attributed to the header tenant. The ground truth is read through raw JDBC on the test
+ * connection, which the statement inspector never rewrites: the rows held by any tenant other than
+ * the write tenant must not change across the import, whatever the table.
  *
  * <p>The bundle has no say in that tenant: a relationship to a tenant, on any resource, is ignored.
  *
@@ -147,12 +145,9 @@ class ImportBundleAttributionTest extends IntegrationTest {
     Mockito.when(enterpriseEditionService.isEnterpriseLicenseInactive(Mockito.any()))
         .thenReturn(false);
     // The caller belongs to the default tenant (where the source bundle is composed) and to B (the
-    // import's write tenant), so the header selects B while the ambient tenant stays the default.
+    // import's write tenant), so the header selects B.
     tenantRepository.addUserToTenant(testUserHolder.get().getId(), Tenant.DEFAULT_TENANT_UUID);
     tenantB = tenantHelper.createTenantWithCurrentUser("import-bundle-b").getId();
-    // The ambient tenant of the test thread is the default one, as on the header route: a
-    // distractor that differs from the header tenant, which the import must ignore.
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 
   @AfterEach
@@ -172,9 +167,9 @@ class ImportBundleAttributionTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "given_headerTenantDiffersFromAmbient_should_attributeExerciseDocumentAndPayloadToHeaderTenant")
+        "given_headerTenantDiffersFromDefault_should_attributeExerciseDocumentAndPayloadToHeaderTenant")
     void
-        given_headerTenantDiffersFromAmbient_should_attributeExerciseDocumentAndPayloadToHeaderTenant()
+        given_headerTenantDiffersFromDefault_should_attributeExerciseDocumentAndPayloadToHeaderTenant()
             throws Exception {
       // Arrange
       ExerciseComposer.Composer source = composeExerciseWithDocumentAndPayload();
@@ -223,8 +218,8 @@ class ImportBundleAttributionTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "given_sameNamedOrganizationInAmbientTenant_should_createOrganizationInHeaderTenant")
-    void given_sameNamedOrganizationInAmbientTenant_should_createOrganizationInHeaderTenant()
+        "given_sameNamedOrganizationInDefaultTenant_should_createOrganizationInHeaderTenant")
+    void given_sameNamedOrganizationInDefaultTenant_should_createOrganizationInHeaderTenant()
         throws Exception {
       // Arrange: the source exercise stays in the default tenant, so an organization of the same
       // name exists there when the bundle is imported into B. The import looks organizations up by
@@ -296,9 +291,9 @@ class ImportBundleAttributionTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "given_headerTenantDiffersFromAmbient_should_attributePayloadDomainAndAttackPatternToHeaderTenant")
+        "given_headerTenantDiffersFromDefault_should_attributePayloadDomainAndAttackPatternToHeaderTenant")
     void
-        given_headerTenantDiffersFromAmbient_should_attributePayloadDomainAndAttackPatternToHeaderTenant()
+        given_headerTenantDiffersFromDefault_should_attributePayloadDomainAndAttackPatternToHeaderTenant()
             throws Exception {
       // Arrange: a payload export carrying a domain and an attack pattern, both created by the
       // import next to the payload and its injector contract.

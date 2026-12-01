@@ -3,7 +3,6 @@ package io.openaev.injectors.phishing.service;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Inject;
@@ -31,11 +30,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * {@code phishing_results} is tenant-active, so {@code createResult} attributes the row's tenant
  * explicitly, and it takes that tenant from the inject its caller already holds. {@code
  * PhishingTrackingServiceIntegrationTest} exercises {@code createResult} but never activates {@code
- * phishing_results} and only ever runs in the default tenant, so an attribution that fell back to
- * the ambient {@link TenantContext} would still pass there: the default-tenant fallback produces
- * the same row either way. This class activates the table, puts the inject in a tenant of its own
- * and clears the ambient tenant entirely before writing, then reads the row back by SQL - the one
- * case the ambient tenant cannot get right.
+ * phishing_results} and only ever runs in the default tenant, so an attribution to the default
+ * tenant would pass there. This class activates the table and puts the inject in a tenant of its
+ * own, then reads the row back by SQL.
  */
 @SpringBootTest
 @WithMockUser(isAdmin = true)
@@ -81,8 +78,8 @@ class PhishingTrackingServiceWriteAttributionTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("should attribute the row to the inject's tenant with no ambient tenant set")
-    void given_injectInTenantBAndNoAmbientTenant_should_writeTenantBOnTheRow() throws Exception {
+    @DisplayName("should attribute the row to the inject's tenant")
+    void given_injectInTenantB_should_writeTenantBOnTheRow() throws Exception {
       // Arrange
       tenantB = tenantHelper.createTenantWithCurrentUser("wattr-phishing-b");
       inject =
@@ -100,12 +97,6 @@ class PhishingTrackingServiceWriteAttributionTest extends IntegrationTest {
       assertThat(inject.getTenant().getId())
           .as("the fixture inject must be the one carrying tenant B")
           .isEqualTo(tenantB.getId());
-      // Production's send loop runs with a tenant on the thread; clearing it here is what makes the
-      // assertion below discriminating.
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.hasCurrentTenant())
-          .as("no ambient tenant must be set, so only the inject can attribute the row")
-          .isFalse();
 
       // Act
       created =
