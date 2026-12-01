@@ -1,6 +1,7 @@
 package com.example.openaev_agent.ui
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -46,15 +47,47 @@ class MainActivity : AppCompatActivity() {
                 AgentLog.e("Enter a server URL and an agent token first")
                 return@setOnClickListener
             }
-            if (Build.VERSION.SDK_INT >= 33 &&
-                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-            ) {
-                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-            } else {
-                startAgent()
-            }
+            startWithPermission()
         }
         findViewById<Button>(R.id.stopButton).setOnClickListener { AgentService.stop(this) }
+
+        handleEnrollIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleEnrollIntent(intent)
+    }
+
+    /** openaev-agent://enroll?url=…&token=… — fill the config and start the agent, no typing. */
+    private fun handleEnrollIntent(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme != "openaev-agent" || data.host != "enroll") return
+        data.getQueryParameter("url")?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            config.serverUrl = it
+            serverUrl.setText(config.serverUrl)
+        }
+        data.getQueryParameter("token")?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            config.token = it
+            token.setText(config.token)
+        }
+        if (config.isComplete) {
+            AgentLog.i("Enrolled from QR, starting agent")
+            startWithPermission()
+        } else {
+            AgentLog.e("Enrollment link is missing url or token")
+        }
+    }
+
+    private fun startWithPermission() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            startAgent()
+        }
     }
 
     override fun onStart() {
