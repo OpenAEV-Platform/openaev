@@ -17,6 +17,7 @@ import static org.mockito.Mockito.when;
 
 import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.executors.exception.ExecutorBusyException;
+import io.openaev.executors.exception.ExecutorException;
 import io.openaev.executors.tanium.config.TaniumExecutorConfig;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.junit.jupiter.api.BeforeEach;
@@ -64,6 +65,18 @@ class TaniumExecutorClientTest {
 
     // Assert
     verify(httpClientFactory).httpClientNoRetry(EDR_CONNECT_TIMEOUT, EDR_QUERY_TIMEOUT);
+  }
+
+  @Test
+  @DisplayName("Fails a listing answered with GraphQL errors")
+  void given_listingWithErrors_should_fail() throws Exception {
+    // Arrange
+    givenReplies(httpClient, reply(200, "{\"errors\":[{\"message\":\"denied\"}],\"data\":null}"));
+
+    // Act & Assert
+    assertThatThrownBy(() -> client.endpoints("1"))
+        .isInstanceOf(ExecutorException.class)
+        .hasMessageContaining("denied");
   }
 
   @Test

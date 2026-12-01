@@ -69,12 +69,10 @@ io.openaev.runner.CatalogConnectorIngestionRunner  # delegates-to-CatalogConnect
 
 # --- Executor context services + vendor clients: caller-supplied objects + HTTP; the traces they write
 # --- on the caller's thread take their tenant from ExecutionTrace#attributeTenant (execution_traces)
-io.openaev.executors.crowdstrike.client.CrowdStrikeExecutorClient  # touches-no-tenant-table: CrowdStrike REST client only (auth + device/RTR HTTP calls), no entity or repository access
 io.openaev.executors.crowdstrike.service.CrowdStrikeExecutorContextService  # delegates-to-InjectExecutionCallbackService#recordPlatformCallback: the scheduled task only calls the CrowdStrike client; when a send fails it records the error on the inject, in the inject's own tenant id read on the caller thread by BatchExecutorContextService#dispatch
 io.openaev.executors.mde.service.MdeExecutorContextService  # delegates-to-InjectExecutionCallbackService#recordPlatformCallback: the scheduled task only calls the MDE client; when a send fails it records the error on the inject, in the inject's own tenant id read on the caller thread by BatchExecutorContextService#dispatch
 io.openaev.executors.paloaltocortex.service.PaloAltoCortexExecutorContextService  # delegates-to-InjectExecutionCallbackService#recordPlatformCallback: the scheduled task only calls the Palo Alto Cortex client; when a send fails it records the error on the inject, in the inject's own tenant id read on the caller thread by BatchExecutorContextService#dispatch
 io.openaev.executors.sentinelone.service.SentinelOneExecutorContextService  # delegates-to-InjectExecutionCallbackService#recordPlatformCallback: the scheduled task only calls the SentinelOne client; when a send fails it records the error on the inject, in the inject's own tenant id read on the caller thread by BatchExecutorContextService#dispatch
-io.openaev.executors.tanium.client.TaniumExecutorClient  # touches-no-tenant-table: async HTTP client to the Tanium GraphQL API, no DB entity access
 io.openaev.executors.tanium.service.TaniumExecutorContextService  # delegates-to-InjectExecutionCallbackService#recordPlatformCallback: the scheduled task only calls the Tanium client; when a send fails it records the error on the inject, in the inject's own tenant id read on the caller thread by BatchExecutorContextService#dispatch
 
 # --- Event listeners: operate on already-loaded events, resolve the tenant per item ---------------

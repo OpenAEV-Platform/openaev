@@ -33,6 +33,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.hc.client5.http.ClientProtocolException;
@@ -141,11 +142,12 @@ public class TaniumExecutorClient {
       Map<String, Object> body = new HashMap<>();
       body.put(QUERY, query);
       String jsonResponse = this.post(body, EDR_QUERY_TIMEOUT);
+      failOnGraphQlErrors(jsonResponse);
 
       GraphQLResponse<DataEndpoints> response =
           objectMapper.readValue(jsonResponse, new TypeReference<>() {});
 
-      if (response == null || response.data == null) {
+      if (response == null || response.data == null || response.data.getEndpoints() == null) {
         throw new ExecutorException(
             "API response for Tanium endpoints is malformed or empty, computerGroupId: "
                 + computerGroupId,
@@ -177,6 +179,7 @@ public class TaniumExecutorClient {
       Map<String, Object> body = new HashMap<>();
       body.put(QUERY, query);
       String jsonResponse = this.post(body, EDR_QUERY_TIMEOUT);
+      failOnGraphQlErrors(jsonResponse);
 
       GraphQLResponse<DataComputerGroup> response =
           objectMapper.readValue(jsonResponse, new TypeReference<>() {});
@@ -253,17 +256,32 @@ public class TaniumExecutorClient {
   // GraphQL can answer errors with the created action: it then exists and will run.
   private void refuseUnlessCreated(String result) throws JsonProcessingException {
     JsonNode response = objectMapper.readTree(result);
-    JsonNode errors = response.path("errors");
-    if (!errors.isArray() || errors.isEmpty()) {
+    Optional<String> errors = graphQlErrors(response);
+    if (errors.isEmpty()) {
       return;
     }
-    String detail = abbreviate("GraphQL errors: " + errors, EDR_LOGGED_BODY_LIMIT);
     if (response.path("data").path("actionCreate").path("action").hasNonNull("id")) {
-      log.warn("Tanium created the action with {}", detail);
+      log.warn("Tanium created the action with {}", errors.get());
       return;
     }
     throw new ExecutorRefusedException(
-        "refused the action (GraphQL errors)", detail, TANIUM_EXECUTOR_NAME);
+        "refused the action (GraphQL errors)", errors.get(), TANIUM_EXECUTOR_NAME);
+  }
+
+  private void failOnGraphQlErrors(String result) throws JsonProcessingException {
+    Optional<String> errors = graphQlErrors(objectMapper.readTree(result));
+    if (errors.isPresent()) {
+      throw new ExecutorException(errors.get(), TANIUM_EXECUTOR_NAME);
+    }
+  }
+
+  // Cut for the logs: Tanium may echo the request.
+  private static Optional<String> graphQlErrors(JsonNode response) {
+    JsonNode errors = response.path("errors");
+    if (!errors.isArray() || errors.isEmpty()) {
+      return Optional.empty();
+    }
+    return Optional.of(abbreviate("GraphQL errors: " + errors, EDR_LOGGED_BODY_LIMIT));
   }
 
   private static class GraphQLResponse<T> {
