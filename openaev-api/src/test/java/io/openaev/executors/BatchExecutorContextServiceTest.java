@@ -7,10 +7,12 @@ import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.after;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import io.openaev.database.model.Agent;
 import io.openaev.database.model.Endpoint;
@@ -19,6 +21,11 @@ import io.openaev.database.model.InjectStatus;
 import io.openaev.database.model.Tenant;
 import io.openaev.executors.exception.ExecutorBusyException;
 import io.openaev.executors.exception.ExecutorException;
+import io.openaev.executors.exception.ExecutorRefusedException;
+import java.io.IOException;
+import java.net.ConnectException;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -27,9 +34,19 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
+import javax.net.ssl.SSLHandshakeException;
+import org.apache.hc.client5.http.ClientProtocolException;
+import org.apache.hc.client5.http.ConnectTimeoutException;
+import org.apache.hc.core5.http.ConnectionClosedException;
+import org.apache.hc.core5.http.NoHttpResponseException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.mockito.ArgumentCaptor;
 
 class BatchExecutorContextServiceTest {
 
@@ -74,10 +91,10 @@ class BatchExecutorContextServiceTest {
   }
 
   @Test
-  @DisplayName("Sends every batch even when one device fails")
+  @DisplayName("Sends every batch even when one device fails, and reports nothing for a cleanup")
   void given_failingDevice_should_sendAllOthers() {
     // Arrange
-    executor.failing("device-2");
+    executor.failing("device-2", refused("failed"));
 
     // Act
     executor.dispatch(List.of("device-1", "device-2", "device-3", "device-4", "device-5"));
@@ -87,27 +104,87 @@ class BatchExecutorContextServiceTest {
     assertThat(executor.sent)
         .containsExactlyInAnyOrder("device-1", "device-3", "device-4", "device-5");
     assertThat(executor.attempts("device-2")).isEqualTo(1);
+    verifyNoInteractions(executor.executorService);
+  }
+
+  static Stream<Arguments> sendFailures() {
+    return Stream.of(
+        Arguments.of("refused by the EDR", refused("HTTP 403"), true),
+        Arguments.of("connection refused", wrapped(new ConnectException("refused")), true),
+        Arguments.of("connection timed out", wrapped(new ConnectTimeoutException("connect")), true),
+        Arguments.of("unknown host", wrapped(new UnknownHostException("edr.example")), true),
+        Arguments.of("TLS handshake failed", wrapped(new SSLHandshakeException("tls")), true),
+        Arguments.of("read timed out", wrapped(new SocketTimeoutException("read")), false),
+        Arguments.of("no response", wrapped(new NoHttpResponseException("none")), false),
+        Arguments.of("connection closed", wrapped(new ConnectionClosedException("closed")), false),
+        Arguments.of("server error", new ExecutorException("HTTP 503", "fake"), false));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("sendFailures")
+  @DisplayName("Ends the agent in error only when its payload surely did not leave")
+  void given_sendFailure_should_reportOnlyWhenNotSent(
+      String failure, RuntimeException exception, boolean reported) {
+    // Arrange
+    executor.failing("device-2", exception);
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1"), agentAction("device-2")));
+
+    // Assert
+    verify(executor.executorService, reported ? timeout(5000) : after(300).never())
+        .reportSendFailure(eq("tenant-1"), eq("inject-1"), eq("agent-device-2"), anyString());
+    verify(executor.executorService, never())
+        .reportSendFailure(any(), any(), eq("agent-device-1"), any());
   }
 
   @Test
-  @DisplayName("Reports on the inject the agent its payload could not be sent to")
-  void given_failingDeviceOfInject_should_reportOnInject() {
+  @DisplayName("Shows on the inject the reason of a refusal, never the EDR response")
+  void given_refusalEchoingTheCommand_should_reportItsReasonOnly() {
     // Arrange
-    executor.failing("device-2");
+    executor.failing("device-1", refused("echoes token-123"));
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1")));
+
+    // Assert
+    ArgumentCaptor<String> reason = ArgumentCaptor.forClass(String.class);
+    verify(executor.executorService, timeout(5000))
+        .reportSendFailure(any(), any(), any(), reason.capture());
+    assertThat(reason.getValue()).doesNotContain("token-123");
+  }
+
+  @Test
+  @DisplayName("Ends the agent in error when its device stays busy")
+  void given_alwaysBusyDeviceOfInject_should_reportOnInject() {
+    // Arrange
+    executor.busyTimes("device-1", Integer.MAX_VALUE);
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1")));
+
+    // Assert
+    verify(executor.executorService, timeout(5000))
+        .reportSendFailure(eq("tenant-1"), eq("inject-1"), eq("agent-device-1"), anyString());
+  }
+
+  private static ExecutorRefusedException refused(String detail) {
+    return new ExecutorRefusedException("refused the call", detail, "fake");
+  }
+
+  // As an EDR client wraps an I/O failure.
+  private static ExecutorException wrapped(IOException cause) {
+    return new ExecutorException(
+        new ClientProtocolException("Unexpected response", cause), cause.getMessage(), "fake");
+  }
+
+  private static Inject inject() {
     Tenant tenant = new Tenant();
     tenant.setId("tenant-1");
     Inject inject = new Inject();
     inject.setId("inject-1");
     inject.setTenant(tenant);
-
-    // Act
-    executor.dispatch(inject, List.of(agentAction("device-1"), agentAction("device-2")));
-
-    // Assert
-    verify(executor.executorService, timeout(5000))
-        .reportSendFailure(eq("tenant-1"), eq("inject-1"), eq("agent-device-2"), anyString());
-    verify(executor.executorService, never())
-        .reportSendFailure(any(), any(), eq("agent-device-1"), any());
+    return inject;
   }
 
   private static BatchExecutorContextService.AgentAction<String> agentAction(String device) {
@@ -148,7 +225,7 @@ class BatchExecutorContextServiceTest {
 
     private final Map<String, Integer> busyLeft = new ConcurrentHashMap<>();
     private final Map<String, AtomicInteger> attempts = new ConcurrentHashMap<>();
-    private final Set<String> failing = ConcurrentHashMap.newKeySet();
+    private final Map<String, RuntimeException> failures = new ConcurrentHashMap<>();
     private final Queue<String> sent = new ConcurrentLinkedQueue<>();
     private final ExecutorService executorService = mock(ExecutorService.class);
 
@@ -156,8 +233,8 @@ class BatchExecutorContextServiceTest {
       busyLeft.put(device, times);
     }
 
-    void failing(String device) {
-      failing.add(device);
+    void failing(String device, RuntimeException failure) {
+      failures.put(device, failure);
     }
 
     int attempts(String device) {
@@ -167,8 +244,8 @@ class BatchExecutorContextServiceTest {
     @Override
     protected void send(String device) {
       attempts.computeIfAbsent(device, d -> new AtomicInteger()).incrementAndGet();
-      if (failing.contains(device)) {
-        throw new ExecutorException("failed", "fake");
+      if (failures.containsKey(device)) {
+        throw failures.get(device);
       }
       if (busyLeft.merge(device, -1, Integer::sum) >= 0) {
         throw new ExecutorBusyException("busy", "fake");
