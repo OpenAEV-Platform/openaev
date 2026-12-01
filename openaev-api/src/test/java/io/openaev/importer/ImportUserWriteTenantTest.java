@@ -42,15 +42,17 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * The users and players an import names are platform identities: {@code users} has no tenant column
  * and a membership is a row of {@code users_tenants}. A simulation import writes into the tenant of
  * its parent, so a user it binds to a team or to a workflow rule is a member of that tenant, as for
- * a player created through the player API. The caller is a member of two tenants and sends no
- * selector: the request scope holds both while the parent, hence the write tenant, is in A.
- * Memberships are read back with raw JDBC on the test connection.
+ * a player created through the player API. The caller is a member of two tenants and names the
+ * write tenant in {@code X-Tenant-Ids}, as the endpoint requires of a caller of several tenants.
+ * The parent, hence the write tenant, is in A. Memberships are read back with raw JDBC on the test
+ * connection.
  */
 @Transactional
 @WithMockUser(isAdmin = true)
@@ -63,6 +65,8 @@ class ImportUserWriteTenantTest extends IntegrationTest {
   @Autowired private UserRepository userRepository;
 
   @MockitoBean private EnterpriseEditionService enterpriseEditionService;
+
+  private static final String TENANT_IDS_HEADER = "X-Tenant-Ids";
 
   private final ObjectMapper mapper = new ObjectMapper();
   private String tenantA;
@@ -399,6 +403,31 @@ class ImportUserWriteTenantTest extends IntegrationTest {
   }
 
   @Nested
+  @DisplayName("Caller of several tenants naming no write tenant")
+  class NoWriteTenant {
+
+    @Test
+    @DisplayName("given_callerOfTwoTenantsWithNoSelector_should_answer400AndWriteNothing")
+    void given_callerOfTwoTenantsWithNoSelector_should_answer400AndWriteNothing() throws Exception {
+      // Arrange
+      String parentId = saveExercise(tenantA);
+      String email = uniqueEmail();
+      String teamName = "import-user-team-" + UUID.randomUUID();
+      byte[] zip = exportZip(root -> addUserAndTeam(root, email, teamName));
+
+      // Act
+      ResultActions result = importZip(parentId, null, zip);
+
+      // Assert
+      result.andExpect(status().isBadRequest());
+      assertThat(membershipsOf(email)).as("no user is created").isEmpty();
+      assertThat(column("SELECT team_id FROM teams WHERE team_name = ?", teamName))
+          .as("no team is created")
+          .isEmpty();
+    }
+  }
+
+  @Nested
   @WithMockUser
   @DisplayName("A caller who is not an administrator")
   class PlayerRight {
@@ -530,8 +559,12 @@ class ImportUserWriteTenantTest extends IntegrationTest {
         });
   }
 
-  /** The import of a minimal simulation export on the route with no tenant selector. */
+  /** The import of a minimal simulation export, naming the tenant of the parent as write tenant. */
   private void importExport(String parentId, Consumer<ObjectNode> shape) throws Exception {
+    importZip(parentId, tenantOfSimulation(parentId), exportZip(shape)).andExpect(status().isOk());
+  }
+
+  private byte[] exportZip(Consumer<ObjectNode> shape) throws Exception {
     ObjectNode root = mapper.createObjectNode();
     root.put("export_version", 1);
     ObjectNode info = mapper.createObjectNode();
@@ -560,14 +593,23 @@ class ImportUserWriteTenantTest extends IntegrationTest {
       zip.write(mapper.writeValueAsBytes(root));
       zip.closeEntry();
     }
-    importZip(parentId, out.toByteArray()).andExpect(status().isOk());
+    return out.toByteArray();
   }
 
-  private ResultActions importZip(String simulationId, byte[] zip) throws Exception {
-    return mvc.perform(
+  /** {@code writeTenant} is the value of {@code X-Tenant-Ids}; null sends no selector. */
+  private ResultActions importZip(String simulationId, String writeTenant, byte[] zip)
+      throws Exception {
+    MockMultipartHttpServletRequestBuilder request =
         multipart(EXERCISE_URI + "/{simulationId}/injects/import", simulationId)
-            .file(new MockMultipartFile("file", zip))
-            .with(csrf()));
+            .file(new MockMultipartFile("file", zip));
+    if (writeTenant != null) {
+      request.header(TENANT_IDS_HEADER, writeTenant);
+    }
+    return mvc.perform(request.with(csrf()));
+  }
+
+  private String tenantOfSimulation(String simulationId) {
+    return column("SELECT tenant_id FROM exercises WHERE exercise_id = ?", simulationId).getFirst();
   }
 
   private String saveExercise(String tenantId) {
