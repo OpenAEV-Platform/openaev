@@ -12,7 +12,16 @@ import type { UpdateMePasswordInput } from '../../../utils/api-types';
 // password_confirmation only lives in the form, it is never sent to the API
 export type PasswordFormInput = UpdateMePasswordInput & { password_confirmation: string };
 
-interface PasswordFormProps { onSubmit: (data: PasswordFormInput) => void }
+interface PasswordFormProps {
+  /** Resolves to true when the password was updated. */
+  onSubmit: (data: PasswordFormInput) => Promise<boolean>;
+}
+
+const emptyValues: PasswordFormInput = {
+  user_current_password: '',
+  user_plain_password: '',
+  password_confirmation: '',
+};
 
 const PasswordForm: FunctionComponent<PasswordFormProps> = ({ onSubmit }) => {
   const { t } = useFormatter();
@@ -32,25 +41,29 @@ const PasswordForm: FunctionComponent<PasswordFormProps> = ({ onSubmit }) => {
   const methods = useForm<PasswordFormInput>({
     mode: 'onTouched',
     resolver: zodResolver(schema),
-    defaultValues: {
-      user_current_password: '',
-      user_plain_password: '',
-      password_confirmation: '',
-    },
+    defaultValues: emptyValues,
   });
 
   const {
     handleSubmit,
+    reset,
     formState: {
       isSubmitting,
       isDirty,
     },
   } = methods;
 
+  // Clear the passwords once saved; keep them on error so the user can fix them.
+  const submit = async (data: PasswordFormInput) => {
+    if (await onSubmit(data)) {
+      reset(emptyValues);
+    }
+  };
+
   const handleSubmitWithoutPropagation = (e: SyntheticEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    handleSubmit(onSubmit)(e);
+    handleSubmit(submit)(e);
   };
 
   return (

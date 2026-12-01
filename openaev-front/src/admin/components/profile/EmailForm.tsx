@@ -7,17 +7,18 @@ import { z } from 'zod';
 
 import TextFieldController from '../../../components/fields/TextFieldController';
 import { useFormatter } from '../../../components/i18n';
-import type { UpdateMeEmailInput, User } from '../../../utils/api-types';
+import type { UpdateMeEmailInput } from '../../../utils/api-types';
 import { zodImplement } from '../../../utils/Zod';
 
-interface UserFormProps {
-  onSubmit: (data: UpdateMeEmailInput) => void;
-  initialValues: User;
+interface EmailFormProps {
+  /** Resolves to true when the email was updated. */
+  onSubmit: (data: UpdateMeEmailInput) => Promise<boolean>;
+  email: string;
 }
 
-const EmailForm: FunctionComponent<UserFormProps> = ({
+const EmailForm: FunctionComponent<EmailFormProps> = ({
   onSubmit,
-  initialValues,
+  email,
 }) => {
   const { t } = useFormatter();
   const theme = useTheme();
@@ -30,22 +31,39 @@ const EmailForm: FunctionComponent<UserFormProps> = ({
         user_current_password: z.string().min(1, { message: t('Should not be empty') }),
       }),
     ),
-    defaultValues: initialValues,
+    defaultValues: {
+      user_email: email,
+      user_current_password: '',
+    },
   });
   const {
     handleSubmit,
     formState: { isValid, isSubmitting },
     reset,
   } = methods;
+
+  useEffect(() => {
+    reset({
+      user_email: email,
+      user_current_password: '',
+    });
+  }, [email, reset]);
+
+  // Clear the password once saved; keep the values on error so the user can fix them.
+  const submit = async (data: UpdateMeEmailInput) => {
+    if (await onSubmit(data)) {
+      reset({
+        user_email: data.user_email,
+        user_current_password: '',
+      });
+    }
+  };
+
   const handleSubmitWithoutPropagation = (e: SyntheticEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    handleSubmit(onSubmit)(e);
-    reset(initialValues);
+    handleSubmit(submit)(e);
   };
-  useEffect(() => {
-    reset(initialValues);
-  }, [initialValues, reset]);
 
   return (
     <FormProvider {...methods}>

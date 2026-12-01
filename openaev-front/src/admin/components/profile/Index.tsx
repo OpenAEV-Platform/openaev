@@ -1,5 +1,6 @@
 import { Button, Paper, Text } from '@filigran/design-system';
 import { useTheme } from '@mui/material/styles';
+import { FORM_ERROR } from 'final-form';
 import { useMemo } from 'react';
 
 import type { UserHelper } from '../../../actions/helper';
@@ -70,12 +71,14 @@ const Index = () => {
       user_pgp_key,
     })));
   const onUpdateExperience = (data: UserExperienceFormInput) => dispatch(updateMeProfile(buildProfilePayload(data)));
+  // putReferential resolves on error too, with the error bag keyed by FORM_ERROR.
+  const succeeded = (result: unknown) => !(result && typeof result === 'object' && FORM_ERROR in result);
   const onUpdatePassword = (data: PasswordFormInput) => dispatch(
     updateMePassword(data.user_current_password, data.user_plain_password),
-  );
+  ).then(succeeded);
   const onUpdateEmail = (data: UpdateMeEmailInput) => dispatch(
     updateMeEmail(data.user_current_password, data.user_email),
-  );
+  ).then(succeeded);
 
   const userToken = tokens.length > 0 ? tokens[0] : undefined;
 
@@ -107,7 +110,7 @@ const Index = () => {
             <PasswordForm onSubmit={onUpdatePassword} />
           </Paper>
           <Paper title={t('Email')} padding={16}>
-            <EmailForm onSubmit={onUpdateEmail} initialValues={user} />
+            <EmailForm onSubmit={onUpdateEmail} email={user.user_email} />
           </Paper>
         </>
       )}
