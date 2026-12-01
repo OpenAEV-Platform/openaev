@@ -611,9 +611,9 @@ public class ScenarioService {
 
   /**
    * Returns the tenant of a scenario, provided it is one of the given tenants. The scenario is
-   * resolved by its id whatever the ambient tenant, so a request whose scope spans several tenants
-   * finds it in any of them. A scenario outside those tenants is reported as not found, exactly
-   * like one that does not exist.
+   * resolved by its id alone, so a request whose scope spans several tenants finds it in any of
+   * them. A scenario outside those tenants is reported as not found, exactly like one that does not
+   * exist.
    *
    * @param scenarioId the scenario to locate
    * @param tenantIds the tenants the caller may work in

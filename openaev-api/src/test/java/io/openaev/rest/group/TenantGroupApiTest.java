@@ -696,7 +696,7 @@ public class TenantGroupApiTest extends IntegrationTest {
     void given_userOfAnotherTenantOnly_should_updateGroupUsersWithoutTenantInUrl()
         throws Exception {
       // -------- Arrange --------
-      // On /api/groups the thread-local tenant is the default one, not the group's.
+      // On /api/groups no path tenant names the group's tenant.
       String otherTenantId =
           tenantIsolationHelper.createTenantWithCurrentUser("users-without-tenant").getId();
       Group group = TenantGroupFixture.getGroup("UserGroupOtherTenant");

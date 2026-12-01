@@ -33,8 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
  * End-to-end proof that, with {@code attack_patterns} activated, the tenant scope isolates the
  * table through the real {@link AttackPatternApi} endpoints, on both routes: the {@code
  * /api/tenants/{tenantId}/...} path and the non-prefixed route with an {@code X-Tenant-Ids} header.
- * Reads and writes are covered, because the write path resolves its tenant from the request scope
- * and not from the v1 thread-local any more.
+ * Reads and writes are covered, because the write path resolves its tenant from the request scope.
  *
  * <p>Each test stays on a single tenant selector so the per-request scope is set once: re-applying
  * the same scope inside the test transaction is tolerated, changing it would hit the nesting guard.

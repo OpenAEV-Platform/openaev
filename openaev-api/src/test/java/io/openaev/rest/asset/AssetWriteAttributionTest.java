@@ -32,7 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * A security platform is a row of the {@code assets} table (SINGLE_TABLE with {@code Endpoint}), so
  * it needs the same explicit attribution: the tenant comes from the request scope, and an ambiguous
- * write is refused rather than resolved by the v1 thread-local.
+ * write is refused.
  */
 @Transactional
 @WithMockUser(isAdmin = true)

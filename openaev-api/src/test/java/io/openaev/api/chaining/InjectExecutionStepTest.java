@@ -73,7 +73,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Transactional
 // documents is v2-active: the run-path document resolution (getInjectFromDataStep) is scoped by the
-// statement inspector under the run's tenant scope, not by the removed v1 @Filter. The attachment
+// statement inspector under the run's tenant scope. The attachment
 // tests below arm the inspector and set that scope with setScopeOnCurrentTransaction, mirroring how
 // the production queue run (TenantScopedTransaction.forTenant) scopes the same JPQL query.
 public class InjectExecutionStepTest extends IntegrationTest {

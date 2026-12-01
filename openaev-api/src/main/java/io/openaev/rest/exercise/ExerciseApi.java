@@ -1039,15 +1039,12 @@ public class ExerciseApi extends RestBehavior {
   @GetMapping("/api/communications/attachment")
   @Transactional
   @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.SIMULATION)
-  //
   public void downloadAttachment(TxCtx ctx, @RequestParam String file, HttpServletResponse response)
       throws IOException {
     // The communication id is embedded in the attachment path: a primary-key lookup, avoiding a
-    // scan
-    // of every communication's attachment array. This endpoint has no tenant-prefixed route; the
-    // explicit scope check below refuses a caller resolving (and downloading) an attachment of a
-    // tenant outside its own
-    // authorized scope, whatever tenant the path happens to name.
+    // scan of every communication's attachment array. This endpoint has no tenant-prefixed route;
+    // the explicit scope check below refuses a caller resolving (and downloading) an attachment of
+    // a tenant outside its own authorized scope, whatever tenant the path happens to name.
     Matcher matcher = COMMUNICATION_ID_IN_ATTACHMENT_PATTERN.matcher(file);
     if (!matcher.find()) {
       throw new ElementNotFoundException();

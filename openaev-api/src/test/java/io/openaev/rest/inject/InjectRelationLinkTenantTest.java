@@ -47,13 +47,12 @@ import org.springframework.transaction.annotation.Transactional;
  * An inject links only the tags, assets, asset groups and secret references of its own tenant when
  * a create or an edit names rows of several tenants.
  *
- * <p>The simulation and the inject live in the default tenant, the one the ambient thread-local
- * falls back to. On the non-prefixed route {@code X-Tenant-Ids} can name several tenants, and these
- * edits carry no tenant selector, so the request scope holds all of them. The ids of the body
- * resolve in the tenant of the inject alone. The links are read through {@code injects_tags},
- * {@code injects_assets}, {@code injects_asset_groups} and {@code injects_secret_references} on the
- * test connection, which the statement inspector does not rewrite. The class arms the production
- * list.
+ * <p>The simulation and the inject live in the default tenant. On the non-prefixed route {@code
+ * X-Tenant-Ids} can name several tenants, and these edits carry no tenant selector, so the request
+ * scope holds all of them. The ids of the body resolve in the tenant of the inject alone. The links
+ * are read through {@code injects_tags}, {@code injects_assets}, {@code injects_asset_groups} and
+ * {@code injects_secret_references} on the test connection, which the statement inspector does not
+ * rewrite. The class arms the production list.
  *
  * <p>The create endpoint does not apply the asset groups of the body unless the injector contract's
  * content declares an asset groups field, so the create test covers tags, assets and secret

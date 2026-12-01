@@ -43,11 +43,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * A user holds one organization per tenant, and a caller of several tenants picks the one a request
- * works on with {@code X-Tenant-Ids}. On that header route the ambient tenant is the default one,
- * so everything these endpoints do with the user's organization (assign it, read it back, show it
- * in the response) has to follow the request's tenant instead. The caller here belongs to the
- * default tenant and to B, and the user holds an organization in each, so reading the wrong tenant
- * is visible as the other organization.
+ * works on with {@code X-Tenant-Ids}. On that header route the path names no tenant, so everything
+ * these endpoints do with the user's organization (assign it, read it back, show it in the
+ * response) has to follow the request's tenant. The caller here belongs to the default tenant and
+ * to B, and the user holds an organization in each, so reading the wrong tenant is visible as the
+ * other organization.
  *
  * <p>The class declares the production active tables: {@code organizations} is gated, and the
  * response of a raw user is serialized after the transaction, where nothing but the request's

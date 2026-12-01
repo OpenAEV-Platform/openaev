@@ -15,9 +15,8 @@ import lombok.Getter;
 import org.hibernate.annotations.UuidGenerator;
 
 /**
- * asset_agent_jobs is gated by the statement inspector: isolation runs through {@code
- * TenantStatementInspector} + {@code can_access_tenant}, not the v1 Hibernate filter, so both the
- * filter is removed here. Every write sets {@code tenant} explicitly (see {@code
+ * asset_agent_jobs is gated by the statement inspector ({@code TenantStatementInspector} + {@code
+ * can_access_tenant}). Every write sets {@code tenant} explicitly (see {@code
  * AssetAgentJobRepository} callers).
  */
 @Data

@@ -146,8 +146,8 @@ public class PlayerService {
 
   public Page<PlayerOutput> playerPagination(
       @NotNull Set<String> scope, @NotNull SearchPaginationInput searchPaginationInput) {
-    // Read in the caller's resolved tenant scope, never the ambient default tenant: an empty scope
-    // (no membership resolved) returns an empty page (fail closed).
+    // Read in the caller's resolved tenant scope: an empty scope (no membership resolved) reads
+    // nothing.
     if (scope.isEmpty()) {
       return Page.empty(
           PageRequest.of(

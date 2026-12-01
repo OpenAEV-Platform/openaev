@@ -87,12 +87,12 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 import reactor.core.Disposable;
 
 /**
- * The event consumers and the job runner set no thread-local tenant: each unit of work runs in a
- * transaction scoped to the tenant of what it handles, every row it writes names its tenant, and
- * the entity events it publishes take the one tenant that scope pins. Each case runs on a bare
- * thread whose thread-local tenant is cleared, the way a broker or Quartz worker starts, against a
- * second tenant, with the production list of isolated tables armed. The events of a request take
- * that tenant too, when its scope pins one.
+ * The event consumers and the job runner take their tenant from the work they handle: each unit of
+ * work runs in a transaction scoped to the tenant of what it handles, every row it writes names its
+ * tenant, and the entity events it publishes take the one tenant that scope pins. Each case runs on
+ * a bare thread with no scope, the way a broker or Quartz worker starts, against a second tenant,
+ * with the production list of isolated tables armed. The events of a request take that tenant too,
+ * when its scope pins one.
  */
 @WithMockUser(isAdmin = true)
 @Import(EventConsumerTenantAttributionTest.ScopedWriterConfig.class)
@@ -296,7 +296,7 @@ class EventConsumerTenantAttributionTest extends IntegrationTest {
       // Arrange
       String expectationId = seedInjectWithOpenExpectation(tenantB).expectationId();
 
-      // Act: the header route sets no thread-local tenant, its scope names tenant B
+      // Act: the header route has no path tenant, its scope names tenant B
       onBareThreadWithNoAmbientTenant(
           () ->
               onRequest(

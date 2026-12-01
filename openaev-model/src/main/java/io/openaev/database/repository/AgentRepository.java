@@ -74,8 +74,7 @@ public interface AgentRepository
    * so they outlive any later edit of the inject's targets. Only ids are read.
    *
    * <p>Native for the same reason as {@link #isPrimaryAgentAssetStaticallyTargetedByInject}: scoped
-   * by the transaction's {@code TxCtx} through {@code assets}, not by the v1 filter on {@code
-   * Agent}.
+   * by the transaction's {@code TxCtx} through {@code assets}.
    */
   @Query(
       value =
@@ -98,9 +97,9 @@ public interface AgentRepository
   /**
    * The id of the asset of the agent, only when it is a primary agent, without loading the agent.
    * Native for the same reason as {@link #isPrimaryAgentAssetStaticallyTargetedByInject}: scoped by
-   * the transaction's {@code TxCtx} through {@code assets}, not by the v1 filter on {@code Agent}.
-   * Returns the id rather than the entity: a native query cannot hydrate the computed columns of
-   * {@code Asset}, so the caller loads it through the asset repository.
+   * the transaction's {@code TxCtx} through {@code assets}. Returns the id rather than the entity:
+   * a native query cannot hydrate the computed columns of {@code Asset}, so the caller loads it
+   * through the asset repository.
    */
   @Query(
       value =

@@ -344,8 +344,8 @@ public class SimulationInjectApi extends RestBehavior {
     // jobs of the dispatch are written, and which tenant's injector the contract resolves to. The
     // simulation is resolved by primary key inside the request's read scope, which holds several
     // tenants on the non-prefixed route. The write tenant is checked against that same read scope,
-    // so a tenant the lookup admitted is
-    // never refused by the write and a tenant outside it is never written to.
+    // so a tenant the lookup admitted is never refused by the write and a tenant outside it is
+    // never written to.
     String writeTenant = this.writeScopeResolver.tenantForWrite(ctx, exercise.getTenant().getId());
     // The status and the expectations of the dispatch have no tenant column: their events take the
     // tenant of the simulation even when the request scope holds several.

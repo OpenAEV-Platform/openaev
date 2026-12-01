@@ -40,10 +40,8 @@ import org.hibernate.annotations.UuidGenerator;
  * <p>Recipients default to the owner; additional users or groups can be targeted by administrators.
  * Group recipients fan out to their users at match time.
  *
- * <p>Fully on multi-tenancy v2: reads are scoped by {@code TenantStatementInspector} and writes are
- * attributed explicitly by {@code TenantWriteScopeResolver}. The v1 {@code @Filter} must not come
- * back - the filter would AND with the inspector's predicate and silently empty every header-route
- * read.
+ * <p>Reads are scoped by {@code TenantStatementInspector} and writes are attributed explicitly by
+ * {@code TenantWriteScopeResolver}.
  */
 @Entity
 @Getter

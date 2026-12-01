@@ -307,10 +307,8 @@ public abstract class AbstractConnectorService<
   /**
    * Tenant-scoped variant of {@link #getConnectorRelationsId(String)}.
    *
-   * <p>Tenant safety: {@code connector_instances}/{@code connector_instance_configurations} are now
-   * on v2 isolation (activated #6408). This variant still passes {@code tenantId} explicitly to the
-   * lookup on purpose, not as a leftover v1 workaround: this method is also called with a specific
-   * connector's OWN tenant while iterating a broader ambient scope (see {@code
+   * <p>This variant passes {@code tenantId} explicitly to the lookup on purpose: this method is
+   * also called with a specific connector's OWN tenant while iterating a broader scope (see {@code
    * CalderaSettingsService#getCalderaSettings}, which loops over {@code executors()} and resolves
    * each executor's tenant independently) - the automatic inspector scoping alone would not narrow
    * to that one tenant in that case.

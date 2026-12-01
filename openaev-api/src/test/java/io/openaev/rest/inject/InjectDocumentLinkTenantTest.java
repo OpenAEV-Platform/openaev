@@ -39,14 +39,13 @@ import org.springframework.transaction.annotation.Transactional;
  * A simulation inject resolves the document ids of a create or an edit within its own tenant, never
  * within the wider scope of the request that carries them.
  *
- * <p>The simulation and the inject live in the default tenant, the one the ambient thread-local
- * falls back to. On the non-prefixed route {@code X-Tenant-Ids} can name several tenants, and these
- * edits carry no tenant selector, so the request scope holds all of them. A document id of another
- * tenant is treated like an unknown one: on create that already answers 404 (the same as a wholly
- * unknown id); on edit it is silently skipped (the same as any other unknown id on that endpoint),
- * so only the document(s) resolving inside the inject's own tenant get linked. The links are read
- * through {@code injects_documents} on the test connection, which the statement inspector does not
- * rewrite.
+ * <p>The simulation and the inject live in the default tenant. On the non-prefixed route {@code
+ * X-Tenant-Ids} can name several tenants, and these edits carry no tenant selector, so the request
+ * scope holds all of them. A document id of another tenant is treated like an unknown one: on
+ * create that already answers 404 (the same as a wholly unknown id); on edit it is silently skipped
+ * (the same as any other unknown id on that endpoint), so only the document(s) resolving inside the
+ * inject's own tenant get linked. The links are read through {@code injects_documents} on the test
+ * connection, which the statement inspector does not rewrite.
  */
 @Transactional
 @WithMockUser(isAdmin = true)

@@ -27,12 +27,10 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * start of each {@code @Transactional} method, so {@code can_access_tenant} filters that
  * transaction against it.
  *
- * <p>The scope is taken from a {@link TxCtx} method parameter, never from an ambient thread-local:
- * for an HTTP request the binding resolves it and passes it as an argument; background work passes
- * it explicitly. This is the deliberate v2 correction over v1, where the scope lived on the thread
- * and was lost off it. A {@code @Transactional} method without a {@link TxCtx} parameter is not
- * tenant-scoped, so the setting is left untouched and the aspect stays inert until a method opts
- * in.
+ * <p>The scope is taken from a {@link TxCtx} method parameter: for an HTTP request the binding
+ * resolves it and passes it as an argument; background work passes it explicitly. A
+ * {@code @Transactional} method without a {@link TxCtx} parameter is not tenant-scoped, so the
+ * setting is left untouched and the aspect stays inert until a method opts in.
  *
  * <p>{@link io.openaev.context.TxCtx.Missing} writes an empty value, which denies every row
  * (fail-closed). The value is transaction-local ({@code set_config(..., true)}): it clears itself

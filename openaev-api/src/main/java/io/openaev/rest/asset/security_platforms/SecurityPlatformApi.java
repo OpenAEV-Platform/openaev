@@ -95,9 +95,8 @@ public class SecurityPlatformApi {
   public SecurityPlatform createSecurityPlatform(
       TxCtx ctx, @Valid @RequestBody final SecurityPlatformInput input) {
     // A security platform is a row of the assets table: resolve the single tenant this write
-    // belongs to and refuse an unscoped or ambiguous request with a 400, rather than letting the
-    // v1 listener pick one from the thread-local. Unlike the upsert below, this route is UI-driven
-    // and stays strict: it carries no @RequireTenantSelector fallback (D9).
+    // belongs to and refuse an unscoped or ambiguous request with a 400. Unlike the upsert below,
+    // this route is UI-driven and strict: it carries no @RequireTenantSelector fallback.
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     SecurityPlatform securityPlatform = new SecurityPlatform();
     securityPlatform.setTenant(new Tenant(tenantId));
