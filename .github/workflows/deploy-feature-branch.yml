@@ -198,7 +198,7 @@ jobs:
     needs: decide
     if: needs.decide.outputs.deploy == 'true'
     concurrency:
-      group: feature-deploy-${{ github.event.issue.number || github.event.pull_request.number }}
+      group: feature-deploy-newtrigger-${{ github.event.issue.number || github.event.pull_request.number }}
       cancel-in-progress: true
     permissions:
       actions: write # needed to dispatch the build workflow
@@ -266,7 +266,7 @@ jobs:
       github.event.action == 'closed' &&
       github.event.pull_request.head.repo.full_name == github.repository
     concurrency:
-      group: feature-deploy-${{ github.event.pull_request.number }}
+      group: feature-deploy-newtrigger-${{ github.event.pull_request.number }}
       cancel-in-progress: true
     permissions:
       deployments: write # needed to mark deployments inactive
