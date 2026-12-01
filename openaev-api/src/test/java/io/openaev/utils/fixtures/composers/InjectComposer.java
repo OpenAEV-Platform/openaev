@@ -151,12 +151,12 @@ public class InjectComposer extends ComposerBase<Inject> {
 
     @Override
     public Composer persist() {
-      // An inject carries the tenant of its simulation, or of its scenario when the parent composer
-      // gave it one. A tenant chosen with withTenant, or set on the entity, is the one of the
-      // inject.
-      exerciseComposers.forEach(
-          composer ->
-              Optional.ofNullable(composer.get().getTenant()).ifPresent(this::inheritTenant));
+      // An inject carries the tenant of its simulation, whether the test attached it with an
+      // exercise composer or set it on the entity, or of its scenario when the parent composer gave
+      // it one. A tenant chosen with withTenant, or set on the entity, is the one of the inject.
+      Optional.ofNullable(inject.getExercise())
+          .map(Exercise::getTenant)
+          .ifPresent(this::inheritTenant);
       Tenant tenant = resolveTenant();
       // The contract, the endpoints and the teams take the tenant of the inject unless the test
       // chose another one for them.

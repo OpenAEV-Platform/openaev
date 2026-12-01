@@ -1,9 +1,10 @@
 package io.openaev.utils.fixtures.composers;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.openaev.IntegrationTest;
-import io.openaev.database.model.Organization;
+import io.openaev.database.model.Inject;
 import io.openaev.database.model.Tenant;
 import io.openaev.utils.fixtures.AgentFixture;
 import io.openaev.utils.fixtures.ArticleFixture;
@@ -29,6 +30,7 @@ import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -87,7 +89,14 @@ class ComposerTenantInheritanceTest extends IntegrationTest {
   }
 
   /** A parent and one of its children, composed in a tenant chosen by the test. */
-  private record Composed(Runnable persistParent, Supplier<String> childTenantId) {}
+  private record Composed(Runnable persistParent, StoredRow child) {}
+
+  /** A row of the child, found by its id once the parent is persisted. */
+  private record StoredRow(String table, String idColumn, Supplier<String> id) {}
+
+  private static StoredRow row(String table, String idColumn, Supplier<String> id) {
+    return new StoredRow(table, idColumn, id);
+  }
 
   /**
    * Composes the parent in {@code parentTenant}. The child is left unattributed when {@code
@@ -97,6 +106,44 @@ class ComposerTenantInheritanceTest extends IntegrationTest {
   private interface Pair {
     Composed compose(ComposerTenantInheritanceTest test, Tenant parentTenant, Tenant childTenant);
   }
+
+  private static final String INJECT_CONTRACT_REFUSAL = "injector_contract_fk";
+  private static final String GROUP_ROLE_REFUSAL =
+      "the role and the group are not of the same tenant";
+
+  /**
+   * A pair the database ties to one tenant on both sides: the inject names its contract with {@code
+   * (contract id, tenant id)}, so the pair persists only when both share a tenant.
+   */
+  private static final Pair INJECT_AND_CONTRACT =
+      (t, parent, own) -> {
+        InjectorContractComposer.Composer contract =
+            t.injectorContractComposer.forInjectorContract(
+                InjectorContractFixture.createDefaultInjectorContract());
+        if (own != null) contract.withTenant(own);
+        InjectComposer.Composer parentC =
+            t.injectComposer
+                .forInject(InjectFixture.getDefaultInject())
+                .withTenant(parent)
+                .withInjectorContract(contract);
+        return new Composed(
+            parentC::persist,
+            row("injectors_contracts", "injector_contract_id", () -> contract.get().getId()));
+      };
+
+  /** A pair the database ties to one tenant: a group and a role must share their tenant. */
+  private static final Pair GROUP_AND_ROLE =
+      (t, parent, own) -> {
+        TenantRoleComposer.Composer role =
+            t.tenantRoleComposer.forRole(TenantRoleFixture.getRole());
+        if (own != null) role.withTenant(own);
+        TenantGroupComposer.Composer parentC =
+            t.tenantGroupComposer
+                .forGroup(TenantGroupFixture.getGroup())
+                .withTenant(parent)
+                .withRole(role);
+        return new Composed(parentC::persist, row("roles", "role_id", () -> role.get().getId()));
+      };
 
   static Stream<Arguments> pairs() {
     return Stream.of(
@@ -112,7 +159,8 @@ class ComposerTenantInheritanceTest extends IntegrationTest {
                           .forExercise(ExerciseFixture.createDefaultExercise())
                           .withTenant(parent)
                           .withTeam(team);
-                  return new Composed(parentC::persist, () -> team.get().getTenant().getId());
+                  return new Composed(
+                      parentC::persist, row("teams", "team_id", () -> team.get().getId()));
                 }),
         Arguments.of(
             "simulation and inject",
@@ -126,7 +174,8 @@ class ComposerTenantInheritanceTest extends IntegrationTest {
                           .forExercise(ExerciseFixture.createDefaultExercise())
                           .withTenant(parent)
                           .withInject(inject);
-                  return new Composed(parentC::persist, () -> inject.get().getTenant().getId());
+                  return new Composed(
+                      parentC::persist, row("injects", "inject_id", () -> inject.get().getId()));
                 }),
         Arguments.of(
             "simulation and the channel of its article",
@@ -144,7 +193,8 @@ class ComposerTenantInheritanceTest extends IntegrationTest {
                           .forExercise(ExerciseFixture.createDefaultExercise())
                           .withTenant(parent)
                           .withArticle(article);
-                  return new Composed(parentC::persist, () -> channel.get().getTenant().getId());
+                  return new Composed(
+                      parentC::persist, row("channels", "channel_id", () -> channel.get().getId()));
                 }),
         Arguments.of(
             "simulation and document",
@@ -158,7 +208,9 @@ class ComposerTenantInheritanceTest extends IntegrationTest {
                           .forExercise(ExerciseFixture.createDefaultExercise())
                           .withTenant(parent)
                           .withDocument(document);
-                  return new Composed(parentC::persist, () -> document.get().getTenant().getId());
+                  return new Composed(
+                      parentC::persist,
+                      row("documents", "document_id", () -> document.get().getId()));
                 }),
         Arguments.of(
             "scenario and inject",
@@ -172,7 +224,8 @@ class ComposerTenantInheritanceTest extends IntegrationTest {
                           .forScenario(ScenarioFixture.getScenario())
                           .withTenant(parent)
                           .withInject(inject);
-                  return new Composed(parentC::persist, () -> inject.get().getTenant().getId());
+                  return new Composed(
+                      parentC::persist, row("injects", "inject_id", () -> inject.get().getId()));
                 }),
         Arguments.of(
             "scenario and simulation",
@@ -186,7 +239,9 @@ class ComposerTenantInheritanceTest extends IntegrationTest {
                           .forScenario(ScenarioFixture.getScenario())
                           .withTenant(parent)
                           .withSimulation(simulation);
-                  return new Composed(parentC::persist, () -> simulation.get().getTenant().getId());
+                  return new Composed(
+                      parentC::persist,
+                      row("exercises", "exercise_id", () -> simulation.get().getId()));
                 }),
         Arguments.of(
             "contract and payload",
@@ -201,7 +256,8 @@ class ComposerTenantInheritanceTest extends IntegrationTest {
                               InjectorContractFixture.createDefaultInjectorContract())
                           .withTenant(parent)
                           .withPayload(payload);
-                  return new Composed(parentC::persist, () -> payload.get().getTenant().getId());
+                  return new Composed(
+                      parentC::persist, row("payloads", "payload_id", () -> payload.get().getId()));
                 }),
         Arguments.of(
             "contract and attack pattern",
@@ -218,7 +274,11 @@ class ComposerTenantInheritanceTest extends IntegrationTest {
                           .withTenant(parent)
                           .withAttackPattern(attackPattern);
                   return new Composed(
-                      parentC::persist, () -> attackPattern.get().getTenant().getId());
+                      parentC::persist,
+                      row(
+                          "attack_patterns",
+                          "attack_pattern_id",
+                          () -> attackPattern.get().getId()));
                 }),
         Arguments.of(
             "contract and vulnerability",
@@ -236,7 +296,11 @@ class ComposerTenantInheritanceTest extends IntegrationTest {
                           .withTenant(parent)
                           .withVulnerability(vulnerability);
                   return new Composed(
-                      parentC::persist, () -> vulnerability.get().getTenant().getId());
+                      parentC::persist,
+                      row(
+                          "vulnerabilities",
+                          "vulnerability_id",
+                          () -> vulnerability.get().getId()));
                 }),
         Arguments.of(
             "contract and domain",
@@ -251,7 +315,8 @@ class ComposerTenantInheritanceTest extends IntegrationTest {
                               InjectorContractFixture.createDefaultInjectorContract())
                           .withTenant(parent)
                           .withDomain(domain);
-                  return new Composed(parentC::persist, () -> domain.get().getTenant().getId());
+                  return new Composed(
+                      parentC::persist, row("domains", "domain_id", () -> domain.get().getId()));
                 }),
         Arguments.of(
             "contract and tag",
@@ -265,7 +330,8 @@ class ComposerTenantInheritanceTest extends IntegrationTest {
                               InjectorContractFixture.createDefaultInjectorContract())
                           .withTenant(parent)
                           .withTag(tag);
-                  return new Composed(parentC::persist, () -> tag.get().getTenant().getId());
+                  return new Composed(
+                      parentC::persist, row("tags", "tag_id", () -> tag.get().getId()));
                 }),
         Arguments.of(
             "inject and endpoint",
@@ -279,23 +345,10 @@ class ComposerTenantInheritanceTest extends IntegrationTest {
                           .forInject(InjectFixture.getDefaultInject())
                           .withTenant(parent)
                           .withEndpoint(endpoint);
-                  return new Composed(parentC::persist, () -> endpoint.get().getTenant().getId());
+                  return new Composed(
+                      parentC::persist, row("assets", "asset_id", () -> endpoint.get().getId()));
                 }),
-        Arguments.of(
-            "inject and contract",
-            (Pair)
-                (t, parent, own) -> {
-                  InjectorContractComposer.Composer contract =
-                      t.injectorContractComposer.forInjectorContract(
-                          InjectorContractFixture.createDefaultInjectorContract());
-                  if (own != null) contract.withTenant(own);
-                  InjectComposer.Composer parentC =
-                      t.injectComposer
-                          .forInject(InjectFixture.getDefaultInject())
-                          .withTenant(parent)
-                          .withInjectorContract(contract);
-                  return new Composed(parentC::persist, () -> contract.get().getTenant().getId());
-                }),
+        Arguments.of("inject and contract", INJECT_AND_CONTRACT),
         Arguments.of(
             "inject and team",
             (Pair)
@@ -308,7 +361,8 @@ class ComposerTenantInheritanceTest extends IntegrationTest {
                           .forInject(InjectFixture.getDefaultInject())
                           .withTenant(parent)
                           .withTeam(team);
-                  return new Composed(parentC::persist, () -> team.get().getTenant().getId());
+                  return new Composed(
+                      parentC::persist, row("teams", "team_id", () -> team.get().getId()));
                 }),
         Arguments.of(
             "endpoint and agent",
@@ -322,7 +376,8 @@ class ComposerTenantInheritanceTest extends IntegrationTest {
                           .forEndpoint(EndpointFixture.createEndpoint())
                           .withTenant(parent)
                           .withAgent(agent);
-                  return new Composed(parentC::persist, () -> agent.get().getTenant().getId());
+                  return new Composed(
+                      parentC::persist, row("agents", "agent_id", () -> agent.get().getId()));
                 }),
         Arguments.of(
             "team and organization",
@@ -338,22 +393,25 @@ class ComposerTenantInheritanceTest extends IntegrationTest {
                           .withTenant(parent)
                           .withOrganisation(organization);
                   return new Composed(
-                      parentC::persist, () -> t.storedOrganizationTenant(organization.get()));
+                      parentC::persist,
+                      row("organizations", "organization_id", () -> organization.get().getId()));
                 }),
-        Arguments.of(
-            "group and role",
-            (Pair)
-                (t, parent, own) -> {
-                  TenantRoleComposer.Composer role =
-                      t.tenantRoleComposer.forRole(TenantRoleFixture.getRole());
-                  if (own != null) role.withTenant(own);
-                  TenantGroupComposer.Composer parentC =
-                      t.tenantGroupComposer
-                          .forGroup(TenantGroupFixture.getGroup())
-                          .withTenant(parent)
-                          .withRole(role);
-                  return new Composed(parentC::persist, () -> role.get().getTenant().getId());
-                }));
+        Arguments.of("group and role", GROUP_AND_ROLE));
+  }
+
+  /** The pairs the database ties to one tenant, with the refusal it raises across two tenants. */
+  static Stream<Arguments> pairsTiedToOneTenant() {
+    return Stream.of(
+        Arguments.of("inject and contract", INJECT_AND_CONTRACT, INJECT_CONTRACT_REFUSAL),
+        Arguments.of("group and role", GROUP_AND_ROLE, GROUP_ROLE_REFUSAL));
+  }
+
+  /** The pairs whose child can sit in another tenant than its parent once persisted. */
+  static Stream<Arguments> pairsOfAnyTenant() {
+    return pairs()
+        .filter(
+            arguments ->
+                pairsTiedToOneTenant().noneMatch(tied -> tied.get()[0].equals(arguments.get()[0])));
   }
 
   @Nested
@@ -372,11 +430,12 @@ class ComposerTenantInheritanceTest extends IntegrationTest {
       persistInScopeOf(composed, tenantB);
 
       // Assert
-      assertThat(composed.childTenantId().get()).isEqualTo(tenantB.getId());
+      assertThat(storedTenant(composed.child())).isEqualTo(tenantB.getId());
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("io.openaev.utils.fixtures.composers.ComposerTenantInheritanceTest#pairs")
+    @MethodSource(
+        "io.openaev.utils.fixtures.composers.ComposerTenantInheritanceTest#pairsOfAnyTenant")
     @DisplayName("given_childOfAnotherTenant_should_stayInItsOwnTenant")
     void given_childOfAnotherTenant_should_stayInItsOwnTenant(String ignoredName, Pair pair) {
       // Arrange
@@ -386,11 +445,12 @@ class ComposerTenantInheritanceTest extends IntegrationTest {
       persistInScopeOf(composed, tenantA, tenantB);
 
       // Assert
-      assertThat(composed.childTenantId().get()).isEqualTo(tenantA.getId());
+      assertThat(storedTenant(composed.child())).isEqualTo(tenantA.getId());
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("io.openaev.utils.fixtures.composers.ComposerTenantInheritanceTest#pairs")
+    @MethodSource(
+        "io.openaev.utils.fixtures.composers.ComposerTenantInheritanceTest#pairsOfAnyTenant")
     @DisplayName("given_childChosenInTheDefaultTenant_should_stayInTheDefaultTenant")
     void given_childChosenInTheDefaultTenant_should_stayInTheDefaultTenant(
         String ignoredName, Pair pair) {
@@ -401,7 +461,7 @@ class ComposerTenantInheritanceTest extends IntegrationTest {
       persistInScopeOf(composed, DEFAULT_TENANT, tenantB);
 
       // Assert
-      assertThat(composed.childTenantId().get()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
+      assertThat(storedTenant(composed.child())).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     }
   }
 
@@ -421,7 +481,138 @@ class ComposerTenantInheritanceTest extends IntegrationTest {
       persistInScopeOf(composed, DEFAULT_TENANT);
 
       // Assert
-      assertThat(composed.childTenantId().get()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
+      assertThat(storedTenant(composed.child())).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
+    }
+  }
+
+  @Nested
+  @DisplayName("Pair tied to one tenant by the database")
+  class PairTiedToOneTenant {
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource(
+        "io.openaev.utils.fixtures.composers.ComposerTenantInheritanceTest#pairsTiedToOneTenant")
+    @DisplayName("given_childOfAnotherTenant_should_beRefusedByTheDatabase")
+    void given_childOfAnotherTenant_should_beRefusedByTheDatabase(
+        String ignoredName, Pair pair, String refusal) {
+      // Arrange
+      Composed composed = pair.compose(ComposerTenantInheritanceTest.this, tenantB, tenantA);
+
+      // Act
+      ThrowingCallable persist = () -> persistInScopeOf(composed, tenantA, tenantB);
+
+      // Assert
+      assertThatThrownBy(persist).hasStackTraceContaining(refusal);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource(
+        "io.openaev.utils.fixtures.composers.ComposerTenantInheritanceTest#pairsTiedToOneTenant")
+    @DisplayName("given_childChosenInTheDefaultTenant_should_beRefusedByTheDatabase")
+    void given_childChosenInTheDefaultTenant_should_beRefusedByTheDatabase(
+        String ignoredName, Pair pair, String refusal) {
+      // Arrange
+      Composed composed = pair.compose(ComposerTenantInheritanceTest.this, tenantB, DEFAULT_TENANT);
+
+      // Act
+      ThrowingCallable persist = () -> persistInScopeOf(composed, DEFAULT_TENANT, tenantB);
+
+      // Assert
+      assertThatThrownBy(persist).hasStackTraceContaining(refusal);
+    }
+  }
+
+  @Nested
+  @DisplayName("Contract of another tenant")
+  class ContractOfAnotherTenant {
+
+    @Test
+    @DisplayName("given_contractOfAnotherTenant_should_linkItsInjectorInThatTenant")
+    void given_contractOfAnotherTenant_should_linkItsInjectorInThatTenant() {
+      // Arrange
+      InjectorContractComposer.Composer contract =
+          injectorContractComposer
+              .forInjectorContract(InjectorContractFixture.createDefaultInjectorContract())
+              .withTenant(tenantB);
+
+      // Act
+      rowTenantScope.write(tenantB.getId(), contract::persist);
+      RowTenantScope.flushPendingWrites(entityManager);
+
+      // Assert
+      assertThat(
+              jdbc.queryForList(
+                  "SELECT tenant_id FROM injectors_injector_contracts"
+                      + " WHERE injector_contract_id = ?",
+                  String.class,
+                  contract.get().getId()))
+          .containsExactly(tenantB.getId());
+    }
+
+    @Test
+    @DisplayName("given_contractInheritingTheTenantOfItsInject_should_linkItsInjectorInThatTenant")
+    void given_contractInheritingTheTenantOfItsInject_should_linkItsInjectorInThatTenant() {
+      // Arrange
+      Composed composed =
+          INJECT_AND_CONTRACT.compose(ComposerTenantInheritanceTest.this, tenantB, null);
+
+      // Act
+      persistInScopeOf(composed, tenantB);
+
+      // Assert
+      assertThat(
+              jdbc.queryForList(
+                  "SELECT tenant_id FROM injectors_injector_contracts"
+                      + " WHERE injector_contract_id = ?",
+                  String.class,
+                  composed.child().id().get()))
+          .containsExactly(tenantB.getId());
+    }
+  }
+
+  @Nested
+  @DisplayName("Inject attached to a simulation on the entity")
+  class InjectAttachedOnTheEntity {
+
+    @Test
+    @DisplayName("given_injectWithItsSimulationSetOnTheEntity_should_takeTheTenantOfTheSimulation")
+    void given_injectWithItsSimulationSetOnTheEntity_should_takeTheTenantOfTheSimulation() {
+      // Arrange
+      ExerciseComposer.Composer simulation =
+          exerciseComposer.forExercise(ExerciseFixture.createDefaultExercise()).withTenant(tenantB);
+      rowTenantScope.write(tenantB.getId(), simulation::persist);
+      Inject inject = InjectFixture.getDefaultInject();
+      inject.setExercise(simulation.get());
+      InjectComposer.Composer injectC = injectComposer.forInject(inject);
+
+      // Act
+      rowTenantScope.write(tenantB.getId(), injectC::persist);
+      RowTenantScope.flushPendingWrites(entityManager);
+
+      // Assert
+      assertThat(storedTenant(row("injects", "inject_id", () -> inject.getId())))
+          .isEqualTo(tenantB.getId());
+    }
+
+    @Test
+    @DisplayName("given_injectChosenInTheDefaultTenant_should_stayInTheDefaultTenant")
+    void given_injectChosenInTheDefaultTenant_should_stayInTheDefaultTenant() {
+      // Arrange
+      ExerciseComposer.Composer simulation =
+          exerciseComposer.forExercise(ExerciseFixture.createDefaultExercise()).withTenant(tenantB);
+      rowTenantScope.write(tenantB.getId(), simulation::persist);
+      Inject inject = InjectFixture.getDefaultInject();
+      inject.setExercise(simulation.get());
+      InjectComposer.Composer injectC = injectComposer.forInject(inject).withTenant(DEFAULT_TENANT);
+
+      // Act
+      rowTenantScope.write(
+          DEFAULT_TENANT.getId(), () -> rowTenantScope.write(tenantB.getId(), injectC::persist));
+      RowTenantScope.flushPendingWrites(entityManager);
+
+      // Assert
+      assertThat(storedTenant(row("injects", "inject_id", () -> inject.getId())))
+          .isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     }
   }
 
@@ -444,10 +635,13 @@ class ComposerTenantInheritanceTest extends IntegrationTest {
 
       // Act
       rowTenantScope.write(tenantB.getId(), scenario::persist);
+      RowTenantScope.flushPendingWrites(entityManager);
 
       // Assert
-      assertThat(simulation.get().getTenant().getId()).isEqualTo(tenantB.getId());
-      assertThat(team.get().getTenant().getId()).isEqualTo(tenantB.getId());
+      assertThat(storedTenant(row("exercises", "exercise_id", () -> simulation.get().getId())))
+          .isEqualTo(tenantB.getId());
+      assertThat(storedTenant(row("teams", "team_id", () -> team.get().getId())))
+          .isEqualTo(tenantB.getId());
     }
   }
 
@@ -458,15 +652,15 @@ class ComposerTenantInheritanceTest extends IntegrationTest {
       work = () -> rowTenantScope.write(tenant.getId(), inner);
     }
     work.run();
+    RowTenantScope.flushPendingWrites(entityManager);
   }
 
-  /** The tenant of the organization row as stored, so a tenant set after the insert shows. */
-  private String storedOrganizationTenant(Organization organization) {
-    entityManager.flush();
+  /** The tenant of the row as stored, so a tenant set after the insert shows. */
+  private String storedTenant(StoredRow row) {
     return jdbc.queryForObject(
-        "SELECT tenant_id FROM organizations WHERE organization_id = ?",
+        "SELECT tenant_id FROM " + row.table() + " WHERE " + row.idColumn() + " = ?",
         String.class,
-        organization.getId());
+        row.id().get());
   }
 
   private Tenant createTenant(String label) {
