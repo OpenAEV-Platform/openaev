@@ -1,0 +1,106 @@
+# Migrations that rewrite a growing table and do not call WalLagPacer, read by DataMigrationWalPacingArchTest.
+#
+# Format: <migration class name> | released|bounded | <reason>
+#   released  shipped in a release before the rule, up to V6_20261126100000000. The reason lists the
+#             statements the scan found. The table is not measured: the line records that the migration
+#             exists, not that it is safe.
+#   bounded   a migration newer than that cutoff, or a released one measured small: the reason says how
+#             few rows it writes.
+#
+# The file only shrinks. A new migration paces its WAL, or is bounded with its reason. A line leaves the
+# file when the migration calls WalLagPacer, and BASELINE_SIZE goes down in the same change. A line of a
+# migration that does not rewrite a growing table, or that paces, fails the guard as stale.
+
+V2_1__Relative_inject | released | shipped before the rule, found UPDATE injects
+V2_2__Simplify_model | released | shipped before the rule, found UPDATE injects, DELETE comchecks
+V2_28__Dryinject_link | released | shipped before the rule, found DELETE dryinjects_statuses, DELETE dryinjects
+V2_32__Inject_contract | released | shipped before the rule, found UPDATE injects
+V2_61__Inject_not_null_depends_duration | released | shipped before the rule, found UPDATE injects
+V2_63__InjectExpectation_upgrade | released | shipped before the rule, found UPDATE injects
+V2_65__Audiences_follow_and_media | released | shipped before the rule, found INSERT_SELECT exercises_teams
+V2_67__Variables_Enum | released | shipped before the rule, found UPDATE variables, ALTER_TYPE variables
+V2_69__Modify_Inject_async_ids | released | shipped before the rule, found UPDATE injects_statuses
+V2_74__OpenBAS | released | shipped before the rule, found UPDATE injects
+V2_75__Inject_expectation_result | released | shipped before the rule, found UPDATE injects_expectations
+V2_78__Add_tag_unique_index | released | shipped before the rule, found UPDATE on a table named at runtime (the tag link tables)
+V2_80__Inject_status | released | shipped before the rule, found ALTER_TYPE injects_statuses, ALTER_TYPE dryinjects_statuses
+V3_30__Score_type | released | shipped before the rule, found ALTER_TYPE injects_expectations
+V3_42__Add_column_expiration_time_expectations | released | shipped before the rule, found UPDATE injects_expectations
+V3_53__Update_Commands_In_Inject_Status | released | shipped before the rule, found UPDATE injects_statuses
+V3_57__Update_table_asset_agent_jobs | released | shipped before the rule, found UPDATE asset_agent_jobs
+V3_61__Delete_all_update_agent_asset_agent_jobs | released | shipped before the rule, found DELETE asset_agent_jobs
+V3_62__make_exercise_pause_tz_aware | released | shipped before the rule, found UPDATE exercises
+V3_65__Update_Inject_Status_status_payload | released | shipped before the rule, found UPDATE injects_statuses
+V3_66__Migrate_agents_to_same_endpoint | released | shipped before the rule, found UPDATE assets, UPDATE agents, UPDATE injects_assets, UPDATE asset_groups_assets, UPDATE assets_tags, UPDATE injects_expectations, DELETE assets
+V3_67__Update_Execution_traces_status_asset_inactive | released | shipped before the rule, found UPDATE execution_traces
+V3_72__Add_FKs_jointure_tables_to_tags | released | shipped before the rule, found DELETE ?
+V3_79__Update_CS_agents_id | released | shipped before the rule, found UPDATE injects_expectations, UPDATE execution_traces, UPDATE asset_agent_jobs, UPDATE agents, DELETE agents, INSERT_SELECT agents
+V3_81__Add_Unique_constraint_findings | released | shipped before the rule, found DELETE findings
+V3_83__Add_Unique_constraint_injects_expectations_traces | released | shipped before the rule, found DELETE injects_expectations_traces
+V3_84__Indexing_status | released | shipped before the rule, found ALTER_TYPE exercises, ALTER_TYPE injects, ALTER_TYPE findings
+V3_86__Enforce_constraint_grant_scenario | released | shipped before the rule, found DELETE grants
+V3_89__Update_Result_Label_Expectations | released | shipped before the rule, found UPDATE injects_expectations
+V3_90__add_automatic_finding_hash_column | released | shipped before the rule, found UPDATE exercises
+V3_93__Alter_Creation_Date_With_Time_Zone | released | shipped before the rule, found ALTER_TYPE agents, ALTER_TYPE asset_agent_jobs, ALTER_TYPE assets, ALTER_TYPE challenge_attempts, ALTER_TYPE execution_traces, ALTER_TYPE exercises, ALTER_TYPE findings, ALTER_TYPE injects_expectations, ALTER_TYPE injects, ALTER_TYPE injects_dependencies, ALTER_TYPE injects_expectations_traces, ALTER_TYPE injects_tests_statuses, ALTER_TYPE logs
+V3_95__Migrate_findings_CVE_new_format | released | shipped before the rule, found UPDATE findings, UPDATE ?, DELETE findings
+V4_05__reindexe_inject_to_add_inject_children | released | shipped before the rule, found UPDATE injects
+V4_06__Fix_vulnerability_expectations | released | shipped before the rule, found UPDATE injects
+V4_23__Force_es_reindex | released | shipped before the rule, found UPDATE assets
+V4_24__Refactor_Grants_Table | released | shipped before the rule, found UPDATE grants
+V4_26__Force_es_reindex_and_add_after_delete_triggers | released | shipped before the rule, found UPDATE assets, UPDATE injects, UPDATE exercises
+V4_52__Add_coverage_bundle_hash_md5_column | released | shipped before the rule, found UPDATE security_coverages
+V4_53__Add_stix_modified_column | released | shipped before the rule, found UPDATE security_coverages
+V4_54__Delete_cascade_on_send_job | released | shipped before the rule, found UPDATE security_coverage_send_job
+V4_57__Add_unique_constraint_name_security_platform | released | shipped before the rule, found UPDATE assets, UPDATE injects_expectations
+V4_59__Convert_expectations_to_jsonb | released | shipped before the rule, found ALTER_TYPE injects_expectations
+V4_70__Rename_content_attribute | released | shipped before the rule, found UPDATE injects
+V4_76__Add_artifacts_column_to_security_coverage | released | shipped before the rule, found UPDATE security_coverages
+V4_78__Add_inject_injector_column | released | shipped before the rule, found UPDATE injects
+V4_97__Add_mapping_type_to_conditions | released | shipped before the rule, found UPDATE conditions
+V5_09__Migrate_Payload_To_Threat_Arsenal | released | shipped before the rule, found UPDATE grants, DELETE grants
+V5_10__Constrain_concurrent_upgrade_jobs | released | shipped before the rule, found DELETE asset_agent_jobs
+V5_14__Rename_Execution_Statuses | released | shipped before the rule, found UPDATE injects_statuses, UPDATE injects_tests_statuses, UPDATE execution_traces
+V5_15__Set_default_timeout_seconds | released | shipped before the rule, found UPDATE workflows
+V5_26__Backfill_endpoint_seen_ip | released | shipped before the rule, found UPDATE assets
+V5_31__Add_asset_categorization | released | shipped before the rule, found UPDATE assets
+V6_20260701180000000__Reassign_agent_ids_for_external_executors | released | shipped before the rule, found UPDATE injects_expectations, UPDATE execution_traces, UPDATE asset_agent_jobs, UPDATE agents
+V6_20260710171653899__Extract_inject_expectation_signatures | released | shipped before the rule, found INSERT_SELECT injects_expectations_signatures
+V6_20260717120000000__Remodel_asset_taxonomy | released | shipped before the rule, found UPDATE assets
+V6_20260717220000000__Engine_accuracy_full_reindex | released | shipped before the rule, found UPDATE assets
+V6_20260718100000000__Delete_dummy_injectors | released | shipped before the rule, found UPDATE injects
+V6_20260720178453597__Remove_Argument_Subtype_And_Unwrap_Json | released | shipped before the rule, found UPDATE injects_statuses
+V6_20260720193000000__Repair_wrapped_json_payload_arguments | released | shipped before the rule, found UPDATE on a table named at runtime (the payload argument columns)
+V6_20260721190000000__Add_lessons_learned_enabled_flag | released | shipped before the rule, found UPDATE exercises
+V6_20260722090000000__Remap_legacy_payload_argument_types | released | shipped before the rule, found UPDATE injects_statuses
+V6_20260726230000000__Repair_parent_expectations_failed_by_expiration_manager | released | shipped before the rule, found UPDATE injects_expectations
+V6_20260727080000000__Repair_parent_expectations_clobbered_by_mismatched_collector_results | released | shipped before the rule, found UPDATE injects_expectations
+V6_20260729080000000__Repair_vulnerability_parents_contradicted_by_expiration_manager | released | shipped before the rule, found UPDATE injects_expectations
+V6_20260729093849995__normalise_endpoint_hostnames | released | shipped before the rule, found UPDATE assets
+V6_20260729120000000__Restore_demoted_endpoint_assets | released | shipped before the rule, found UPDATE assets
+V6_20260729130000000__Dedupe_security_coverages_external_id | released | shipped before the rule, found DELETE security_coverages
+V6_20260730091735000__Add_condition_key_types_jsonb | released | shipped before the rule, found UPDATE conditions
+V6_20260731150000000__Normalize_legacy_inject_expectation_signature_types | released | shipped before the rule, found UPDATE injects_expectations_signatures, DELETE injects_expectations_signatures
+V6_20260808200000000__Heal_legacy_autonomous_scenario_workflows | released | shipped before the rule, found UPDATE workflows
+V6_20260809160000000__Remove_reserved_accounts_from_teams | released | shipped before the rule, found DELETE exercises_teams_users
+V6_20260813100000000__Autonomous_event_sequence_unique | released | shipped before the rule, found UPDATE autonomous_events
+V6_20260816120000000__Add_expectation_order_and_rename_phishing_steps | released | shipped before the rule, found UPDATE injects_expectations, UPDATE injects
+V6_20260818110000000__Tenant_scope_security_coverages_external_id | released | shipped before the rule, found UPDATE security_coverages, DELETE security_coverages
+V6_20260902100000000__Fix_duplicated_slash_in_external_urls | released | shipped before the rule, found UPDATE ?
+V6_20260916200000000__Add_status_to_agents | released | shipped before the rule, found UPDATE agents
+V6_20260917193000000__Deduplicate_step_delay_queue_and_enforce_unique_key | released | shipped before the rule, found DELETE steps_delay_queue
+V6_20260917194000000__Heal_legacy_ended_workflow_steps_and_states | released | shipped before the rule, found UPDATE steps, DELETE workflow_states
+V6_20260922170000000__Repair_duplicated_group_parents_and_stuck_agentless_leaves | released | shipped before the rule, found UPDATE injects_expectations, DELETE injects_expectations
+V6_20261012120000000__Merge_preset_domain_duplicates | released | shipped before the rule, found UPDATE ?, DELETE ?
+V6_20261012170000000__Migrate_workflow_state_to_normalized_entries | released | shipped before the rule, found DELETE workflow_states
+V6_20261014170000000__Add_tenant_id_to_chaining_tables | released | shipped before the rule, found UPDATE workflows, UPDATE conditions, UPDATE ?
+V6_20261023184049806__Add_expectation_results_table | released | paces with its own copy of the lag wait that WalLagPacer is extracted from
+V6_20261026151200000__Add_finding_value_display | released | shipped before the rule, found UPDATE findings
+V6_20261106100000000__Delete_grants_with_their_resource | released | shipped before the rule, found DELETE grants
+V6_20261109100000000__Add_finding_occurrences | released | shipped before the rule, found UPDATE phishing_results, INSERT_SELECT finding_occurrences
+V6_20261110090100000__Threat_arsenal_grants_on_payload_identities | released | shipped before the rule, found UPDATE grants, DELETE grants, INSERT_SELECT grants
+V6_20261110090200000__Delete_payload_identity_with_its_last_version | released | shipped before the rule, found DELETE grants
+V6_20261112060000000__Add_tenant_id_to_execution_traces | released | paces with its own copy of the lag wait that WalLagPacer is extracted from
+V6_20261112130000000__Rename_default_vulnerability_expectations | released | shipped before the rule, found UPDATE injects
+V6_20261121170000000__Add_asset_freshness | released | shipped before the rule, found UPDATE assets
+V6_20261126100000000__Fix_inject_status_sent_date_precision | released | raises the precision of a timestamp column, which PostgreSQL does without rewriting the table
+V6_20261130100000000__Move_legacy_admins_to_admin_groups | bounded | deletes only the sessions of the users that held the legacy admin flag, a handful of accounts
