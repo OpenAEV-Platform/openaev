@@ -1,0 +1,267 @@
+package io.openaev.utils.migration;
+
+import io.openaev.annotation.AllowRawJdbc;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.Duration;
+import lombok.extern.slf4j.Slf4j;
+
+/**
+ * Waits, between the batches of a large-table data migration, while WAL archiving or a replica is
+ * too far behind (ADR-023, {@code migration.instructions.md} rule 5). A batch loop that only pauses
+ * for a fixed time writes WAL faster than a slow archiver or replica drains it, and the WAL fills
+ * the disk of the primary.
+ *
+ * <p>One pacer per run: create it with {@link #start(Connection, String)} before the first batch,
+ * then call {@link #await()} after each committed batch and after the last pass. It holds no write
+ * of its own: with a connection outside autocommit, each lag read ends in a rollback, because
+ * PostgreSQL serves {@code pg_stat_archiver} from a snapshot held until the end of the transaction.
+ *
+ * <p>The lag is the largest of three measures, in bytes: the replay position of each replica in
+ * {@code pg_stat_replication}, the restart position of each active replication slot, and the
+ * archiver, from WAL file names, counted from the first file of the run while no WAL segment is
+ * archived yet. Inactive slots, and the archiver when {@code archive_mode} is off, are left out:
+ * they never catch up, so nothing is counted when archiving is off and there is no replica. {@code
+ * pg_stat_replication} shows the replay position of another role's replica only to a role with
+ * {@code pg_read_all_stats} or {@code pg_monitor}; the pacer logs once how many replicas it cannot
+ * read.
+ *
+ * <p>The pacer stops for the rest of the run, which then paces on the caller's own pause alone:
+ *
+ * <ul>
+ *   <li>when a lag cannot be read;
+ *   <li>after a wait of {@link #DEFAULT_WAIT_CEILING} in one call, with a warning: an archiver or a
+ *       replica that lags that long needs the operator, and a wait at each batch stalls the run.
+ * </ul>
+ */
+@AllowRawJdbc(
+    reason =
+        "reads the WAL position, pg_stat_archiver, pg_stat_replication and pg_replication_slots only;"
+            + " no tenant row is accessed")
+@Slf4j
+public final class WalLagPacer {
+
+  /** The lag above which {@link #await()} waits: 1 GiB. */
+  public static final long DEFAULT_BOUND_BYTES = 1_024L * 1_024 * 1_024;
+
+  /** The longest wait of one {@link #await()} call. */
+  public static final Duration DEFAULT_WAIT_CEILING = Duration.ofMinutes(30);
+
+  static final Duration POLL_INTERVAL = Duration.ofSeconds(1);
+  static final Duration LOG_INTERVAL = Duration.ofMinutes(1);
+  private static final long MEGABYTE = 1_024L * 1_024;
+
+  /**
+   * The WAL not yet archived or replayed, in bytes, then the number of replicas whose replay
+   * position the role cannot read (0 when it reads at least one). The parameter is the first WAL
+   * file of the run.
+   */
+  static final String WAL_LAG_QUERY =
+      "SELECT MAX(lag),"
+          + " (SELECT CASE WHEN count(replay_lsn) = 0 THEN count(*) ELSE 0 END"
+          + " FROM pg_stat_replication)"
+          + " FROM ("
+          + " SELECT pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn) AS lag"
+          + " FROM pg_stat_replication"
+          + " UNION ALL"
+          + " SELECT pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn) AS lag"
+          + " FROM pg_replication_slots WHERE active AND restart_lsn IS NOT NULL"
+          + " UNION ALL"
+          + " SELECT ((('x' || substr(cur, 9, 8))::bit(32)::bigint"
+          + " - ('x' || substr(done, 9, 8))::bit(32)::bigint) * (4294967296 / seg)"
+          + " + ('x' || substr(cur, 17, 8))::bit(32)::bigint"
+          + " - ('x' || substr(done, 17, 8))::bit(32)::bigint) * seg AS lag"
+          + " FROM (SELECT pg_walfile_name(pg_current_wal_lsn()) AS cur,"
+          + " COALESCE(CASE WHEN last_archived_wal ~ '^[0-9A-F]{24}$'"
+          + " THEN last_archived_wal END, ?) AS done,"
+          + " pg_size_bytes(current_setting('wal_segment_size')) AS seg"
+          + " FROM pg_stat_archiver WHERE current_setting('archive_mode') <> 'off') archiver"
+          + " WHERE done ~ '^[0-9A-F]{24}$') lags";
+
+  /** The WAL lag in bytes, and the replicas whose replay position the role cannot read. */
+  public record WalLag(long bytes, long replicasWithoutPosition) {}
+
+  /** Where the lag comes from: the server in a run, a fake in a test. */
+  @FunctionalInterface
+  interface LagSource {
+    WalLag read() throws SQLException;
+  }
+
+  /** Time, so a test runs a wait of minutes in no time. */
+  interface Clock {
+    long nanoTime();
+
+    void sleep(Duration duration) throws InterruptedException;
+  }
+
+  private static final Clock SYSTEM_CLOCK =
+      new Clock() {
+        @Override
+        public long nanoTime() {
+          return System.nanoTime();
+        }
+
+        @Override
+        public void sleep(Duration duration) throws InterruptedException {
+          Thread.sleep(duration.toMillis());
+        }
+      };
+
+  private final String label;
+  private final LagSource source;
+  private final long boundBytes;
+  private final Duration waitCeiling;
+  private final Clock clock;
+  private boolean available = true;
+
+  WalLagPacer(String label, LagSource source, long boundBytes, Duration waitCeiling, Clock clock) {
+    this.label = label;
+    this.source = source;
+    this.boundBytes = boundBytes;
+    this.waitCeiling = waitCeiling;
+    this.clock = clock;
+  }
+
+  /**
+   * Starts the pacing of a run, with {@link #DEFAULT_BOUND_BYTES} and {@link
+   * #DEFAULT_WAIT_CEILING}.
+   *
+   * @param connection the migration's connection, in or outside autocommit; used for every lag
+   *     read, never for a write
+   * @param label what the log lines name, for example the table
+   */
+  public static WalLagPacer start(Connection connection, String label) {
+    return start(connection, label, DEFAULT_BOUND_BYTES, DEFAULT_WAIT_CEILING);
+  }
+
+  /** As {@link #start(Connection, String)}, with the bound and the longest wait of one call. */
+  public static WalLagPacer start(
+      Connection connection, String label, long boundBytes, Duration waitCeiling) {
+    String startWalFile = currentWalFile(connection, label);
+    boolean[] replicasLogged = {false};
+    LagSource source =
+        () -> {
+          WalLag lag = readLag(connection, startWalFile);
+          if (lag.replicasWithoutPosition() > 0 && !replicasLogged[0]) {
+            replicasLogged[0] = true;
+            log.warn(
+                "{}: cannot read the replay position of {} replica(s) in pg_stat_replication: the"
+                    + " role needs pg_read_all_stats or pg_monitor. The pacer sees the replicas"
+                    + " with an active replication slot alone",
+                label,
+                lag.replicasWithoutPosition());
+          }
+          return lag;
+        };
+    return new WalLagPacer(label, source, boundBytes, waitCeiling, SYSTEM_CLOCK);
+  }
+
+  /**
+   * Returns at once when the lag is within the bound, when it cannot be read, or after the pacer
+   * stopped; otherwise waits, polling each second, until the lag falls to the bound. Call it
+   * outside a write: after a commit.
+   *
+   * @throws IllegalStateException when the thread is interrupted while it waits
+   */
+  public void await() {
+    if (!available) {
+      return;
+    }
+    try {
+      long waitStartedAt = clock.nanoTime();
+      long nextLogAt = waitStartedAt;
+      long lag = source.read().bytes();
+      while (lag > boundBytes) {
+        Duration waited = Duration.ofNanos(clock.nanoTime() - waitStartedAt);
+        if (waited.compareTo(waitCeiling) >= 0) {
+          available = false;
+          log.warn(
+              "{}: waited {} s for WAL archiving or replicas, {} MB behind (bound {} MB), pacing"
+                  + " on the fixed pause alone for the rest of the run",
+              label,
+              waited.toSeconds(),
+              lag / MEGABYTE,
+              boundBytes / MEGABYTE);
+          return;
+        }
+        if (clock.nanoTime() - nextLogAt >= 0) {
+          log.info(
+              "{}: waiting for WAL archiving or replicas, {} MB behind (bound {} MB)",
+              label,
+              lag / MEGABYTE,
+              boundBytes / MEGABYTE);
+          nextLogAt = clock.nanoTime() + LOG_INTERVAL.toNanos();
+        }
+        sleep();
+        lag = source.read().bytes();
+      }
+    } catch (SQLException e) {
+      available = false;
+      log.warn(
+          "{}: cannot read pg_stat_archiver / pg_stat_replication / pg_replication_slots, pacing"
+              + " on the fixed pause alone: {}",
+          label,
+          e.getMessage());
+    }
+  }
+
+  private void sleep() {
+    try {
+      clock.sleep(POLL_INTERVAL);
+    } catch (InterruptedException e) {
+      // Stop here: a migration resumes from the rows it has not converted yet
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException(label + " migration interrupted while it waited for WAL", e);
+    }
+  }
+
+  /** Reads the lag, then ends the read's transaction when the connection is in one. */
+  private static WalLag readLag(Connection connection, String startWalFile) throws SQLException {
+    try {
+      return walLag(connection, startWalFile);
+    } finally {
+      endTransaction(connection);
+    }
+  }
+
+  static WalLag walLag(Connection connection, String startWalFile) throws SQLException {
+    try (PreparedStatement statement = connection.prepareStatement(WAL_LAG_QUERY)) {
+      statement.setString(1, startWalFile);
+      try (ResultSet result = statement.executeQuery()) {
+        result.next();
+        long lag = result.getLong(1);
+        if (result.wasNull()) {
+          lag = 0;
+        }
+        return new WalLag(lag, result.getLong(2));
+      }
+    }
+  }
+
+  private static String currentWalFile(Connection connection, String label) {
+    try (Statement statement = connection.createStatement();
+        ResultSet result = statement.executeQuery("SELECT pg_walfile_name(pg_current_wal_lsn())")) {
+      result.next();
+      return result.getString(1);
+    } catch (SQLException e) {
+      log.warn("{}: cannot read the current WAL file: {}", label, e.getMessage());
+      return null;
+    } finally {
+      try {
+        endTransaction(connection);
+      } catch (SQLException e) {
+        log.warn("{}: cannot end the read of the current WAL file: {}", label, e.getMessage());
+      }
+    }
+  }
+
+  /** Nothing to end in autocommit mode: each statement is its own transaction. */
+  private static void endTransaction(Connection connection) throws SQLException {
+    if (!connection.getAutoCommit()) {
+      connection.rollback();
+    }
+  }
+}
