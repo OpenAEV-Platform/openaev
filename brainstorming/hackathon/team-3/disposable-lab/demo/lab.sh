@@ -115,6 +115,7 @@ save_state() {
 # -- Steps --
 
 cmd_check() {
+  local agent_url
   title "Prerequisites"
   command -v jq >/dev/null || die "jq is missing: brew install jq"
   case "$PROVIDER" in
@@ -124,6 +125,10 @@ cmd_check() {
   [ -n "$GUEST_URL" ] || die "set GUEST_URL to the platform's URL as a $PROVIDER VM sees it"
   [ -n "${TOKEN:-}" ] || die "set TOKEN, or OPENAEV_ADMIN_TOKEN in openaev-dev/.env, to an admin API token"
   api GET /asset_groups >/dev/null
+  # Each job tells the implant to download from and report to this URL: localhost would be the VM itself.
+  agent_url="$(curl -sS -H "Authorization: Bearer ${TOKEN}" "${OPENAEV_URL}/api/settings" | jq -r '.platform_agent_url // empty')"
+  [ "${agent_url%/}" = "${GUEST_URL%/}" ] \
+    || die "the platform gives agents ${agent_url:-no URL}, lab VMs need ${GUEST_URL}: set openaev.agent-url=${GUEST_URL} (application-dev.properties) and restart the backend"
   echo "provider $PROVIDER, platform ${OPENAEV_URL} (VMs use ${GUEST_URL}), tenant ${TENANT}, max ${MAX_VMS} lab VMs: OK"
 }
 

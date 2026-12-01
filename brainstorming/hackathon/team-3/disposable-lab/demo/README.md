@@ -12,6 +12,18 @@ Dev B's injector reproduces, one step per command.
 - **Mac or Linux**: Lima and jq (`brew install lima jq`). **Windows**: Multipass, jq, Git Bash or WSL, and
   `PROVIDER=multipass GUEST_URL=http://<host address on the Multipass network>:8080` (not tested yet).
 - The platform running locally: backend on `http://localhost:8080`, front on `http://localhost:3001`.
+- **The URL the platform gives agents**, set to the one the VMs reach, in
+  `openaev-api/src/main/resources/application-dev.properties`, then restart the backend:
+
+  ```properties
+  openaev.agent-url=http://host.lima.internal:8080
+  ```
+
+  Every job tells the implant where to download itself and where to report: by default `openaev.base-url`,
+  `http://localhost:8080`, which inside a VM is the VM itself. Without it the implant file is empty and the
+  atomic testing stays **Pending**. `./lab.sh check` verifies it. Agents running in Docker (the
+  `linux-oaev-agent` of `openaev-dev`) cannot resolve `host.lima.internal`: stop them during the demo, or
+  remove the line afterwards.
 - `OPENAEV_ADMIN_TOKEN` set in `openaev-dev/.env`, or `TOKEN=<admin token>` in the environment.
 - **The test to run**, created once in the platform: Atomic testing > Create > **Command line** inject,
   executor `sh`, no target, command:

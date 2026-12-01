@@ -93,9 +93,13 @@ once and cache it.
   Lima VM).
 - Multipass: the host's address on the Multipass network (on Windows, the Hyper-V switch). To check on day 0.
 
-The installer the platform generates contains the platform's own URL (`http://localhost:8080` in dev mode),
-which inside a VM points to the VM itself. The injector reads the URL the VMs must use from its
-configuration and replaces it in the installer before running it.
+The platform gives agents its own URL (`http://localhost:8080` in dev mode), which inside a VM points to the
+VM itself. It is in the installer **and in every job**: the command an agent runs downloads the implant from
+that URL and the implant reports to it. Rewriting the installer is not enough (found on 2026-12-01: the agent
+registered, then every atomic testing stayed Pending with an empty implant file). The fix exists:
+`openaev.agent-url`, the URL agents use when it differs from `openaev.base-url`, set to the URL the VMs use.
+It applies to every agent of the platform, so agents that cannot resolve `host.lima.internal` (the Docker
+`linux-oaev-agent` of `openaev-dev`) stop working while it is set.
 
 ### 4.1 Agent identity: why lab VMs must not be clones
 
@@ -176,8 +180,9 @@ A built-in injector like `injectors/ovh/` (contract + executor) and `integration
   - **Create lab**: lab name (`demo`), number of VMs (1–3), template (`ubuntu-24.04` only in the POC).
   - **Destroy lab**: lab name.
 - **Configuration** (`application.properties`, off by default, like `ovh.sms.enable`):
-  `openaev.lab.enable=false`, `openaev.lab.provider=lima|multipass`, `openaev.lab.platform-url` (the
-  backend's URL as the VMs see it), `openaev.lab.max-vms=3`.
+  `openaev.lab.enable=false`, `openaev.lab.provider=lima|multipass`, `openaev.lab.max-vms=3`. The backend's
+  URL as the VMs see it is the existing `openaev.agent-url` (§4): the injector refuses to start a lab when it
+  is unset or `localhost`.
 - **Never enabled outside dev mode**: the executor runs commands on the backend's host. It is a POC switch,
   not a shipped feature.
 
