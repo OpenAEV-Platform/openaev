@@ -27,7 +27,7 @@ const ExperienceDetailRow: React.FC<ExperienceDetailRowProps> = ({ label, divide
         borderBottom: divider ? `1px solid ${alpha(theme.palette.text.primary, 0.08)}` : 'none',
       }}
     >
-      <Text variant="content-base" className="text-default-secondary">{label}</Text>
+      <Text variant="content-base" className="text-default-secondary" style={{ flexShrink: 0 }}>{label}</Text>
       {children}
     </div>
   );
