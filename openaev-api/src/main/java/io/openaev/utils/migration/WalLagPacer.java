@@ -31,6 +31,11 @@ public final class WalLagPacer {
 
   static final Duration POLL_INTERVAL = Duration.ofSeconds(1);
   static final Duration LOG_INTERVAL = Duration.ofMinutes(1);
+
+  /** How long a dead connection is tolerated before the migration stops. */
+  static final Duration DEAD_CONNECTION_GRACE = Duration.ofSeconds(30);
+
+  private static final Duration CONNECTION_CHECK_TIMEOUT = Duration.ofSeconds(5);
   private static final long MEGABYTE = 1_024L * 1_024;
 
   /**
@@ -79,6 +84,12 @@ public final class WalLagPacer {
     void sleep(Duration duration) throws InterruptedException;
   }
 
+  /** Whether the migration's connection still works: the real one asks the driver, a test fakes. */
+  @FunctionalInterface
+  interface ConnectionCheck {
+    boolean isAlive();
+  }
+
   private static final Clock SYSTEM_CLOCK =
       new Clock() {
         @Override
@@ -97,13 +108,21 @@ public final class WalLagPacer {
   private final long boundBytes;
   private final Duration warnAfter;
   private final Clock clock;
+  private final ConnectionCheck connectionCheck;
 
-  WalLagPacer(String label, LagSource source, long boundBytes, Duration warnAfter, Clock clock) {
+  WalLagPacer(
+      String label,
+      LagSource source,
+      long boundBytes,
+      Duration warnAfter,
+      Clock clock,
+      ConnectionCheck connectionCheck) {
     this.label = label;
     this.source = source;
     this.boundBytes = boundBytes;
     this.warnAfter = warnAfter;
     this.clock = clock;
+    this.connectionCheck = connectionCheck;
   }
 
   /**
@@ -138,7 +157,17 @@ public final class WalLagPacer {
           }
           return lag;
         };
-    return new WalLagPacer(label, source, boundBytes, warnAfter, SYSTEM_CLOCK);
+    return new WalLagPacer(
+        label, source, boundBytes, warnAfter, SYSTEM_CLOCK, () -> isAlive(connection));
+  }
+
+  /** Whether the connection answers; a connection that cannot even be asked is dead. */
+  static boolean isAlive(Connection connection) {
+    try {
+      return connection.isValid((int) CONNECTION_CHECK_TIMEOUT.toSeconds());
+    } catch (SQLException e) {
+      return false;
+    }
   }
 
   /** Reads a value from the server. */
@@ -168,12 +197,16 @@ public final class WalLagPacer {
    * Waits until the lag is within the bound; an unreadable lag counts as above it. Call it after a
    * commit.
    *
-   * @throws IllegalStateException when the thread is interrupted while it waits, or when the read
-   *     is refused for good (privilege, unknown function)
+   * @throws IllegalStateException when the thread is interrupted while it waits, when the read is
+   *     refused for good (privilege, unknown function), or when the connection has been dead for
+   *     {@link #DEAD_CONNECTION_GRACE} (a failover): the run resumes from the rows it has not
+   *     converted yet on a new connection
    */
   public void await() {
     long waitStartedAt = clock.nanoTime();
     long nextLogAt = waitStartedAt;
+    long deadSince = 0;
+    boolean dead = false;
     while (true) {
       long now = clock.nanoTime();
       boolean logNow = now - nextLogAt >= 0;
@@ -182,6 +215,7 @@ public final class WalLagPacer {
       }
       try {
         long lag = source.read().bytes();
+        dead = false;
         if (lag <= boundBytes) {
           return;
         }
@@ -198,6 +232,24 @@ public final class WalLagPacer {
                   + e.getMessage()
                   + ". Grant the role pg_monitor, then restart",
               e);
+        }
+        if (isConnectionError(e) && !connectionCheck.isAlive()) {
+          if (!dead) {
+            dead = true;
+            deadSince = now;
+          }
+          if (now - deadSince >= DEAD_CONNECTION_GRACE.toNanos()) {
+            throw new IllegalStateException(
+                label
+                    + ": the connection is dead ("
+                    + e.getSQLState()
+                    + "): "
+                    + e.getMessage()
+                    + ". Stopping: the run resumes on a new connection",
+                e);
+          }
+        } else {
+          dead = false;
         }
         if (logNow) {
           log.warn(
@@ -236,6 +288,12 @@ public final class WalLagPacer {
   private static boolean isPermanent(SQLException e) {
     String state = e.getSQLState();
     return state != null && (state.startsWith("42") || state.startsWith("0A"));
+  }
+
+  /** A connection exception: the server went away, as in a failover (class 08). */
+  private static boolean isConnectionError(SQLException e) {
+    String state = e.getSQLState();
+    return state != null && state.startsWith("08");
   }
 
   private void sleep() {
