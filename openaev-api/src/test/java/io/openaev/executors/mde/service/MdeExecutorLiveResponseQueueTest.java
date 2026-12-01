@@ -187,7 +187,8 @@ class MdeExecutorLiveResponseQueueTest {
   void given_failedMachineAction_should_recordErrorTrace() {
     // Arrange
     when(client.executeAction(anyString(), anyString(), anyString())).thenReturn("action-f");
-    when(client.getMachineActionStatus("action-f")).thenReturn("Failed");
+    // doReturn: when(...) would call the setUp answer, which knows no "action-f".
+    doReturn("Failed").when(client).getMachineActionStatus("action-f");
 
     // Act
     service.send(action("machine-1", "agent-1", "inject-1", inFuture()));
