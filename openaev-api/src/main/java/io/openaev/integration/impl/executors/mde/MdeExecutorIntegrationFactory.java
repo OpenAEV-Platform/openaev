@@ -22,6 +22,7 @@ import io.openaev.service.EndpointService;
 import io.openaev.service.FileService;
 import io.openaev.service.catalog_connectors.CatalogConnectorService;
 import io.openaev.service.connector_instances.ConnectorInstanceService;
+import io.openaev.service.settings.InjectExecutionThresholdService;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Profile;
@@ -47,6 +48,7 @@ public class MdeExecutorIntegrationFactory extends IntegrationFactory {
   private final BaseIntegrationConfigurationBuilder baseIntegrationConfigurationBuilder;
   private final OpenAEVConfig openAEVConfig;
   private final TenantScopedTransaction tenantTx;
+  private final InjectExecutionThresholdService injectExecutionThresholdService;
 
   public MdeExecutorIntegrationFactory(
       ConnectorInstanceService connectorInstanceService,
@@ -63,7 +65,8 @@ public class MdeExecutorIntegrationFactory extends IntegrationFactory {
       BaseIntegrationConfigurationBuilder baseIntegrationConfigurationBuilder,
       HttpClientFactory httpClientFactory,
       OpenAEVConfig openAEVConfig,
-      TenantScopedTransaction tenantTx) {
+      TenantScopedTransaction tenantTx,
+      InjectExecutionThresholdService injectExecutionThresholdService) {
     super(connectorInstanceService, catalogConnectorService, httpClientFactory);
     this.endpointService = endpointService;
     this.agentService = agentService;
@@ -79,6 +82,7 @@ public class MdeExecutorIntegrationFactory extends IntegrationFactory {
     this.baseIntegrationConfigurationBuilder = baseIntegrationConfigurationBuilder;
     this.openAEVConfig = openAEVConfig;
     this.tenantTx = tenantTx;
+    this.injectExecutionThresholdService = injectExecutionThresholdService;
   }
 
   @Override
@@ -150,6 +154,7 @@ With the MDE executor, register your endpoints in OpenAEV and enable execution o
         baseIntegrationConfigurationBuilder,
         httpClientFactory,
         openAEVConfig,
-        tenantTx);
+        tenantTx,
+        injectExecutionThresholdService);
   }
 }

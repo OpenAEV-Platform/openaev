@@ -160,13 +160,21 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
       reportOn(delivery, reason);
     } catch (RuntimeException e) {
       log.error("Sending to agent {} failed: {}", agentReference(action), e.getMessage(), e);
-      Optional<String> unreachable = unreachableReason(e).map(NOT_SENT::concat);
-      unreachable
-          .or(() -> refusedReason(e).map(NOT_SENT::concat))
-          .ifPresent(reason -> reportOn(delivery, reason));
-      return unreachable;
+      notSentReason(e).ifPresent(reason -> reportOn(delivery, reason));
+      return unreachableReason(e).map(NOT_SENT::concat);
     }
     return Optional.empty();
+  }
+
+  /** For a subclass that sends on its own schedule: ends the agent in error when nothing left. */
+  protected final void reportFailure(
+      String tenantId, String injectId, String agentId, RuntimeException failure) {
+    notSentReason(failure).ifPresent(reason -> reportFailure(tenantId, injectId, agentId, reason));
+  }
+
+  protected final void reportFailure(
+      String tenantId, String injectId, String agentId, String reason) {
+    report(new Target(tenantId, injectId, agentId), reason, 1);
   }
 
   private void reportOn(Delivery<A> delivery, String reason) {
@@ -204,6 +212,10 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
   }
 
   // Any other failure may come after the EDR got the request: the implant's report decides.
+  private static Optional<String> notSentReason(Throwable failure) {
+    return unreachableReason(failure).or(() -> refusedReason(failure)).map(NOT_SENT::concat);
+  }
+
   private static Optional<String> refusedReason(Throwable failure) {
     for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
       if (cause instanceof ExecutorRefusedException refused) {
@@ -224,7 +236,7 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
     return Optional.empty();
   }
 
-  private void schedule(Runnable task, Duration delay) {
+  protected final void schedule(Runnable task, Duration delay) {
     scheduler.schedule(task, delay.toMillis(), TimeUnit.MILLISECONDS);
   }
 }
