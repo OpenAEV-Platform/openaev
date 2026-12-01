@@ -164,7 +164,7 @@
   "A required column is missing: the file must have the columns type, definition, color and order": "Manca una colonna obbligatoria: il file deve avere le colonne type, definition, color e order",
   "A scenario id is required": "È richiesto un ID dello scenario",
   "A simulation will be launched based on this scenario and will start immediately. Are you sure you want to proceed?": "Verrà avviata una simulazione basata su questo scenario e inizierà immediatamente. Siete sicuri di voler procedere?",
-  "A target of this inject is not visible to you: your marking clearance does not cover it.": "Un obiettivo di questo inject non è visibile per te: la tua autorizzazione di marcatura non lo copre.",
+  "A target of this inject is not visible to you: your marking clearance does not cover it.": "Un obiettivo di questa iniezione non è visibile per te: la tua autorizzazione di marcatura non lo copre.",
   "A valid http(s) URL is required": "E richiesto un URL http(s) valido",
   "A valid resource ID should be present": "Deve essere presente un ID risorsa valido",
   "A value is missing: type, definition, color and order are all required.": "Manca un valore: tipo, definizione, colore e ordine sono tutti obbligatori.",

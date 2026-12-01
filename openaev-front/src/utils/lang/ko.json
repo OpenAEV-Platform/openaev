@@ -164,7 +164,7 @@
   "A required column is missing: the file must have the columns type, definition, color and order": "필수 열이 없습니다. 파일에는 type, definition, color, order 열이 있어야 합니다",
   "A scenario id is required": "시나리오 ID가 필요합니다",
   "A simulation will be launched based on this scenario and will start immediately. Are you sure you want to proceed?": "이 시나리오에 따라 시뮬레이션이 시작되며 즉시 시작됩니다. 계속 진행하시겠습니까?",
-  "A target of this inject is not visible to you: your marking clearance does not cover it.": "이 인젝트의 대상 중 일부를 볼 수 없습니다. 마킹 권한이 해당 대상을 포함하지 않습니다.",
+  "A target of this inject is not visible to you: your marking clearance does not cover it.": "이 인젝션의 대상 중 하나가 표시되지 않습니다. 표식 승인이 해당 대상을 포함하지 않습니다.",
   "A valid http(s) URL is required": "유효한 http(s) URL이 필요합니다",
   "A valid resource ID should be present": "유효한 리소스 ID가 있어야 합니다",
   "A value is missing: type, definition, color and order are all required.": "값이 없습니다. 유형, 정의, 색, 순서는 모두 필수입니다.",
