@@ -64,12 +64,13 @@ const NewsFeedPage = ({ tab }: Props) => {
     saving,
     updateSubscribedTypes,
   } = useNewsFeedSettings();
-  const unreadBlogPostsCount = useNewsFeedUnreadCount(NEWS_FEED_CATEGORIES.BLOG_POST);
-  const unreadGithubReleasesCount = useNewsFeedUnreadCount(NEWS_FEED_CATEGORIES.GITHUB_RELEASE);
 
   const availableTypes = settings?.news_feed_settings_available_types ?? [];
   const isBlogPostAvailable = availableTypes.includes(NEWS_FEED_BLOG_POST_TYPE);
   const isGithubReleaseAvailable = availableTypes.includes(NEWS_FEED_GITHUB_RELEASE_TYPE);
+  // The count of a tab is only fetched when the tab exists.
+  const unreadBlogPostsCount = useNewsFeedUnreadCount(NEWS_FEED_CATEGORIES.BLOG_POST, isBlogPostAvailable);
+  const unreadGithubReleasesCount = useNewsFeedUnreadCount(NEWS_FEED_CATEGORIES.GITHUB_RELEASE, isGithubReleaseAvailable);
   let displayedTab: NewsFeedTab | undefined = tab;
   const isTabMissing = (tab === 'blog_posts' && !isBlogPostAvailable) || (tab === 'github_releases' && !isGithubReleaseAvailable);
   if (isTabMissing) {

@@ -279,7 +279,7 @@ describe('NewsFeed page', () => {
       renderPage('settings');
       const tab = await screen.findByRole('tab', { name: /Blogpost/ });
       expect(within(tab).getByText('4')).toBeInTheDocument();
-      expect(mockUnreadCount).toHaveBeenCalledWith('BLOG_POST');
+      expect(mockUnreadCount).toHaveBeenCalledWith('BLOG_POST', true);
     });
 
     it('shows the GitHub releases under the Last releases tab, linked to its route', async () => {
@@ -296,7 +296,15 @@ describe('NewsFeed page', () => {
       renderPage('settings');
       const tab = await screen.findByRole('tab', { name: /Last releases/ });
       expect(within(tab).getByText('3')).toBeInTheDocument();
-      expect(mockUnreadCount).toHaveBeenCalledWith('GITHUB_RELEASE');
+      expect(mockUnreadCount).toHaveBeenCalledWith('GITHUB_RELEASE', true);
+    });
+
+    it('does not count the unread items of a tab XTM Hub does not provision', async () => {
+      mockFetchSettings.mockResolvedValue({ data: buildSettings({ news_feed_settings_available_types: ['RESOURCE_SCENARIO', 'BLOG_POST'] }) });
+      renderPage('blog_posts');
+      expect(await screen.findByTestId('news-feed-blog-posts')).toBeInTheDocument();
+      expect(mockUnreadCount).toHaveBeenLastCalledWith('GITHUB_RELEASE', false);
+      expect(mockUnreadCount).toHaveBeenCalledWith('BLOG_POST', true);
     });
 
     it('has no Last releases tab when XTM Hub provisions no release, and shows the blogposts instead of its page', async () => {
