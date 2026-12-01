@@ -1,7 +1,7 @@
 import { Button, Paper, Text } from '@filigran/design-system';
 import { useTheme } from '@mui/material/styles';
 import { FORM_ERROR } from 'final-form';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 
 import type { UserHelper } from '../../../actions/helper';
 import { meTokens, renewToken, updateMeEmail, updateMeInformation, updateMePassword, updateMeProfile } from '../../../actions/users/User';
@@ -47,32 +47,60 @@ const Index = () => {
     user_home_dashboard: user.user_home_dashboard ?? '',
   }), [user.user_lang, user.user_theme, user.user_home_dashboard]);
 
+  // putReferential resolves on error too, with the error bag keyed by FORM_ERROR.
+  const succeeded = (result: unknown) => !(result && typeof result === 'object' && FORM_ERROR in result);
+
   // /api/me/profile overwrites every attribute it declares and requires the mandatory ones,
-  // so each form has to complete its payload with the values it does not display.
-  const buildProfilePayload = (data: Partial<UpdateProfileInput>): UpdateProfileInput => ({
+  // so each card completes its payload with the values it does not display. Both cards write it:
+  // their saves are queued and completed with the last saved values, so a save sent before the
+  // previous one returns cannot restore the values that one replaced.
+  const storedProfile: UpdateProfileInput = useMemo(() => ({
     user_firstname: userValues.user_firstname ?? '',
     user_lastname: userValues.user_lastname ?? '',
     user_organization: userValues.user_organization,
     user_country: userValues.user_country,
     ...experienceValues,
-    ...data,
-  });
+  }), [userValues, experienceValues]);
+  const savedProfile = useRef(storedProfile);
+  useEffect(() => {
+    savedProfile.current = storedProfile;
+  }, [storedProfile]);
+  const profileQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const saveProfile = (data: Partial<UpdateProfileInput>, notifySuccess = true) => {
+    const save = profileQueue.current.then(async () => {
+      const payload = {
+        ...savedProfile.current,
+        ...data,
+      };
+      const result = await dispatch(updateMeProfile(payload, notifySuccess));
+      if (succeeded(result)) {
+        savedProfile.current = payload;
+      }
+      return result;
+    });
+    profileQueue.current = save.catch(() => undefined);
+    return save;
+  };
 
   const onRenew = (tokenId: string) => dispatch(renewToken(tokenId));
-  const onUpdateProfile = ({
+  // The contact fields go to /me/information, only once the identity is saved.
+  const onUpdateProfile = async ({
     user_phone,
     user_phone2,
     user_pgp_key,
     ...identity
-  }: ProfileFormInput) => dispatch(updateMeProfile(buildProfilePayload(identity), false))
-    .then(() => dispatch(updateMeInformation({
+  }: ProfileFormInput) => {
+    const result = await saveProfile(identity, false);
+    if (!succeeded(result)) {
+      return result;
+    }
+    return dispatch(updateMeInformation({
       user_phone,
       user_phone2,
       user_pgp_key,
-    })));
-  const onUpdateExperience = (data: UserExperienceFormInput) => dispatch(updateMeProfile(buildProfilePayload(data)));
-  // putReferential resolves on error too, with the error bag keyed by FORM_ERROR.
-  const succeeded = (result: unknown) => !(result && typeof result === 'object' && FORM_ERROR in result);
+    }));
+  };
+  const onUpdateExperience = (data: UserExperienceFormInput) => saveProfile(data);
   const onUpdatePassword = (data: PasswordFormInput) => dispatch(
     updateMePassword(data.user_current_password, data.user_plain_password),
   ).then(succeeded);
