@@ -9,7 +9,6 @@ import com.google.gson.JsonParser;
 import io.openaev.IntegrationTest;
 import io.openaev.api.chaining.InjectExecutionStep;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Agent;
@@ -178,7 +177,8 @@ abstract class ChainedRunMarkingScenario extends IntegrationTest {
         () -> {
           Exercise simulation = ExerciseFixture.createDefaultExercise();
           simulation.setLaunchedBy(redReader);
-          ExerciseComposer.Composer simulationComposed = exerciseComposer.forExercise(simulation);
+          ExerciseComposer.Composer simulationComposed =
+              exerciseComposer.forExercise(simulation).withTenant(new Tenant(tenantId));
           Workflow workflow =
               workflowComposer
                   .forWorkflow(WorkflowFixture.getDefaultWorkflowExecution(WorkflowStatus.RUN))
@@ -200,7 +200,6 @@ abstract class ChainedRunMarkingScenario extends IntegrationTest {
       jdbc.update("DELETE FROM users WHERE user_id = ?", reader.getId());
       clearanceCache.evictForUser(reader.getId());
     }
-    TenantContext.clearCurrentTenant();
   }
 
   // -- The chain --
@@ -441,14 +440,17 @@ abstract class ChainedRunMarkingScenario extends IntegrationTest {
     agent.setExecutedByUser("agent-" + name);
     return endpointComposer
         .forEndpoint(endpoint)
+        .withTenant(new Tenant(tenantId))
         .withAgent(agentComposer.forAgent(agent))
         .persist()
         .get();
   }
 
   TenantGroupComposer.Composer group(String name) {
-    return tenantGroupComposer.forGroup(
-        TenantGroupFixture.getGroup("inherited-marking-" + name + "-" + UUID.randomUUID()));
+    return tenantGroupComposer
+        .forGroup(
+            TenantGroupFixture.getGroup("inherited-marking-" + name + "-" + UUID.randomUUID()))
+        .withTenant(new Tenant(tenantId));
   }
 
   User reader(String name, TenantGroupComposer.Composer group) {
@@ -477,21 +479,14 @@ abstract class ChainedRunMarkingScenario extends IntegrationTest {
     Authentication previous = SecurityContextHolder.getContext().getAuthentication();
     SecurityContextHolder.getContext()
         .setAuthentication(UserService.buildAuthenticationToken(reader));
-    TenantContext.setCurrentTenant(tenantId);
     try {
       return requestOf.run(TxCtx.forTenant(tenantId), work);
     } finally {
       SecurityContextHolder.getContext().setAuthentication(previous);
-      TenantContext.clearCurrentTenant();
     }
   }
 
   <T> T inTenant(Supplier<T> work) {
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      return tenantTx.execute(TxCtx.forTenant(tenantId), work);
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    return tenantTx.execute(TxCtx.forTenant(tenantId), work);
   }
 }
