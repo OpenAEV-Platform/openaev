@@ -154,7 +154,6 @@ public class InjectService {
   private final DocumentService documentService;
   private final InjectStatusMapper injectStatusMapper;
   private final TagRepository tagRepository;
-  private final DocumentRepository documentRepository;
   private final PayloadRepository payloadRepository;
   private final AgentService agentService;
   private final SmtpService smtpService;
@@ -1351,18 +1350,14 @@ public class InjectService {
         .filter(doc -> !currentDocumentIds.contains(doc.getDocumentId()))
         .forEach(
             in -> {
-              Optional<Document> doc =
-                  this.documentRepository.findByIdInTenant(
-                      in.getDocumentId(), inject.getTenant().getId());
-              if (doc.isPresent()) {
-                InjectDocument injectDocument = new InjectDocument();
-                injectDocument.setInject(inject);
-                Document document = doc.get();
-                injectDocument.setDocument(document);
-                injectDocument.setAttached(in.isAttached());
-                InjectDocument savedInjectDoc = this.injectDocumentRepository.save(injectDocument);
-                injectDocuments.add(savedInjectDoc);
-              }
+              Document document =
+                  documentService.documentInTenant(in.getDocumentId(), inject.getTenant().getId());
+              InjectDocument injectDocument = new InjectDocument();
+              injectDocument.setInject(inject);
+              injectDocument.setDocument(document);
+              injectDocument.setAttached(in.isAttached());
+              InjectDocument savedInjectDoc = this.injectDocumentRepository.save(injectDocument);
+              injectDocuments.add(savedInjectDoc);
             });
     // Remap the attached boolean
     injectDocuments.forEach(
