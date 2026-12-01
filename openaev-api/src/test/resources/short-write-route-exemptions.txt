@@ -300,12 +300,12 @@ io.openaev.rest.exercise.ExerciseDashboardApi#dashboardSeries | not-reviewed: no
 io.openaev.rest.exercise.ExerciseDashboardApi#widgetToEntitiesRuntime | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
 io.openaev.rest.exercise.ExerciseImportApi#dryRunImportXLSFile | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
 io.openaev.rest.exercise.ExerciseImportApi#validateImportXLSFile | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.finding.FindingApi#findings | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.finding.FindingApi#findingsByEndpoint | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.finding.FindingApi#findingsByInject | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.finding.FindingApi#findingsByScenario | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.finding.FindingApi#findingsBySimulation | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
 io.openaev.rest.finding.FindingApi#retestFindings | names-its-tenant: the handler body resolves one tenant for its write itself
-io.openaev.rest.finding.FindingSearchApi#findings | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
-io.openaev.rest.finding.FindingSearchApi#findingsByEndpoint | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
-io.openaev.rest.finding.FindingSearchApi#findingsByInject | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
-io.openaev.rest.finding.FindingSearchApi#findingsByScenario | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
-io.openaev.rest.finding.FindingSearchApi#findingsBySimulation | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
 io.openaev.rest.inject.InjectApi#injectExecutionCallback | inject-and-callbacks: writes inject, status and trace rows, and the implant callbacks; their attribution is handled apart
 io.openaev.rest.inject.InjectApi#injectExecutionReception | inject-and-callbacks: writes inject, status and trace rows, and the implant callbacks; their attribution is handled apart
 io.openaev.rest.inject.InjectApi#injectTargetSearch | inject-and-callbacks: writes inject, status and trace rows, and the implant callbacks; their attribution is handled apart
