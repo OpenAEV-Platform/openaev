@@ -163,18 +163,14 @@ For a job NOT yet converted (raw async or `@Scheduled`):
 - Does it run each tenant's work through `TenantScopedTransaction` (or `TenantScopedJobRunner`, which sets the transaction scope only), with the tenant passed explicitly?
 - Does every row it writes name its tenant or inherit it?
 
-## Step 5b — Test code hygiene for v2
+## Step 5b — Test code hygiene
 
-In API v2 activation tests and integration tests, do not add v1 scoping idioms.
+A test names the tenant of the rows it builds (`withTenant` on the composers, `setTenant` on an entity) and
+reads through a scope (`TxCtx`, `TenantScopedTransaction`). There is no Hibernate tenant filter and no
+thread-local tenant to set.
 
-```bash
-# changed tests should not introduce v1 filter primitives
-git diff -U0 HEAD~1 -- 'openaev-api/src/test/java/**/*.java' \
-  | grep -n 'enableFilter("tenantFilter")'
-```
-
-- Added/modified usage in v2/integration tests = 🟠 HIGH
-- Preferred pattern: explicit tenant ids + `TxCtx` / `TenantScopedTransaction`
+- A test that seeds rows of a second tenant without naming that tenant = 🟠 HIGH: the rows land in the
+  default tenant and an isolation test passes for the wrong reason
 
 ## Step 6 — Audit API responses
 
