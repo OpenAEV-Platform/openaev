@@ -15,6 +15,7 @@ import io.openaev.rest.inject.output.InjectOutput;
 import io.openaev.rest.inject.output.InjectSimple;
 import io.openaev.service.InjectVisibleStatusService;
 import io.openaev.service.InjectVisibleStatusService.VisibleStatus;
+import io.openaev.utils.ExecutionTraceUtils;
 import io.openaev.utils.InjectExpectationResultUtils;
 import io.openaev.utils.InjectUtils;
 import io.openaev.utils.TargetType;
@@ -254,21 +255,16 @@ public class InjectMapper {
                 statusJson.put("status_name", visible.status().name());
                 if (!visible.showsGlobalTraces()
                     && statusJson.get("status_traces") instanceof ArrayNode traces) {
-                  removeGlobalTraces(traces, status);
+                  removeGlobalTraces(traces);
                 }
               }
             });
     return json;
   }
 
-  private static void removeGlobalTraces(ArrayNode traces, InjectStatus status) {
-    Set<String> globalTraceIds =
-        status.getTraces().stream()
-            .filter(ExecutionTrace::isGlobal)
-            .map(ExecutionTrace::getId)
-            .collect(Collectors.toSet());
+  private static void removeGlobalTraces(ArrayNode traces) {
     for (int i = traces.size() - 1; i >= 0; i--) {
-      if (globalTraceIds.contains(traces.get(i).path("execution_trace_id").asText())) {
+      if (ExecutionTraceUtils.isGlobal(traces.get(i))) {
         traces.remove(i);
       }
     }
