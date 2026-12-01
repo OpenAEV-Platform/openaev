@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.api.url_access_token.UrlAccessTokenService;
 import io.openaev.config.OpenAEVPrincipal;
 import io.openaev.config.SessionHelper;
@@ -94,6 +95,7 @@ class ExerciseServiceUnitTest {
   @Mock private WorkflowOwnerScope workflowOwnerScope;
   @Mock private LessonsService lessonsService;
   @Mock private ApplicationEventPublisher eventPublisher;
+  @Mock private ObjectMapper mapper;
   @Mock private EntityManager entityManager;
   @Mock private PauseExerciseService pauseExerciseService;
   @Mock private UrlAccessTokenService urlAccessTokenService;
@@ -544,6 +546,7 @@ class ExerciseServiceUnitTest {
         when(exerciseRepository.findByIdAndTenantIdIn("id", Set.of("tenant-1")))
             .thenReturn(Optional.of(exercise));
         when(exercise.getId()).thenReturn("id");
+        when(exercise.getTenant()).thenReturn(new Tenant("tenant-1"));
         runScopedWorkInPlace();
         OpenAEVPrincipal principal = mock(OpenAEVPrincipal.class);
         when(principal.getId()).thenReturn("user-1");
