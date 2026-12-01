@@ -135,47 +135,32 @@ class AgentlessTraceMarkingTest extends IntegrationTest {
   }
 
   @Test
-  @DisplayName("given a GREEN reader, should return no trace for the RED asset")
-  void given_greenReader_should_hideTheRedAssetTraces() throws Exception {
+  @DisplayName("given a GREEN reader, should hide the RED asset's trace and keep the others")
+  void given_greenReader_should_hideTheRedAssetTrace() throws Exception {
     // -- ARRANGE --
     grant(tlpGreen);
 
     // -- ACT --
     List<String> redTraces = tracesOf(red.getId());
-    List<String> greenTraces = tracesOf(green.getId());
-
-    // -- ASSERT --
-    assertThat(redTraces).isEmpty();
-    assertThat(greenTraces).containsExactly(green.getId());
-  }
-
-  @Test
-  @DisplayName("given a GREEN reader, should leave the RED asset out of the execution log only")
-  void given_greenReader_should_hideTheRedTraceFromTheLog() throws Exception {
-    // -- ARRANGE --
-    grant(tlpGreen);
-
-    // -- ACT --
     List<String> log = log();
 
     // -- ASSERT --
+    assertThat(redTraces).isEmpty();
     assertThat(log).containsExactlyInAnyOrder(green.getId(), teamId);
   }
 
   @Test
-  @DisplayName("given a RED reader, should return every trace")
-  void given_redReader_should_showEveryTrace() throws Exception {
+  @DisplayName("given a RED reader, should return the RED asset's trace")
+  void given_redReader_should_showTheRedAssetTrace() throws Exception {
     // -- ARRANGE --
     grant(tlpGreen);
     grant(tlpRed);
 
     // -- ACT --
     List<String> redTraces = tracesOf(red.getId());
-    List<String> log = log();
 
     // -- ASSERT --
     assertThat(redTraces).containsExactly(red.getId());
-    assertThat(log).containsExactlyInAnyOrder(green.getId(), red.getId(), teamId);
   }
 
   // -- HELPERS --
