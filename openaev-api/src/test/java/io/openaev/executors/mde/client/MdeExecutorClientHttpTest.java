@@ -1,13 +1,15 @@
 package io.openaev.executors.mde.client;
 
+import static io.openaev.executors.EdrClientTestHelper.assertNotRefused;
 import static io.openaev.executors.EdrClientTestHelper.assertRefused;
+import static io.openaev.executors.EdrClientTestHelper.givenEdrHttpClient;
 import static io.openaev.executors.EdrClientTestHelper.givenReplies;
 import static io.openaev.executors.EdrClientTestHelper.reply;
+import static io.openaev.executors.utils.ExecutorUtils.EDR_CONNECT_TIMEOUT;
 import static io.openaev.executors.utils.ExecutorUtils.EDR_QUERY_TIMEOUT;
 import static io.openaev.executors.utils.ExecutorUtils.EDR_SEND_TIMEOUT;
 import static io.openaev.integration.impl.executors.mde.MdeExecutorIntegration.MDE_EXECUTOR_NAME;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -15,11 +17,8 @@ import static org.mockito.Mockito.when;
 
 import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.executors.exception.ExecutorBusyException;
-import io.openaev.executors.exception.ExecutorException;
-import io.openaev.executors.exception.ExecutorRefusedException;
 import io.openaev.executors.mde.config.MdeExecutorConfig;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
-import org.apache.hc.core5.util.Timeout;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -47,7 +46,7 @@ class MdeExecutorClientHttpTest {
     when(config.getClientId()).thenReturn("client-id");
     when(config.getClientSecret()).thenReturn("client-secret");
     when(config.getStalePendingThresholdMinutes()).thenReturn(30);
-    when(httpClientFactory.httpClientCustom(any(Timeout.class))).thenReturn(httpClient);
+    givenEdrHttpClient(httpClientFactory, httpClient);
   }
 
   private void runScript() {
@@ -71,7 +70,7 @@ class MdeExecutorClientHttpTest {
     runScript();
 
     // Assert
-    verify(httpClientFactory, times(4)).httpClientCustom(EDR_SEND_TIMEOUT);
+    verify(httpClientFactory, times(4)).httpClientNoRetry(EDR_CONNECT_TIMEOUT, EDR_SEND_TIMEOUT);
   }
 
   @Test
@@ -86,7 +85,7 @@ class MdeExecutorClientHttpTest {
     client.getRecentDeviceActivity(60);
 
     // Assert
-    verify(httpClientFactory, times(3)).httpClientCustom(EDR_QUERY_TIMEOUT);
+    verify(httpClientFactory, times(3)).httpClientNoRetry(EDR_CONNECT_TIMEOUT, EDR_QUERY_TIMEOUT);
   }
 
   @ParameterizedTest(name = "HTTP {0}")
@@ -117,11 +116,12 @@ class MdeExecutorClientHttpTest {
         this::runScript, MDE_EXECUTOR_NAME + " refused the call (HTTP 403 DisallowedOperation)");
   }
 
-  @Test
-  @DisplayName("Refuses the script with the HTTP status alone when the body is not JSON")
-  void given_clientErrorWithoutJson_should_refuseWithStatus() throws Exception {
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(strings = {"Bad Request", "{\"error\":{\"code\":\"<script>alert(1)</script>\"}}"})
+  @DisplayName("Refuses the script with the HTTP status alone when the body has no valid code")
+  void given_clientErrorWithoutValidCode_should_refuseWithStatus(String body) throws Exception {
     // Arrange
-    givenReplies(httpClient, AUTHENTICATED, NO_PENDING_ACTION, reply(400, "Bad Request"));
+    givenReplies(httpClient, AUTHENTICATED, NO_PENDING_ACTION, reply(400, body));
 
     // Act & Assert
     assertRefused(this::runScript, MDE_EXECUTOR_NAME + " refused the call (HTTP 400)");
@@ -134,9 +134,7 @@ class MdeExecutorClientHttpTest {
     givenReplies(httpClient, AUTHENTICATED, NO_PENDING_ACTION, reply(503, "{}"));
 
     // Act & Assert
-    assertThatThrownBy(this::runScript)
-        .isInstanceOf(ExecutorException.class)
-        .isNotInstanceOf(ExecutorRefusedException.class);
+    assertNotRefused(this::runScript);
   }
 
   @ParameterizedTest(name = "{0}")

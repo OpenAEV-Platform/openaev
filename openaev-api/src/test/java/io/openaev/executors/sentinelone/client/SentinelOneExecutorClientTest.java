@@ -1,6 +1,8 @@
 package io.openaev.executors.sentinelone.client;
 
+import static io.openaev.executors.EdrClientTestHelper.assertNotRefused;
 import static io.openaev.executors.EdrClientTestHelper.assertRefused;
+import static io.openaev.executors.EdrClientTestHelper.givenEdrHttpClient;
 import static io.openaev.executors.EdrClientTestHelper.givenReplies;
 import static io.openaev.executors.EdrClientTestHelper.reply;
 import static io.openaev.integration.impl.executors.sentinelone.SentinelOneExecutorIntegration.SENTINELONE_EXECUTOR_NAME;
@@ -21,11 +23,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.core5.http.io.HttpClientResponseHandler;
-import org.apache.hc.core5.util.Timeout;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -49,7 +52,7 @@ class SentinelOneExecutorClientTest {
     when(config.getAccountId()).thenReturn("account-1");
     when(config.getSiteId()).thenReturn(null);
     when(config.getGroupId()).thenReturn(null);
-    when(httpClientFactory.httpClientCustom(any(Timeout.class))).thenReturn(httpClient);
+    givenEdrHttpClient(httpClientFactory, httpClient);
     client = new SentinelOneExecutorClient(config, httpClientFactory);
   }
 
@@ -119,20 +122,33 @@ class SentinelOneExecutorClientTest {
     assertTrue(client.agents().isEmpty());
   }
 
-  @Test
-  @DisplayName("Refuses a script the EDR answers with errors, with their codes only")
-  void given_scriptErrors_should_refuseWithTheirCodes() throws Exception {
+  @ParameterizedTest(name = "HTTP {0}")
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "400|{\"errors\":[{\"code\":4000010,\"detail\":\"token-123\"}]}|refused the call (HTTP 400)",
+        "403|<html>Forbidden</html>|refused the call (HTTP 403)",
+        "200|{\"errors\":[{\"code\":4000010,\"detail\":\"token-123\"}]}|refused the script (code 4000010)"
+      })
+  @DisplayName("Refuses a script the EDR refuses, never with its message")
+  void given_refusedScript_should_refuse(int status, String body, String reason) throws Exception {
     // Arrange
-    givenReplies(
-        httpClient,
-        reply(
-            400,
-            "{\"errors\":[{\"code\":4000010,\"title\":\"Validation\",\"detail\":\"token-123\"}]}"));
+    givenReplies(httpClient, reply(status, body));
 
     // Act & Assert
     assertRefused(
         () -> client.executeScript("agent-1", "script-1", "whoami"),
-        SENTINELONE_EXECUTOR_NAME + " refused the script (code 4000010)");
+        SENTINELONE_EXECUTOR_NAME + " " + reason);
+  }
+
+  @Test
+  @DisplayName("Does not call a server error a refusal, even with an error body")
+  void given_serverError_should_notRefuse() throws Exception {
+    // Arrange
+    givenReplies(httpClient, reply(503, "{\"errors\":[{\"code\":5000000,\"title\":\"x\"}]}"));
+
+    // Act & Assert
+    assertNotRefused(() -> client.executeScript("agent-1", "script-1", "whoami"));
   }
 
   @Test

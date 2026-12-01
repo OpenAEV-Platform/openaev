@@ -23,7 +23,9 @@ import io.openaev.database.model.Tenant;
 import io.openaev.executors.exception.ExecutorBusyException;
 import io.openaev.executors.exception.ExecutorException;
 import io.openaev.executors.exception.ExecutorRefusedException;
+import io.openaev.rest.exception.ElementNotFoundException;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
@@ -48,6 +50,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
+import org.springframework.dao.DataIntegrityViolationException;
 
 class BatchExecutorContextServiceTest {
 
@@ -169,12 +172,21 @@ class BatchExecutorContextServiceTest {
         .reportSendFailure(eq("tenant-1"), eq("inject-1"), eq("agent-device-1"), anyString());
   }
 
-  @Test
-  @DisplayName("Tries the report again when it comes before the inject is pending")
-  void given_reportRefused_should_retryIt() {
+  static Stream<Arguments> reportFailures() {
+    return Stream.of(
+        Arguments.of("inject not pending yet", new DataIntegrityViolationException("x"), 2),
+        Arguments.of("queue down", new UncheckedIOException(new IOException("x")), 2),
+        Arguments.of("inject deleted", new ElementNotFoundException("x"), 1));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("reportFailures")
+  @DisplayName("Tries a failed report again only when the failure may pass")
+  void given_failedReport_should_retryOnlyTransientFailures(
+      String failure, RuntimeException exception, int reports) {
     // Arrange
     executor.failing("device-1", refused("HTTP 403"));
-    doThrow(new IllegalStateException("not pending yet"))
+    doThrow(exception)
         .doNothing()
         .when(executor.executorService)
         .reportSendFailure(any(), any(), any(), any());
@@ -183,8 +195,26 @@ class BatchExecutorContextServiceTest {
     executor.dispatch(inject(), List.of(agentAction("device-1")));
 
     // Assert
-    verify(executor.executorService, timeout(5000).times(2))
+    verify(executor.executorService, after(300).times(reports))
         .reportSendFailure(eq("tenant-1"), eq("inject-1"), eq("agent-device-1"), anyString());
+  }
+
+  @Test
+  @DisplayName("Fails the rest of the batch at once when the EDR API cannot be reached")
+  void given_unreachableApi_should_failRestOfBatch() {
+    // Arrange
+    executor.failing("device-1", wrapped(new ConnectException("refused")));
+
+    // Act
+    executor.dispatch(
+        inject(),
+        List.of(agentAction("device-1"), agentAction("device-2"), agentAction("device-3")));
+
+    // Assert
+    verify(executor.executorService, timeout(5000))
+        .reportSendFailure(eq("tenant-1"), eq("inject-1"), eq("agent-device-2"), anyString());
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-3"));
+    assertThat(executor.attempts("device-2")).isZero();
   }
 
   private static ExecutorRefusedException refused(String detail) {

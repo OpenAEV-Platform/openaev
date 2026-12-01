@@ -1,27 +1,34 @@
 package io.openaev.executors.paloaltocortex.client;
 
+import static io.openaev.executors.EdrClientTestHelper.assertNotRefused;
 import static io.openaev.executors.EdrClientTestHelper.assertRefused;
+import static io.openaev.executors.EdrClientTestHelper.givenEdrHttpClient;
 import static io.openaev.executors.EdrClientTestHelper.givenReplies;
 import static io.openaev.executors.EdrClientTestHelper.reply;
+import static io.openaev.executors.utils.ExecutorUtils.EDR_CONNECT_TIMEOUT;
 import static io.openaev.executors.utils.ExecutorUtils.EDR_QUERY_TIMEOUT;
 import static io.openaev.executors.utils.ExecutorUtils.EDR_SEND_TIMEOUT;
 import static io.openaev.integration.impl.executors.paloaltocortex.PaloAltoCortexExecutorIntegration.PALOALTOCORTEX_EXECUTOR_NAME;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.executors.exception.ExecutorBusyException;
+import io.openaev.executors.exception.ExecutorException;
 import io.openaev.executors.paloaltocortex.config.PaloAltoCortexExecutorConfig;
+import io.openaev.utils.helpers.MockCloudServer;
+import io.openaev.utils.helpers.TlsTestSupport;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
-import org.apache.hc.core5.util.Timeout;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class PaloAltoCortexExecutorClientTest {
 
@@ -36,7 +43,7 @@ class PaloAltoCortexExecutorClientTest {
     when(config.getApiUrl()).thenReturn("https://cortex.example/public_api/v1/");
     when(config.getApiKeyId()).thenReturn("1");
     when(config.getApiKey()).thenReturn("api-key");
-    when(httpClientFactory.httpClientCustom(any(Timeout.class))).thenReturn(httpClient);
+    givenEdrHttpClient(httpClientFactory, httpClient);
   }
 
   @Test
@@ -49,7 +56,7 @@ class PaloAltoCortexExecutorClientTest {
     client.executeScript("endpoint-1", "script-1", "whoami");
 
     // Assert
-    verify(httpClientFactory).httpClientCustom(EDR_SEND_TIMEOUT);
+    verify(httpClientFactory).httpClientNoRetry(EDR_CONNECT_TIMEOUT, EDR_SEND_TIMEOUT);
   }
 
   @Test
@@ -60,7 +67,7 @@ class PaloAltoCortexExecutorClientTest {
 
     // Act & Assert
     assertThat(client.endpoints("group-1")).isEmpty();
-    verify(httpClientFactory).httpClientCustom(EDR_QUERY_TIMEOUT);
+    verify(httpClientFactory).httpClientNoRetry(EDR_CONNECT_TIMEOUT, EDR_QUERY_TIMEOUT);
   }
 
   @Test
@@ -92,22 +99,59 @@ class PaloAltoCortexExecutorClientTest {
     // Arrange
     givenReplies(
         httpClient,
-        reply(200, "{\"reply\":{\"err_code\":500,\"err_msg\":\"failed\",\"err_extra\":\"x\"}}"));
+        reply(200, "{\"reply\":{\"err_code\":400,\"err_msg\":\"failed\",\"err_extra\":\"x\"}}"));
 
     // Act & Assert
     assertRefused(
         () -> client.executeScript("endpoint-1", "script-1", "whoami"),
-        PALOALTOCORTEX_EXECUTOR_NAME + " refused the script (code 500)");
+        PALOALTOCORTEX_EXECUTOR_NAME + " refused the script (code 400)");
   }
 
   @Test
-  @DisplayName("Leaves the agent pending on a server error")
-  void given_serverError_should_notFail() throws Exception {
+  @DisplayName("Does not call a server error a refusal, even with an error code")
+  void given_serverError_should_notRefuse() throws Exception {
     // Arrange
-    givenReplies(httpClient, reply(503, "{}"));
+    givenReplies(httpClient, reply(503, "{\"reply\":{\"err_code\":500,\"err_msg\":\"x\"}}"));
 
     // Act & Assert
-    assertThatCode(() -> client.executeScript("endpoint-1", "script-1", "whoami"))
-        .doesNotThrowAnyException();
+    assertNotRefused(() -> client.executeScript("endpoint-1", "script-1", "whoami"));
+  }
+
+  @Nested
+  @DisplayName("Against a real HTTP server")
+  class RealServer {
+
+    private MockCloudServer server;
+    private PaloAltoCortexExecutorClient realClient;
+
+    @BeforeEach
+    void startServer() throws Exception {
+      server = MockCloudServer.start();
+      PaloAltoCortexExecutorConfig serverConfig = mock(PaloAltoCortexExecutorConfig.class);
+      when(serverConfig.getApiUrl()).thenReturn(server.url("/public_api/v1/"));
+      when(serverConfig.getApiKeyId()).thenReturn("1");
+      when(serverConfig.getApiKey()).thenReturn("api-key");
+      realClient =
+          new PaloAltoCortexExecutorClient(
+              serverConfig, new HttpClientFactory(TlsTestSupport.jdkTrustManager()));
+    }
+
+    @AfterEach
+    void stopServer() {
+      server.close();
+    }
+
+    @ParameterizedTest(name = "HTTP {0}")
+    @ValueSource(ints = {429, 503})
+    @DisplayName("Never sends a script twice")
+    void given_rateLimitOrUnavailable_should_sendOnce(int status) {
+      // Arrange
+      server.respond("/public_api/v1/scripts/run_script", status, "application/json", "{}");
+
+      // Act & Assert
+      assertThatThrownBy(() -> realClient.executeScript("endpoint-1", "script-1", "whoami"))
+          .isInstanceOf(ExecutorException.class);
+      assertThat(server.requests()).hasSize(1);
+    }
   }
 }

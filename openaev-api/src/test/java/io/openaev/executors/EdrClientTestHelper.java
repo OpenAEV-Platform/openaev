@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
+import io.openaev.authorisation.HttpClientFactory;
+import io.openaev.executors.exception.ExecutorException;
 import io.openaev.executors.exception.ExecutorRefusedException;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -14,6 +16,7 @@ import org.apache.hc.core5.http.ClassicHttpResponse;
 import org.apache.hc.core5.http.io.HttpClientResponseHandler;
 import org.apache.hc.core5.http.io.entity.StringEntity;
 import org.apache.hc.core5.http.message.BasicClassicHttpResponse;
+import org.apache.hc.core5.util.Timeout;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.mockito.stubbing.Answer;
 import org.mockito.stubbing.OngoingStubbing;
@@ -21,6 +24,12 @@ import org.mockito.stubbing.OngoingStubbing;
 public final class EdrClientTestHelper {
 
   private EdrClientTestHelper() {}
+
+  public static void givenEdrHttpClient(
+      HttpClientFactory httpClientFactory, CloseableHttpClient httpClient) {
+    when(httpClientFactory.httpClientNoRetry(any(Timeout.class), any(Timeout.class)))
+        .thenReturn(httpClient);
+  }
 
   // Runs the client's own response handler on a fake EDR reply, as the real HTTP client does.
   public static Answer<Object> reply(int code, String body) {
@@ -43,6 +52,13 @@ public final class EdrClientTestHelper {
     for (Answer<?> reply : replies) {
       stubbing = stubbing.thenAnswer(reply);
     }
+  }
+
+  // The payload may already run: the implant's report decides.
+  public static void assertNotRefused(ThrowingCallable call) {
+    assertThatThrownBy(call)
+        .isInstanceOf(ExecutorException.class)
+        .isNotInstanceOf(ExecutorRefusedException.class);
   }
 
   public static void assertRefused(ThrowingCallable call, String reason) {
