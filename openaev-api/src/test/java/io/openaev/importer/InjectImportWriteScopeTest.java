@@ -12,7 +12,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Inject;
@@ -75,8 +74,8 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>A simulation or scenario parent is looked up in the request scope: one outside it is not found
  * (404) and nothing is written. Both are kept when their tenant lies in the scope, so a member
- * reaches them on both routes: neither entity carries the v1 tenant filter any more, so the ambient
- * tenant, the default one on the non-prefixed route, no longer narrows the lookup.
+ * reaches them on both routes: neither entity carries a tenant filter, so the lookup follows the
+ * request scope only.
  *
  * <p>The row tenant is read with raw JDBC on the test connection so the statement inspector never
  * rewrites the ground-truth read. {@code domains} is armed next to {@code documents} because the
@@ -138,7 +137,6 @@ class InjectImportWriteScopeTest extends IntegrationTest {
       }
       importedDocumentTenant = null;
     }
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -389,13 +387,11 @@ class InjectImportWriteScopeTest extends IntegrationTest {
     @DisplayName("given_parentOutsideSelectedTenant_should_return404AndWriteNothing")
     void given_parentOutsideSelectedTenant_should_return404AndWriteNothing() throws Exception {
       // Arrange: the caller is a member of both tenants, the header selects B, the parent lives in
-      // the default tenant, which is also the ambient tenant on this route.
+      // the default tenant.
       tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
       String tenantB = tenantHelper.createTenantWithCurrentUser("sim-inj-header-outside").getId();
       byte[] zip = injectZip();
       String exerciseId = saveExercise(DEFAULT_TENANT);
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(DEFAULT_TENANT);
 
       // Act & Assert
       importZip(
@@ -412,8 +408,6 @@ class InjectImportWriteScopeTest extends IntegrationTest {
       tenantHelper.createTenantWithCurrentUser("sim-inj-header-default");
       byte[] zip = injectZip();
       String exerciseId = saveExercise(DEFAULT_TENANT);
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(DEFAULT_TENANT);
 
       // Act
       importZip(
@@ -449,14 +443,11 @@ class InjectImportWriteScopeTest extends IntegrationTest {
     @Test
     @DisplayName("given_headerRouteAndParentInB_should_writeInjectsInB")
     void given_headerRouteAndParentInB_should_writeInjectsInB() throws Exception {
-      // Arrange: the header selects B while the ambient tenant stays on the default one. The
-      // simulation is loaded by primary key, which the ambient tenant does not filter.
+      // Arrange: the header selects B and the simulation lives there.
       tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
       String tenantB = tenantHelper.createTenantWithCurrentUser("sim-inj-header-b").getId();
       byte[] zip = injectZip();
       String exerciseId = saveExercise(tenantB);
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(DEFAULT_TENANT);
 
       // Act
       importZip(
@@ -526,14 +517,12 @@ class InjectImportWriteScopeTest extends IntegrationTest {
     @Test
     @DisplayName("given_headerRouteAndParentInB_should_writeInjectsInB")
     void given_headerRouteAndParentInB_should_writeInjectsInB() throws Exception {
-      // Arrange: the header selects B while the ambient tenant stays on the default one. The
-      // scenario is looked up in the request scope, which the header pins on B.
+      // Arrange: the header selects B. The scenario is looked up in the request scope, which the
+      // header pins on B.
       tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
       String tenantB = tenantHelper.createTenantWithCurrentUser("scn-inj-header-b").getId();
       byte[] zip = injectZip();
       String scenarioId = saveScenario(tenantB);
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(DEFAULT_TENANT);
 
       // Act
       importZip(multipart(SCENARIO_URI + "/{scenarioId}/injects/import", scenarioId), zip, tenantB)
@@ -546,7 +535,7 @@ class InjectImportWriteScopeTest extends IntegrationTest {
 
   // -- Helpers --
 
-  /** One inject with its contract, injector and payload, composed in the ambient tenant. */
+  /** One inject with its contract, injector and payload, composed in the default tenant. */
   private InjectComposer.Composer composeInject() {
     Inject inject = InjectFixture.getDefaultInject();
     inject.setTitle(uniqueName());

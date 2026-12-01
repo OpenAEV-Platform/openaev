@@ -82,7 +82,6 @@ class DocumentJsonApiImportAttributionTest extends IntegrationTest {
       }
     }
     uploadedObjects.clear();
-    TenantContext.clearCurrentTenant();
   }
 
   @Test
@@ -107,6 +106,7 @@ class DocumentJsonApiImportAttributionTest extends IntegrationTest {
                 target),
             null);
     JsonApiDocument<ResourceObject> doc = new JsonApiDocument<>(data, null);
+    // Ambient tenant A is a distractor: the import writes under the write scope.
     TenantContext.setCurrentTenant(tenantA);
 
     // Act
@@ -140,6 +140,7 @@ class DocumentJsonApiImportAttributionTest extends IntegrationTest {
         new JsonApiDocument<>(
             null, List.of(objectMapper.convertValue(includedDocument, Map.class)));
     Map<String, byte[]> extras = Map.of(target, bytes);
+    // Ambient tenant A is a distractor: the import writes under the write scope.
     TenantContext.setCurrentTenant(tenantA);
 
     // Act
@@ -204,7 +205,6 @@ class DocumentJsonApiImportAttributionTest extends IntegrationTest {
     JsonApiDocument<ResourceObject> doc =
         new JsonApiDocument<>(null, List.of((Object) includedDocument));
     Map<String, byte[]> extras = Map.of(target, bytes);
-    TenantContext.setCurrentTenant(tenantA);
 
     // Act: a type set that does not permit the type of the resource
     importer.handleImportDocument(
@@ -232,7 +232,6 @@ class DocumentJsonApiImportAttributionTest extends IntegrationTest {
             null);
     JsonApiDocument<ResourceObject> doc =
         new JsonApiDocument<>(null, List.of((Object) includedDocument));
-    TenantContext.setCurrentTenant(tenantA);
 
     // Act: the production allowlist, which carries the document type as
     // resolveType(Document.class),
@@ -280,7 +279,6 @@ class DocumentJsonApiImportAttributionTest extends IntegrationTest {
             Map.of(
                 "document_tags",
                 new Relationship(List.of(new ResourceIdentifier(tagId, resolveType(Tag.class))))));
-    TenantContext.setCurrentTenant(tenantA);
 
     // Act
     importer.handleImportEntity(
@@ -339,7 +337,6 @@ class DocumentJsonApiImportAttributionTest extends IntegrationTest {
             Map.of(
                 "document_tags",
                 new Relationship(List.of(new ResourceIdentifier(tagId, resolveType(Tag.class))))));
-    TenantContext.setCurrentTenant(tenantA);
 
     // Act
     importer.handleImportEntity(

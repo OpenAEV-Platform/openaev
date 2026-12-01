@@ -21,7 +21,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.hibernate.Session;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -63,11 +62,6 @@ class InjectImportSaveTenantTest extends IntegrationTest {
     DefaultTenantScopeTestListener.setAmbientScope(entityManager, tenantA + "," + tenantC);
   }
 
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-  }
-
   @Nested
   @DisplayName("Inject of a simulation")
   class ForExercise {
@@ -82,6 +76,7 @@ class InjectImportSaveTenantTest extends IntegrationTest {
               .withTenant(new Tenant(tenantA))
               .persist()
               .get();
+      // Ambient tenant C is a distractor: the write names tenant A.
       TenantContext.setCurrentTenant(tenantC);
       String injectId = UUID.randomUUID().toString();
 
@@ -119,6 +114,7 @@ class InjectImportSaveTenantTest extends IntegrationTest {
               .withTenant(new Tenant(tenantA))
               .persist()
               .get();
+      // Ambient tenant C is a distractor: the write names tenant A.
       TenantContext.setCurrentTenant(tenantC);
       String injectId = UUID.randomUUID().toString();
 
@@ -150,6 +146,7 @@ class InjectImportSaveTenantTest extends IntegrationTest {
     @DisplayName("given_writeTenantA_and_ambientTenantC_should_writeInjectInTenantA")
     void given_writeTenantA_and_ambientTenantC_should_writeInjectInTenantA() {
       // Arrange
+      // Ambient tenant C is a distractor: the write names tenant A.
       TenantContext.setCurrentTenant(tenantC);
       String injectId = UUID.randomUUID().toString();
 

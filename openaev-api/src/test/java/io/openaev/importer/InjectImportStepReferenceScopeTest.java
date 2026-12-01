@@ -62,7 +62,6 @@ import java.util.function.Consumer;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import org.hibernate.Session;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -131,11 +130,6 @@ class InjectImportStepReferenceScopeTest extends IntegrationTest {
     // Detection remediations are dropped from a payload create without an enterprise licence.
     Mockito.when(enterpriseEditionService.isEnterpriseLicenseInactive(Mockito.any()))
         .thenReturn(false);
-  }
-
-  @AfterEach
-  void clearContext() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -273,9 +267,9 @@ class InjectImportStepReferenceScopeTest extends IntegrationTest {
 
     @BeforeEach
     void leaveAnotherTenantAmbient() {
-      // The simulation, hence the write tenant, is A while the thread of the request carries B.
+      // The simulation, hence the write tenant, is A: ambient tenant B is a distractor the import
+      // must ignore.
       TenantContext.setCurrentTenant(tenantB);
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(tenantB);
     }
 
     @Test
@@ -546,16 +540,8 @@ class InjectImportStepReferenceScopeTest extends IntegrationTest {
   }
 
   @Nested
-  @DisplayName("Contract of the write tenant, header route, ambient tenant on the default one")
+  @DisplayName("Contract of the write tenant, header route")
   class StepContractOfTheWriteTenant {
-
-    @BeforeEach
-    void leaveTheDefaultTenantAmbient() {
-      // A request on the header route runs with no thread-local tenant: the fallback is the
-      // default.
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
-    }
 
     @Test
     @DisplayName("given_contractOnlyInTheWriteTenant_should_rebuildTheStepFromThatContract")
@@ -613,7 +599,6 @@ class InjectImportStepReferenceScopeTest extends IntegrationTest {
     void given_parentInOneOfTwoScopeTenants_should_attributeTheEventsOfTheImportedRowsToIt()
         throws Exception {
       // Arrange
-      TenantContext.clearCurrentTenant();
       String parentId = saveExercise(tenantA);
       String contractId = persistStepContract(tenantA);
       byte[] zip =
@@ -638,18 +623,15 @@ class InjectImportStepReferenceScopeTest extends IntegrationTest {
   }
 
   @Nested
-  @DisplayName("Payload reuse, non-admin caller, header route, ambient tenant on the default one")
+  @DisplayName("Payload reuse, non-admin caller, header route")
   class PayloadReuse {
 
     @BeforeEach
-    void registerInjectorAndLeaveTheDefaultTenantAmbient() throws Exception {
+    void registerInjectorAndRestrictTheCaller() throws Exception {
       builtinConnectorRegistration.register(openaevInjectorIntegrationFactory, tenantA);
-      // The caller is a member of A only: the header route names A while the thread of the request
-      // carries no tenant, so the ambient tenant falls back to the default one.
+      // The caller is a member of A only: the header route names A.
       tenantHelper.detachCurrentUserFromTenant(tenantB);
       tenantHelper.grantCapabilitiesInTenant(tenantA, Set.of(Capability.MANAGE_ASSESSMENT));
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     }
 
     @Test
@@ -658,7 +640,6 @@ class InjectImportStepReferenceScopeTest extends IntegrationTest {
     void given_readRightInTheWriteTenantOnly_should_reuseTheSameContentPayload() throws Exception {
       // Arrange
       tenantHelper.grantCapabilitiesInTenant(tenantA, Set.of(Capability.ACCESS_THREAT_ARSENALS));
-      TenantContext.clearCurrentTenant();
       String parentId = saveExercise(tenantA);
       String payloadName = uniqueName();
       importPayloadStep(parentId, payloadName);
@@ -679,7 +660,6 @@ class InjectImportStepReferenceScopeTest extends IntegrationTest {
       // Arrange
       tenantHelper.grantCapabilitiesInTenant(
           Tenant.DEFAULT_TENANT_UUID, Set.of(Capability.ACCESS_THREAT_ARSENALS));
-      TenantContext.clearCurrentTenant();
       String parentId = saveExercise(tenantA);
       String payloadName = uniqueName();
       importPayloadStep(parentId, payloadName);

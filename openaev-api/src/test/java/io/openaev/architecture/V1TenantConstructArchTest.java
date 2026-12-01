@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.tngtech.archunit.core.domain.JavaClasses;
 import io.openaev.architecture.V1TenantConstructCatalog.Site;
+import io.openaev.context.TenantContext;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -12,22 +13,23 @@ import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 
 /**
  * Freezes the multi-tenancy v1 constructs in production code while they are removed: the calls to
- * {@code TenantContext} and to {@code AmbientTenantBridge}, the {@code @EntityListeners} that name
- * a tenant listener, and the {@code #tenantContext} SpEL expressions of the repository queries
- * ({@link V1TenantConstructCatalog} says what it finds and what it cannot see). The v1 layer reads
- * a per-thread tenant that falls back to the default tenant when nobody set it; v2 scopes every
- * read and write from an explicit scope, so a new v1 site is a site the v2 removal has to come back
- * for.
+ * {@code TenantContext}, the {@code @EntityListeners} that name a tenant listener, and the {@code
+ * #tenantContext} SpEL expressions of the repository queries ({@link V1TenantConstructCatalog} says
+ * what it finds and what it cannot see). The v1 layer reads a per-thread tenant that falls back to
+ * the default tenant when nobody set it; v2 scopes every read and write from an explicit scope, so
+ * a new v1 site is a site the v2 removal has to come back for.
  *
- * <p>Every site today is a line of {@code v1-tenant-construct-baseline.txt} with its count and its
- * reason. A site absent from the file fails, a line with no site fails, a line whose count differs
- * from the code fails, and the number of lines is pinned by {@link #BASELINE_SIZE} by equality: a
- * removed site lowers the constant in the same change, so the file only shrinks. A new site uses
- * the v2 scope it needs ({@code TxCtx}, the background primitive) instead of a line here.
+ * <p>A site the code holds is a line of {@code v1-tenant-construct-baseline.txt} with its count and
+ * its reason; the file holds none today. A site absent from the file fails, a line with no site
+ * fails, a line whose count differs from the code fails, and the number of lines is pinned by
+ * {@link #BASELINE_SIZE} by equality: a removed site lowers the constant in the same change, so the
+ * file only shrinks. A new site uses the v2 scope it needs ({@code TxCtx}, the background
+ * primitive), never a line here.
  *
  * <p>What the checks cannot tell, so a reviewer reads the diff of the file: a line removed and a
  * line added in the same change keep the size, and a renumbered anonymous class ({@code Outer$1})
@@ -37,7 +39,15 @@ import org.junit.jupiter.api.TestFactory;
 class V1TenantConstructArchTest {
 
   /** How many lines the baseline holds. Lower it with the line you remove, never raise it. */
-  static final int BASELINE_SIZE = 4;
+  static final int BASELINE_SIZE = 0;
+
+  @Test
+  @DisplayName("given the production classes, should scan the class the guard watches")
+  void given_productionClasses_should_scanTheClassTheGuardWatches() {
+    assertThat(LinkedIdResolutionCatalog.productionClasses().contain(TenantContext.class))
+        .as("an empty scan passes every check of a baseline of no line")
+        .isTrue();
+  }
 
   @TestFactory
   @DisplayName("given the production classes, should pass every check of the guard")

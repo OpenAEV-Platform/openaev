@@ -75,7 +75,6 @@ class DocumentImportAttributionTest extends IntegrationTest {
       }
     }
     uploadedObjects.clear();
-    TenantContext.clearCurrentTenant();
   }
 
   @Test
@@ -93,6 +92,7 @@ class DocumentImportAttributionTest extends IntegrationTest {
             target,
             new ImportEntry(
                 new ZipEntry(documentName), new ByteArrayInputStream(bytes), bytes.length));
+    // Ambient tenant A is a distractor: the import writes under tenant B.
     TenantContext.setCurrentTenant(tenantA);
 
     // Act

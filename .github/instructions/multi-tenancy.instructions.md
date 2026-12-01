@@ -110,7 +110,7 @@ thread-local tenant reads as `Tenant.DEFAULT_TENANT_UUID`. So background work me
   default tenant. A write that resolves its references in the wrong tenant fails nowhere: scheduled
   inject execution resolved another tenant's endpoints and created a customer simulation's
   expectations against them (`InjectsExecutionJob#executeInTenant`);
-- no code it reaches reads the ambient tenant (`TenantContext`, `AmbientTenantBridge`): each such
+- no code it reaches reads the ambient tenant (`TenantContext`): each such
   reader takes the tenant of its row or a `TxCtx` first;
 - the entity events it publishes take their tenant from the transaction scope. Off a request, a
   `BaseEvent` takes the tenant its transaction scope pins (`TransactionTenantScope.pinnedTenant()`),
@@ -127,11 +127,12 @@ deliberately cross-tenant sweep must set the tenant explicitly on anything it wr
 read goes through `TenantScopedTransaction` with an explicit scope; there is no Hibernate filter to
 disable, and `TenantFilterRemovedArchTest` fails any call that tries.
 
-**No new v1 construct in production code**: a call to `TenantContext` or `AmbientTenantBridge`, an
-`@EntityListeners` naming a listener that reads the ambient tenant, or a `#tenantContext` SpEL
-expression in a `@Query` fails `V1TenantConstructArchTest` unless its site is in
-`v1-tenant-construct-baseline.txt`, which lists the remaining sites and only shrinks. A job names the
-tenant of every row it writes: no runner sets the ambient tenant for it.
+**No new v1 construct in production code**: a call to `TenantContext`, an `@EntityListeners` naming a
+listener that reads the ambient tenant, or a `#tenantContext` SpEL expression in a `@Query` fails
+`V1TenantConstructArchTest`. Its baseline, `v1-tenant-construct-baseline.txt`, lists no site, and
+`BASELINE_SIZE` pins it at 0: a new site takes its tenant from an explicit scope (`TxCtx`, the
+background primitive). A job names the tenant of every row it writes: no runner sets the ambient
+tenant for it.
 
 ## Anti-Patterns
 
