@@ -23,9 +23,8 @@ import java.util.regex.Pattern;
  *   <li>a call to a method of {@code TenantContext} ({@code setCurrentTenant}, {@code
  *       getCurrentTenant}, {@code hasCurrentTenant}, {@code clearCurrentTenant}, and any method it
  *       gains), method references included;
- *   <li>a call to a method of {@code AmbientTenantBridge}, method references included;
  *   <li>an {@code @EntityListeners} naming a tenant listener, which is a listener whose own code,
- *       or the code of a superclass among the scanned classes, calls one of the two classes above;
+ *       or the code of a superclass among the scanned classes, calls {@code TenantContext};
  *   <li>a SpEL expression of a method annotation (the {@code value} or the {@code countQuery} of a
  *       {@code @Query}, or any other string attribute) that names {@code tenantContext} or {@code
  *       currentTenant}, read from the compiled annotation, so a constant concatenated into the
@@ -37,21 +36,20 @@ import java.util.regex.Pattern;
  * creates it, overloads of a method are one site, and the count of a site is the number of source
  * lines holding a call or a method reference to that construct, or the number of SpEL expressions
  * its annotations hold, or 1 for a listener. Two calls to one construct on one source line count
- * once. The class of a construct is not a site of its own construct: the bridge calling itself, or
- * {@code TenantContext} reading its own thread-local, go with the class.
+ * once. The class of a construct is not a site of its own construct: {@code TenantContext} reading
+ * its own thread-local goes with the class.
  *
- * <p>A method reference names the type that declares the method, and both classes declare every
- * method they are called on, so the declaring type is the receiver and no class file needs to be
+ * <p>A method reference names the type that declares the method, and {@code TenantContext} declares
+ * every method it is called on, so the declaring type is the receiver and no class file needs to be
  * read for it. What the scan cannot see, so a reviewer reads it: a call made by reflection, a
- * listener that reaches the ambient tenant through a helper of its own rather than by calling one
- * of the two classes, a SpEL expression built at run time, and a query written in an XML or
+ * listener that reaches the ambient tenant through a helper of its own rather than by calling
+ * {@code TenantContext}, a SpEL expression built at run time, and a query written in an XML or
  * properties file.
  */
 final class V1TenantConstructCatalog {
 
   static final String TENANT_CONTEXT = "io.openaev.context.TenantContext";
-  static final String AMBIENT_TENANT_BRIDGE = "io.openaev.context.AmbientTenantBridge";
-  static final Set<String> CALLED_CLASSES = Set.of(TENANT_CONTEXT, AMBIENT_TENANT_BRIDGE);
+  static final Set<String> CALLED_CLASSES = Set.of(TENANT_CONTEXT);
 
   private static final String ENTITY_LISTENERS = "jakarta.persistence.EntityListeners";
 
@@ -91,8 +89,8 @@ final class V1TenantConstructCatalog {
   }
 
   /**
-   * The calls and method references the class makes on the two v1 classes, counted by source line:
-   * javac copies a {@code finally} block into every exit of its {@code try}, so one {@code
+   * The calls and method references the class makes on {@code TenantContext}, counted by source
+   * line: javac copies a {@code finally} block into every exit of its {@code try}, so one {@code
    * clearCurrentTenant()} written in a {@code finally} is two or three calls in the class file and
    * one line in the source. An access with no line number counts on its own.
    */
@@ -138,8 +136,8 @@ final class V1TenantConstructCatalog {
   }
 
   /**
-   * True when the listener, or a superclass of it among the scanned classes, calls one of the two
-   * v1 classes. A listener the scan did not import has no code to read and is not one.
+   * True when the listener, or a superclass of it among the scanned classes, calls {@code
+   * TenantContext}. A listener the scan did not import has no code to read and is not one.
    */
   static boolean isTenantListener(JavaClass listener, JavaClasses classes) {
     Optional<JavaClass> current =

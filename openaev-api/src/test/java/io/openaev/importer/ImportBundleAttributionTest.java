@@ -90,12 +90,11 @@ import org.springframework.transaction.annotation.Transactional;
  * One import request attributes every row it creates to one tenant: the request's write tenant.
  *
  * <p>On the non-prefixed route the write tenant comes from {@code X-Tenant-Ids} while the ambient
- * {@link TenantContext} stays on the default tenant. {@code documents} is attributed explicitly,
- * but the roots that are not activated yet (exercise, inject, payload) are stamped from the ambient
- * tenant, so without alignment a single import lands its document in the header tenant and its
- * parent in the default one. The ground truth is read through raw JDBC on the test connection,
- * which the statement inspector never rewrites: the rows held by any tenant other than the write
- * tenant must not change across the import, whatever the table.
+ * {@link TenantContext} stays on the default tenant. The import reads no ambient tenant: every row
+ * it creates, document, exercise, inject and payload alike, is attributed to the header tenant. The
+ * ground truth is read through raw JDBC on the test connection, which the statement inspector never
+ * rewrites: the rows held by any tenant other than the write tenant must not change across the
+ * import, whatever the table.
  *
  * <p>The bundle has no say in that tenant: a relationship to a tenant, on any resource, is ignored.
  *
@@ -151,11 +150,8 @@ class ImportBundleAttributionTest extends IntegrationTest {
     // import's write tenant), so the header selects B while the ambient tenant stays the default.
     tenantRepository.addUserToTenant(testUserHolder.get().getId(), Tenant.DEFAULT_TENANT_UUID);
     tenantB = tenantHelper.createTenantWithCurrentUser("import-bundle-b").getId();
-    // Onboarding leaves B on the test thread, and the request thread of the header route carries
-    // none: the ambient tenant must fall back to the default one here, both for the source rows
-    // composed below to land in the default tenant and for the imports to meet the ambient tenant
-    // a header-route request meets.
-    TenantContext.clearCurrentTenant();
+    // The ambient tenant of the test thread is the default one, as on the header route: a
+    // distractor that differs from the header tenant, which the import must ignore.
     assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 
@@ -168,7 +164,6 @@ class ImportBundleAttributionTest extends IntegrationTest {
     } catch (Exception e) {
       // best-effort cleanup: a missing object must not fail teardown
     }
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -233,7 +228,7 @@ class ImportBundleAttributionTest extends IntegrationTest {
         throws Exception {
       // Arrange: the source exercise stays in the default tenant, so an organization of the same
       // name exists there when the bundle is imported into B. The import looks organizations up by
-      // name through the ambient tenant filter only.
+      // name in the write tenant only.
       Organization organization = OrganizationFixture.createDefaultOrganisation();
       Exercise exercise =
           exerciseComposer
@@ -412,9 +407,6 @@ class ImportBundleAttributionTest extends IntegrationTest {
       // The provisioning rows of C are committed before the requests, as in production, so they
       // are not flushed inside the import's own scope.
       entityManager.flush();
-      // Creating C left it on the test thread: back to the default tenant before the requests.
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     }
 
     @Test
@@ -785,8 +777,6 @@ class ImportBundleAttributionTest extends IntegrationTest {
       // memberships (creating a tenant through the helper attaches its creator to it).
       tenantC = tenantHelper.createTenant("import-bundle-ref-c").getId();
       entityManager.flush();
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     }
 
     @Test

@@ -1,6 +1,5 @@
 package io.openaev.architecture.fixture;
 
-import io.openaev.context.AmbientTenantBridge;
 import io.openaev.context.TenantContext;
 import jakarta.persistence.EntityListeners;
 import java.util.function.Consumer;
@@ -58,12 +57,6 @@ public final class V1TenantConstructFixtures {
       } finally {
         TenantContext.clearCurrentTenant();
       }
-    }
-  }
-
-  public static class CallsTheBridge {
-    public String callIn(AmbientTenantBridge bridge, String tenantId) {
-      return bridge.callInTenant(tenantId, () -> "work");
     }
   }
 

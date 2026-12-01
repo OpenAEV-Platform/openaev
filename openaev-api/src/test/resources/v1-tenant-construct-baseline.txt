@@ -1,5 +1,5 @@
 # The production sites of the multi-tenancy v1 constructs, read by V1TenantConstructArchTest: the calls and
-# method references to TenantContext and AmbientTenantBridge, the @EntityListeners naming a listener that reads
+# method references to TenantContext, the @EntityListeners naming a listener that reads
 # the ambient tenant, and the SpEL expressions of a query that read it (#tenantContext).
 #
 # The v1 layer keeps the tenant of the request or of the job in a per-thread value that falls back to the
@@ -9,15 +9,11 @@
 # Format: <location> | <construct> | <count> | <what the site does with the ambient tenant>
 #   location   fully.qualified.Class#method for a call or a query (lambdas belong to the method that creates
 #              them, overloads are one site), the entity class for an @EntityListeners.
-#   construct  TenantContext.<method>, AmbientTenantBridge.<method>, @EntityListeners(<Listener>) or
+#   construct  TenantContext.<method>, @EntityListeners(<Listener>) or
 #              @Query(#tenantContext).
 #   count      source lines of the method holding a call or a reference to the construct, SpEL expressions of
 #              its query annotations, or 1 for a listener.
 #   why        at least six words.
 #
-# This list only shrinks. A removed site takes its line out and lowers BASELINE_SIZE in the same change; a new
-# site takes its tenant from an explicit scope rather than a line here.
-io.openaev.context.AmbientTenantBridge#callInTenantChecked | TenantContext.clearCurrentTenant | 1 | scope primitive bridges its explicit tenant to the ambient tenant and restores it
-io.openaev.context.AmbientTenantBridge#callInTenantChecked | TenantContext.getCurrentTenant | 2 | scope primitive bridges its explicit tenant to the ambient tenant and restores it
-io.openaev.context.AmbientTenantBridge#callInTenantChecked | TenantContext.hasCurrentTenant | 1 | scope primitive bridges its explicit tenant to the ambient tenant and restores it
-io.openaev.context.AmbientTenantBridge#callInTenantChecked | TenantContext.setCurrentTenant | 2 | scope primitive bridges its explicit tenant to the ambient tenant and restores it
+# This list is empty and BASELINE_SIZE pins it at 0: a new site takes its tenant from an explicit scope rather
+# than a line here.

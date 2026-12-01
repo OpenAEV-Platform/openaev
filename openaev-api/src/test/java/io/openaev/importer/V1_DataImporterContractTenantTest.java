@@ -50,7 +50,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.hibernate.Session;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -104,23 +103,15 @@ class V1_DataImporterContractTenantTest extends IntegrationTest {
         .thenReturn(false);
   }
 
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
-  }
-
   @Nested
   @DisplayName("Starter pack contract")
   class StarterPackContract {
 
     @Test
-    @DisplayName("given_nonDefaultTenantAndNoAmbientTenant_should_stampTheContractInThatTenant")
-    void given_nonDefaultTenantAndNoAmbientTenant_should_stampTheContractInThatTenant()
-        throws Exception {
-      // Arrange: the onboarding shape, a scope on tenant B and nothing on the thread.
+    @DisplayName("given_nonDefaultTenant_should_stampTheContractInThatTenant")
+    void given_nonDefaultTenant_should_stampTheContractInThatTenant() throws Exception {
+      // Arrange: the onboarding shape, a scope on tenant B.
       String tenantB = tenantHelper.createTenantWithCurrentUser("importer-starter-b").getId();
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
       JsonNode bundle =
           new ObjectMapper()
               .readTree(
@@ -144,13 +135,11 @@ class V1_DataImporterContractTenantTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("given_noAmbientTenant_should_stampTheContractInTheTenantOfTheScope")
-    void given_noAmbientTenant_should_stampTheContractInTheTenantOfTheScope() throws Exception {
-      // Arrange: the creation step on its own, with nothing on the thread to fall back on.
+    @DisplayName("given_scopeOnTenantB_should_stampTheContractInTheTenantOfTheScope")
+    void given_scopeOnTenantB_should_stampTheContractInTheTenantOfTheScope() throws Exception {
+      // Arrange: the creation step on its own.
       String tenantB = tenantHelper.createTenantWithCurrentUser("importer-stamp-b").getId();
       DefaultTenantScopeTestListener.setAmbientScope(entityManager, tenantB);
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
       JsonNode contractNode =
           new ObjectMapper()
               .readTree(
@@ -188,7 +177,6 @@ class V1_DataImporterContractTenantTest extends IntegrationTest {
       // tenants hold a payload with the bundle's external id, each behind its own contract.
       tenantHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);
       String tenantB = tenantHelper.createTenantWithCurrentUser("importer-external-b").getId();
-      TenantContext.clearCurrentTenant();
       String externalId = "external-" + UUID.randomUUID();
       Inject source = composeSourceInject(externalId);
       byte[] zip = exportedZip(source);
@@ -228,7 +216,6 @@ class V1_DataImporterContractTenantTest extends IntegrationTest {
       // Arrange: only the default tenant holds the payload; the simulation is B's.
       tenantHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);
       String tenantB = tenantHelper.createTenantWithCurrentUser("importer-external-only-b").getId();
-      TenantContext.clearCurrentTenant();
       String externalId = "external-" + UUID.randomUUID();
       Inject source = composeSourceInject(externalId);
       byte[] zip = exportedZip(source);
@@ -273,7 +260,6 @@ class V1_DataImporterContractTenantTest extends IntegrationTest {
       // the simulation is B's, which does not hold it.
       tenantHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);
       String tenantB = tenantHelper.createTenantWithCurrentUser("importer-argument-b").getId();
-      TenantContext.clearCurrentTenant();
       Document document = DocumentFixture.getDocumentJpeg();
       document.setName("importer-argument-" + UUID.randomUUID());
       document.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
@@ -302,7 +288,6 @@ class V1_DataImporterContractTenantTest extends IntegrationTest {
       // Arrange: the same platform round trip, the document already lives in B
       tenantHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);
       String tenantB = tenantHelper.createTenantWithCurrentUser("importer-argument-kept-b").getId();
-      TenantContext.clearCurrentTenant();
       Document document = DocumentFixture.getDocumentJpeg();
       document.setName("importer-argument-" + UUID.randomUUID());
       document.setTenant(new Tenant(tenantB));
@@ -333,7 +318,7 @@ class V1_DataImporterContractTenantTest extends IntegrationTest {
     void given_contractOnlyInTheWriteTenantAndAnotherAmbientTenant_should_keepTheStep()
         throws Exception {
       // Arrange: the import writes into B, whose contract the step references by id, while the
-      // ambient tenant of the thread is the default one (the non-prefixed route).
+      // ambient tenant of the thread is the default one: a distractor the import must ignore.
       String tenantB = tenantHelper.createTenantWithCurrentUser("importer-step-b").getId();
       String contractInB = composeContract(tenantB, "external-" + UUID.randomUUID());
       DefaultTenantScopeTestListener.setAmbientScope(entityManager, tenantB);
@@ -371,7 +356,6 @@ class V1_DataImporterContractTenantTest extends IntegrationTest {
       // the payload alone because B registers no payload-capable injector.
       tenantHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);
       String tenantB = tenantHelper.createTenantWithCurrentUser("importer-no-contract-b").getId();
-      TenantContext.clearCurrentTenant();
       Inject source = composeSourceInject("external-" + UUID.randomUUID());
       byte[] zip = exportedZip(source);
       String exerciseId = saveExercise(tenantB);

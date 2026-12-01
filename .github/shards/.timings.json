@@ -1083,10 +1083,6 @@
     "seconds": 1.45,
     "tests": 1
   },
-  "io.openaev.context.AmbientTenantBridgeTest": {
-    "seconds": 2.45,
-    "tests": 6
-  },
   "io.openaev.context.CanAccessTenantFunctionTest": {
     "seconds": 1.97,
     "tests": 10

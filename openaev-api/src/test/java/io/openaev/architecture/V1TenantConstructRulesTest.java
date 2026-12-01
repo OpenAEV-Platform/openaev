@@ -7,7 +7,6 @@ import com.tngtech.archunit.core.importer.ClassFileImporter;
 import io.openaev.architecture.V1TenantConstructArchTest.Scan;
 import io.openaev.architecture.V1TenantConstructCatalog.Site;
 import io.openaev.architecture.fixture.V1TenantConstructFixtures;
-import io.openaev.architecture.fixture.V1TenantConstructFixtures.CallsTheBridge;
 import io.openaev.architecture.fixture.V1TenantConstructFixtures.ChecksTheAmbientTenantInsideANestedLambda;
 import io.openaev.architecture.fixture.V1TenantConstructFixtures.ClearsTheAmbientTenantInAFinally;
 import io.openaev.architecture.fixture.V1TenantConstructFixtures.ClearsTheAmbientTenantInsideALambda;
@@ -17,7 +16,6 @@ import io.openaev.architecture.fixture.V1TenantConstructFixtures.SetsTheAmbientT
 import io.openaev.architecture.fixture.V1TenantConstructFixtures.StampedByASubclassEntity;
 import io.openaev.architecture.fixture.V1TenantConstructFixtures.StampedEntity;
 import io.openaev.architecture.fixture.V1TenantConstructFixtures.StampsFromTheAmbientTenant;
-import io.openaev.context.AmbientTenantBridge;
 import io.openaev.context.TenantContext;
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
@@ -186,8 +184,6 @@ class V1TenantConstructRulesTest {
                           "TenantContext.clearCurrentTenant"),
                       1),
                   Map.entry(
-                      call(CallsTheBridge.class, "callIn", "AmbientTenantBridge.callInTenant"), 1),
-                  Map.entry(
                       call(
                           StampsFromTheAmbientTenant.class,
                           "stamp",
@@ -234,23 +230,20 @@ class V1TenantConstructRulesTest {
     }
 
     @Test
-    @DisplayName("given the two v1 classes, should not count their calls on themselves")
-    void given_theTwoV1Classes_should_notCountTheirCallsOnThemselves() {
+    @DisplayName("given TenantContext next to a caller, should not count its calls on itself")
+    void given_tenantContextNextToACaller_should_notCountItsCallsOnItself() {
       // Arrange
-      JavaClasses v1Classes =
-          new ClassFileImporter().importClasses(TenantContext.class, AmbientTenantBridge.class);
+      JavaClasses classes =
+          new ClassFileImporter().importClasses(TenantContext.class, ReadsTheAmbientTenant.class);
 
       // Act
-      Map<Site, Integer> sites = V1TenantConstructCatalog.sites(v1Classes);
+      Map<Site, Integer> sites = V1TenantConstructCatalog.sites(classes);
 
       // Assert
-      assertThat(sites.keySet())
-          .isNotEmpty()
-          .allSatisfy(
-              site -> {
-                assertThat(site.location()).startsWith(AmbientTenantBridge.class.getName());
-                assertThat(site.construct()).startsWith("TenantContext.");
-              });
+      assertThat(sites)
+          .containsExactlyEntriesOf(
+              Map.of(
+                  call(ReadsTheAmbientTenant.class, "read", "TenantContext.getCurrentTenant"), 1));
     }
   }
 

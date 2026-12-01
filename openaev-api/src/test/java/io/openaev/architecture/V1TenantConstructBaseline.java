@@ -20,8 +20,8 @@ import java.util.regex.Pattern;
  * <ul>
  *   <li>{@code location}: {@code fully.qualified.Class#method}, or the entity class for an
  *       {@code @EntityListeners};
- *   <li>{@code construct}: {@code TenantContext.<method>}, {@code AmbientTenantBridge.<method>},
- *       {@code @EntityListeners(<Listener>)} or {@code @<Annotation>(#tenantContext)};
+ *   <li>{@code construct}: {@code TenantContext.<method>}, {@code @EntityListeners(<Listener>)} or
+ *       {@code @<Annotation>(#tenantContext)};
  *   <li>{@code count}: the number of source lines of the method holding a call or a method
  *       reference to that construct, or of tenant SpEL expressions in its annotations, 1 for a
  *       listener, at least 1, so a call added to a listed method on a new line, or removed from it,
@@ -40,7 +40,7 @@ final class V1TenantConstructBaseline {
 
   private static final Pattern CONSTRUCT =
       Pattern.compile(
-          "(?:TenantContext|AmbientTenantBridge)\\.[\\w$]+"
+          "TenantContext\\.[\\w$]+"
               + "|@EntityListeners\\([A-Z][\\w$]*\\)"
               + "|@[A-Z][\\w$]*\\(#tenantContext\\)");
 
