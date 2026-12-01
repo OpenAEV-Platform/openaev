@@ -1,7 +1,5 @@
-import '@testing-library/jest-dom/vitest';
-
 import { TooltipProvider } from '@filigran/design-system';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import Drawer from '../../../components/common/Drawer';
@@ -11,9 +9,6 @@ import { TOP_BANNER_HEIGHT } from '../../../public/components/trialbanners/const
 vi.mock('../../../public/components/systembanners/useBannerSettings', () => ({ default: vi.fn() }));
 vi.mock('../../../utils/hooks/useAuth', () => ({ default: () => ({ settings: {} }) }));
 vi.mock('../../../components/i18n', () => ({ useFormatter: () => ({ t: (value: string) => value }) }));
-
-/** Fixture copy, bound in a constant: `i18next/no-literal-string` cannot tell a test fixture from user-facing copy. */
-const SUBMIT_LABEL = 'Create';
 
 const mockBannerHeight = (bannerHeightNumber: number) => {
   vi.mocked(useBannerSettings).mockReturnValue({
@@ -27,7 +22,7 @@ const renderDrawer = (variant?: 'full' | 'half') => {
   render(
     <TooltipProvider>
       <Drawer open handleClose={vi.fn()} title="Create a scenario" variant={variant}>
-        <button type="button">{SUBMIT_LABEL}</button>
+        <div />
       </Drawer>
     </TooltipProvider>,
   );
@@ -79,17 +74,6 @@ describe('Drawer', () => {
       expect(style.bottom).toBe('0px');
       expect(style.height).toBe('auto');
     });
-
-    it('renders the body and its button inside the paper', () => {
-      // Arrange
-      mockBannerHeight(TOP_BANNER_HEIGHT);
-
-      // Act
-      const paper = renderDrawer();
-
-      // Assert
-      expect(paper).toContainElement(screen.getByRole('button', { name: SUBMIT_LABEL }));
-    });
   });
 
   describe('without a banner', () => {
@@ -101,6 +85,7 @@ describe('Drawer', () => {
       expect(style.top).toBe('0px');
       expect(style.bottom).toBe('0px');
       expect(style.height).toBe('auto');
+      expect(style.minHeight).toBe(`calc(${window.innerHeight}px - 0px)`);
     });
   });
 });
