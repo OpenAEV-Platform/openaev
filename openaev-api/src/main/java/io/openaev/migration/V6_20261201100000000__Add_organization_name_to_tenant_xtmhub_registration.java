@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
  * the field answers.
  */
 @Component
-public class V6_20261130100000000__Add_organization_name_to_tenant_xtmhub_registration
+public class V6_20261201100000000__Add_organization_name_to_tenant_xtmhub_registration
     extends BaseJavaMigration {
 
   @Override
