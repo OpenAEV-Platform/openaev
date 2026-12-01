@@ -242,7 +242,25 @@ day 1 (otherwise: a delay of 5 minutes).
 
 `injects_assets`, `injects_expectations`, the expectation traces and `agents` reference `assets` with
 `ON DELETE CASCADE`: deleting the endpoints erases the test's results. "Destroy lab" tags them
-`lab-destroyed`; their agents go inactive by themselves. Cleaning them up later is a product question (§12).
+`lab-destroyed` and **sets their agents `INACTIVE`**. Cleaning them up later is a product question (§12).
+
+**Why set the agents inactive**: `agents.agent_status` (`ACTIVE`, `INACTIVE`) is stored, not computed. Only
+`AgentInactivityMonitorJob` sets `INACTIVE`, every 5 minutes, for agents silent for 1 hour
+(`Agent.ACTIVE_THRESHOLD_MILLIS`, a constant). Without it, a destroyed lab shows active agents for up to an
+hour, and an inject that still targets them waits for an implant that will never run. An inactive agent is
+skipped at execution with a terminal `AGENT_INACTIVE` trace (`ExecutionExecutorService`), so the test does
+not hang.
+
+- **Reuse `INACTIVE`**, no new status: it is the true state (no heartbeat will come), and the `lab-destroyed`
+  tag says why. A `DESTROYED` value would need a migration, the front, the Elasticsearch mapping and the
+  XtmOne health counts that read `INACTIVE`.
+- **How**: in the same transaction as the tag, the injector loads the agents of the lab's endpoints and sets
+  their status, as the job does (`agentRepository.saveAll`), without the job's "coverage gap" audit event:
+  the agent was removed on purpose.
+- **If a VM comes back** and registers to the same endpoint, its registration sets the agent `ACTIVE` again
+  (`EndpointService.register`).
+- **No API sets an agent's status today**: the demo script writes it in the dev database. Iteration 3 needs
+  one, since a cloud provider deletes VMs outside the platform too.
 
 ### 5.6 Mark every lab run as a dry run
 

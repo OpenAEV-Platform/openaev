@@ -127,7 +127,11 @@ The VMs are gone. In the platform:
 
 - the results of `[dry-run] …` are still there;
 - `lab-demo-1` and `lab-demo-2` are still in Assets > Endpoints, tagged `lab-destroyed`, their agents
-  turning inactive: **deleting them would delete the results** (tech design §5.5);
+  **inactive**: **deleting them would delete the results** (tech design §5.5). No API sets an agent's
+  status, so `destroy` writes it in the platform's database, through `docker` or `podman`: in every running
+  Postgres container, or in `DB_CONTAINER` when set (the update matches the lab's endpoint ids only, and
+  prints the container it changed). Without it, the platform marks them inactive one hour after their last
+  heartbeat;
 - the asset group **Lab demo** is empty again: the next `create demo` fills it with the new VMs only.
 
 ### 7. Close (30 s)
@@ -160,3 +164,4 @@ ls ~/.oaev-lab           # what each lab created (asset group id, atomic testing
 | `TENANT` | the default tenant | Where the lab's endpoints, group and test live |
 | `MAX_VMS` | `3` | Lab VMs allowed on this machine |
 | `TOKEN` | `OPENAEV_ADMIN_TOKEN` from `openaev-dev/.env` | Admin API token |
+| `DB_CONTAINER` | every running Postgres container | The platform's database, where `destroy` marks agents inactive |

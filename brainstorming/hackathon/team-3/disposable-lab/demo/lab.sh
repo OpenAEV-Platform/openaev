@@ -31,6 +31,9 @@ esac
 TENANT="${TENANT:-2cffad3a-0001-4078-b0e2-ef74274022c3}"
 MAX_VMS="${MAX_VMS:-3}"
 STATE_DIR="${STATE_DIR:-$HOME/.oaev-lab}"
+# The platform's database container, used only to mark destroyed agents inactive. Default: every running
+# Postgres container (the update matches the lab's endpoint ids, which exist in one database only).
+DB_CONTAINER="${DB_CONTAINER:-}"
 # Falls back to OPENAEV_ADMIN_TOKEN in openaev-dev/.env (gitignored, per developer).
 if [ -z "${TOKEN:-}" ]; then
   ENV_FILE="$(dirname "$0")/../../../../../openaev-dev/.env"
@@ -71,7 +74,7 @@ vm_delete() {
 
 vm_list() {
   case "$PROVIDER" in
-    lima) limactl list --format '{{.Name}}' ;;
+    lima) limactl list --format '{{.Name}}' 2>/dev/null ;;
     multipass) multipass list --format csv | tail -n +2 | cut -d, -f1 ;;
   esac | grep "^$1" || true
 }
@@ -101,6 +104,25 @@ lab_endpoints() {
   api POST /endpoints/search "$(jq -n --arg p "lab-$1-" '{page: 0, size: 100, filterGroup: {mode: "and",
     filters: [{id: "lab", key: "asset_hostname", mode: "or", operator: "starts_with", values: [$p]}]}}')" \
     | jq '.content'
+}
+
+# No API sets an agent's status, so this writes it in the dev database, as "Destroy lab" will in the
+# backend (tech design §5.5). Without it, AgentInactivityMonitorJob marks them inactive only after 1 hour.
+agents_inactive() {
+  local ids="$1" cli list sql db updated done=0
+  cli="$(command -v docker || command -v podman || true)"
+  [ -n "$cli" ] || { echo "  skipped: no docker or podman; the agents turn inactive within the hour"; return 0; }
+  list="$(printf "'%s'," $ids)"
+  sql="UPDATE agents SET agent_status = 'INACTIVE', agent_updated_at = now()
+    WHERE agent_status = 'ACTIVE' AND agent_asset IN (${list%,}) RETURNING agent_id"
+  for db in ${DB_CONTAINER:-$("$cli" ps --format '{{.Names}} {{.Image}}' | awk '$2 ~ /postgres/ { print $1 }')}; do
+    updated="$("$cli" exec "$db" sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -qtA -c "$1"' sh "$sql" \
+      2>/dev/null | sed '/^$/d' || true)"
+    [ -n "$updated" ] || continue
+    printf '%s\n' "$updated" | sed "s/^/  agent /; s/\$/ inactive (database $db)/"
+    done=1
+  done
+  [ "$done" = 1 ] || echo "  no active agent updated (already inactive, or set DB_CONTAINER to the platform's database)"
 }
 
 # -- State: what a step creates and a later step needs --
@@ -295,6 +317,8 @@ cmd_destroy() {
     api PUT /assets/bulk "$(printf '%s\n' "$ids" | jq -R . | jq -s --arg t "$destroyed_tag" \
       '{asset_ids_to_process: ., asset_tags_to_add: [$t]}')" >/dev/null
     printf '%s\n' "$ids" | sed 's/^/  /'
+    title "Marking their agents inactive: no heartbeat will ever come"
+    agents_inactive "$ids"
   fi
 
   title "Deleting the VMs"
