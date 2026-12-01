@@ -62,7 +62,7 @@ type,definition,color,order
 TLP,TLP:AMBER,#ffc107,3
 ```
 
-- Columns are `type`, `definition`, `color`, `order`. On import they are read by header name (case-insensitive, trimmed), so column order does not matter and unknown extra columns are ignored. Export writes them in this order, through `MarkingDefinitionCsvRow` (`@CsvBindByName` + `@CsvBindByPosition`, all `String`, like `InjectorContractExport`).
+- Columns are `type`, `definition`, `color`, `order`. On import they are read by header name (case-insensitive, trimmed), so column order does not matter and unknown extra columns are ignored. Export writes them in this order, through `MarkingDefinitionImportExport` (`@CsvBindByName` + `@CsvBindByPosition`, all `String`, like `InjectorContractExport`).
 - `type` and `definition` are normalized exactly as `create` does (trim, upper case), after the D11 un-neutralisation.
 - `color` is a required hex colour. Check how `MarkingDefinitionForm` validates colour and apply the same rule server-side.
 - `order` is an integer `>= 0`, a string of digits. The check is made on the text; `3.5`, `abc` or `-1` are `INVALID_ORDER`.
@@ -150,7 +150,7 @@ Package `io.openaev.api.marking_definition` and `io.openaev.service.marking_defi
   ```
 
   The filename prefix is `MarkingDefinitions`, so `buildExportCsvFilename` gives `MarkingDefinitions<yyyyMMddHHmm>.csv`, the convention of the other exports.
-- `MapperService.getMarkingDefinitionsToExport(TxCtx ctx, SearchPaginationInput input)`: resolves the tenant with `writeScopeResolver.tenantForWrite(ctx, null)` (as the import and `MarkingDefinitionApi#create` do: one tenant, an ambiguous multi-tenant scope is refused with a 400), calls `markingDefinitionService.exportAll(ctx, tenantId, input)` and maps each entity to `MarkingDefinitionCsvRow` through the mapper of 6.4, which applies the D11 neutralisation.
+- `MapperService.getMarkingDefinitionsToExport(TxCtx ctx, SearchPaginationInput input)`: resolves the tenant with `writeScopeResolver.tenantForWrite(ctx, null)` (as the import and `MarkingDefinitionApi#create` do: one tenant, an ambiguous multi-tenant scope is refused with a 400), calls `markingDefinitionService.exportAll(ctx, tenantId, input)` and maps each entity to `MarkingDefinitionImportExport` through the mapper of 6.4, which applies the D11 neutralisation.
 - `MapperApi` guard: `MapperApi#exportMappersCsv` and `#importEndpoints` forward a client-supplied `csvType` under `ResourceType.MAPPER`, so without a guard `?csvType=MARKING_DEFINITIONS` would export or create markings with only the mapper capability, bypassing D7. The same hole already exists for `INJECTOR_CONTRACTS`: `?csvType=INJECTOR_CONTRACTS` exports the threat arsenal with only the mapper READ, bypassing the `THREAT_ARSENAL` READ of `ThreatArsenalApiExporter#exportCsv`. One guard covers both: a constant `Set<CsvType> TYPES_WITH_DEDICATED_API = Set.of(INJECTOR_CONTRACTS, MARKING_DEFINITIONS)` in `MapperApi`, and both endpoints reject a type of the set with a `BadRequestException` ("This CSV type is handled by its own API") before calling `MapperService`. This is safe for the existing callers: the frontend's threat arsenal list passes its own export function (`exportThreatArsenalCsvMapper`, URL `.../threat_arsenal/export/csv`), so nothing in the frontend calls the mapper endpoint with `INJECTOR_CONTRACTS`, and `INJECTOR_CONTRACTS` has no import case anyway. The dedicated endpoints are the only way to reach those two cases, under their own capabilities.
 - New dependencies of `MapperService`: `MarkingDefinitionService` (export and import) and `UserService` (the caller's id for the import clearance check, as `MarkingDefinitionApi#create` passes it to the service). Check there is no circular dependency (neither the marking service nor `UserService` may depend on `MapperService`).
 - `MapperService.exportCsv` is not modified. Its error handling is the existing one: `exportMappersCsv` wraps any failure in `RuntimeException("Error during export CSV")`, returned without the cause.
@@ -174,7 +174,7 @@ Package `io.openaev.api.marking_definition` and `io.openaev.service.marking_defi
 
 - A service never returns an API DTO (`backend.instructions.md`), so the shared report is two layers (not in the marking package, D9). Service side, `io.openaev.service.import_report`: records `ImportResult` and `ImportResultRow`, enum `ImportRowStatus`, no annotation. API side, `io.openaev.api.import_report`: DTO records `ImportReport` and `ImportReportRow` in `dto/` with the `@JsonProperty` names of section 5, and `ImportReportMapper.toReport(ImportResult)`. Marking keeps only its own enum of reason codes, `MarkingDefinitionImportRowReason` (in `io.openaev.service.marking_definition`, since the service produces it), whose `name()` goes into the row's reason. No tenant id.
 - The generic model must stay free of any marking type, so the next import (endpoints, mappers, ...) can return it as is. The import endpoint returns `ImportReport`.
-- Export row: class `MarkingDefinitionCsvRow` in `io.openaev.api.marking_definition.dto` (new DTOs follow the `dto/` convention of `backend.instructions.md`; the existing marking DTOs are still in `form/`) (a `@Data` class with opencsv annotations, like `EndpointExportImport` and `InjectorContractExport`; a record does not fit opencsv bean binding here). Fields `type`, `definition`, `color`, `order` (all `String`).
+- Export row: class `MarkingDefinitionImportExport` in `io.openaev.api.marking_definition.dto` (new DTOs follow the `dto/` convention of `backend.instructions.md`; the existing marking DTOs are still in `form/`) (a `@Data` class with opencsv annotations, like `EndpointExportImport` and `InjectorContractExport`; a record does not fit opencsv bean binding here). Fields `type`, `definition`, `color`, `order` (all `String`).
 - `MarkingDefinitionMapper`: add `toCsvRow(MarkingDefinition)`, which applies the D11 neutralisation (one private static helper, tested alone).
 
 ### 6.5 Controller: `MarkingDefinitionApi`
@@ -210,7 +210,7 @@ To change:
 
 ## 8) Open points (not blocking the plan)
 
-Follow-up, separate issue: OpenCTI compatibility (file shape, columns). The `MarkingRow` boundary (D6) keeps that change local to the parser and `MarkingDefinitionCsvRow`.
+Follow-up, separate issue: OpenCTI compatibility (file shape, columns). The `MarkingRow` boundary (D6) keeps that change local to the parser and `MarkingDefinitionImportExport`.
 
 ## 9) Tests
 

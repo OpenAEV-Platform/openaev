@@ -141,7 +141,7 @@ public class MapperApi extends RestBehavior {
       @RequestParam CsvType csvType,
       @RequestBody @Valid final SearchPaginationInput input,
       HttpServletResponse response) {
-    mapperService.exportMappersCsv(csvType, input, response);
+    mapperService.exportMappersCsv(csvType, input, ctx, response);
   }
 
   @PostMapping("/import")

@@ -18,6 +18,8 @@ import com.opencsv.CSVReader;
 import com.opencsv.CSVReaderBuilder;
 import com.opencsv.bean.ColumnPositionMappingStrategy;
 import com.opencsv.bean.CsvToBean;
+import io.openaev.api.marking_definition.MarkingDefinitionMapper;
+import io.openaev.api.marking_definition.dto.MarkingDefinitionImportExport;
 import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
@@ -35,6 +37,7 @@ import io.openaev.rest.mapper.form.*;
 import io.openaev.rest.tag.TagService;
 import io.openaev.rest.tag.form.TagCreateInput;
 import io.openaev.rest.tag.form.TagExportImport;
+import io.openaev.service.marking_definition.MarkingDefinitionService;
 import io.openaev.utils.CopyObjectListUtils;
 import io.openaev.utils.CsvExportUtils;
 import io.openaev.utils.CsvType;
@@ -68,6 +71,7 @@ public class MapperService {
   private final InjectorContractRepository injectorContractRepository;
   private final EndpointRepository endpointRepository;
   private final EndpointService endpointService;
+  private final MarkingDefinitionService markingDefinitionService;
   private final TenantWriteScopeResolver writeScopeResolver;
   private final UserService userService;
 
@@ -341,12 +345,13 @@ public class MapperService {
    *
    * @param csvType used to know which entity list we want to export
    * @param input used to know which filter we want to apply to get the entity list to export
+   * @param ctx TODO : Change that
    * @param response used to return the file
    */
   public void exportMappersCsv(
-      CsvType csvType, SearchPaginationInput input, HttpServletResponse response) {
+      CsvType csvType, SearchPaginationInput input, TxCtx ctx, HttpServletResponse response) {
     CsvExportConfig<?> exportConfig = resolveCsvExportConfig(csvType);
-    exportMappersCsv(exportConfig, input, response);
+    exportMappersCsv(exportConfig, input, ctx, response);
   }
 
   private CsvExportConfig<?> resolveCsvExportConfig(CsvType csvType) {
@@ -367,12 +372,15 @@ public class MapperService {
   }
 
   private <T> void exportMappersCsv(
-      CsvExportConfig<T> exportConfig, SearchPaginationInput input, HttpServletResponse response) {
+      CsvExportConfig<T> exportConfig,
+      SearchPaginationInput input,
+      TxCtx ctx,
+      HttpServletResponse response) {
     try {
       CsvExportUtils.write(
           response,
           exportConfig.filenamePrefix(),
-          exportConfig.exporter().export(input),
+          exportConfig.exporter().export(input, ctx),
           exportConfig.exportClass());
     } catch (Exception e) {
       throw new RuntimeException("Error during export CSV", e);
@@ -384,14 +392,15 @@ public class MapperService {
 
   @FunctionalInterface
   private interface CsvExporter<T> {
-    List<T> export(SearchPaginationInput input) throws Exception;
+    List<T> export(SearchPaginationInput input, TxCtx ctx) throws Exception;
   }
 
-  private List<EndpointExportImport> getEndpointsToExport(SearchPaginationInput input)
+  private List<EndpointExportImport> getEndpointsToExport(SearchPaginationInput input, TxCtx ctx)
       throws JsonProcessingException {
     Specification<Endpoint> filterSpecifications = computeFilterGroupJpa(input.getFilterGroup());
     filterSpecifications = filterSpecifications.and(computeSearchJpa(input.getTextSearch()));
     List<Endpoint> endpointsToProcess = endpointRepository.findAll(filterSpecifications);
+    List<MarkingDefinition> markingDefinitions = markingDefinitionService.listAssignable(ctx);
     List<EndpointExportImport> exports = new ArrayList<>();
     EndpointExportImport endpointExport;
     for (Endpoint endpoint : endpointsToProcess) {
@@ -413,12 +422,30 @@ public class MapperService {
       endpointExport.setSubcategory(endpoint.getSubcategory());
       endpointExport.setUrl(endpoint.getUrl());
       endpointExport.setInternetFacing(endpoint.getInternetFacing());
+      endpointExport.setMarkingDefinitions(
+          objectMapper.writeValueAsString(
+              getEndpointMarkings(endpoint.getMarkingIds(), markingDefinitions)));
       exports.add(endpointExport);
     }
     return exports;
   }
 
-  private List<InjectorContractExport> getInjectorContractsToExport(SearchPaginationInput input) {
+  private Set<MarkingDefinitionImportExport> getEndpointMarkings(
+      String[] markingIds, List<MarkingDefinition> markingDefinitions) {
+    Set<MarkingDefinitionImportExport> markings = new HashSet<>();
+    if (markingIds != null && markingIds.length > 0) {
+      List<String> ids = Arrays.asList(markingIds);
+      for (MarkingDefinition markingDef : markingDefinitions) {
+        if (ids.contains(markingDef.getId())) {
+          markings.add(MarkingDefinitionMapper.toCsvExport(markingDef));
+        }
+      }
+    }
+    return markings;
+  }
+
+  private List<InjectorContractExport> getInjectorContractsToExport(
+      SearchPaginationInput input, TxCtx ctx) {
     SearchPaginationInput translated = ThreatArsenalFilterUtils.translateSearchInput(input);
     Specification<InjectorContract> filterSpecifications =
         computeFilterGroupJpa(translated.getFilterGroup());
@@ -622,6 +649,19 @@ public class MapperService {
         endpoint.setUrl(endpointExportImport.getUrl().trim());
       }
       endpoint.setInternetFacing(endpointExportImport.getInternetFacing());
+
+      //      List<MarkingDefinition> markingDefinitionsForCreation = new ArrayList<>();
+      //      Set<MarkingDefinitionImportExport> endpointExportImportMarkingDefinitions =
+      //              objectMapper.readValue(endpointExportImport.getTags(), new TypeReference<>()
+      // {});
+      //      for (MarkingDefinitionImportExport markingDefinition :
+      // endpointExportImportMarkingDefinitions) {
+      //        Markin tagCreateInput = new TagCreateInput();
+      //        tagCreateInput.setName(tag.getName());
+      //        tagCreateInput.setColor(tag.getColor());
+      //        markingDefinitionsForCreation.add(this.tagService.upsertTag(ctx, tagCreateInput));
+      //      }
+
       // CSV import writes into the tenant the request selected: createEndpoint takes the tenant as
       // a required argument, resolved from the request scope. tenantForWrite refuses an ambiguous
       // multi-tenant scope with a 400.
