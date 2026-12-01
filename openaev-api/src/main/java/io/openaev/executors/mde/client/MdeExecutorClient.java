@@ -1,8 +1,12 @@
 package io.openaev.executors.mde.client;
 
+import static io.openaev.executors.utils.ExecutorUtils.EDR_LOGGED_BODY_LIMIT;
 import static io.openaev.executors.utils.ExecutorUtils.EDR_QUERY_TIMEOUT;
 import static io.openaev.executors.utils.ExecutorUtils.EDR_SEND_TIMEOUT;
+import static io.openaev.executors.utils.ExecutorUtils.edrHttpClient;
+import static io.openaev.executors.utils.ExecutorUtils.failOnErrorStatus;
 import static io.openaev.integration.impl.executors.mde.MdeExecutorIntegration.MDE_EXECUTOR_NAME;
+import static org.apache.commons.lang3.StringUtils.abbreviate;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -32,6 +36,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.hc.client5.http.ClientProtocolException;
@@ -39,7 +44,6 @@ import org.apache.hc.client5.http.classic.methods.HttpGet;
 import org.apache.hc.client5.http.classic.methods.HttpPost;
 import org.apache.hc.client5.http.entity.UrlEncodedFormEntity;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
-import org.apache.hc.core5.http.HttpStatus;
 import org.apache.hc.core5.http.NameValuePair;
 import org.apache.hc.core5.http.io.entity.EntityUtils;
 import org.apache.hc.core5.http.io.entity.StringEntity;
@@ -59,6 +63,7 @@ public class MdeExecutorClient {
   private static final String MACHINE_ACTIONS_URI = "/machineactions";
   private static final String ADVANCED_QUERIES_URI = "/advancedqueries/run";
   private static final String ACTIVE_REQUEST_ALREADY_EXISTS = "ActiveRequestAlreadyExists";
+  private static final Pattern ERROR_CODE_FORMAT = Pattern.compile("[A-Za-z0-9_.-]{1,64}");
 
   /**
    * MDE {@code onboardingStatus} of a device that actually runs the Defender sensor and can execute
@@ -314,7 +319,7 @@ public class MdeExecutorClient {
 
   private String get(@NotBlank final String uri, Timeout timeout) throws IOException {
     ensureValidToken();
-    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom(timeout)) {
+    try (CloseableHttpClient httpClient = edrHttpClient(httpClientFactory, timeout)) {
       HttpGet httpGet = new HttpGet(config.getApiUrl() + uri);
       httpGet.addHeader("Authorization", "Bearer " + token);
       httpGet.addHeader("Accept", "application/json");
@@ -329,9 +334,13 @@ public class MdeExecutorClient {
             // same pattern). Values are inlined so the code/body survive log pipelines that drop
             // structured SLF4J arguments.
             if (code < 200 || code >= 300) {
-              String safeBody =
-                  respBody.length() > 500 ? respBody.substring(0, 500) + "…(truncated)" : respBody;
-              log.error("MDE API GET " + uri + " failed: HTTP " + code + " body=" + safeBody);
+              log.error(
+                  "MDE API GET "
+                      + uri
+                      + " failed: HTTP "
+                      + code
+                      + " body="
+                      + abbreviate(respBody, EDR_LOGGED_BODY_LIMIT));
             }
             return respBody;
           });
@@ -344,7 +353,7 @@ public class MdeExecutorClient {
       @NotBlank final String uri, @NotNull final Map<String, Object> body, Timeout timeout)
       throws IOException {
     ensureValidToken();
-    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom(timeout)) {
+    try (CloseableHttpClient httpClient = edrHttpClient(httpClientFactory, timeout)) {
       HttpPost httpPost = new HttpPost(config.getApiUrl() + uri);
       httpPost.addHeader("Authorization", "Bearer " + token);
       httpPost.addHeader("Content-Type", "application/json");
@@ -361,25 +370,19 @@ public class MdeExecutorClient {
             // The values are inlined in the message (not SLF4J placeholders) so the HTTP code and
             // MDE error body remain visible in log pipelines that drop structured arguments.
             if (code < 200 || code >= 300) {
-              // MDE error responses carry a short structured error (code/message), not the request
-              // body, but truncate defensively so an unexpectedly large or reflective body is never
-              // dumped wholesale into logs.
-              String safeBody =
-                  respBody.length() > 500
-                      ? respBody.substring(0, 500) + "...(truncated)"
-                      : respBody;
               String failure =
-                  "MDE API POST " + uri + " failed: HTTP " + code + " body=" + safeBody;
-              if (isBusy(code, respBody)) {
+                  "MDE API POST "
+                      + uri
+                      + " failed: HTTP "
+                      + code
+                      + " body="
+                      + abbreviate(respBody, EDR_LOGGED_BODY_LIMIT);
+              String errorCode = errorCode(respBody);
+              // MDE runs one Live Response session per device.
+              if (ACTIVE_REQUEST_ALREADY_EXISTS.equals(errorCode)) {
                 throw new ExecutorBusyException(failure, MDE_EXECUTOR_NAME);
               }
-              if (code < 500) {
-                throw new ExecutorRefusedException(
-                    "refused the call (HTTP " + (code + " " + errorCode(respBody)).trim() + ")",
-                    failure,
-                    MDE_EXECUTOR_NAME);
-              }
-              throw new ExecutorException(failure, MDE_EXECUTOR_NAME);
+              failOnErrorStatus(code, errorCode, failure, MDE_EXECUTOR_NAME);
             }
             return respBody;
           });
@@ -388,16 +391,12 @@ public class MdeExecutorClient {
     }
   }
 
-  // MDE runs one Live Response session per device and allows 10 calls per minute.
-  private boolean isBusy(int code, String body) {
-    return code == HttpStatus.SC_TOO_MANY_REQUESTS
-        || ACTIVE_REQUEST_ALREADY_EXISTS.equals(errorCode(body));
-  }
-
   // The short code of an MDE error, such as DisallowedOperation; empty when the body has none.
+  // It is shown on the inject, and a proxy in front of the API can answer any text.
   private String errorCode(String body) {
     try {
-      return objectMapper.readTree(body).path("error").path("code").asText();
+      String code = objectMapper.readTree(body).path("error").path("code").asText();
+      return ERROR_CODE_FORMAT.matcher(code).matches() ? code : "";
     } catch (JsonProcessingException e) {
       return "";
     }
@@ -416,7 +415,7 @@ public class MdeExecutorClient {
 
   private void authenticate() throws IOException {
     String tokenUrl = config.getAuthUrl() + "/" + config.getAzureTenantId() + "/oauth2/v2.0/token";
-    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom(EDR_SEND_TIMEOUT)) {
+    try (CloseableHttpClient httpClient = edrHttpClient(httpClientFactory, EDR_SEND_TIMEOUT)) {
       HttpPost httpPost = new HttpPost(tokenUrl);
       httpPost.addHeader("Content-Type", "application/x-www-form-urlencoded");
       List<NameValuePair> params = new ArrayList<>();

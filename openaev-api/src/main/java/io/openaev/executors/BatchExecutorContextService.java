@@ -5,6 +5,7 @@ import io.openaev.database.model.Agent;
 import io.openaev.database.model.Inject;
 import io.openaev.executors.exception.ExecutorBusyException;
 import io.openaev.executors.exception.ExecutorRefusedException;
+import java.io.UncheckedIOException;
 import java.net.ConnectException;
 import java.net.NoRouteToHostException;
 import java.net.UnknownHostException;
@@ -19,6 +20,7 @@ import java.util.concurrent.TimeUnit;
 import javax.net.ssl.SSLHandshakeException;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.hc.client5.http.ConnectTimeoutException;
+import org.springframework.dao.DataAccessException;
 
 /**
  * Sends the implant through an EDR API in paced batches. Subclasses only say how to send one
@@ -30,6 +32,7 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
 
   private static final Duration DEFAULT_BATCH_INTERVAL = Duration.ofSeconds(5);
   private static final Duration RETRY_DELAY = Duration.ofSeconds(30);
+  private static final String NOT_SENT = "The payload could not be sent: ";
   // 14 retries of 30 s stay under the 10 minutes after which an agent that never started times out.
   static final int MAX_ATTEMPTS = 15;
   static final int DEFAULT_BATCH_SIZE = 100;
@@ -105,9 +108,20 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
     int size = effectiveBatchSize();
     for (int from = 0; from < deliveries.size(); from += size) {
       List<Delivery<A>> batch = deliveries.subList(from, Math.min(from + size, deliveries.size()));
-      schedule(
-          () -> batch.forEach(delivery -> trySend(delivery, 1)),
-          batchInterval().multipliedBy(from / size));
+      schedule(() -> sendBatch(batch), batchInterval().multipliedBy(from / size));
+    }
+  }
+
+  // When the EDR API itself cannot be reached, the rest of the batch fails the same way at once.
+  private void sendBatch(List<Delivery<A>> batch) {
+    for (int i = 0; i < batch.size(); i++) {
+      Optional<String> unreachable = trySend(batch.get(i), 1);
+      if (unreachable.isPresent()) {
+        List<Delivery<A>> rest = batch.subList(i + 1, batch.size());
+        log.error("Not sending to {} more agents: {}", rest.size(), unreachable.get());
+        rest.forEach(delivery -> reportOn(delivery, unreachable.get()));
+        return;
+      }
     }
   }
 
@@ -121,7 +135,8 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
     this.scheduler = scheduler;
   }
 
-  private void trySend(Delivery<A> delivery, int attempt) {
+  // The reason the payload was not sent when the EDR API cannot be reached.
+  private Optional<String> trySend(Delivery<A> delivery, int attempt) {
     A action = delivery.action();
     try {
       send(action);
@@ -135,7 +150,7 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
             MAX_ATTEMPTS - 1,
             retryDelay().toSeconds());
         schedule(() -> trySend(delivery, attempt + 1), retryDelay());
-        return;
+        return Optional.empty();
       }
       log.error("Gave up on agent {}: {}", agentReference(action), e.getMessage(), e);
       String reason =
@@ -145,9 +160,14 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
       reportOn(delivery, reason);
     } catch (RuntimeException e) {
       log.error("Sending to agent {} failed: {}", agentReference(action), e.getMessage(), e);
-      notSentReason(e)
-          .ifPresent(reason -> reportOn(delivery, "The payload could not be sent: " + reason));
+      Optional<String> unreachable = unreachableReason(e).map(NOT_SENT::concat);
+      refusedReason(e)
+          .map(NOT_SENT::concat)
+          .or(() -> unreachable)
+          .ifPresent(reason -> reportOn(delivery, reason));
+      return unreachable;
     }
+    return Optional.empty();
   }
 
   private void reportOn(Delivery<A> delivery, String reason) {
@@ -160,7 +180,7 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
       executorService()
           .reportSendFailure(target.tenantId(), target.injectId(), target.agentId(), reason);
     } catch (RuntimeException e) {
-      if (attempt < MAX_ATTEMPTS) {
+      if (isTransient(e) && attempt < MAX_ATTEMPTS) {
         log.warn(
             "Could not report the send failure of agent {}, retry {}/{} in {}s: {}",
             target.agentId(),
@@ -179,12 +199,23 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
     }
   }
 
-  // Empty when the failure may come after the EDR got the request: the implant's report decides.
-  private static Optional<String> notSentReason(Throwable failure) {
+  // The inject is not PENDING yet, or the database or the queue failed for a moment.
+  private static boolean isTransient(RuntimeException e) {
+    return e instanceof DataAccessException || e instanceof UncheckedIOException;
+  }
+
+  // Any other failure may come after the EDR got the request: the implant's report decides.
+  private static Optional<String> refusedReason(Throwable failure) {
     for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
       if (cause instanceof ExecutorRefusedException refused) {
         return Optional.of(refused.getReason());
       }
+    }
+    return Optional.empty();
+  }
+
+  private static Optional<String> unreachableReason(Throwable failure) {
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
       for (Map.Entry<Class<? extends Exception>, String> unreachable : UNREACHABLE.entrySet()) {
         if (unreachable.getKey().isInstance(cause)) {
           return Optional.of("the EDR API cannot be reached (" + unreachable.getValue() + ")");

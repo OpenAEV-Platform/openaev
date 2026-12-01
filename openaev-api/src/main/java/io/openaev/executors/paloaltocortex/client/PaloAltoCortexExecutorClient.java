@@ -2,12 +2,13 @@ package io.openaev.executors.paloaltocortex.client;
 
 import static io.openaev.executors.utils.ExecutorUtils.EDR_QUERY_TIMEOUT;
 import static io.openaev.executors.utils.ExecutorUtils.EDR_SEND_TIMEOUT;
+import static io.openaev.executors.utils.ExecutorUtils.edrHttpClient;
+import static io.openaev.executors.utils.ExecutorUtils.failOnErrorStatus;
 import static io.openaev.integration.impl.executors.paloaltocortex.PaloAltoCortexExecutorIntegration.PALOALTOCORTEX_EXECUTOR_NAME;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.authorisation.HttpClientFactory;
-import io.openaev.executors.exception.ExecutorBusyException;
 import io.openaev.executors.exception.ExecutorException;
 import io.openaev.executors.exception.ExecutorRefusedException;
 import io.openaev.executors.paloaltocortex.config.PaloAltoCortexExecutorConfig;
@@ -23,7 +24,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.hc.client5.http.ClientProtocolException;
 import org.apache.hc.client5.http.classic.methods.HttpPost;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
-import org.apache.hc.core5.http.HttpStatus;
 import org.apache.hc.core5.http.io.entity.EntityUtils;
 import org.apache.hc.core5.http.io.entity.StringEntity;
 import org.apache.hc.core5.util.Timeout;
@@ -163,11 +163,6 @@ public class PaloAltoCortexExecutorClient {
             PALOALTOCORTEX_EXECUTOR_NAME);
       }
     } catch (IOException e) {
-      log.error(
-          String.format(
-              "Error occurred during Palo Alto Cortex runScript API request. Error: %s",
-              e.getMessage()),
-          e);
       throw new ExecutorException(e, e.getMessage(), PALOALTOCORTEX_EXECUTOR_NAME);
     }
   }
@@ -175,7 +170,7 @@ public class PaloAltoCortexExecutorClient {
   private String post(
       @NotBlank final String uri, @NotNull final Map<String, Object> body, Timeout timeout)
       throws IOException {
-    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom(timeout)) {
+    try (CloseableHttpClient httpClient = edrHttpClient(httpClientFactory, timeout)) {
       HttpPost httpPost = new HttpPost(this.config.getApiUrl() + uri);
       // Headers
       httpPost.addHeader("x-xdr-auth-id", this.config.getApiKeyId());
@@ -187,22 +182,10 @@ public class PaloAltoCortexExecutorClient {
       return httpClient.execute(
           httpPost,
           response -> {
-            int code = response.getCode();
-            if (code == HttpStatus.SC_TOO_MANY_REQUESTS) {
-              throw ExecutorBusyException.rateLimited(PALOALTOCORTEX_EXECUTOR_NAME);
-            }
-            if (code >= 400 && code < 500) {
-              throw new ExecutorRefusedException(
-                  "refused the call (HTTP " + code + ")",
-                  response.getReasonPhrase(),
-                  PALOALTOCORTEX_EXECUTOR_NAME);
-            }
-            if (code >= 500) {
-              log.warn(
-                  "Unexpected response for HTTP POST Palo Alto Cortex: {} {}",
-                  code,
-                  response.getReasonPhrase());
-            }
+            failOnErrorStatus(
+                response.getCode(),
+                "POST " + uri + ": " + response.getReasonPhrase(),
+                PALOALTOCORTEX_EXECUTOR_NAME);
             return EntityUtils.toString(response.getEntity());
           });
     } catch (IOException e) {
