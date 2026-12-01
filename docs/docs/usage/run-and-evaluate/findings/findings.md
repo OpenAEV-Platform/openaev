@@ -133,7 +133,7 @@ Use the search bar and filters to narrow results by type, value, date range, Ass
 
 Click on a Finding to open its detail view. The **Overview** presents the Finding at a glance:
 
-- **Finding type and value** with occurrence count and impacted Asset count
+- **Finding type and value** with occurrence count and impacted Asset count (throwaway conflict test)
 - **Information**: type, value, field, first seen, last seen, tags
 - **Occurrences**: every Inject execution that produced this Finding, shown both as a list and as a timeline, with links to the parent Simulation and Scenario
 - **Vulnerability panel**: for CVE-type Findings, a summary of the vulnerability enrichment surfaced directly in the Overview
