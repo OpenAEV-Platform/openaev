@@ -21,7 +21,7 @@ import org.hibernate.annotations.Type;
 @Setter
 @Entity
 @Table(name = "attackpath_execution")
-public class AttackPathExecution implements TenantBase {
+public class AttackPathExecution implements TenantBase, Marked {
 
   @Id
   @ControlledUuidGeneration

@@ -22,7 +22,7 @@ import org.hibernate.annotations.Type;
 @AllArgsConstructor
 @Builder
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
-public class WorkflowStateEntry {
+public class WorkflowStateEntry implements Marked {
 
   public enum EntryType {
     INPUT,
