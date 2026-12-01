@@ -239,25 +239,6 @@ class MdeExecutorLiveResponseQueueTest {
     verify(client, timeout(5000)).executeAction(eq("machine-1"), anyString(), eq("cmd-inject-2"));
   }
 
-  @Test
-  @DisplayName("An action without a tenant is given up without an ERROR trace")
-  void given_actionWithoutTenant_should_skipErrorTrace() {
-    // Arrange
-    when(client.executeAction(eq("machine-1"), anyString(), eq("cmd-inject-1"))).thenThrow(REFUSED);
-    when(client.executeAction(eq("machine-1"), anyString(), eq("cmd-inject-2")))
-        .thenAnswer(invocation -> startAction(new AtomicInteger()));
-    MdeAction orphan = action("machine-1", "agent-1", "inject-1", inFuture());
-    orphan.setTenantId(null);
-
-    // Act
-    service.send(orphan);
-    service.send(action("machine-1", "agent-1", "inject-2", inFuture()));
-
-    // Assert
-    verify(client, timeout(5000)).executeAction(eq("machine-1"), anyString(), eq("cmd-inject-2"));
-    verify(executorService, never()).reportSendFailure(any(), eq("inject-1"), any(), any());
-  }
-
   // Starts a machine action that MDE reports ended a little later.
   private String startAction(AtomicInteger active) {
     String id = "action-" + actionIds.incrementAndGet();

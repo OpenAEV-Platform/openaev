@@ -33,7 +33,7 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
   private static final Duration DEFAULT_BATCH_INTERVAL = Duration.ofSeconds(5);
   private static final Duration RETRY_DELAY = Duration.ofSeconds(30);
   private static final String NOT_SENT = "The payload could not be sent: ";
-  // 14 retries of 30 s stay under the 10 minutes after which an agent that never started times out.
+  // 14 retries of 30 s: a device busy for about 7 minutes is given up.
   static final int MAX_ATTEMPTS = 15;
   static final int DEFAULT_BATCH_SIZE = 100;
 

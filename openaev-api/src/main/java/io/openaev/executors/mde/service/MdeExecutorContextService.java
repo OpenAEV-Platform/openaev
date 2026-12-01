@@ -121,7 +121,7 @@ public class MdeExecutorContextService extends BatchExecutorContextService<MdeAc
             .plus(
                 Duration.ofMinutes(
                     thresholdMinutes > 0 ? thresholdMinutes : DEFAULT_MAX_WAIT_MINUTES));
-    String tenantId = inject.getTenant() != null ? inject.getTenant().getId() : null;
+    String tenantId = inject.getTenant().getId();
     actions.forEach(
         agentAction -> {
           agentAction.action().setInjectId(inject.getId());
@@ -184,9 +184,7 @@ public class MdeExecutorContextService extends BatchExecutorContextService<MdeAc
       return;
     } catch (RuntimeException e) {
       log.error("Sending to agent {} failed: {}", machineId, e.getMessage(), e);
-      if (action.getTenantId() != null) {
-        reportFailure(action.getTenantId(), action.getInjectId(), action.getAgent().getId(), e);
-      }
+      reportFailure(action.getTenantId(), action.getInjectId(), action.getAgent().getId(), e);
       next(machineId);
       return;
     }
@@ -266,9 +264,7 @@ public class MdeExecutorContextService extends BatchExecutorContextService<MdeAc
         action.getAgent().getId(),
         action.getInjectId(),
         reason);
-    if (action.getTenantId() != null) {
-      reportFailure(action.getTenantId(), action.getInjectId(), action.getAgent().getId(), reason);
-    }
+    reportFailure(action.getTenantId(), action.getInjectId(), action.getAgent().getId(), reason);
   }
 
   @Override

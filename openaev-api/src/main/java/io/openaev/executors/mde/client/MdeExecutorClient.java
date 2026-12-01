@@ -179,7 +179,7 @@ public class MdeExecutorClient {
    */
   public String getMachineActionStatus(@NotBlank String actionId) {
     try {
-      return readField(get(MACHINE_ACTIONS_URI + "/" + actionId, EDR_QUERY_TIMEOUT), "status");
+      return readField(get(MACHINE_ACTIONS_URI + "/" + actionId, EDR_SEND_TIMEOUT), "status");
     } catch (IOException e) {
       throw new ExecutorException(e, e.getMessage(), MDE_EXECUTOR_NAME);
     }
