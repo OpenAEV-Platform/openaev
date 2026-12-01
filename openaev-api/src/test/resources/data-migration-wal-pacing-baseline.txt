@@ -101,6 +101,5 @@ V6_20261110090100000__Threat_arsenal_grants_on_payload_identities | released | s
 V6_20261110090200000__Delete_payload_identity_with_its_last_version | released | shipped before the rule, found DELETE grants
 V6_20261112060000000__Add_tenant_id_to_execution_traces | released | paces with its own copy of the lag wait that WalLagPacer is extracted from
 V6_20261112130000000__Rename_default_vulnerability_expectations | released | shipped before the rule, found UPDATE injects
-V6_20261121170000000__Add_asset_freshness | released | shipped before the rule, found UPDATE assets
 V6_20261126100000000__Fix_inject_status_sent_date_precision | released | raises the precision of a timestamp column, which PostgreSQL does without rewriting the table
 V6_20261130100000000__Move_legacy_admins_to_admin_groups | bounded | deletes only the sessions of the users that held the legacy admin flag, a handful of accounts

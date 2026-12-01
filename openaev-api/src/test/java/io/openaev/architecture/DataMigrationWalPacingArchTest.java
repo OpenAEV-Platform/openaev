@@ -38,7 +38,7 @@ class DataMigrationWalPacingArchTest {
    * a line forces this constant down in the same change, so no removed line stays as room for a new
    * one.
    */
-  static final int BASELINE_SIZE = 93;
+  static final int BASELINE_SIZE = 92;
 
   /** Surefire runs with the module directory as working directory. */
   private static final Path MIGRATIONS = Path.of("src/main/java/io/openaev/migration");
