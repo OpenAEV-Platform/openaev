@@ -63,6 +63,12 @@ public final class WalLagPacer {
    * The WAL not yet archived or replayed, in bytes, then the number of replicas whose replay
    * position the role cannot read (0 when it reads at least one). The parameter is the first WAL
    * file of the run.
+   *
+   * <p>The archiver lag counts from the segment it fails on when its last attempt failed: that
+   * segment is the oldest one not archived, and it survives a restart of the application. It counts
+   * from the last archived segment otherwise, and from the first file of the run while no segment
+   * is archived or failed yet. Counting from the failed segment leaves that one segment out, well
+   * below the bound.
    */
   static final String WAL_LAG_QUERY =
       "SELECT MAX(lag),"
@@ -80,8 +86,11 @@ public final class WalLagPacer {
           + " + ('x' || substr(cur, 17, 8))::bit(32)::bigint"
           + " - ('x' || substr(done, 17, 8))::bit(32)::bigint) * seg AS lag"
           + " FROM (SELECT pg_walfile_name(pg_current_wal_lsn()) AS cur,"
-          + " COALESCE(CASE WHEN last_archived_wal ~ '^[0-9A-F]{24}$'"
-          + " THEN last_archived_wal END, ?) AS done,"
+          + " COALESCE(CASE WHEN last_failed_wal ~ '^[0-9A-F]{24}$'"
+          + " AND last_failed_time > COALESCE(last_archived_time, '-infinity')"
+          + " THEN last_failed_wal END,"
+          + " CASE WHEN last_archived_wal ~ '^[0-9A-F]{24}$' THEN last_archived_wal END,"
+          + " ?) AS done,"
           + " pg_size_bytes(current_setting('wal_segment_size')) AS seg"
           + " FROM pg_stat_archiver WHERE current_setting('archive_mode') <> 'off') archiver"
           + " WHERE done ~ '^[0-9A-F]{24}$') lags";
@@ -146,11 +155,13 @@ public final class WalLagPacer {
    */
   public static WalLagPacer start(
       Connection connection, String label, long boundBytes, Duration warnAfter) {
-    String startWalFile = currentWalFile(connection, label);
+    LagSource run =
+        runLagSource(
+            () -> currentWalFile(connection), startWalFile -> readLag(connection, startWalFile));
     boolean[] replicasLogged = {false};
     LagSource source =
         () -> {
-          WalLag lag = readLag(connection, startWalFile);
+          WalLag lag = run.read();
           if (lag.replicasWithoutPosition() > 0 && !replicasLogged[0]) {
             replicasLogged[0] = true;
             log.warn(
@@ -163,6 +174,33 @@ public final class WalLagPacer {
           return lag;
         };
     return new WalLagPacer(label, source, boundBytes, warnAfter, SYSTEM_CLOCK);
+  }
+
+  /** Reads a value from the server. */
+  @FunctionalInterface
+  interface SqlSupplier<T> {
+    T get() throws SQLException;
+  }
+
+  /** Reads the lag counted from the first WAL file of the run. */
+  @FunctionalInterface
+  interface LagReader {
+    WalLag read(String startWalFile) throws SQLException;
+  }
+
+  /**
+   * The lag of a run. The first read that succeeds reads the first WAL file of the run, then each
+   * read counts from it. A failed read of that file fails the lag read, so {@link #await()} holds
+   * and retries.
+   */
+  static LagSource runLagSource(SqlSupplier<String> startWalFile, LagReader reader) {
+    String[] start = {null};
+    return () -> {
+      if (start[0] == null) {
+        start[0] = startWalFile.get();
+      }
+      return reader.read(start[0]);
+    };
   }
 
   /**
@@ -254,20 +292,13 @@ public final class WalLagPacer {
     }
   }
 
-  private static String currentWalFile(Connection connection, String label) {
+  private static String currentWalFile(Connection connection) throws SQLException {
     try (Statement statement = connection.createStatement();
         ResultSet result = statement.executeQuery("SELECT pg_walfile_name(pg_current_wal_lsn())")) {
       result.next();
       return result.getString(1);
-    } catch (SQLException e) {
-      log.warn("{}: cannot read the current WAL file: {}", label, e.getMessage());
-      return null;
     } finally {
-      try {
-        endTransaction(connection);
-      } catch (SQLException e) {
-        log.warn("{}: cannot end the read of the current WAL file: {}", label, e.getMessage());
-      }
+      endTransaction(connection);
     }
   }
 

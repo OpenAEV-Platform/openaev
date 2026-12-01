@@ -259,5 +259,39 @@ class WalLagPacerTest {
       assertThat(clock.sleeps).hasSize(150);
       assertThat(logged(Level.WARN)).hasSize(3);
     }
+
+    @Test
+    @DisplayName(
+        "A failed read of the first WAL file of the run holds the migration until it reads, then"
+            + " the run measures from that file")
+    void given_failedStartFileRead_should_holdUntilItReads() {
+      // Arrange
+      VirtualClock clock = new VirtualClock();
+      AtomicInteger startFileReads = new AtomicInteger();
+      List<String> filesMeasuredFrom = new ArrayList<>();
+      LagSource source =
+          WalLagPacer.runLagSource(
+              () -> {
+                if (startFileReads.incrementAndGet() <= 2) {
+                  throw new SQLException("connection reset");
+                }
+                return "0000000100000000000000AA";
+              },
+              startWalFile -> {
+                filesMeasuredFrom.add(startWalFile);
+                return new WalLag(0, 0);
+              });
+      WalLagPacer pacer = pacer(source, clock, WARN_AFTER);
+
+      // Act
+      pacer.await();
+      pacer.await();
+
+      // Assert: two failed reads held the run; the file read once is the one of every lag read
+      assertThat(clock.sleeps).hasSize(2);
+      assertThat(startFileReads).hasValue(3);
+      assertThat(filesMeasuredFrom)
+          .containsExactly("0000000100000000000000AA", "0000000100000000000000AA");
+    }
   }
 }

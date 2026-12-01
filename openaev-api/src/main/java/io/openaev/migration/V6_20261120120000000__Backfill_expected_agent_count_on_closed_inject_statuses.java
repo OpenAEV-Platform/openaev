@@ -49,13 +49,13 @@ import org.springframework.stereotype.Component;
  * </ul>
  *
  * <p>{@code injects_statuses} grows with the use of the platform, so this follows ADR-023: a walk
- * in physical order, one committed transaction per range of pages, a pause after each, then a wait
- * while WAL archiving or a replica is too far behind ({@link WalLagPacer}), row lock requests under
- * a short {@code lock_timeout} with retry, and a final pass for the rows a concurrent update moved
- * behind the walk. Every step is guarded by {@code status_expected_agent_count IS NULL}, so an
- * interrupted run finishes on the next start. A range rewrites each row it fills, with its index
- * entries, so the WAL grows with the closed rows of the table: the wait lets the archiver and the
- * replicas drain it between ranges.
+ * in physical order, one committed transaction per range of pages, a pause after each, a wait
+ * before the first range and after each while WAL archiving or a replica is too far behind ({@link
+ * WalLagPacer}), row lock requests under a short {@code lock_timeout} with retry, and a final pass
+ * for the rows a concurrent update moved behind the walk. Every step is guarded by {@code
+ * status_expected_agent_count IS NULL}, so an interrupted run finishes on the next start. A range
+ * rewrites each row it fills, with its index entries, so the WAL grows with the closed rows of the
+ * table: the wait lets the archiver and the replicas drain it between ranges.
  */
 @Slf4j
 @Component
@@ -195,6 +195,8 @@ public class V6_20261120120000000__Backfill_expected_agent_count_on_closed_injec
     }
     try {
       WalLagPacer pacer = pacerFactory.apply(connection);
+      // A restart lands here: no write until the WAL left by the last run is archived or replayed
+      pacer.await();
       Fill walked = walk(connection, pacer);
       Fill rest;
       try (PreparedStatement update = connection.prepareStatement(FINAL_FILL)) {

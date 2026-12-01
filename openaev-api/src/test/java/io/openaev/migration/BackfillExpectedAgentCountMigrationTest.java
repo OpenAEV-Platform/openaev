@@ -250,8 +250,11 @@ class BackfillExpectedAgentCountMigrationTest extends IntegrationTest {
   }
 
   @Test
-  @DisplayName("The WAL pacer is awaited after each committed range and after the final pass")
-  void given_walk_should_awaitThePacerAfterEachRangeAndTheFinalPass() throws SQLException {
+  @DisplayName(
+      "The WAL pacer is awaited before the first range, after each committed range and after the"
+          + " final pass")
+  void given_walk_should_awaitThePacerBeforeTheFirstRangeAfterEachRangeAndTheFinalPass()
+      throws SQLException {
     // Arrange
     String status = seedStatus("EXECUTED", null);
     seedTrace(status, agentA, "COMPLETE", "EXECUTED");
@@ -272,9 +275,10 @@ class BackfillExpectedAgentCountMigrationTest extends IntegrationTest {
     // Act
     paced.migrate(connection);
 
-    // Assert: one wait per range of one page, one after the final pass, the last on a filled row
-    verify(pacer, times((int) ranges + 1)).await();
-    assertThat(countsSeenByTheWait).hasSize((int) ranges + 1).endsWith(1);
+    // Assert: one wait before any write, one per range of one page, one after the final pass
+    verify(pacer, times((int) ranges + 2)).await();
+    assertThat(countsSeenByTheWait).hasSize((int) ranges + 2).endsWith(1);
+    assertThat(countsSeenByTheWait.get(0)).isNull();
   }
 
   // -- HELPERS --
