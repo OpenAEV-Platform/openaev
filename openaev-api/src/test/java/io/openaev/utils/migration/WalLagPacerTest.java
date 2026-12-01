@@ -26,7 +26,7 @@ import org.slf4j.LoggerFactory;
 class WalLagPacerTest {
 
   private static final long BOUND = 1_000;
-  private static final Duration CEILING = Duration.ofMinutes(30);
+  private static final Duration WARN_AFTER = Duration.ofMinutes(30);
 
   private ListAppender<ILoggingEvent> logs;
   private Level loggerLevel;
@@ -82,8 +82,8 @@ class WalLagPacerTest {
     Thread.interrupted();
   }
 
-  private static WalLagPacer pacer(LagSource source, VirtualClock clock, Duration ceiling) {
-    return new WalLagPacer("injects_statuses", source, BOUND, ceiling, clock);
+  private static WalLagPacer pacer(LagSource source, VirtualClock clock, Duration warnAfter) {
+    return new WalLagPacer("injects_statuses", source, BOUND, warnAfter, clock);
   }
 
   private List<ILoggingEvent> logged(Level level) {
@@ -102,7 +102,7 @@ class WalLagPacerTest {
       ScriptedLag lag = new ScriptedLag(BOUND);
 
       // Act
-      pacer(lag, clock, CEILING).await();
+      pacer(lag, clock, WARN_AFTER).await();
 
       // Assert
       assertThat(lag.reads).hasValue(1);
@@ -123,7 +123,7 @@ class WalLagPacerTest {
       ScriptedLag lag = new ScriptedLag(5 * BOUND, 3 * BOUND, BOUND + 1, BOUND);
 
       // Act
-      pacer(lag, clock, CEILING).await();
+      pacer(lag, clock, WARN_AFTER).await();
 
       // Assert: three reads above the bound, three one-second sleeps, then the read below it
       assertThat(lag.reads).hasValue(4);
@@ -142,7 +142,7 @@ class WalLagPacerTest {
       ScriptedLag lag = new ScriptedLag(script);
 
       // Act: 150 s above the bound
-      pacer(lag, clock, CEILING).await();
+      pacer(lag, clock, WARN_AFTER).await();
 
       // Assert: at 0 s, 60 s and 120 s
       assertThat(logged(Level.INFO)).hasSize(3);
@@ -152,24 +152,29 @@ class WalLagPacerTest {
 
     @Test
     @DisplayName(
-        "A wait past the ceiling warns once and the pacer reads no lag for the rest of the run")
-    void given_waitPastTheCeiling_should_stopForTheRestOfTheRun() {
+        "Past the warning threshold it holds, warning once a minute, until the lag falls to the"
+            + " bound")
+    void given_waitPastTheWarningThreshold_should_holdAndWarnEachMinute() {
       // Arrange
       VirtualClock clock = new VirtualClock();
-      ScriptedLag lag = new ScriptedLag(10 * BOUND);
-      WalLagPacer pacer = pacer(lag, clock, Duration.ofSeconds(5));
+      long[] script = new long[201];
+      java.util.Arrays.fill(script, 0, 200, 10 * BOUND);
+      script[200] = BOUND;
+      ScriptedLag lag = new ScriptedLag(script);
+      WalLagPacer pacer = pacer(lag, clock, Duration.ofSeconds(60));
 
-      // Act
+      // Act: 200 s above the bound, then a lag at the bound, then a second call
       pacer.await();
-      int readsAtTheCeiling = lag.reads.get();
+      int readsAfterTheWait = lag.reads.get();
       pacer.await();
 
-      // Assert
-      assertThat(clock.sleeps).hasSize(5);
-      assertThat(logged(Level.WARN)).hasSize(1);
+      // Assert: the wait never gives up; INFO at 0 s, WARN at 60 s, 120 s and 180 s
+      assertThat(clock.sleeps).hasSize(200);
+      assertThat(logged(Level.INFO)).hasSize(1);
+      assertThat(logged(Level.WARN)).hasSize(3);
       assertThat(logged(Level.WARN).get(0).getFormattedMessage())
-          .contains("waited 5 s", "pacing on the fixed pause alone");
-      assertThat(lag.reads).hasValue(readsAtTheCeiling);
+          .contains("injects_statuses", "waited 60 s", "holds");
+      assertThat(lag.reads).hasValue(readsAfterTheWait + 1);
     }
 
     @Test
@@ -190,7 +195,7 @@ class WalLagPacerTest {
           };
       WalLagPacer pacer =
           new WalLagPacer(
-              "injects_statuses", new ScriptedLag(2 * BOUND), BOUND, CEILING, interrupting);
+              "injects_statuses", new ScriptedLag(2 * BOUND), BOUND, WARN_AFTER, interrupting);
 
       // Act + Assert
       assertThatThrownBy(pacer::await)
@@ -205,28 +210,54 @@ class WalLagPacerTest {
   class UnreadableLag {
 
     @Test
-    @DisplayName("A failed read warns once and the pacer reads no lag for the rest of the run")
-    void given_failedRead_should_warnAndStopForTheRestOfTheRun() {
+    @DisplayName(
+        "A failed read holds the migration, retrying each second and warning once a minute,"
+            + " until a read succeeds")
+    void given_failedRead_should_holdAndRetryUntilARead() {
       // Arrange
       VirtualClock clock = new VirtualClock();
       AtomicInteger reads = new AtomicInteger();
-      LagSource failing =
+      LagSource failingThreeTimes =
           () -> {
-            reads.incrementAndGet();
-            throw new SQLException("permission denied for view pg_stat_replication");
+            if (reads.incrementAndGet() <= 3) {
+              throw new SQLException("permission denied for view pg_stat_replication");
+            }
+            return new WalLag(BOUND / 2, 0);
           };
-      WalLagPacer pacer = pacer(failing, clock, CEILING);
+      WalLagPacer pacer = pacer(failingThreeTimes, clock, WARN_AFTER);
 
       // Act
       pacer.await();
       pacer.await();
 
-      // Assert
-      assertThat(reads).hasValue(1);
-      assertThat(clock.sleeps).isEmpty();
+      // Assert: three failed reads, three sleeps, one warning; the second call reads again
+      assertThat(reads).hasValue(5);
+      assertThat(clock.sleeps).hasSize(3);
       assertThat(logged(Level.WARN)).hasSize(1);
       assertThat(logged(Level.WARN).get(0).getFormattedMessage())
-          .contains("injects_statuses", "permission denied");
+          .contains("injects_statuses", "permission denied", "holds");
+    }
+
+    @Test
+    @DisplayName("A read that fails for over a minute warns once a minute")
+    void given_failedReadForMinutes_should_warnEachMinute() {
+      // Arrange
+      VirtualClock clock = new VirtualClock();
+      AtomicInteger reads = new AtomicInteger();
+      LagSource failing =
+          () -> {
+            if (reads.incrementAndGet() <= 150) {
+              throw new SQLException("connection reset");
+            }
+            return new WalLag(0, 0);
+          };
+
+      // Act
+      pacer(failing, clock, WARN_AFTER).await();
+
+      // Assert: at 0 s, 60 s and 120 s
+      assertThat(clock.sleeps).hasSize(150);
+      assertThat(logged(Level.WARN)).hasSize(3);
     }
   }
 }

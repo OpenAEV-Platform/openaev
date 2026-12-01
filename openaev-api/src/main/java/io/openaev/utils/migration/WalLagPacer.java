@@ -29,13 +29,18 @@ import lombok.extern.slf4j.Slf4j;
  * {@code pg_read_all_stats} or {@code pg_monitor}; the pacer logs once how many replicas it cannot
  * read.
  *
- * <p>The pacer stops for the rest of the run, which then paces on the caller's own pause alone:
+ * <p>The pacer never lets a batch run while the lag is above the bound or unknown: a stuck archiver
+ * (object storage out of reach, for example) holds the migration, which is safer than a full disk.
  *
  * <ul>
- *   <li>when a lag cannot be read;
- *   <li>after a wait of {@link #DEFAULT_WAIT_CEILING} in one call, with a warning: an archiver or a
- *       replica that lags that long needs the operator, and a wait at each batch stalls the run.
+ *   <li>A wait logs one line a minute; past {@link #DEFAULT_WARN_AFTER} the line is a warning that
+ *       asks the operator to check the archiver, the replicas and the replication slots.
+ *   <li>A lag that cannot be read holds the migration as well: the pacer retries each second and
+ *       warns once a minute.
  * </ul>
+ *
+ * <p>A hold that lasts outlives the startup probe of an orchestrator, which restarts the
+ * application; a batched migration then resumes from the rows it has not converted yet.
  */
 @AllowRawJdbc(
     reason =
@@ -47,8 +52,8 @@ public final class WalLagPacer {
   /** The lag above which {@link #await()} waits: 1 GiB. */
   public static final long DEFAULT_BOUND_BYTES = 1_024L * 1_024 * 1_024;
 
-  /** The longest wait of one {@link #await()} call. */
-  public static final Duration DEFAULT_WAIT_CEILING = Duration.ofMinutes(30);
+  /** The wait of one {@link #await()} call after which each log line is a warning. */
+  public static final Duration DEFAULT_WARN_AFTER = Duration.ofMinutes(5);
 
   static final Duration POLL_INTERVAL = Duration.ofSeconds(1);
   static final Duration LOG_INTERVAL = Duration.ofMinutes(1);
@@ -113,33 +118,34 @@ public final class WalLagPacer {
   private final String label;
   private final LagSource source;
   private final long boundBytes;
-  private final Duration waitCeiling;
+  private final Duration warnAfter;
   private final Clock clock;
-  private boolean available = true;
 
-  WalLagPacer(String label, LagSource source, long boundBytes, Duration waitCeiling, Clock clock) {
+  WalLagPacer(String label, LagSource source, long boundBytes, Duration warnAfter, Clock clock) {
     this.label = label;
     this.source = source;
     this.boundBytes = boundBytes;
-    this.waitCeiling = waitCeiling;
+    this.warnAfter = warnAfter;
     this.clock = clock;
   }
 
   /**
-   * Starts the pacing of a run, with {@link #DEFAULT_BOUND_BYTES} and {@link
-   * #DEFAULT_WAIT_CEILING}.
+   * Starts the pacing of a run, with {@link #DEFAULT_BOUND_BYTES} and {@link #DEFAULT_WARN_AFTER}.
    *
    * @param connection the migration's connection, in or outside autocommit; used for every lag
    *     read, never for a write
    * @param label what the log lines name, for example the table
    */
   public static WalLagPacer start(Connection connection, String label) {
-    return start(connection, label, DEFAULT_BOUND_BYTES, DEFAULT_WAIT_CEILING);
+    return start(connection, label, DEFAULT_BOUND_BYTES, DEFAULT_WARN_AFTER);
   }
 
-  /** As {@link #start(Connection, String)}, with the bound and the longest wait of one call. */
+  /**
+   * As {@link #start(Connection, String)}, with the bound and the wait after which each log line is
+   * a warning.
+   */
   public static WalLagPacer start(
-      Connection connection, String label, long boundBytes, Duration waitCeiling) {
+      Connection connection, String label, long boundBytes, Duration warnAfter) {
     String startWalFile = currentWalFile(connection, label);
     boolean[] replicasLogged = {false};
     LagSource source =
@@ -156,56 +162,63 @@ public final class WalLagPacer {
           }
           return lag;
         };
-    return new WalLagPacer(label, source, boundBytes, waitCeiling, SYSTEM_CLOCK);
+    return new WalLagPacer(label, source, boundBytes, warnAfter, SYSTEM_CLOCK);
   }
 
   /**
-   * Returns at once when the lag is within the bound, when it cannot be read, or after the pacer
-   * stopped; otherwise waits, polling each second, until the lag falls to the bound. Call it
+   * Returns at once when the lag is within the bound; otherwise waits, polling each second, until
+   * the lag falls to the bound. A lag that cannot be read counts as above the bound. Call it
    * outside a write: after a commit.
    *
    * @throws IllegalStateException when the thread is interrupted while it waits
    */
   public void await() {
-    if (!available) {
-      return;
-    }
-    try {
-      long waitStartedAt = clock.nanoTime();
-      long nextLogAt = waitStartedAt;
-      long lag = source.read().bytes();
-      while (lag > boundBytes) {
-        Duration waited = Duration.ofNanos(clock.nanoTime() - waitStartedAt);
-        if (waited.compareTo(waitCeiling) >= 0) {
-          available = false;
-          log.warn(
-              "{}: waited {} s for WAL archiving or replicas, {} MB behind (bound {} MB), pacing"
-                  + " on the fixed pause alone for the rest of the run",
-              label,
-              waited.toSeconds(),
-              lag / MEGABYTE,
-              boundBytes / MEGABYTE);
+    long waitStartedAt = clock.nanoTime();
+    long nextLogAt = waitStartedAt;
+    while (true) {
+      long now = clock.nanoTime();
+      boolean logNow = now - nextLogAt >= 0;
+      if (logNow) {
+        nextLogAt = now + LOG_INTERVAL.toNanos();
+      }
+      try {
+        long lag = source.read().bytes();
+        if (lag <= boundBytes) {
           return;
         }
-        if (clock.nanoTime() - nextLogAt >= 0) {
-          log.info(
-              "{}: waiting for WAL archiving or replicas, {} MB behind (bound {} MB)",
-              label,
-              lag / MEGABYTE,
-              boundBytes / MEGABYTE);
-          nextLogAt = clock.nanoTime() + LOG_INTERVAL.toNanos();
+        if (logNow) {
+          logWait(Duration.ofNanos(now - waitStartedAt), lag);
         }
-        sleep();
-        lag = source.read().bytes();
+      } catch (SQLException e) {
+        if (logNow) {
+          log.warn(
+              "{}: cannot read pg_stat_archiver / pg_stat_replication / pg_replication_slots, the"
+                  + " migration holds and retries each second: {}",
+              label,
+              e.getMessage());
+        }
       }
-    } catch (SQLException e) {
-      available = false;
-      log.warn(
-          "{}: cannot read pg_stat_archiver / pg_stat_replication / pg_replication_slots, pacing"
-              + " on the fixed pause alone: {}",
-          label,
-          e.getMessage());
+      sleep();
     }
+  }
+
+  private void logWait(Duration waited, long lag) {
+    if (waited.compareTo(warnAfter) < 0) {
+      log.info(
+          "{}: waiting for WAL archiving or replicas, {} MB behind (bound {} MB)",
+          label,
+          lag / MEGABYTE,
+          boundBytes / MEGABYTE);
+      return;
+    }
+    log.warn(
+        "{}: waited {} s for WAL archiving or replicas, {} MB behind (bound {} MB); the migration"
+            + " holds until the lag falls. Check pg_stat_archiver (failed_count, last_failed_wal),"
+            + " the replicas in pg_stat_replication and the slots in pg_replication_slots",
+        label,
+        waited.toSeconds(),
+        lag / MEGABYTE,
+        boundBytes / MEGABYTE);
   }
 
   private void sleep() {
