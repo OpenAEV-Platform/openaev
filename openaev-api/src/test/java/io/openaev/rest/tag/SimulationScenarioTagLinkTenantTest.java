@@ -42,12 +42,11 @@ import org.springframework.transaction.annotation.Transactional;
  * A simulation, a simulation log or a scenario links only the tags of its own tenant when an edit
  * names tags of several tenants.
  *
- * <p>The simulation and the scenario live in the default tenant, the one the ambient thread-local
- * falls back to. On the non-prefixed route {@code X-Tenant-Ids} can name several tenants, and these
- * edits carry no tenant selector, so the request scope holds all of them. The tag ids of the body
- * resolve in the tenant of the entity written alone. The links are read through {@code
- * exercises_tags}, {@code logs_tags} and {@code scenarios_tags} on the test connection, which the
- * statement inspector does not rewrite.
+ * <p>The simulation and the scenario live in the default tenant. On the non-prefixed route {@code
+ * X-Tenant-Ids} can name several tenants, and these edits carry no tenant selector, so the request
+ * scope holds all of them. The tag ids of the body resolve in the tenant of the entity written
+ * alone. The links are read through {@code exercises_tags}, {@code logs_tags} and {@code
+ * scenarios_tags} on the test connection, which the statement inspector does not rewrite.
  *
  * <p>The create endpoints ({@code POST /exercises}, {@code POST /scenarios}) resolve their write
  * tenant with {@code TenantWriteScopeResolver#tenantForWrite(ctx, null)}, which refuses any scope

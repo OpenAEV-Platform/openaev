@@ -61,10 +61,10 @@ public class BatchingInjectStatusService {
    * Handles the batched inject-execution callbacks consumed from the inject-trace queue. The batch
    * mixes tenants, so callbacks are grouped by their inject's tenant (read across tenants, see
    * {@link #groupCallbacksByTenant}) and each group is processed in a transaction scoped to its own
-   * tenant ({@code TxCtx}), the same hardening applied to the chaining consumer (#6357 / #6904). No
-   * ambient tenant is set: the statuses and traces name the tenant of their inject, and the entity
-   * events take the one tenant the transaction pins. A null or unknown tenant falls back to the
-   * default tenant, which is the single tenant of a mono-tenant deployment.
+   * tenant ({@code TxCtx}), as the chaining consumer does. The statuses and traces name the tenant
+   * of their inject, and the entity events take the one tenant the transaction pins. A null or
+   * unknown tenant falls back to the default tenant, which is the single tenant of a mono-tenant
+   * deployment.
    *
    * <p>Deliberately NOT run in the class-level transaction: a batch-level transaction would open
    * before the per-tenant scope and leave the batch running outside any tenant, so {@code

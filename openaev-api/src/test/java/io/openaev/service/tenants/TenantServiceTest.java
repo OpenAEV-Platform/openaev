@@ -103,7 +103,7 @@ class TenantServiceTest extends IntegrationTest {
     boolean pathExists = results.iterator().hasNext();
     assertThat(pathExists).isTrue();
 
-    // domains, vulnerabilities and cwes are on v2 isolation (no v1 @Filter anymore): assert by
+    // domains, vulnerabilities and cwes are scoped by the statement inspector: assert by
     // explicit tenant attribution.
     assertThat(domainRepository.findAll())
         .filteredOn(domain -> created.getId().equals(domain.getTenant().getId()))

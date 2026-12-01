@@ -52,12 +52,12 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * The inject assistant targets the asset groups and the endpoints of the scenario's own tenant.
  *
- * <p>The scenario lives in the default tenant, the one the ambient thread-local falls back to. On
- * the non-prefixed route {@code X-Tenant-Ids} can name several tenants, and the assistant carries
- * no tenant selector, so the request scope holds all of them. The asset group ids and the asset ids
- * of the body resolve in the tenant of the scenario alone. The generated injects hold their asset
- * groups in {@code injects_asset_groups} and their endpoints in {@code injects_assets}, read
- * through JDBC on the test connection, which the statement inspector does not rewrite.
+ * <p>The scenario lives in the default tenant. On the non-prefixed route {@code X-Tenant-Ids} can
+ * name several tenants, and the assistant carries no tenant selector, so the request scope holds
+ * all of them. The asset group ids and the asset ids of the body resolve in the tenant of the
+ * scenario alone. The generated injects hold their asset groups in {@code injects_asset_groups} and
+ * their endpoints in {@code injects_assets}, read through JDBC on the test connection, which the
+ * statement inspector does not rewrite.
  */
 @Transactional
 @WithMockUser(isAdmin = true)

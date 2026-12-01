@@ -181,8 +181,7 @@ public class TenantGroupService {
 
   /**
    * Resolves a group for mutation in the tenant resolved by the API, plus the reserved-id check
-   * that forbids touching system groups. Never the thread-local tenant: on the unprefixed {@code
-   * /api/groups} route it falls back to the default tenant instead of the caller's scope.
+   * that forbids touching system groups.
    */
   private Group findByIdAndTenantForWrite(
       @NotBlank final String groupId, @NotBlank final String tenantId) {

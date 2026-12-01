@@ -13,9 +13,6 @@ import org.springframework.stereotype.Repository;
 public interface ChallengeRepository
     extends CrudRepository<Challenge, String>, JpaSpecificationExecutor<Challenge> {
 
-  // challenges is fully on v2 isolation (TenantStatementInspector): CrudRepository#findById()
-  // is scoped like any other query, no JPQL override needed to dodge a v1 @Filter bypass.
-
   @NotNull
   List<Challenge> findByNameIgnoreCase(@NotNull final String name);
 

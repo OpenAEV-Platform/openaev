@@ -142,8 +142,7 @@ public class ReportingService {
 
   /**
    * Creates a new {@link Reporting} template, attributed to the single tenant of the request's
-   * write scope (reportings has no v1 listener attribution left: the tenant must be set explicitly
-   * before save).
+   * write scope (the tenant is set explicitly before save).
    *
    * @param ctx the request's tenant write scope
    * @param reporting the {@link Reporting} to save
@@ -262,8 +261,8 @@ public class ReportingService {
     }
     ReportingGeneration generation = new ReportingGeneration();
     generation.setReporting(reporting);
-    // reporting_generations has no v1 listener attribution left: a generation always belongs to
-    // its parent reporting's tenant, never a possibly different write scope.
+    // A generation always belongs to its parent reporting's tenant, never a possibly different
+    // write scope.
     generation.setTenant(reporting.getTenant());
     generation.setFormat(format != null ? format : reporting.getDefaultFormat());
     generation.setGenerationTrigger(trigger);
@@ -385,8 +384,8 @@ public class ReportingService {
     checkSubjectAccess(reporting);
     ReportingSchedule schedule = new ReportingSchedule();
     schedule.setReporting(reporting);
-    // reporting_schedules has no v1 listener attribution left: a schedule always belongs to its
-    // parent reporting's tenant, never a possibly different write scope.
+    // A schedule always belongs to its parent reporting's tenant, never a possibly different write
+    // scope.
     schedule.setTenant(reporting.getTenant());
     schedule.setOwner(this.userService.currentUser());
     applyScheduleInput(schedule, input);

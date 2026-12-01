@@ -276,9 +276,8 @@ public class V1_DataImporter implements Importer {
 
   /**
    * The tenant an imported inject is written in: its simulation's or scenario's, or the bundle's
-   * write tenant for an atomic testing, which has no parent. Never the ambient one. Same rule as
-   * the chaining rows' parent attribution, applied here because the native insert skips the entity
-   * listeners.
+   * write tenant for an atomic testing, which has no parent. Same rule as the chaining rows' parent
+   * attribution, applied here because the native insert skips the entity listeners.
    *
    * @throws IllegalStateException when there is neither, or when they differ
    */
@@ -1003,9 +1002,8 @@ public class V1_DataImporter implements Importer {
       Scenario savedScenario,
       Map<String, Base> baseIds) {
     String contentType = new MimetypesFileTypeMap().getContentType(entry.getEntry().getName());
-    // Scope the create/update decision to the write tenant: an unscoped lookup runs under the
-    // ambient filter, so a document with the same target in another tenant would be reused and
-    // re-linked here instead of a fresh one being created for the import's tenant.
+    // Scope the create/update decision to the write tenant: a lookup by target alone would match a
+    // document with the same target in another tenant of the scope and re-link it here.
     Optional<Document> targetDocument =
         this.documentRepository.findFirstByTargetAndTenantIdOrderByIdAsc(target, writeTenant);
 
@@ -2250,7 +2248,7 @@ public class V1_DataImporter implements Importer {
     if (currentUser == null) {
       return Optional.empty();
     }
-    // The right to read is the one the caller holds in the write tenant, not in the ambient one.
+    // The right to read is the one the caller holds in the write tenant.
     User reader = permissionService.rightsIn(currentUser, writeTenant);
     Payload imported = payloadCreationService.toPayload(ctx, writeTenant, input);
     Optional<String> hash = payloadContentHashService.hash(imported, attackPatternsOf(input));
@@ -2361,8 +2359,8 @@ public class V1_DataImporter implements Importer {
       return byName;
     }
     SecurityPlatform created = new SecurityPlatform();
-    // The platform is a row of the tenant-active assets table, so the fallback creation needs the
-    // write tenant explicitly rather than the v1 thread-local.
+    // The platform is a row of the tenant-active assets table, so the fallback creation names the
+    // write tenant explicitly.
     created.setTenant(new Tenant(writeTenant));
     created.setName(humanized.name());
     created.setSecurityPlatformType(humanized.type());
@@ -3111,8 +3109,7 @@ public class V1_DataImporter implements Importer {
     String injectTitle = getTextValue(dataJson, "inject_title");
 
     // The import's write tenant answers every question below: the injector type and the contract
-    // id are looked up in the tenant the step is imported into, whatever the ambient tenant of the
-    // request is.
+    // id are looked up in the tenant the step is imported into.
     String writeTenant = tenantWriteScopeResolver.tenantForWrite(ctx, null);
 
     // (b) Injector of the referenced type must exist on the target instance.

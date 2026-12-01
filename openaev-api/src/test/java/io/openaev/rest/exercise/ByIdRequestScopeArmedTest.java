@@ -13,9 +13,8 @@ import org.junit.jupiter.api.Test;
  * refused, and a row outside the selector is not found. The expectation drift realignment, which
  * opens no transaction of its own, resolves its row in the request scope too.
  *
- * <p>The two entities carry no v1 tenant filter any more, so the ambient tenant the non-prefixed
- * route leaves on the default one no longer narrows the load: a member tenant's row named by the
- * selector is updated and deleted by id there, like on the tenant route.
+ * <p>A member tenant's row named by the selector is updated and deleted by id on the non-prefixed
+ * route, like on the tenant route.
  */
 @WithMockUser(isAdmin = true)
 @DisplayName("Simulation and scenario by-id reads in the request scope, both tables isolated")

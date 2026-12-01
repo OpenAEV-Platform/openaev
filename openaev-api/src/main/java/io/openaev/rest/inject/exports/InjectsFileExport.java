@@ -131,8 +131,8 @@ public class InjectsFileExport extends FileExportBase {
     if (injects.isEmpty()) {
       return List.of();
     }
-    // Exported injects all belong to the request's tenant (v1 tenant filter on injects): only that
-    // tenant's organizations are exported, a player may belong to another tenant's.
+    // Exported injects all belong to the request's tenant: only that tenant's organizations are
+    // exported, a player may belong to another tenant's.
     String tenantId = injects.getFirst().getTenant().getId();
     return organizationService.organizationsInTenant(this.getUsers(), this.getTeams(), tenantId);
   }

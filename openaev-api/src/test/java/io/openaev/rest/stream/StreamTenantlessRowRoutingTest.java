@@ -311,8 +311,7 @@ class StreamTenantlessRowRoutingTest extends IntegrationTest {
 
   /**
    * Creates an objective through the API, on the route that names no tenant, with {@code tenantId}
-   * in the header. That route sets no thread-local tenant, so the thread falls back to the default
-   * tenant while the transaction scope names {@code tenantId}.
+   * in the header. That route has no path tenant: the transaction scope names {@code tenantId}.
    */
   private String createObjectiveOnTheHeaderRouteOf(String tenantId) throws Exception {
     tenantIsolationHelper.attachCurrentUserToTenant(tenantId);

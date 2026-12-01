@@ -2185,7 +2185,7 @@ class TenantActiveTableAccessArchTest {
           .doNotBelongToAnyOf(
               // The only writer. Every create stamps the tenant from the registering executor's
               // own tenant before the save (EndpointService/CalderaExecutorService
-              // setNewAgentAttributes), so no write depends on the removed v1 listener; the native
+              // setNewAgentAttributes), so no write depends on a listener; the native
               // delete and the asset touch run inside the deleting caller's scope.
               AgentService.class,
               // Inject-target search rooted on Agent, reached from TxCtx-carrying HTTP only.

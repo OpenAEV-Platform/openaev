@@ -149,16 +149,15 @@ public class QueueChainingService {
 
   /**
    * Server-side tenant for update-event stamping: the step row's own tenant, read with a projection
-   * query that touches no lazy association, so it needs no open session and no ambient tenant
-   * context (the update-event producer runs on a request, scheduler or queue thread via {@code
-   * WorkflowUpdateEventAspect}). {@code steps} is tenant-active, so the read follows the
-   * transaction's scope (see {@link StepRepository#findTenantIdByStepId}); {@link
-   * WorkflowUpdateEventPublisher} is what puts that scope on the step's own tenant before calling
-   * here, whatever the scope the caller's transaction was opened with. Null when no row is visible,
-   * either because the step does not exist or because the scope does not cover its tenant; the
-   * consumer then falls back to the default tenant (#6357), so an unscoped producer would send the
-   * event to the wrong tenant instead of refusing it. Symmetric with {@link #tenantIdOfWorkflow}
-   * used by {@link #readyStep}.
+   * query that touches no lazy association, so it needs no open session (the update-event producer
+   * runs on a request, scheduler or queue thread via {@code WorkflowUpdateEventAspect}). {@code
+   * steps} is tenant-active, so the read follows the transaction's scope (see {@link
+   * StepRepository#findTenantIdByStepId}); {@link WorkflowUpdateEventPublisher} is what puts that
+   * scope on the step's own tenant before calling here, whatever scope the caller's transaction
+   * runs in. Null when no row is visible, either because the step does not exist or because the
+   * scope does not cover its tenant; the consumer then falls back to the default tenant (#6357), so
+   * an unscoped producer would send the event to the wrong tenant rather than refusing it.
+   * Symmetric with {@link #tenantIdOfWorkflow} used by {@link #readyStep}.
    */
   private String tenantIdOfStep(String stepId) {
     return stepRepository.findTenantIdByStepId(stepId).orElse(null);
