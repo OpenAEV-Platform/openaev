@@ -135,11 +135,11 @@ class StreamServiceInjectsScopeTest extends IntegrationTest {
           TenantGroupComposer.Composer group =
               tenantGroupComposer
                   .forGroup(TenantGroupFixture.getGroup())
-                  .withTenant(tenantB)
+                  .withTenant(new Tenant(tenantB))
                   .withRole(
                       tenantRoleComposer
                           .forRole(TenantRoleFixture.getRole(Set.of()))
-                          .withTenant(tenantB))
+                          .withTenant(new Tenant(tenantB)))
                   .withGrant(grantComposer.forGrant(observer));
           grantedUser =
               userComposer

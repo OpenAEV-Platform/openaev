@@ -20,7 +20,7 @@ public class InjectComposer extends ComposerBase<Inject> {
   @Autowired private InjectDocumentRepository injectDocumentRepository;
   @Autowired private FindingOccurrenceComposer findingOccurrenceComposer;
 
-  public class Composer extends InnerComposerBase<Inject> {
+  public class Composer extends TenantInnerComposerBase<Inject> {
     private final Inject inject;
     private Optional<InjectorContractComposer.Composer> injectorContractComposer = Optional.empty();
     private final List<TagComposer.Composer> tagComposers = new ArrayList<>();
@@ -42,7 +42,7 @@ public class InjectComposer extends ComposerBase<Inject> {
     }
 
     public Composer withTenant(Tenant tenant) {
-      this.inject.setTenant(tenant);
+      chooseTenant(tenant);
       return this;
     }
 
@@ -151,6 +151,18 @@ public class InjectComposer extends ComposerBase<Inject> {
 
     @Override
     public Composer persist() {
+      // An inject carries the tenant of its simulation, or of its scenario when the parent composer
+      // gave it one. A tenant chosen with withTenant, or set on the entity, is the one of the
+      // inject.
+      exerciseComposers.forEach(
+          composer ->
+              Optional.ofNullable(composer.get().getTenant()).ifPresent(this::inheritTenant));
+      Tenant tenant = resolveTenant();
+      // The contract, the endpoints and the teams take the tenant of the inject unless the test
+      // chose another one for them.
+      injectorContractComposer.ifPresent(composer -> composer.inheritTenant(tenant));
+      endpointComposers.forEach(composer -> composer.inheritTenant(tenant));
+      teamComposers.forEach(composer -> composer.inheritTenant(tenant));
       this.injectorContractComposer.ifPresent(
           composer -> {
             composer.persist();
@@ -164,17 +176,9 @@ public class InjectComposer extends ComposerBase<Inject> {
       teamComposers.forEach(TeamComposer.Composer::persist);
       exerciseComposers.forEach(ExerciseComposer.Composer::persist);
       documentComposers.forEach(DocumentComposer.Composer::persist);
-      // The InjectFixture factories stamp the default tenant: a fixture inject of another tenant
-      // takes withTenant. Only an inject built with no tenant takes the tenant of its simulation.
-      if (inject.getTenant() == null) {
-        inject.setTenant(
-            Optional.ofNullable(inject.getExercise())
-                .map(Exercise::getTenant)
-                .orElseGet(() -> new Tenant(Tenant.DEFAULT_TENANT_UUID)));
-      }
       // A finding belongs to the tenant of the inject that produced it, and the inject save
       // cascades to it
-      findingComposers.forEach(composer -> composer.get().setTenant(inject.getTenant()));
+      findingComposers.forEach(composer -> composer.get().setTenant(tenant));
       injectRepository.save(inject);
       injectStatusComposers.ifPresent(InjectStatusComposer.Composer::persist);
       expectationComposers.forEach(InjectExpectationComposer.Composer::persist);

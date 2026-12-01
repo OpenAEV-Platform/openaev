@@ -534,7 +534,7 @@ class TeamTagsSerializationTenantScopeTest extends IntegrationTest {
           TenantGroupComposer.Composer group =
               groupComposer
                   .forGroup(getGroup("team-group-" + UUID.randomUUID()))
-                  .withTenant(tenant)
+                  .withTenant(new Tenant(tenant))
                   .persist();
           User managed = userRepository.findById(player.getId()).orElseThrow();
           managed.getUnscopedGroups().add(group.get());

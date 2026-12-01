@@ -26,8 +26,8 @@ public class TenantGroupComposer extends ComposerBase<Group> {
       this.group = group;
     }
 
-    public TenantGroupComposer.Composer withTenant(String tenantId) {
-      this.tenantId = tenantId;
+    public TenantGroupComposer.Composer withTenant(Tenant tenant) {
+      this.tenantId = tenant.getId();
       return this;
     }
 
@@ -47,6 +47,8 @@ public class TenantGroupComposer extends ComposerBase<Group> {
     @Override
     public TenantGroupComposer.Composer persist() {
       group.setTenant(entityManager.getReference(Tenant.class, tenantId));
+      Tenant tenant = new Tenant(tenantId);
+      roleComposers.forEach(composer -> composer.inheritTenant(tenant));
       roleComposers.forEach(TenantRoleComposer.Composer::persist);
       groupRepository.save(group);
       grantComposers.forEach(GrantComposer.Composer::persist);

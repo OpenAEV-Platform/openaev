@@ -15,7 +15,7 @@ import org.springframework.stereotype.Component;
 public class EndpointComposer extends ComposerBase<Endpoint> {
   @Autowired private EndpointRepository endpointRepository;
 
-  public class Composer extends InnerComposerBase<Endpoint> {
+  public class Composer extends TenantInnerComposerBase<Endpoint> {
     private final Endpoint endpoint;
     private final List<AgentComposer.Composer> agentComposers = new ArrayList<>();
     private final List<TagComposer.Composer> tagComposers = new ArrayList<>();
@@ -25,7 +25,7 @@ public class EndpointComposer extends ComposerBase<Endpoint> {
     }
 
     public Composer withTenant(Tenant tenant) {
-      this.endpoint.setTenant(tenant);
+      chooseTenant(tenant);
       return this;
     }
 
@@ -49,11 +49,8 @@ public class EndpointComposer extends ComposerBase<Endpoint> {
 
     @Override
     public Composer persist() {
-      // An unattributed write fails on the not-null tenant column: a row the test left without a
-      // tenant takes the default one. withTenant, or a tenant set on the entity, attributes it.
-      if (endpoint.getTenant() == null) {
-        endpoint.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
-      }
+      Tenant tenant = resolveTenant();
+      agentComposers.forEach(composer -> composer.inheritTenant(tenant));
       endpointRepository.save(endpoint);
       agentComposers.forEach(AgentComposer.Composer::persist);
       tagComposers.forEach(TagComposer.Composer::persist);

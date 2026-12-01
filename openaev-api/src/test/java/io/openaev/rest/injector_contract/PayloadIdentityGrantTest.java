@@ -138,7 +138,7 @@ class PayloadIdentityGrantTest extends IntegrationTest {
     group.setUsers(new ArrayList<>(List.of(testUserHolder.get())));
     tenantGroupComposer
         .forGroup(group)
-        .withTenant(tenant.getId())
+        .withTenant(tenant)
         .withGrant(
             grantComposer.forGrant(
                 GrantFixture.getGrantForThreatArsenal(identityId, Grant.GRANT_TYPE.OBSERVER)))

@@ -13,7 +13,7 @@ public class PayloadComposer extends ComposerBase<Payload> {
 
   @Autowired PayloadRepository payloadRepository;
 
-  public class Composer extends InnerComposerBase<Payload> {
+  public class Composer extends TenantInnerComposerBase<Payload> {
 
     private final Payload payload;
     private Optional<DocumentComposer.Composer> documentComposer = Optional.empty();
@@ -26,7 +26,7 @@ public class PayloadComposer extends ComposerBase<Payload> {
     }
 
     public Composer withTenant(Tenant tenant) {
-      this.payload.setTenant(tenant);
+      chooseTenant(tenant);
       return this;
     }
 
@@ -63,11 +63,7 @@ public class PayloadComposer extends ComposerBase<Payload> {
       detectionRemediationComposers.forEach(
           DetectionRemediationComposer.Composer::persistSecurityPlatformDependency);
       payload.setId(null);
-      // An unattributed write fails on the not-null tenant column: a row the test left without a
-      // tenant takes the default one. withTenant, or a tenant set on the entity, attributes it.
-      if (payload.getTenant() == null) {
-        payload.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
-      }
+      resolveTenant();
       payloadRepository.save(payload);
       return this;
     }

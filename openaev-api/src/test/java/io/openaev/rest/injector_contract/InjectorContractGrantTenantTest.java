@@ -265,7 +265,7 @@ class InjectorContractGrantTenantTest extends IntegrationTest {
     group.setUsers(new ArrayList<>(List.of(testUserHolder.get())));
     tenantGroupComposer
         .forGroup(group)
-        .withTenant(tenant.getId())
+        .withTenant(tenant)
         .withGrant(
             grantComposer.forGrant(GrantFixture.getGrantForThreatArsenal(CONTRACT, grantType)))
         .persist();

@@ -301,7 +301,7 @@ class GrantTenantRegularPathTest extends IntegrationTest {
     group.setUsers(new ArrayList<>(List.of(testUserHolder.get())));
     tenantGroupComposer
         .forGroup(group)
-        .withTenant(tenantB)
+        .withTenant(new Tenant(tenantB))
         .withGrant(grantComposer.forGrant(grant))
         .persist();
     entityManager.flush();

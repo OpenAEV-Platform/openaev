@@ -20,7 +20,7 @@ public class ExerciseComposer extends ComposerBase<Exercise> {
   @Autowired private EntityManager entityManager;
   @Autowired private RowTenantScope rowTenantScope;
 
-  public class Composer extends InnerComposerBase<Exercise> {
+  public class Composer extends TenantInnerComposerBase<Exercise> {
     private final Exercise exercise;
     private final List<InjectComposer.Composer> injectComposers = new ArrayList<>();
     private final List<LessonsCategoryComposer.Composer> categoryComposers = new ArrayList<>();
@@ -40,7 +40,7 @@ public class ExerciseComposer extends ComposerBase<Exercise> {
     }
 
     public Composer withTenant(Tenant tenant) {
-      this.exercise.setTenant(tenant);
+      chooseTenant(tenant);
       return this;
     }
 
@@ -166,15 +166,17 @@ public class ExerciseComposer extends ComposerBase<Exercise> {
 
     @Override
     public Composer persist() {
-      // An unattributed write fails on the not-null tenant column: a row the test left without a
-      // tenant takes the default one. withTenant, or a tenant set on the entity, attributes it.
-      if (exercise.getTenant() == null) {
-        exercise.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
-      }
+      Tenant tenant = resolveTenant();
+      // Teams, injects, articles and documents take the tenant of the simulation unless the test
+      // chose another one for them.
+      teamComposers.forEach(composer -> composer.inheritTenant(tenant));
+      injectComposers.forEach(composer -> composer.inheritTenant(tenant));
+      articleComposers.forEach(composer -> composer.inheritTenant(tenant));
+      documentComposers.forEach(composer -> composer.inheritTenant(tenant));
       // The children below update the simulation once it is saved (its injects, articles, tags...):
       // those UPDATEs must run in the simulation's tenant scope.
       rowTenantScope.write(
-          exercise.getTenant().getId(),
+          tenant.getId(),
           () -> {
             // Teams must be persisted (and so tenant-stamped) before the exercise: exercise.teams
             // cascades on save, so saving the exercise first would try to insert an unattributed

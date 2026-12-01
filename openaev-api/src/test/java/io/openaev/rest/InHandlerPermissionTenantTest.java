@@ -848,7 +848,8 @@ class InHandlerPermissionTenantTest extends IntegrationTest {
     Group group = TenantGroupFixture.getGroup("in-handler-" + UUID.randomUUID());
     group.setUsers(new ArrayList<>(members));
     group.setMarkings(new HashSet<>(markings));
-    Group saved = tenantGroupComposer.forGroup(group).withTenant(tenantB).persist().get();
+    Group saved =
+        tenantGroupComposer.forGroup(group).withTenant(new Tenant(tenantB)).persist().get();
     entityManager.flush();
     clearanceCache.evictForUser(testUserHolder.get().getId());
     return saved;

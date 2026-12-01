@@ -29,7 +29,7 @@ public class InjectorContractComposer extends ComposerBase<InjectorContract> {
   @Autowired private InjectorRepository injectorRepository;
   @Autowired private ObjectMapper objectMapper;
 
-  public class Composer extends InnerComposerBase<InjectorContract> {
+  public class Composer extends TenantInnerComposerBase<InjectorContract> {
     private final List<String> WELL_KNOWN_CONTRACT_IDS =
         List.of(CHALLENGE_PUBLISH, CHANNEL_PUBLISH, EMAIL_DEFAULT, EMAIL_GLOBAL);
 
@@ -47,7 +47,7 @@ public class InjectorContractComposer extends ComposerBase<InjectorContract> {
     }
 
     public Composer withTenant(Tenant tenant) {
-      this.injectorContract.setTenant(tenant);
+      chooseTenant(tenant);
       return this;
     }
 
@@ -176,6 +176,14 @@ public class InjectorContractComposer extends ComposerBase<InjectorContract> {
 
     @Override
     public Composer persist() {
+      // The payload, the attack patterns, the vulnerabilities, the domains and the tags take the
+      // tenant of the contract unless the test chose another one for them.
+      Tenant tenant = resolveTenant();
+      payloadComposer.ifPresent(composer -> composer.inheritTenant(tenant));
+      attackPatternComposer.forEach(composer -> composer.inheritTenant(tenant));
+      vulnerabilityComposer.forEach(composer -> composer.inheritTenant(tenant));
+      domainComposers.forEach(composer -> composer.inheritTenant(tenant));
+      tagComposers.forEach(composer -> composer.inheritTenant(tenant));
       domainComposers.forEach(DomainComposer.Composer::persist);
       tagComposers.forEach(TagComposer.Composer::persist);
       payloadComposer.ifPresent(PayloadComposer.Composer::persist);
@@ -191,11 +199,6 @@ public class InjectorContractComposer extends ComposerBase<InjectorContract> {
           if (!entityManager.contains(injector)) {
             entityManager.persist(injector);
           }
-        }
-        // An unattributed write fails on the not-null tenant column: a row the test left without a
-        // tenant takes the default one. withTenant, or a tenant set on the entity, attributes it.
-        if (injectorContract.getTenant() == null) {
-          injectorContract.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
         }
         entityManager.persist(injectorContract);
         for (Injector injector : new ArrayList<>(injectorContract.getInjectors())) {
