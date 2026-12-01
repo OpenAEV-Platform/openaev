@@ -23,8 +23,8 @@ public class PlayerQueryHelper {
       CriteriaBuilder cb, CriteriaQuery<Tuple> cq, Root<User> userRoot, Collection<String> scope) {
     // Array aggregations
     Expression<String[]> tagIdsExpression = createJoinArrayAggOnId(cb, userRoot, "tags");
-    // The user's organization in one of the caller's tenants, never the ambient default tenant. The
-    // smallest id is chosen so a user holding an organization in several in-scope tenants resolves
+    // The user's organization in one of the caller's tenants. The smallest id is chosen so a user
+    // holding an organization in several in-scope tenants resolves
     // to one deterministic value and is not listed more than once.
     Subquery<String> organization = cq.subquery(String.class);
     Root<User> organizationUser = organization.from(User.class);

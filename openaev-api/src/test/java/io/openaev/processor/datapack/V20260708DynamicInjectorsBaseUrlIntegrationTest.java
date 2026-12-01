@@ -3,7 +3,6 @@ package io.openaev.processor.datapack;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Injector;
@@ -70,7 +69,7 @@ class V20260708DynamicInjectorsBaseUrlIntegrationTest extends IntegrationTest {
    * Runs {@code work} inside the same kind of tenant-scoped transaction MigrationProcessor opens.
    */
   private <T> T inScope(Supplier<T> work) {
-    return tenantTx.execute(TxCtx.forTenant(TenantContext.getCurrentTenant()), work);
+    return tenantTx.execute(TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), work);
   }
 
   @Nested
@@ -301,7 +300,7 @@ class V20260708DynamicInjectorsBaseUrlIntegrationTest extends IntegrationTest {
       inScope(
           () ->
               dataPackService.registerDataPack(
-                  dataPack.getPackId(), new Tenant(TenantContext.getCurrentTenant())));
+                  dataPack.getPackId(), new Tenant(Tenant.DEFAULT_TENANT_UUID)));
 
       // Act
       MigrationProcessingResult result = processForCurrentTenant();
@@ -315,7 +314,7 @@ class V20260708DynamicInjectorsBaseUrlIntegrationTest extends IntegrationTest {
   }
 
   private MigrationProcessingResult processForCurrentTenant() {
-    return inScope(() -> dataPack.process(new Tenant(TenantContext.getCurrentTenant())));
+    return inScope(() -> dataPack.process(new Tenant(Tenant.DEFAULT_TENANT_UUID)));
   }
 
   private Injector persistInjectorWithCommands(
@@ -329,7 +328,7 @@ class V20260708DynamicInjectorsBaseUrlIntegrationTest extends IntegrationTest {
     injector.setExecutorClearCommands(
         executorClearCommands == null ? null : new HashMap<>(executorClearCommands));
     // Write attribution is explicit since injectors went fully v2 (no listener stamps the tenant).
-    injector.setTenantId(TenantContext.getCurrentTenant());
+    injector.setTenantId(Tenant.DEFAULT_TENANT_UUID);
 
     Injector saved =
         inScope(
@@ -347,7 +346,7 @@ class V20260708DynamicInjectorsBaseUrlIntegrationTest extends IntegrationTest {
     return inScope(
         () ->
             injectorRepository
-                .findByIdAndTenantId(injectorId, TenantContext.getCurrentTenant())
+                .findByIdAndTenantId(injectorId, Tenant.DEFAULT_TENANT_UUID)
                 .orElseThrow());
   }
 
@@ -357,7 +356,7 @@ class V20260708DynamicInjectorsBaseUrlIntegrationTest extends IntegrationTest {
           entityManager
               .createNativeQuery("DELETE FROM datapacks WHERE datapack_id = ?1 AND tenant_id = ?2")
               .setParameter(1, dataPack.getPackId())
-              .setParameter(2, TenantContext.getCurrentTenant())
+              .setParameter(2, Tenant.DEFAULT_TENANT_UUID)
               .executeUpdate();
           entityManager.flush();
           entityManager.clear();

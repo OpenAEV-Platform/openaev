@@ -40,8 +40,7 @@ Steps whose order or severity matters (rules in `multi-tenancy.instructions.md`)
   that reads tenant rows with no transaction scope or writes a row that names no tenant, and as 🟠 HIGH
   a write of a row with no tenant column under a scope of several tenants (its events carry the default
   tenant). A cross-tenant read through
-  `session.disableFilter("tenantFilter")` → ask for the primitive with an explicit scope. A line added to
-  `v1-tenant-construct-baseline.txt` → 🟠 HIGH.
+  `session.disableFilter("tenantFilter")` → ask for the primitive with an explicit scope.
 - **Step 3 (native queries)**: [Critical Rules](../instructions/multi-tenancy.instructions.md#critical-rules) 2 and 8 — look at what the join is *keyed on*; an unwaived join on a
   shared tenant key → 🟠 HIGH.
 - **Step 3b (ids named in a request body)**: [Critical Rules](../instructions/multi-tenancy.instructions.md#critical-rules) 10 — read for the calls the guard does not see; each → 🟠 HIGH.
@@ -73,10 +72,8 @@ When the Test Specialist writes isolation tests, flag this agent to verify the p
 | 🟠 **HIGH** | Global unique constraint: [Critical Rules](../instructions/multi-tenancy.instructions.md#critical-rules) 6 | `issue (blocking):` — blocks multi-tenant usage |
 | 🟠 **HIGH** | Dual-scope entity with one service, or unscoped `findAll()` / `findById()`: [Dual-Scope Pattern](../instructions/multi-tenancy.instructions.md#dual-scope-pattern) | `issue (blocking):` — cross-scope data leak risk |
 | 🟠 **HIGH** | Tenant-scoped endpoint also on `/api/...`: [Critical Rules](../instructions/multi-tenancy.instructions.md#critical-rules) 9 | `issue (blocking):` — ambiguous write for a user in several tenants |
-| 🟡 **MEDIUM** | Service calling `TenantContext` directly: [code-review › Multi-Tenancy](../instructions/code-review.instructions.md#multi-tenancy) | `suggestion (blocking):` — hidden coupling, breaks testability and async safety |
-| 🔴 **CRITICAL** | Background job / queue consumer / async task reading tenant rows with no tenant scope, or writing rows that name no tenant (`TenantScopedJobRunner` sets the transaction scope only) ([multi-tenancy › Background Threads Carry Their Transaction Scope](../instructions/multi-tenancy.instructions.md#background-threads-carry-their-transaction-scope)) | `issue (blocking):` reads silently come back empty, writes land in the default tenant |
-| 🟡 **MEDIUM** | A baseline site setting the ambient tenant in background code whose rows all name their tenant and whose readers all take a `TxCtx` ([Background Threads Carry Their Transaction Scope](../instructions/multi-tenancy.instructions.md#background-threads-carry-their-transaction-scope)) | `suggestion (non-blocking):` remove the site and its baseline line |
-| 🟠 **HIGH** | Ambient tenant set on a pooled thread without a `finally` restore: [Background Threads Carry Their Transaction Scope](../instructions/multi-tenancy.instructions.md#background-threads-carry-their-transaction-scope) | `issue (blocking):` leaks the scope into the next task on that thread |
+| 🟡 **MEDIUM** | Service that resolves the tenant itself when a caller can pass it as an argument: [code-review › Multi-Tenancy](../instructions/code-review.instructions.md#multi-tenancy) | `suggestion (blocking):` — hidden coupling, breaks testability and async safety |
+| 🔴 **CRITICAL** | Background job / queue consumer / async task reading tenant rows with no tenant scope, or writing rows that name no tenant (`TenantScopedJobRunner` sets the transaction scope only) ([multi-tenancy › Background Threads Carry Their Transaction Scope](../instructions/multi-tenancy.instructions.md#background-threads-carry-their-transaction-scope)) | `issue (blocking):` reads silently come back empty; a persist that names no tenant fails, a native insert that omits it lands in the default tenant, and a write naming the wrong tenant lands there silently |
 | 🟡 **MEDIUM** | Cache key without the tenant: [Critical Rules](../instructions/multi-tenancy.instructions.md#critical-rules) 11 | `suggestion (non-blocking):` — cross-tenant cache poisoning risk |
 | 🟢 **LOW** | Entity could be tenant-scoped but isn't yet (tech debt tracking) | `note:` — informational |
 
@@ -85,7 +82,7 @@ When the Test Specialist writes isolation tests, flag this agent to verify the p
 In addition to **Shared Exceptions** in `AGENTS.md`:
 
 - `@PathVariable String tenantId` in new `io.openaev.api` controllers → this is the correct pattern
-- Service receiving `tenantId` as a method parameter (not calling `TenantContext` directly) → correct
+- Service receiving `tenantId` as a method parameter (not resolving it itself) → correct
 - Test fixtures setting tenant context explicitly → test-only setup (distinct from hardcoded credentials)
 
 ## Output Format

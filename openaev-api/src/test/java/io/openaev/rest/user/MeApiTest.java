@@ -16,7 +16,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Group;
@@ -805,10 +804,8 @@ public class MeApiTest extends IntegrationTest {
               "ScopingLeak-Platform", Set.of(Capability.ACCESS_TENANT_SETTINGS));
       entityManager.flush();
       entityManager.clear();
-      TenantContext.setCurrentTenant(null);
 
-      // -------- Act — GET /api/me without tenantId in URL → TenantContext = DEFAULT (platform)
-      // --------
+      // -------- Act — GET /api/me without tenantId in URL → platform scope --------
       String response =
           mvc.perform(get(ME_URI).accept(MediaType.APPLICATION_JSON).with(csrf()))
               .andExpect(status().isOk())
@@ -840,7 +837,7 @@ public class MeApiTest extends IntegrationTest {
       entityManager.flush();
       entityManager.clear();
 
-      // -------- Act — GET /api/tenants/{tenantX}/me → TenantContext = tenantX --------
+      // -------- Act — GET /api/tenants/{tenantX}/me → scope of tenantX --------
       String response =
           mvc.perform(
                   get("/api/tenants/" + tenantX.getId() + "/me")
@@ -864,8 +861,8 @@ public class MeApiTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "Given tenant context, user_groups should include both tenant group and platform group")
-    void given_tenantContext_should_includeTenantAndPlatformGroups() throws Exception {
+        "Given a tenant route, user_groups should include both tenant group and platform group")
+    void given_tenantRoute_should_includeTenantAndPlatformGroups() throws Exception {
       // -------- Arrange --------
       Tenant tenantX =
           tenantIsolationHelper.createTenantWithCapabilities(

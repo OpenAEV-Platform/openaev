@@ -10,7 +10,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.ConnectorCompositeId;
@@ -94,7 +93,7 @@ class CompositeIdTenantResolutionTest extends IntegrationTest {
 
   @BeforeEach
   void seedTheSameIdsInTwoTenants() throws Exception {
-    defaultTenantId = TenantContext.getCurrentTenant();
+    defaultTenantId = Tenant.DEFAULT_TENANT_UUID;
     tenantBId =
         tenantRepository
             .save(TenantFixture.getTenant("composite-id-b-" + UUID.randomUUID()))
@@ -150,8 +149,7 @@ class CompositeIdTenantResolutionTest extends IntegrationTest {
     @Test
     @DisplayName("given the attribute naming tenant B should link the rows of B")
     void given_theAttributeNamingTenantB_should_linkTheRowsOfB() throws Exception {
-      // ARRANGE: the ambient tenant is the default one, the reader names B
-      TenantContext.setCurrentTenant(defaultTenantId);
+      // ARRANGE: the reader names B
       ObjectReader reader =
           readerWithEntityManager(References.class)
               .withAttribute(CompositeIdResolvableI.TENANT_ATTRIBUTE, tenantBId);
@@ -178,8 +176,7 @@ class CompositeIdTenantResolutionTest extends IntegrationTest {
     @DisplayName("given no attribute should refuse the read naming the entity")
     void given_noAttribute_should_refuseTheReadNamingTheEntity(
         Class<?> readerType, String field, Class<?> entityType) {
-      // ARRANGE: an ambient tenant is set, and a reader of one reference names none
-      TenantContext.setCurrentTenant(defaultTenantId);
+      // ARRANGE: a reader of one reference names no tenant
       ObjectReader reader = readerWithEntityManager(readerType);
       String referenceJson =
           """

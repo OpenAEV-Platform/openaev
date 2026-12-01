@@ -10,7 +10,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Document;
 import io.openaev.database.model.Payload;
@@ -33,7 +32,6 @@ import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -88,13 +86,6 @@ class PayloadArgumentDocumentLinkTenantTest extends IntegrationTest {
 
     documentInOther = saveDocument(otherTenant);
     documentInDefault = saveDocument(Tenant.DEFAULT_TENANT_UUID);
-
-    TenantContext.clearCurrentTenant();
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -253,10 +244,7 @@ class PayloadArgumentDocumentLinkTenantTest extends IntegrationTest {
     return documentRepository.save(document).getId();
   }
 
-  /**
-   * Each seeded row carries the tenant the scenario relies on, then the ambient tenant is reset to
-   * the default one the request thread of the header route carries.
-   */
+  /** Each seeded row carries the tenant the scenario relies on. */
   private void armRequest() {
     assertThat(
             column(
@@ -264,7 +252,5 @@ class PayloadArgumentDocumentLinkTenantTest extends IntegrationTest {
                 "SELECT tenant_id FROM documents WHERE document_id = ?",
                 documentInOther))
         .containsExactly(otherTenant);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 }

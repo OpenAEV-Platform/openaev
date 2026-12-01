@@ -10,7 +10,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.openaev.IntegrationTest;
 import io.openaev.api.asset.dto.AssetBulkUpdateInput;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.AssetCategory;
 import io.openaev.database.model.AssetCriticality;
 import io.openaev.database.model.AssetSubCategory;
@@ -18,6 +17,7 @@ import io.openaev.database.model.Capability;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Filters;
 import io.openaev.database.model.Tag;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.EndpointRepository;
 import io.openaev.utils.fixtures.EndpointFixture;
 import io.openaev.utils.fixtures.PaginationFixture;
@@ -62,7 +62,7 @@ class AssetBulkUpdateApiTest extends IntegrationTest {
   void setUp() {
     endpointComposer.reset();
     tagComposer.reset();
-    tenantId = TenantContext.getCurrentTenant();
+    tenantId = Tenant.DEFAULT_TENANT_UUID;
     String userId = testUserHolder.get().getId();
     tenantRepository.addUserToTenant(userId, tenantId);
     tenantMembershipCacheManager.evict(userId, tenantId);

@@ -12,7 +12,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Exercise;
@@ -192,26 +191,16 @@ abstract class ByIdRequestScopeTestBase extends IntegrationTest {
   }
 
   /**
-   * Runs the work with the write tenant as the ambient tenant and a scope naming it and the
-   * parent's tenant, which differ when the seeded row is deliberately linked across tenants.
+   * Runs the work in a scope naming the write tenant and the parent's tenant, which differ when the
+   * seeded row is deliberately linked across tenants.
    */
   private <T> T inScopeOfBothTenants(String tenantId, String parentTenantId, Supplier<T> work) {
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      return tenantTx.execute(
-          TxCtx.forTenants(Stream.of(tenantId, parentTenantId).distinct().toList()), work);
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    return tenantTx.execute(
+        TxCtx.forTenants(Stream.of(tenantId, parentTenantId).distinct().toList()), work);
   }
 
   <T> T inTenantScope(String tenantId, Supplier<T> work) {
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      return tenantTx.execute(TxCtx.forTenant(tenantId), work);
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    return tenantTx.execute(TxCtx.forTenant(tenantId), work);
   }
 
   // -- REQUESTS --
@@ -253,12 +242,8 @@ abstract class ByIdRequestScopeTestBase extends IntegrationTest {
     }
   }
 
-  /**
-   * Performs the request from an empty ambient tenant, as production's request thread starts: the
-   * fixtures leave a tenant on the test thread, which the non-prefixed route would otherwise read.
-   */
+  /** Performs the request and returns its status. */
   int status(MockHttpServletRequestBuilder request) throws Exception {
-    TenantContext.clearCurrentTenant();
     return mvc.perform(request).andReturn().getResponse().getStatus();
   }
 

@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.raw.RawInjectExpectationIndexing;
 import io.openaev.database.repository.*;
@@ -92,7 +91,7 @@ class InjectExpectationGlobalScoreTest extends IntegrationTest {
     Inject inject =
         InjectFixture.createTechnicalInjectWithAssetGroup(
             savedInjectorContract, INJECTION_NAME, assetGroup);
-    inject.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+    inject.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     return injectRepository.save(inject);
   }
 
@@ -187,7 +186,7 @@ class InjectExpectationGlobalScoreTest extends IntegrationTest {
         InjectFixture.createTechnicalInjectWithAssetGroup(
             savedInjectorContract, INJECTION_NAME, assetGroup);
     inject.setAssets(List.of(asset1, asset3));
-    inject.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+    inject.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     inject = injectRepository.save(inject);
 
     // Group parent row succeeded

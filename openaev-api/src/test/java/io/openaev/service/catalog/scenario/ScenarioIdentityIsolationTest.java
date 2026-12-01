@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
 import io.openaev.architecture.CoversTenantIsolation;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Tenant;
@@ -12,7 +11,6 @@ import io.openaev.database.model.scenario.ScenarioIdentity;
 import io.openaev.database.repository.ScenarioIdentityRepository;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -38,15 +36,9 @@ class ScenarioIdentityIsolationTest extends IntegrationTest {
     String tenantB = tenantHelper.createTenantWithCurrentUser("scenario-identity-b").getId();
     identityIdA = scenarioIdentityRepository.save(identity(tenantA)).getId();
     scenarioIdentityRepository.save(identity(tenantB));
-    TenantContext.clearCurrentTenant();
     // Out of the persistence context, so the read issues the SELECT the scope rewrites.
     entityManager.flush();
     entityManager.clear();
-  }
-
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Test

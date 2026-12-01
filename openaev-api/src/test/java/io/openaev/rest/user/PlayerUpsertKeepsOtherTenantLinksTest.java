@@ -16,7 +16,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.openaev.IntegrationTest;
 import io.openaev.api.users.dto.UserInput;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Organization;
 import io.openaev.database.model.Tag;
@@ -38,7 +37,6 @@ import io.openaev.utils.fixtures.composers.UserComposer;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -109,17 +107,6 @@ public class PlayerUpsertKeepsOtherTenantLinksTest extends IntegrationTest {
     }
     entityManager.flush();
     entityManager.clear();
-    // The fixtures leave a tenant on the test thread; the request reaches the handler with none.
-    TenantContext.clearCurrentTenant();
-    assertEquals(
-        Tenant.DEFAULT_TENANT_UUID,
-        TenantContext.getCurrentTenant(),
-        "The ambient tenant must be the default one for the request to prove anything");
-  }
-
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   private Tag tagIn(String tenantId) {
@@ -129,14 +116,9 @@ public class PlayerUpsertKeepsOtherTenantLinksTest extends IntegrationTest {
   }
 
   private Team teamIn(String tenantId) {
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      Team team = TeamFixture.createTeamWithName("links-" + UUID.randomUUID());
-      team.setTenant(new Tenant(tenantId));
-      return teamRepository.save(team);
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    Team team = TeamFixture.createTeamWithName("links-" + UUID.randomUUID());
+    team.setTenant(new Tenant(tenantId));
+    return teamRepository.save(team);
   }
 
   private void link(String table, String column, String id) {
@@ -182,7 +164,6 @@ public class PlayerUpsertKeepsOtherTenantLinksTest extends IntegrationTest {
     Team addedTeam = teamIn(Tenant.DEFAULT_TENANT_UUID);
     entityManager.flush();
     entityManager.clear();
-    TenantContext.clearCurrentTenant();
 
     // -- EXECUTE --
     mvc.perform(
@@ -217,7 +198,6 @@ public class PlayerUpsertKeepsOtherTenantLinksTest extends IntegrationTest {
     Team addedTeam = teamIn(tenantB);
     entityManager.flush();
     entityManager.clear();
-    TenantContext.clearCurrentTenant();
 
     // -- EXECUTE --
     mvc.perform(
@@ -280,7 +260,6 @@ public class PlayerUpsertKeepsOtherTenantLinksTest extends IntegrationTest {
     Tag tag = tagIn(tenantId);
     entityManager.flush();
     entityManager.clear();
-    TenantContext.clearCurrentTenant();
     return tag;
   }
 
@@ -499,7 +478,6 @@ public class PlayerUpsertKeepsOtherTenantLinksTest extends IntegrationTest {
       link("users_organizations", "organization_id", organizationOfB.getId());
       entityManager.flush();
       entityManager.clear();
-      TenantContext.clearCurrentTenant();
     }
 
     private Organization organizationIn(String tenantId) {
@@ -541,7 +519,6 @@ public class PlayerUpsertKeepsOtherTenantLinksTest extends IntegrationTest {
       Organization replacement = organizationIn(tenantB);
       entityManager.flush();
       entityManager.clear();
-      TenantContext.clearCurrentTenant();
 
       // -- EXECUTE --
       mvc.perform(
@@ -576,7 +553,6 @@ public class PlayerUpsertKeepsOtherTenantLinksTest extends IntegrationTest {
       link("users_tags", "tag_id", tagOfOutsider.getId());
       entityManager.flush();
       entityManager.clear();
-      TenantContext.clearCurrentTenant();
     }
 
     private void updateTagsFromThePlatform(List<String> tagIds) throws Exception {

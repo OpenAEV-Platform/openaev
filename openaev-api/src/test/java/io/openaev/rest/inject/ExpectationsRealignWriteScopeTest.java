@@ -6,11 +6,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.database.model.Inject;
+import io.openaev.database.model.Injector;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.InjectRepository;
 import io.openaev.utils.fixtures.InjectFixture;
 import io.openaev.utils.fixtures.InjectorContractFixture;
+import io.openaev.utils.fixtures.InjectorFixture;
 import io.openaev.utils.fixtures.composers.InjectorContractComposer;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.ArrayList;
@@ -121,8 +123,14 @@ class ExpectationsRealignWriteScopeTest extends ByIdRequestScopeTestBase {
               template.setContent(content.toString());
               template.setConvertedContent(content);
               template.setTenant(new Tenant(tenantId));
+              Injector injector = InjectorFixture.createDefaultPayloadInjector();
+              injector.setTenantId(tenantId);
               InjectorContract contract =
-                  realignContractComposer.forInjectorContract(template).persist().get();
+                  realignContractComposer
+                      .forInjectorContract(template)
+                      .withInjector(injector)
+                      .persist()
+                      .get();
 
               Inject inject = InjectFixture.getDefaultInject();
               inject.setTenant(new Tenant(tenantId));

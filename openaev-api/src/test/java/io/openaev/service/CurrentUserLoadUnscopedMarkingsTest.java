@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Group;
@@ -77,7 +76,6 @@ class CurrentUserLoadUnscopedMarkingsTest extends IntegrationTest {
       tenantA = tenantHelper.createTenant("find-with-roles-markings").getId();
     } finally {
       SecurityContextHolder.clearContext();
-      TenantContext.clearCurrentTenant();
     }
     markingId =
         tenantTx.execute(
@@ -108,7 +106,6 @@ class CurrentUserLoadUnscopedMarkingsTest extends IntegrationTest {
         "INSERT INTO groups_markings (group_id, marking_id) VALUES (?, ?)", groupId, markingId);
     jdbc.update(
         "INSERT INTO users_groups (user_id, group_id) VALUES (?, ?)", noMember.getId(), groupId);
-    TenantContext.clearCurrentTenant();
   }
 
   @AfterAll
@@ -118,7 +115,6 @@ class CurrentUserLoadUnscopedMarkingsTest extends IntegrationTest {
     jdbc.update("DELETE FROM groups WHERE group_id = ?", groupId);
     jdbc.update("DELETE FROM users WHERE user_id = ?", noMember.getId());
     tenantHelper.deleteCommittedTenants(tenantA);
-    TenantContext.clearCurrentTenant();
   }
 
   /**

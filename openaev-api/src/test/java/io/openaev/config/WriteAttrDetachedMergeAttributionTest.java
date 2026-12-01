@@ -9,7 +9,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.openaev.IntegrationTest;
 import io.openaev.config.WriteAttrDetectorRecorder.Violation;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -35,19 +34,18 @@ import org.springframework.transaction.annotation.Transactional;
  * the write falls back to the flush stack. Flushed from a test frame, it is then waived as
  * test-driven: a real production wrong-tenant write dropped in silence.
  *
- * <p>The shape is the {@link AmbientTenantGraphVersionWriter} create on the non-prefixed route: it
- * assigns the id, takes the tenant from the ambient context (the default tenant, since the header
- * route does not set it) and saves, while the request scope is tenant B.
+ * <p>The shape is the {@link DefaultTenantGraphVersionWriter} create on the non-prefixed route: it
+ * assigns the id, stamps the default tenant and saves, while the request scope is tenant B.
  */
 @Transactional
-@Import({WriteAttrDetectorTestConfig.class, AmbientTenantGraphVersionWriter.Config.class})
+@Import({WriteAttrDetectorTestConfig.class, DefaultTenantGraphVersionWriter.Config.class})
 @WithMockUser(isAdmin = true)
 @DisplayName("Write-attribution: a merged transient entity is attributed to the asking request")
 class WriteAttrDetachedMergeAttributionTest extends IntegrationTest {
 
   private static final String DEFAULT_TENANT = Tenant.DEFAULT_TENANT_UUID;
-  private static final String CONTROLLER = AmbientTenantGraphVersionWriter.CONTROLLER;
-  private static final String SPECIMEN_TABLE = AmbientTenantGraphVersionWriter.TABLE;
+  private static final String CONTROLLER = DefaultTenantGraphVersionWriter.CONTROLLER;
+  private static final String SPECIMEN_TABLE = DefaultTenantGraphVersionWriter.TABLE;
 
   @Autowired private MockMvc mvc;
   @Autowired private TenantIsolationTestHelper tenantHelper;
@@ -63,7 +61,6 @@ class WriteAttrDetachedMergeAttributionTest extends IntegrationTest {
 
   @AfterEach
   void clear() {
-    TenantContext.clearCurrentTenant();
     WriteAttrDetectorRecorder.stop();
     // The deliberate wrong-tenant specimen write is asserted on in the test body; the gate would
     // judge the same write again as a production one. Any other violation stays for the gate.
@@ -80,11 +77,6 @@ class WriteAttrDetachedMergeAttributionTest extends IntegrationTest {
         "Given the insert flushed later from a test frame, should attribute it to the controller")
     void given_mergedCreateFlushedFromTestFrame_should_attributeToTheController() throws Exception {
       // Arrange
-      TenantContext.clearCurrentTenant();
-      assertEquals(
-          DEFAULT_TENANT,
-          TenantContext.getCurrentTenant(),
-          "precondition: the ambient tenant falls back to the default on the header route");
       WriteAttrDetectorRecorder.start();
 
       // Act
@@ -119,7 +111,7 @@ class WriteAttrDetachedMergeAttributionTest extends IntegrationTest {
 
   private String postSpecimen() throws Exception {
     return mvc.perform(
-            post(AmbientTenantGraphVersionWriter.URI).header("X-Tenant-Ids", tenantB).with(csrf()))
+            post(DefaultTenantGraphVersionWriter.URI).header("X-Tenant-Ids", tenantB).with(csrf()))
         .andExpect(status().isOk())
         .andReturn()
         .getResponse()

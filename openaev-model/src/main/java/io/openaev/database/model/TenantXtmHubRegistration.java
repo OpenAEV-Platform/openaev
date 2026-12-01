@@ -18,10 +18,11 @@ import org.hibernate.annotations.UuidGenerator;
 @Entity
 @Table(name = "tenant_xtmhub_registrations")
 @EntityListeners({ModelBaseListener.class})
-// tenant_xtmhub_registrations is fully on v2 tenant isolation (TenantStatementInspector +
-// can_access_tenant). Do NOT restore the v1 @Filter or TenantBaseListener: reads are scoped by the
-// inspector and writes are attributed explicitly by TenantWriteScopeResolver in XtmHubService.
+// tenant_xtmhub_registrations is scoped by the statement inspector (can_access_tenant); writes are
+// attributed explicitly by TenantWriteScopeResolver in XtmHubService.
 public class TenantXtmHubRegistration implements TenantBase {
+
+  public static final int ORGANIZATION_NAME_MAX_LENGTH = 255;
 
   @Id
   @Column(name = "registration_id")
@@ -63,6 +64,10 @@ public class TenantXtmHubRegistration implements TenantBase {
   @Column(name = "registration_commercial_model")
   @JsonProperty("registration_commercial_model")
   private XtmHubCommercialModel commercialModel;
+
+  @Column(name = "registration_organization_name", length = ORGANIZATION_NAME_MAX_LENGTH)
+  @JsonProperty("registration_organization_name")
+  private String organizationName;
 
   // The news feed types XTM Hub provisions, as it sent them: stored raw so a type this version does
   // not know yet is kept for the next one.

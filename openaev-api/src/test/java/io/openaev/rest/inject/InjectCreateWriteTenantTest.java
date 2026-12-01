@@ -4,7 +4,6 @@ import static io.openaev.injectors.email.EmailContract.EMAIL_DEFAULT;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Exercise;
@@ -38,20 +37,17 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * injectors_contracts}, and the contract is resolved in the parent's tenant, so an inject stamped
  * with any other tenant is refused by the database. {@code InjectService} stamps the inject with
  * its parent's tenant through {@code InjectUtils#attachToScenario} and {@code
- * InjectUtils#attachToExercise}, so {@code TenantBaseListener} finds the tenant set and keeps it.
- * The ambient tenant plays no part: the non-prefixed route never sets it ({@code TenantInterceptor}
- * arms it on the tenant-prefixed route only), so a caller who belongs to several tenants reaches
- * the create with the platform default as the ambient tenant.
+ * InjectUtils#attachToExercise}, and the row is written with that tenant. A caller who belongs to
+ * several tenants reaches the create on the non-prefixed route with no tenant in the path, so the
+ * parent decides the tenant.
  *
- * <p>The service is called directly, with a scope spanning the default tenant and the parent's: the
- * scenario and simulation inject endpoints do not find a parent of another tenant on the
- * non-prefixed route while those two tables are still v1, so the shape is pinned where the stamp is
- * decided rather than behind a route that refuses it first.
+ * <p>The service is called directly, with a scope spanning the default tenant and the parent's, so
+ * the shape is pinned where the stamp is decided.
  *
  * <p>Deliberately NOT {@code @Transactional}: the rows are committed and read back with plain JDBC
  * from outside the persistence context.
  */
-@DisplayName("Creating an inject writes it in its parent's tenant, not the ambient one")
+@DisplayName("Creating an inject writes it in its parent's tenant")
 @WithMockUser(isAdmin = true)
 class InjectCreateWriteTenantTest extends IntegrationTest {
 
@@ -80,7 +76,6 @@ class InjectCreateWriteTenantTest extends IntegrationTest {
 
   @AfterEach
   void cleanup() {
-    TenantContext.clearCurrentTenant();
     if (otherTenantId != null) {
       tenantHelper.deleteCommittedTenants(otherTenantId);
     }
@@ -91,12 +86,11 @@ class InjectCreateWriteTenantTest extends IntegrationTest {
   class ScenarioParent {
 
     @Test
-    @DisplayName("given_noAmbientTenant_should_writeTheInjectInTheScenarioTenant")
-    void given_noAmbientTenant_should_writeTheInjectInTheScenarioTenant() {
+    @DisplayName("given_parentOfAnotherTenant_should_writeTheInjectInTheScenarioTenant")
+    void given_parentOfAnotherTenant_should_writeTheInjectInTheScenarioTenant() {
       // -- ARRANGE --
       String scenarioId = saveScenarioIn(otherTenantId);
       InjectInput input = injectInput();
-      withNoAmbientTenant();
 
       // -- ACT --
       tenantTx.execute(
@@ -111,13 +105,12 @@ class InjectCreateWriteTenantTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("given_noAmbientTenant_should_writeEveryInjectOfABulkInTheScenarioTenant")
-    void given_noAmbientTenant_should_writeEveryInjectOfABulkInTheScenarioTenant() {
+    @DisplayName("given_parentOfAnotherTenant_should_writeEveryInjectOfABulkInTheScenarioTenant")
+    void given_parentOfAnotherTenant_should_writeEveryInjectOfABulkInTheScenarioTenant() {
       // -- ARRANGE --
       String scenarioId = saveScenarioIn(otherTenantId);
       InjectInput first = injectInput();
       InjectInput second = injectInput();
-      withNoAmbientTenant();
 
       // -- ACT --
       tenantTx.execute(
@@ -139,12 +132,11 @@ class InjectCreateWriteTenantTest extends IntegrationTest {
   class SimulationParent {
 
     @Test
-    @DisplayName("given_noAmbientTenant_should_writeTheInjectInTheSimulationTenant")
-    void given_noAmbientTenant_should_writeTheInjectInTheSimulationTenant() {
+    @DisplayName("given_parentOfAnotherTenant_should_writeTheInjectInTheSimulationTenant")
+    void given_parentOfAnotherTenant_should_writeTheInjectInTheSimulationTenant() {
       // -- ARRANGE --
       String exerciseId = saveExerciseIn(otherTenantId);
       InjectInput input = injectInput();
-      withNoAmbientTenant();
 
       // -- ACT --
       tenantTx.execute(
@@ -164,8 +156,8 @@ class InjectCreateWriteTenantTest extends IntegrationTest {
   class ScenarioLaunch {
 
     @Test
-    @DisplayName("given_noAmbientTenant_should_writeTheSimulationInjectsInTheScenarioTenant")
-    void given_noAmbientTenant_should_writeTheSimulationInjectsInTheScenarioTenant() {
+    @DisplayName("given_parentOfAnotherTenant_should_writeTheSimulationInjectsInTheScenarioTenant")
+    void given_parentOfAnotherTenant_should_writeTheSimulationInjectsInTheScenarioTenant() {
       // -- ARRANGE --
       String scenarioId = saveScenarioIn(otherTenantId);
       InjectInput input = injectInput();
@@ -175,7 +167,6 @@ class InjectCreateWriteTenantTest extends IntegrationTest {
             Scenario scenario = scenarioRepository.findById(scenarioId).orElseThrow();
             injectService.createAndSaveInject(bothTenantsScope(), null, scenario, input);
           });
-      withNoAmbientTenant();
 
       // -- ACT --
       String simulationId =
@@ -195,12 +186,6 @@ class InjectCreateWriteTenantTest extends IntegrationTest {
 
   private TxCtx bothTenantsScope() {
     return TxCtx.forTenants(List.of(Tenant.DEFAULT_TENANT_UUID, otherTenantId));
-  }
-
-  /** The request thread's ambient tenant is empty, as a fresh one is: it falls back to default. */
-  private static void withNoAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 
   private String saveScenarioIn(String tenantId) {

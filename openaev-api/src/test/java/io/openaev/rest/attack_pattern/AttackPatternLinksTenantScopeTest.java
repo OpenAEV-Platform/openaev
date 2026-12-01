@@ -13,7 +13,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -310,8 +309,6 @@ class AttackPatternLinksTenantScopeTest extends IntegrationTest {
   }
 
   private void arrangeHeaderRoute() {
-    TenantContext.clearCurrentTenant();
-    assertEquals(DEFAULT_TENANT, TenantContext.getCurrentTenant());
     assertSeededTenants();
   }
 

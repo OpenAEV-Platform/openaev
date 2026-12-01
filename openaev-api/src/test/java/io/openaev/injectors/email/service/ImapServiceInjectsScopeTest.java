@@ -1,12 +1,11 @@
 package io.openaev.injectors.email.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Inject;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.utils.fixtures.InjectFixture;
 import io.openaev.utils.fixtures.UserFixture;
@@ -42,8 +41,8 @@ import org.springframework.test.util.ReflectionTestUtils;
  * the poller thread the resolve fails closed, finds nothing, and every reply is dropped silently.
  *
  * <p>Real stack: two tenants each holding their own inject and participant, both replies parsed in
- * one call on a thread with no ambient tenant, as on the {@code @Scheduled} poller. The outcome is
- * read back with JDBC, which the statement inspector never rewrites.
+ * one call on a thread with no scope, as on the {@code @Scheduled} poller. The outcome is read back
+ * with JDBC, which the statement inspector never rewrites.
  *
  * <p>NOT {@code @Transactional}: the router opens its own transactions, and {@code
  * TenantScopedTransaction#execute} refuses an active one. Cleanup is auto-committed JDBC.
@@ -82,28 +81,28 @@ class ImapServiceInjectsScopeTest extends IntegrationTest {
             + " VALUES (?, ?, now(), now())",
         tenantId,
         "imap-injects-scope-" + tenantId);
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      Inject inject = injectComposer.forInject(InjectFixture.getDefaultInject()).persist().get();
-      User participant =
-          userComposer
-              .forUser(
-                  UserFixture.getUser(
-                      "Imap", "Participant", UUID.randomUUID() + "@unittests.invalid"))
-              .persist()
-              .get();
-      jdbc.update(
-          "INSERT INTO users_tenants (user_id, tenant_id) VALUES (?, ?)",
-          participant.getId(),
-          tenantId);
-      jdbc.update(
-          "UPDATE injects SET inject_updated_at = ? WHERE inject_id = ?",
-          Timestamp.from(seededAt),
-          inject.getId());
-      return new TenantSeed(tenantId, inject.getId(), participant);
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    Inject inject =
+        injectComposer
+            .forInject(InjectFixture.getDefaultInject())
+            .withTenant(new Tenant(tenantId))
+            .persist()
+            .get();
+    User participant =
+        userComposer
+            .forUser(
+                UserFixture.getUser(
+                    "Imap", "Participant", UUID.randomUUID() + "@unittests.invalid"))
+            .persist()
+            .get();
+    jdbc.update(
+        "INSERT INTO users_tenants (user_id, tenant_id) VALUES (?, ?)",
+        participant.getId(),
+        tenantId);
+    jdbc.update(
+        "UPDATE injects SET inject_updated_at = ? WHERE inject_id = ?",
+        Timestamp.from(seededAt),
+        inject.getId());
+    return new TenantSeed(tenantId, inject.getId(), participant);
   }
 
   @AfterEach
@@ -145,9 +144,6 @@ class ImapServiceInjectsScopeTest extends IntegrationTest {
   }
 
   private void parseOnThePollerThread(Message... messages) {
-    // The poller thread carries no ambient tenant; fixtures leave one on the test thread.
-    TenantContext.clearCurrentTenant();
-    assertFalse(TenantContext.hasCurrentTenant());
     ImapService target = AopTestUtils.getUltimateTargetObject(imapService);
     ReflectionTestUtils.invokeMethod(target, "parseMessages", messages, false);
   }

@@ -13,7 +13,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Evaluation;
 import io.openaev.database.model.Exercise;
@@ -568,9 +567,9 @@ class LessonsRequestScopeTest extends IntegrationTest {
   }
 
   /**
-   * The non-prefixed route reads the caller's rights in the default tenant, so the caller holds the
-   * capability there as well as in B, and selects B with the {@code X-Tenant-Ids} header: the
-   * request scope is B while the ambient tenant stays the default one.
+   * The caller holds the capability in the default tenant as well as in B, and selects B with the
+   * {@code X-Tenant-Ids} header on the non-prefixed route: the request scope is B while the
+   * fixtures stamp the default tenant on their rows.
    */
   @Nested
   @DisplayName("A member of tenant B on the non-prefixed route")
@@ -585,8 +584,6 @@ class LessonsRequestScopeTest extends IntegrationTest {
     }
 
     private MockHttpServletRequestBuilder inB(MockHttpServletRequestBuilder request) {
-      // Fixtures leave a tenant on the test thread: the request must see the default one.
-      TenantContext.clearCurrentTenant();
       return request.header("X-Tenant-Ids", tenantB);
     }
 

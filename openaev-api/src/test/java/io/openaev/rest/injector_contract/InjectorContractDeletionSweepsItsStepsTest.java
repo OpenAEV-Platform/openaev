@@ -10,11 +10,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.Step;
-import io.openaev.database.model.Tenant;
 import io.openaev.database.model.Workflow;
 import io.openaev.database.repository.ScenarioRepository;
 import io.openaev.database.repository.StepRepository;
@@ -105,7 +103,6 @@ class InjectorContractDeletionSweepsItsStepsTest extends IntegrationTest {
    * withInjector} is false: an orphaned action, which the bulk delete removes for every caller.
    */
   private ContractInLogicMap commitContractInLogicMap(boolean withInjector) {
-    TenantContext.clearCurrentTenant();
     return new TransactionTemplate(transactionManager)
         .execute(
             status -> {
@@ -139,7 +136,7 @@ class InjectorContractDeletionSweepsItsStepsTest extends IntegrationTest {
             });
   }
 
-  /** Sends the deletion with no tenant prefix, from the request thread's empty ambient tenant. */
+  /** Sends the deletion with no tenant prefix. */
   private int deleteContract(String contractId) throws Exception {
     return send(delete(INJECTOR_CONTRACT_URL + "/" + contractId));
   }
@@ -159,12 +156,8 @@ class InjectorContractDeletionSweepsItsStepsTest extends IntegrationTest {
     return sendRaw(request).getStatus();
   }
 
-  /**
-   * Sends the request from the request thread's empty ambient tenant, keeping the full response.
-   */
+  /** Sends the request, keeping the full response. */
   private MockHttpServletResponse sendRaw(MockHttpServletRequestBuilder request) throws Exception {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     return mvc.perform(request.with(csrf())).andReturn().getResponse();
   }
 

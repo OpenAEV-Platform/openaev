@@ -16,7 +16,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.config.ExpectsEmptyScopeReads;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
@@ -47,7 +46,6 @@ import java.util.Set;
 import java.util.UUID;
 import org.hibernate.Session;
 import org.hibernate.stat.Statistics;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -107,12 +105,6 @@ class OrganizationHttpIsolationTest extends IntegrationTest {
     defaultOrganization = seedOrganization(new Tenant(DEFAULT_TENANT_UUID), "default", null);
     entityManager.flush();
     entityManager.clear();
-    TenantContext.clearCurrentTenant();
-  }
-
-  @AfterEach
-  void tearDown() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -162,10 +154,10 @@ class OrganizationHttpIsolationTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("An authorized lookup outside the ambient tenant must respect the v2 tenant scope")
+    @DisplayName("An authorized lookup in a second tenant of the scope follows the v2 tenant scope")
     void given_multiTenantScope_should_findOrganizationUnderTheResolvedTenantScope() {
       // Arrange: called below HTTP, so set the v2 scope a request over A and B would resolve. B
-      // is outside the ambient tenant (the default one, nothing set): only the scope decides.
+      // is outside the default tenant: only the scope decides.
       tenantTx.setScopeOnCurrentTransaction(
           TxCtx.forTenants(List.of(tenantA.getId(), tenantB.getId())));
 
@@ -415,7 +407,7 @@ class OrganizationHttpIsolationTest extends IntegrationTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"plain", "header", "path"})
-    @DisplayName("Creates are attributed to the authorized tenant, not the ambient default")
+    @DisplayName("Creates are attributed to the authorized tenant, not the default tenant")
     void given_singleTenantScope_should_attributeCreate(String route) throws Exception {
       // Arrange
       tenantHelper.attachCurrentUserToTenant(tenantA.getId());
@@ -589,7 +581,7 @@ class OrganizationHttpIsolationTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("Unprefixed collections never expose an unauthorized ambient default tenant")
+    @DisplayName("Unprefixed collections never expose an unauthorized default tenant")
     void given_defaultOutsideScope_should_hideItInAllCollections() throws Exception {
       // Arrange
       tenantHelper.attachCurrentUserToTenant(tenantA.getId());
@@ -598,7 +590,7 @@ class OrganizationHttpIsolationTest extends IntegrationTest {
       // the same scope as the X-Tenant-Ids header selecting A, so both requests see the same rows
       for (var request : collectionRequests(ORGANIZATION_URI)) {
         for (String result : List.of(response(request), response(scoped(request, "header")))) {
-          // Never the ambient default tenant the caller is not a member of, never another tenant.
+          // Never the default tenant the caller is not a member of, never another tenant.
           assertThat(result).doesNotContain(organizationB.getId(), defaultOrganization.getId());
           assertThat(result).contains(organizationA.getId());
         }

@@ -59,6 +59,10 @@ public class DomainService implements DependenciesManager {
     return domainRepository.findById(domainId);
   }
 
+  public Optional<Domain> findOptionalByIdInTenant(final String domainId, final String tenantId) {
+    return domainRepository.findAllByIdInTenant(List.of(domainId), tenantId).stream().findFirst();
+  }
+
   public Optional<Domain> findOptionalByName(final String name) {
     return domainRepository.findByName(name);
   }

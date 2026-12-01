@@ -12,7 +12,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Document;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.DocumentRepository;
@@ -24,7 +23,6 @@ import io.openaev.utils.fixtures.InjectorContractFixture;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -75,13 +73,7 @@ class AtomicTestingDocumentLinkTenantTest extends IntegrationTest {
     documentInOther = saveDocument(otherTenant);
     documentInDefault = saveDocument(Tenant.DEFAULT_TENANT_UUID);
 
-    TenantContext.clearCurrentTenant();
     injectorContract = injectorContractFixture.getWellKnownSingleEmailContract().getId();
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -205,10 +197,7 @@ class AtomicTestingDocumentLinkTenantTest extends IntegrationTest {
     return documentRepository.save(document).getId();
   }
 
-  /**
-   * Each seeded document carries the tenant the scenario relies on, then the ambient tenant is
-   * reset to the default one the request thread of the header route carries.
-   */
+  /** Each seeded document carries the tenant the scenario relies on. */
   private void armRequest() {
     assertThat(
             column(
@@ -216,7 +205,5 @@ class AtomicTestingDocumentLinkTenantTest extends IntegrationTest {
                 "SELECT tenant_id FROM documents WHERE document_id = ?",
                 documentInOther))
         .containsExactly(otherTenant);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 }

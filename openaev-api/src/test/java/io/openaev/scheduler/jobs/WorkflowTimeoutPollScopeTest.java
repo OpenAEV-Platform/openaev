@@ -3,7 +3,6 @@ package io.openaev.scheduler.jobs;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -58,9 +57,6 @@ class WorkflowTimeoutPollScopeTest extends IntegrationTest {
     @Test
     @DisplayName("given an expired run in each of two tenants, the job ends both runs")
     void given_expiredRunInTwoTenants_should_endBothRuns() {
-      // Arrange
-      TenantContext.clearCurrentTenant();
-
       // Act
       workflowTimeoutJob.execute(null);
 
@@ -72,9 +68,6 @@ class WorkflowTimeoutPollScopeTest extends IntegrationTest {
     @Test
     @DisplayName("given an expired run in each of two tenants, each run's active step is ended")
     void given_expiredRunInTwoTenants_should_endEachRunsActiveStep() {
-      // Arrange
-      TenantContext.clearCurrentTenant();
-
       // Act
       workflowTimeoutJob.execute(null);
 

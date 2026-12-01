@@ -10,10 +10,11 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
+import io.openaev.database.model.Agent;
 import io.openaev.database.model.StepStatus;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.model.Workflow;
 import io.openaev.database.model.WorkflowStatus;
 import io.openaev.rest.inject.form.InjectExecutionAction;
@@ -117,7 +118,6 @@ class BatchedCallbackWorkflowUpdateEventTest extends IntegrationTest {
             return null;
           });
     }
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -132,8 +132,6 @@ class BatchedCallbackWorkflowUpdateEventTest extends IntegrationTest {
         throws Exception {
       // -- Arrange --
       Seeded seeded = seedChainedInject(tenantA);
-      // The batch worker carries no ambient tenant.
-      TenantContext.clearCurrentTenant();
 
       // -- Act --
       batchingInjectStatusService.handleInjectExecutionCallback(List.of(callbackFor(seeded)));
@@ -151,7 +149,6 @@ class BatchedCallbackWorkflowUpdateEventTest extends IntegrationTest {
       // -- Arrange --
       Seeded inA = seedChainedInject(tenantA);
       Seeded inB = seedChainedInject(tenantB);
-      TenantContext.clearCurrentTenant();
 
       // -- Act --
       batchingInjectStatusService.handleInjectExecutionCallback(
@@ -177,7 +174,6 @@ class BatchedCallbackWorkflowUpdateEventTest extends IntegrationTest {
       // -- Arrange --
       Seeded inA = seedChainedInject(tenantA);
       Seeded inB = seedChainedInject(tenantB);
-      TenantContext.clearCurrentTenant();
       // The first batch's send and its immediate replay both fail.
       doThrow(new IOException("queue down"))
           .doThrow(new IOException("queue down"))
@@ -208,7 +204,6 @@ class BatchedCallbackWorkflowUpdateEventTest extends IntegrationTest {
       // -- Arrange --
       Seeded inA = seedChainedInject(tenantA);
       Seeded inB = seedChainedInject(tenantB);
-      TenantContext.clearCurrentTenant();
       // Groups follow arrival order, so the first lookup is tenant A's.
       doThrow(new IllegalStateException("lookup failed"))
           .doCallRealMethod()
@@ -256,21 +251,26 @@ class BatchedCallbackWorkflowUpdateEventTest extends IntegrationTest {
    * whose step runs that inject.
    */
   private Seeded seedChainedInject(String tenant) {
+    Tenant owner = new Tenant(tenant);
     return inTenant(
         tenant,
         () -> {
-          AgentComposer.Composer agent =
-              agentComposer.forAgent(AgentFixture.createDefaultAgentService());
+          Agent agentEntity = AgentFixture.createDefaultAgentService();
+          agentEntity.setTenant(owner);
+          AgentComposer.Composer agent = agentComposer.forAgent(agentEntity);
           InjectComposer.Composer inject =
               injectComposer
                   .forInject(InjectFixture.getDefaultInject())
+                  .withTenant(owner)
                   .withEndpoint(
                       endpointComposer
                           .forEndpoint(EndpointFixture.createEndpoint())
+                          .withTenant(owner)
                           .withAgent(agent));
           ExerciseComposer.Composer simulation =
               exerciseComposer
                   .forExercise(ExerciseFixture.createDefaultExercise())
+                  .withTenant(owner)
                   .withInject(inject)
                   .persist();
           StepComposer.Composer step =
@@ -285,11 +285,6 @@ class BatchedCallbackWorkflowUpdateEventTest extends IntegrationTest {
   }
 
   private <T> T inTenant(String tenant, Supplier<T> work) {
-    TenantContext.setCurrentTenant(tenant);
-    try {
-      return tenantTx.execute(TxCtx.forTenant(tenant), work);
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    return tenantTx.execute(TxCtx.forTenant(tenant), work);
   }
 }

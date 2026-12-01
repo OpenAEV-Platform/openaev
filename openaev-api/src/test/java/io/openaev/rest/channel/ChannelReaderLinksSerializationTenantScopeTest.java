@@ -10,7 +10,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
 import jakarta.servlet.http.Cookie;
@@ -102,7 +101,6 @@ class ChannelReaderLinksSerializationTenantScopeTest extends IntegrationTest {
     } else {
       jdbc.update("DELETE FROM tenants WHERE tenant_id = ?", tenant);
     }
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested

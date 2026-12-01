@@ -595,6 +595,14 @@ public class RestBehavior {
   }
 
   @ResponseStatus(HttpStatus.BAD_REQUEST)
+  @ExceptionHandler(TenantMembershipRequiredException.class)
+  public ResponseEntity<ErrorMessage> handleTenantMembershipRequiredException(
+      TenantMembershipRequiredException ex) {
+    return new ResponseEntity<>(
+        new ErrorMessage(TenantMembershipRequiredException.CODE), HttpStatus.BAD_REQUEST);
+  }
+
+  @ResponseStatus(HttpStatus.BAD_REQUEST)
   @ExceptionHandler(TenantWriteScopeException.class)
   public ResponseEntity<ErrorMessage> handleTenantWriteScopeException(
       TenantWriteScopeException ex) {

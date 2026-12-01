@@ -11,7 +11,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.AssetGroup;
 import io.openaev.database.model.AttackPattern;
 import io.openaev.database.model.Endpoint;
@@ -41,7 +40,6 @@ import io.openaev.utils.fixtures.composers.PayloadComposer;
 import io.openaev.utils.fixtures.files.AttackPatternFixture;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -54,12 +52,12 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * The inject assistant targets the asset groups and the endpoints of the scenario's own tenant.
  *
- * <p>The scenario lives in the default tenant, the one the ambient thread-local falls back to. On
- * the non-prefixed route {@code X-Tenant-Ids} can name several tenants, and the assistant carries
- * no tenant selector, so the request scope holds all of them. The asset group ids and the asset ids
- * of the body resolve in the tenant of the scenario alone. The generated injects hold their asset
- * groups in {@code injects_asset_groups} and their endpoints in {@code injects_assets}, read
- * through JDBC on the test connection, which the statement inspector does not rewrite.
+ * <p>The scenario lives in the default tenant. On the non-prefixed route {@code X-Tenant-Ids} can
+ * name several tenants, and the assistant carries no tenant selector, so the request scope holds
+ * all of them. The asset group ids and the asset ids of the body resolve in the tenant of the
+ * scenario alone. The generated injects hold their asset groups in {@code injects_asset_groups} and
+ * their endpoints in {@code injects_assets}, read through JDBC on the test connection, which the
+ * statement inspector does not rewrite.
  */
 @Transactional
 @WithMockUser(isAdmin = true)
@@ -132,11 +130,6 @@ class InjectAssistantAssetGroupTenantTest extends IntegrationTest {
     groupInDefault = saveGroup(Tenant.DEFAULT_TENANT_UUID);
     endpointInOther = saveEndpoint(otherTenant);
     endpointInDefault = saveEndpoint(Tenant.DEFAULT_TENANT_UUID);
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -356,10 +349,7 @@ class InjectAssistantAssetGroupTenantTest extends IntegrationTest {
     return assetGroupService.createAssetGroup(group, tenantId).getId();
   }
 
-  /**
-   * Each group carries the tenant the scenario relies on, then the ambient tenant is reset to the
-   * default one the request thread of the header route carries.
-   */
+  /** Each group carries the tenant the scenario relies on. */
   private void armRequest() {
     assertThat(
             column(
@@ -371,7 +361,5 @@ class InjectAssistantAssetGroupTenantTest extends IntegrationTest {
             column(
                 entityManager, "SELECT tenant_id FROM scenarios WHERE scenario_id = ?", scenario))
         .containsExactly(Tenant.DEFAULT_TENANT_UUID);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 }

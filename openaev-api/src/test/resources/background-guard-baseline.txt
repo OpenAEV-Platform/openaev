@@ -10,31 +10,19 @@
 # here with a reason.
 #
 # Format, one class per line: <fully.qualified.ClassName>  # <reason>
-# The reason must BEGIN with one of these four classifications, spelled out, never assumed. Any other
-# text (e.g. "temporary") is rejected: an entry must carry real evidence, and an until-active waiver
-# must be spelled as one so it has a tag to expire.
+# The reason must BEGIN with one of these three classifications, spelled out, never assumed. Any
+# other text (e.g. "temporary") is rejected: an entry must carry real evidence.
 #   touches-no-tenant-table : reads and writes nothing with a tenant_id column (i.e. no entity that
 #                             implements io.openaev.database.model.TenantBase, and no dual-scope
-#                             tenant-bearing table). Permanent: NO until-active tag (nothing
-#                             activates to make it wrong). Say what it touches.
+#                             tenant-bearing table). Say what it touches.
 #   delegates-to-<Class>#<m> : the scope is set by a service/method it calls (name it, the #method
-#                             separator is required). An until-active tag is allowed but optional.
+#                             separator is required).
 #   platform-global         : it operates on platform rows or across tenants by design; say why.
-#                             Permanent: NO until-active tag.
-#   cross-tenant-resolve    : it resolves a row in another tenant by a globally-unique id, honest
-#                             only while its table stays v1. MUST carry an until-active:<table> tag,
-#                             or nothing expires the waiver.
-# After the classification, free text and (where allowed above) an until-active:<table> tag may
-# follow, separated by a colon or a space. The <table> is token-bounded: until-active:injects-typo
-# is not a valid tag (a hyphen ends the name), so a cross-tenant-resolve whose only tag is malformed
-# is rejected rather than silently expiring against the wrong table.
+# After the classification, free text may follow, separated by a colon or a space.
 #
-# A waiver that is honest only while some table is still v1 (the path resolves cross-tenant, or runs
-# an unscoped read/write that a v2 activation would turn into a wrong-tenant access) must carry an
-# 'until-active:<table>' tag in its reason, naming that table. The build fails while <table> is gated
-# by the statement inspector, which is the case of every tenant table but the self-isolated ones, so
-# such a waiver cannot be granted on a tenant table. The named table must be a real tenant-aware
-# table, or the tag can never expire and the guard rejects it.
+# The statement inspector gates every tenant table but the self-isolated ones (TenantTables), so a
+# background entry point that reads a gated table without a scope gets no row. There is no waiver
+# for it: the path is scoped through TenantScopedTransaction.
 #
 # This file is hand-authored and reviewed. New entries are stopped only by review (the checks below
 # enforce that every entry carries a reason and that no entry is stale, not that the list only ever
@@ -66,7 +54,7 @@ io.openaev.config.SessionManager  # touches-no-tenant-table: @Scheduled raw-JDBC
 io.openaev.config.ShutdownService  # touches-no-tenant-table: initiateShutdown spawns a daemon thread (new Thread) that closes the Spring context and exits the JVM, no entity access
 io.openaev.health.DependencyProbeService  # touches-no-tenant-table: @Scheduled connectivity and storage probes run select 1 and pg_database_size (no table), plus RabbitMQ, object storage and engine client calls, no entity access
 io.openaev.engine.IndexResetEpochReassertion  # touches-no-tenant-table: the daemon scheduler's one-shot task runs IndexingStatusRepository.reassertCursorUnlessResetRequested, a bulk JPQL update of indexing_status (engine bookkeeping keyed by model name, no tenant_id, not TenantBase), no tenant-scoped entity access
-io.openaev.service.EsAttackPathService  # delegates-to-EsAttackPathService#attackPaths: the detached CompletableFuture.supplyAsync tasks issue Elasticsearch queries via EngineService scoped by the explicit RawUserAuth argument (no thread-local tenant scope is lost on the pool thread); its only JPA read (attackPatternRepository.findAllById on attack_patterns, TenantBase) runs synchronously on the calling request thread AFTER both futures are joined, not in the detached task. The conditional tag this entry used to carry was retired when that table activated, after the re-check it asked for: all four entry points into attackPaths are @Transactional with a TxCtx, so the request thread carries the v2 scope when the read runs (DashboardApi.attackPaths, CustomDashboardTenantService.homeDashboardAttackPaths, and ScenarioDashboardApi / ExerciseDashboardApi dashboardAttackPaths through CustomDashboardService.dashboardAttackPathsOnResourceId)
+io.openaev.service.EsAttackPathService  # delegates-to-EsAttackPathService#attackPaths: the detached CompletableFuture.supplyAsync tasks issue Elasticsearch queries via EngineService scoped by the explicit RawUserAuth argument (no thread-local tenant scope is lost on the pool thread); its only JPA read (attackPatternRepository.findAllById on attack_patterns, TenantBase) runs synchronously on the calling request thread AFTER both futures are joined, not in the detached task. All four entry points into attackPaths are @Transactional with a TxCtx, so the request thread carries the tenant scope when the read runs (DashboardApi.attackPaths, CustomDashboardTenantService.homeDashboardAttackPaths, and ScenarioDashboardApi / ExerciseDashboardApi dashboardAttackPaths through CustomDashboardService.dashboardAttackPathsOnResourceId)
 
 # --- Messaging / queue infrastructure: brokers and thread pools, no entity access -----------------
 io.openaev.service.RabbitmqService  # touches-no-tenant-table: @PostConstruct only sizes the publish thread pool; the class talks to the RabbitMQ broker, not the DB
@@ -100,7 +88,7 @@ io.openaev.notification.payload.PayloadRevocationNotificationListener  # delegat
 io.openaev.service.catalog.event.ContentChangeListener  # delegates-to-CatalogPayloadService#install: a synchronous @EventListener, it runs inside the install, uninstall, revocation or lift transaction that publishes the change, already scoped by its TxCtx, and writes the history row with the tenant the event carries
 io.openaev.service.catalog.event.CatalogScenarioUninstallListener  # delegates-to-ContentChangePublisher#scenarioChanged: a synchronous @EventListener on the delete of a scenario, it runs inside the transaction that deletes it and only publishes the change with the tenant of the deleted scenario
 io.openaev.service.catalog.event.CatalogMetricListener  # touches-no-tenant-table: after the change commits it only adds to an in-memory OpenTelemetry counter
-io.openaev.service.catalog.event.CatalogAutoInstallListener  # delegates-to-CatalogPayloadInstaller#autoInstall: the release event carries its tenant, the listener aligns the ambient tenant through AmbientTenantBridge and passes TxCtx.forTenant, and every payload install, then every scenario install (CatalogScenarioInstaller#autoInstall), runs in its own @Transactional service call scoped by that TxCtx
+io.openaev.service.catalog.event.CatalogAutoInstallListener  # delegates-to-CatalogPayloadInstaller#autoInstall: the release event carries its tenant, the listener passes TxCtx.forTenant, and every payload install, then every scenario install (CatalogScenarioInstaller#autoInstall), runs in its own @Transactional service call scoped by that TxCtx
 io.openaev.service.chaining.WorkflowScopeRuleCascadeListener  # delegates-to-WorkflowScopeRuleRepository#deleteByRuleValueAndValueTypeAndWorkflowStatus: runs BEFORE_COMMIT in the deleter's own transaction and scope, and opens none of its own. Every deletion that fires it is an entity delete of an asset, asset group, team or security platform reached from a TxCtx-carrying request (AssetGroupApi, EndpointApi#deleteAsset, TeamApi, SecurityPlatformApi, single delete or BulkDeleteExecutor chunks under the request TxCtx; EndpointApi#deleteEndpoint is a native delete and fires no entity event); those tables are active, so the deleter loads its target only under a scope that covers the target's tenant, and the template rules of that tenant are deleted with it. A rule of another tenant naming the same id is outside that scope and is left, as isolation requires. A failure fails the deletion
 
 # --- Async / reporting: derive and apply the tenant explicitly ------------------------------------
@@ -112,6 +100,7 @@ io.openaev.rest.reporting.service.PlaywrightReportingRenderer  # delegates-to-Te
 io.openaev.scheduler.jobs.AutonomousTimeoutJob  # delegates-to-AutonomousTimeoutService#sweep: per-tenant scope via TenantScopedTransaction.forEachTenant + executeNew(forTenant)
 io.openaev.scheduler.jobs.EngineDeletionReplayJob  # touches-no-tenant-table: engine_deletions is a platform bookkeeping table (no tenant_id) and bulkDelete hits the search engine, not PG
 io.openaev.scheduler.jobs.ExecutionTracesBatchRequeueJob  # touches-no-tenant-table: only republishes in-memory queued callbacks to the trace queue, no entity access
+io.openaev.scheduler.jobs.ExpectationsExpirationJob  # delegates-to-TenantScopedJobRunner#runInTenant: each started tenant is expired (ExpectationsExpirationManagerService#computeExpectations) and its collector last execution updated under TxCtx.forTenant of that tenant, one tenant after the other
 io.openaev.scheduler.jobs.InjectsExecutionJob  # delegates-to-TenantScopedJobRunner#runInTenant: each inject/exercise-update runs under TxCtx.forTenant via the primitive
 io.openaev.scheduler.jobs.InjectsFinalizationJob  # delegates-to-TenantScopedJobRunner#runInTenant: simulations and injects are finalized per-tenant under TxCtx.forTenant via the primitive, the auto-close check for a chaining workflow (WorkflowService#existsBySimulationId) runs inside that same per-tenant block, and the candidates of the pending-inject sweep, the collect sweep (InjectService#getExecutedAndNotFinished on injects, joined to exercises) and the auto-close (ExerciseRepository#thatMustBeFinished) read under TxCtx.allTenants() through supplyAcrossTenants
 io.openaev.scheduler.jobs.reporting.ReportingScheduleJob  # delegates-to-ReportingScheduleService#runDueSchedules: schedules are loaded cross-tenant under TxCtx.allTenants() via ReportingScheduleLoader, and every reporting_schedules/reportings/reporting_generations read or write inside executeSchedule (markLastRun, requestGeneration, awaitTerminalStatus) runs under TxCtx.forTenant(schedule tenant) through TenantScopedJobRunner
@@ -135,8 +124,6 @@ io.openaev.telemetry.metric_collectors.ScopeMetricCollector  # touches-no-tenant
 io.openaev.telemetry.metric_collectors.UserMetricCollector  # touches-no-tenant-table: counts UserEvent (implements Base, no tenant column) via UserEventService#averageDailySuccessLogins
 
 # --- Collectors / XtmHub / XtmOne -----------------------------------------------------------------
-io.openaev.integration.impl.collectors.expiration_manager.ExpirationManagerIntegration  # delegates-to-ExpectationsExpirationManagerService#computeExpectations: reads tenantId from invocation
-io.openaev.integration.impl.collectors.expiration_manager.ExpirationManagerIntegrationFactory  # delegates-to-ExpectationsExpirationManagerService#computeExpectations: reads tenantId from invocation
 io.openaev.xtmhub.XtmHubClient  # platform-global: HTTP client to the XTM Hub GraphQL API; @PostConstruct builds the endpoint URL only, no tenant DB access
 io.openaev.xtmhub.XtmHubConnectivityService  # platform-global: @PostConstruct performs an HTTP HEAD reachability check against the XTM Hub URL, no DB access
 io.openaev.xtmhub.collector.XtmHubCollector  # delegates-to-XtmHubService#refreshConnectivityAllTenants: reads tenant_xtmhub_registrations (TenantBase) under tenantTx.execute(TxCtx.allTenants()) and writes each row back per-tenant under tenantTx.forEachTenant

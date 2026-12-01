@@ -13,7 +13,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.ReportingContextType;
 import io.openaev.database.model.ReportingFormat;
 import io.openaev.database.model.ReportingGenerationStatus;
@@ -36,16 +35,15 @@ import org.springframework.test.web.servlet.MockMvc;
 
 /**
  * The guard that makes a report generation output read-only from the generic documents surface must
- * answer the same on both routes, now that {@code documents} follows the request scope while {@code
- * reporting_generations} is still scoped by the ambient tenant.
+ * answer the same on both routes, since {@code documents} and {@code reporting_generations} both
+ * follow the request scope.
  *
- * <p>On the tenant-prefixed route the two agree, because the interceptor sets the ambient tenant to
- * the path tenant. On the non-prefixed {@code X-Tenant-Ids} route the ambient tenant stays the
- * default one while the request scope is the selected tenant, so a lookup that depends on the
- * ambient tenant answers for the wrong tenant: the caller sees another tenant's report output as
- * updatable and deletable, and the update and the delete go through. The foreign key on {@code
- * reporting_generations.document_id} is {@code ON DELETE SET NULL}, so the delete does not even
- * fail: the generation silently loses its output.
+ * <p>On the tenant-prefixed route the request scope is the path tenant. On the non-prefixed {@code
+ * X-Tenant-Ids} route it is the selected tenant while the fixtures stamp the default tenant, so a
+ * lookup keyed on the default tenant rather than on the request scope answers for the wrong tenant:
+ * the caller sees another tenant's report output as updatable and deletable, and the update and the
+ * delete go through. The foreign key on {@code reporting_generations.document_id} is {@code ON
+ * DELETE SET NULL}, so the delete does not even fail: the generation silently loses its output.
  *
  * <p>The class is deliberately NOT {@code @Transactional}: the rows are committed through an
  * auto-committing {@link JdbcTemplate}, so every read of the request is a statement the inspector
@@ -80,20 +78,12 @@ class DocumentReportOutputGuardScopeTest extends IntegrationTest {
   void seedAReportOutputInAnotherTenant() throws Exception {
     jdbc = new JdbcTemplate(dataSource);
     // The caller belongs to the default tenant and to B: the header route can select B while the
-    // ambient tenant stays the default one, which is the asymmetry under test.
+    // fixtures stamp the default tenant, which is the asymmetry under test.
     tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
     tenantB = tenantHelper.createTenantWithCurrentUser("doc-report-guard-b").getId();
     createdTenants.add(tenantB);
     documentB = seedDocument(tenantB);
     seedSuccessfulGeneration(tenantB, documentB);
-    // Onboarding leaves the new tenant on the test thread; production has no ambient tenant on the
-    // non-prefixed route, where it falls back to the default one. Without this the test would run
-    // with B ambient and could not see the divergence at all.
-    TenantContext.clearCurrentTenant();
-    assertEquals(
-        DEFAULT_TENANT,
-        TenantContext.getCurrentTenant(),
-        "the ambient tenant must be the default one, as it is on the non-prefixed route");
   }
 
   @AfterEach
@@ -105,7 +95,6 @@ class DocumentReportOutputGuardScopeTest extends IntegrationTest {
     seededRows.clear();
     tenantHelper.deleteCommittedTenants(createdTenants.toArray(new String[0]));
     createdTenants.clear();
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested

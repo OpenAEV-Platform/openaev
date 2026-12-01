@@ -16,7 +16,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -50,12 +49,13 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  * auto-committing {@link JdbcTemplate}, so each request runs its own transaction with its own
  * tenant scope, as in production, and they are removed on teardown.
  *
- * <p>Header cases select the default tenant and a second one through {@code X-Tenant-Ids}. On that
- * route the simulation and scenario owners are looked up in the default tenant (the ambient one),
- * so they live there and the foreign channel and documents are the second tenant's. The channel of
- * the logos cases is the second tenant's (the channel table is isolated by the statement inspector,
- * so on the header route the scope holds both tenants) and the foreign logo document is the default
- * tenant's.
+ * <p>The article header cases select the default tenant through {@code X-Tenant-Ids}, since a route
+ * that writes rows with no tenant column refuses a header naming several tenants; the logo cases
+ * select the default tenant and a second one. On that route the simulation and scenario owners are
+ * seeded in the default tenant, so they live there and the foreign channel and documents are the
+ * second tenant's. The channel of the logos cases is the second tenant's (the channel table is
+ * isolated by the statement inspector, so on the header route the scope holds both tenants) and the
+ * foreign logo document is the default tenant's.
  */
 @WithMockUser(isAdmin = true)
 @DisplayName("Channel logo and article links are read in the tenant of their owner")
@@ -459,7 +459,8 @@ class ChannelArticleLinksTenantScopeTest extends IntegrationTest {
     MockHttpServletRequestBuilder request =
         tenantRoute
             ? post(owner.tenantUri + "/{ownerId}/articles", tenantB, ownerId)
-            : post(owner.uri + "/{ownerId}/articles", ownerId).header(TENANT_HEADER, scopeHeader());
+            : post(owner.uri + "/{ownerId}/articles", ownerId)
+                .header(TENANT_HEADER, DEFAULT_TENANT);
     return perform(request, body);
   }
 
@@ -470,7 +471,7 @@ class ChannelArticleLinksTenantScopeTest extends IntegrationTest {
         tenantRoute
             ? put(owner.tenantUri + "/{ownerId}/articles/{articleId}", tenantB, ownerId, articleId)
             : put(owner.uri + "/{ownerId}/articles/{articleId}", ownerId, articleId)
-                .header(TENANT_HEADER, scopeHeader());
+                .header(TENANT_HEADER, DEFAULT_TENANT);
     return perform(request, body);
   }
 
@@ -513,13 +514,10 @@ class ChannelArticleLinksTenantScopeTest extends IntegrationTest {
   }
 
   /**
-   * Header cases run with the ambient tenant of the header route, the default one: the tenant
-   * fixtures leave a tenant on the test thread, which the request thread of that route does not
-   * carry. Every seeded row is read back to confirm the tenant the case relies on.
+   * Header cases select the default tenant and the second one through the header. Every seeded row
+   * is read back to confirm the tenant the case relies on.
    */
   private void arrangeHeaderRoute() {
-    TenantContext.clearCurrentTenant();
-    assertEquals(DEFAULT_TENANT, TenantContext.getCurrentTenant());
     assertSeededTenants();
   }
 

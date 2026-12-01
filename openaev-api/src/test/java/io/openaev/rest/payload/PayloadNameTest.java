@@ -5,8 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Payload;
+import io.openaev.database.model.Tenant;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.payload.service.PayloadService;
 import io.openaev.utils.fixtures.PayloadFixture;
@@ -35,7 +35,7 @@ class PayloadNameTest extends IntegrationTest {
   @BeforeEach
   void setup() {
     payloadComposer.reset();
-    tenantId = TenantContext.getCurrentTenant();
+    tenantId = Tenant.DEFAULT_TENANT_UUID;
     name = "Dump LSASS " + UUID.randomUUID();
   }
 

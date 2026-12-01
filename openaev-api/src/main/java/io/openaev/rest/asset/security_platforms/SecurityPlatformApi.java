@@ -8,7 +8,6 @@ import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
 import io.openaev.aop.AccessControl;
 import io.openaev.config.RequireTenantSelector;
 import io.openaev.config.TenantWriteScopeResolver;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.raw.RawDocument;
@@ -96,9 +95,8 @@ public class SecurityPlatformApi {
   public SecurityPlatform createSecurityPlatform(
       TxCtx ctx, @Valid @RequestBody final SecurityPlatformInput input) {
     // A security platform is a row of the assets table: resolve the single tenant this write
-    // belongs to and refuse an unscoped or ambiguous request with a 400, rather than letting the
-    // v1 listener pick one from the thread-local. Unlike the upsert below, this route is UI-driven
-    // and stays strict: it carries no @RequireTenantSelector fallback (D9).
+    // belongs to and refuse an unscoped or ambiguous request with a 400. Unlike the upsert below,
+    // this route is UI-driven and strict: it carries no @RequireTenantSelector fallback.
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     SecurityPlatform securityPlatform = new SecurityPlatform();
     securityPlatform.setTenant(new Tenant(tenantId));
@@ -159,9 +157,8 @@ public class SecurityPlatformApi {
    * the catalog (FK is ON DELETE SET NULL). Collector external references are collector ids and
    * never match an injector type, so collector registrations are unaffected (#7063).
    *
-   * <p>The lookup is scoped by the persisted platform row's tenant, not {@link TenantContext}: the
-   * thread-local falls back to the default tenant when unset (e.g. a call on the non-tenant URI),
-   * which could link the default tenant's injector to another tenant's platform.
+   * <p>The lookup is scoped by the persisted platform row's tenant, so an injector of one tenant is
+   * never linked to a platform of another.
    */
   private void linkRegisteringInjector(
       SecurityPlatform securityPlatform, String externalReference) {

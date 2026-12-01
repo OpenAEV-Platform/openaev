@@ -17,14 +17,12 @@ import io.openaev.service.PlatformSettingsService;
 import io.openaev.utils.fixtures.tenants.TenantComposer;
 import io.openaev.utils.fixtures.tenants.TenantFixture;
 import io.openaev.utils.mockUser.WithMockUser;
-import io.openaev.utilstest.DefaultTenantExtension;
 import io.openaev.utilstest.WithoutTenantScope;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
@@ -35,7 +33,6 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
  */
 @WithoutTenantScope
 @WithMockUser(isAdmin = true)
-@ExtendWith(DefaultTenantExtension.class)
 @DisplayName("XtmHubService connectivity flag with parameters active")
 class XtmHubConnectivityFlagTest extends IntegrationTest {
 
@@ -102,7 +99,7 @@ class XtmHubConnectivityFlagTest extends IntegrationTest {
         .thenReturn(
             Map.of(
                 tenant.getId(),
-                new XtmHubConnectivityResult(XtmHubConnectivityStatus.ACTIVE, null)));
+                new XtmHubConnectivityResult(XtmHubConnectivityStatus.ACTIVE, null, null)));
 
     // Act: the scheduled run, with no request and no transaction around it
     xtmHubService.refreshConnectivityAllTenants();

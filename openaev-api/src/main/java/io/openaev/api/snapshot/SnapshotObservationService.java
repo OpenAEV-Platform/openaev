@@ -26,6 +26,7 @@ import io.openaev.engine.model.snapshotobservation.EsAttackObservation;
 import io.openaev.engine.model.snapshotobservation.EsVulnerabilityObservation;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.service.EsIndexingUtils;
+import io.openaev.service.PermissionService;
 import io.openaev.service.UserService;
 import io.openaev.utils.mapper.RawUserAuthMapper;
 import java.time.Instant;
@@ -66,6 +67,7 @@ public class SnapshotObservationService {
   private final VulnerabilityObservationRepository vulnerabilityObservationRepository;
   private final UserRepository userRepository;
   private final UserService userService;
+  private final PermissionService permissionService;
   private final RawUserAuthMapper rawUserAuthMapper;
   private final SnapshotCursorCodec cursorCodec;
   private final SnapshotObservationMapper mapper;
@@ -142,7 +144,7 @@ public class SnapshotObservationService {
     CursorPageQuery query =
         new CursorPageQuery(tenantId, input.since(), keyset, snapshotWindowEnd, size);
 
-    List<T> docs = engineService.searchCursorPaged(grantFilter(), modelClass, query);
+    List<T> docs = engineService.searchCursorPaged(grantFilter(tenantId), modelClass, query);
 
     boolean hasMore = docs.size() == size;
     // An empty page echoes the cursor it was given, so a client can always assign next_cursor
@@ -232,8 +234,8 @@ public class SnapshotObservationService {
    * observation restricted to one of them; anyone else only sees those its grants cover, plus the
    * unrestricted ones.
    */
-  private RawUserAuth grantFilter() {
-    User user = userService.currentUser();
+  private RawUserAuth grantFilter(String tenantId) {
+    User user = permissionService.rightsIn(userService.currentUser(), tenantId);
     if (user.isAdminOrBypass() || user.getCapabilities().contains(Capability.ACCESS_ASSESSMENT)) {
       return null;
     }

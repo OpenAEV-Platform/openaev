@@ -4,6 +4,7 @@ import static io.openaev.rest.user.PlayerApi.PLAYER_URI;
 import static io.openaev.rest.user.TenantUserApi.USER_URI;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -14,7 +15,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.openaev.IntegrationTest;
 import io.openaev.api.users.dto.UserInput;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Organization;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
@@ -28,9 +28,9 @@ import io.openaev.utils.fixtures.UserFixture;
 import io.openaev.utils.fixtures.composers.UserComposer;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utils.pagination.SearchPaginationInput;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -43,11 +43,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * A user holds one organization per tenant, and a caller of several tenants picks the one a request
- * works on with {@code X-Tenant-Ids}. On that header route the ambient tenant is the default one,
- * so everything these endpoints do with the user's organization (assign it, read it back, show it
- * in the response) has to follow the request's tenant instead. The caller here belongs to the
- * default tenant and to B, and the user holds an organization in each, so reading the wrong tenant
- * is visible as the other organization.
+ * works on with {@code X-Tenant-Ids}. On that header route the path names no tenant, so everything
+ * these endpoints do with the user's organization (assign it, read it back, show it in the
+ * response) has to follow the request's tenant. The caller here belongs to the default tenant and
+ * to B, and the user holds an organization in each, so reading the wrong tenant is visible as the
+ * other organization.
  *
  * <p>The class declares the production active tables: {@code organizations} is gated, and the
  * response of a raw user is serialized after the transaction, where nothing but the request's
@@ -78,17 +78,6 @@ public class TenantMembershipOrganizationScopeTest extends IntegrationTest {
     organizationOfB = organizationIn(tenantB);
     entityManager.flush();
     entityManager.clear();
-    // The fixtures leave B on the test thread; the header route reaches the handler with none.
-    TenantContext.clearCurrentTenant();
-    assertEquals(
-        Tenant.DEFAULT_TENANT_UUID,
-        TenantContext.getCurrentTenant(),
-        "The ambient tenant must be the default one for the header route to prove anything");
-  }
-
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   private Organization organizationIn(String tenantId) {
@@ -107,7 +96,6 @@ public class TenantMembershipOrganizationScopeTest extends IntegrationTest {
     userRepository.assignOrganization(managed, tenantB, organizationOfB);
     entityManager.flush();
     entityManager.clear();
-    TenantContext.clearCurrentTenant();
     return managed;
   }
 
@@ -309,6 +297,41 @@ public class TenantMembershipOrganizationScopeTest extends IntegrationTest {
       assertEquals(
           sorted(organizationOfDefault.getId(), newOrganizationOfB),
           organizationsOf(member.getId()));
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true)
+    @DisplayName(
+        "An upsert naming no organization on a player holding one in the tenant updates it")
+    void given_playerHoldingAnOrganizationInB_should_updateWhenTheInputNamesNone()
+        throws Exception {
+      // -- PREPARE --
+      User member = memberWithAnOrganizationInEachTenant();
+      PlayerInput input = playerInput(member.getEmail(), null);
+      input.setFirstname(member.getFirstname());
+      input.setLastname(member.getLastname());
+      input.setCountry(member.getCountry());
+      input.setPhone(member.getPhone());
+      input.setPhone2(member.getPhone2());
+      input.setPgpKey(member.getPgpKey());
+      Instant before = userRepository.findById(member.getId()).orElseThrow().getUpdatedAt();
+      entityManager.clear();
+
+      // -- EXECUTE --
+      mvc.perform(
+              post(PLAYER_URI + "/upsert")
+                  .header(TENANT_HEADER, tenantB)
+                  .content(asJsonString(input))
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .accept(MediaType.APPLICATION_JSON)
+                  .with(csrf()))
+          // -- ASSERT --
+          .andExpect(status().is2xxSuccessful());
+      entityManager.flush();
+      entityManager.clear();
+      assertTrue(
+          userRepository.findById(member.getId()).orElseThrow().getUpdatedAt().isAfter(before),
+          "The organization of B differs from the input's, so the player must be updated");
     }
   }
 }

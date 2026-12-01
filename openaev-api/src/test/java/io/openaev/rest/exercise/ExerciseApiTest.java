@@ -20,7 +20,6 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.model.Tag;
@@ -106,8 +105,7 @@ public class ExerciseApiTest extends IntegrationTest {
 
     settingRepository.save(
         settingRepository
-            .findByKeyAndTenantId(
-                TENANT_SIMULATION_DASHBOARD.key(), TenantContext.getCurrentTenant())
+            .findByKeyAndTenantId(TENANT_SIMULATION_DASHBOARD.key(), Tenant.DEFAULT_TENANT_UUID)
             .map(
                 s -> {
                   s.setValue(customDashboardSaved.getId());
@@ -117,7 +115,7 @@ public class ExerciseApiTest extends IntegrationTest {
                 () -> {
                   Setting s =
                       new Setting(TENANT_SIMULATION_DASHBOARD.key(), customDashboardSaved.getId());
-                  s.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+                  s.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
                   return s;
                 }));
 
@@ -142,15 +140,11 @@ public class ExerciseApiTest extends IntegrationTest {
     assertEquals(customDashboardSaved.getId(), newExercise.getCustomDashboard().getId());
   }
 
-  @DisplayName("Create exercise on the non-prefixed route with no ambient tenant")
+  @DisplayName("Create exercise on the non-prefixed route")
   @Test
   @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
-  void given_noAmbientTenantOnNonPrefixedRoute_should_createExerciseUnderDefaultTenant()
-      throws Exception {
+  void given_nonPrefixedRoute_should_createExerciseUnderDefaultTenant() throws Exception {
     // -- PREPARE --
-    // TenantInterceptor never sets an ambient tenant for this route: reproduce that thread state
-    // instead of relying on the test fixture's DefaultTenantExtension.
-    TenantContext.clearCurrentTenant();
     ExerciseInput exerciseInput = new ExerciseInput();
     exerciseInput.setName("My non-prefixed exercise");
 

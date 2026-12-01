@@ -170,7 +170,9 @@ public class MapperApi extends RestBehavior {
   // TxCtx scopes the lookup of the source mapper to the caller's tenants; the copy inherits the
   // source's tenant. A source outside the scope is not found, so a cross-tenant duplicate cannot
   // reach it. The handler does not use it directly.
-  public ImportMapper duplicateMapper(TxCtx ctx, @PathVariable @NotBlank final String mapperId) {
+  public ImportMapper duplicateMapper(
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable @NotBlank final String mapperId) {
     return mapperService.getDuplicateImportMapper(mapperId);
   }
 
@@ -183,7 +185,7 @@ public class MapperApi extends RestBehavior {
   // TxCtx scopes the lookup and the update to the caller's tenants; a mapper outside the scope is
   // not found, so a cross-tenant write cannot reach it. The handler does not use it directly.
   public ImportMapper updateImportMapper(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String mapperId,
       @Valid @RequestBody ImportMapperUpdateInput importMapperUpdateInput) {
     return mapperService.updateImportMapper(mapperId, importMapperUpdateInput);
@@ -197,7 +199,8 @@ public class MapperApi extends RestBehavior {
       resourceType = ResourceType.MAPPER)
   // TxCtx scopes the delete to the caller's tenants; a delete outside the scope matches no row and
   // removes nothing. The handler does not use it directly.
-  public void deleteImportMapper(TxCtx ctx, @PathVariable String mapperId) {
+  public void deleteImportMapper(
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx, @PathVariable String mapperId) {
     importMapperRepository.deleteById(UUID.fromString(mapperId));
   }
 

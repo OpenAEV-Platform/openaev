@@ -21,9 +21,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 /**
- * Telemetry on the number of marking definitions available in the current tenant scope. Unlike
- * platform-wide product metrics, marking definitions are tenant-scoped and must not count rows from
- * every tenant or the default tenant fallback.
+ * Telemetry on the number of marking definitions of each tenant. Unlike platform-wide product
+ * metrics, marking definitions are tenant-scoped: each count runs in the scope of its own tenant.
  */
 @Slf4j
 @Service

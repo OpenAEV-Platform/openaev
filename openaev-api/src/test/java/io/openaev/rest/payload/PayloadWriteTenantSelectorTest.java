@@ -11,7 +11,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.rest.injector_contract.form.InjectorContractDomainDTO;
 import io.openaev.rest.payload.form.PayloadCreateInput;
@@ -70,14 +69,12 @@ class PayloadWriteTenantSelectorTest extends IntegrationTest {
   private record SeededCollector(String id, String author) {}
 
   @BeforeEach
-  void startWithTheEmptyThreadLocalOfProduction() {
+  void openJdbc() {
     jdbc = new JdbcTemplate(dataSource);
-    TenantContext.clearCurrentTenant();
   }
 
   @AfterEach
   void cleanup() {
-    TenantContext.clearCurrentTenant();
     for (String payloadId : payloadIds) {
       jdbc.update("DELETE FROM injectors_contracts WHERE injector_contract_payload = ?", payloadId);
       jdbc.update("DELETE FROM payloads WHERE payload_id = ?", payloadId);
@@ -105,8 +102,6 @@ class PayloadWriteTenantSelectorTest extends IntegrationTest {
   private String createTenant(String name) throws Exception {
     String id = tenantHelper.createTenantWithCurrentUser(name).getId();
     tenantsToDelete.add(id);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.hasCurrentTenant()).isFalse();
     return id;
   }
 

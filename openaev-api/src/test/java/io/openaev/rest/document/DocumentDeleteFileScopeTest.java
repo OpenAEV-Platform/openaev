@@ -6,8 +6,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
-import io.openaev.database.model.Tenant;
 import io.openaev.service.MinioService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -29,12 +27,11 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * A document delete removes the stored object under the tenant that owns the deleted row, not the
- * ambient path. On the header route ({@code X-Tenant-Ids}) the ambient {@link TenantContext} is the
- * default tenant, so deleting through the ambient path would leave the real object behind and,
- * worse, could remove a same-hash object of another tenant. Two tenants hold a document with
- * identical bytes (hence the same object target); deleting tenant B's document must remove only B's
- * object and leave tenant A's untouched.
+ * A document delete removes the stored object under the tenant that owns the deleted row. On the
+ * header route ({@code X-Tenant-Ids}) the default tenant is not the owner, so the delete must not
+ * touch a same-hash object of another tenant. Two tenants hold a document with identical bytes
+ * (hence the same object target); deleting tenant B's document must remove only B's object and
+ * leave tenant A's untouched.
  *
  * <p>Objects are a real side effect (MinIO deletion is not transactional), so they are seeded
  * through the tenant-explicit MinIO API and asserted with raw prefix counts. Rows are seeded with
@@ -43,7 +40,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Transactional
 @WithMockUser(isAdmin = true)
-@DisplayName("A document delete removes the object under the owning tenant, not the ambient path")
+@DisplayName("A document delete removes the object under the owning tenant only")
 class DocumentDeleteFileScopeTest extends IntegrationTest {
 
   private static final String DOCUMENTS = "/api/documents";
@@ -67,11 +64,6 @@ class DocumentDeleteFileScopeTest extends IntegrationTest {
     // The same bytes stored under each tenant's own prefix: the delete must only touch B's copy.
     uploadObject(tenantA, content);
     uploadObject(tenantB, content);
-    // Onboarding leaves the tenant it created on the test thread, and the request thread of the
-    // header route carries none: the ambient tenant must fall back to the default one here, or the
-    // delete under test runs with B already ambient and the owning-tenant path is never exercised.
-    TenantContext.clearCurrentTenant();
-    assertEquals(Tenant.DEFAULT_TENANT_UUID, TenantContext.getCurrentTenant());
   }
 
   @AfterEach
@@ -84,7 +76,6 @@ class DocumentDeleteFileScopeTest extends IntegrationTest {
       }
     }
     uploadedObjects.clear();
-    TenantContext.clearCurrentTenant();
   }
 
   @Test
@@ -94,7 +85,7 @@ class DocumentDeleteFileScopeTest extends IntegrationTest {
     String documentB = seedDocument(tenantB, "doc-del-b");
     seedDocument(tenantA, "doc-del-a");
 
-    // Act: delete B's document on the header route, where the ambient tenant is the default one.
+    // Act: delete B's document on the header route.
     mvc.perform(
             delete(DOCUMENTS + "/{documentId}", documentB)
                 .header("X-Tenant-Ids", tenantB)

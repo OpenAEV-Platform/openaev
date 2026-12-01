@@ -1,12 +1,10 @@
 package io.openaev.rest;
 
 import static io.openaev.rest.asset.endpoint.EndpointApi.ASSET_URI;
-import static io.openaev.rest.exception.TenantScopeForbiddenException.MESSAGE;
 import static io.openaev.rest.payload.PayloadApi.PAYLOAD_URI;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static io.openaev.utils.fixtures.MarkingDefinitionFixture.createMarkingDefinition;
 import static io.openaev.utils.fixtures.MarkingDefinitionFixture.uniqueDefinition;
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -15,7 +13,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.openaev.IntegrationTest;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.MarkingDefinition;
@@ -48,8 +45,8 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>The caller holds the rights {@code @WithMockUser} grants in the default tenant, and is a
  * member of tenant B, where it holds only what a test grants there. The requests select B with the
- * {@code X-Tenant-Ids} header: the rows come from B while the ambient tenant stays the default one.
- * The member contrast grants the same right in B and expects the rows back.
+ * {@code X-Tenant-Ids} header: the rows come from B, not from the default tenant the mock user's
+ * rights are granted in. The member contrast grants the same right in B and expects the rows back.
  */
 @TestInstance(PER_CLASS)
 @Transactional
@@ -95,8 +92,7 @@ class CapabilityDecisionTenantTest extends IntegrationTest {
 
       // -- ACT & ASSERT --
       mvc.perform(inB(post(PAYLOAD_URI + "/search")).content(defaultSearch()))
-          .andExpect(status().isForbidden())
-          .andExpect(jsonPath("$.message").value(MESSAGE));
+          .andExpect(status().isForbidden());
     }
 
     @Test
@@ -180,13 +176,8 @@ class CapabilityDecisionTenantTest extends IntegrationTest {
 
   // -- HELPERS --
 
-  /**
-   * The non-prefixed route selecting B. The ambient tenant is cleared first: fixtures leave one on
-   * the test thread, and the request must see production's fallback to the default tenant.
-   */
+  /** The non-prefixed route selecting B. */
   private MockHttpServletRequestBuilder inB(MockHttpServletRequestBuilder request) {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     return request
         .header(TENANT_IDS_HEADER, tenantB)
         .contentType(MediaType.APPLICATION_JSON)

@@ -3,9 +3,9 @@ package io.openaev.importer;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Scenario;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.InjectRepository;
 import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.ScenarioFixture;
@@ -20,7 +20,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.hibernate.Session;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -29,9 +28,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The three native inserts the importer uses for injects write the tenant they are given, not the
- * ambient one. The parent lives in tenant A and the thread-local is set to a third tenant C, so
- * neither the thread-local nor the default-tenant fallback can produce the expected row.
+ * The three native inserts the importer uses for injects write the tenant they are given. The
+ * parent lives in tenant A and the scope also holds a third tenant C, so only the tenant argument
+ * can produce the expected row.
  *
  * <p>No injector contract is set: the composite foreign key on {@code (inject_injector_contract,
  * tenant_id)} would otherwise refuse a mismatched tenant before the value could be observed, while
@@ -42,7 +41,8 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Transactional
 @WithMockUser(isAdmin = true)
-@DisplayName("Inject import inserts write the tenant of the parent, not the ambient one")
+@DisplayName(
+    "Inject import inserts write the tenant of the parent, not another tenant of the scope")
 class InjectImportSaveTenantTest extends IntegrationTest {
 
   @Autowired private InjectRepository injectRepository;
@@ -54,7 +54,7 @@ class InjectImportSaveTenantTest extends IntegrationTest {
   private String tenantC;
 
   @BeforeEach
-  void seedTheParentTenantAndAThirdAmbientTenant() {
+  void seedTheParentTenantAndAThirdTenant() {
     exerciseComposer.reset();
     scenarioComposer.reset();
     tenantA = seedTenant("inject-import-save-a");
@@ -62,23 +62,21 @@ class InjectImportSaveTenantTest extends IntegrationTest {
     DefaultTenantScopeTestListener.setAmbientScope(entityManager, tenantA + "," + tenantC);
   }
 
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-  }
-
   @Nested
   @DisplayName("Inject of a simulation")
   class ForExercise {
 
     @Test
-    @DisplayName("given_parentInTenantA_and_ambientTenantC_should_writeInjectInTenantA")
-    void given_parentInTenantA_and_ambientTenantC_should_writeInjectInTenantA() {
+    @DisplayName("given_parentInTenantA_and_scopeHoldingTenantC_should_writeInjectInTenantA")
+    void given_parentInTenantA_and_scopeHoldingTenantC_should_writeInjectInTenantA() {
       // Arrange
-      TenantContext.setCurrentTenant(tenantA);
       Exercise exercise =
-          exerciseComposer.forExercise(ExerciseFixture.createDefaultExercise()).persist().get();
-      TenantContext.setCurrentTenant(tenantC);
+          exerciseComposer
+              .forExercise(ExerciseFixture.createDefaultExercise())
+              .withTenant(new Tenant(tenantA))
+              .persist()
+              .get();
+      // Tenant C is a distractor in the scope: the write names tenant A.
       String injectId = UUID.randomUUID().toString();
 
       // Act
@@ -106,13 +104,16 @@ class InjectImportSaveTenantTest extends IntegrationTest {
   class ForScenario {
 
     @Test
-    @DisplayName("given_parentInTenantA_and_ambientTenantC_should_writeInjectInTenantA")
-    void given_parentInTenantA_and_ambientTenantC_should_writeInjectInTenantA() {
+    @DisplayName("given_parentInTenantA_and_scopeHoldingTenantC_should_writeInjectInTenantA")
+    void given_parentInTenantA_and_scopeHoldingTenantC_should_writeInjectInTenantA() {
       // Arrange
-      TenantContext.setCurrentTenant(tenantA);
       Scenario scenario =
-          scenarioComposer.forScenario(ScenarioFixture.getScenario()).persist().get();
-      TenantContext.setCurrentTenant(tenantC);
+          scenarioComposer
+              .forScenario(ScenarioFixture.getScenario())
+              .withTenant(new Tenant(tenantA))
+              .persist()
+              .get();
+      // Tenant C is a distractor in the scope: the write names tenant A.
       String injectId = UUID.randomUUID().toString();
 
       // Act
@@ -140,10 +141,10 @@ class InjectImportSaveTenantTest extends IntegrationTest {
   class StandAlone {
 
     @Test
-    @DisplayName("given_writeTenantA_and_ambientTenantC_should_writeInjectInTenantA")
-    void given_writeTenantA_and_ambientTenantC_should_writeInjectInTenantA() {
+    @DisplayName("given_writeTenantA_and_scopeHoldingTenantC_should_writeInjectInTenantA")
+    void given_writeTenantA_and_scopeHoldingTenantC_should_writeInjectInTenantA() {
       // Arrange
-      TenantContext.setCurrentTenant(tenantC);
+      // Tenant C is a distractor in the scope: the write names tenant A.
       String injectId = UUID.randomUUID().toString();
 
       // Act

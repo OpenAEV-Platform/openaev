@@ -9,7 +9,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.ScopeRuleSelectedMode;
 import io.openaev.database.model.ScopeRuleSource;
@@ -29,7 +28,6 @@ import io.openaev.utils.fixtures.WorkflowFixture;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -73,11 +71,6 @@ class ScopeTeamsTenantTest extends IntegrationTest {
     teamInDefault = saveTeam(Tenant.DEFAULT_TENANT_UUID);
     teamInB = saveTeam(tenantB);
     exercise = saveChainedSimulationAllowing(teamInDefault, teamInB);
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -174,8 +167,8 @@ class ScopeTeamsTenantTest extends IntegrationTest {
   }
 
   /**
-   * Each team and the scope rules carry the tenant the scenario relies on, then the ambient tenant
-   * is reset to the default one the request thread of the header route carries.
+   * Checks that the team of B is stored in B and that the scope rules are stored in the default
+   * tenant, the tenant of the workflow, before a request reads them.
    */
   private void armRequest() {
     assertThat(column(entityManager, "SELECT tenant_id FROM teams WHERE team_id = ?", teamInB))
@@ -187,7 +180,5 @@ class ScopeTeamsTenantTest extends IntegrationTest {
                     + " w.workflow_id = r.workflow_id WHERE w.workflow_simulation_id = ?",
                 exercise))
         .containsExactly(Tenant.DEFAULT_TENANT_UUID);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 }

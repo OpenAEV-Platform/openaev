@@ -32,7 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * tag_rules read/write isolation through the real HTTP endpoint (v2 activation, #6407). Follows the
  * same shape as {@code TagHttpIsolationTest} (tags, already v2-active): every row is seeded with a
- * raw native INSERT carrying an explicit tenant_id, never through v1 TenantContext.
+ * raw native INSERT carrying an explicit tenant_id.
  */
 @CoversTenantIsolation("tag_rules")
 @Transactional

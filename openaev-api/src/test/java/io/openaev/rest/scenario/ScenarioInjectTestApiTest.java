@@ -17,7 +17,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.InjectTestStatusRepository;
 import io.openaev.database.repository.TenantRepository;
@@ -76,8 +75,8 @@ public class ScenarioInjectTestApiTest extends IntegrationTest {
   @BeforeEach
   public void setup() throws Exception {
     builtinConnectorRegistration.register(
-        emailInjectorIntegrationFactory, TenantContext.getCurrentTenant());
-    managerFactory.getManager(TenantContext.getCurrentTenant()).monitorIntegrations();
+        emailInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
+    managerFactory.getManager(Tenant.DEFAULT_TENANT_UUID).monitorIntegrations();
     Mockito.reset(mailSender);
     // Fixtures here are created under the ambient default tenant, and SimulationInjectTestApi's
     // testInject/bulkTestInject now carry a TxCtx scoped read (v2 isolation on injectors). The

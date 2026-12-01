@@ -1,6 +1,10 @@
 name: "[OpenAEV] Auto Label"
+# Runs on `pull_request`, not `pull_request_target`: GitHub blocks the latter by default on
+# public repositories. Fork PRs get a read-only token and cannot be labeled, so they are skipped.
+# A PR with a merge conflict starts no `pull_request` run: one opened or reopened in that state
+# is not labeled. Add the label by hand.
 on:
-  pull_request_target:
+  pull_request:
     branches: [ main ]
     types: [opened, reopened]
 permissions:
@@ -8,6 +12,7 @@ permissions:
   pull-requests: write
 jobs:
   auto-label:
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     steps:
       - name: "Auto Label"

@@ -4,7 +4,6 @@ import static io.openaev.database.model.Tenant.DEFAULT_TENANT_UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Agent;
@@ -88,9 +87,6 @@ class AgentInactivityMonitorJobIntegrationTest extends IntegrationTest {
 
   @AfterEach
   void cleanup() {
-    // The job sets the v1 thread-local per tenant and clears it; a failure mid-loop would leave it
-    // behind for the next test in this class.
-    TenantContext.clearCurrentTenant();
     seededAgents.forEach(id -> jdbc.update("DELETE FROM agents WHERE agent_id = ?", id));
     seededEndpoints.forEach(id -> jdbc.update("DELETE FROM assets WHERE asset_id = ?", id));
     seededAgents.clear();

@@ -16,7 +16,6 @@ import io.openaev.IntegrationTest;
 import io.openaev.api.autonomous.AutonomousRunApi;
 import io.openaev.api.chaining.dto.WorkflowConfigurationInput;
 import io.openaev.api.chaining.dto.WorkflowScopeRuleInput;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Asset;
@@ -58,7 +57,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.hibernate.Session;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -177,11 +175,6 @@ class ScopeRuleIdLookupTenantTest extends IntegrationTest {
     // no SQL for the inspector to scope.
     entityManager.flush();
     entityManager.clear();
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -304,16 +297,12 @@ class ScopeRuleIdLookupTenantTest extends IntegrationTest {
   class ValidPlayers {
 
     @Test
-    @DisplayName(
-        "given no ambient tenant when a rule names a player of the workflow tenant then the player"
-            + " is in scope")
-    void given_noAmbientTenant_should_resolveThePlayerInTheWorkflowTenant() {
+    @DisplayName("given a rule naming a player of the workflow tenant then the player is in scope")
+    void given_playerRuleOfTheWorkflowTenant_should_resolveThePlayerInTheWorkflowTenant() {
       // Arrange
       String player = saveUser("ScopeRulePlayer", tenantA).getId();
       String workflow = seedWorkflowOfTenantA(allowPlayer(player));
       tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(tenantA));
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
 
       // Act
       List<User> players = scopeService.getValidPlayers(workflow);
@@ -331,7 +320,6 @@ class ScopeRuleIdLookupTenantTest extends IntegrationTest {
       String foreignPlayer = saveUser("ScopeRuleForeignPlayer", tenantB).getId();
       String workflow = seedWorkflowOfTenantA(allowPlayer(foreignPlayer));
       tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenants(List.of(tenantA, tenantB)));
-      TenantContext.clearCurrentTenant();
 
       // Act
       List<User> players = scopeService.getValidPlayers(workflow);
@@ -350,10 +338,6 @@ class ScopeRuleIdLookupTenantTest extends IntegrationTest {
         "given a header naming both tenants when the rules name an endpoint of each tenant then"
             + " only the endpoint of the run tenant carries its name")
     void given_headerNamingBothTenants_should_nameOnlyTheEndpointOfTheRunTenant() throws Exception {
-      // Arrange
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
-
       // Act
       String response =
           mvc.perform(get(RUN_SCOPE_URI, runId).header(TENANT_HEADER, tenantA + "," + tenantB))
@@ -416,10 +400,6 @@ class ScopeRuleIdLookupTenantTest extends IntegrationTest {
         "given a header naming both tenants when the rules name a group of each tenant then only"
             + " the group of the run tenant carries its name")
     void given_headerNamingBothTenants_should_nameOnlyTheGroupOfTheRunTenant() throws Exception {
-      // Arrange
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
-
       // Act
       String response = scopeOnHeaderRoute(namesRunId);
 
@@ -433,10 +413,6 @@ class ScopeRuleIdLookupTenantTest extends IntegrationTest {
         "given a header naming both tenants when the rules name a team of each tenant then only"
             + " the team of the run tenant carries its name")
     void given_headerNamingBothTenants_should_nameOnlyTheTeamOfTheRunTenant() throws Exception {
-      // Arrange
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
-
       // Act
       String response = scopeOnHeaderRoute(namesRunId);
 
@@ -451,10 +427,6 @@ class ScopeRuleIdLookupTenantTest extends IntegrationTest {
             + " the member of the run tenant carries a name")
     void given_headerNamingBothTenants_should_nameOnlyThePlayerMemberOfTheRunTenant()
         throws Exception {
-      // Arrange
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
-
       // Act
       String response = scopeOnHeaderRoute(namesRunId);
 
@@ -513,14 +485,12 @@ class ScopeRuleIdLookupTenantTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "given no ambient tenant when rules of a workflow of A name an object of A then each rule"
-            + " carries the name of its object")
-    void given_noAmbientTenant_should_snapshotTheNamesOfTheWorkflowTenant() {
+        "given rules of a workflow of A naming an object of A then each rule carries the name of"
+            + " its object")
+    void given_rulesNamingObjectsOfTheWorkflowTenant_should_snapshotTheirNames() {
       // Arrange
       String workflow = seedWorkflowOfTenantA();
       tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(tenantA));
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
 
       // Act
       workflowService.updateWorkflowConfiguration(
@@ -540,16 +510,13 @@ class ScopeRuleIdLookupTenantTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName(
-        "given an ambient tenant B when rules of a workflow of A name an object of B then no rule"
-            + " carries a name")
+    @DisplayName("given rules of a workflow of A naming an object of B then no rule carries a name")
     void given_rulesNamingObjectsOfAnotherTenant_should_snapshotNoName() {
       // Arrange
-      // The configuration route is tenant-prefixed, so its scope is the workflow tenant alone; the
-      // ambient tenant names the tenant of the objects, the one a label must not come from.
+      // The configuration route is tenant-prefixed, so its scope is the workflow tenant alone: a
+      // label must not come from the tenant of the named objects.
       String workflow = seedWorkflowOfTenantA();
       tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(tenantA));
-      TenantContext.setCurrentTenant(tenantB);
 
       // Act: an allowlisted group of another tenant refuses the whole update when the scope is
       // realigned ("Asset group not found"), so the group source is left out of this input.
@@ -576,8 +543,6 @@ class ScopeRuleIdLookupTenantTest extends IntegrationTest {
         throws Exception {
       // Arrange
       LiveRun live = seedLiveRunOfTenantA();
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
 
       // Act
       mvc.perform(
@@ -705,8 +670,6 @@ class ScopeRuleIdLookupTenantTest extends IntegrationTest {
       // Arrange
       String foreignTeam = saveTeam(tenantB, "scope-rule-foreign-team", playerOfBothTenants());
       String run = seedRunOfTenantA(allowTeam(foreignTeam));
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
 
       // Act
       Exception refusal = targetTeamOnHeaderRoute(run, status().isForbidden());
@@ -726,8 +689,6 @@ class ScopeRuleIdLookupTenantTest extends IntegrationTest {
       // Arrange
       String ownTeam = saveTeam(tenantA, "scope-rule-own-team", playerOfBothTenants());
       String run = seedRunOfTenantA(allowTeam(ownTeam));
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
 
       // Act
       Exception notFound = targetTeamOnHeaderRoute(run, status().isNotFound());

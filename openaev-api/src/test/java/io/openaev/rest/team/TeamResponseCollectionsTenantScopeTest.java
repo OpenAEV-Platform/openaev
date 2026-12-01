@@ -16,7 +16,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Inject;
@@ -120,7 +119,6 @@ class TeamResponseCollectionsTenantScopeTest extends IntegrationTest {
       jdbc.update("DELETE FROM " + row[0] + " WHERE " + row[1] + " = ?", row[2]);
     }
     tenantHelper.deleteCommittedTenants(tenant, foreignTenant);
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -406,26 +404,15 @@ class TeamResponseCollectionsTenantScopeTest extends IntegrationTest {
 
   /**
    * Runs the work in a read-only transaction scoped to the test tenant: its flush mode is manual,
-   * so nothing is written and no stream event is built. The v1 thread-local tenant is set too, for
-   * the code that reads it.
+   * so nothing is written and no stream event is built.
    */
   private <T> T inReadOnlyTenantScope(Supplier<T> work) {
-    TenantContext.setCurrentTenant(tenant);
-    try {
-      return tenantTx.executeReadOnly(TxCtx.forTenant(tenant), work);
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    return tenantTx.executeReadOnly(TxCtx.forTenant(tenant), work);
   }
 
-  /** Runs the work in a committed transaction scoped to the tenant, the v1 thread-local too. */
+  /** Runs the work in a committed transaction scoped to the tenant. */
   private <T> T inTenantScope(String tenantId, Supplier<T> work) {
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      return tenantTx.execute(TxCtx.forTenant(tenantId), work);
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    return tenantTx.execute(TxCtx.forTenant(tenantId), work);
   }
 
   private Void deleteInject(String injectId) {

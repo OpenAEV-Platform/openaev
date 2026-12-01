@@ -3,7 +3,6 @@ package io.openaev.config;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.MitigationRepository;
 import io.openaev.utils.TenantIsolationTestHelper;
@@ -53,7 +52,6 @@ class DetectorCoexistenceTest extends IntegrationTest {
 
   @AfterEach
   void clearContext() {
-    TenantContext.clearCurrentTenant();
     FailClosedAccessRecorder.stop();
     WriteAttrDetectorRecorder.stop();
   }

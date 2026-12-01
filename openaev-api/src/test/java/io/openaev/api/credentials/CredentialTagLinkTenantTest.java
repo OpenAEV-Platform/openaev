@@ -12,7 +12,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.api.credentials.form.CredentialInput;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.CredentialSecretReference;
 import io.openaev.database.repository.TagRepository;
 import io.openaev.utils.TenantIsolationTestHelper;
@@ -73,12 +72,10 @@ class CredentialTagLinkTenantTest extends IntegrationTest {
     tagInA = saveTag(tagRepository, tenantA);
     tagInOther = saveTag(tagRepository, tenantOther);
     commitArrangeAndStartFreshTransaction();
-    TenantContext.clearCurrentTenant();
   }
 
   @AfterEach
   void cleanup() {
-    TenantContext.clearCurrentTenant();
     tenantHelper.deleteCommittedTenants(committedTenantIds.toArray(String[]::new));
     committedTenantIds.clear();
   }

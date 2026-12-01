@@ -8,11 +8,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.openaev.IntegrationTest;
 import io.openaev.database.model.Scenario;
+import io.openaev.database.model.Tenant;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.ScenarioFixture;
 import io.openaev.utils.fixtures.composers.ScenarioComposer;
 import io.openaev.utils.mockUser.WithMockUser;
-import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -31,7 +31,6 @@ class ScenarioApiTenantPathTest extends IntegrationTest {
   @Autowired private MockMvc mvc;
   @Autowired private ScenarioComposer scenarioComposer;
   @Autowired private TenantIsolationTestHelper tenantIsolationHelper;
-  @Autowired private EntityManager entityManager;
 
   @AfterEach
   void afterEach() {
@@ -48,10 +47,10 @@ class ScenarioApiTenantPathTest extends IntegrationTest {
       // Arrange
       String tenantId =
           tenantIsolationHelper.createTenantWithCurrentUser("scenario-tenant-path").getId();
-      tenantIsolationHelper.switchToTenant(tenantId, entityManager);
       Scenario scenario =
           scenarioComposer
               .forScenario(ScenarioFixture.createDefaultCrisisScenario())
+              .withTenant(new Tenant(tenantId))
               .persist()
               .get();
 

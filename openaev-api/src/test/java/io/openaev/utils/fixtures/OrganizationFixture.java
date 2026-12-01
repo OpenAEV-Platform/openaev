@@ -8,7 +8,7 @@ public class OrganizationFixture {
 
   public static final String ORGANIZATION_FIXTURE_NAME = "Filigran test";
 
-  // organizations is v2-native: no TenantBaseListener stamps tenant_id on persist anymore.
+  // organizations is v2-native: nothing stamps tenant_id on persist.
   private static void assignDefaultTenant(Organization organization) {
     organization.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
   }

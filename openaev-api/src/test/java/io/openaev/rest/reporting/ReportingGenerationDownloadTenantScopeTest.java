@@ -11,7 +11,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.ReportingContextType;
 import io.openaev.database.model.ReportingFormat;
@@ -81,7 +80,8 @@ class ReportingGenerationDownloadTenantScopeTest extends IntegrationTest {
   @BeforeEach
   void grantDefaultMembership() {
     jdbc = new JdbcTemplate(dataSource);
-    // The download resolves the generation under the ambient tenant (the default on this route).
+    // The caller is a member of the default tenant, the one the fixtures stamp, as well as of the
+    // tenants a test seeds.
     tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
   }
 
@@ -102,7 +102,6 @@ class ReportingGenerationDownloadTenantScopeTest extends IntegrationTest {
     seededRows.clear();
     tenantHelper.deleteCommittedTenants(createdTenants.toArray(new String[0]));
     createdTenants.clear();
-    TenantContext.clearCurrentTenant();
   }
 
   @Test
@@ -175,7 +174,6 @@ class ReportingGenerationDownloadTenantScopeTest extends IntegrationTest {
                   "report-download-route-b", Set.of(Capability.ACCESS_REPORTINGS))
               .getId();
       createdTenants.add(tenantB);
-      TenantContext.clearCurrentTenant();
       byte[] bytes = ("report-route-" + UUID.randomUUID()).getBytes(StandardCharsets.UTF_8);
       String target = DigestUtils.md5Hex(bytes) + ".pdf";
       uploadObject(tenantB, target, bytes);
@@ -208,11 +206,6 @@ class ReportingGenerationDownloadTenantScopeTest extends IntegrationTest {
           tenantMembershipCacheManager.findTenantIdsByUserId(userId).contains(id),
           "the caller must not be a member of the tenant the document is seeded in");
     }
-    // Onboarding leaves the new tenant on the test thread, and the generation is resolved under
-    // the ambient tenant: it must be the default one here, or the generation is not found and the
-    // 404 comes from that lookup instead of from the net under test.
-    TenantContext.clearCurrentTenant();
-    assertEquals(DEFAULT_TENANT, TenantContext.getCurrentTenant());
     return id;
   }
 

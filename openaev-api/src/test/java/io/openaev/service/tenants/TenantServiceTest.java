@@ -15,7 +15,6 @@ import io.openaev.IntegrationTest;
 import io.openaev.api.tenants.TenantInput;
 import io.openaev.api.tenants.TenantOutput;
 import io.openaev.config.MinioConfig;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Group;
@@ -75,7 +74,6 @@ class TenantServiceTest extends IntegrationTest {
 
     // -- ACT --
     Tenant created = tenantService.create(tenant);
-    TenantContext.setCurrentTenant(tenant.getId());
 
     // Simulate for tenant creation because Dataprocessor has @Profile("!test")
     datapack.process(created);
@@ -105,7 +103,7 @@ class TenantServiceTest extends IntegrationTest {
     boolean pathExists = results.iterator().hasNext();
     assertThat(pathExists).isTrue();
 
-    // domains, vulnerabilities and cwes are on v2 isolation (no v1 @Filter anymore): assert by
+    // domains, vulnerabilities and cwes are scoped by the statement inspector: assert by
     // explicit tenant attribution.
     assertThat(domainRepository.findAll())
         .filteredOn(domain -> created.getId().equals(domain.getTenant().getId()))
@@ -148,7 +146,7 @@ class TenantServiceTest extends IntegrationTest {
     // the copy step has a contract-with-link to copy. Without this the copy step is a no-op and the
     // foreign-key path is never exercised.
     builtinConnectorRegistration.register(
-        emailInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        emailInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     entityManager.flush();
     entityManager.clear();
 
@@ -160,7 +158,6 @@ class TenantServiceTest extends IntegrationTest {
     // -- ASSERT --
     entityManager.flush();
     entityManager.clear();
-    TenantContext.setCurrentTenant(created.getId());
 
     // injectors is on v2 isolation: a read sees the rows of the transaction's scope when the table
     // is active and every tenant's rows when it is not. Each read below sets the scope of the
@@ -182,7 +179,6 @@ class TenantServiceTest extends IntegrationTest {
     // The default tenant must be left untouched by the copy: its own email injector is still linked
     // to EMAIL_DEFAULT (the broken re-tenant/clear variants stole or deleted the source link).
     entityManager.clear();
-    TenantContext.setCurrentTenant(DEFAULT_TENANT_UUID);
     tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(DEFAULT_TENANT_UUID));
     Injector defaultEmailInjector =
         injectorRepository.findAll().stream()

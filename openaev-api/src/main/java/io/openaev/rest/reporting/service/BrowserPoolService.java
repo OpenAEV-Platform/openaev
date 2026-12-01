@@ -29,8 +29,9 @@ import org.springframework.stereotype.Service;
  * Chromium processes, since instances are per-thread and lazy) to keep memory usage predictable.
  *
  * <p>On dev machines Playwright downloads the browser bundle automatically on first use (no setup
- * needed). In the production images the bundle is pre-installed at PLAYWRIGHT_BROWSERS_PATH
- * (/ms-playwright) by the Dockerfiles, so no runtime download happens.
+ * needed). In the production images Chromium is pre-installed at PLAYWRIGHT_BROWSERS_PATH
+ * (/ms-playwright) by the Dockerfiles, which also set PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1: without
+ * it, {@code Playwright.create()} would download every other browser at the first render.
  */
 @Slf4j
 @Service

@@ -10,7 +10,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalAction;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Injector;
@@ -87,10 +86,9 @@ class ThreatArsenalImportInjectorProductionTablesTest extends IntegrationTest {
 
   @AfterEach
   void cleanup() {
-    TenantContext.clearCurrentTenant();
     // The source contract, its payload and the foreign injector are planted under the default
     // tenant by exportOfSourceContractWithForeignInjector(): the well-known injector lookup there
-    // searches by type under the ambient tenant, so a row left behind by one test's foreign
+    // searches by type in the default tenant, so a row left behind by one test's foreign
     // injector (same type) is a candidate the next test's lookup can mistake for the real
     // well-known injector, whatever the lookup's row order.
     tenantTx.execute(

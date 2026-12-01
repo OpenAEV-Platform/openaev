@@ -9,7 +9,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -359,9 +358,6 @@ class PlayerLessonsScopeTest extends IntegrationTest {
         "given a launch grant held through a group of tenant B when the lessons of a simulation of"
             + " B are read on the plain route then they are served")
     void given_launchGrantInTenantB_should_serveTheLessonsOfASimulationOfB() throws Exception {
-      // Arrange: a player route carries no tenant, so the ambient tenant is the default one.
-      assertEquals(Tenant.DEFAULT_TENANT_UUID, TenantContext.getCurrentTenant());
-
       // Act + Assert
       mvc.perform(get(QUESTIONS, simulationOfB)).andExpect(status().isOk());
       mvc.perform(get(ANSWERS, simulationOfB)).andExpect(status().isOk());

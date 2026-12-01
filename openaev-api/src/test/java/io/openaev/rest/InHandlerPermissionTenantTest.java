@@ -5,8 +5,9 @@ import static io.openaev.api.autonomous.AutonomousRunApi.AUTONOMOUS_URI;
 import static io.openaev.api.groups.TenantGroupApi.GROUP_URI;
 import static io.openaev.api.notifier.NotifierApi.NOTIFIER_URI;
 import static io.openaev.api.notifier.NotifierApi.TENANT_NOTIFIER_URI;
+import static io.openaev.rest.asset.endpoint.EndpointApi.ENDPOINT_URI;
 import static io.openaev.rest.asset.endpoint.EndpointApi.TENANT_ENDPOINT_URI;
-import static io.openaev.rest.exception.TenantScopeForbiddenException.MESSAGE;
+import static io.openaev.rest.finding.FindingApi.FINDING_URI;
 import static io.openaev.rest.reporting.ReportingApi.REPORTINGS_URI;
 import static io.openaev.rest.reporting.ReportingApi.TENANT_REPORTINGS_URI;
 import static io.openaev.rest.scenario.ScenarioApi.SCENARIO_URI;
@@ -16,7 +17,6 @@ import static io.openaev.utils.fixtures.MarkingDefinitionFixture.createMarkingDe
 import static io.openaev.utils.fixtures.MarkingDefinitionFixture.uniqueDefinition;
 import static io.openaev.utils.fixtures.ScenarioFixture.createDefaultCrisisScenario;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -26,14 +26,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.api.groups.dto.GroupUpdateMarkingsInput;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Endpoint;
+import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Group;
+import io.openaev.database.model.Inject;
 import io.openaev.database.model.MarkingDefinition;
 import io.openaev.database.model.NotifierType;
 import io.openaev.database.model.Reporting;
@@ -44,10 +44,16 @@ import io.openaev.database.model.User;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.EndpointFixture;
+import io.openaev.utils.fixtures.ExerciseFixture;
+import io.openaev.utils.fixtures.FindingFixture;
+import io.openaev.utils.fixtures.InjectFixture;
 import io.openaev.utils.fixtures.PaginationFixture;
 import io.openaev.utils.fixtures.ReportingFixture;
 import io.openaev.utils.fixtures.TenantGroupFixture;
 import io.openaev.utils.fixtures.composers.EndpointComposer;
+import io.openaev.utils.fixtures.composers.ExerciseComposer;
+import io.openaev.utils.fixtures.composers.FindingComposer;
+import io.openaev.utils.fixtures.composers.InjectComposer;
 import io.openaev.utils.fixtures.composers.MarkingDefinitionComposer;
 import io.openaev.utils.fixtures.composers.ReportingComposer;
 import io.openaev.utils.fixtures.composers.ScenarioComposer;
@@ -79,9 +85,10 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>The caller holds the rights {@code @WithMockUser} grants in the default tenant, and is a
  * member of tenant B, where it holds only what a test grants there. The requests select B with the
- * {@code X-Tenant-Ids} header: the rows come from B while the ambient tenant stays the default one.
- * A decision taken in the ambient tenant would therefore answer with the default tenant's rights on
- * B's rows. The member contrast grants the same rights in B and expects the rows back.
+ * {@code X-Tenant-Ids} header: the rows come from B, not from the default tenant the mock user's
+ * rights are granted in. A decision keyed on the default tenant would therefore answer with the
+ * default tenant's rights on B's rows. The member contrast grants the same rights in B and expects
+ * the rows back.
  */
 @TestInstance(PER_CLASS)
 @Transactional
@@ -98,6 +105,9 @@ class InHandlerPermissionTenantTest extends IntegrationTest {
   @Autowired private EndpointComposer endpointComposer;
   @Autowired private MarkingDefinitionComposer markingDefinitionComposer;
   @Autowired private MarkingClearanceCacheManager clearanceCache;
+  @Autowired private FindingComposer findingComposer;
+  @Autowired private InjectComposer injectComposer;
+  @Autowired private ExerciseComposer exerciseComposer;
 
   // The autonomous run endpoints are EE-gated; the mock's license checks answer "active".
   @MockitoBean private EnterpriseEditionService enterpriseEditionService;
@@ -110,6 +120,9 @@ class InHandlerPermissionTenantTest extends IntegrationTest {
     scenarioComposer.reset();
     endpointComposer.reset();
     markingDefinitionComposer.reset();
+    findingComposer.reset();
+    injectComposer.reset();
+    exerciseComposer.reset();
     tenantB = tenantHelper.createTenantWithCurrentUser("in-handler-permission-b").getId();
   }
 
@@ -324,7 +337,7 @@ class InHandlerPermissionTenantTest extends IntegrationTest {
       // -- ASSERT --
       // The scope-wide capability gate (#8654) refuses the whole request before the handler's own
       // row filter ever runs: the row is never returned, but not through that filter.
-      assertScopeForbidden(response);
+      assertForbidden(response);
     }
 
     @Test
@@ -381,7 +394,7 @@ class InHandlerPermissionTenantTest extends IntegrationTest {
               .getResponse();
 
       // -- ASSERT --
-      assertScopeForbidden(response);
+      assertForbidden(response);
     }
 
     @Test
@@ -513,8 +526,7 @@ class InHandlerPermissionTenantTest extends IntegrationTest {
   /**
    * Scenarios are read in the scope of the request, like every active table. On the plain route
    * selecting B the scope names B alone, so the list holds B's scenarios and decides on each of
-   * them with the rights the caller holds in B, whatever it holds in the default tenant that stays
-   * the ambient one.
+   * them with the rights the caller holds in B, whatever it holds in the default tenant.
    */
   @Nested
   @DisplayName("Scenario list on the plain route")
@@ -554,6 +566,76 @@ class InHandlerPermissionTenantTest extends IntegrationTest {
       entityManager.flush();
       entityManager.clear();
       return scenarioId;
+    }
+  }
+
+  /**
+   * The launch right of a re-test is decided on the inject the finding came from, so in the tenant
+   * of that inject: the endpoint's own right (managing findings) is checked in the request scope,
+   * and the launch right follows the tenant of the inject whatever tenant the request selects. The
+   * caller is a member of the default tenant and of B, and holds the launch right in one of them
+   * only.
+   */
+  @Nested
+  @DisplayName("Finding re-test")
+  @WithMockUser
+  class FindingRetest {
+
+    @BeforeEach
+    void memberOfDefaultAndB() {
+      memberOfDefaultTenant();
+    }
+
+    @Test
+    @DisplayName("given the launch right only in the default tenant should refuse a re-test in B")
+    void given_launchRightOnlyInDefaultTenant_should_refuseRetestOfBFinding() throws Exception {
+      // Arrange
+      grantIn(Tenant.DEFAULT_TENANT_UUID, Capability.LAUNCH_ASSESSMENT);
+      grantInB(Capability.MANAGE_FINDINGS);
+      String findingId = persistFindingOfB();
+
+      // Act
+      MockHttpServletResponse response =
+          mvc.perform(inB(post(FINDING_URI + "/retest")).content(retestBody(findingId)))
+              .andReturn()
+              .getResponse();
+
+      // Assert
+      assertForbidden(response);
+    }
+
+    @Test
+    @DisplayName("given the launch right only in B should re-test B's finding")
+    void given_launchRightOnlyInB_should_retestBFinding() throws Exception {
+      // Arrange
+      grantInB(Capability.MANAGE_FINDINGS, Capability.LAUNCH_ASSESSMENT);
+      String findingId = persistFindingOfB();
+
+      // Act & Assert
+      mvc.perform(inB(post(FINDING_URI + "/retest")).content(retestBody(findingId)))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$[0].finding_id").value(findingId))
+          .andExpect(jsonPath("$[0].retest_inject_id").isNotEmpty());
+    }
+
+    private String retestBody(String findingId) {
+      return asJsonString(Map.of("finding_ids", List.of(findingId)));
+    }
+
+    private String persistFindingOfB() {
+      Exercise simulation = ExerciseFixture.createDefaultExercise();
+      simulation.setTenant(new Tenant(tenantB));
+      Inject inject = InjectFixture.getDefaultInject();
+      inject.setTenant(new Tenant(tenantB));
+      FindingComposer.Composer finding =
+          findingComposer.forFinding(FindingFixture.createDefaultTextFindingWithRandomValue());
+      InjectComposer.Composer injectWrapper = injectComposer.forInject(inject).withFinding(finding);
+      exerciseComposer.forExercise(simulation).withInject(injectWrapper).persist();
+      String findingId = finding.get().getId();
+      // A request starts with an empty persistence context: the caller is loaded in its scope.
+      entityManager.flush();
+      entityManager.clear();
+      return findingId;
     }
   }
 
@@ -638,6 +720,124 @@ class InHandlerPermissionTenantTest extends IntegrationTest {
     }
   }
 
+  /**
+   * The caller is a member of A and B, neither of them the default tenant, and the request's scope
+   * names both: the header names A and B, or no selector reads every membership. The endpoint's own
+   * right is granted in both tenants, so the access check passes, and the right the handler decides
+   * on is granted in A only. The rows of A come back with what that right gives, the rows of B
+   * without it. The payload search and the subject-less reportings are not here: the right they
+   * decide on is the endpoint's own, which the access check already requires in every tenant of the
+   * scope.
+   */
+  @Nested
+  @DisplayName("Sibling tenants of the scope")
+  @WithMockUser
+  class SiblingTenants {
+
+    private String tenantA;
+
+    @BeforeEach
+    void memberOfA() throws Exception {
+      tenantA = tenantHelper.createTenantWithCurrentUser("in-handler-permission-a").getId();
+    }
+
+    @Test
+    @DisplayName("given the right only in A should list A's notifier configuration and not B's")
+    void given_rightOnlyInA_should_listANotifierConfigurationAndNotB() throws Exception {
+      // -- ARRANGE --
+      grantIn(tenantA, Capability.ACCESS_TENANT_SETTINGS);
+      String notifierOfA = seedNotifier(tenantA);
+      String notifierOfB = seedNotifier(tenantB);
+
+      // -- ACT & ASSERT --
+      mvc.perform(inAAndB(get(NOTIFIER_URI)))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath(configurationOf(notifierOfA)).isNotEmpty())
+          .andExpect(jsonPath(configurationOf(notifierOfB)).isEmpty());
+    }
+
+    @Test
+    @DisplayName("given the right only in A should list A's run and not B's with no selector")
+    void given_rightOnlyInA_should_listARunAndNotBWithNoSelector() throws Exception {
+      // -- ARRANGE --
+      grantIn(tenantA, Capability.ACCESS_ASSESSMENT);
+      String runOfA = seedRun(tenantA);
+      String runOfB = seedRun(tenantB);
+
+      // -- ACT & ASSERT --
+      mvc.perform(withoutSelector(get(AUTONOMOUS_URI)))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath(runOf(runOfA)).isNotEmpty())
+          .andExpect(jsonPath(runOf(runOfB)).isEmpty());
+    }
+
+    @Test
+    @DisplayName("given the subject right only in A should search A's reporting and not B's")
+    void given_subjectRightOnlyInA_should_searchAReportingAndNotB() throws Exception {
+      // -- ARRANGE --
+      grantIn(tenantA, Capability.ACCESS_REPORTINGS, Capability.ACCESS_ASSESSMENT);
+      grantIn(tenantB, Capability.ACCESS_REPORTINGS);
+      String reportingOfA = seedSimulationReporting(tenantA);
+      String reportingOfB = seedSimulationReporting(tenantB);
+
+      // -- ACT & ASSERT --
+      mvc.perform(inAAndB(post(REPORTINGS_URI + "/search")).content(defaultSearch()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath(reportingOf(reportingOfA)).isNotEmpty())
+          .andExpect(jsonPath(reportingOf(reportingOfB)).isEmpty());
+    }
+
+    @Test
+    @DisplayName("given the removal right only in A should refuse removing B's asset marking")
+    void given_removalRightOnlyInA_should_refuseRemovingBAssetMarking() throws Exception {
+      // -- ARRANGE --
+      grantIn(tenantA, Capability.MANAGE_ASSETS, Capability.MANAGE_MARKING_ASSIGNMENT);
+      grantIn(tenantB, Capability.MANAGE_ASSETS);
+      String assetId = markedAssetInB();
+      Map<String, Object> body =
+          asStringJson(
+              asJsonString(EndpointFixture.createWindowsEndpointInput(List.of())), Map.class);
+      body.put("asset_markings", List.of());
+
+      // -- ACT & ASSERT --
+      mvc.perform(inAAndB(put(ENDPOINT_URI + "/{endpointId}", assetId)).content(asJsonString(body)))
+          .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("given the removal right only in B should remove B's asset marking")
+    void given_removalRightOnlyInB_should_removeBAssetMarking() throws Exception {
+      // -- ARRANGE --
+      grantIn(tenantA, Capability.MANAGE_ASSETS);
+      grantIn(tenantB, Capability.MANAGE_ASSETS, Capability.MANAGE_MARKING_ASSIGNMENT);
+      String assetId = markedAssetInB();
+      Map<String, Object> body =
+          asStringJson(
+              asJsonString(EndpointFixture.createWindowsEndpointInput(List.of())), Map.class);
+      body.put("asset_markings", List.of());
+
+      // -- ACT & ASSERT --
+      mvc.perform(inAAndB(put(ENDPOINT_URI + "/{endpointId}", assetId)).content(asJsonString(body)))
+          .andExpect(status().isOk());
+    }
+
+    private MockHttpServletRequestBuilder inAAndB(MockHttpServletRequestBuilder request) {
+      return withoutSelector(request).header(TENANT_IDS_HEADER, tenantA + "," + tenantB);
+    }
+
+    private String configurationOf(String notifierId) {
+      return "$[?(@.notifier_id == '" + notifierId + "')].notifier_configuration.url";
+    }
+
+    private String runOf(String runId) {
+      return "$[?(@.autonomous_run_id == '" + runId + "')]";
+    }
+
+    private String reportingOf(String reportingId) {
+      return "$.content[?(@.reporting_id == '" + reportingId + "')]";
+    }
+  }
+
   // -- HELPERS --
 
   /** A group of B granting one of B's markings to the caller, which gives it that clearance. */
@@ -649,17 +849,11 @@ class InHandlerPermissionTenantTest extends IntegrationTest {
     Group group = TenantGroupFixture.getGroup("in-handler-" + UUID.randomUUID());
     group.setUsers(new ArrayList<>(members));
     group.setMarkings(new HashSet<>(markings));
-    // The group composer attributes the group to the ambient tenant.
-    String previousTenant = TenantContext.getCurrentTenant();
-    TenantContext.setCurrentTenant(tenantB);
-    try {
-      Group saved = tenantGroupComposer.forGroup(group).persist().get();
-      entityManager.flush();
-      clearanceCache.evictForUser(testUserHolder.get().getId());
-      return saved;
-    } finally {
-      TenantContext.setCurrentTenant(previousTenant);
-    }
+    Group saved =
+        tenantGroupComposer.forGroup(group).withTenant(new Tenant(tenantB)).persist().get();
+    entityManager.flush();
+    clearanceCache.evictForUser(testUserHolder.get().getId());
+    return saved;
   }
 
   /** An asset of B carrying the marking the caller is cleared for through its group in B. */
@@ -695,23 +889,23 @@ class InHandlerPermissionTenantTest extends IntegrationTest {
 
   /**
    * The non-prefixed route with no selector: the scope is the caller's whole membership, so the
-   * rows come from the default tenant and from B at once. The ambient tenant is cleared first:
-   * fixtures leave one on the test thread, and the request must see production's fallback to the
-   * default tenant.
+   * rows come from the default tenant and from B at once.
    */
   private MockHttpServletRequestBuilder withoutSelector(MockHttpServletRequestBuilder request) {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     return request.contentType(MediaType.APPLICATION_JSON).with(csrf());
   }
 
-  /** The same route selecting B, so the scope names B alone while the ambient tenant stays out. */
+  /** The same route selecting B, so the scope names B alone, without the default tenant. */
   private MockHttpServletRequestBuilder inB(MockHttpServletRequestBuilder request) {
     return withoutSelector(request).header(TENANT_IDS_HEADER, tenantB);
   }
 
   private void grantInB(Capability... capabilities) {
-    tenantHelper.grantCapabilitiesInTenant(tenantB, Set.of(capabilities));
+    grantIn(tenantB, capabilities);
+  }
+
+  private void grantIn(String tenantId, Capability... capabilities) {
+    tenantHelper.grantCapabilitiesInTenant(tenantId, Set.of(capabilities));
   }
 
   /**
@@ -724,17 +918,11 @@ class InHandlerPermissionTenantTest extends IntegrationTest {
   }
 
   /**
-   * The scope-wide capability gate (#8654) refusing a request before any row is read: 403 with the
-   * {@code TENANT_SCOPE_FORBIDDEN} body that names the rule and its remedy.
+   * The scope-wide capability gate (#8654) refusing a request before any row is read: 403. The
+   * scope names B alone, where the right is not held, so the body carries no scope rule.
    */
-  private void assertScopeForbidden(MockHttpServletResponse response) throws Exception {
-    assertAll(
-        () -> assertEquals(HttpStatus.FORBIDDEN.value(), response.getStatus(), "refused"),
-        () ->
-            assertEquals(
-                MESSAGE,
-                JsonPath.read(response.getContentAsString(), "$.message"),
-                "the body names the scope rule and its remedy"));
+  private void assertForbidden(MockHttpServletResponse response) {
+    assertEquals(HttpStatus.FORBIDDEN.value(), response.getStatus(), "refused");
   }
 
   /**

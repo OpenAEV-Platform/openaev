@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.service.ImportEntry;
@@ -62,7 +61,6 @@ class DocumentImportFileNameSanitizationTest extends IntegrationTest {
   @BeforeEach
   void seedTenant() throws Exception {
     tenantId = tenantHelper.createTenantWithCurrentUser("import-file-name").getId();
-    TenantContext.setCurrentTenant(tenantId);
     Mockito.when(enterpriseEditionService.isEnterpriseLicenseInactive(Mockito.any()))
         .thenReturn(false);
   }
@@ -77,7 +75,6 @@ class DocumentImportFileNameSanitizationTest extends IntegrationTest {
       }
     }
     target = null;
-    TenantContext.clearCurrentTenant();
   }
 
   @ParameterizedTest(name = "\"{0}\" should be stored as \"{1}\"")

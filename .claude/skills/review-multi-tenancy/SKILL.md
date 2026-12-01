@@ -124,8 +124,7 @@ For each native query, first check Step 2b's classification of the table(s) it t
   fails closed (`TENANT_FILTERING_REFUSED`) in production, not silently
 - table is self-isolated → the checklist below applies:
   - Does it have `WHERE tenant_id = :tenantId`? ✅
-  - No explicit tenant predicate? → 🔴 CRITICAL (multi-tenancy rule 1); a `#tenantContext` SpEL
-    expression fails `V1TenantConstructArchTest`
+  - No explicit tenant predicate? → 🔴 CRITICAL (multi-tenancy rule 1)
 
 Whatever the table's classification, also check what the join is **keyed on**. An id that
 repeats across tenants by design (a business key whose uniqueness is composite with `tenant_id`, such
@@ -158,24 +157,20 @@ grep -rln "TenantScopedTransaction" --include="*.java" openaev-api/src/main/java
 First check whether the job opens its transaction with `@Transactional` (v1-style, still on the frozen background baseline — see `reduce-tx-baseline/SKILL.md`) or with `TenantScopedTransaction.execute`/`executeNew`/`forEachTenant` (converted to the v2 background primitive, #6398). The expectations differ:
 
 - **Not yet converted** (`@Transactional` / raw `TransactionTemplate`): flag it per `reduce-tx-baseline/SKILL.md`, not this step.
-- **Converted** (`TenantScopedTransaction`): the transaction scope carries the tenant for reads (inspector) and for events built off a request (`TransactionTenantScope.pinnedTenant()`, when the scope pins one tenant). A `TenantContext.setCurrentTenant()` left in the block is a v1 leftover. It can go when the three conditions of [multi-tenancy › Background Threads Carry Their Transaction Scope](../../../.github/instructions/multi-tenancy.instructions.md#background-threads-carry-their-transaction-scope) hold: every row written names its tenant or inherits it from its parent, no code reached reads the ambient tenant, and the entity events it publishes take their tenant from a one-tenant transaction scope. Flag a removal that breaks one of them as 🔴 CRITICAL; flag a leftover that meets all four as 🟡 MEDIUM (suggestion).
+- **Converted** (`TenantScopedTransaction`): the transaction scope carries the tenant for reads (inspector) and for events built off a request (`TransactionTenantScope.pinnedTenant()`, when the scope pins one tenant). The three conditions of [multi-tenancy › Background Threads Carry Their Transaction Scope](../../../.github/instructions/multi-tenancy.instructions.md#background-threads-carry-their-transaction-scope) apply: every row written names its tenant or inherits it from its parent, every reader reached takes the tenant of its row or a `TxCtx`, and the entity events it publishes take their tenant from a one-tenant transaction scope. Flag a change that breaks one of them as 🔴 CRITICAL.
 
 For a job NOT yet converted (raw async or `@Scheduled`):
 - Does it run each tenant's work through `TenantScopedTransaction` (or `TenantScopedJobRunner`, which sets the transaction scope only), with the tenant passed explicitly?
 - Does every row it writes name its tenant or inherit it?
 
-## Step 5b — Test code hygiene for v2
+## Step 5b — Test code hygiene
 
-In API v2 activation tests and integration tests, do not add v1 scoping idioms.
+A test names the tenant of the rows it builds (`withTenant` on the composers, `setTenant` on an entity) and
+reads through a scope (`TxCtx`, `TenantScopedTransaction`). There is no Hibernate tenant filter and no
+thread-local tenant to set.
 
-```bash
-# changed tests should not introduce v1 tenant context/filter primitives
-git diff -U0 HEAD~1 -- 'openaev-api/src/test/java/**/*.java' \
-  | grep -n 'TenantContext.getCurrentTenant\|TenantContext.setCurrentTenant\|enableFilter("tenantFilter")'
-```
-
-- Added/modified usage in v2/integration tests = 🟠 HIGH
-- Preferred pattern: explicit tenant ids + `TxCtx` / `TenantScopedTransaction`
+- A test that seeds rows of a second tenant without naming that tenant = 🟠 HIGH: the rows land in the
+  default tenant and an isolation test passes for the wrong reason
 
 ## Step 6 — Audit API responses
 

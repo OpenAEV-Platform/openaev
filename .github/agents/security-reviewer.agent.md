@@ -19,7 +19,7 @@ Always load:
 3. **Read `.github/instructions/security.instructions.md`** — RBAC, `@AccessControl`, tenant isolation rules
 
 Load conditionally based on the diff:
-- **`tenant_id`, `TenantContext`, `TenantBase`, `@Filter`** → read `.github/instructions/multi-tenancy.instructions.md`
+- **`tenant_id`, `TxCtx`, `TenantBase`, `@Filter`** → read `.github/instructions/multi-tenancy.instructions.md`
 
 Then:
 - **Follow `.claude/skills/review-security/SKILL.md`** step-by-step — run every command
@@ -46,7 +46,6 @@ Additional security-specific levels:
 In addition to **Shared Exceptions** in `AGENTS.md`:
 
 - `@PathVariable String tenantId` in `io.openaev.api` controllers → correct pattern, not a leak
-- `TenantContext.getCurrentTenant()` in legacy `io.openaev.rest` controllers → acceptable (legacy)
 
 ## Multi-Tenancy Checklist (Priority)
 

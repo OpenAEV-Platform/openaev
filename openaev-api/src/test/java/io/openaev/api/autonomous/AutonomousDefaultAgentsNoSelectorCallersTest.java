@@ -8,7 +8,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Setting;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.TenantSettingKeys;
@@ -17,8 +16,6 @@ import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.xtmone.XtmOneClient;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -59,20 +56,8 @@ class AutonomousDefaultAgentsNoSelectorCallersTest extends IntegrationTest {
   @MockitoBean private EnterpriseEditionService enterpriseEditionService;
   @MockitoBean private XtmOneClient xtmOneClient;
 
-  @BeforeEach
-  void startWithTheEmptyThreadLocalOfProduction() {
-    TenantContext.clearCurrentTenant();
-  }
-
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-  }
-
   private String createTenant(String name) throws Exception {
     String id = tenantHelper.createTenantWithCurrentUser(name).getId();
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.hasCurrentTenant()).isFalse();
     return id;
   }
 

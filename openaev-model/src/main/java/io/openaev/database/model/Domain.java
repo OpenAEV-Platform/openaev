@@ -25,9 +25,8 @@ import org.hibernate.annotations.UuidGenerator;
 @AllArgsConstructor
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
 /**
- * Tenant isolation for {@code domains} is fully handled by v2 SQL rewriting ({@code
- * TenantStatementInspector}), which gates every tenant table. The v1 {@code @Filter} and {@code
- * TenantBaseListener} stay off this entity to avoid dual mechanisms.
+ * Reads of {@code domains} are scoped by SQL rewriting ({@code TenantStatementInspector}), which
+ * gates every tenant table.
  */
 public class Domain implements TenantBase {
 

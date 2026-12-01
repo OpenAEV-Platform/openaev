@@ -34,14 +34,10 @@ import org.springframework.transaction.annotation.Transactional;
  * End-to-end proof that, with {@code asset_groups} activated, the tenant scope carried by the URL
  * path isolates the table through the real {@link AssetGroupApi} endpoints.
  *
- * <p>Replaces the {@code TenantIsolation} nested class that used to live in {@code
- * AssetGroupApiTest}. That one could not be kept for three independent reasons: it carried no
- * {@code @TestPropertySource}, so with the test profile's empty allowlist the inspector never fired
- * and it proved v1 filtering only; its cross-tenant assertion was {@code assertEquals(0,
- * totalElements)}, which stays green through exactly the fail-closed regression being guarded
- * against; and it crossed two tenant paths inside one transaction, which {@link
- * io.openaev.aop.TenantScopeTransactionAspect}'s nesting guard refuses once the handlers carry
- * {@code TxCtx}.
+ * <p>No cross-tenant assertion is a bare {@code assertEquals(0, totalElements)}, which stays green
+ * through exactly the fail-closed regression being guarded against. No test method crosses two
+ * tenant paths inside one transaction, which {@link io.openaev.aop.TenantScopeTransactionAspect}'s
+ * nesting guard refuses once the handlers carry {@code TxCtx}.
  *
  * <p>Every test method here therefore stays on ONE tenant path, and every positive assertion is
  * non-empty: an assertion on an empty result proves nothing about scoping.
@@ -187,11 +183,9 @@ class AssetGroupHttpIsolationTest extends IntegrationTest {
   @Test
   @DisplayName("a create with no tenant selector is refused, not silently attributed")
   void createWithoutSelectorIsRejected() throws Exception {
-    // An unscoped create must be refused loudly rather than attributed to whichever tenant the v1
-    // thread-local happens to hold. The refusal happens upstream, in TenantWriteScopeResolver,
-    // before the row is ever built, so it is a 400 rather than a row quietly landing in the ambient
-    // tenant (AssetGroup still carries TenantBaseListener, which #7844 removes) or, once that
-    // listener is gone, a constraint violation on the NOT NULL tenant column.
+    // An unscoped create must be refused loudly. The refusal happens upstream, in
+    // TenantWriteScopeResolver, before the row is ever built, so it is a 400 rather than a row
+    // quietly landing in a default tenant or a constraint violation on the NOT NULL tenant column.
     AssetGroupInput input = new AssetGroupInput();
     input.setName("no-selector-" + UUID.randomUUID());
     mvc.perform(

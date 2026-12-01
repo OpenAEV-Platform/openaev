@@ -17,7 +17,6 @@ import static org.mockito.Mockito.when;
 import io.openaev.IntegrationTest;
 import io.openaev.api.url_access_token.UrlAccessTokenService;
 import io.openaev.config.cache.LicenseCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
@@ -361,20 +360,15 @@ class ExerciseServiceIntegrationTest extends IntegrationTest {
 
   /**
    * The repository returns simulations of the default tenant and of B together, as the list query
-   * does once {@code exercises} is activated. Until then its native predicate on the ambient tenant
-   * returns the rows of one tenant only, which is why the rows are stubbed here: through the real
-   * repository a decision taken in the ambient tenant would pass this test.
+   * does for a scope that names both tenants. Under the test transaction's ambient scope its native
+   * query reads the rows of the default tenant only, which is why the rows are stubbed here:
+   * through the real repository a decision taken in the default tenant would pass this test.
    */
   @Nested
   @Transactional
   @DisplayName("Simulation list decision")
   @WithMockUser(withCapabilities = {Capability.ACCESS_ASSESSMENT})
   class SimulationListDecision {
-
-    @AfterEach
-    void clearAmbientTenant() {
-      TenantContext.clearCurrentTenant();
-    }
 
     @Test
     @DisplayName(
@@ -388,7 +382,6 @@ class ExerciseServiceIntegrationTest extends IntegrationTest {
           tenantIsolationTestHelper
               .createTenantWithCurrentUser("simulation-list-decision-b")
               .getId();
-      TenantContext.setCurrentTenant(Tenant.DEFAULT_TENANT_UUID);
       RawExerciseSimple ofDefault =
           rawSimulation("simulation-of-default", Tenant.DEFAULT_TENANT_UUID);
       RawExerciseSimple ofB = rawSimulation("simulation-of-b", tenantB);
@@ -415,8 +408,9 @@ class ExerciseServiceIntegrationTest extends IntegrationTest {
     @DisplayName("given a simulation should list it with its tenant")
     void given_simulation_should_listItWithItsTenant() {
       // -- ARRANGE --
-      TenantContext.setCurrentTenant(Tenant.DEFAULT_TENANT_UUID);
-      String simulationId = exerciseRepository.saveAndFlush(getExercise()).getId();
+      Exercise simulation = getExercise();
+      simulation.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
+      String simulationId = exerciseRepository.saveAndFlush(simulation).getId();
 
       // -- ACT --
       List<RawExerciseSimple> listed = exerciseRepository.rawAll();

@@ -33,8 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Write attribution and refusal for the real XTM Hub HTTP endpoints. The table is
  * one-row-per-tenant, so the tenant path must expose only that tenant's registration and write
- * paths must attribute or refuse based on the request scope, never the v1 thread-local default
- * tenant fallback.
+ * paths must attribute or refuse based on the request scope.
  *
  * <p>What this class does NOT prove, deliberately: that the {@code tenant_xtmhub_registrations}
  * activation isolates reads. It cannot, and neither can any other test driven through this feature.

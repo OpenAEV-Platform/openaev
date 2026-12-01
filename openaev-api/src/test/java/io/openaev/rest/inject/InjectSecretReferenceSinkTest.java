@@ -6,7 +6,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.CredentialSecretReference;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.Scenario;
@@ -55,7 +54,6 @@ class InjectSecretReferenceSinkTest extends IntegrationTest {
     jdbc.update("DELETE FROM scenarios WHERE tenant_id = ?", tenantId);
     jdbc.update("DELETE FROM secret_references WHERE tenant_id = ?", tenantId);
     tenantHelper.deleteCommittedTenants(tenantId);
-    TenantContext.clearCurrentTenant();
   }
 
   @BeforeEach
@@ -73,7 +71,6 @@ class InjectSecretReferenceSinkTest extends IntegrationTest {
               } catch (Exception e) {
                 throw new IllegalStateException(e);
               }
-              tenantHelper.switchToTenant(tenantId, entityManager);
               Tenant tenant = new Tenant(tenantId);
 
               CredentialSecretReference credential =

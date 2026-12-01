@@ -19,11 +19,12 @@ import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.api.autonomous.AutonomousRunApi;
 import io.openaev.config.cache.TenantMembershipCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Exercise;
+import io.openaev.database.model.Injector;
 import io.openaev.database.model.Scenario;
+import io.openaev.database.model.Team;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.Workflow;
 import io.openaev.database.model.autonomous.AutonomousRun;
@@ -38,6 +39,7 @@ import io.openaev.rest.exercise.form.UpdateExerciseInput;
 import io.openaev.rest.scenario.form.UpdateScenarioInput;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.InjectorContractFixture;
+import io.openaev.utils.fixtures.InjectorFixture;
 import io.openaev.utils.fixtures.composers.InjectorContractComposer;
 import io.openaev.utils.fixtures.tenants.TenantFixture;
 import io.openaev.utils.mockUser.TestUserHolder;
@@ -208,12 +210,17 @@ abstract class ByIdRequestScopeTestBase extends IntegrationTest {
   String seedInjectorContract(String tenantId) {
     return inTenantScope(
         tenantId,
-        () ->
-            injectorContractComposer
-                .forInjectorContract(InjectorContractFixture.createDefaultInjectorContract())
-                .persist()
-                .get()
-                .getId());
+        () -> {
+          Injector injector = InjectorFixture.createDefaultPayloadInjector();
+          injector.setTenantId(tenantId);
+          return injectorContractComposer
+              .forInjectorContract(InjectorContractFixture.createDefaultInjectorContract())
+              .withTenant(new Tenant(tenantId))
+              .withInjector(injector)
+              .persist()
+              .get()
+              .getId();
+        });
   }
 
   /** Seeds a still-active autonomous run of the scenario, in the scenario's tenant. */
@@ -305,7 +312,14 @@ abstract class ByIdRequestScopeTestBase extends IntegrationTest {
   }
 
   private String seedTeam(String tenantId) {
-    String id = inTenantScope(tenantId, () -> teamRepository.save(getDefaultTeam()).getId());
+    String id =
+        inTenantScope(
+            tenantId,
+            () -> {
+              Team team = getDefaultTeam();
+              team.setTenant(new Tenant(tenantId));
+              return teamRepository.save(team).getId();
+            });
     seededTeams.add(id);
     return id;
   }
@@ -503,7 +517,6 @@ abstract class ByIdRequestScopeTestBase extends IntegrationTest {
 
   /** Duplicates the simulation; a copy that was created is removed on teardown. */
   int duplicateSimulation(Route route, String id) throws Exception {
-    TenantContext.clearCurrentTenant();
     MockHttpServletResponse response =
         mvc.perform(route.with(post(route.simulation(id)))).andReturn().getResponse();
     if (response.getStatus() == 200) {
@@ -556,7 +569,6 @@ abstract class ByIdRequestScopeTestBase extends IntegrationTest {
   }
 
   private List<String> playerIds(MockHttpServletRequestBuilder request) throws Exception {
-    TenantContext.clearCurrentTenant();
     String body = mvc.perform(request).andReturn().getResponse().getContentAsString();
     return JsonPath.read(body, "$[*].user_id");
   }
@@ -601,7 +613,6 @@ abstract class ByIdRequestScopeTestBase extends IntegrationTest {
 
   /** Duplicates the scenario; a copy that was created is removed on teardown. */
   int duplicateScenario(Route route, String id) throws Exception {
-    TenantContext.clearCurrentTenant();
     MockHttpServletResponse response =
         mvc.perform(route.with(post(route.scenario(id)))).andReturn().getResponse();
     if (response.getStatus() == 200) {
@@ -612,7 +623,6 @@ abstract class ByIdRequestScopeTestBase extends IntegrationTest {
 
   /** Launches a simulation from the scenario; the simulation created is removed on teardown. */
   int launchScenario(Route route, String scenarioId) throws Exception {
-    TenantContext.clearCurrentTenant();
     MockHttpServletResponse response =
         mvc.perform(route.with(post(route.scenario(scenarioId) + "/exercise/running")))
             .andReturn()
@@ -687,21 +697,12 @@ abstract class ByIdRequestScopeTestBase extends IntegrationTest {
     return status(route.with(post(route.scenario(id) + "/expectations-drift/realign")));
   }
 
-  /**
-   * Performs the request from an empty ambient tenant, as production's request thread starts: the
-   * fixtures leave a tenant on the test thread, which the non-prefixed route would otherwise read.
-   */
+  /** Performs the request and returns its status. */
   private int status(MockHttpServletRequestBuilder request) throws Exception {
-    TenantContext.clearCurrentTenant();
     return mvc.perform(request).andReturn().getResponse().getStatus();
   }
 
   <T> T inTenantScope(String tenantId, Supplier<T> work) {
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      return tenantTx.execute(TxCtx.forTenant(tenantId), work);
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    return tenantTx.execute(TxCtx.forTenant(tenantId), work);
   }
 }

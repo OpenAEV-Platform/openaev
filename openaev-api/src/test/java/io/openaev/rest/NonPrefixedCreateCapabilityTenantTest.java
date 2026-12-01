@@ -4,16 +4,13 @@ import static io.openaev.rest.exercise.ExerciseApi.EXERCISE_URI;
 import static io.openaev.rest.exercise.ExerciseApi.TENANT_EXERCISE_URI;
 import static io.openaev.rest.scenario.ScenarioApi.SCENARIO_URI;
 import static io.openaev.rest.scenario.ScenarioApi.TENANT_SCENARIO_URI;
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Tenant;
 import io.openaev.rest.exception.TenantScopeForbiddenException;
@@ -23,7 +20,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import org.hibernate.Session;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.TestInstance;
@@ -102,11 +98,6 @@ class NonPrefixedCreateCapabilityTenantTest extends IntegrationTest {
     }
   }
 
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-  }
-
   @Nested
   @DisplayName("Create capability in the default tenant, read only in tenant B")
   class CreateCapabilityInDefaultTenantOnly {
@@ -163,9 +154,9 @@ class NonPrefixedCreateCapabilityTenantTest extends IntegrationTest {
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(Create.class)
-    @DisplayName("On the non-prefixed route with a header naming B, no row is written outside B")
-    void given_headerNamingTenantWithCreateCapability_should_notWriteOutsideThatTenant(
-        Create create) throws Exception {
+    @DisplayName("On the non-prefixed route with a header naming B, the row is written in B")
+    void given_headerNamingTenantWithCreateCapability_should_writeInThatTenant(Create create)
+        throws Exception {
       // Arrange
       String tenantB = createTenantWithCreateCapability();
 
@@ -173,10 +164,7 @@ class NonPrefixedCreateCapabilityTenantTest extends IntegrationTest {
       int status = perform(nonPrefixed(create).header(TENANT_IDS_HEADER, tenantB));
 
       // Assert
-      // The caller must also hold the right in the ambient tenant, the default one on this route.
-      assertAll(
-          () -> assertEquals(HttpStatus.FORBIDDEN.value(), status, "the create is refused"),
-          () -> assertThat(rowTenants(create)).as("the row's tenant").isSubsetOf(tenantB));
+      assertWrittenIn(create, status, tenantB);
     }
 
     @ParameterizedTest(name = "{0}")
@@ -288,20 +276,21 @@ class NonPrefixedCreateCapabilityTenantTest extends IntegrationTest {
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(Create.class)
-    @DisplayName("The create is forbidden, since the default tenant is checked on this route")
-    void given_singleNonDefaultTenantCallerWithoutSelector_should_refuseWithForbidden(Create create)
+    @DisplayName("The scope is B, the caller's only tenant: the row is written in B")
+    void given_singleNonDefaultTenantCallerWithoutSelector_should_writeInThatTenant(Create create)
         throws Exception {
       // Arrange
-      tenantHelper.createTenantWithCapabilities(
-          "capability-only-b", Set.of(Capability.MANAGE_ASSESSMENT));
+      String tenantB =
+          tenantHelper
+              .createTenantWithCapabilities(
+                  "capability-only-b", Set.of(Capability.MANAGE_ASSESSMENT))
+              .getId();
 
       // Act
-      MockHttpServletResponse response = performForResponse(nonPrefixed(create));
+      int status = perform(nonPrefixed(create));
 
       // Assert
-      assertAll(
-          () -> assertEquals(HttpStatus.FORBIDDEN.value(), response.getStatus(), "the status"),
-          () -> assertEquals(List.of(), rowTenants(create), "a refused create writes no row"));
+      assertWrittenIn(create, status, tenantB);
     }
   }
 
@@ -330,10 +319,6 @@ class NonPrefixedCreateCapabilityTenantTest extends IntegrationTest {
   }
 
   private MockHttpServletRequestBuilder nonPrefixed(Create create) {
-    // The non-prefixed route never sets the ambient tenant: reproduce production's empty
-    // thread-local instead of inheriting what the fixtures left on the test thread.
-    TenantContext.clearCurrentTenant();
-    assertFalse(TenantContext.hasCurrentTenant(), "precondition: no ambient tenant");
     return post(create.uri)
         .contentType(MediaType.APPLICATION_JSON)
         .content(create.body())
@@ -341,7 +326,6 @@ class NonPrefixedCreateCapabilityTenantTest extends IntegrationTest {
   }
 
   private MockHttpServletRequestBuilder prefixed(Create create, String tenantId) {
-    TenantContext.clearCurrentTenant();
     return post(create.tenantUri, tenantId)
         .contentType(MediaType.APPLICATION_JSON)
         .content(create.body())

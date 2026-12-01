@@ -23,7 +23,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
 import io.openaev.api.users.dto.UserInput;
 import io.openaev.config.OpenAEVPrincipal;
-import io.openaev.context.TenantContext;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.audit.ModelBaseListener;
 import io.openaev.database.model.Organization;
@@ -53,7 +52,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -84,7 +82,7 @@ import reactor.core.publisher.FluxSink;
  * </ul>
  *
  * The events are read from the recorded application events and serialized the way {@code
- * StreamService} does, with the ambient tenant of a consumer of the default tenant.
+ * StreamService} does, for a consumer whose scope is the default tenant.
  */
 @TestInstance(PER_CLASS)
 @Transactional
@@ -113,14 +111,8 @@ public class PlayerWriteStreamEventTest extends IntegrationTest {
     tenantB = tenantIsolationHelper.createTenantWithCurrentUser("stream-b").getId();
   }
 
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-  }
-
   /** The events about the user, serialized as a consumer of the default tenant would get them. */
   private List<JsonNode> streamedInstancesOf(String userId) {
-    TenantContext.clearCurrentTenant();
     return applicationEvents.stream(BaseEvent.class)
         .filter(event -> event.getInstance() instanceof User user && userId.equals(user.getId()))
         .map(event -> mapper.<JsonNode>valueToTree(event.getInstance()))
@@ -170,10 +162,10 @@ public class PlayerWriteStreamEventTest extends IntegrationTest {
     // gets its tenant scope; this test shares one transaction, so it is not what is under test.
     PermissionService permissions = mock(PermissionService.class);
     when(permissions.hasPermissionInTenant(any(), any(), any(), any(), any())).thenReturn(true);
-    when(permissions.inTenant(any(), any()))
+    when(permissions.rightsIn(any(), any()))
         .thenAnswer(
             invocation ->
-                permissionService.inTenant(invocation.getArgument(0), invocation.getArgument(1)));
+                permissionService.rightsIn(invocation.getArgument(0), invocation.getArgument(1)));
     StreamService stream =
         new StreamService(
             permissions,
@@ -244,7 +236,6 @@ public class PlayerWriteStreamEventTest extends IntegrationTest {
       input.setOrganizationId(organizationId);
       entityManager.flush();
       entityManager.clear();
-      TenantContext.clearCurrentTenant();
 
       // -- EXECUTE --
       String response =
@@ -296,7 +287,6 @@ public class PlayerWriteStreamEventTest extends IntegrationTest {
       input.setTeamIds(List.of());
       entityManager.flush();
       entityManager.clear();
-      TenantContext.clearCurrentTenant();
 
       // -- EXECUTE --
       mvc.perform(
@@ -342,15 +332,14 @@ public class PlayerWriteStreamEventTest extends IntegrationTest {
       input.setOrganizationId(organizationId);
       entityManager.flush();
       entityManager.clear();
-      TenantContext.clearCurrentTenant();
       // The permission check runs in a transaction of its own in production, where each consumer
       // gets its tenant scope; this test shares one transaction, so it is not what is under test.
       PermissionService permissions = mock(PermissionService.class);
       when(permissions.hasPermissionInTenant(any(), any(), any(), any(), any())).thenReturn(true);
-      when(permissions.inTenant(any(), any()))
+      when(permissions.rightsIn(any(), any()))
           .thenAnswer(
               invocation ->
-                  permissionService.inTenant(invocation.getArgument(0), invocation.getArgument(1)));
+                  permissionService.rightsIn(invocation.getArgument(0), invocation.getArgument(1)));
       StreamService stream =
           new StreamService(
               permissions,
@@ -429,7 +418,6 @@ public class PlayerWriteStreamEventTest extends IntegrationTest {
       }
       entityManager.flush();
       entityManager.clear();
-      TenantContext.clearCurrentTenant();
       return player;
     }
 
@@ -497,7 +485,6 @@ public class PlayerWriteStreamEventTest extends IntegrationTest {
       tenantIsolationHelper.attachUserToTenant(member.getId(), tenantB);
       entityManager.flush();
       entityManager.clear();
-      TenantContext.clearCurrentTenant();
 
       // -- EXECUTE AND ASSERT --
       assertOrganizationOfBStreamedToTheConsumersOfBOnly(
@@ -516,7 +503,6 @@ public class PlayerWriteStreamEventTest extends IntegrationTest {
       String email = "user-fan-out-" + UUID.randomUUID() + "@filigran.io";
       entityManager.flush();
       entityManager.clear();
-      TenantContext.clearCurrentTenant();
 
       // -- EXECUTE AND ASSERT --
       assertOrganizationOfBStreamedToTheConsumersOfBOnly(
@@ -538,7 +524,6 @@ public class PlayerWriteStreamEventTest extends IntegrationTest {
       }
       entityManager.flush();
       entityManager.clear();
-      TenantContext.clearCurrentTenant();
       return player;
     }
 
@@ -560,10 +545,10 @@ public class PlayerWriteStreamEventTest extends IntegrationTest {
     private Outcome deleteFromB(User player) throws Exception {
       PermissionService permissions = mock(PermissionService.class);
       when(permissions.hasPermissionInTenant(any(), any(), any(), any(), any())).thenReturn(true);
-      when(permissions.inTenant(any(), any()))
+      when(permissions.rightsIn(any(), any()))
           .thenAnswer(
               invocation ->
-                  permissionService.inTenant(invocation.getArgument(0), invocation.getArgument(1)));
+                  permissionService.rightsIn(invocation.getArgument(0), invocation.getArgument(1)));
       StreamService stream =
           new StreamService(
               permissions,

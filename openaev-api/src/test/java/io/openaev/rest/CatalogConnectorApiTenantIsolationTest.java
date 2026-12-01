@@ -9,9 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.CatalogConnector;
-import io.openaev.database.model.ConnectorInstancePersisted;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.composers.CatalogConnectorComposer;
 import io.openaev.utils.fixtures.composers.ConnectorInstanceComposer;
@@ -33,10 +31,9 @@ import org.springframework.transaction.annotation.Transactional;
  * intermediate service. Without a TxCtx on these two handlers, once connector_instances is
  * v2-active the count silently reads zero for every tenant instead of that tenant's own count.
  *
- * <p>Seeding goes through the composers (not a raw INSERT) because the entity is still on v1 at
- * this stage of the activation: {@code TenantBaseListener} needs {@link TenantContext} set to
- * attribute {@code tenant_id} at persist time. {@code CatalogConnector} itself is platform-level
- * (no tenant_id) and is shared by both tenants' instances.
+ * <p>Seeding goes through the composers (not a raw INSERT), each instance carrying its own tenant.
+ * {@code CatalogConnector} itself is platform-level (no tenant_id) and is shared by both tenants'
+ * instances.
  */
 @Transactional
 @WithMockUser(isAdmin = true)
@@ -75,22 +72,15 @@ class CatalogConnectorApiTenantIsolationTest extends IntegrationTest {
   private void seedConnectorInstance(
       String tenantId, CatalogConnector catalogConnector, String key, String value)
       throws Exception {
-    String previousTenantId = TenantContext.getCurrentTenant();
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      ConnectorInstancePersisted instance =
-          connectorInstanceComposer
-              .forConnectorInstance(createDefaultConnectorInstance(tenantId))
-              .withCatalogConnector(catalogConnectorComposer.forCatalogConnector(catalogConnector))
-              .withConnectorInstanceConfiguration(
-                  connectorInstanceConfigurationComposer.forConnectorInstanceConfiguration(
-                      createConnectorInstanceConfiguration(key, value)))
-              .persist()
-              .get();
-      entityManager.flush();
-    } finally {
-      TenantContext.setCurrentTenant(previousTenantId);
-    }
+    connectorInstanceComposer
+        .forConnectorInstance(createDefaultConnectorInstance(tenantId))
+        .withCatalogConnector(catalogConnectorComposer.forCatalogConnector(catalogConnector))
+        .withConnectorInstanceConfiguration(
+            connectorInstanceConfigurationComposer.forConnectorInstanceConfiguration(
+                createConnectorInstanceConfiguration(key, value)))
+        .persist()
+        .get();
+    entityManager.flush();
   }
 
   @Test

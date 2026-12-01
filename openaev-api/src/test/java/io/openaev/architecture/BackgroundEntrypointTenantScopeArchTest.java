@@ -28,9 +28,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -53,10 +51,11 @@ import org.junit.jupiter.api.Test;
  * baseline is the same hand-authored, reviewed shape as {@code failclosed-baseline.txt}: a run
  * cannot rewrite it. Additions to the baseline are stopped by review, not by a machine; the checks
  * here enforce that every entry carries a reason ({@code every_baseline_entry_carries_a_reason}),
- * that no entry is stale ({@code no_baseline_entry_is_stale}: still a background entry point and
- * still off the primitive), and that a waiver granted only while a table stays v1 expires the day
- * that table activates ({@code no_baseline_waiver_outlives_its_table} / {@code
- * every_until_active_tag_names_a_real_tenant_table}).
+ * that the reason follows the grammar ({@code every_baseline_reason_follows_the_grammar}) and that
+ * no entry is stale ({@code no_baseline_entry_is_stale}: the class is a background entry point and
+ * is off the primitive). Every tenant table is gated by the statement inspector, so no waiver is
+ * granted for a gated table: an entry point that reads one without a scope is scoped through the
+ * primitive.
  *
  * <p>The six families, and how each is recognised structurally:
  *
@@ -153,8 +152,7 @@ public class BackgroundEntrypointTenantScopeArchTest {
                   + " background entry point(s) neither reference TenantScopedTransaction nor are"
                   + " listed in background-guard-baseline.txt with a reason.\n"
                   + "Scope the path through the primitive, or classify it in the baseline"
-                  + " (touches-no-tenant-table / delegates-to-<Class> / platform-global /"
-                  + " cross-tenant-resolve):\n");
+                  + " (touches-no-tenant-table / delegates-to-<Class> / platform-global):\n");
       unclassified.forEach(
           (fqcn, families) ->
               message
@@ -235,9 +233,8 @@ public class BackgroundEntrypointTenantScopeArchTest {
     assertTrue(
         malformed.isEmpty(),
         "every reason must begin with a documented classification (touches-no-tenant-table,"
-            + " delegates-to-<Class>#<method>, platform-global, cross-tenant-resolve), optionally"
-            + " followed by an until-active:<table> tag and free text. Arbitrary text is not"
-            + " evidence and would let a waiver live forever with no tag to expire:\n  "
+            + " delegates-to-<Class>#<method>, platform-global), optionally followed by free text."
+            + " Arbitrary text is not evidence:\n  "
             + String.join("\n  ", malformed));
   }
 
@@ -282,70 +279,18 @@ public class BackgroundEntrypointTenantScopeArchTest {
     return stale;
   }
 
-  @Test
-  @DisplayName("no waiver outlives the v1 table it was granted against (until-active:<table>)")
-  void no_baseline_waiver_outlives_its_table() {
-    List<String> expired = expiredWaivers(loadBaseline(), gatedTenantTables());
-    assertTrue(
-        expired.isEmpty(),
-        "an until-active waiver was granted only while its table stayed v1, and that table is now"
-            + " gated by the statement inspector. Convert the path to the primitive and remove the"
-            + " waiver:\n  "
-            + String.join("\n  ", expired));
-  }
-
-  @Test
-  @DisplayName("every until-active tag names a real tenant table (a typo would never expire)")
-  void every_until_active_tag_names_a_real_tenant_table() {
-    List<String> unknown = unknownUntilActiveTables(loadBaseline(), knownTenantTables());
-    assertTrue(
-        unknown.isEmpty(),
-        "an until-active:<table> tag must name a table the terminal '*' activation turns v2 (a"
-            + " tenant table that is not self-isolated), or it can never expire and the waiver is"
-            + " permanent by accident:\n  "
-            + String.join("\n  ", unknown));
-  }
-
-  /**
-   * The waivers whose until-active tag names a table not in {@code known}. Pulled out of the test
-   * so the same validation can be exercised over an injected baseline: a test that only inspects
-   * {@code knownTenantTables()} would still pass if this rejection were deleted.
-   */
-  static List<String> unknownUntilActiveTables(Map<String, String> baseline, Set<String> known) {
-    List<String> unknown = new ArrayList<>();
-    baseline.forEach(
-        (fqcn, reason) -> {
-          for (String table : untilActiveTables(reason)) {
-            if (!known.contains(table)) {
-              unknown.add(fqcn + "  ->  until-active:" + table);
-            }
-          }
-        });
-    return unknown;
-  }
-
   // --- reason grammar ----------------------------------------------------------------------------
 
   /**
    * A reason must begin with one of the documented classifications, so an entry carries real
-   * evidence and an until-active waiver is spelled as such. Anything else (e.g. {@code temporary})
-   * is rejected. After the classification an until-active tag and free text may follow, separated
-   * by a colon or a space. The four classifications carry the until-active tag differently:
+   * evidence. Anything else (e.g. {@code temporary}) is rejected. Free text may follow, separated
+   * by a colon or a space.
    *
    * <ul>
-   *   <li>{@code touches-no-tenant-table} : reads and writes nothing with a tenant_id column. A
-   *       permanent classification, so an until-active tag is a contradiction (nothing activates to
-   *       make it wrong) and is rejected: a temporary waiver must not hide behind a permanent
-   *       label.
+   *   <li>{@code touches-no-tenant-table} : reads and writes nothing with a tenant_id column.
    *   <li>{@code delegates-to-<Class>#<method>} : the scope is set by the named service/method it
-   *       calls; the {@code #method} separator is required so the delegate is actually named, and
-   *       an until-active tag is allowed (e.g. a v1-scoped delegate) but not required.
+   *       calls; the {@code #method} separator is required so the delegate is actually named.
    *   <li>{@code platform-global} : operates on platform rows or across tenants by design.
-   *       Permanent like {@code touches-no-tenant-table}, so an until-active tag is rejected.
-   *   <li>{@code cross-tenant-resolve} : resolves a row in another tenant by a globally-unique id,
-   *       honest only while its table stays v1. It MUST carry an until-active tag, or nothing
-   *       expires the waiver and a real unscoped cross-tenant access lives forever under a label
-   *       that admits it is temporary.
    * </ul>
    */
   private static final Pattern TOUCHES_NO_TENANT_TABLE =
@@ -354,101 +299,14 @@ public class BackgroundEntrypointTenantScopeArchTest {
   private static final Pattern PLATFORM_GLOBAL =
       Pattern.compile("platform-global(?:[:\\s].*)?", Pattern.DOTALL);
 
-  private static final Pattern CROSS_TENANT_RESOLVE =
-      Pattern.compile("cross-tenant-resolve(?:[:\\s].*)?", Pattern.DOTALL);
-
   private static final Pattern DELEGATES_TO =
       Pattern.compile("delegates-to-[A-Za-z0-9_.]+#[A-Za-z0-9_]+(?:[:\\s].*)?", Pattern.DOTALL);
 
   static boolean isWellFormedReason(String reason) {
     String r = reason.strip();
-    if (hasMalformedUntilActive(r)) {
-      return false;
-    }
-    boolean carriesUntilActive = !untilActiveTables(r).isEmpty();
-    if (TOUCHES_NO_TENANT_TABLE.matcher(r).matches() || PLATFORM_GLOBAL.matcher(r).matches()) {
-      return !carriesUntilActive;
-    }
-    if (CROSS_TENANT_RESOLVE.matcher(r).matches()) {
-      return carriesUntilActive;
-    }
-    return DELEGATES_TO.matcher(r).matches();
-  }
-
-  // --- until-active waivers ----------------------------------------------------------------------
-
-  /**
-   * The tag is token-bounded: the table name ends at the first character that is neither a name
-   * char nor a hyphen, so {@code until-active:injects-typo} matches nothing (the trailing {@code
-   * -typo} is not a legal continuation and a bare {@code injects} prefix would swallow a typo). A
-   * {@code cross-tenant-resolve} whose only tag is malformed then carries no tag at all and the
-   * grammar rejects it, rather than silently expiring against the wrong table.
-   */
-  private static final Pattern UNTIL_ACTIVE =
-      Pattern.compile("until-active:([a-z0-9_]+)(?![a-z0-9_-])", Pattern.CASE_INSENSITIVE);
-
-  /** Every mention of the reserved keyword, so a malformed one cannot be read as "no tag". */
-  private static final Pattern UNTIL_ACTIVE_KEYWORD =
-      Pattern.compile("until-active", Pattern.CASE_INSENSITIVE);
-
-  /**
-   * Whether the reason mentions {@code until-active} in any form other than a well-formed {@code
-   * until-active:<table>} tag. {@link #untilActiveTables} returns nothing for a malformed token (a
-   * hyphenated name like {@code until-active:injects-typo}, an empty {@code until-active:}, a colon
-   * broken by a space), so a permanent classification reads it as "no tag" and accepts it, and a
-   * delegates-to reads it as an absent optional tag: the unknown-table and expiry checks never see
-   * it and a typo launders a permanent waiver. So {@code isWellFormedReason} rejects a reason where
-   * any {@code until-active} keyword does not begin a valid tag, for every classification, before
-   * its own rule. The keyword must open a match of the same {@link #UNTIL_ACTIVE} pattern the
-   * extractor uses, so there is one source of truth for what a valid tag is.
-   */
-  static boolean hasMalformedUntilActive(String reason) {
-    Matcher keyword = UNTIL_ACTIVE_KEYWORD.matcher(reason);
-    Matcher tag = UNTIL_ACTIVE.matcher(reason);
-    while (keyword.find()) {
-      if (!(tag.find(keyword.start()) && tag.start() == keyword.start())) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  /** Tables a reason declares the waiver depends on staying v1 ({@code until-active:<table>}). */
-  static Set<String> untilActiveTables(String reason) {
-    Set<String> tables = new TreeSet<>();
-    Matcher matcher = UNTIL_ACTIVE.matcher(reason);
-    while (matcher.find()) {
-      tables.add(matcher.group(1).toLowerCase(Locale.ROOT));
-    }
-    return tables;
-  }
-
-  /**
-   * The waivers whose table the statement inspector gates. Every tenant table but the self-isolated
-   * ones is gated, so a tag naming a tenant table expires at once; a self-isolated table is
-   * rejected upstream as an illegal until-active target by {@code
-   * every_until_active_tag_names_a_real_tenant_table}.
-   */
-  static List<String> expiredWaivers(Map<String, String> baseline, Set<String> gatedTables) {
-    Set<String> gated =
-        gatedTables.stream()
-            .map(t -> t.strip().toLowerCase(Locale.ROOT))
-            .collect(Collectors.toSet());
-    List<String> expired = new ArrayList<>();
-    baseline.forEach(
-        (fqcn, reason) -> {
-          for (String table : untilActiveTables(reason)) {
-            if (gated.contains(table)) {
-              expired.add(
-                  fqcn
-                      + " is waived until '"
-                      + table
-                      + "' activates, but the statement inspector gates every tenant table"
-                      + "; scope the path through TenantScopedTransaction and remove the waiver");
-            }
-          }
-        });
-    return expired;
+    return TOUCHES_NO_TENANT_TABLE.matcher(r).matches()
+        || PLATFORM_GLOBAL.matcher(r).matches()
+        || DELEGATES_TO.matcher(r).matches();
   }
 
   /**
@@ -544,21 +402,6 @@ public class BackgroundEntrypointTenantScopeArchTest {
       }
     }
     return null;
-  }
-
-  /**
-   * The tables an until-active tag may legally name: the gated tables ({@link
-   * #gatedTenantTables()}). A self-isolated table ({@code attackpath_graph_version}, {@code
-   * tenants}, {@code users_tenants}) and a typo are rejected: they are never gated, so a waiver on
-   * one has no honest way to expire.
-   *
-   * <p>The dual-scope tables come from the entity model ({@link #productionTenantTables()}); a dual
-   * link table with no entity would be missed and its waiver rejected as unknown. That is
-   * fail-closed (it demands attention, never hides a path) and none exists today (the missed-table
-   * inventory lists only strict tables); the day one appears, add it there or an entity marker.
-   */
-  static Set<String> knownTenantTables() {
-    return gatedTenantTables();
   }
 
   // --- family recognition ------------------------------------------------------------------------
@@ -817,8 +660,8 @@ public class BackgroundEntrypointTenantScopeArchTest {
 
   /**
    * Builds the class-keyed baseline, rejecting duplicate FQCNs. A duplicate is not benign: a later
-   * line silently overwrites the earlier reason, so a permissive second entry can bury an {@code
-   * until-active} tag while every stale-entry check still passes. Both offending line numbers are
+   * line silently overwrites the earlier reason, so a second entry can replace a precise reason
+   * with a permissive one while every stale-entry check passes. Both offending line numbers are
    * named so the duplicate is easy to remove.
    */
   static Map<String, String> baselineFrom(List<RawLine> entries) {

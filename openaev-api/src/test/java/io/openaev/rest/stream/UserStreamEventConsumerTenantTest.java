@@ -29,7 +29,6 @@ import io.openaev.IntegrationTest;
 import io.openaev.api.users.dto.UserInput;
 import io.openaev.config.DefaultOpenAEVPrincipal;
 import io.openaev.config.ExpectsEmptyScopeReads;
-import io.openaev.context.TenantContext;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.audit.ModelBaseListener;
 import io.openaev.database.model.Tenant;
@@ -252,7 +251,6 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
     insertGrant(groupB, simulationB, "OBSERVER");
     insertGrant(groupPlatform, simulationB, "OBSERVER");
 
-    TenantContext.clearCurrentTenant();
     stream =
         new StreamService(
             permissionsGrantingEverything(),
@@ -299,7 +297,6 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
     cleanupStep(
         "dispose the subscriptions", () -> consumers.forEach(c -> c.subscription().dispose()));
     cleanupStep("restore the stream logger", this::restoreStreamLogger);
-    cleanupStep("clear the tenant", TenantContext::clearCurrentTenant);
     if (jdbc == null) {
       return;
     }
@@ -545,10 +542,10 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
   private PermissionService permissionsGrantingEverything() {
     PermissionService permissions = mock(PermissionService.class);
     when(permissions.hasPermissionInTenant(any(), any(), any(), any(), any())).thenReturn(true);
-    when(permissions.inTenant(any(), any()))
+    when(permissions.rightsIn(any(), any()))
         .thenAnswer(
             invocation ->
-                permissionService.inTenant(invocation.getArgument(0), invocation.getArgument(1)));
+                permissionService.rightsIn(invocation.getArgument(0), invocation.getArgument(1)));
     return permissions;
   }
 
@@ -565,8 +562,7 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
 
   /**
    * Subscribes the way a client does: the principal is the one of the subscribing thread, the
-   * tenant the one the stream API names, the default tenant for {@code /api/stream}. The thread
-   * carries no ambient tenant.
+   * tenant the one the stream API names, the default tenant for {@code /api/stream}.
    */
   private Consumer subscribe(String name, String tenantId, User user) {
     List<JsonNode> received = new CopyOnWriteArrayList<>();
@@ -578,10 +574,6 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
                 new DefaultOpenAEVPrincipal(user.getId(), List.of(), false, "en"),
                 null,
                 List.of()));
-    TenantContext.clearCurrentTenant();
-    assertFalse(
-        TenantContext.hasCurrentTenant(),
-        "The subscription starts with no ambient tenant: the stream API names the tenant");
     try {
       Disposable subscription =
           stream
@@ -601,7 +593,6 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
       return consumer;
     } finally {
       SecurityContextHolder.getContext().setAuthentication(previous);
-      TenantContext.clearCurrentTenant();
     }
   }
 
@@ -629,10 +620,6 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
 
   /** Runs the write, then streams the events it published about the user to every consumer. */
   private List<BaseEvent> writeAndStream(String userId, Write write) throws Exception {
-    TenantContext.clearCurrentTenant();
-    assertFalse(
-        TenantContext.hasCurrentTenant(),
-        "The write starts with no ambient tenant, as a request does in production");
     long publishedBefore = applicationEvents.stream(BaseEvent.class).count();
     write.run();
     List<BaseEvent> events =
@@ -645,7 +632,6 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
     List<JsonNode> payloadsBefore = events.stream().map(BaseEvent::getInstanceData).toList();
     events.forEach(
         event -> {
-          TenantContext.clearCurrentTenant();
           stream.listenDatabaseUpdate(event);
         });
     soft(
@@ -1351,7 +1337,6 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
           Hibernate.isInitialized(
               "teams".equals(lazyField) ? detached.getTeams() : detached.getTags()),
           "The fixture must leave " + lazyField + " lazy");
-      TenantContext.clearCurrentTenant();
       return new BaseEvent(ModelBaseListener.DATA_UPDATE, detached, mock(ObjectMapper.class));
     }
 
@@ -1637,7 +1622,6 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
               List.of(Tenant.DEFAULT_TENANT_UUID, tenantA));
 
       // -- EXECUTE --
-      TenantContext.clearCurrentTenant();
       long publishedBefore = applicationEvents.stream(BaseEvent.class).count();
       String response =
           mvc.perform(json(post(PLATFORM_USER_URI).header(TENANT_HEADER, tenantA), input))
@@ -1657,7 +1641,6 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
       assertFalse(events.isEmpty(), "The creation must have published an event for the user");
       events.forEach(
           event -> {
-            TenantContext.clearCurrentTenant();
             stream.listenDatabaseUpdate(event);
           });
 
@@ -1686,7 +1669,6 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
       String[] createdId = new String[1];
 
       // -- EXECUTE --
-      TenantContext.clearCurrentTenant();
       long publishedBefore = applicationEvents.stream(BaseEvent.class).count();
       String response =
           mvc.perform(json(post(PLAYER_URI).header(TENANT_HEADER, tenantA), input))
@@ -1706,7 +1688,6 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
       assertFalse(events.isEmpty(), "The creation must have published an event for the player");
       events.forEach(
           event -> {
-            TenantContext.clearCurrentTenant();
             stream.listenDatabaseUpdate(event);
           });
 
@@ -1742,7 +1723,6 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
   class Deleted {
 
     private void deleteFrom(String tenantId) throws Exception {
-      TenantContext.clearCurrentTenant();
       mvc.perform(
               delete(PLAYER_URI + "/" + player.getId())
                   .header(TENANT_HEADER, tenantId)

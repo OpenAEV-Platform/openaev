@@ -6,7 +6,6 @@ import static io.openaev.utils.time.TimeUtils.toInstant;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.database.model.*;
 import io.openaev.executors.ExecutorService;
@@ -93,11 +92,11 @@ public class CalderaExecutorServiceTest {
     calderaExecutor = new Executor();
     calderaExecutor.setName(CALDERA_EXECUTOR_NAME);
     calderaExecutor.setType(CALDERA_EXECUTOR_TYPE);
-    calderaExecutor.setTenantId(TenantContext.getCurrentTenant());
+    calderaExecutor.setTenantId(Tenant.DEFAULT_TENANT_UUID);
     randomExecutor = new Executor();
     randomExecutor.setName("NAME");
     randomExecutor.setType("TYPE");
-    randomExecutor.setTenantId(TenantContext.getCurrentTenant());
+    randomExecutor.setTenantId(Tenant.DEFAULT_TENANT_UUID);
     calderaExecutorService.setExecutor(calderaExecutor);
     // The service wraps run() in tenantTx.execute(...): make the mock actually invoke the
     // supplied work, otherwise doRun() never happens and the tests below have nothing to verify.

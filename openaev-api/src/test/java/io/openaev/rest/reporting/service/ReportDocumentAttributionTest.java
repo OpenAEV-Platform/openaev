@@ -3,7 +3,6 @@ package io.openaev.rest.reporting.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Reporting;
 import io.openaev.database.model.ReportingContextType;
 import io.openaev.database.model.ReportingFormat;
@@ -26,11 +25,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * The report renderer stores its output document under the generation's tenant, captured on the
- * request thread, not under the ambient {@link TenantContext} of the render thread. Once {@code
- * documents} is activated the {@code TenantBaseListener} no longer stamps the row, so {@code
- * storeDocument} attributes it explicitly and persists it through the background primitive ({@code
- * TxCtx.forTenant} via {@code TenantScopedJobRunner}). This pins that: with the ambient tenant set
- * to a different tenant than the job's, the row and its object still land under the job's tenant.
+ * request thread. Nothing else stamps the row, so {@code storeDocument} attributes it explicitly
+ * and persists it through the background primitive ({@code TxCtx.forTenant} via {@code
+ * TenantScopedJobRunner}). This pins that: the row and its object land under the job's tenant and
+ * not under another tenant's prefix.
  *
  * <p>Deliberately NOT {@code @Transactional}: {@code storeDocument} opens a background transaction
  * through the primitive, which refuses to run inside an active one (production runs it on the
@@ -76,15 +74,13 @@ class ReportDocumentAttributionTest extends IntegrationTest {
     uploadedObjects.clear();
     jdbc.update("DELETE FROM documents WHERE tenant_id IN (?, ?)", tenantA, tenantB);
     jdbc.update("DELETE FROM tenants WHERE tenant_id IN (?, ?)", tenantA, tenantB);
-    TenantContext.clearCurrentTenant();
   }
 
   @Test
-  @DisplayName("given_ambientTenantDiffersFromJobTenant_should_attributeRowAndObjectToJobTenant")
-  void given_ambientTenantDiffersFromJobTenant_should_attributeRowAndObjectToJobTenant()
-      throws Exception {
-    // Arrange: the render runs on its own thread under the generation's tenant (B), while the
-    // ambient context is set to another tenant (A) to prove the attribution does not read it.
+  @DisplayName("given_renderJobOfTenantB_should_attributeRowAndObjectToJobTenant")
+  void given_renderJobOfTenantB_should_attributeRowAndObjectToJobTenant() throws Exception {
+    // Arrange: the render runs on its own thread under the generation's tenant (B); tenant A is
+    // the tenant the output must not land under.
     byte[] bytes = ("t22-report-body-" + UUID.randomUUID()).getBytes(StandardCharsets.UTF_8);
     String target = DigestUtils.md5Hex(bytes) + ".pdf";
     PlaywrightReportingRenderer.RenderJob job =
@@ -97,7 +93,6 @@ class ReportDocumentAttributionTest extends IntegrationTest {
             "token");
     PlaywrightReportingRenderer.CapturedOutput output =
         new PlaywrightReportingRenderer.CapturedOutput(bytes, "pdf", "application/pdf");
-    TenantContext.setCurrentTenant(tenantA);
 
     // Act
     String documentId = renderer.storeDocument(job, output).getId();
@@ -107,7 +102,7 @@ class ReportDocumentAttributionTest extends IntegrationTest {
     assertEquals(
         tenantB,
         rowTenant(documentId),
-        "the report output row must belong to the generation tenant (B), not the ambient tenant (A)");
+        "the report output row must belong to the generation tenant (B), not tenant A");
     assertEquals(
         1,
         minioService.countObjects(tenantB + "/" + target),
@@ -115,21 +110,15 @@ class ReportDocumentAttributionTest extends IntegrationTest {
     assertEquals(
         0,
         minioService.countObjects(tenantA + "/" + target),
-        "the report bytes must not be stored under the ambient tenant's prefix");
+        "the report bytes must not be stored under tenant A's prefix");
   }
 
   @Test
-  @DisplayName(
-      "given_generationOwnedByTenantB_dispatchedUnderAnotherAmbient_should_attributeReportToTenantB")
-  void
-      given_generationOwnedByTenantB_dispatchedUnderAnotherAmbient_should_attributeReportToTenantB()
-          throws Exception {
-    // Arrange: a generation owned by tenant B, then the request thread's ambient tenant switched to
-    // A. In production the two coincide today (reporting_generations is v1, stamped from the
-    // ambient tenant); once it activates, the row carries the write tenant while the ambient one
-    // on the header route stays the default, so toRenderJob must read the generation. The graph
-    // is built in memory (toRenderJob reads its fields, no DB needed) so the document write under
-    // test is the first committed row.
+  @DisplayName("given_generationOwnedByTenantB_should_attributeReportToTenantB")
+  void given_generationOwnedByTenantB_should_attributeReportToTenantB() throws Exception {
+    // Arrange: a generation owned by tenant B; toRenderJob must read the tenant from the
+    // generation. The graph is built in memory (toRenderJob reads its fields, no DB needed) so the
+    // document write under test is the first committed row.
     Reporting reporting = new Reporting();
     reporting.setId(UUID.randomUUID().toString());
     reporting.setName("t22b-report");
@@ -146,7 +135,6 @@ class ReportDocumentAttributionTest extends IntegrationTest {
     String target = DigestUtils.md5Hex(bytes) + ".pdf";
     PlaywrightReportingRenderer.CapturedOutput output =
         new PlaywrightReportingRenderer.CapturedOutput(bytes, "pdf", "application/pdf");
-    TenantContext.setCurrentTenant(tenantA);
 
     // Act: build the job the way render() does, then store the produced document.
     PlaywrightReportingRenderer.RenderJob job = renderer.toRenderJob(generation, "token");
@@ -157,11 +145,11 @@ class ReportDocumentAttributionTest extends IntegrationTest {
     assertEquals(
         tenantB,
         job.tenantId(),
-        "the render job must carry the generation tenant (B), not the ambient tenant (A)");
+        "the render job must carry the generation tenant (B), not tenant A");
     assertEquals(
         tenantB,
         rowTenant(documentId),
-        "the report output row must belong to the generation tenant (B), not the ambient tenant (A)");
+        "the report output row must belong to the generation tenant (B), not tenant A");
     assertEquals(
         1,
         minioService.countObjects(tenantB + "/" + target),
@@ -169,7 +157,7 @@ class ReportDocumentAttributionTest extends IntegrationTest {
     assertEquals(
         0,
         minioService.countObjects(tenantA + "/" + target),
-        "the report bytes must not be stored under the ambient tenant's prefix");
+        "the report bytes must not be stored under tenant A's prefix");
   }
 
   private String seedTenant(String name) {

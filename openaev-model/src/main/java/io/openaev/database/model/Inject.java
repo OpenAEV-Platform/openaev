@@ -12,7 +12,6 @@ import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.annotation.Queryable;
 import io.openaev.database.audit.ModelBaseListener;
-import io.openaev.database.audit.TenantBaseListener;
 import io.openaev.database.converter.ContentConverter;
 import io.openaev.helper.*;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -33,7 +32,10 @@ import org.hibernate.annotations.*;
 @Setter
 @Entity
 @Table(name = "injects")
-@EntityListeners({ModelBaseListener.class, TenantBaseListener.class})
+@EntityListeners(ModelBaseListener.class)
+// injects is fully on v2 (statement inspector + can_access_tenant): every creator names the tenant
+// of the parent row it attaches the inject to, and a create path that names none fails on the
+// NOT NULL constraint of tenant_id.
 @Slf4j
 @Grantable(Grant.GRANT_RESOURCE_TYPE.ATOMIC_TESTING)
 public class Inject implements GrantableBase, Injection, TenantBase {
@@ -664,7 +666,7 @@ public class Inject implements GrantableBase, Injection, TenantBase {
   @JsonProperty("inject_contract_domains")
   @Queryable(
       filterable = true,
-      paths = {"injectorContract.domains.id"},
+      path = "injectorContract.domains.id",
       dynamicValues = true,
       clazz = String[].class)
   private Set<Domain> getDomains() {

@@ -18,7 +18,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.AssetGroup;
 import io.openaev.database.model.Challenge;
 import io.openaev.database.model.Endpoint;
@@ -68,17 +67,16 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * The 8 native/JPQL queries that read {@code injects}, {@code exercises} (and the already-active
  * {@code assets}/{@code asset_groups}/{@code findings}) tables through the non-prefixed route. None
- * restricts rows to the ambient tenant: the inspector's {@code can_access_tenant} rewrite, scoped
+ * restricts rows to the default tenant: the inspector's {@code can_access_tenant} rewrite, scoped
  * by the request, is the only tenant restriction.
  *
- * <p>The caller is a member of tenant B only, naming B alone in {@code X-Tenant-Ids}: the ambient
- * {@code TenantContext} is the default tenant, exactly as production leaves it on this route. A
- * query that also restricted rows to the ambient tenant would filter out B's own rows and answer
- * empty, so each read must return B's rows.
+ * <p>The caller is a member of tenant B only, naming B alone in {@code X-Tenant-Ids}. A query that
+ * also restricted rows to the default tenant filters out B's own rows and answers empty, so each
+ * read must answer B's rows.
  */
 @TestInstance(PER_CLASS)
 @Transactional
-@DisplayName("The 8 inject reads follow the request scope, not the ambient tenant")
+@DisplayName("The 8 inject reads follow the request scope")
 class InjectSpelPredicateReadScopeTest extends IntegrationTest {
 
   private static final String TENANT_IDS_HEADER = "X-Tenant-Ids";
@@ -443,10 +441,8 @@ class InjectSpelPredicateReadScopeTest extends IntegrationTest {
 
   // -- HELPERS --
 
-  /** B's route, naming B alone in the header: the ambient tenant stays the default one. */
+  /** B's route, naming B alone in the header. */
   private MockHttpServletRequestBuilder inB(MockHttpServletRequestBuilder request) {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     return request.header(TENANT_IDS_HEADER, tenantB).accept(MediaType.APPLICATION_JSON);
   }
 

@@ -23,8 +23,8 @@ import com.rabbitmq.client.Channel;
 import com.rabbitmq.client.Connection;
 import com.rabbitmq.client.ConnectionFactory;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.CatalogConnectorRepository;
 import io.openaev.database.repository.InjectRepository;
 import io.openaev.database.repository.InjectorContractRepository;
@@ -223,10 +223,9 @@ public class InjectorApiTest extends IntegrationTest {
 
     @BeforeEach
     void grantCurrentUserDefaultTenant() {
-      // Fixture injectors are created under the ambient default tenant (TenantContext falls back
-      // to it); the related-ids endpoint now requires a single-tenant scope to safely look up
-      // connector_instance_configurations (still v1, native query), so the mock user needs real
-      // membership in that tenant.
+      // Fixture injectors are created in the default tenant; the related-ids endpoint requires a
+      // single-tenant scope to safely look up connector_instance_configurations (native query), so
+      // the mock user needs real membership in that tenant.
       tenantHelper.grantCapabilitiesInTenant(
           Tenant.DEFAULT_TENANT_UUID, Set.of(Capability.ACCESS_TENANT_SETTINGS));
     }
@@ -308,9 +307,9 @@ public class InjectorApiTest extends IntegrationTest {
 
     @BeforeEach
     void grantCurrentUserATenant() throws Exception {
-      // The mock user's default group carries no explicit tenant membership, so a create under
-      // the ambient default tenant path is refused (TenantAccessDeniedException). Grant real
-      // membership in a fresh tenant instead, same pattern as TenantIsolationApi below.
+      // The mock user's default group carries no explicit tenant membership, so a create on the
+      // default tenant path is refused (TenantAccessDeniedException). Grant real membership in a
+      // fresh tenant, same pattern as TenantIsolationApi below.
       tenantId =
           tenantHelper
               .createTenantWithCapabilities(
@@ -699,9 +698,8 @@ public class InjectorApiTest extends IntegrationTest {
         "Given same injector type in two tenants, loading inject should reference correct tenant injector")
     void givenSameInjectorInTwoTenants_injectShouldReferenceCorrectInjector() throws Exception {
       // -- Arrange --
-      String tenantA = TenantContext.getCurrentTenant();
+      String tenantA = Tenant.DEFAULT_TENANT_UUID;
 
-      // TenantBaseListener auto-sets tenant from TenantContext
       Injector injectorA = getInjector("Email Injector");
 
       Inject injectA = InjectFixture.getDefaultInject();
@@ -713,13 +711,14 @@ public class InjectorApiTest extends IntegrationTest {
 
       // Create tenant B with same injector type
       Tenant tenantB = tenantHelper.createTenantWithCurrentUser("TenantB-Injector");
-      tenantHelper.switchToTenant(tenantB.getId(), em);
 
-      // TenantBaseListener auto-sets tenant B from TenantContext
-      getInjector("Email Injector");
+      Injector injectorB = createDefaultInjector("Email Injector");
+      injectorB.setTenantId(tenantB.getId());
+      injectorRepository.save(injectorB);
 
-      // Switch back to tenant A and reload the inject
-      tenantHelper.switchToTenant(tenantA, em);
+      // Reload the inject of tenant A
+      em.flush();
+      em.clear();
 
       Inject reloadedInject = injectRepository.findById(injectA.getId()).orElseThrow();
 
@@ -901,8 +900,7 @@ public class InjectorApiTest extends IntegrationTest {
           .hasMessageContaining("still running");
 
       assertThat(
-              injectorRepository.findByIdAndTenantId(
-                  injector.getId(), TenantContext.getCurrentTenant()))
+              injectorRepository.findByIdAndTenantId(injector.getId(), Tenant.DEFAULT_TENANT_UUID))
           .isPresent();
     }
 
@@ -922,8 +920,7 @@ public class InjectorApiTest extends IntegrationTest {
 
       // Assert
       assertThat(
-              injectorRepository.findByIdAndTenantId(
-                  injector.getId(), TenantContext.getCurrentTenant()))
+              injectorRepository.findByIdAndTenantId(injector.getId(), Tenant.DEFAULT_TENANT_UUID))
           .isEmpty();
       assertThat(queueExists(queueName)).isFalse();
     }
@@ -964,7 +961,7 @@ public class InjectorApiTest extends IntegrationTest {
         // Assert
         assertThat(
                 injectorRepository.findByIdAndTenantId(
-                    injector.getId(), TenantContext.getCurrentTenant()))
+                    injector.getId(), Tenant.DEFAULT_TENANT_UUID))
             .isEmpty();
         assertThat(queueExists(queueName)).isTrue();
       }

@@ -13,7 +13,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.rest.asset_group.form.AssetGroupBulkProcessingInput;
 import io.openaev.utils.mockUser.WithMockUser;
 import jakarta.servlet.ServletException;
@@ -109,10 +108,6 @@ class ScopeRuleCascadeOnAssetDeleteScopeTest extends IntegrationTest {
     void given_headerRoute_should_deleteGroupAndRule() throws Exception {
       // -- Arrange --
       givenRuleNamingNewAssetGroup("TEMPLATE");
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.hasCurrentTenant())
-          .as("the header route must run with no ambient tenant, as it does in production")
-          .isFalse();
 
       // -- Act --
       int httpStatus =

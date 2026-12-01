@@ -1,6 +1,7 @@
 package io.openaev.rest.finding;
 
 import static io.openaev.helper.StreamHelper.fromIterable;
+import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
 import static org.springframework.util.StringUtils.hasText;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -11,15 +12,15 @@ import io.openaev.database.repository.FindingRepository;
 import io.openaev.database.repository.FindingRepository.FindingCountRow;
 import io.openaev.database.repository.TeamRepository;
 import io.openaev.database.repository.UserRepository;
+import io.openaev.database.specification.FindingSpecification;
 import io.openaev.finding.identity.DetectedFinding;
 import io.openaev.finding.identity.LocationIdentity;
 import io.openaev.finding.identity.LocationIdentity.AssetLocation;
-import io.openaev.rest.finding.form.FindingSummaryOutput;
 import io.openaev.rest.inject.service.ContractOutputContext;
 import io.openaev.rest.inject.service.ExecutionProcessingContext;
 import io.openaev.service.finding.FindingRecordingService;
 import io.openaev.utils.TxCtxScopeUtils;
-import io.openaev.utils.mapper.FindingMapper;
+import io.openaev.utils.pagination.SearchPaginationInput;
 import jakarta.persistence.EntityNotFoundException;
 import jakarta.validation.constraints.NotNull;
 import java.util.*;
@@ -29,6 +30,8 @@ import java.util.stream.StreamSupport;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -42,11 +45,11 @@ public class FindingService {
   private static final String HOST = "host";
 
   private final FindingRepository findingRepository;
-  private final FindingMapper findingMapper;
   private final FindingRecordingService findingRecordingService;
   private final AssetRepository assetRepository;
   private final TeamRepository teamRepository;
   private final UserRepository userRepository;
+  private final FindingAssetGroupFilterResolver assetGroupFilterResolver;
 
   // -- CRUD --
 
@@ -66,27 +69,16 @@ public class FindingService {
         .orElseThrow(() -> new EntityNotFoundException("Finding not found with id: " + id));
   }
 
-  /**
-   * Resolves the group-wide data backing the summary of a finding - the group being every
-   * occurrence sharing its (type, value) in the tenant of the finding - and delegates the assembly
-   * of the output to the mapper.
-   */
-  public FindingSummaryOutput findingSummary(@NotNull final TxCtx ctx, @NotNull final String id) {
-    Finding finding = finding(ctx, id);
-    String tenantId = finding.getTenant().getId();
-    ContractOutputType type = finding.getType();
-    String displayValue = finding.getValueDisplay();
-
-    FindingRepository.FindingSeenAggregate seen =
-        this.findingRepository.findSeenAggregate(type, displayValue, tenantId);
-
-    FindingMapper.FindingImpactCounts counts =
-        new FindingMapper.FindingImpactCounts(
-            this.findingRepository.countDistinctAssets(type, displayValue, tenantId),
-            this.findingRepository.countDistinctTeams(type, displayValue, tenantId),
-            this.findingRepository.countDistinctUsers(type, displayValue, tenantId));
-
-    return this.findingMapper.toFindingSummaryOutput(finding, seen, counts);
+  @Transactional(readOnly = true)
+  public Page<Finding> searchFindings(
+      @NotNull final Specification<Finding> scope,
+      @NotNull final SearchPaginationInput searchPaginationInput) {
+    return buildPaginationJPA(
+        (specification, pageable) ->
+            this.findingRepository.findAll(
+                scope.and(FindingSpecification.matching(specification)), pageable),
+        this.assetGroupFilterResolver.resolve(searchPaginationInput),
+        Finding.class);
   }
 
   /**

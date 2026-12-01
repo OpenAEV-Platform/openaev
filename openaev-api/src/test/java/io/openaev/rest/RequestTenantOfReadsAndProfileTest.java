@@ -6,6 +6,7 @@ import static io.openaev.rest.mapper.MapperApi.MAPPER_URI;
 import static io.openaev.rest.user.MeApi.ME_URI;
 import static io.openaev.rest.user.MeApi.TENANT_ME_URI;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
+import static io.openaev.utils.fixtures.FindingOccurrenceFixture.createOccurrence;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -16,7 +17,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Finding;
 import io.openaev.database.model.Organization;
 import io.openaev.database.model.Tenant;
@@ -30,9 +30,9 @@ import io.openaev.utils.fixtures.OrganizationFixture;
 import io.openaev.utils.fixtures.composers.FindingComposer;
 import io.openaev.utils.fixtures.composers.OrganizationComposer;
 import io.openaev.utils.mockUser.WithMockUser;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -49,9 +49,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * A read by id and the profile of the caller take their tenant from the request's scope, on both
  * routes: the path tenant on {@code /api/tenants/{tenantId}/...}, the {@code X-Tenant-Ids} header
- * on the non-prefixed route. The caller belongs to tenant B only, and the ambient tenant of the
- * test thread is cleared before each request, so it falls back to the default tenant: a read that
- * relies on it misses tenant B.
+ * on the non-prefixed route. The caller belongs to tenant B only, and the fixtures stamp the
+ * default tenant: a read keyed on the default tenant misses tenant B.
  */
 @Transactional
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -77,11 +76,6 @@ class RequestTenantOfReadsAndProfileTest extends IntegrationTest {
     tenantB = tenantHelper.createTenantWithCurrentUser("request-tenant-b").getId();
   }
 
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-  }
-
   @Nested
   @DisplayName("Finding by id")
   class FindingById {
@@ -95,7 +89,6 @@ class RequestTenantOfReadsAndProfileTest extends IntegrationTest {
       finding.setTenant(new Tenant(tenantB));
       String findingId = findingComposer.forFinding(finding).persist().get().getId();
       flushAndClear();
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act
       String response =
@@ -117,7 +110,6 @@ class RequestTenantOfReadsAndProfileTest extends IntegrationTest {
       // Arrange
       String findingId = persistFinding(Tenant.DEFAULT_TENANT_UUID, randomValue());
       flushAndClear();
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act & Assert
       mvc.perform(get(FINDING_URI + "/" + findingId)).andExpect(status().isNotFound());
@@ -130,7 +122,6 @@ class RequestTenantOfReadsAndProfileTest extends IntegrationTest {
       // Arrange
       String findingId = persistFinding(Tenant.DEFAULT_TENANT_UUID, randomValue());
       flushAndClear();
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act & Assert
       mvc.perform(
@@ -145,16 +136,17 @@ class RequestTenantOfReadsAndProfileTest extends IntegrationTest {
 
     @ParameterizedTest(name = "{0} route")
     @ValueSource(strings = {HEADER_ROUTE, PREFIXED_ROUTE})
-    @DisplayName("given a value seen in tenant B and in the default tenant should count tenant B")
-    void given_valueSeenInTwoTenants_should_countTheTenantOfTheFinding(String route)
-        throws Exception {
-      // Arrange
+    @DisplayName("given a finding of tenant B should count its own occurrences in tenant B")
+    void given_findingOfTenantB_should_countItsOwnOccurrences(String route) throws Exception {
+      // Arrange: a finding of the same value, with an occurrence, must not be counted with it
       String value = randomValue();
-      String findingId = persistFinding(tenantB, value);
-      persistFinding(tenantB, value);
-      persistFinding(Tenant.DEFAULT_TENANT_UUID, value);
+      Finding finding = persistFindingEntity(tenantB, value);
+      Finding sibling = persistFindingEntity(tenantB, value);
+      entityManager.persist(createOccurrence(finding, null, Instant.now(), "field"));
+      entityManager.persist(createOccurrence(finding, null, Instant.now(), "field"));
+      entityManager.persist(createOccurrence(sibling, null, Instant.now(), "field"));
+      String findingId = finding.getId();
       flushAndClear();
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act
       String response =
@@ -197,7 +189,6 @@ class RequestTenantOfReadsAndProfileTest extends IntegrationTest {
       profile.setTheme("dark");
       profile.setOrganizationId(organizationId);
       flushAndClear();
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act
       String response = putProfileOnRoute(route, profile);
@@ -218,7 +209,6 @@ class RequestTenantOfReadsAndProfileTest extends IntegrationTest {
       // Arrange
       String organizationId = persistOrganization(tenantB);
       flushAndClear();
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act
       String response = putProfileOnRoute(route, profile("NotAdmin", organizationId));
@@ -238,11 +228,9 @@ class RequestTenantOfReadsAndProfileTest extends IntegrationTest {
       // Arrange
       String organizationId = persistOrganization(tenantB);
       flushAndClear();
-      assertAmbientTenantIsTheDefaultOne();
       String setResponse = putProfileOnRoute(route, profile("Cleared", organizationId));
       assertThatJson(setResponse).node("user_organization").isEqualTo(organizationId);
       flushAndClear();
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act
       String response = putProfileOnRoute(route, profile("Cleared", null));
@@ -261,7 +249,6 @@ class RequestTenantOfReadsAndProfileTest extends IntegrationTest {
       String organizationId = persistOrganization(tenantB);
       UpdateProfileInput profile = profile("Single", organizationId);
       flushAndClear();
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act
       mvc.perform(putProfile(profile)).andExpect(status().isOk());
@@ -279,7 +266,6 @@ class RequestTenantOfReadsAndProfileTest extends IntegrationTest {
       // Arrange
       tenantHelper.createTenantWithCurrentUser("request-tenant-c");
       UpdateProfileInput profile = profile("Several", null);
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act
       String response =
@@ -303,7 +289,6 @@ class RequestTenantOfReadsAndProfileTest extends IntegrationTest {
       tenantHelper.createTenantWithCurrentUser("request-tenant-c");
       UpdateProfileInput profile = profile("Several", persistOrganization(tenantB));
       flushAndClear();
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act & Assert
       mvc.perform(putProfile(profile)).andExpect(status().isBadRequest());
@@ -347,7 +332,6 @@ class RequestTenantOfReadsAndProfileTest extends IntegrationTest {
       input.setName("sheet");
       input.setTimezoneOffset(0);
       input.setImportMapper(mapper);
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act & Assert
       mvc.perform(
@@ -362,10 +346,14 @@ class RequestTenantOfReadsAndProfileTest extends IntegrationTest {
   }
 
   private String persistFinding(String tenantId, String value) {
+    return persistFindingEntity(tenantId, value).getId();
+  }
+
+  private Finding persistFindingEntity(String tenantId, String value) {
     Finding finding = FindingFixture.createDefaultTextFinding();
     finding.setValue(value);
     finding.setTenant(new Tenant(tenantId));
-    return findingComposer.forFinding(finding).persist().get().getId();
+    return findingComposer.forFinding(finding).persist().get();
   }
 
   private static String randomValue() {
@@ -387,11 +375,6 @@ class RequestTenantOfReadsAndProfileTest extends IntegrationTest {
     profile.setTheme("dark");
     profile.setOrganizationId(organizationId);
     return profile;
-  }
-
-  private static void assertAmbientTenantIsTheDefaultOne() {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 
   private String uri(String route, String nonPrefixedUri, String prefixedUri) {

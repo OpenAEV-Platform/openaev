@@ -8,7 +8,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.config.TenantUriUtils;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
@@ -41,8 +40,8 @@ import org.springframework.test.web.servlet.MvcResult;
  * The access gate of a threat arsenal item reads the contract the grant names in the tenant of the
  * request's scope: one tenant takes the ids (the contract id, its payload identity) from that
  * tenant's copy, several tenants take the contract id alone and leave the handler to refuse the
- * request, and a gate that carries no scope reads the ambient tenant. A contract id repeats across
- * tenants, so a lookup by the id alone would match more than one row.
+ * request, and a gate that carries no scope reads the tenant of the caller's rights view. A
+ * contract id repeats across tenants, so a lookup by the id alone would match more than one row.
  *
  * <p>The caller is a non-admin member of the default tenant, of tenant A and of tenant B, with no
  * capability: every access comes from grants held through groups the test names. Deliberately NOT
@@ -108,10 +107,11 @@ class ThreatArsenalGrantLookupScopeTest extends IntegrationTest {
   private boolean holdsRead(String tenantId, User user, String contract) {
     return permissionService.holdsInTenant(
         tenantId,
-        () ->
+        user,
+        caller ->
             permissionService.hasPermissionInTenant(
                 TxCtx.forTenant(tenantId),
-                user,
+                caller,
                 contract,
                 ResourceType.THREAT_ARSENAL,
                 Action.READ));
@@ -130,9 +130,8 @@ class ThreatArsenalGrantLookupScopeTest extends IntegrationTest {
       grantHolder(Tenant.DEFAULT_TENANT_UUID, contract);
       grantHolder(tenantA, contract);
       grantHolder(tenantB, contract);
-      TenantContext.clearCurrentTenant();
 
-      // Act: the scope names A and B; the ambient tenant is the default one
+      // Act: the scope names A and B
       MvcResult result =
           mvc.perform(
                   get(THREAT_ARSENAL_URL + "/" + contract)
@@ -154,7 +153,6 @@ class ThreatArsenalGrantLookupScopeTest extends IntegrationTest {
       rights.cloneManualContract(contract, tenantA, "lookup-" + tenantA);
       rights.cloneManualContract(contract, tenantB, "lookup-" + tenantB);
       grantHolder(tenantA, contract);
-      TenantContext.clearCurrentTenant();
 
       // Act
       MvcResult result = mvc.perform(get(tenantUrl(tenantA, contract))).andReturn();
@@ -177,7 +175,6 @@ class ThreatArsenalGrantLookupScopeTest extends IntegrationTest {
       String identityOfA = rights.withPayloadIdentity(contract, tenantA);
       rights.withPayloadIdentity(contract, tenantB);
       grantHolder(tenantA, identityOfA);
-      TenantContext.clearCurrentTenant();
 
       // Act
       MvcResult onA = mvc.perform(get(tenantUrl(tenantA, contract))).andReturn();
@@ -192,7 +189,7 @@ class ThreatArsenalGrantLookupScopeTest extends IntegrationTest {
     void
         given_platformGroupGrantOnTenantAIdentityAndScopeOfAOnTheHeaderRoute_should_serveTenantACopy()
             throws Exception {
-      // Arrange: the default tenant (ambient) and A each copy the contract with a payload of their
+      // Arrange: the default tenant and A each copy the contract with a payload of their
       // own; the grant names A's identity and sits in a platform group, which counts in every
       // tenant
       String contract = "lookup-" + UUID.randomUUID();
@@ -203,9 +200,8 @@ class ThreatArsenalGrantLookupScopeTest extends IntegrationTest {
       String platformGroupId = rights.group(null, userId, Set.of());
       rights.grantObserver(platformGroupId, identityOfA);
       testUserHolder.refreshSecurityContext();
-      TenantContext.clearCurrentTenant();
 
-      // Act: the scope names A on the non-prefixed route; the ambient tenant is the default one
+      // Act: the scope names A on the non-prefixed route
       MvcResult result =
           mvc.perform(get(THREAT_ARSENAL_URL + "/" + contract).header("X-Tenant-Ids", tenantA))
               .andReturn();
@@ -245,32 +241,22 @@ class ThreatArsenalGrantLookupScopeTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("given_noScopeAndAmbientTenantA_should_takeThePayloadIdentityFromTenantACopy")
-    void given_noScopeAndAmbientTenantA_should_takeThePayloadIdentityFromTenantACopy() {
+    @DisplayName("given_noScopeAndAViewInTenantA_should_takeThePayloadIdentityFromTenantACopy")
+    void given_noScopeAndAViewInTenantA_should_takeThePayloadIdentityFromTenantACopy() {
       // Arrange
       String contract = "lookup-" + UUID.randomUUID();
       rights.cloneManualContract(contract, tenantA, "lookup-" + tenantA);
       String identityOfA = rights.withPayloadIdentity(contract, tenantA);
       grantHolder(tenantA, identityOfA);
-      var user = testUserHolder.get();
+      var user = permissionService.rightsIn(testUserHolder.get(), tenantA);
 
-      // Act: the context-less overload the stream listeners use, with tenant A ambient
-      TenantContext.setCurrentTenant(tenantA);
-      boolean allowed;
-      try {
-        allowed =
-            tenantTx.execute(
-                TxCtx.forTenant(tenantA),
-                () ->
-                    permissionService.hasPermission(
-                        user,
-                        Optional.empty(),
-                        contract,
-                        ResourceType.THREAT_ARSENAL,
-                        Action.READ));
-      } finally {
-        TenantContext.clearCurrentTenant();
-      }
+      // Act: the context-less overload the stream listeners use, with the rights read in tenant A
+      boolean allowed =
+          tenantTx.execute(
+              TxCtx.forTenant(tenantA),
+              () ->
+                  permissionService.hasPermission(
+                      user, Optional.empty(), contract, ResourceType.THREAT_ARSENAL, Action.READ));
 
       // Assert
       assertThat(allowed).isTrue();

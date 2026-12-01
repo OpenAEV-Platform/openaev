@@ -30,7 +30,7 @@ Check that the application architecture layers are respected. Flag infractions f
 > Full rules: [multi-tenancy.instructions.md](multi-tenancy.instructions.md)
 > Review skill: [review-multi-tenancy](../../.claude/skills/review-multi-tenancy/SKILL.md)
 
-Key checks: tenant-scoped entities extend `TenantBase` and declare no Hibernate `@Filter`, entrypoints reaching a gated tenant table carry a `TxCtx`, writes name their tenant explicitly, tenant resolved in API layer and passed as argument to services (services never call `TenantContext` directly), native `@Query`: `WHERE tenant_id` on a self-isolated table, a shape the inspector accepts elsewhere, no `tenant_id` in API responses (`@JsonIgnore`), unique constraints are composite `(field, tenant_id)`, background jobs run in a transaction scoped to their tenant (`TenantScopedJobRunner`) and name the tenant of every row they write, caches include tenant key. **Dual-scope entities** (Settings, User, Role, Group): implement `DualScopeBase`, nullable `tenant_id`, repository extends `DualScopeRepository`, two services (`PlatformXxxService` / `TenantXxxService`), two APIs, no unscoped `findAll()`.
+Key checks: tenant-scoped entities extend `TenantBase` and declare no Hibernate `@Filter`, entrypoints reaching a gated tenant table carry a `TxCtx`, writes name their tenant explicitly, tenant resolved in API layer and passed as argument to services (services never resolve it themselves), native `@Query`: `WHERE tenant_id` on a self-isolated table, a shape the inspector accepts elsewhere, no `tenant_id` in API responses (`@JsonIgnore`), unique constraints are composite `(field, tenant_id)`, background jobs run in a transaction scoped to their tenant (`TenantScopedJobRunner`) and name the tenant of every row they write, caches include tenant key. **Dual-scope entities** (Settings, User, Role, Group): implement `DualScopeBase`, nullable `tenant_id`, repository extends `DualScopeRepository`, two services (`PlatformXxxService` / `TenantXxxService`), two APIs, no unscoped `findAll()`.
 
 ## Test Quality
 
@@ -59,6 +59,15 @@ EE check: chaining EE-only endpoints/operations are explicitly marked with `@Acc
 > Full rules: [ci.instructions.md](ci.instructions.md)
 
 Key checks: no `${{ }}` expression inside a `run:` script or a `github-script` `script:` (pass it through the step `env:` and read a quoted `"$VAR"`), secrets never written into script text, arguments built as bash arrays rather than pre-quoted strings passed between steps.
+
+## Refactoring in Progress
+
+> Ongoing work: [AGENTS.md › Before Starting a Task](../../AGENTS.md#before-starting-a-task)
+> Findings: [findings-refactoring.instructions.md](findings-refactoring.instructions.md)
+
+Key checks: a PR that is not part of an open `refactoring-in-progress` issue and changes the paths it covers,
+or builds on the model it replaces, is blocking until the refactoring owners agree. On findings, no new reader or
+writer of what the refactoring removes.
 
 ## Documentation
 

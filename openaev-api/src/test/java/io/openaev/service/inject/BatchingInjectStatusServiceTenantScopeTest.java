@@ -3,7 +3,6 @@ package io.openaev.service.inject;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.ExecutionStatus;
@@ -90,7 +89,6 @@ class BatchingInjectStatusServiceTenantScopeTest extends IntegrationTest {
 
     // No ambient scope, like the batch worker: the service must resolve and scope each callback by
     // its inject's tenant on its own.
-    TenantContext.clearCurrentTenant();
     List<InjectExecutionCallback> processed =
         service.handleInjectExecutionCallback(
             List.of(completeCallback(injectA), completeCallback(injectB)));
@@ -116,7 +114,6 @@ class BatchingInjectStatusServiceTenantScopeTest extends IntegrationTest {
     String injectB = seedPendingInjectWithStoredError(tenantB);
 
     // Act
-    TenantContext.clearCurrentTenant();
     service.handleInjectExecutionCallback(
         List.of(completeCallback(injectA), completeCallback(injectB)));
 
@@ -177,20 +174,23 @@ class BatchingInjectStatusServiceTenantScopeTest extends IntegrationTest {
   }
 
   private String seedPendingInject(String tenantId) {
-    TenantContext.setCurrentTenant(tenantId);
     String[] injectId = new String[1];
     rowTenantScope.write(
         tenantId,
         () -> {
-          InjectorContract contract = injectorContractFixture.getWellKnownSingleEmailContract();
+          InjectorContract contract =
+              injectorContractFixture.getWellKnownSingleEmailContract(tenantId);
+          Tenant tenant = new Tenant(tenantId);
           InjectComposer.Composer injectC =
               injectComposer
                   .forInject(InjectFixture.createInject(contract, "cb-scope-probe"))
+                  .withTenant(tenant)
                   .withInjectStatus(
                       injectStatusComposer.forInjectStatus(
                           InjectStatusFixture.createPendingInjectStatus()));
           exerciseComposer
               .forExercise(ExerciseFixture.createDefaultExercise())
+              .withTenant(tenant)
               .withInjects(List.of(injectC))
               .persist();
           injectId[0] = injectC.get().getId();
