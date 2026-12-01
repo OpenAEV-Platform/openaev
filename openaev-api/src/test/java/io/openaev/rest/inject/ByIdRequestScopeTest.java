@@ -73,8 +73,8 @@ class ByIdRequestScopeTest extends ByIdRequestScopeTestBase {
             + " not found by id")
     void given_defaultTenantInjectOnRouteOfAnotherTenant_should_notBeFoundByPlainInjectRead()
         throws Exception {
-      // Arrange: InjectApi#inject now keys its read on the v1 ambient tenant (the path tenant,
-      // here), the same scope AtomicTestingApi already used.
+      // Arrange: InjectApi#inject keys its read on the request scope (the path tenant, here),
+      // the same scope AtomicTestingApi uses.
       String injectId = seedAtomicTesting(DEFAULT_TENANT);
       Route route = tenantRoute(memberTenant);
 
@@ -174,7 +174,7 @@ class ByIdRequestScopeTest extends ByIdRequestScopeTestBase {
     void given_memberTenantAtomicTestingAndSelectorNamingIt_should_beReadUpdatedAndDeleted()
         throws Exception {
       // Arrange: memberTenant is not the default tenant, so this exercises the by-id load's own
-      // scope check rather than the ambient tenant the non-prefixed route falls back to.
+      // scope check rather than a lookup keyed on the default tenant.
       String injectId = seedAtomicTesting(memberTenant);
       Route route = headerRoute(memberTenant);
 

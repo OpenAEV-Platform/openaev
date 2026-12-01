@@ -8,7 +8,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.api.autonomous.dto.ConvertToManualMode;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.Tenant;
 import io.openaev.ee.EnterpriseEditionService;
@@ -31,9 +30,9 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * The operator actions of an autonomous run that touch the run's simulation, reached on the
  * non-prefixed route with {@code X-Tenant-Ids} naming a member tenant. The simulation is loaded by
- * its id, and the overloads that serve them read it under the ambient tenant, which this route
- * leaves on the default one while the run, its scenario and its simulation live in the member
- * tenant: the action is refused, or, on the best-effort paths, silently skipped.
+ * its id, and an overload that reads it keyed on the default tenant rather than the request scope
+ * misses it while the run, its scenario and its simulation live in the member tenant: the action is
+ * refused, or, on the best-effort paths, silently skipped.
  */
 @Transactional
 @WithMockUser(isAdmin = true)
@@ -63,8 +62,6 @@ class AutonomousRunSimulationRequestScopeTest extends IntegrationTest {
     Scenario scenario = ScenarioFixture.getScenario();
     scenario.setTenant(new Tenant(memberTenant));
     String scenarioId = scenarioService.createScenarioChaining(scenario).getId();
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     return mvc.perform(
             post(PLAIN)
                 .header("X-Tenant-Ids", memberTenant)
@@ -123,7 +120,6 @@ class AutonomousRunSimulationRequestScopeTest extends IntegrationTest {
       String response = createPlanRunInMemberTenant().getContentAsString();
       String runId = JsonPath.read(response, "$.autonomous_run_id");
       String simulationId = JsonPath.read(response, "$.autonomous_run_simulation_id");
-      TenantContext.clearCurrentTenant();
 
       // Act
       int status = act(runId, "cancel");
@@ -142,7 +138,6 @@ class AutonomousRunSimulationRequestScopeTest extends IntegrationTest {
       String response = createPlanRunInMemberTenant().getContentAsString();
       String runId = JsonPath.read(response, "$.autonomous_run_id");
       String simulationId = JsonPath.read(response, "$.autonomous_run_simulation_id");
-      TenantContext.clearCurrentTenant();
 
       // Act
       int pauseStatus = act(runId, "pause");
@@ -173,7 +168,6 @@ class AutonomousRunSimulationRequestScopeTest extends IntegrationTest {
           .setParameter("id", runId)
           .executeUpdate();
       entityManager.clear();
-      TenantContext.clearCurrentTenant();
 
       // Act
       int status =
@@ -206,7 +200,6 @@ class AutonomousRunSimulationRequestScopeTest extends IntegrationTest {
           .setParameter("id", runId)
           .executeUpdate();
       entityManager.clear();
-      TenantContext.clearCurrentTenant();
 
       // Act
       int status = act(runId, "restart");
@@ -231,7 +224,6 @@ class AutonomousRunSimulationRequestScopeTest extends IntegrationTest {
           .setParameter("id", runId)
           .executeUpdate();
       entityManager.clear();
-      TenantContext.clearCurrentTenant();
 
       // Act
       int status = act(runId, "promote");
@@ -254,7 +246,6 @@ class AutonomousRunSimulationRequestScopeTest extends IntegrationTest {
           .setParameter("id", runId)
           .executeUpdate();
       entityManager.clear();
-      TenantContext.clearCurrentTenant();
 
       // Act
       int status = act(runId, "convert-to-manual");

@@ -691,14 +691,6 @@
     "seconds": 1.53,
     "tests": 8
   },
-  "io.openaev.architecture.V1TenantConstructArchTest": {
-    "seconds": 6.32,
-    "tests": 5
-  },
-  "io.openaev.architecture.V1TenantConstructRulesTest": {
-    "seconds": 3.94,
-    "tests": 9
-  },
   "io.openaev.architecture.WorkflowOwnerScopeCallerArchTest": {
     "seconds": 0.52,
     "tests": 6
@@ -838,10 +830,6 @@
   "io.openaev.config.OpenCTIConfigTest": {
     "seconds": 15.59,
     "tests": 2
-  },
-  "io.openaev.config.OrchestratorRunTenantInterceptorTest": {
-    "seconds": 0.15,
-    "tests": 7
   },
   "io.openaev.config.PayloadActivationConfigTest": {
     "seconds": 0.1,
@@ -1086,10 +1074,6 @@
   "io.openaev.config.tls.trustmanager.TlsConfigOneExtraCertTest": {
     "seconds": 1.45,
     "tests": 1
-  },
-  "io.openaev.context.AmbientTenantBridgeTest": {
-    "seconds": 2.45,
-    "tests": 6
   },
   "io.openaev.context.CanAccessTenantFunctionTest": {
     "seconds": 1.97,

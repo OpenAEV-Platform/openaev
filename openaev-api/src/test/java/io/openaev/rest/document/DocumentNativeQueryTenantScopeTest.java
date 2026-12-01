@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.raw.RawDocument;
@@ -38,7 +37,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * Two freshly created tenants keep the assertions exact on a shared database; everything seeded is
  * removed in teardown.
  */
-@DisplayName("Document native queries are scoped and valid once documents is v2-active")
+@DisplayName("Document native queries are scoped and valid under the statement inspector")
 class DocumentNativeQueryTenantScopeTest extends IntegrationTest {
 
   @Autowired private DocumentRepository documentRepository;
@@ -132,7 +131,6 @@ class DocumentNativeQueryTenantScopeTest extends IntegrationTest {
       jdbc.update("DELETE FROM documents WHERE tenant_id = ?", tenantId);
       jdbc.update("DELETE FROM tenants WHERE tenant_id = ?", tenantId);
     }
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -142,10 +140,8 @@ class DocumentNativeQueryTenantScopeTest extends IntegrationTest {
     @Test
     @DisplayName("the list is exactly the caller's documents, never another tenant's")
     void given_twoTenants_should_returnOnlyCallersDocuments() {
-      // rawAllDocuments carries no tenant predicate of its own since the activation removed the
-      // v1 SpEL one: the statement inspector is the only scope, so the v2 scope set to A is what
-      // decides the list. The helper sets the ambient tenant alongside only to mirror a request
-      // thread, and this assertion does not depend on it.
+      // rawAllDocuments carries no tenant predicate of its own: the statement inspector is the
+      // only scope, so the scope set to A decides the list.
       List<RawDocument> documents = rawAllDocumentsAs(tenantA);
 
       List<String> ids = documents.stream().map(RawDocument::getDocument_id).toList();
@@ -345,12 +341,7 @@ class DocumentNativeQueryTenantScopeTest extends IntegrationTest {
   // --- scope helpers -------------------------------------------------------
 
   private List<RawDocument> rawAllDocumentsAs(String tenantId) {
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      return tenantTx.execute(TxCtx.forTenant(tenantId), documentRepository::rawAllDocuments);
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    return tenantTx.execute(TxCtx.forTenant(tenantId), documentRepository::rawAllDocuments);
   }
 
   private <T> T scoped(String tenantId, Supplier<T> read) {

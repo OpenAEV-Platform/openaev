@@ -10,7 +10,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.AssetGroup;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Tag;
@@ -34,7 +33,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.hibernate.Session;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -91,11 +89,6 @@ class AssetGroupLinksTenantTest extends IntegrationTest {
     groupInDefault = saveAssetGroup(Tenant.DEFAULT_TENANT_UUID, List.of());
     assetInB = saveEndpoint(tenantB);
     assetInDefault = saveEndpoint(Tenant.DEFAULT_TENANT_UUID);
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -579,8 +572,8 @@ class AssetGroupLinksTenantTest extends IntegrationTest {
   }
 
   /**
-   * The rows the scenario relies on carry the tenant it expects, then the ambient tenant is reset
-   * to the default one the request thread of the header route carries.
+   * The rows the scenario relies on carry the tenant it expects: B for the rows of B, the default
+   * tenant for the others.
    */
   private void armCommon() {
     assertThat(tenantOf("asset_groups", "asset_group_id", groupInB)).containsExactly(tenantB);
@@ -589,8 +582,6 @@ class AssetGroupLinksTenantTest extends IntegrationTest {
     assertThat(tenantOf("assets", "asset_id", assetInB)).containsExactly(tenantB);
     assertThat(tenantOf("assets", "asset_id", assetInDefault))
         .containsExactly(Tenant.DEFAULT_TENANT_UUID);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 
   private void armTagRule(String rule, String ruleTenant, Tag tag, String... linkedGroups) {

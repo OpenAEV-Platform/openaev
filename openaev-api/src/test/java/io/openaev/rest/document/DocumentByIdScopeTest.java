@@ -10,7 +10,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Document;
 import io.openaev.database.model.Reporting;
 import io.openaev.database.model.ReportingFormat;
@@ -88,7 +87,6 @@ class DocumentByIdScopeTest extends IntegrationTest {
       }
     }
     seededObjects.clear();
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested

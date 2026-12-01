@@ -10,7 +10,6 @@ import io.openaev.IntegrationTest;
 import io.openaev.config.ExpectsEmptyScopeReads;
 import io.openaev.config.WaivesUnscopedReads;
 import io.openaev.config.cache.TenantMembershipCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Group;
@@ -85,7 +84,6 @@ class UserLoadUnscopedGroupsTest extends IntegrationTest {
       tenantA = tenantHelper.createTenant("user-load-groups").getId();
     } finally {
       SecurityContextHolder.clearContext();
-      TenantContext.clearCurrentTenant();
     }
     member =
         userRepository.save(
@@ -111,7 +109,6 @@ class UserLoadUnscopedGroupsTest extends IntegrationTest {
     jdbc.update(
         "INSERT INTO users_tenants (user_id, tenant_id) VALUES (?, ?)", member.getId(), tenantA);
     membershipCache.evict(member.getId(), tenantA);
-    TenantContext.clearCurrentTenant();
   }
 
   @AfterAll
@@ -121,7 +118,6 @@ class UserLoadUnscopedGroupsTest extends IntegrationTest {
     jdbc.update("DELETE FROM users_tenants WHERE user_id = ?", member.getId());
     jdbc.update("DELETE FROM users WHERE user_id = ?", member.getId());
     tenantHelper.deleteCommittedTenants(tenantA);
-    TenantContext.clearCurrentTenant();
   }
 
   private String insertGroup(String tenantId) {

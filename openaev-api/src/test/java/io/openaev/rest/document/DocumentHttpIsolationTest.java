@@ -14,7 +14,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.architecture.CoversTenantIsolation;
-import io.openaev.context.TenantContext;
 import io.openaev.service.MinioService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -93,7 +92,6 @@ class DocumentHttpIsolationTest extends IntegrationTest {
       }
     }
     uploadedObjects.clear();
-    TenantContext.clearCurrentTenant();
   }
 
   // -- READS BY ID, both routes --

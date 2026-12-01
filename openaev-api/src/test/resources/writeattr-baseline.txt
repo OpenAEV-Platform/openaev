@@ -87,12 +87,12 @@ users_tenants DEFAULT io.openaev.api.platform.users.PlatformUserApi.update
 # injects, injectors_injector_contracts, injectors_contracts_domains, injectors_contracts,
 # injectors_contracts_attack_patterns, domains, attack_patterns, all DEFAULT against
 # io.openaev.importer.V1_DataImporter.importData) were the v1 importer, driven directly by the test with
-# TxCtx.forTenant(tenantB), stamping its other rows from the v1 listener's ambient TenantContext (left on
-# the default tenant). The importer now attributes those writes from the request's write scope instead.
+# TxCtx.forTenant(tenantB), stamping its other rows with the default tenant. The importer now
+# attributes those writes from the request's write scope instead.
 
 # --- Real wrong-tenant writes on the non-prefixed route (X-Tenant-Ids), on tables that are not
-# active yet. The header route sets the v2 read scope but leaves the v1 TenantContext unset, so
-# the listener stamps the row with the default tenant while the request scope is another tenant.
+# active yet. On the header route the row is stamped with the default tenant while the request
+# scope is another tenant.
 # These tables are not active, so no cross-tenant leak occurs in production today, but the write
 # is genuinely misattributed, not inert behaviour. The non-prefixed route is corrected table by
 # table with the v2 activations, not by site fixes outside an activation: remove each line when
@@ -121,8 +121,8 @@ injectors_contracts_attack_patterns DEFAULT io.openaev.rest.injector_contract.In
 # component for that tenant, and the registration creates the missing catalog rows: the collector
 # type (CollectorService.ensureCollectorTypeExists), the builtin injector
 # (InjectorService.createNewBuiltinInjector) and the phishing landing pages and email templates
-# (PhishingLandingPageService.landingPages). Those rows take their tenant from the v1 listener,
-# unset on a job thread, so they land in the default tenant while the scope is the tenant being
+# (PhishingLandingPageService.landingPages). Those rows name no tenant and a job thread has
+# none to supply, so they land in the default tenant while the scope is the tenant being
 # served. The same rows are written to the default tenant at tenant onboarding (the
 # TenantService.create lines above): the shared catalog lives in the default tenant on every path
 # today, and the job's own credential reads and writes are tenant-scoped. Retire these lines with

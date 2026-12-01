@@ -14,7 +14,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Endpoint;
@@ -96,7 +95,6 @@ class EndpointTagsSerializationTenantScopeTest extends IntegrationTest {
           return null;
         });
     tenantHelper.deleteCommittedTenants(tenantId);
-    TenantContext.clearCurrentTenant();
   }
 
   @Test
@@ -207,17 +205,9 @@ class EndpointTagsSerializationTenantScopeTest extends IntegrationTest {
     return tagComposer.forTag(tag);
   }
 
-  /**
-   * Runs the work in a committed transaction scoped to the test tenant. The composers read the v1
-   * thread-local tenant to attribute some rows, so it is set too.
-   */
+  /** Runs the work in a committed transaction scoped to the test tenant. */
   private <T> T inTenant(Supplier<T> work) {
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      return tenantTx.execute(TxCtx.forTenant(tenantId), work);
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    return tenantTx.execute(TxCtx.forTenant(tenantId), work);
   }
 
   // -- CALLS --

@@ -24,6 +24,7 @@ Load conditionally based on the diff:
 - **Frontend files (`.tsx`, `.ts`)** → read `.github/instructions/frontend.instructions.md`
 - **Migration files** → read `.github/instructions/migration.instructions.md`
 - **Workflow or composite action files (`.github/workflows/**`, `.github/actions/**`)** → read `.github/instructions/ci.instructions.md`
+- **Findings files (`**/finding/**`, `**/findings/**`, `Finding*` entities)** → read `.github/instructions/findings-refactoring.instructions.md`
 
 Then:
 - **Follow `.claude/skills/review-code/SKILL.md`** step-by-step — run every command
@@ -39,6 +40,7 @@ Then:
 | **Description** | Does the PR describe what and why? |
 | **Tests** | Are there new/updated tests? |
 | **Migration** | If schema changed, is there a migration? |
+| **Ongoing refactor** | [code-review.instructions.md › Refactoring in Progress](../instructions/code-review.instructions.md#refactoring-in-progress) → 🔴 when it conflicts |
 
 ### Phase 2 — Architecture & Conventions
 
@@ -73,7 +75,7 @@ Then:
 | `@AccessControl`, `@Filter`, `Capability`, native `@Query`, `Permission` | → **Security Reviewer** |
 | `@OneToMany`, `@ManyToMany`, `FetchType`, `findAll`, new endpoint returning `List<T>` | → **Performance Reviewer** |
 | `nativeQuery = true`, `@Modifying` delete/write, controller returns a JPA `@Entity`, `@IdClass` / composite key | → **ORM Reviewer** |
-| `extends TenantBase`, `tenant_id`, `TenantContext`, `TxCtx`, `TenantScopedTransaction`, `RequireTenantSelector`, `can_access_tenant`, migration with tenant column | → **Multi-Tenancy Reviewer** |
+| `extends TenantBase`, `tenant_id`, `TxCtx`, `TenantScopedTransaction`, `RequireTenantSelector`, `can_access_tenant`, migration with tenant column | → **Multi-Tenancy Reviewer** |
 | Frontend files (`.tsx`, `.ts`, forms, components), `@mui/*` or `@filigran/design-system` imports, theme / token files | → **Frontend Reviewer** |
 | No tests, or coverage likely below threshold | → **Test Specialist** |
 

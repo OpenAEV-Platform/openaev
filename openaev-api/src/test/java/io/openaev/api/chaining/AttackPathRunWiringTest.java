@@ -10,7 +10,6 @@ import static org.mockito.Mockito.verify;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
 import io.openaev.api.chaining.dto.StepsCreateInput;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Agent;
@@ -75,16 +74,17 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
  * io.openaev.service.attackpath.ingestion.AttackPathIngestionTenantAttributionTest}; this adds only
  * the run-level non-fatal try/catch behavior that lives in {@code InjectExecutionStep}.
  *
- * <p>Reproduces production: the run executes under the step's resolved tenant (the chaining worker
- * sets it from the step before calling {@code run}, and {@code getInjectFromDataStep} reads the
- * tenant-active {@code injector_contract} under it), the only mocked agent-facing brick is {@code
- * Executor}, and the rows are read back through raw JDBC. {@code run} is {@code @Transactional};
- * the ingestion's {@code onRun} re-scopes to the inject's tenant in a REQUIRES_NEW transaction that
- * commits independently, so the test is deliberately NOT {@code @Transactional} (a rolled-back test
- * transaction would hide that independent commit). The "no ambient scope" resilience is an onRun
- * property, covered at that level by {@code AttackPathIngestionTenantAttributionTest}. {@code
- * injectService} is a spy so its real {@code getAgentsAndAgentlessAssetsByInject} resolution stays
- * live while {@code createInject} is stubbed to hand the run a fully-built fixture inject.
+ * <p>Reproduces production: the run executes in a transaction scoped to the step's resolved tenant
+ * (the chaining worker opens it from the step before calling {@code run}, and {@code
+ * getInjectFromDataStep} reads the tenant-active {@code injector_contract} in it), the only mocked
+ * agent-facing brick is {@code Executor}, and the rows are read back through raw JDBC. {@code run}
+ * is {@code @Transactional}; the ingestion's {@code onRun} re-scopes to the inject's tenant in a
+ * REQUIRES_NEW transaction that commits independently, so the test is deliberately NOT
+ * {@code @Transactional} (a rolled-back test transaction would hide that independent commit). The
+ * "no ambient scope" resilience is an onRun property, covered at that level by {@code
+ * AttackPathIngestionTenantAttributionTest}. {@code injectService} is a spy so its real {@code
+ * getAgentsAndAgentlessAssetsByInject} resolution stays live while {@code createInject} is stubbed
+ * to hand the run a fully-built fixture inject.
  */
 // @WithMockUser provides the user the fixture setup needs (creating the tenant + persisting the
 // endpoint/contract). The run then executes under that tenant scope, as the worker does.
@@ -144,11 +144,9 @@ class AttackPathRunWiringTest extends IntegrationTest {
   void setUp() throws Exception {
     jdbc = new JdbcTemplate(dataSource);
     tenant = tenantHelper.createTenantWithCurrentUser("ap-run-wiring");
-    // Keep TenantContext on the new tenant (worker behaviour): run() reads the tenant-active
-    // contract under it. See the class javadoc.
-    TenantContext.setCurrentTenant(tenant.getId());
 
     InjectorContract implantContract = InjectorContractFixture.createImplantInjectorContract();
+    implantContract.setTenant(tenant);
     // The setUp runs outside any transaction, so its committed fixtures are written inside the
     // scope of the tenant they belong to.
     tenantTx.execute(
@@ -157,8 +155,9 @@ class AttackPathRunWiringTest extends IntegrationTest {
           // A committed injector + contract so the create/ready pipeline resolves the step data
           // to a valid inject before createInject swaps in the fixture. Separate from the
           // transient contract the fixture inject carries (which drives the resolution under test).
-          Injector resolvableInjector =
-              injectorRepository.save(InjectorFixture.createDefaultPayloadInjector());
+          Injector resolvableInjector = InjectorFixture.createDefaultPayloadInjector();
+          resolvableInjector.setTenantId(tenant.getId());
+          resolvableInjector = injectorRepository.save(resolvableInjector);
           implantContract.addInjector(resolvableInjector);
           InjectorContract resolvableContract = injectorContractRepository.save(implantContract);
           resolvableInjector.linkContract(resolvableContract);
@@ -171,9 +170,11 @@ class AttackPathRunWiringTest extends IntegrationTest {
           agent =
               AgentFixture.createDefaultAgentSession(
                   executorFixture.getDefaultExecutor(tenant.getId()));
+          agent.setTenant(tenant);
           endpoint =
               endpointComposer
                   .forEndpoint(EndpointFixture.createEndpoint())
+                  .withTenant(tenant)
                   .withAgent(agentComposer.forAgent(agent))
                   .persist()
                   .get();
@@ -182,7 +183,11 @@ class AttackPathRunWiringTest extends IntegrationTest {
           // re-fetches it by id in run(); the COMMAND branch needs a present payload (empty -> no
           // rows).
           commandPayload =
-              payloadComposer.forPayload(PayloadFixture.createDefaultCommand()).persist().get();
+              payloadComposer
+                  .forPayload(PayloadFixture.createDefaultCommand())
+                  .withTenant(tenant)
+                  .persist()
+                  .get();
         });
 
     // InjectInput (DTO) form, ids as strings. The create/ready pipeline turns this into the real
@@ -234,7 +239,6 @@ class AttackPathRunWiringTest extends IntegrationTest {
     // migration V4_88), so deleting the tenant removes the committed contract, injector, payload,
     // agent and endpoint in one shot.
     tenantHelper.deleteCommittedTenants(tenant.getId());
-    TenantContext.clearCurrentTenant();
   }
 
   @Test
@@ -264,16 +268,13 @@ class AttackPathRunWiringTest extends IntegrationTest {
 
   @Test
   @DisplayName(
-      "W4 — #6357 consumer: handleReadyStepEvent scopes the run to the EVENT's tenant with no ambient"
-          + " scope; the v1 @Filter contract resolves and the row lands")
-  void consumerScopesRunToEventTenantWithoutAmbientScope() throws Exception {
+      "W4 — #6357 consumer: handleReadyStepEvent scopes the run to the EVENT's tenant; the contract"
+          + " resolves and the row lands")
+  void consumerScopesRunToEventTenant() throws Exception {
     Step committedStep = persistCommittedReadyStep();
-    // The real chaining worker carries NO tenant scope: the fix must restore it from the event, not
-    // from an ambient ThreadLocal. Clear it so a regression that drops the propagation goes red
-    // (the
-    // v1 injector_contract read would resolve under the default tenant and find nothing).
-    TenantContext.clearCurrentTenant();
-
+    // The real chaining worker carries NO tenant scope: the run takes its tenant from the event. A
+    // regression that drops the propagation goes red (the injector_contract read would resolve
+    // under the default tenant and find nothing).
     stepEventService.handleReadyStepEvent(
         StepEvent.builder().stepId(committedStep.getId()).tenantId(tenant.getId()).build());
 
@@ -293,8 +294,6 @@ class AttackPathRunWiringTest extends IntegrationTest {
           + " so the run writes no row")
   void consumerWithWrongEventTenantResolvesNothing() throws Exception {
     Step committedStep = persistCommittedReadyStep();
-    TenantContext.clearCurrentTenant();
-
     // The default tenant is not tenant B: its scope cannot see the committed injector_contract, so
     // getInjectFromDataStep finds nothing and the run ends before onRun. Proves the scoping is a
     // real
@@ -316,14 +315,9 @@ class AttackPathRunWiringTest extends IntegrationTest {
           + " any thread)")
   void tenantProjectionsResolveTheRunTenant() throws Exception {
     Step committedStep = persistCommittedReadyStep();
-    // The producers run on scheduler/queue threads with NO tenant scope: clear TenantContext so
-    // this
-    // proves the projections are context-free (not silently relying on the ambient v1
-    // tenantFilter).
-    TenantContext.clearCurrentTenant();
-
+    // The producers run on scheduler/queue threads with NO tenant scope.
     // The producer stamps events with these projections (the step and workflow rows' own tenant).
-    // Assert they resolve the tenant on a real graph regardless of ambient scope.
+    // Assert they resolve the tenant on a real graph.
     // steps and workflows are tenant-active: the projections follow the scope of the transaction
     // they run in, which every producer sets to the run's own tenant.
     TxCtx scope = TxCtx.forTenant(tenant.getId());
@@ -348,7 +342,6 @@ class AttackPathRunWiringTest extends IntegrationTest {
     // formatting), so a downstream throw on the bare fixture is swallowed: only the copy wiring is
     // under test here, and it runs right after the inject is resolved.
     doReturn(fixtureInject).when(injectService).inject(any());
-    TenantContext.setCurrentTenant(tenant.getId());
     Step stepRun = new Step();
     stepRun.setId("step-update-wiring");
     stepRun.setData("{\"inject_id\":\"" + fixtureInject.getId() + "\"}");
@@ -397,7 +390,9 @@ class AttackPathRunWiringTest extends IntegrationTest {
   // createInject then swaps the deserialized inject for the fixture.
   private Step readyStep() throws Exception {
     Workflow workflowTemplate = WorkflowFixture.getDefaultWorkflowTemplate();
-    workflowTemplate.setSimulation(ExerciseFixture.createDefaultExercise());
+    Exercise templateSimulation = ExerciseFixture.createDefaultExercise();
+    templateSimulation.setTenant(tenant);
+    workflowTemplate.setSimulation(templateSimulation);
     InjectInput injectInput = new ObjectMapper().readValue(injectInputJson, InjectInput.class);
     StepsCreateInput.StepInput stepInput =
         InjectExecutionStep.getInjectAsStepsCreateInput(injectInput);
@@ -424,7 +419,11 @@ class AttackPathRunWiringTest extends IntegrationTest {
     // workflows carries a check constraint (simulation OR scenario); attach a committed simulation.
     // It is only there to satisfy the FK/constraint - run() uses the fixture inject's own exercise.
     Exercise simulation =
-        exerciseComposer.forExercise(ExerciseFixture.createDefaultExercise()).persist().get();
+        exerciseComposer
+            .forExercise(ExerciseFixture.createDefaultExercise())
+            .withTenant(tenant)
+            .persist()
+            .get();
     Workflow workflow = WorkflowFixture.getDefaultWorkflowExecution(WorkflowStatus.RUN);
     workflow.setSimulation(simulation);
     Workflow workflowRun = workflowRepository.save(workflow);

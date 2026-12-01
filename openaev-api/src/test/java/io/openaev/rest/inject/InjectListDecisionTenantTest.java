@@ -15,7 +15,6 @@ import static io.openaev.rest.user.PlayerApi.PLAYER_URI;
 import static io.openaev.rest.user.PlayerApi.TENANT_PLAYER_URI;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static io.openaev.utils.TenantDecisionScopeAssertions.assertDecidedIn;
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
 import static org.mockito.Mockito.clearInvocations;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -24,7 +23,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Asset;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Endpoint;
@@ -69,19 +67,13 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>The caller holds the rights {@code @WithMockUser} grants in the default tenant, and is a
  * member of tenant B, where it holds only what a test grants there. The requests name both tenants
- * in the {@code X-Tenant-Ids} header while the ambient tenant stays the default one: an inject of
- * the default tenant is read, an inject of B that the caller holds no grant on is not. The member
- * contrast grants the right in B and reads B's injects on B's tenant route.
+ * in the {@code X-Tenant-Ids} header while the fixtures stamp the default tenant on their rows: an
+ * inject of the default tenant is read, an inject of B that the caller holds no grant on is not.
+ * The member contrast grants the right in B and reads B's injects on B's tenant route.
  *
  * <p>Each request also pins the scope its decisions are taken on: {@code assertDecidedIn} reads the
  * tenants {@link PermissionService} received for every row decision of the request, the two of the
- * header route and the single one of B's tenant route. What a member reads is the weaker of the two
- * contrasts until {@code injects} is activated: its v1 tenant filter and the native predicates on
- * the ambient tenant keep B's injects out of a read made in the default tenant, and the injects
- * that stay visible are those of the ambient tenant, which the per-tenant decision and a decision
- * taken in the ambient tenant alone answer the same way. The class arms {@code injects} itself so
- * that it measures the per-tenant decision rather than that narrowing; {@code exercises} and {@code
- * scenarios} are gated too. The decision itself is pinned by {@code
+ * header route and the single one of B's tenant route. The decision itself is pinned by {@code
  * PermissionServiceTenantDecisionTest}, on rows of both tenants.
  */
 @TestInstance(PER_CLASS)
@@ -451,14 +443,8 @@ class InjectListDecisionTenantTest extends IntegrationTest {
     return asJsonString(Map.of("inject_ids_to_process", List.of(injectId)));
   }
 
-  /**
-   * The non-prefixed route naming the default tenant and B. The ambient tenant is cleared first:
-   * fixtures leave one on the test thread, and the request must see production's fallback to the
-   * default tenant.
-   */
+  /** The non-prefixed route naming the default tenant and B. */
   private MockHttpServletRequestBuilder inBothTenants(MockHttpServletRequestBuilder request) {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     return request
         .header(TENANT_IDS_HEADER, Tenant.DEFAULT_TENANT_UUID + "," + tenantB)
         .contentType(MediaType.APPLICATION_JSON)
@@ -467,7 +453,6 @@ class InjectListDecisionTenantTest extends IntegrationTest {
 
   /** B's tenant route. */
   private MockHttpServletRequestBuilder inB(MockHttpServletRequestBuilder request) {
-    TenantContext.clearCurrentTenant();
     return request.contentType(MediaType.APPLICATION_JSON).with(csrf());
   }
 

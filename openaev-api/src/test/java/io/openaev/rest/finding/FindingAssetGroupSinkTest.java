@@ -8,7 +8,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.DocumentContext;
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.ContractOutputType;
@@ -85,9 +84,6 @@ class FindingAssetGroupSinkTest extends IntegrationTest {
     // tenant itself. Leaving it behind is what accumulates onboarding residue and per-tenant broker
     // queues across a run (#7873).
     tenantHelper.deleteCommittedTenants(tenantId);
-    // switchToTenant set the thread-local; it is not transactional either and would otherwise leak
-    // into whatever test runs next on this thread.
-    TenantContext.clearCurrentTenant();
   }
 
   @BeforeEach
@@ -105,7 +101,6 @@ class FindingAssetGroupSinkTest extends IntegrationTest {
               } catch (Exception e) {
                 throw new IllegalStateException(e);
               }
-              tenantHelper.switchToTenant(tenantId, entityManager);
               // recordOccurrences reads the occurrences table, which a transaction with no scope
               // reads as empty
               tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(tenantId));

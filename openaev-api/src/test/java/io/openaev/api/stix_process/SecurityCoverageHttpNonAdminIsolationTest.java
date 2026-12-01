@@ -12,9 +12,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
-import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
 import io.openaev.opencti.connectors.ConnectorBase;
 import io.openaev.opencti.connectors.service.OpenCTIConnectorService;
@@ -30,7 +28,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -108,7 +105,6 @@ class SecurityCoverageHttpNonAdminIsolationTest extends IntegrationTest {
       jdbc.update("DELETE FROM security_coverages WHERE tenant_id IN (?, ?)", tenantA, tenantB);
       tenantHelper.deleteCommittedTenants(tenantA, tenantB);
     }
-    TenantContext.clearCurrentTenant();
   }
 
   @Test
@@ -173,20 +169,5 @@ class SecurityCoverageHttpNonAdminIsolationTest extends IntegrationTest {
 
     ((ObjectNode) root.path("event")).put("stix_objects", mapper.writeValueAsString(stixBundle));
     return mapper.writeValueAsString(root);
-  }
-
-  private <T> T inTenant(String tenantId, Supplier<T> work) {
-    String previousTenant =
-        TenantContext.hasCurrentTenant() ? TenantContext.getCurrentTenant() : null;
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      return tenantTx.execute(TxCtx.forTenant(tenantId), work);
-    } finally {
-      if (previousTenant == null) {
-        TenantContext.clearCurrentTenant();
-      } else {
-        TenantContext.setCurrentTenant(previousTenant);
-      }
-    }
   }
 }

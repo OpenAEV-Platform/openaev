@@ -37,22 +37,24 @@ public class UserMapper {
 
   /**
    * A detached copy of the user for the response of a request that works on the given tenant: its
-   * {@code user_organization} answers for that tenant instead of the ambient one, which is the
-   * default tenant when the request names another in {@code X-Tenant-Ids}. Every field of the user
-   * is copied, and the associations are shared with the user, not initialised by the copy. The only
-   * final field of a user, its resource type, is a constant the copy already has. A Hibernate proxy
-   * of the user is unwrapped first, which initialises the proxy: a proxy is a subclass of {@code
-   * User} that the field copy refuses as a source. The copy is never persisted and the entity
-   * itself is left as it is: a lifecycle event keeps it and serializes it later, for the consumers
-   * of other tenants, which must not see the organization of this one.
+   * {@code user_organization}, capabilities, grants and flags answer for that tenant, from the
+   * groups the user is loaded with. Every field of the user is copied, and the associations are
+   * shared with the user, not initialised by the copy. The only final field of a user, its resource
+   * type, is a constant the copy already has. A Hibernate proxy of the user is unwrapped first,
+   * which initialises the proxy: a proxy is a subclass of {@code User} that the field copy refuses
+   * as a source. The copy is never persisted and the entity itself is left as it is: a lifecycle
+   * event holds it and serializes it later, for the consumers of other tenants, which must not see
+   * the organization of this one.
    *
    * @param user the user the request worked on
-   * @param tenantId the tenant the request works on
+   * @param tenantId the tenant the response describes the user in
    */
   public static User toResponseView(User user, String tenantId) {
     User view = copyOf(user);
     ReflectionUtils.makeAccessible(ORGANIZATION_TENANT_ID);
     ReflectionUtils.setField(ORGANIZATION_TENANT_ID, view, tenantId);
+    ReflectionUtils.makeAccessible(RIGHTS_TENANT_ID);
+    ReflectionUtils.setField(RIGHTS_TENANT_ID, view, tenantId);
     return view;
   }
 
@@ -85,6 +87,12 @@ public class UserMapper {
     ReflectionUtils.makeAccessible(PLATFORM_RIGHTS_ONLY);
     ReflectionUtils.setField(PLATFORM_RIGHTS_ONLY, view, true);
     return view;
+  }
+
+  /** Whether {@code user} is a view built by {@link #withPlatformRightsOnly}. */
+  public static boolean isPlatformRightsOnly(User user) {
+    ReflectionUtils.makeAccessible(PLATFORM_RIGHTS_ONLY);
+    return Boolean.TRUE.equals(ReflectionUtils.getField(PLATFORM_RIGHTS_ONLY, user));
   }
 
   private static User copyOf(User user) {

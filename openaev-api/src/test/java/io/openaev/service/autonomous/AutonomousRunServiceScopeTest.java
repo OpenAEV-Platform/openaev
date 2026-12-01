@@ -80,8 +80,8 @@ import org.springframework.web.server.ResponseStatusException;
  * of each other (a projection failure previously propagated out of the callback as a 500 and
  * stalled the run, issue #7472), the run-saving callbacks must take the row lock so parallel
  * callbacks cannot last-write-wins the run, and the PRIMARY step author/update - not just the
- * secondary projections - must run under the run's own v1 tenant so a custom threat-arsenal
- * injector contract (which lives in the run's tenant, not the callback route's DEFAULT) resolves.
+ * secondary projections - must run under the run's own tenant so a custom threat-arsenal injector
+ * contract (which lives in the run's tenant, not the callback route's DEFAULT) resolves.
  */
 @ExtendWith(MockitoExtension.class)
 @DisplayName("AutonomousRunService scope + attack-path authoring callbacks")

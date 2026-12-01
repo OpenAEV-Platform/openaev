@@ -12,7 +12,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
 import io.openaev.api.autonomous.AutonomousRunApi;
 import io.openaev.architecture.CoversTenantIsolation;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.rest.asset.endpoint.form.EndpointRegisterInput;
@@ -101,7 +100,6 @@ class AgentHttpIsolationTest extends IntegrationTest {
 
   @AfterEach
   void cleanup() {
-    TenantContext.clearCurrentTenant();
     // A plain array, not List.of: if setup fails after creating only the first tenant, List.of
     // throws on the null second element before the loop runs, which masks the original failure and
     // leaks the tenant that was committed.
@@ -143,14 +141,6 @@ class AgentHttpIsolationTest extends IntegrationTest {
             + " agent is counted")
     void given_the_header_route_when_counting_active_agents_then_only_tenant_b_is_counted()
         throws Exception {
-      // Arrange: production reaches the non-prefixed route with no ambient tenant. The fixtures
-      // leave one behind (tenant onboarding sets it and never clears it), so clear it and pin that
-      // before asserting anything, or the v1 thread-local could be doing the filtering.
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.hasCurrentTenant())
-          .as("the header route must run with no ambient tenant, as it does in production")
-          .isFalse();
-
       // Act
       int count = activeAgentCountUnderHeader(tenantB);
 
@@ -216,15 +206,11 @@ class AgentHttpIsolationTest extends IntegrationTest {
     @Test
     @DisplayName(
         "given the X-Tenant-Ids header naming tenant B, when an agent registers, then its row"
-            + " belongs to B and not to the ambient tenant")
+            + " belongs to B and not to the default tenant")
     void given_the_header_route_when_an_agent_registers_then_the_row_belongs_to_header_tenant()
         throws Exception {
       // Arrange
       String externalReference = UUID.randomUUID().toString();
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.hasCurrentTenant())
-          .as("the header route must run with no ambient tenant, as it does in production")
-          .isFalse();
 
       // Act
       registerUnderHeader(tenantB, externalReference);

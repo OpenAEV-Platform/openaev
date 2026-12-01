@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Tag;
@@ -38,13 +37,13 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>The caller holds the rights {@code @WithMockUser} grants in the default tenant, and is a
  * member of tenant B, where it holds only what a test grants there. The decision is the one the
  * simulation and scenario lists take, the access right read from the caller's capabilities, through
- * the real {@link PermissionService#holdsInTenant}. The scope names both tenants while the ambient
- * tenant is the default one, as on the {@code X-Tenant-Ids} route.
+ * the real {@link PermissionService#holdsInTenant}. The scope names both tenants, as on the {@code
+ * X-Tenant-Ids} route.
  *
- * <p>The filter is applied to tags because {@code tags} carries no v1 tenant filter and this class
- * arms no active table, so the query returns the rows of both tenants and only the filter under
- * test decides which of them are read. A decision taken in the ambient tenant only reads B's rows
- * as if the caller held its default-tenant right there.
+ * <p>The filter is applied to tags because this class arms no active table, so a read of {@code
+ * tags} returns the rows of both tenants and only the filter under test decides which of them are
+ * read. A decision taken in the default tenant only reads B's rows as if the caller held its
+ * default-tenant right there.
  */
 @TestInstance(PER_CLASS)
 @Transactional
@@ -62,8 +61,6 @@ class PermissionServiceTenantDecisionTest extends IntegrationTest {
   void setUp() throws Exception {
     tenantHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);
     tenantB = tenantHelper.createTenantWithCurrentUser("tenant-decision-b").getId();
-    // The decisions under test are taken in the ambient tenant, so the test names it here.
-    TenantContext.setCurrentTenant(Tenant.DEFAULT_TENANT_UUID);
   }
 
   @Nested

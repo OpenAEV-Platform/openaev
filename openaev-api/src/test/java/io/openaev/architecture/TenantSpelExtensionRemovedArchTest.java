@@ -10,7 +10,7 @@ import org.springframework.data.spel.spi.EvaluationContextExtension;
 
 /**
  * No repository query reads the tenant through a SpEL variable any more: the {@code #tenantContext}
- * extension is gone, and a new one would put the ambient tenant back into a query. {@link
+ * extension is gone, and a new one would put an implicit tenant into a query. {@link
  * TenantSpelExtensionRemovedRulesTest} proves the rule fires on fixtures.
  */
 @AnalyzeClasses(packages = "io.openaev", importOptions = ImportOption.DoNotIncludeTests.class)

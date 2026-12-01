@@ -29,9 +29,7 @@ import org.hibernate.annotations.UuidGenerator;
  * TxCtx.allTenants()} scope (see {@code CustomDomainPublicLookupService}) rather than the caller's
  * request scope. All admin CRUD stays tenant-scoped through the v2 statement inspector.
  *
- * <p>This entity is fully switched to v2 tenant isolation (statement inspector + {@code
- * can_access_tenant}). The v1 {@code @Filter} must not come back: it would add a second isolation
- * mode.
+ * <p>This entity is scoped by the statement inspector ({@code can_access_tenant}).
  */
 @Getter
 @Setter

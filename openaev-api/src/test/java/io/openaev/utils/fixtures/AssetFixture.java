@@ -1,6 +1,5 @@
 package io.openaev.utils.fixtures;
 
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Asset;
 import io.openaev.database.model.Tenant;
 import jakarta.validation.constraints.NotNull;
@@ -14,11 +13,9 @@ public class AssetFixture {
     asset.setUpdatedAt(Instant.now());
     asset.setName(name);
     asset.setDescription("asset description");
-    // assets is tenant-active: the tenant is stamped here, as SecurityCoverageFixture and
-    // AssetGroupFixture do, rather than left to every call site to remember.
-    // TenantContext.getCurrentTenant() never throws (it defaults to
-    // Tenant.DEFAULT_TENANT_UUID), so this is safe outside a request too.
-    asset.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+    // assets is tenant-active: the row is stamped with the default tenant, and a test that needs
+    // another tenant sets it on the result.
+    asset.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     return asset;
   }
 }

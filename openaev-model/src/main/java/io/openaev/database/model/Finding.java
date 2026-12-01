@@ -31,9 +31,8 @@ public class Finding implements TenantBase {
 
   // findings is on multi-tenancy v2 (#6420 / #6421 / #6442).
   //
-  // The v1 @Filter is GONE and must not come back: reads are scoped by TenantStatementInspector
-  // from app.current_tenants, and re-adding the filter would AND a thread-local predicate onto the
-  // rewritten one, silently emptying every result reached without TenantContext.
+  // No Hibernate @Filter is declared: reads are scoped by TenantStatementInspector from
+  // app.current_tenants, and a filter would add a second tenant predicate to the rewritten query.
   //
   // TenantBaseListener is KEPT for now, the same deliberate departure from the runbook that assets
   // took (#7844 removes it for both). It only stamps tenant_id on write and never filters a read,

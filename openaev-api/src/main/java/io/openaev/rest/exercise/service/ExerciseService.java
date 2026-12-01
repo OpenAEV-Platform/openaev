@@ -214,8 +214,6 @@ public class ExerciseService {
   /**
    * Looks an exercise up by id inside the request's tenant scope: the path tenant on the tenant
    * route, the {@code X-Tenant-Ids} selector or the caller's memberships on the non-prefixed route.
-   * The v1 ambient tenant is set only on the tenant route, so it does not carry the request scope
-   * on the other one.
    */
   public Optional<Exercise> findInScope(
       @NotNull final TxCtx ctx, @NotBlank final String exerciseId) {
@@ -889,7 +887,7 @@ public class ExerciseService {
       exerciseRepository.save(exercise);
       // Captured now, before the afterCommit callback below: the entity is not safe to read once
       // the transaction has committed, and the directory must be removed from the exercise's own
-      // tenant path, not the caller's ambient one (it differs on the non-prefixed route).
+      // tenant path.
       final String exerciseTenantId = exercise.getTenant().getId();
       // Delete exercise transient files (communications, ...) AFTER commit: this is an external
       // MinIO/S3 call. Running it inside the transaction pinned the DB connection and every row

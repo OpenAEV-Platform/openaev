@@ -15,7 +15,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Tag;
 import io.openaev.database.model.Tenant;
@@ -26,7 +25,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
 import org.hibernate.Session;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -88,11 +86,6 @@ class TagScopeAuthorizationTest extends IntegrationTest {
   @BeforeEach
   void resetComposers() {
     tagComposer.reset();
-  }
-
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -326,10 +319,6 @@ class TagScopeAuthorizationTest extends IntegrationTest {
   }
 
   private MockHttpServletRequestBuilder nonPrefixed(MockHttpServletRequestBuilder request) {
-    // The non-prefixed route never sets the ambient tenant: reproduce production's empty
-    // thread-local instead of inheriting what the fixtures left on the test thread.
-    TenantContext.clearCurrentTenant();
-    assertFalse(TenantContext.hasCurrentTenant(), "precondition: no ambient tenant");
     return request.with(csrf());
   }
 

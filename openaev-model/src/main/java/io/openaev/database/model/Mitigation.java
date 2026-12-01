@@ -24,9 +24,8 @@ import org.hibernate.annotations.UuidGenerator;
 @Entity
 @Table(name = "mitigations")
 @EntityListeners(ModelBaseListener.class)
-// mitigations is fully on v2 tenant isolation (TenantStatementInspector + can_access_tenant),
-// which gates every tenant table but the self-isolated ones. Do NOT add a v1 @Filter: if this
-// table is ever made self-isolated, it needs explicit tenant predicates on every statement.
+// mitigations is scoped by the statement inspector (can_access_tenant), which gates every tenant
+// table but the self-isolated ones.
 public class Mitigation implements TenantBase {
 
   @Id

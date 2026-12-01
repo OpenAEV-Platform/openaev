@@ -666,7 +666,7 @@ class CursorPagedSearchTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("the tenant of the query decides, not the thread's TenantContext")
+    @DisplayName("the tenant of the query decides, not the default tenant")
     void given_queryForAnotherTenant_should_returnThatTenantDocumentsOnly() {
       Tenant otherTenant = persistOtherTenant();
       Grain ownTenantGrain = newGrain();
@@ -674,7 +674,7 @@ class CursorPagedSearchTest extends IntegrationTest {
 
       indexAll();
 
-      // TenantContext is left unset here, so it reads as the default tenant of ownTenantGrain.
+      // ownTenantGrain sits in the default tenant, the query names the other tenant.
       List<EsVulnerabilityObservation> results =
           engineService.searchCursorPaged(
               ADMIN_USER,

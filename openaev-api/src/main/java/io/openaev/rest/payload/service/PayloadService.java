@@ -616,13 +616,14 @@ public class PayloadService {
       @NotNull final TxCtx ctx, @NotNull final SearchPaginationInput searchPaginationInput) {
     User currentUser = userService.currentUser();
     Set<String> tenantIds = tenantIdsFromHTTPCtx(ctx);
-    // An empty scope reads no payload of an active table, so the ambient rights decide, as before.
+    // An empty scope reads no payload of an active table, so the platform rights decide.
+    User platformRights = permissionService.platformRightsOf(currentUser);
     Specification<Payload> readable =
         tenantIds.isEmpty()
             ? SpecificationUtils.hasGrantAccess(
                 currentUser.getId(),
-                currentUser.isAdminOrBypass(),
-                currentUser.getCapabilities().contains(Capability.ACCESS_PAYLOADS),
+                platformRights.isAdminOrBypass(),
+                platformRights.getCapabilities().contains(Capability.ACCESS_PAYLOADS),
                 Grant.GRANT_TYPE.OBSERVER)
             : null;
     for (String tenantId : tenantIds) {

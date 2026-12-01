@@ -29,7 +29,7 @@ import org.hibernate.annotations.UuidGenerator;
 @Inheritance(strategy = InheritanceType.SINGLE_TABLE)
 @DiscriminatorColumn(name = "secret_reference_type", discriminatorType = DiscriminatorType.STRING)
 @EntityListeners(ModelBaseListener.class)
-// secret_references is fully on v2 (inspector + can_access_tenant); no v1 @Filter
+// secret_references is scoped by the statement inspector (can_access_tenant)
 public class SecretReference implements TenantBase {
 
   public enum SECRET_REFERENCE_TYPE {

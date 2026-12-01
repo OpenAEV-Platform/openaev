@@ -8,7 +8,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Injector;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Tenant;
@@ -61,7 +60,6 @@ class ThreatArsenalImportInjectorTenantTest extends IntegrationTest {
     // write tenant selected by the header.
     tenantRepository.addUserToTenant(testUserHolder.get().getId(), Tenant.DEFAULT_TENANT_UUID);
     tenantB = tenantHelper.createTenantWithCurrentUser("arsenal-import-injectors-b").getId();
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested

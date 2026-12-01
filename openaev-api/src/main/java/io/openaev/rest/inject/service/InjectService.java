@@ -33,6 +33,7 @@ import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
 import io.openaev.context.MarkingCtx;
 import io.openaev.context.TxCtx;
+import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.audit.IndexEvent;
 import io.openaev.database.audit.ModelBaseListener;
 import io.openaev.database.model.*;
@@ -97,6 +98,7 @@ import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
 import java.util.*;
 import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
@@ -153,7 +155,6 @@ public class InjectService {
   private final DocumentService documentService;
   private final InjectStatusMapper injectStatusMapper;
   private final TagRepository tagRepository;
-  private final DocumentRepository documentRepository;
   private final PayloadRepository payloadRepository;
   private final AgentService agentService;
   private final SmtpService smtpService;
@@ -445,21 +446,26 @@ public class InjectService {
    *
    * @param ctx the request's tenant scope
    * @param injectId the inject the implant is acting on
+   * @return the tenant of the inject
    * @throws ForbiddenException if the inject does not exist or is not in the request's scope
    */
   @Transactional(readOnly = true)
-  public void requireInScopeForAgent(@NotNull final TxCtx ctx, final String injectId) {
+  public String requireInScopeForAgent(@NotNull final TxCtx ctx, final String injectId) {
     Set<String> scope = TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
-    boolean inScope =
-        injectId != null
-            && injectRepository.findTenantIdsByInjectIds(List.of(injectId)).stream()
-                .anyMatch(row -> scope.contains((String) row[1]));
-    if (!inScope) {
+    Optional<String> injectTenant =
+        injectId == null
+            ? Optional.empty()
+            : injectRepository.findTenantIdsByInjectIds(List.of(injectId)).stream()
+                .map(row -> (String) row[1])
+                .filter(scope::contains)
+                .findFirst();
+    if (injectTenant.isEmpty()) {
       log.warn(
           "Agent access to inject denied: inject {} is not in the request's scope",
           forLog(injectId));
       throw new ForbiddenException(AGENT_ACCESS_DENIED);
     }
+    return injectTenant.get();
   }
 
   /** A path variable the caller chose: no line break, bounded, so it stays on one log line. */
@@ -676,6 +682,11 @@ public class InjectService {
   }
 
   private List<AssetToExecute> resolveAllTargetedAssets(Inject inject) {
+    return resolveAllTargetedAssets(inject, this.assetGroupService::assetsFromAssetGroup);
+  }
+
+  private List<AssetToExecute> resolveAllTargetedAssets(
+      Inject inject, Function<String, List<Asset>> assetsOfGroup) {
     List<AssetToExecute> assetToExecutes = new ArrayList<>();
 
     inject.getAssets().forEach(asset -> assetToExecutes.add(new AssetToExecute(asset)));
@@ -684,8 +695,7 @@ public class InjectService {
         .getAssetGroups()
         .forEach(
             assetGroup -> {
-              List<Asset> assetsFromGroup =
-                  this.assetGroupService.assetsFromAssetGroup(assetGroup.getId());
+              List<Asset> assetsFromGroup = assetsOfGroup.apply(assetGroup.getId());
 
               assetsFromGroup.forEach(
                   asset -> {
@@ -931,15 +941,21 @@ public class InjectService {
     return savedInject;
   }
 
-  /** Deletes an inject. */
+  /**
+   * Deletes an inject. The expectations the delete cascades to have no tenant column: their events
+   * take the tenant of the inject, under a scope of several tenants too.
+   *
+   * @param id the inject to delete
+   */
   @Transactional
   public void delete(String id) {
-    deleteInject(id);
-  }
-
-  // Non-transactional body shared by both @Transactional entry points (no self-invocation).
-  private void deleteInject(String id) {
-    injectRepository.deleteById(id);
+    injectRepository
+        .findById(id)
+        .ifPresent(
+            inject -> {
+              BaseEvent.attributeRequestEventsTo(inject.getTenant().getId(), Base.class);
+              injectRepository.delete(inject);
+            });
   }
 
   // Only ever runs inside the relaunch transaction: private and non-transactional by design (a
@@ -1341,18 +1357,14 @@ public class InjectService {
         .filter(doc -> !currentDocumentIds.contains(doc.getDocumentId()))
         .forEach(
             in -> {
-              Optional<Document> doc =
-                  this.documentRepository.findByIdInTenant(
-                      in.getDocumentId(), inject.getTenant().getId());
-              if (doc.isPresent()) {
-                InjectDocument injectDocument = new InjectDocument();
-                injectDocument.setInject(inject);
-                Document document = doc.get();
-                injectDocument.setDocument(document);
-                injectDocument.setAttached(in.isAttached());
-                InjectDocument savedInjectDoc = this.injectDocumentRepository.save(injectDocument);
-                injectDocuments.add(savedInjectDoc);
-              }
+              Document document =
+                  documentService.documentInTenant(in.getDocumentId(), inject.getTenant().getId());
+              InjectDocument injectDocument = new InjectDocument();
+              injectDocument.setInject(inject);
+              injectDocument.setDocument(document);
+              injectDocument.setAttached(in.isAttached());
+              InjectDocument savedInjectDoc = this.injectDocumentRepository.save(injectDocument);
+              injectDocuments.add(savedInjectDoc);
             });
     // Remap the attached boolean
     injectDocuments.forEach(
@@ -2007,9 +2019,48 @@ public class InjectService {
       return null;
     }
 
-    List<Collector> collectors =
-        this.collectorService.securityPlatformCollectors(inject.getTenant().getId());
+    List<HealthCheck> healthChecks =
+        new ArrayList<>(
+            runChecksWithoutRevocation(
+                inject,
+                this.collectorService.securityPlatformCollectors(inject.getTenant().getId()),
+                this.injectorService.findAll(),
+                this.assetGroupService::assetsFromAssetGroup));
+    healthChecks.addAll(healthCheckUtils.runRevocationChecks(List.of(inject)));
+    return healthChecks;
+  }
+
+  /**
+   * The checks of every given inject, as {@link #runChecks(Inject)} returns them, in one list. The
+   * collectors, the injectors and the assets of each asset group are loaded once for all the
+   * injects, and the payload revocation check runs once over all of them: it reports the revoked
+   * payload once, whichever inject runs it.
+   */
+  public List<HealthCheck> runChecksOfInjects(final List<Inject> injects) {
     List<Injector> injectors = this.injectorService.findAll();
+    Map<String, List<Collector>> collectorsByTenantId = new HashMap<>();
+    Map<String, List<Asset>> assetsByAssetGroupId = new HashMap<>();
+    List<HealthCheck> healthChecks = new ArrayList<>();
+    for (Inject inject : injects) {
+      healthChecks.addAll(
+          runChecksWithoutRevocation(
+              inject,
+              collectorsByTenantId.computeIfAbsent(
+                  inject.getTenant().getId(), this.collectorService::securityPlatformCollectors),
+              injectors,
+              assetGroupId ->
+                  assetsByAssetGroupId.computeIfAbsent(
+                      assetGroupId, this.assetGroupService::assetsFromAssetGroup)));
+    }
+    healthChecks.addAll(healthCheckUtils.runRevocationChecks(injects));
+    return healthChecks;
+  }
+
+  private List<HealthCheck> runChecksWithoutRevocation(
+      Inject inject,
+      List<Collector> collectors,
+      List<Injector> injectors,
+      Function<String, List<Asset>> assetsOfGroup) {
     List<HealthCheck> healthChecks = new ArrayList<>();
 
     healthChecks.addAll(
@@ -2032,11 +2083,11 @@ public class InjectService {
         healthCheckUtils.runExecutorChecks(
             inject,
             toAgentsAndAgentlessAssets(
-                new ResolvedAssetsToExecute(resolveAllTargetedAssets(inject), Set.of()))));
+                new ResolvedAssetsToExecute(
+                    resolveAllTargetedAssets(inject, assetsOfGroup), Set.of()))));
     healthChecks.addAll(healthCheckUtils.runCollectorChecks(inject, collectors));
     healthChecks.addAll(healthCheckUtils.runAllInjectorChecks(inject, injectors));
     healthChecks.addAll(healthCheckUtils.runContentChecks(inject));
-    healthChecks.addAll(healthCheckUtils.runRevocationChecks(List.of(inject)));
 
     return healthChecks;
   }

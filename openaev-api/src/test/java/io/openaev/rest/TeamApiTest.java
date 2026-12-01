@@ -14,7 +14,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.ExerciseTeamUserRepository;
 import io.openaev.database.repository.InjectRepository;
@@ -102,17 +101,14 @@ class TeamApiTest extends IntegrationTest {
   }
 
   @DisplayName(
-      "Given no ambient tenant on the non-prefixed route, should create the team under the default tenant")
+      "Given a single-tenant caller on the non-prefixed route, should create the team under the default tenant")
   @Test
   @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
-  void given_noAmbientTenantOnNonPrefixedRoute_should_createTeamUnderDefaultTenant()
+  void given_singleTenantCallerOnNonPrefixedRoute_should_createTeamUnderDefaultTenant()
       throws Exception {
     // --PREPARE--
-    // TenantInterceptor never sets an ambient tenant for this route: reproduce that thread state
-    // instead of relying on the test fixture's DefaultTenantExtension. The write tenant now comes
-    // from the request scope, which for this single-tenant caller is the default tenant, so the
-    // outcome is the same and no longer depends on the listener's fallback.
-    TenantContext.clearCurrentTenant();
+    // The write tenant comes from the request scope, which for this single-tenant caller is the
+    // default tenant.
     TeamCreateInput teamInput = createTeam();
 
     // --EXECUTE--
@@ -996,9 +992,10 @@ class TeamApiTest extends IntegrationTest {
       // is written with a native insert rather than through inject.setTeams(teamRepository
       // .findById(...)): on an active teams table that read runs on the bare test thread, which
       // has no scope, so the row the test just seeded is invisible to it.
-      tenantIsolationHelper.switchToTenant(tenantX.getId(), entityManager);
       Inject inject =
-          getInjectForEmailContract(injectorContractFixture.getWellKnownSingleEmailContract());
+          getInjectForEmailContract(
+              injectorContractFixture.getWellKnownSingleEmailContract(tenantX.getId()));
+      inject.setTenant(new Tenant(tenantX.getId()));
       injectRepository.save(inject);
       linkTeamToInject(teamId, inject.getId());
 
@@ -1048,9 +1045,10 @@ class TeamApiTest extends IntegrationTest {
       // is written with a native insert rather than through inject.setTeams(teamRepository
       // .findById(...)): on an active teams table that read runs on the bare test thread, which
       // has no scope, so the row the test just seeded is invisible to it.
-      tenantIsolationHelper.switchToTenant(tenantX.getId(), entityManager);
       Inject inject =
-          getInjectForEmailContract(injectorContractFixture.getWellKnownSingleEmailContract());
+          getInjectForEmailContract(
+              injectorContractFixture.getWellKnownSingleEmailContract(tenantX.getId()));
+      inject.setTenant(new Tenant(tenantX.getId()));
       injectRepository.save(inject);
       linkTeamToInject(teamId, inject.getId());
 
@@ -1077,9 +1075,8 @@ class TeamApiTest extends IntegrationTest {
         "Given the non-prefixed route selecting a tenant by header, should create the team in that"
             + " tenant")
     @Test
-    // Admin so the capability check, which still resolves the caller's role in the AMBIENT tenant,
-    // cannot be what this test measures; member of the default tenant too so the header selector
-    // narrows a genuinely multi-tenant caller.
+    // Admin so the capability check cannot be what this test measures; member of the default
+    // tenant too so the header selector narrows a genuinely multi-tenant caller.
     @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     void given_headerRouteSelectingTenantX_should_createTeamInTenantX() throws Exception {
       // --PREPARE--
@@ -1087,9 +1084,7 @@ class TeamApiTest extends IntegrationTest {
           tenantIsolationHelper.createTenantWithCapabilities(
               "Tenant X",
               Set.of(Capability.MANAGE_TEAMS_AND_PLAYERS, Capability.ACCESS_TEAMS_AND_PLAYERS));
-      // The fixture leaves the default tenant on the thread while the header pins tenant X: that
-      // divergence is the whole point, the listener's fallback and the request scope disagree.
-      assertEquals(Tenant.DEFAULT_TENANT_UUID, TenantContext.getCurrentTenant());
+      // The header pins tenant X while the listener's fallback is the default tenant.
       TeamCreateInput teamInput = createTeam();
       teamInput.setName("HeaderRouteTeam");
 
@@ -1139,9 +1134,7 @@ class TeamApiTest extends IntegrationTest {
           .executeUpdate();
       entityManager.flush();
       entityManager.clear();
-      // The fixture leaves the default tenant on the thread, which is exactly the mismatch under
-      // test: the ambient tenant owns the row while the request scope pins another tenant.
-      assertEquals(Tenant.DEFAULT_TENANT_UUID, TenantContext.getCurrentTenant());
+      // The default tenant owns the row while the request scope pins another tenant.
 
       // --EXECUTE--
       int responseStatus =
@@ -1158,8 +1151,8 @@ class TeamApiTest extends IntegrationTest {
       assertEquals(
           HttpStatus.NOT_FOUND.value(),
           responseStatus,
-          "the by-id read must be keyed on the request scope, not on the ambient tenant the"
-              + " non-prefixed route never sets in production");
+          "the by-id read must be keyed on the request scope, not on the default tenant the"
+              + " fixtures stamp on the row");
     }
 
     private String persistedTenantId(String teamId) {

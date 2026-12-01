@@ -8,7 +8,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.security.token.XtmJwksExtractor;
@@ -73,8 +72,6 @@ class AutonomousStepEventTenantTest extends IntegrationTest {
     eventOfB = seedEvent(tenantB, workflowOfA);
     entityManager.flush();
     entityManager.clear();
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     assertThat(rawTenantOf("workflows", "workflow_id", workflowOfA)).isEqualTo(tenantA);
     assertThat(rawTenantOf("autonomous_runs", "autonomous_run_id", runOfA)).isEqualTo(tenantA);
     assertThat(rawTenantOf("conditions", "condition_id", eventOfA)).isEqualTo(tenantA);

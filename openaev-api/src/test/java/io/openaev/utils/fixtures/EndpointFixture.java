@@ -1,6 +1,5 @@
 package io.openaev.utils.fixtures;
 
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Tenant;
 import io.openaev.rest.asset.endpoint.form.EndpointInput;
@@ -68,11 +67,9 @@ public class EndpointFixture {
     endpoint.setIps(EndpointMapper.setIps(IPS));
     endpoint.setPlatform(platform);
     endpoint.setArch(Endpoint.PLATFORM_ARCH.x86_64);
-    // assets is tenant-active: the tenant is stamped here, as SecurityCoverageFixture and
-    // AssetGroupFixture do, rather than left to every call site to remember.
-    // TenantContext.getCurrentTenant() never throws (it defaults to
-    // Tenant.DEFAULT_TENANT_UUID), so this is safe outside a request too.
-    endpoint.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+    // assets is tenant-active: the row is stamped with the default tenant, and a test that needs
+    // another tenant sets it on the result.
+    endpoint.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     return endpoint;
   }
 

@@ -173,8 +173,8 @@ class WorkflowOwnerScopeCallerRulesTest {
   }
 
   @Nested
-  @DisplayName("Loading the caller's rights in the ambient tenant")
-  class LoadingTheCallersRightsInTheAmbientTenant {
+  @DisplayName("Loading the caller's rights in a tenant")
+  class LoadingTheCallersRightsInATenant {
 
     @Test
     @DisplayName("a call and a method reference to CallerRightsInTenant from an unlisted class")

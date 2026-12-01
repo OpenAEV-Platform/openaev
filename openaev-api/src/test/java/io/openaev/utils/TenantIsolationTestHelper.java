@@ -1,7 +1,6 @@
 package io.openaev.utils;
 
 import io.openaev.config.cache.TenantMembershipCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
@@ -32,6 +31,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -164,13 +164,12 @@ public class TenantIsolationTestHelper {
    * (e.g. the platform default tenant), without creating a new one.
    *
    * <p>Prefer this over {@link #createTenantWithCapabilities} when the test must write under the
-   * ambient default tenant (e.g. {@code TenantContext.getCurrentTenant()}): creating a brand new
-   * tenant also runs the full onboarding chain ({@code ManagerFactory}, built-in injector/connector
-   * registration, ...), which can seed rows that collide with fixtures the test already created for
-   * the default tenant (e.g. a well-known injector ID shared across tenants). This method sets up
-   * the same Role → Group → User chain as {@link #createTenantWithCapabilities} but scoped to the
-   * tenant passed in, so the {@code AccessControlAspect} finds real capabilities without requiring
-   * {@code isAdmin = true}.
+   * default tenant: creating a brand new tenant also runs the full onboarding chain ({@code
+   * ManagerFactory}, built-in injector/connector registration, ...), which can seed rows that
+   * collide with fixtures the test already created for the default tenant (e.g. a well-known
+   * injector ID shared across tenants). This method sets up the same Role → Group → User chain as
+   * {@link #createTenantWithCapabilities} but scoped to the tenant passed in, so the {@code
+   * AccessControlAspect} finds real capabilities without requiring {@code isAdmin = true}.
    *
    * @param tenantId the existing tenant to grant membership and capabilities in
    * @param capabilities the capabilities to grant to the current user in this tenant
@@ -182,21 +181,24 @@ public class TenantIsolationTestHelper {
     tenantRepository.addUserToTenant(userId, tenantId);
     tenantMembershipCacheManager.evict(userId, tenantId);
 
-    // The role and group composers resolve the tenant via TenantContext.getCurrentTenant(), and a
-    // role of that tenant is writable only in a scope that holds it.
-    String previousTenantId = TenantContext.getCurrentTenant();
+    // A role of that tenant is writable only in a scope that holds it.
     String previousScope = currentScope();
-    TenantContext.setCurrentTenant(tenantId);
     setCurrentScope(previousScope.isEmpty() ? tenantId : previousScope + "," + tenantId);
     try {
       // Create a role with the requested capabilities using fixture + composer
       TenantRoleComposer.Composer roleComposer =
-          tenantRoleComposer.forRole(TenantRoleFixture.getRole(capabilities));
+          tenantRoleComposer
+              .forRole(TenantRoleFixture.getRole(capabilities))
+              .withTenant(new Tenant(tenantId));
 
       // Create a group in the tenant, assign the role and the user using fixture + composer
       var group = TenantGroupFixture.getGroup();
       group.setUsers(List.of(user));
-      tenantGroupComposer.forGroup(group).withRole(roleComposer).persist();
+      tenantGroupComposer
+          .forGroup(group)
+          .withTenant(new Tenant(tenantId))
+          .withRole(roleComposer)
+          .persist();
 
       // Flush to DB and clear persistence context so that subsequent user loads
       // (e.g., userService.currentUser()) see the new group/role/capabilities
@@ -204,7 +206,6 @@ public class TenantIsolationTestHelper {
       entityManager.clear();
     } finally {
       setCurrentScope(previousScope);
-      TenantContext.setCurrentTenant(previousTenantId);
     }
   }
 
@@ -227,34 +228,45 @@ public class TenantIsolationTestHelper {
    * javadoc): {@code setScopeOnCurrentTransaction} is an unconditional overwrite (unlike the
    * transaction aspect's guarded scope check), so calling this method more than once in the same
    * {@code @Transactional} test (the dominant two-tenant {@code @BeforeEach} idiom) leaves the
-   * scope pinned to whichever tenant was created LAST. Onboarding also sets {@link TenantContext},
-   * so restore both scopes here; otherwise a later request can target the tenant created only for
-   * test data instead of the caller's original tenant. The database scope is restored with the new
-   * tenant added, so the test can seed data in it (each MockMvc request starts from a cleared scope
-   * anyway, see {@code RequestTenantScopeTestConfiguration}).
+   * scope pinned to whichever tenant was created LAST. The scope is restored here; otherwise a
+   * later request can target the tenant created only for test data instead of the caller's original
+   * tenant. The database scope is restored with the new tenant added, so the test can seed data in
+   * it (each MockMvc request starts from a cleared scope anyway, see {@code
+   * RequestTenantScopeTestConfiguration}).
+   *
+   * <p>Pending writes are flushed before onboarding, under the caller's scope, and the onboarding
+   * inserts before the scope is restored, so no write is left for a later flush under another
+   * scope. A failure of onboarding is the one thrown; a failure to restore the scope is added to
+   * it.
    *
    * @param name the tenant name
    * @return the persisted {@link Tenant}
    */
   public Tenant createTenant(String name) throws DependenciesManagerException {
-    boolean hadTenant = TenantContext.hasCurrentTenant();
-    String previousTenantId = hadTenant ? TenantContext.getCurrentTenant() : null;
     String previousScope = ambientScope();
     Tenant tenant =
         TenantFixture.getTenant(name + "-" + UUID.randomUUID().toString().substring(0, 8));
+    boolean inTransaction = TransactionSynchronizationManager.isActualTransactionActive();
+    if (inTransaction) {
+      // Pending fixture writes go out under the caller's scope, before onboarding narrows it
+      entityManager.flush();
+    }
+    Tenant created;
     try {
-      return tenantService.create(tenant);
-    } finally {
+      created = tenantService.create(tenant);
+      if (inTransaction) {
+        entityManager.flush();
+      }
+    } catch (RuntimeException | DependenciesManagerException failure) {
       try {
         restoreScopeWith(previousScope, tenant.getId());
-      } finally {
-        if (hadTenant) {
-          TenantContext.setCurrentTenant(previousTenantId);
-        } else {
-          TenantContext.clearCurrentTenant();
-        }
+      } catch (RuntimeException restoreFailure) {
+        failure.addSuppressed(restoreFailure);
       }
+      throw failure;
     }
+    restoreScopeWith(previousScope, tenant.getId());
+    return created;
   }
 
   private String currentScope() {
@@ -317,27 +329,6 @@ public class TenantIsolationTestHelper {
    */
   public void clearScope() {
     DefaultTenantScopeTestListener.setAmbientScope(entityManager, "");
-  }
-
-  /**
-   * Switches the current tenant context.
-   *
-   * @param tenantId the tenant ID to switch to
-   * @param entityManager the current {@link EntityManager}
-   */
-  public void switchToTenant(String tenantId, EntityManager entityManager) {
-    entityManager.flush();
-    entityManager.clear();
-    switchToTenantNoFlush(tenantId);
-  }
-
-  /**
-   * Switches the current tenant context.
-   *
-   * @param tenantId the tenant ID to switch to
-   */
-  public void switchToTenantNoFlush(String tenantId) {
-    TenantContext.setCurrentTenant(tenantId);
   }
 
   /**

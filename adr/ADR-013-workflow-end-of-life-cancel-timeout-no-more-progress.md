@@ -155,6 +155,7 @@ The idempotency guard and the end-scope-snapshot freeze run **unconditionally be
 - Cleanup that used to be scattered (delete asset agent jobs, delete workflow states) now happens
   for `CANCELED` too, closing the gap that produced the stale data healed by migration
   `V6_20260908142053000`.
+- Note: `TenantContext` is deleted; the callers pass the run's tenant explicitly.
 - `deleteAllAssetAgentJobsBySimulationIds` still resolves its tenant from
   `TenantContext.getCurrentTenant()` rather than from `workflowRun.getSimulation().getTenant()`,
   but both background-job callers of `manageWorkflowEnd` now set `TenantContext` (and open a

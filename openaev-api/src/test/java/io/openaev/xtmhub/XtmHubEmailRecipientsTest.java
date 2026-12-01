@@ -13,7 +13,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
@@ -60,8 +59,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 /**
  * The XTM Hub lost-connectivity emails go to the administrators of the scope they are about: the
  * platform email to every platform administrator, whatever their memberships, a tenant's email to
- * the administrators of that tenant. Both run on the scheduler thread, which carries no request
- * tenant, so the recipients come from the tenant each path names and never from the thread.
+ * the administrators of that tenant. Both run on the scheduler thread, outside any request, so the
+ * recipients come from the tenant each path names.
  *
  * <p>Not {@code @Transactional}: the email opens its own scoped transaction, which refuses to open
  * inside an active one, so the fixture commits and the cleanup removes what it created.
@@ -114,7 +113,6 @@ class XtmHubEmailRecipientsTest extends IntegrationTest {
 
   @AfterEach
   void cleanup() {
-    TenantContext.clearCurrentTenant();
     registeredTenantIds.forEach(
         id ->
             tenantScopedTransaction.execute(
@@ -177,7 +175,6 @@ class XtmHubEmailRecipientsTest extends IntegrationTest {
             + " administrators and mark it sent")
     void given_lostTenant_should_sendItsEmailFromTheScheduledRefreshAndMarkItSent() {
       // Arrange
-      TenantContext.clearCurrentTenant();
       String holderThroughGroupOfB = seedUser(false, tenantB);
       grant(holderThroughGroupOfB, tenantB, Set.of(Capability.MANAGE_TENANT_SETTINGS));
       String holderThroughGroupOfC = seedUser(false, tenantB, tenantC);
@@ -201,7 +198,6 @@ class XtmHubEmailRecipientsTest extends IntegrationTest {
     void given_lostTenantWhoseEmailFails_should_notifyTheOthersAndTheFailedOneAgainLater() {
       // Arrange: tenant C is lost and has no administrator (the mock user, an admin, enrolled in it
       // when it was created)
-      TenantContext.clearCurrentTenant();
       tenantHelper.detachCurrentUserFromTenant(tenantC);
       registerLost(tenantC);
       registerLost(tenantB);
@@ -227,7 +223,6 @@ class XtmHubEmailRecipientsTest extends IntegrationTest {
             + " to every platform administrator")
     void given_administratorsOutsideTheDefaultTenant_should_sendPlatformEmailToAllOfThem() {
       // Arrange
-      TenantContext.setCurrentTenant(tenantB);
       String adminOfNoTenant = seedUser(true);
       String holderThroughPlatformGroup = seedUser(false, tenantC);
       grant(holderThroughPlatformGroup, null, Set.of(Capability.MANAGE_PLATFORM_SETTINGS));
@@ -253,7 +248,6 @@ class XtmHubEmailRecipientsTest extends IntegrationTest {
         "given the platform email fails, should leave the flag on so the next run sends it")
     void given_platformEmailFails_should_leaveTheFlagOn() {
       // Arrange
-      TenantContext.clearCurrentTenant();
       doThrow(new IllegalStateException("smtp down"))
           .when(mailingService)
           .sendEmail(anyString(), anyString(), anyList());
@@ -274,7 +268,6 @@ class XtmHubEmailRecipientsTest extends IntegrationTest {
     @DisplayName("given the platform email is sent, should switch the flag off")
     void given_platformEmailSent_should_switchTheFlagOff() {
       // Arrange
-      TenantContext.clearCurrentTenant();
       registerLost(tenantB);
 
       // Act
@@ -295,9 +288,6 @@ class XtmHubEmailRecipientsTest extends IntegrationTest {
         "given a tenant email, should look its administrators up in a read-only transaction scoped"
             + " to that tenant alone")
     void given_tenantEmail_should_lookUpAdministratorsUnderThatTenantScope() {
-      // Arrange
-      TenantContext.clearCurrentTenant();
-
       // Act
       xtmHubEmailService.sendTenantLostConnectivityEmail(tenantB, "http://localhost/" + tenantB);
 
@@ -310,9 +300,6 @@ class XtmHubEmailRecipientsTest extends IntegrationTest {
         "given the platform email, should look its administrators up in a read-only transaction"
             + " scoped to the platform default tenant")
     void given_platformEmail_should_lookUpAdministratorsUnderThePlatformScope() {
-      // Arrange
-      TenantContext.clearCurrentTenant();
-
       // Act
       xtmHubEmailService.sendLostConnectivityEmail();
 
@@ -335,7 +322,6 @@ class XtmHubEmailRecipientsTest extends IntegrationTest {
     @DisplayName("given a tenant already notified, should not send its email again")
     void given_tenantAlreadyNotified_should_notSendItsEmailAgain() {
       // Arrange
-      TenantContext.clearCurrentTenant();
       registerLost(tenantB, false);
 
       // Act

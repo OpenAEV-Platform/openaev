@@ -12,7 +12,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.openaev.IntegrationTest;
 import io.openaev.config.cache.TenantMembershipCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.rest.mapper.form.ImportMapperUpdateInput;
 import io.openaev.utils.fixtures.PaginationFixture;
@@ -89,15 +88,6 @@ class CallerWithoutTenantMembershipTest extends IntegrationTest {
         membershipCache.findTenantIdsByUserId(callerId).isEmpty(),
         "precondition: the caller must belong to no tenant, else this test proves nothing");
 
-    // The v1 thread-local plays no part in what this test measures: `import_mappers` is v2-active
-    // and
-    // this route's TxCtx comes from the selector and the membership cache, not from TenantContext.
-    // The
-    // empty-membership precondition above is what guarantees TxCtx.missing(). Cleared only so a
-    // value
-    // left behind by another fixture cannot confuse someone reading a failure here.
-    TenantContext.clearCurrentTenant();
-
     mapperId = UUID.randomUUID().toString();
     jdbc.update(
         "INSERT INTO import_mappers (mapper_id, mapper_name, mapper_inject_type_column, tenant_id)"
@@ -111,7 +101,6 @@ class CallerWithoutTenantMembershipTest extends IntegrationTest {
   @AfterEach
   void removeTheSeededRow() {
     jdbc.update("DELETE FROM import_mappers WHERE mapper_id = CAST(? AS uuid)", mapperId);
-    TenantContext.clearCurrentTenant();
   }
 
   private String seededName() {

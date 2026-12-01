@@ -3,7 +3,6 @@ package io.openaev.rest.reporting.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Document;
 import io.openaev.database.model.Reporting;
 import io.openaev.database.model.ReportingFormat;
@@ -31,12 +30,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * After the render thread stores the produced document, it re-reads the generation and saves it
- * with the (detached) document attached. That completion runs on the render thread under the v1
- * {@link TenantContext} only, with no v2 primitive scope. This pins, with {@code documents}
- * v2-active, that attaching and saving the document does NOT reach the now-scoped {@code documents}
- * table through the statement inspector (a {@code @ManyToOne} FK write on the still-v1 {@code
- * reporting_generations} row does not read the association back), so the completion does not
- * fail-close on the render thread and the generation ends SUCCESS carrying its document.
+ * with the (detached) document attached. That completion runs on the render thread with no v2
+ * primitive scope. This pins, with {@code documents} v2-active, that attaching and saving the
+ * document does NOT reach the now-scoped {@code documents} table through the statement inspector (a
+ * {@code @ManyToOne} FK write on the v1 {@code reporting_generations} row does not read the
+ * association back), so the completion does not fail-close on the render thread and the generation
+ * ends SUCCESS carrying its document.
  *
  * <p>{@code @TestPropertySource} activates {@code documents} for this test only. The class is NOT
  * {@code @Transactional}: {@code storeDocument} opens a background primitive transaction, which
@@ -78,16 +77,13 @@ class ReportCompletionScopeTest extends IntegrationTest {
     jdbc.update("DELETE FROM reportings WHERE tenant_id = ?", tenantB);
     jdbc.update("DELETE FROM documents WHERE tenant_id = ?", tenantB);
     jdbc.update("DELETE FROM tenants WHERE tenant_id = ?", tenantB);
-    TenantContext.clearCurrentTenant();
   }
 
   @Test
   @DisplayName("given_documentsActiveAndNoV2ScopeOnThread_should_completeGenerationWithTheDocument")
   void given_documentsActiveAndNoV2ScopeOnThread_should_completeGenerationWithTheDocument()
       throws Exception {
-    // Arrange: the render thread runs under the job tenant's v1 TenantContext (no primitive scope),
-    // exactly as execute() sets it before storing and completing.
-    TenantContext.setCurrentTenant(tenantB);
+    // Arrange: the render thread carries no primitive scope.
     byte[] bytes = ("report-completion-" + UUID.randomUUID()).getBytes(StandardCharsets.UTF_8);
     String target = DigestUtils.md5Hex(bytes) + ".pdf";
     PlaywrightReportingRenderer.RenderJob job =

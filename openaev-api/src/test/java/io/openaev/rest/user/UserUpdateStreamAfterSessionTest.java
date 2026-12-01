@@ -18,7 +18,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
 import io.openaev.api.users.dto.UserInput;
 import io.openaev.config.OpenAEVPrincipal;
-import io.openaev.context.TenantContext;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.Tag;
 import io.openaev.database.model.Team;
@@ -106,12 +105,10 @@ public class UserUpdateStreamAfterSessionTest extends IntegrationTest {
     team = teamRepository.save(team);
     jdbc.update(
         "INSERT INTO users_teams (user_id, team_id) VALUES (?, ?)", member.getId(), team.getId());
-    TenantContext.clearCurrentTenant();
   }
 
   @AfterEach
   void cleanup() {
-    TenantContext.clearCurrentTenant();
     jdbc.update("DELETE FROM users_teams WHERE user_id = ?", member.getId());
     jdbc.update("DELETE FROM users_tags WHERE user_id = ?", member.getId());
     jdbc.update("DELETE FROM users_tenants WHERE user_id = ?", member.getId());
@@ -161,10 +158,10 @@ public class UserUpdateStreamAfterSessionTest extends IntegrationTest {
     // -- PREPARE --
     PermissionService permissions = mock(PermissionService.class);
     when(permissions.hasPermissionInTenant(any(), any(), any(), any(), any())).thenReturn(true);
-    when(permissions.inTenant(any(), any()))
+    when(permissions.rightsIn(any(), any()))
         .thenAnswer(
             invocation ->
-                permissionService.inTenant(invocation.getArgument(0), invocation.getArgument(1)));
+                permissionService.rightsIn(invocation.getArgument(0), invocation.getArgument(1)));
     StreamService stream =
         new StreamService(
             permissions,

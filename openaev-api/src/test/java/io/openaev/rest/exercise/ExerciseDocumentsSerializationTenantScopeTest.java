@@ -12,7 +12,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -78,7 +77,6 @@ class ExerciseDocumentsSerializationTenantScopeTest extends IntegrationTest {
     }
     seededRows.clear();
     tenantHelper.deleteCommittedTenants(tenant);
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -195,16 +193,12 @@ class ExerciseDocumentsSerializationTenantScopeTest extends IntegrationTest {
   }
 
   @Nested
-  @DisplayName("Header route, ambient tenant on the default one")
+  @DisplayName("Header route, rows in the default tenant")
   class HeaderRoute {
 
     @BeforeEach
     void joinDefaultTenant() {
       tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
-      // The tenant fixtures leave a tenant on the test thread; the request thread of the header
-      // route carries none, so the ambient tenant falls back to the default one.
-      TenantContext.clearCurrentTenant();
-      assertEquals(DEFAULT_TENANT, TenantContext.getCurrentTenant());
     }
 
     @Test

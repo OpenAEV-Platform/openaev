@@ -16,7 +16,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.openaev.IntegrationTest;
 import io.openaev.api.users.dto.UserInput;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Organization;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
@@ -35,7 +34,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.hamcrest.Matcher;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.TestInstance;
@@ -99,7 +97,7 @@ public class TenantUserNoSelectorReadScopeTest extends IntegrationTest {
     /**
      * The organization an answer shows: the one the target holds in the expected tenant. A caller
      * with no membership has an empty scope, where the gated organizations table reads nothing, so
-     * the answer lists the users of the ambient tenant and shows no organization.
+     * the answer lists the users of the default tenant and shows no organization.
      */
     Matcher<Object> expectedOrganization() {
       return organizationVisible
@@ -236,14 +234,9 @@ public class TenantUserNoSelectorReadScopeTest extends IntegrationTest {
     abstract void expectAnswerFor(ResultActions result, Scenario s) throws Exception;
   }
 
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-  }
-
   /**
    * Seeds the users and organizations of a scenario in every tenant it names, then reaches the
-   * handler the way production does, with no thread-local tenant (the fixtures leave one behind).
+   * handler the way production does.
    *
    * @param expectedTenant the tenant a request is expected to answer for
    * @param tenants every tenant of the scenario, the default one included
@@ -272,11 +265,6 @@ public class TenantUserNoSelectorReadScopeTest extends IntegrationTest {
     User elsewhere = memberOf("elsewhere", List.of(otherTenantForElsewhere));
     entityManager.flush();
     entityManager.clear();
-    TenantContext.clearCurrentTenant();
-    assertEquals(
-        DEFAULT_TENANT,
-        TenantContext.getCurrentTenant(),
-        "The ambient tenant must be the default one for a no-selector request to prove anything");
     return new Scenario(
         expectedTenant, target, organizations, replacement, here, elsewhere, organizationVisible);
   }

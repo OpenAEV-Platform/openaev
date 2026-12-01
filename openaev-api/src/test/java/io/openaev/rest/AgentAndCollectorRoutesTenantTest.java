@@ -18,7 +18,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.config.OpenAEVConfig;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Endpoint;
@@ -62,9 +61,8 @@ import org.springframework.transaction.annotation.Transactional;
  * passes on the non-prefixed route too (a non-admin of B is refused there, see {@code
  * ServiceAccountRoutesTenantTest}). Tenant A holds the same rows with the same source id, and the
  * caller is not a member of it unless a test says so. The callers of the default tenant are not
- * admins, as a tenant-unaware agent or collector. The ambient tenant of the test thread is cleared
- * before each request and falls back to the default tenant, so a route that reads it answers for
- * the default tenant.
+ * admins, as a tenant-unaware agent or collector. The fixtures stamp the default tenant, so a route
+ * that reads the default tenant rather than the request scope answers for the default tenant.
  */
 @Transactional
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -123,7 +121,6 @@ class AgentAndCollectorRoutesTenantTest extends IntegrationTest {
 
   @AfterEach
   void restore() {
-    TenantContext.clearCurrentTenant();
     openAEVConfig.setEnabledDevFeatures(originalDevFeatures);
     Optional.ofNullable(cacheManager.getCache("global")).ifPresent(Cache::clear);
   }
@@ -159,9 +156,6 @@ class AgentAndCollectorRoutesTenantTest extends IntegrationTest {
     @DisplayName("given expectations of A and B should return those of B only to B")
     void given_expectationsOfAAndB_should_returnThoseOfBOnly(
         Route route, String poll, ExpectedRow expected) throws Exception {
-      // Arrange
-      assertAmbientTenantIsTheDefaultOne();
-
       // Act
       List<String> ids = pollExpectationIds(route, poll);
 
@@ -176,7 +170,6 @@ class AgentAndCollectorRoutesTenantTest extends IntegrationTest {
     void given_headerNamingTwoTenants_should_answer400(String poll) throws Exception {
       // Arrange
       tenantHelper.attachCurrentUserToTenant(tenantA);
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act & Assert
       mvc.perform(
@@ -190,9 +183,6 @@ class AgentAndCollectorRoutesTenantTest extends IntegrationTest {
     @MethodSource("pollPaths")
     @DisplayName("given a header naming a tenant the caller is not a member of should answer 403")
     void given_headerNamingANonMemberTenant_should_answer403(String poll) throws Exception {
-      // Arrange
-      assertAmbientTenantIsTheDefaultOne();
-
       // Act & Assert
       mvc.perform(
               get(INJECTS_EXPECTATIONS_URI + withSource(poll)).header(TENANT_IDS_HEADER, tenantA))
@@ -208,7 +198,6 @@ class AgentAndCollectorRoutesTenantTest extends IntegrationTest {
       // Arrange
       tenantHelper.attachCurrentUserToTenant(tenantA);
       setLoggingFlag(false);
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act & Assert
       mvc.perform(get(INJECTS_EXPECTATIONS_URI + withSource(LOGGING_POLL)))
@@ -224,7 +213,6 @@ class AgentAndCollectorRoutesTenantTest extends IntegrationTest {
         throws Exception {
       // Arrange
       tenantHelper.attachCurrentUserToTenant(tenantA);
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act & Assert
       mvc.perform(get(INJECTS_EXPECTATIONS_URI + withSource(LOGGING_POLL)))
@@ -240,7 +228,6 @@ class AgentAndCollectorRoutesTenantTest extends IntegrationTest {
           Tenant.DEFAULT_TENANT_UUID, SERVICE_ACCOUNT_CAPABILITIES);
       tenantHelper.detachCurrentUserFromTenant(tenantB);
       SeededExpectations expectationsOfDefault = seedExpectations(Tenant.DEFAULT_TENANT_UUID);
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act
       List<String> ids = pollExpectationIds(Route.NO_HEADER, "");
@@ -261,7 +248,6 @@ class AgentAndCollectorRoutesTenantTest extends IntegrationTest {
       tenantHelper.grantCapabilitiesInTenant(
           Tenant.DEFAULT_TENANT_UUID, SERVICE_ACCOUNT_CAPABILITIES);
       SeededExpectations expectationsOfDefault = seedExpectations(Tenant.DEFAULT_TENANT_UUID);
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act
       List<String> ids = pollExpectationIds(Route.NO_HEADER, "");
@@ -281,9 +267,6 @@ class AgentAndCollectorRoutesTenantTest extends IntegrationTest {
     @EnumSource(Route.class)
     @DisplayName("given an endpoint of tenant B should read it in tenant B")
     void given_endpointOfTenantB_should_readItInTenantB(Route route) throws Exception {
-      // Arrange
-      assertAmbientTenantIsTheDefaultOne();
-
       // Act
       String response =
           mvc.perform(named(get(endpointUri(route, expectationsOfB.endpoint())), route))
@@ -302,7 +285,6 @@ class AgentAndCollectorRoutesTenantTest extends IntegrationTest {
     void given_endpointOfTenantB_should_updateItInTenantB(Route route) throws Exception {
       // Arrange
       String newName = "agent-routes-updated-" + UUID.randomUUID();
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act
       String response =
@@ -326,7 +308,6 @@ class AgentAndCollectorRoutesTenantTest extends IntegrationTest {
     void given_endpointOfTheDefaultTenant_should_notFindItForACallerOfB() throws Exception {
       // Arrange
       String endpointOfDefault = seedEndpoint(Tenant.DEFAULT_TENANT_UUID);
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act & Assert
       mvc.perform(get(endpointUri(Route.NO_HEADER, endpointOfDefault)))
@@ -355,7 +336,6 @@ class AgentAndCollectorRoutesTenantTest extends IntegrationTest {
                       asJsonString(endpointUpdate("agent-routes-updated-" + UUID.randomUUID())))
                   .contentType(MediaType.APPLICATION_JSON)
                   .with(csrf());
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act & Assert
       mvc.perform(request).andExpect(status().isOk());
@@ -377,7 +357,6 @@ class AgentAndCollectorRoutesTenantTest extends IntegrationTest {
         throws Exception {
       // Arrange
       String tokenOfB = serviceAccountToken(tenantB);
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act
       String response = installer(route, INSTALLER_TOKEN_PATH);
@@ -393,7 +372,6 @@ class AgentAndCollectorRoutesTenantTest extends IntegrationTest {
         throws Exception {
       // Arrange
       String tokenOfB = serviceAccountToken(tenantB);
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act
       String command = installer(route, INSTALLER_PATH);
@@ -415,7 +393,6 @@ class AgentAndCollectorRoutesTenantTest extends IntegrationTest {
               .getId();
       tenantHelper.detachCurrentUserFromTenant(tenantB);
       String tokenOfC = serviceAccountToken(tenantC);
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act
       String response = installer(Route.NO_HEADER, path);
@@ -433,7 +410,6 @@ class AgentAndCollectorRoutesTenantTest extends IntegrationTest {
         throws Exception {
       // Arrange
       tenantHelper.attachCurrentUserToTenant(tenantA);
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act & Assert
       mvc.perform(get(AGENT_URI + path).accept(MediaType.TEXT_PLAIN))
@@ -447,7 +423,6 @@ class AgentAndCollectorRoutesTenantTest extends IntegrationTest {
     void given_headerNamingTwoTenants_should_answer400AsPlainText(String path) throws Exception {
       // Arrange
       tenantHelper.attachCurrentUserToTenant(tenantA);
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act & Assert
       mvc.perform(
@@ -465,9 +440,6 @@ class AgentAndCollectorRoutesTenantTest extends IntegrationTest {
             + " should answer 403")
     void given_headerNamingANonMemberTenant_should_answer403AsPlainText(String path)
         throws Exception {
-      // Arrange
-      assertAmbientTenantIsTheDefaultOne();
-
       // Act & Assert
       mvc.perform(
               get(AGENT_URI + path).accept(MediaType.TEXT_PLAIN).header(TENANT_IDS_HEADER, tenantA))
@@ -486,7 +458,6 @@ class AgentAndCollectorRoutesTenantTest extends IntegrationTest {
       tenantHelper.grantCapabilitiesInTenant(
           Tenant.DEFAULT_TENANT_UUID, SERVICE_ACCOUNT_CAPABILITIES);
       tenantHelper.attachCurrentUserToTenant(tenantA);
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act & Assert
       mvc.perform(
@@ -506,7 +477,6 @@ class AgentAndCollectorRoutesTenantTest extends IntegrationTest {
           Tenant.DEFAULT_TENANT_UUID, SERVICE_ACCOUNT_CAPABILITIES);
       tenantHelper.detachCurrentUserFromTenant(tenantB);
       String tokenOfDefault = serviceAccountToken(Tenant.DEFAULT_TENANT_UUID);
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act
       String response = installer(Route.NO_HEADER, INSTALLER_TOKEN_PATH);
@@ -697,10 +667,5 @@ class AgentAndCollectorRoutesTenantTest extends IntegrationTest {
             + " WHERE lower(u.user_email) = lower(?) ORDER BY t.token_created_at LIMIT 1",
         String.class,
         ReservedServiceAccount.AGENT.emailPattern().formatted(tenantId));
-  }
-
-  private static void assertAmbientTenantIsTheDefaultOne() {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 }

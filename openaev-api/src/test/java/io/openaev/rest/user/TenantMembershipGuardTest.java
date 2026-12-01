@@ -18,7 +18,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import io.openaev.IntegrationTest;
 import io.openaev.api.users.dto.UserInput;
 import io.openaev.config.TenantInterceptor;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
@@ -32,7 +31,6 @@ import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -144,8 +142,6 @@ public class TenantMembershipGuardTest extends IntegrationTest {
               Set.of(
                   Capability.ACCESS_TENANT_USERS_GROUPS_AND_ROLES,
                   Capability.MANAGE_TENANT_USERS_GROUPS_AND_ROLES));
-      // The fixtures leave a tenant on the test thread; production reaches this route with none.
-      TenantContext.clearCurrentTenant();
       assertFalse(
           tenantRepository.existsByUserIdAndTenantId(
               testUserHolder.get().getId(), Tenant.DEFAULT_TENANT_UUID),
@@ -178,7 +174,6 @@ public class TenantMembershipGuardTest extends IntegrationTest {
       // -- PREPARE --
       tenantIsolationHelper.createTenantWithCapabilities(
           "Tenant reader", Set.of(Capability.ACCESS_TENANT_USERS_GROUPS_AND_ROLES));
-      TenantContext.clearCurrentTenant();
 
       // -- EXECUTE --
       mvc.perform(get(USER_URI).accept(MediaType.APPLICATION_JSON))
@@ -204,7 +199,6 @@ public class TenantMembershipGuardTest extends IntegrationTest {
       tenantMembershipCacheManager.evict(userId, other.getId());
       entityManager.flush();
       entityManager.clear();
-      TenantContext.clearCurrentTenant();
       long before = membershipRowsIn(other.getId());
 
       // -- EXECUTE --
@@ -241,17 +235,6 @@ public class TenantMembershipGuardTest extends IntegrationTest {
       tenantB = tenantIsolationHelper.createTenantWithCurrentUser("membership-b").getId();
       entityManager.flush();
       entityManager.clear();
-      // The fixtures leave B on the test thread; the header route reaches the handler with none.
-      TenantContext.clearCurrentTenant();
-      assertEquals(
-          Tenant.DEFAULT_TENANT_UUID,
-          TenantContext.getCurrentTenant(),
-          "The ambient tenant must be the default one for the header route to prove anything");
-    }
-
-    @AfterEach
-    void clearAmbientTenant() {
-      TenantContext.clearCurrentTenant();
     }
 
     @Test
@@ -327,7 +310,6 @@ public class TenantMembershipGuardTest extends IntegrationTest {
       tenantRepository.addUserToTenant(member.getId(), tenantB);
       entityManager.flush();
       entityManager.clear();
-      TenantContext.clearCurrentTenant();
 
       // -- EXECUTE --
       mvc.perform(
@@ -403,7 +385,6 @@ public class TenantMembershipGuardTest extends IntegrationTest {
       tenantMembershipCacheManager.evict(userId, other.getId());
       entityManager.flush();
       entityManager.clear();
-      TenantContext.clearCurrentTenant();
       long before = membershipRowsIn(other.getId());
 
       // -- EXECUTE --

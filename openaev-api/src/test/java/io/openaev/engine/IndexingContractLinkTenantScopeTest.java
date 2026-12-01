@@ -205,7 +205,7 @@ class IndexingContractLinkTenantScopeTest extends IntegrationTest {
 
   /**
    * The same contract id under another tenant, mapped to that tenant's own pattern, phase and
-   * domain. Written in SQL because the entity path would stamp the ambient tenant.
+   * domain. Written in SQL because the entity path would stamp the default tenant.
    */
   private void seedForeignTenant() {
     execute(

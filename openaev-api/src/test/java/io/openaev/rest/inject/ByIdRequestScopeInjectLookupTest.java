@@ -30,8 +30,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 /**
  * Endpoints that name an inject without it being their resource: the inject a new inject depends
  * on, and the inject a detection remediation is generated for. An admin or BYPASS caller meets no
- * other tenant check on them, and a primary-key load is not narrowed by the v1 tenant filter, so
- * each loads that inject inside the request's scope.
+ * other tenant check on them, so each loads that inject inside the request's scope.
  */
 @WithMockUser(isAdmin = true)
 @DisplayName("An inject named by id in a request body or a sub-resource path is read in scope")

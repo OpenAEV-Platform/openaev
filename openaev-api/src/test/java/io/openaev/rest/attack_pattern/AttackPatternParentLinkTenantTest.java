@@ -11,14 +11,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.rest.attack_pattern.form.AttackPatternCreateInput;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -30,18 +28,14 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * {@code createAttackPattern} carries no tenant selector, so {@link
  * io.openaev.config.TenantWriteScopeResolver#tenantForWrite} refuses any request scope naming more
- * than one tenant before the parent id is ever resolved: a caller of two tenants who names both in
- * the header gets a 400, not a create. For a caller with no selector in the request, the resolver's
- * own fallback already pins the scope to a single tenant, so the plain {@code findById} the parent
- * relation still uses (see {@code DatabaseHelper#updateRelation}) resolves inside that one tenant
- * for every request that reaches it: a parent id of another tenant is already treated like an
- * unknown id, exactly as a cross-tenant one is required to be (see {@code
- * AttackPatternApi#createAttackPattern}, line 119-126). This is a green test proving that shape,
- * not a fix.
+ * than one tenant before the parent id is resolved: a caller of two tenants who names both in the
+ * header gets a 400, not a create. Otherwise the parent id resolves in the tenant of the attack
+ * pattern written: a parent of another tenant is treated like an unknown id, and the attack pattern
+ * is created with no parent.
  */
 @Transactional
 @WithMockUser(isAdmin = true)
-@DisplayName("createAttackPattern cannot reach an unscoped parent lookup across tenants")
+@DisplayName("createAttackPattern links only a parent of its own tenant")
 class AttackPatternParentLinkTenantTest extends IntegrationTest {
 
   private static final String TENANT_HEADER = "X-Tenant-Ids";
@@ -55,12 +49,6 @@ class AttackPatternParentLinkTenantTest extends IntegrationTest {
   void seedBothTenants() throws Exception {
     tenantHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);
     otherTenant = tenantHelper.createTenantWithCurrentUser("attack-pattern-parent-o").getId();
-    TenantContext.clearCurrentTenant();
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Test
@@ -114,6 +102,66 @@ class AttackPatternParentLinkTenantTest extends IntegrationTest {
                 "SELECT attack_pattern_parent FROM attack_patterns WHERE attack_pattern_id = ?",
                 attackPatternId))
         .containsExactly((String) null);
+  }
+
+  @Test
+  @DisplayName(
+      "given a caller of two tenants when the body under the path of the default tenant names a"
+          + " parent of another tenant then the create links no parent")
+  void given_prefixedRoute_should_ignoreTheForeignParent() throws Exception {
+    // -- Arrange --
+    String foreignParentId = createAttackPatternInOtherTenant();
+
+    // -- Act --
+    String response =
+        mvc.perform(
+                post(TENANT_PREFIX + "/attack_patterns", Tenant.DEFAULT_TENANT_UUID)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(asJsonString(createInput(foreignParentId)))
+                    .with(csrf()))
+            .andExpect(status().is2xxSuccessful())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+
+    // -- Assert --
+    String attackPatternId = JsonPath.read(response, "$.attack_pattern_id");
+    assertThat(
+            column(
+                entityManager,
+                "SELECT attack_pattern_parent FROM attack_patterns WHERE attack_pattern_id = ?",
+                attackPatternId))
+        .containsExactly((String) null);
+  }
+
+  @Test
+  @DisplayName(
+      "given a caller of two tenants when the body under the path of a tenant names a parent of"
+          + " that tenant then the create links it")
+  void given_prefixedRoute_should_linkTheParentOfItsOwnTenant() throws Exception {
+    // -- Arrange --
+    String parentId = createAttackPatternInOtherTenant();
+
+    // -- Act --
+    String response =
+        mvc.perform(
+                post(TENANT_PREFIX + "/attack_patterns", otherTenant)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(asJsonString(createInput(parentId)))
+                    .with(csrf()))
+            .andExpect(status().is2xxSuccessful())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+
+    // -- Assert --
+    String attackPatternId = JsonPath.read(response, "$.attack_pattern_id");
+    assertThat(
+            column(
+                entityManager,
+                "SELECT attack_pattern_parent FROM attack_patterns WHERE attack_pattern_id = ?",
+                attackPatternId))
+        .containsExactly(parentId);
   }
 
   // -- Helpers --

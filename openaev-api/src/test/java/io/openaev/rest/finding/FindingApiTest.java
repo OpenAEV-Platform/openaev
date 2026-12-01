@@ -19,7 +19,6 @@ import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.architecture.CoversTenantIsolation;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
@@ -93,14 +92,14 @@ class FindingApiTest extends IntegrationTest {
   @Autowired private TestUserHolder testUserHolder;
 
   /**
-   * Scopes the test's own transaction, for the tests that query the repository directly instead of
-   * going through HTTP. Production reaches those queries through a scoped handler; without this the
-   * read is denied and the test sees an empty result. It is deliberately NOT a {@code @BeforeEach}:
-   * an HTTP test whose request addresses another tenant must let the handler set the scope, and a
-   * class-wide pin makes the aspect refuse that as a redefinition.
+   * Scopes the test's own transaction to the default tenant, for the tests that query the
+   * repository directly, not through HTTP. Production reaches those queries through a scoped
+   * handler; without this the read is denied and the test sees an empty result. It is deliberately
+   * NOT a {@code @BeforeEach}: an HTTP test whose request addresses another tenant must let the
+   * handler set the scope, and a class-wide pin makes the aspect refuse that as a redefinition.
    */
-  private void scopeToAmbientTenant() {
-    tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(TenantContext.getCurrentTenant()));
+  private void scopeToDefaultTenant() {
+    tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID));
   }
 
   private MarkingDefinition persistClearedMarking() {
@@ -127,7 +126,7 @@ class FindingApiTest extends IntegrationTest {
     // state (V4_95__Migrate_users_to_default_tenant attaches every user to the default tenant), so
     // without this the suite asserts against an empty result on both sides and passes for the wrong
     // reason.
-    tenantIsolationHelper.attachCurrentUserToTenant(TenantContext.getCurrentTenant());
+    tenantIsolationHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);
     scenarioComposer.reset();
     simulationComposer.reset();
     injectComposer.reset();
@@ -827,20 +826,16 @@ class FindingApiTest extends IntegrationTest {
   class TenantIsolation {
 
     private Finding createFindingInTenant(String tenantId) {
-      String previousTenant = TenantContext.getCurrentTenant();
-      tenantIsolationHelper.switchToTenant(tenantId, entityManager);
-
       InjectComposer.Composer injectWrapper =
-          injectComposer.forInject(InjectFixture.getDefaultInject()).persist();
-      Finding finding =
-          findingComposer
-              .forFinding(createDefaultTextFindingWithRandomValue())
-              .withInject(injectWrapper)
-              .persist()
-              .get();
-
-      tenantIsolationHelper.switchToTenant(previousTenant, entityManager);
-      return finding;
+          injectComposer
+              .forInject(InjectFixture.getDefaultInject())
+              .withTenant(new Tenant(tenantId))
+              .persist();
+      return findingComposer
+          .forFinding(createDefaultTextFindingWithRandomValue())
+          .withInject(injectWrapper)
+          .persist()
+          .get();
     }
 
     @Test
@@ -976,11 +971,9 @@ class FindingApiTest extends IntegrationTest {
         String scenarioId, String simulationId, String injectId, String endpointId) {}
 
     private ContainerIds createContainersWithFindingInTenant(String tenantId) {
-      String previousTenant = TenantContext.getCurrentTenant();
-      tenantIsolationHelper.switchToTenant(tenantId, entityManager);
-
+      Tenant tenant = new Tenant(tenantId);
       EndpointComposer.Composer endpointWrapper =
-          endpointComposer.forEndpoint(EndpointFixture.createEndpoint());
+          endpointComposer.forEndpoint(EndpointFixture.createEndpoint()).withTenant(tenant);
       FindingComposer.Composer findingWrapper =
           findingComposer
               .forFinding(createDefaultTextFindingWithRandomValue())
@@ -988,21 +981,23 @@ class FindingApiTest extends IntegrationTest {
       InjectComposer.Composer injectWrapper =
           injectComposer
               .forInject(InjectFixture.getDefaultInject())
+              .withTenant(tenant)
               .withEndpoint(endpointWrapper)
               .withFinding(findingWrapper);
       Scenario scenario =
           scenarioComposer
               .forScenario(ScenarioFixture.getScenario())
+              .withTenant(tenant)
               .withSimulation(
                   simulationComposer
                       .forExercise(ExerciseFixture.createFinishedAttackExercise())
+                      .withTenant(tenant)
                       .withInject(injectWrapper))
               .persist()
               .get();
       Exercise simulation = scenario.getExercises().iterator().next();
       Inject inject = simulation.getInjects().getFirst();
 
-      tenantIsolationHelper.switchToTenant(previousTenant, entityManager);
       return new ContainerIds(
           scenario.getId(),
           simulation.getId(),
@@ -1527,7 +1522,7 @@ class FindingApiTest extends IntegrationTest {
         // handler sets the scope, the statement inspector fail-closes the query and the row comes
         // back missing rather than unmasked - which would make this assertion pass for the wrong
         // reason if it ever asserted absence.
-        scopeToAmbientTenant();
+        scopeToDefaultTenant();
         Object storedValue =
             entityManager
                 .createNativeQuery("SELECT finding_value FROM findings WHERE finding_id = :id")

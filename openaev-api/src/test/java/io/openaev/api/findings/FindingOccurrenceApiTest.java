@@ -11,7 +11,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Finding;
@@ -58,7 +57,7 @@ class FindingOccurrenceApiTest extends IntegrationTest {
 
   @BeforeEach
   void setUp() {
-    tenantIsolationHelper.attachCurrentUserToTenant(TenantContext.getCurrentTenant());
+    tenantIsolationHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);
     findingComposer.reset();
     injectComposer.reset();
     simulationComposer.reset();
@@ -93,7 +92,7 @@ class FindingOccurrenceApiTest extends IntegrationTest {
       entityManager.clear();
 
       // Act
-      ResultActions response = searchOccurrences(TenantContext.getCurrentTenant(), finding.getId());
+      ResultActions response = searchOccurrences(Tenant.DEFAULT_TENANT_UUID, finding.getId());
 
       // Assert
       response
@@ -115,18 +114,16 @@ class FindingOccurrenceApiTest extends IntegrationTest {
   class TenantIsolation {
 
     private Finding createFindingInTenant(String tenantId) {
-      String previousTenant = TenantContext.getCurrentTenant();
-      tenantIsolationHelper.switchToTenant(tenantId, entityManager);
       InjectComposer.Composer injectWrapper =
-          injectComposer.forInject(InjectFixture.getDefaultInject()).persist();
-      Finding finding =
-          findingComposer
-              .forFinding(createDefaultTextFindingWithRandomValue())
-              .withInject(injectWrapper)
-              .persist()
-              .get();
-      tenantIsolationHelper.switchToTenant(previousTenant, entityManager);
-      return finding;
+          injectComposer
+              .forInject(InjectFixture.getDefaultInject())
+              .withTenant(new Tenant(tenantId))
+              .persist();
+      return findingComposer
+          .forFinding(createDefaultTextFindingWithRandomValue())
+          .withInject(injectWrapper)
+          .persist()
+          .get();
     }
 
     @Test

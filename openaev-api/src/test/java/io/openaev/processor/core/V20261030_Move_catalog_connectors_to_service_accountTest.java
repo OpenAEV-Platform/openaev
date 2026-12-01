@@ -125,10 +125,12 @@ class V20261030_Move_catalog_connectors_to_service_accountTest extends Integrati
     // Arrange
     givenInstanceHoldingToken(Tenant.DEFAULT_TENANT_UUID, DEPLOYER_TOKEN);
     Tenant otherTenant = tenantIsolationHelper.createTenant("Other tenant");
-    tenantIsolationHelper.switchToTenant(otherTenant.getId(), entityManager);
+    entityManager.flush();
+    entityManager.clear();
     ConnectorInstanceConfiguration otherTenantConfiguration =
         givenInstanceHoldingToken(otherTenant.getId(), "other-tenant-token");
-    tenantIsolationHelper.switchToTenant(Tenant.DEFAULT_TENANT_UUID, entityManager);
+    entityManager.flush();
+    entityManager.clear();
 
     // Act
     migration.doMigrate(new Tenant(Tenant.DEFAULT_TENANT_UUID));

@@ -14,4 +14,6 @@ public interface LessonsTemplateCategoryRepository
 
   @NotNull
   Optional<LessonsTemplateCategory> findById(@NotNull String id);
+
+  Optional<LessonsTemplateCategory> findByIdAndTemplateId(String id, String templateId);
 }

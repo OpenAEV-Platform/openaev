@@ -1,5 +1,6 @@
 package io.openaev.context;
 
+import jakarta.annotation.Nullable;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.FlushModeType;
 import java.util.Arrays;
@@ -254,7 +255,7 @@ public class TenantScopedTransaction {
    * <p>That tenant may lie outside the scope of the request that opened the transaction: this
    * method does not check that the caller may see it. So the work either runs in the tenant of a
    * row whose access the caller checked first, that row's own tenant ({@code WorkflowOwnerScope}),
-   * or loads a user with its eager associations in that user's ambient tenant, for a permission
+   * or loads a user with its eager associations in one tenant, for a response or a permission
    * decision ({@code CallerRightsInTenant}). Architecture tests limit the callers of this method to
    * these two classes, and the callers of each of them to an allowlist; they do not check which row
    * or which user those callers pass.
@@ -268,8 +269,10 @@ public class TenantScopedTransaction {
    * checked exception thrown without a scope change. If that flush fails, the persistence provider
    * marks the transaction rollback-only, so nothing of the work can commit under the restored
    * scope. When the work throws, its exception is the one thrown: a failure of the flush or of
-   * putting the scope back is added to it as suppressed. An association loaded inside the work and
-   * first read after it is read under the scope put back.
+   * putting the scope back is added to it as suppressed. A transaction that held no tenant scope
+   * holds none afterwards: the entity events attribute a write to no tenant when the scope names
+   * none, so a scope of no tenant put back changes how the writes after the work are attributed. An
+   * association loaded inside the work and first read after it is read under the scope put back.
    *
    * <p>The method sets only the tenant scope, so the caller's clearance applies to what the work
    * reads. Both scopes are put back afterwards: work that sets the scope of the transaction itself
@@ -292,6 +295,7 @@ public class TenantScopedTransaction {
     TxCtx resolved = intentionResolver.resolve(ctx);
     String previousTenants = currentSetting("app.current_tenants");
     String previousMarkings = currentSetting("app.current_markings");
+    Set<String> writtenBefore = TransactionTenantScope.writtenScope();
     entityManager.flush();
     setScope(resolved.toGuc());
     T result;
@@ -299,21 +303,23 @@ public class TenantScopedTransaction {
       result = work.get();
     } catch (Throwable failure) {
       addSuppressedOnFailure(failure, entityManager::flush);
-      addSuppressedOnFailure(failure, () -> putBack(previousTenants, previousMarkings));
+      addSuppressedOnFailure(
+          failure, () -> putBack(previousTenants, writtenBefore, previousMarkings));
       throw failure;
     }
     try {
       entityManager.flush();
     } catch (RuntimeException failure) {
-      addSuppressedOnFailure(failure, () -> putBack(previousTenants, previousMarkings));
+      addSuppressedOnFailure(
+          failure, () -> putBack(previousTenants, writtenBefore, previousMarkings));
       throw failure;
     }
-    putBack(previousTenants, previousMarkings);
+    putBack(previousTenants, writtenBefore, previousMarkings);
     return result;
   }
 
-  private void putBack(String tenants, String markings) {
-    setScope(tenants);
+  private void putBack(String tenants, @Nullable Set<String> written, String markings) {
+    TransactionTenantScope.restore(entityManager, tenants, written);
     setMarkingScope(markings);
   }
 

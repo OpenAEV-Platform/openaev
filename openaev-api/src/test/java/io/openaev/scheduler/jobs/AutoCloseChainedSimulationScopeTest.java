@@ -25,7 +25,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * workflows} is tenant-active, so the check runs inside the simulation's own tenant scope.
  *
  * <p>The production active tables are armed together with the chaining tables. The job runs on a
- * bare thread, as a Quartz worker does: no transaction, no session, no ambient tenant. Rows are
+ * bare thread, as a Quartz worker does: no transaction, no session, no tenant scope. Rows are
  * committed through JDBC in a tenant of their own and removed after each test.
  */
 @WithMockUser(isAdmin = true)

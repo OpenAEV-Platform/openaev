@@ -6,13 +6,11 @@ import static io.openaev.rest.scenario.ScenarioApi.SCENARIO_URI;
 import static io.openaev.rest.scenario.ScenarioApi.TENANT_SCENARIO_URI;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Tenant;
 import io.openaev.rest.exception.TenantScopeForbiddenException;
@@ -22,7 +20,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import org.hibernate.Session;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.TestInstance;
@@ -99,11 +96,6 @@ class NonPrefixedCreateCapabilityTenantTest extends IntegrationTest {
           + UNKNOWN_CONTRACT_ID
           + "\"]}}";
     }
-  }
-
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -327,10 +319,6 @@ class NonPrefixedCreateCapabilityTenantTest extends IntegrationTest {
   }
 
   private MockHttpServletRequestBuilder nonPrefixed(Create create) {
-    // The non-prefixed route never sets the ambient tenant: reproduce production's empty
-    // thread-local instead of inheriting what the fixtures left on the test thread.
-    TenantContext.clearCurrentTenant();
-    assertFalse(TenantContext.hasCurrentTenant(), "precondition: no ambient tenant");
     return post(create.uri)
         .contentType(MediaType.APPLICATION_JSON)
         .content(create.body())
@@ -338,7 +326,6 @@ class NonPrefixedCreateCapabilityTenantTest extends IntegrationTest {
   }
 
   private MockHttpServletRequestBuilder prefixed(Create create, String tenantId) {
-    TenantContext.clearCurrentTenant();
     return post(create.tenantUri, tenantId)
         .contentType(MediaType.APPLICATION_JSON)
         .content(create.body())

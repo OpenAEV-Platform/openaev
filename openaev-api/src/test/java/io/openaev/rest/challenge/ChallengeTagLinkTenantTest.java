@@ -11,7 +11,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Challenge;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.ChallengeRepository;
@@ -23,7 +22,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -37,8 +35,9 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * The challenge update links the challenge to the tags of the challenge's own tenant.
  *
- * <p>On the non-prefixed route {@code X-Tenant-Ids} can name several tenants. The tag ids of the
- * body resolve in the tenant of the challenge alone. The links are read from {@code
+ * <p>On the non-prefixed route {@code X-Tenant-Ids} names the tenant of the challenge, and a route
+ * that writes rows with no tenant column refuses a header naming several tenants. The tag ids of
+ * the body resolve in the tenant of the challenge alone. The links are read from {@code
  * challenges_tags} through JDBC on the test connection, which the statement inspector does not
  * rewrite.
  */
@@ -63,21 +62,17 @@ class ChallengeTagLinkTenantTest extends IntegrationTest {
 
   @BeforeEach
   void seedBothTenants() throws Exception {
-    // The caller belongs to both tenants, so the header can name both of them.
+    // The caller belongs to both tenants: the foreign ids live in the tenant the header does not
+    // name.
     tenantHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);
     tenantB = tenantHelper.createTenantWithCurrentUser("challenge-tag-link-b").getId();
     tagInB = saveTag(tagRepository, tenantB);
     tagInDefault = saveTag(tagRepository, Tenant.DEFAULT_TENANT_UUID);
   }
 
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
-  }
-
   @Nested
-  @DisplayName("Header route naming two tenants")
-  class HeaderRouteNamingTwoTenants {
+  @DisplayName("Header route naming the tenant of the challenge")
+  class HeaderRouteNamingTheOwnerTenant {
 
     @Test
     @DisplayName(
@@ -152,7 +147,7 @@ class ChallengeTagLinkTenantTest extends IntegrationTest {
       throws Exception {
     return mvc.perform(
         put(CHALLENGE_URI + "/" + challenge)
-            .header(TENANT_HEADER, Tenant.DEFAULT_TENANT_UUID + "," + tenantB)
+            .header(TENANT_HEADER, tenantB)
             .contentType(MediaType.APPLICATION_JSON)
             .content(objectMapper.writeValueAsString(body))
             .with(csrf()));
@@ -180,10 +175,7 @@ class ChallengeTagLinkTenantTest extends IntegrationTest {
     return id;
   }
 
-  /**
-   * Each tag and the challenge carry the tenant the scenario relies on, then the ambient tenant is
-   * reset to the default one the request thread of the header route carries.
-   */
+  /** Each tag and the challenge carry the tenant the scenario relies on. */
   private void armRequest(String challenge) {
     assertThat(column(entityManager, "SELECT tenant_id FROM tags WHERE tag_id = ?", tagInB))
         .containsExactly(tenantB);
@@ -195,7 +187,5 @@ class ChallengeTagLinkTenantTest extends IntegrationTest {
                 "SELECT tenant_id FROM challenges WHERE challenge_id = ?",
                 challenge))
         .containsExactly(tenantB);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 }

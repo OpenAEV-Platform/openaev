@@ -16,7 +16,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
 import io.openaev.api.catalog.dto.CatalogSettingsInput;
-import io.openaev.context.TenantContext;
 import io.openaev.notification.catalog.CatalogEvents.CatalogReleaseApplied;
 import io.openaev.service.catalog.event.CatalogAutoInstallListener;
 import io.openaev.utils.TenantIsolationTestHelper;
@@ -39,10 +38,9 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * A release applied in a tenant installs its content by itself in that tenant, on a thread that
- * carries no tenant: the installed payload and its action are written in the tenant of the release,
- * and no tenant is set on the thread while it runs. Each invocation is one tenant, in its own
- * transaction, so the two tenants of the parameters never share a scope.
+ * A release applied in a tenant installs its content by itself in that tenant: the installed
+ * payload and its action are written in the tenant of the release. Each invocation is one tenant,
+ * in its own transaction, so the two tenants of the parameters never share a scope.
  */
 @TestInstance(PER_CLASS)
 @Transactional
@@ -63,8 +61,7 @@ class CatalogAutoInstallTenantTest extends IntegrationTest {
   @ParameterizedTest(name = "tenant {0}")
   @ValueSource(strings = {"catalog-auto-a", "catalog-auto-b"})
   @DisplayName("installs the payload and its action in the tenant of the release")
-  void given_releaseOfATenant_should_installInThatTenantWithNoAmbientTenant(String name)
-      throws Exception {
+  void given_releaseOfATenant_should_installInThatTenant(String name) throws Exception {
     // Arrange
     String tenantId = tenantHelper.createTenantWithCurrentUser(name).getId();
     mvc.perform(
@@ -81,7 +78,6 @@ class CatalogAutoInstallTenantTest extends IntegrationTest {
         .andExpect(status().isOk());
     mvc.perform(settings(tenantId)).andExpect(status().isOk());
     String payloadName = mapper.readTree(RELEASED.file()).path("payload_name").asText();
-    TenantContext.clearCurrentTenant();
 
     // Act
     // The proxy would run it on the async executor: call the listener itself, on this thread.
@@ -92,7 +88,6 @@ class CatalogAutoInstallTenantTest extends IntegrationTest {
     // Assert
     assertThat(tenantsOfPayloads(payloadName)).containsExactly(tenantId);
     assertThat(tenantsOfActionsOf(payloadName)).containsExactly(tenantId);
-    assertThat(TenantContext.hasCurrentTenant()).isFalse();
   }
 
   private MockHttpServletRequestBuilder settings(String tenantId) throws Exception {

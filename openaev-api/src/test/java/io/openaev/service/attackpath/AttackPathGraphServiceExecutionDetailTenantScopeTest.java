@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.attackpath.AttackPathExecution;
@@ -38,8 +37,8 @@ import org.springframework.transaction.annotation.Transactional;
  * AttackPathGraphService#buildGraph}) must resolve the execution's own injector contract in the
  * execution's own tenant, never in whatever scope the caller's request happens to span.
  *
- * <p>Deliberately NOT relying on the v1 ambient tenant for the contract read: {@code TenantContext}
- * only drives the (removed) Hibernate filter, never the v2 statement inspector.
+ * <p>The contract read does not depend on the default tenant the fixtures stamp: each row is built
+ * with its tenant named, and the scope of the transaction decides what a read can see.
  */
 @Transactional
 @WithMockUser(isAdmin = true)
@@ -78,14 +77,14 @@ class AttackPathGraphServiceExecutionDetailTenantScopeTest extends IntegrationTe
     // Two different contracts (different composite ids) sharing the SAME external id across
     // tenants, the shape #8485 describes for built-in contracts: a bare external-id lookup cannot
     // tell them apart once the scope spans both tenants.
-    TenantContext.setCurrentTenant(ownTenant.getId());
     InjectorContract ownContractToSave =
         InjectorContractFixture.createDefaultInjectorContractWithExternalId(SHARED_EXTERNAL_ID);
+    ownContractToSave.setTenant(ownTenant);
     ownContractToSave.setLabels(Map.of("en", OWN_LABEL));
     InjectorContract ownContract =
         injectorContractComposer
             .forInjectorContract(ownContractToSave)
-            .withInjector(injectorFixture.getWellKnownOaevImplantInjector())
+            .withInjector(injectorFixture.getWellKnownOaevImplantInjector(ownTenant.getId()))
             .withAttackPattern(
                 attackPatternComposer.forAttackPattern(
                     AttackPatternFixture.createAttackPatternsWithExternalId(
@@ -93,19 +92,17 @@ class AttackPathGraphServiceExecutionDetailTenantScopeTest extends IntegrationTe
             .persist()
             .get();
 
-    TenantContext.setCurrentTenant(otherTenantId);
     InjectorContract otherContract =
         InjectorContractFixture.createDefaultInjectorContractWithExternalId(SHARED_EXTERNAL_ID);
     otherContract.setTenant(new Tenant(otherTenantId));
     otherContract.setLabels(Map.of("en", OTHER_LABEL));
     injectorContractComposer
         .forInjectorContract(otherContract)
-        .withInjector(injectorFixture.getWellKnownOaevImplantInjector())
+        .withInjector(injectorFixture.getWellKnownOaevImplantInjector(otherTenantId))
         .withAttackPattern(
             attackPatternComposer.forAttackPattern(
                 AttackPatternFixture.createAttackPatternsWithExternalId("T-OTHER", otherTenantId)))
         .persist();
-    TenantContext.setCurrentTenant(ownTenant.getId());
 
     AttackPathExecution e = new AttackPathExecution();
     e.setTenant(ownTenant);
@@ -122,7 +119,6 @@ class AttackPathGraphServiceExecutionDetailTenantScopeTest extends IntegrationTe
 
   @AfterEach
   void cleanup() {
-    TenantContext.clearCurrentTenant();
     if (otherTenantId != null) {
       tenantHelper.deleteCommittedTenants(otherTenantId);
     }

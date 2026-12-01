@@ -14,7 +14,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.openaev.IntegrationTest;
 import io.openaev.authorisation.AuthorisationService;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Exercise;
@@ -103,7 +102,7 @@ class RequestScopeAuthorizationTest extends IntegrationTest {
       grant(tenantB, Capability.ACCESS_CHANNELS);
 
       // Act + Assert
-      mvc.perform(noTenantOnThread(get(TENANT_CHANNEL_URI, tenantB))).andExpect(status().isOk());
+      mvc.perform(get(TENANT_CHANNEL_URI, tenantB)).andExpect(status().isOk());
     }
 
     @Test
@@ -123,8 +122,7 @@ class RequestScopeAuthorizationTest extends IntegrationTest {
       grant(tenantB, Capability.ACCESS_CHANNELS);
 
       // Act + Assert
-      mvc.perform(noTenantOnThread(get(TENANT_CHANNEL_URI, tenantA)))
-          .andExpect(status().isForbidden());
+      mvc.perform(get(TENANT_CHANNEL_URI, tenantA)).andExpect(status().isForbidden());
     }
 
     @Test
@@ -158,13 +156,13 @@ class RequestScopeAuthorizationTest extends IntegrationTest {
       grant(tenantB, Capability.ACCESS_CHANNELS);
 
       // Act + Assert
-      mvc.perform(noTenantOnThread(get(CHANNEL_URI))).andExpect(status().isOk());
+      mvc.perform(get(CHANNEL_URI)).andExpect(status().isOk());
     }
   }
 
   /**
-   * A caller of the default tenant and of B, the ambient tenant being the default one: the rights
-   * the access check reads are the ones of the tenant the request selects, never the default
+   * A caller of the default tenant and of B, with the fixtures stamping the default tenant: the
+   * rights the access check reads are the ones of the tenant the request selects, not the default
    * tenant's.
    */
   @Nested
@@ -220,7 +218,7 @@ class RequestScopeAuthorizationTest extends IntegrationTest {
     @DisplayName("given the right only in a default tenant group should refuse with no selector")
     void given_rightOnlyInDefaultTenantGroup_should_refuseWithNoSelector() throws Exception {
       // Act + Assert
-      mvc.perform(noTenantOnThread(get(CHANNEL_URI))).andExpect(status().isForbidden());
+      mvc.perform(get(CHANNEL_URI)).andExpect(status().isForbidden());
     }
   }
 
@@ -248,7 +246,7 @@ class RequestScopeAuthorizationTest extends IntegrationTest {
       groupIn(tenantB, Grant.GRANT_TYPE.OBSERVER, scenarioId, Grant.GRANT_RESOURCE_TYPE.SCENARIO);
 
       // Act + Assert
-      mvc.perform(noTenantOnThread(get(TENANT_SCENARIO_URI + "/{scenarioId}", tenantB, scenarioId)))
+      mvc.perform(get(TENANT_SCENARIO_URI + "/{scenarioId}", tenantB, scenarioId))
           .andExpect(status().isOk());
     }
 
@@ -291,7 +289,7 @@ class RequestScopeAuthorizationTest extends IntegrationTest {
           Grant.GRANT_RESOURCE_TYPE.SCENARIO);
 
       // Act + Assert
-      mvc.perform(noTenantOnThread(get(SCENARIO_URI + "/{scenarioId}", scenarioId)))
+      mvc.perform(get(SCENARIO_URI + "/{scenarioId}", scenarioId))
           .andExpect(status().isForbidden());
     }
 
@@ -303,8 +301,7 @@ class RequestScopeAuthorizationTest extends IntegrationTest {
       groupIn(null, Grant.GRANT_TYPE.OBSERVER, scenarioId, Grant.GRANT_RESOURCE_TYPE.SCENARIO);
 
       // Act + Assert: the check passes, and the scope that names no tenant then finds no scenario
-      mvc.perform(noTenantOnThread(get(SCENARIO_URI + "/{scenarioId}", scenarioId)))
-          .andExpect(status().isNotFound());
+      mvc.perform(get(SCENARIO_URI + "/{scenarioId}", scenarioId)).andExpect(status().isNotFound());
     }
   }
 
@@ -347,18 +344,9 @@ class RequestScopeAuthorizationTest extends IntegrationTest {
 
   // -- HELPERS --
 
-  /**
-   * A request on the route that names no tenant. The fixtures leave a tenant on the test thread;
-   * production starts a request with none.
-   */
-  private MockHttpServletRequestBuilder noTenantOnThread(MockHttpServletRequestBuilder request) {
-    TenantContext.clearCurrentTenant();
-    return request;
-  }
-
   private MockHttpServletRequestBuilder selecting(
       MockHttpServletRequestBuilder request, String tenantIds) {
-    return noTenantOnThread(request).header(TENANT_IDS_HEADER, tenantIds);
+    return request.header(TENANT_IDS_HEADER, tenantIds);
   }
 
   private void grant(String tenantId, Capability capability) {
@@ -405,9 +393,8 @@ class RequestScopeAuthorizationTest extends IntegrationTest {
     entityManager.clear();
   }
 
-  /** Scopes the test transaction to one tenant, with no tenant on the thread. */
+  /** Sets the test transaction's ambient scope to one tenant. */
   private void scopeTo(String tenantId) {
-    TenantContext.clearCurrentTenant();
     DefaultTenantScopeTestListener.setAmbientScope(entityManager, tenantId);
   }
 }

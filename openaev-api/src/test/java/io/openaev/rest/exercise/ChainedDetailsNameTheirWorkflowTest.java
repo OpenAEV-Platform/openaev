@@ -8,7 +8,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.Workflow;
@@ -61,7 +60,6 @@ class ChainedDetailsNameTheirWorkflowTest extends IntegrationTest {
   }
 
   private String detail(String uri) throws Exception {
-    TenantContext.clearCurrentTenant();
     return mvc.perform(get(uri).accept(MediaType.APPLICATION_JSON))
         .andExpect(status().isOk())
         .andReturn()
