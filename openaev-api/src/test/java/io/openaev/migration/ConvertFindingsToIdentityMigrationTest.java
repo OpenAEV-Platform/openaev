@@ -284,7 +284,7 @@ class ConvertFindingsToIdentityMigrationTest extends IntegrationTest {
                     case "toString" -> "refusing connection";
                     case "hashCode" -> 0;
                     case "equals" -> call.getArgument(0) == call.getMock();
-                    default -> throw new SQLException("statement before the pacer");
+                    default -> throw new SQLException("statement before the pacer", "XX000");
                   });
       V6_20261117160000000__Convert_findings_to_identity conversion =
           new V6_20261117160000000__Convert_findings_to_identity(
