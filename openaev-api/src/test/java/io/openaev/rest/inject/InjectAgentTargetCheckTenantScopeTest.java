@@ -55,8 +55,8 @@ import org.springframework.test.web.servlet.ResultActions;
  *
  * <p>The implant callback is served on the non-prefixed {@code /api/injects/...} route: there is no
  * {@code {tenantId}} path variable, and {@code TxCtxArgumentResolver} resolves the scope from the
- * caller's memberships. A check rooted on a v1 filtered entity ({@code Agent}, {@code Inject})
- * rejects every valid callback of an agent living in a non-default tenant.
+ * caller's memberships. A check keyed on the default tenant rather than on that scope rejects every
+ * valid callback of an agent living in a non-default tenant.
  *
  * <p>The class is deliberately NOT {@code @Transactional}: the data is committed in its own tenant
  * through {@link TenantScopedTransaction}, so the request resolves its scope exactly as in

@@ -37,8 +37,8 @@ import org.springframework.transaction.annotation.Transactional;
  * AttackPathGraphService#buildGraph}) must resolve the execution's own injector contract in the
  * execution's own tenant, never in whatever scope the caller's request happens to span.
  *
- * <p>The contract read does not depend on the thread's ambient tenant: each row is built with its
- * tenant named, and the scope of the transaction decides what a read can see.
+ * <p>The contract read does not depend on the default tenant the fixtures stamp: each row is built
+ * with its tenant named, and the scope of the transaction decides what a read can see.
  */
 @Transactional
 @WithMockUser(isAdmin = true)

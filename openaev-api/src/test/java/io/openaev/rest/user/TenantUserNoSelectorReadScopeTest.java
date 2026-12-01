@@ -97,7 +97,7 @@ public class TenantUserNoSelectorReadScopeTest extends IntegrationTest {
     /**
      * The organization an answer shows: the one the target holds in the expected tenant. A caller
      * with no membership has an empty scope, where the gated organizations table reads nothing, so
-     * the answer lists the users of the ambient tenant and shows no organization.
+     * the answer lists the users of the default tenant and shows no organization.
      */
     Matcher<Object> expectedOrganization() {
       return organizationVisible

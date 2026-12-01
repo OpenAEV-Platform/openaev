@@ -44,7 +44,7 @@ import org.springframework.transaction.annotation.Transactional;
  * inspector leaves the table ungated.
  *
  * <p>Rows belonging to another tenant are seeded with a raw native INSERT carrying an explicit
- * tenant_id, never through the ambient tenant.
+ * tenant_id, not through the tenant the fixtures stamp.
  */
 @CoversTenantIsolation("autonomous_objective_templates")
 @Transactional
@@ -169,7 +169,7 @@ class AutonomousObjectiveTemplateHttpIsolationTest extends IntegrationTest {
     @Test
     @DisplayName(
         "given the X-Tenant-Ids header naming tenant B, when the gallery seeds a built-in, then it"
-            + " belongs to B and not to the ambient tenant")
+            + " belongs to B and not to the default tenant")
     void given_the_header_route_when_the_gallery_seeds_a_builtin_then_it_belongs_to_header_tenant()
         throws Exception {
       // Act

@@ -34,7 +34,7 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>Two things {@link AttackPatternKillChainPhaseIsolationTest} does not cover, and that this
  * class adds. First, the non-prefixed route: it is the only one whose scope is not the tenant in
- * the URL but the caller's whole membership set, and it carries no ambient tenant of its own.
+ * the URL but the caller's whole membership set, and it carries no single tenant of its own.
  * Second, a single attack pattern linked to one phase per tenant, with both tenants in the caller's
  * scope: the other tenant's phase passes the scope gate there, so only the correlation between the
  * phase tenant and the pattern tenant keeps it out.

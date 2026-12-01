@@ -1,7 +1,7 @@
 package io.openaev.rest.kill_chain_phase;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -41,6 +41,7 @@ class KillChainPhaseUpsertIsolationTest extends IntegrationTest {
   private static final String PHASES = "/api/kill_chain_phases";
   private static final String TENANT_PHASES = "/api/tenants/{tenantId}/kill_chain_phases";
   private static final String KILL_CHAIN = "kcp-upsert-iso";
+  private static final String NULL_TENANT_REFUSED = "null value in column \"tenant_id\"";
 
   @Autowired private MockMvc mvc;
   @Autowired private TenantIsolationTestHelper tenantHelper;
@@ -140,14 +141,14 @@ class KillChainPhaseUpsertIsolationTest extends IntegrationTest {
     // TenantWriteScopeResolver on the endpoints and the resolved write tenant in the importer. A
     // save that forgets it must fail loudly rather than silently land on some tenant, which masks
     // the missing attribution.
-    assertThrows(
-        RuntimeException.class,
-        () -> {
-          provisioningStyleWriter.saveFreshPhase("TA-PROV");
-          entityManager.flush();
-        },
-        "an unattributed write must be refused by the non-nullable tenant_id, not rescued by a"
-            + " listener");
+    assertThatThrownBy(
+            () -> {
+              provisioningStyleWriter.saveFreshPhase("TA-PROV");
+              entityManager.flush();
+            })
+        .as(
+            "an unattributed write is refused by the non-nullable tenant_id, not rescued by a listener")
+        .hasStackTraceContaining(NULL_TENANT_REFUSED);
   }
 
   private static String upsertBody(String name, String shortName, String externalId) {

@@ -861,8 +861,8 @@ public class MeApiTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "Given tenant context, user_groups should include both tenant group and platform group")
-    void given_tenantContext_should_includeTenantAndPlatformGroups() throws Exception {
+        "Given a tenant route, user_groups should include both tenant group and platform group")
+    void given_tenantRoute_should_includeTenantAndPlatformGroups() throws Exception {
       // -------- Arrange --------
       Tenant tenantX =
           tenantIsolationHelper.createTenantWithCapabilities(

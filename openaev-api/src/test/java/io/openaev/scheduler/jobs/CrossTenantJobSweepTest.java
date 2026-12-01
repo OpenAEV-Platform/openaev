@@ -25,11 +25,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * The scheduler's cross-tenant sweeps over {@code exercises}, {@code injects} and {@code scenarios}
- * reach another tenant's rows. None of the three tables carries a v1 filter, so the statement
- * inspector is their only isolation.
+ * reach another tenant's rows. The statement inspector is the only isolation of the three tables.
  *
  * <p>Each sweep runs on a bare thread, as a Quartz worker does: no transaction, no session, no
- * ambient tenant. Not {@code @Transactional}: rows are committed through JDBC in a tenant of their
+ * tenant scope. Not {@code @Transactional}: rows are committed through JDBC in a tenant of their
  * own and removed after each test. Every tenant table is gated, as in production. {@code
  * ScenarioExecutionJob} reads each tenant's scenarios in that tenant's scope, so the second
  * tenant's scenario is read and cleared in the second tenant's own pass, which the

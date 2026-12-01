@@ -167,8 +167,8 @@ class ScopeTeamsTenantTest extends IntegrationTest {
   }
 
   /**
-   * Each team and the scope rules carry the tenant the scenario relies on, then the ambient tenant
-   * is reset to the default one the request thread of the header route carries.
+   * Checks that the team of B is stored in B and that the scope rules are stored in the default
+   * tenant, the tenant of the workflow, before a request reads them.
    */
   private void armRequest() {
     assertThat(column(entityManager, "SELECT tenant_id FROM teams WHERE team_id = ?", teamInB))

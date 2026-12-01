@@ -161,8 +161,8 @@ class RequestScopeAuthorizationTest extends IntegrationTest {
   }
 
   /**
-   * A caller of the default tenant and of B, the ambient tenant being the default one: the rights
-   * the access check reads are the ones of the tenant the request selects, never the default
+   * A caller of the default tenant and of B, with the fixtures stamping the default tenant: the
+   * rights the access check reads are the ones of the tenant the request selects, not the default
    * tenant's.
    */
   @Nested
@@ -393,7 +393,7 @@ class RequestScopeAuthorizationTest extends IntegrationTest {
     entityManager.clear();
   }
 
-  /** Scopes the test transaction to one tenant, with no tenant on the thread. */
+  /** Sets the test transaction's ambient scope to one tenant. */
   private void scopeTo(String tenantId) {
     DefaultTenantScopeTestListener.setAmbientScope(entityManager, tenantId);
   }

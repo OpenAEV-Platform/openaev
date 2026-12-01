@@ -1075,9 +1075,8 @@ class TeamApiTest extends IntegrationTest {
         "Given the non-prefixed route selecting a tenant by header, should create the team in that"
             + " tenant")
     @Test
-    // Admin so the capability check, which still resolves the caller's role in the AMBIENT tenant,
-    // cannot be what this test measures; member of the default tenant too so the header selector
-    // narrows a genuinely multi-tenant caller.
+    // Admin so the capability check cannot be what this test measures; member of the default
+    // tenant too so the header selector narrows a genuinely multi-tenant caller.
     @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     void given_headerRouteSelectingTenantX_should_createTeamInTenantX() throws Exception {
       // --PREPARE--
@@ -1135,7 +1134,7 @@ class TeamApiTest extends IntegrationTest {
           .executeUpdate();
       entityManager.flush();
       entityManager.clear();
-      // The ambient default tenant owns the row while the request scope pins another tenant.
+      // The default tenant owns the row while the request scope pins another tenant.
 
       // --EXECUTE--
       int responseStatus =
@@ -1152,8 +1151,8 @@ class TeamApiTest extends IntegrationTest {
       assertEquals(
           HttpStatus.NOT_FOUND.value(),
           responseStatus,
-          "the by-id read must be keyed on the request scope, not on the ambient tenant the"
-              + " non-prefixed route never sets in production");
+          "the by-id read must be keyed on the request scope, not on the default tenant the"
+              + " fixtures stamp on the row");
     }
 
     private String persistedTenantId(String teamId) {

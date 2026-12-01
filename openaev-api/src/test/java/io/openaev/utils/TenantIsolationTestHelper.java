@@ -31,6 +31,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -233,6 +234,11 @@ public class TenantIsolationTestHelper {
    * it (each MockMvc request starts from a cleared scope anyway, see {@code
    * RequestTenantScopeTestConfiguration}).
    *
+   * <p>Pending writes are flushed before onboarding, under the caller's scope, and the onboarding
+   * inserts before the scope is restored, so no write is left for a later flush under another
+   * scope. A failure of onboarding is the one thrown; a failure to restore the scope is added to
+   * it.
+   *
    * @param name the tenant name
    * @return the persisted {@link Tenant}
    */
@@ -240,11 +246,27 @@ public class TenantIsolationTestHelper {
     String previousScope = ambientScope();
     Tenant tenant =
         TenantFixture.getTenant(name + "-" + UUID.randomUUID().toString().substring(0, 8));
-    try {
-      return tenantService.create(tenant);
-    } finally {
-      restoreScopeWith(previousScope, tenant.getId());
+    boolean inTransaction = TransactionSynchronizationManager.isActualTransactionActive();
+    if (inTransaction) {
+      // Pending fixture writes go out under the caller's scope, before onboarding narrows it
+      entityManager.flush();
     }
+    Tenant created;
+    try {
+      created = tenantService.create(tenant);
+      if (inTransaction) {
+        entityManager.flush();
+      }
+    } catch (RuntimeException | DependenciesManagerException failure) {
+      try {
+        restoreScopeWith(previousScope, tenant.getId());
+      } catch (RuntimeException restoreFailure) {
+        failure.addSuppressed(restoreFailure);
+      }
+      throw failure;
+    }
+    restoreScopeWith(previousScope, tenant.getId());
+    return created;
   }
 
   private String currentScope() {

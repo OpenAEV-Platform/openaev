@@ -49,9 +49,9 @@ public class PayloadApiSearchTest extends IntegrationTest {
 
   @BeforeAll
   void beforeAll() {
-    // @BeforeAll runs before the per-test mock-user listener sets an ambient tenant, and the
-    // listener no longer stamps an unattributed write, so this class-wide fixture stamps the
-    // default tenant explicitly on each row and saves it in the default tenant's scope.
+    // @BeforeAll runs before the per-test mock-user listener opens the test transaction's ambient
+    // scope, so this class-wide fixture stamps the default tenant explicitly on each row and saves
+    // it in the default tenant's scope.
     rowTenantScope.write(
         Tenant.DEFAULT_TENANT_UUID,
         () -> {

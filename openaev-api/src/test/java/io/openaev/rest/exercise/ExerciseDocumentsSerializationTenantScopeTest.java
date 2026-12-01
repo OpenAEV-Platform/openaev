@@ -193,7 +193,7 @@ class ExerciseDocumentsSerializationTenantScopeTest extends IntegrationTest {
   }
 
   @Nested
-  @DisplayName("Header route, ambient tenant on the default one")
+  @DisplayName("Header route, rows in the default tenant")
   class HeaderRoute {
 
     @BeforeEach

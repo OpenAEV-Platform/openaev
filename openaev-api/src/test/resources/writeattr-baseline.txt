@@ -121,8 +121,8 @@ injectors_contracts_attack_patterns DEFAULT io.openaev.rest.injector_contract.In
 # component for that tenant, and the registration creates the missing catalog rows: the collector
 # type (CollectorService.ensureCollectorTypeExists), the builtin injector
 # (InjectorService.createNewBuiltinInjector) and the phishing landing pages and email templates
-# (PhishingLandingPageService.landingPages). Those rows take their tenant from the v1 listener,
-# unset on a job thread, so they land in the default tenant while the scope is the tenant being
+# (PhishingLandingPageService.landingPages). Those rows name no tenant and a job thread has
+# none to supply, so they land in the default tenant while the scope is the tenant being
 # served. The same rows are written to the default tenant at tenant onboarding (the
 # TenantService.create lines above): the shared catalog lives in the default tenant on every path
 # today, and the job's own credential reads and writes are tenant-scoped. Retire these lines with

@@ -61,8 +61,8 @@ import org.springframework.transaction.annotation.Transactional;
  * passes on the non-prefixed route too (a non-admin of B is refused there, see {@code
  * ServiceAccountRoutesTenantTest}). Tenant A holds the same rows with the same source id, and the
  * caller is not a member of it unless a test says so. The callers of the default tenant are not
- * admins, as a tenant-unaware agent or collector. The ambient tenant of the test thread reads as
- * the default tenant, so a route that reads it answers for the default tenant.
+ * admins, as a tenant-unaware agent or collector. The fixtures stamp the default tenant, so a route
+ * that reads the default tenant rather than the request scope answers for the default tenant.
  */
 @Transactional
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)

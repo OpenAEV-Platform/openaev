@@ -82,7 +82,7 @@ import reactor.core.publisher.FluxSink;
  * </ul>
  *
  * The events are read from the recorded application events and serialized the way {@code
- * StreamService} does, with the ambient tenant of a consumer of the default tenant.
+ * StreamService} does, for a consumer whose scope is the default tenant.
  */
 @TestInstance(PER_CLASS)
 @Transactional

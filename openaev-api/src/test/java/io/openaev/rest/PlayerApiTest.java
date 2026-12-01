@@ -64,8 +64,8 @@ class PlayerApiTest extends IntegrationTest {
 
   /**
    * The player lessons routes under the simulation's tenant, the shape every player link carries.
-   * The fixtures stamp the ambient tenant on the simulation, the default one here. The non-prefixed
-   * route names no tenant, so an anonymous caller reads no simulation there.
+   * The fixtures stamp the default tenant on the simulation. The non-prefixed route names no
+   * tenant, so an anonymous caller reads no simulation there.
    */
   private static final String PLAYER_LESSONS_URI =
       TENANT_BASE_PATH + Tenant.DEFAULT_TENANT_UUID + "/player/lessons/exercise/{0}";
