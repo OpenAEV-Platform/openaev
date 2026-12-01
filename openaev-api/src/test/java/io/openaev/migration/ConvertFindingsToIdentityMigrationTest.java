@@ -3,12 +3,10 @@ package io.openaev.migration;
 import static io.openaev.database.model.Tenant.DEFAULT_TENANT_UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
-import ch.qos.logback.classic.Level;
-import ch.qos.logback.classic.Logger;
-import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
 import io.openaev.IntegrationTest;
 import io.openaev.utils.migration.WalLagPacer;
 import java.sql.Connection;
@@ -28,7 +26,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /**
@@ -272,25 +269,23 @@ class ConvertFindingsToIdentityMigrationTest extends IntegrationTest {
   class Pacing {
 
     @Test
-    @DisplayName("A batch waits on the shared WAL pacer")
-    void given_lagAboveTheBound_should_waitOnTheSharedPacerAfterABatch() throws Exception {
-      // Arrange: a bound no lag can be under, so the first wait runs into the ceiling
+    @DisplayName("Each batch waits on the shared WAL pacer")
+    void given_walk_should_awaitTheSharedPacerAfterEachBatch() throws Exception {
+      // Arrange
       seedOldFinding("1", marker + "-value", DAY_1, DAY_2);
-      ListAppender<ILoggingEvent> logs = captureLogs(WalLagPacer.class);
+      WalLagPacer pacer = mock(WalLagPacer.class);
 
+      // Act
+      connection.setAutoCommit(false);
       try {
-        // Act
-        assertTimeoutPreemptively(
-            Duration.ofSeconds(30), () -> walk(onePagePerRange, -1, Duration.ofMillis(200)));
-
-        // Assert
-        assertThat(warnings(logs))
-            .singleElement()
-            .asString()
-            .contains("findings: waited", "for the rest of the run");
+        onePagePerRange.walk(connection, pacer);
       } finally {
-        releaseLogs(logs, WalLagPacer.class);
+        connection.rollback();
+        connection.setAutoCommit(true);
       }
+
+      // Assert
+      verify(pacer, atLeastOnce()).await();
     }
   }
 
@@ -359,12 +354,12 @@ class ConvertFindingsToIdentityMigrationTest extends IntegrationTest {
   private void walk(
       V6_20261117160000000__Convert_findings_to_identity conversion,
       long walLagBoundBytes,
-      Duration waitCeiling)
+      Duration warnAfter)
       throws SQLException {
     connection.setAutoCommit(false);
     try {
       conversion.walk(
-          connection, WalLagPacer.start(connection, "findings", walLagBoundBytes, waitCeiling));
+          connection, WalLagPacer.start(connection, "findings", walLagBoundBytes, warnAfter));
     } finally {
       connection.rollback();
       connection.setAutoCommit(true);
@@ -382,32 +377,6 @@ class ConvertFindingsToIdentityMigrationTest extends IntegrationTest {
       connection.rollback();
       connection.setAutoCommit(true);
     }
-  }
-
-  // The test logging configuration logs errors alone
-  private static ListAppender<ILoggingEvent> captureLogs(Class<?> logging) {
-    ListAppender<ILoggingEvent> appender = new ListAppender<>();
-    appender.start();
-    logger(logging).setLevel(Level.WARN);
-    logger(logging).addAppender(appender);
-    return appender;
-  }
-
-  private static void releaseLogs(ListAppender<ILoggingEvent> appender, Class<?> logging) {
-    logger(logging).detachAppender(appender);
-    logger(logging).setLevel(null);
-    appender.stop();
-  }
-
-  private static Logger logger(Class<?> logging) {
-    return (Logger) LoggerFactory.getLogger(logging);
-  }
-
-  private static List<String> warnings(ListAppender<ILoggingEvent> appender) {
-    return appender.list.stream()
-        .filter(event -> event.getLevel() == Level.WARN)
-        .map(ILoggingEvent::getFormattedMessage)
-        .toList();
   }
 
   private void logUpdatesOfConvertedFindings() throws SQLException {

@@ -69,7 +69,6 @@ public class V6_20261117160000000__Convert_findings_to_identity extends BaseJava
   private static final long UNKNOWN_DENSITY_PAGES_PER_RANGE = 100;
   private static final int PAUSE_MILLIS = 50;
   private static final long WAL_LAG_BOUND_BYTES = 1_024L * 1_024 * 1_024;
-  private static final Duration WAIT_CEILING = Duration.ofMinutes(30);
   private static final Duration LOG_INTERVAL = Duration.ofMinutes(1);
 
   /**
@@ -102,7 +101,7 @@ public class V6_20261117160000000__Convert_findings_to_identity extends BaseJava
   private final int pauseMillis;
   private final long walLagBoundBytes;
   private final BatchRetry batchRetry;
-  private final Duration waitCeiling;
+  private final Duration warnAfter;
   private final TimeOrderedIds ids = new TimeOrderedIds();
 
   public V6_20261117160000000__Convert_findings_to_identity() {
@@ -116,7 +115,12 @@ public class V6_20261117160000000__Convert_findings_to_identity extends BaseJava
 
   V6_20261117160000000__Convert_findings_to_identity(
       Long pagesPerRangeOverride, int pauseMillis, long walLagBoundBytes, BatchRetry batchRetry) {
-    this(pagesPerRangeOverride, pauseMillis, walLagBoundBytes, batchRetry, WAIT_CEILING);
+    this(
+        pagesPerRangeOverride,
+        pauseMillis,
+        walLagBoundBytes,
+        batchRetry,
+        WalLagPacer.DEFAULT_WARN_AFTER);
   }
 
   V6_20261117160000000__Convert_findings_to_identity(
@@ -124,12 +128,12 @@ public class V6_20261117160000000__Convert_findings_to_identity extends BaseJava
       int pauseMillis,
       long walLagBoundBytes,
       BatchRetry batchRetry,
-      Duration waitCeiling) {
+      Duration warnAfter) {
     this.pagesPerRangeOverride = pagesPerRangeOverride;
     this.pauseMillis = pauseMillis;
     this.walLagBoundBytes = walLagBoundBytes;
     this.batchRetry = batchRetry;
-    this.waitCeiling = waitCeiling;
+    this.warnAfter = warnAfter;
   }
 
   /** {@link #UNKNOWN_DENSITY_PAGES_PER_RANGE} when the table has no statistics yet. */
@@ -196,7 +200,7 @@ public class V6_20261117160000000__Convert_findings_to_identity extends BaseJava
               + UNCONVERTED_INDEX
               + " ON findings (finding_id) WHERE finding_value_hash IS NULL");
 
-      WalLagPacer pacer = WalLagPacer.start(connection, "findings", walLagBoundBytes, waitCeiling);
+      WalLagPacer pacer = WalLagPacer.start(connection, "findings", walLagBoundBytes, warnAfter);
       walk(connection, pacer);
       drain(connection, pacer);
 
