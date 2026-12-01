@@ -22,7 +22,7 @@ public class ExpirationManagerIntegration extends Integration {
 
   @Override
   protected void innerStart() {
-    expirationManagerTenants.start(this.getTenantId());
+    expirationManagerTenants.enroll(this.getTenantId());
   }
 
   @Override
@@ -32,6 +32,6 @@ public class ExpirationManagerIntegration extends Integration {
 
   @Override
   protected void innerStop() {
-    expirationManagerTenants.stop(this.getTenantId());
+    expirationManagerTenants.withdraw(this.getTenantId());
   }
 }

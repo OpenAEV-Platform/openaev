@@ -57,12 +57,12 @@ class ExpectationsExpirationJobTest {
   class OneRound {
 
     @Test
-    @DisplayName("Expires every started tenant in its own scope and skips a stopped one")
-    void given_startedAndStoppedTenants_should_expireOnlyStartedOnes() {
+    @DisplayName("Expires every enrolled tenant in its own scope and skips a withdrawn one")
+    void given_enrolledAndWithdrawnTenants_should_expireOnlyEnrolledOnes() {
       // Arrange
-      tenants.start(TENANT_A);
-      tenants.start(TENANT_B);
-      tenants.stop(TENANT_B);
+      tenants.enroll(TENANT_A);
+      tenants.enroll(TENANT_B);
+      tenants.withdraw(TENANT_B);
 
       // Act
       job.execute(null);
@@ -78,8 +78,8 @@ class ExpectationsExpirationJobTest {
     @DisplayName("A failing tenant does not stop the expiration of the others")
     void given_failingTenant_should_expireTheOthers() {
       // Arrange
-      tenants.start(TENANT_A);
-      tenants.start(TENANT_B);
+      tenants.enroll(TENANT_A);
+      tenants.enroll(TENANT_B);
       doThrow(new RuntimeException("query timeout"))
           .when(expirationService)
           .computeExpectations(TENANT_A);

@@ -12,7 +12,7 @@ import org.quartz.Job;
 import org.quartz.JobExecutionContext;
 import org.springframework.stereotype.Component;
 
-/** Expires the pending expectations of every started tenant, one tenant after the other. */
+/** Expires the pending expectations of every enrolled tenant, one tenant after the other. */
 @Component
 @DisallowConcurrentExecution
 @RequiredArgsConstructor
@@ -27,7 +27,7 @@ public class ExpectationsExpirationJob implements Job {
 
   @Override
   public void execute(JobExecutionContext context) {
-    for (String tenantId : expirationManagerTenants.started()) {
+    for (String tenantId : expirationManagerTenants.enrolled()) {
       runInTenant(
           tenantId, () -> expectationsExpirationManagerService.computeExpectations(tenantId));
       runInTenant(
