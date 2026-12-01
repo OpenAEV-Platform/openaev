@@ -935,7 +935,7 @@ agents, the status recomputed from the visible COMPLETE traces, or `NOT_VISIBLE`
 ### Through an injector ([#9967](https://github.com/OpenAEV-Platform/openaev/issues/9967))
 
 At dispatch, an agentless inject (Nmap, Nuclei…) writes one COMPLETE `INFO` "Sent to the injector" trace per asset and sets E to their number; a trace naming a hidden asset in `execution_context_identifiers` is hidden (Chunk 4, [#9902](https://github.com/OpenAEV-Platform/openaev/issues/9902)), so a reader who misses one target gets `NOT_VISIBLE`.
-That reader also loses the global traces ("Resolved targets", the command line, the summary), whose text covers every target, in the execution details and in the stream.
+That reader also loses the global traces ("Resolved targets", the command line, the summary), whose text covers every target, from the start of the run: in the execution details, the inject JSON and the stream.
 
 > **NOTE:** agentless injects (Nmap, Nuclei…) run before this release keep showing their execution status and
 > their global execution traces to lower-clearance users, even when one of their targets is marked RED afterwards

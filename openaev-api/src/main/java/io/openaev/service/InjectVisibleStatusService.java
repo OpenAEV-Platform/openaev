@@ -41,6 +41,12 @@ public class InjectVisibleStatusService {
   public record StoredStatus(
       ExecutionStatus name, @Nullable Integer expectedAgentCount, boolean throughAgents) {}
 
+  /**
+   * The status of one inject as its reader sees it, and whether they get its global traces ({@link
+   * InjectStatusUtils#showsGlobalTraces}).
+   */
+  public record VisibleStatus(ExecutionStatus status, boolean showsGlobalTraces) {}
+
   private final ExecutionTraceRepository executionTraceRepository;
   private final StreamClearanceService streamClearanceService;
 
@@ -48,14 +54,12 @@ public class InjectVisibleStatusService {
    * The status of one inject, from the traces loaded in the reader's transaction, whose marking
    * scope hides the traces of the agents above the reader's clearance.
    */
-  public ExecutionStatus visibleStatus(InjectStatus status) {
+  public VisibleStatus visibleStatus(InjectStatus status) {
     if (!streamClearanceService.isFiltering()) {
-      return status.getName();
+      return new VisibleStatus(status.getName(), true);
     }
-    return InjectStatusUtils.visibleStatus(
-        status.getName(),
-        status.getExpectedAgentCount(),
-        throughAgents(status.getInject()),
+    boolean throughAgents = throughAgents(status.getInject());
+    List<CompleteTrace> visibleCompleteTraces =
         completeTraces(status.getTraces())
             .map(
                 trace ->
@@ -63,7 +67,14 @@ public class InjectVisibleStatusService {
                         trace.getStatus(),
                         trace.getAgent() == null ? null : trace.getAgent().getId(),
                         trace.getIdentifiers()))
-            .toList());
+            .toList();
+    ExecutionStatus visible =
+        InjectStatusUtils.visibleStatus(
+            status.getName(), status.getExpectedAgentCount(), throughAgents, visibleCompleteTraces);
+    return new VisibleStatus(
+        visible,
+        InjectStatusUtils.showsGlobalTraces(
+            visible, status.getExpectedAgentCount(), throughAgents, visibleCompleteTraces));
   }
 
   /** Whether the inject is dispatched to agents ({@code injector_contract_needs_executor}). */

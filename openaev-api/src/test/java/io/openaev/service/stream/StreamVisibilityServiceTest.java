@@ -576,6 +576,41 @@ class StreamVisibilityServiceTest {
       assertThat(redPayload.at("/inject_status/status_name").asText()).isEqualTo("EXECUTED");
     }
 
+    @Test
+    @DisplayName("a reader who misses a target gets no global trace while the injector runs")
+    void given_injectorRunningOnAHiddenAsset_should_hideItsOutputSoFar() {
+      // Arrange: the injector reported the resolved targets, its verdict is not in yet
+      ExecutionTrace resolvedTargets = new ExecutionTrace();
+      resolvedTargets.setId("trace-global");
+      resolvedTargets.setAction(ExecutionTraceAction.EXECUTION);
+      resolvedTargets.setStatus(ExecutionTraceStatus.INFO);
+      InjectStatus status = new InjectStatus();
+      status.setId("status-id");
+      status.setName(ExecutionStatus.PENDING);
+      status.setExpectedAgentCount(2);
+      status.setTraces(
+          List.of(
+              resolvedTargets, sentToInjector("sent-to-g", "g"), sentToInjector("sent-to-r", "r")));
+      Inject inject = InjectFixture.getDefaultInject();
+      inject.setInjectorContract(InjectorContractFixture.createDefaultInjectorContract());
+      inject.setId("inject-id");
+      inject.setAssets(List.of(endpoint("g"), endpoint("r")));
+      inject.setStatus(status);
+
+      // Act
+      StreamVisibility visibility = visibilityOf(inject);
+
+      // Assert
+      JsonNode amber = visibility.payloadFor(AMBER);
+      assertThat(idsAt(amber, "inject_status.status_traces", "execution_trace_id"))
+          .containsExactly("sent-to-g");
+      assertThat(amber.at("/inject_status/status_name").asText()).isEqualTo("PENDING");
+      assertThat(
+              idsAt(
+                  visibility.payloadFor(RED), "inject_status.status_traces", "execution_trace_id"))
+          .containsExactly("trace-global", "sent-to-g", "sent-to-r");
+    }
+
     private static ExecutionTrace sentToInjector(String id, String assetId) {
       ExecutionTrace trace = namingTrace(id, assetId);
       trace.setAction(ExecutionTraceAction.COMPLETE);

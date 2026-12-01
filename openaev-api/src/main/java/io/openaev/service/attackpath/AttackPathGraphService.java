@@ -371,6 +371,7 @@ public class AttackPathGraphService {
             : injectStatusRepository
                 .findByInjectId(injectId)
                 .map(injectVisibleStatusService::visibleStatus)
+                .map(InjectVisibleStatusService.VisibleStatus::status)
                 .map(Enum::name)
                 .orElse(null),
         e.getExecutedAt() == null ? null : e.getExecutedAt().toString(),
