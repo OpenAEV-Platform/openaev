@@ -8,6 +8,7 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import io.openaev.utils.migration.WalLagPacer.Clock;
+import io.openaev.utils.migration.WalLagPacer.ConnectionCheck;
 import io.openaev.utils.migration.WalLagPacer.LagSource;
 import io.openaev.utils.migration.WalLagPacer.WalLag;
 import java.sql.SQLException;
@@ -45,6 +46,10 @@ class WalLagPacerTest {
     public void sleep(Duration duration) {
       sleeps.add(duration);
       nanos += duration.toNanos();
+      if (nanos > Duration.ofHours(1).toNanos()) {
+        // A pacer that waits an hour on a virtual clock will never stop: fail instead of spinning
+        throw new AssertionError("the pacer was still waiting after a virtual hour");
+      }
     }
   }
 
@@ -83,7 +88,11 @@ class WalLagPacerTest {
   }
 
   private static WalLagPacer pacer(LagSource source, VirtualClock clock, Duration warnAfter) {
-    return new WalLagPacer("injects_statuses", source, BOUND, warnAfter, clock);
+    return new WalLagPacer("injects_statuses", source, BOUND, warnAfter, clock, () -> true);
+  }
+
+  private static WalLagPacer pacer(LagSource source, VirtualClock clock, ConnectionCheck check) {
+    return new WalLagPacer("injects_statuses", source, BOUND, WARN_AFTER, clock, check);
   }
 
   private List<ILoggingEvent> logged(Level level) {
@@ -195,7 +204,12 @@ class WalLagPacerTest {
           };
       WalLagPacer pacer =
           new WalLagPacer(
-              "injects_statuses", new ScriptedLag(2 * BOUND), BOUND, WARN_AFTER, interrupting);
+              "injects_statuses",
+              new ScriptedLag(2 * BOUND),
+              BOUND,
+              WARN_AFTER,
+              interrupting,
+              () -> true);
 
       // Act + Assert
       assertThatThrownBy(pacer::await)
@@ -313,6 +327,128 @@ class WalLagPacerTest {
           .hasMessageContaining("42501")
           .hasMessageContaining("permission denied");
       assertThat(clock.sleeps).isEmpty();
+    }
+  }
+
+  @Nested
+  @DisplayName("A dead connection")
+  class DeadConnection {
+
+    private final LagSource connectionLost =
+        () -> {
+          throw new SQLException("This connection has been closed.", "08003");
+        };
+
+    @Test
+    @DisplayName(
+        "A connection error on a connection that reports itself invalid stops the migration after"
+            + " the grace")
+    void given_connectionErrorOnADeadConnection_should_stopAfterTheGrace() {
+      // Arrange
+      VirtualClock clock = new VirtualClock();
+      WalLagPacer pacer = pacer(connectionLost, clock, () -> false);
+
+      // Act + Assert
+      assertThatThrownBy(pacer::await)
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("injects_statuses")
+          .hasMessageContaining("08003");
+      assertThat(clock.sleeps).hasSize((int) WalLagPacer.DEAD_CONNECTION_GRACE.toSeconds());
+    }
+
+    @Test
+    @DisplayName("A read that succeeds within the grace returns normally and ends the grace")
+    void given_connectionBackWithinTheGrace_should_returnNormally() {
+      // Arrange: ten failed reads on a dead connection, then a read below the bound
+      VirtualClock clock = new VirtualClock();
+      AtomicInteger reads = new AtomicInteger();
+      LagSource recovering =
+          () -> {
+            if (reads.incrementAndGet() <= 10) {
+              throw new SQLException("connection reset", "08006");
+            }
+            return new WalLag(BOUND / 2, 0);
+          };
+      WalLagPacer pacer = pacer(recovering, clock, () -> false);
+
+      // Act
+      pacer.await();
+
+      // Assert
+      assertThat(clock.sleeps).hasSize(10);
+    }
+
+    @Test
+    @DisplayName("A recovery resets the grace: the next outage gets a whole grace again")
+    void given_twoOutagesApart_should_graceEachOne() {
+      // Arrange: 20 s down, one good read, then down for good
+      VirtualClock clock = new VirtualClock();
+      AtomicInteger reads = new AtomicInteger();
+      LagSource flapping =
+          () -> {
+            int read = reads.incrementAndGet();
+            if (read == 21) {
+              return new WalLag(2 * BOUND, 0);
+            }
+            throw new SQLException("connection reset", "08006");
+          };
+      WalLagPacer pacer = pacer(flapping, clock, () -> false);
+
+      // Act + Assert: 20 s + the above-bound sleep + a whole grace, not 30 s in all
+      assertThatThrownBy(pacer::await).isInstanceOf(IllegalStateException.class);
+      assertThat(clock.sleeps)
+          .hasSize(20 + 1 + (int) WalLagPacer.DEAD_CONNECTION_GRACE.toSeconds());
+    }
+
+    @Test
+    @DisplayName("A connection error on a connection that is still valid keeps holding")
+    void given_connectionErrorOnAValidConnection_should_keepHolding() {
+      // Arrange: 100 s of errors, well past the grace
+      VirtualClock clock = new VirtualClock();
+      AtomicInteger reads = new AtomicInteger();
+      LagSource failing =
+          () -> {
+            if (reads.incrementAndGet() <= 100) {
+              throw new SQLException("connection reset", "08006");
+            }
+            return new WalLag(0, 0);
+          };
+
+      // Act
+      pacer(failing, clock, () -> true).await();
+
+      // Assert
+      assertThat(clock.sleeps).hasSize(100);
+    }
+
+    @Test
+    @DisplayName("Another transient error keeps holding without asking the connection")
+    void given_otherTransientError_should_keepHoldingWithoutTheCheck() {
+      // Arrange
+      VirtualClock clock = new VirtualClock();
+      AtomicInteger reads = new AtomicInteger();
+      AtomicInteger checks = new AtomicInteger();
+      LagSource tooManyConnections =
+          () -> {
+            if (reads.incrementAndGet() <= 100) {
+              throw new SQLException("canceling statement due to statement timeout", "57014");
+            }
+            return new WalLag(0, 0);
+          };
+
+      // Act
+      pacer(
+              tooManyConnections,
+              clock,
+              () -> {
+                checks.incrementAndGet();
+                return false;
+              })
+          .await();
+
+      // Assert
+      assertThat(clock.sleeps).hasSize(100);
+      assertThat(checks).hasValue(0);
     }
   }
 }

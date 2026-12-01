@@ -1,14 +1,17 @@
 package io.openaev.utils.migration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
+import com.zaxxer.hikari.HikariDataSource;
 import io.openaev.IntegrationTest;
 import io.openaev.utils.migration.WalLagPacer.WalLag;
 import java.sql.Connection;
+import java.sql.DriverManager;
 import java.sql.SQLException;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
@@ -73,6 +76,38 @@ class WalLagPacerDatabaseTest extends IntegrationTest {
         // Assert: one rollback for the first WAL file read, one for the lag read
         verify(connection, times(2)).rollback();
       }
+    }
+  }
+
+  @Nested
+  @DisplayName("The connection check")
+  class ConnectionCheck {
+
+    @Test
+    @DisplayName("An open connection is alive")
+    void given_openConnection_should_beAlive() throws SQLException {
+      // Arrange
+      try (Connection connection = dataSource.getConnection()) {
+        // Act + Assert
+        assertThat(WalLagPacer.isAlive(connection)).isTrue();
+      }
+    }
+
+    @Test
+    @DisplayName("A closed connection is dead, and a read on it is a connection error")
+    void given_closedConnection_should_beDead() throws SQLException {
+      // Arrange
+      // A raw driver connection, as a migration holds: the pool's closed proxy has no SQLSTATE
+      HikariDataSource pool = dataSource.unwrap(HikariDataSource.class);
+      Connection connection =
+          DriverManager.getConnection(pool.getJdbcUrl(), pool.getUsername(), pool.getPassword());
+      connection.close();
+
+      // Act + Assert
+      assertThat(WalLagPacer.isAlive(connection)).isFalse();
+      assertThatThrownBy(() -> WalLagPacer.walLag(connection, null))
+          .isInstanceOfSatisfying(
+              SQLException.class, e -> assertThat(e.getSQLState()).startsWith("08"));
     }
   }
 }
