@@ -19,11 +19,9 @@ import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.api.platform.roles.PlatformRoleApi;
 import io.openaev.architecture.CoversTenantIsolation;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
-import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.RoleRepository;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.rest.role.form.RoleInput;
@@ -126,15 +124,6 @@ class DualScopeRolesActivationTest extends IntegrationTest {
     return roleId;
   }
 
-  /**
-   * Production's thread-local when a request carries no path tenant: empty, so the default tenant.
-   * The fixtures leave a tenant on the thread, which a MockMvc call would otherwise inherit.
-   */
-  private void givenNoAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-    assertEquals(Tenant.DEFAULT_TENANT_UUID, TenantContext.getCurrentTenant());
-  }
-
   private String rawString(String sql, String argument) {
     entityManager.flush();
     return entityManager
@@ -193,7 +182,7 @@ class DualScopeRolesActivationTest extends IntegrationTest {
       // Assert
       List<String> ids = JsonPath.read(response, "$[*].role_id");
       assertThat(ids).contains(roleA).doesNotContain(roleB, PLATFORM_ADMIN_ROLE_ID);
-      verify(callerRightsInTenant, never()).loadInAmbientTenant(any());
+      verify(callerRightsInTenant, never()).loadIn(any(), any());
     }
 
     @Test
@@ -268,9 +257,6 @@ class DualScopeRolesActivationTest extends IntegrationTest {
     @Test
     @DisplayName("given_aListSelectingAByHeader_should_returnTheTenantRolesOfAOnly")
     void given_aListSelectingAByHeader_should_returnTheTenantRolesOfAOnly() throws Exception {
-      // Arrange
-      givenNoAmbientTenant();
-
       // Act
       String response =
           body(
@@ -283,15 +269,12 @@ class DualScopeRolesActivationTest extends IntegrationTest {
       // Assert
       List<String> ids = JsonPath.read(response, "$[*].role_id");
       assertThat(ids).contains(roleA).doesNotContain(roleB, PLATFORM_ADMIN_ROLE_ID);
-      verify(callerRightsInTenant, never()).loadInAmbientTenant(any());
+      verify(callerRightsInTenant, never()).loadIn(any(), any());
     }
 
     @Test
     @DisplayName("given_aCreateSelectingAByHeader_should_storeTheRoleInA")
     void given_aCreateSelectingAByHeader_should_storeTheRoleInA() throws Exception {
-      // Arrange
-      givenNoAmbientTenant();
-
       // Act
       String response =
           body(
@@ -337,7 +320,6 @@ class DualScopeRolesActivationTest extends IntegrationTest {
     void holdTheCapabilitiesInAOnly() {
       tenantHelper.grantCapabilitiesInTenant(tenantA, ROLE_CAPABILITIES);
       tenantHelper.detachCurrentUserFromTenant(tenantB);
-      givenNoAmbientTenant();
     }
 
     /**
@@ -381,11 +363,6 @@ class DualScopeRolesActivationTest extends IntegrationTest {
   @DisplayName("an admin selecting A by header on the plain route")
   class AdminSelectingAByHeader {
 
-    @BeforeEach
-    void selectAByHeader() {
-      givenNoAmbientTenant();
-    }
-
     @Test
     @DisplayName("given_aList_should_returnTheTenantRolesOfAOnly")
     void given_aList_should_returnTheTenantRolesOfAOnly() throws Exception {
@@ -401,7 +378,7 @@ class DualScopeRolesActivationTest extends IntegrationTest {
       // Assert
       List<String> ids = JsonPath.read(response, "$[*].role_id");
       assertThat(ids).contains(roleA).doesNotContain(roleB, PLATFORM_ADMIN_ROLE_ID);
-      verify(callerRightsInTenant, never()).loadInAmbientTenant(any());
+      verify(callerRightsInTenant, never()).loadIn(any(), any());
     }
 
     @Test

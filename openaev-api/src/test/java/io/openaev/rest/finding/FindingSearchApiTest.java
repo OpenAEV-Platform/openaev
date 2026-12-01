@@ -40,11 +40,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 @Transactional
-// The test profile declares no active tables, so removing the v1 @Filter would leave this suite
-// asserting an isolation nothing enforces. The list is not limited to findings because
-// @TestPropertySource REPLACES the property rather than adding to it: naming findings alone would
-// deactivate assets and asset_groups, which ARE active in production, and the suite would test less
-// than production while looking stricter.
 @DisplayName("Finding search tenant isolation tests")
 class FindingSearchApiTest extends IntegrationTest {
 
@@ -221,10 +216,9 @@ class FindingSearchApiTest extends IntegrationTest {
     }
 
     private TestData createFindingDataInTenant(String tenantId) {
-      tenantIsolationHelper.switchToTenant(tenantId, entityManager);
-
+      Tenant tenant = new Tenant(tenantId);
       EndpointComposer.Composer endpointWrapper =
-          endpointComposer.forEndpoint(EndpointFixture.createEndpoint());
+          endpointComposer.forEndpoint(EndpointFixture.createEndpoint()).withTenant(tenant);
       FindingComposer.Composer findingWrapper =
           findingComposer
               .forFinding(FindingFixture.createDefaultTextFindingWithRandomValue())
@@ -233,17 +227,20 @@ class FindingSearchApiTest extends IntegrationTest {
       InjectComposer.Composer injectWrapper =
           injectComposer
               .forInject(InjectFixture.getDefaultInject())
+              .withTenant(tenant)
               .withEndpoint(endpointWrapper)
               .withFinding(findingWrapper);
 
       ExerciseComposer.Composer simulationWrapper =
           exerciseComposer
               .forExercise(ExerciseFixture.createFinishedAttackExercise())
+              .withTenant(tenant)
               .withInject(injectWrapper);
 
       Scenario scenario =
           scenarioComposer
               .forScenario(ScenarioFixture.getScenario())
+              .withTenant(tenant)
               .withSimulation(simulationWrapper)
               .persist()
               .get();

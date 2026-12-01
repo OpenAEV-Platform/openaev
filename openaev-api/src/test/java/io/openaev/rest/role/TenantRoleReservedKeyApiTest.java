@@ -15,9 +15,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Role;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.RoleRepository;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.role.form.RoleInput;
@@ -52,13 +52,13 @@ public class TenantRoleReservedKeyApiTest extends IntegrationTest {
   /** Computes the tenant-scoped reserved id used by the service-account role in this tenant. */
   private String reservedServiceRoleId() {
     return AbstractPrivilegeService.getUUIDFromName(
-        AGENT.access().roleId(), TenantContext.getCurrentTenant());
+        AGENT.access().roleId(), Tenant.DEFAULT_TENANT_UUID);
   }
 
   /** Computes the tenant-scoped reserved id used by the STIX-processor role in this tenant. */
   private String reservedStixRoleId() {
     return AbstractPrivilegeService.getUUIDFromName(
-        OPENCTI_CONNECTOR.access().roleId(), TenantContext.getCurrentTenant());
+        OPENCTI_CONNECTOR.access().roleId(), Tenant.DEFAULT_TENANT_UUID);
   }
 
   /** Persists a role having an explicitly assigned (reserved) id. */
@@ -226,7 +226,7 @@ public class TenantRoleReservedKeyApiTest extends IntegrationTest {
               "re-converged name",
               "re-converged description",
               Set.of(Capability.AGENT_RUNTIME_ACCESS),
-              TenantContext.getCurrentTenant());
+              Tenant.DEFAULT_TENANT_UUID);
 
       // -------- Assert --------
       assertThat(updated.getId()).isEqualTo(reserved.getId());
@@ -250,7 +250,7 @@ public class TenantRoleReservedKeyApiTest extends IntegrationTest {
                       "any-name",
                       "any-desc",
                       Set.of(Capability.AGENT_RUNTIME_ACCESS),
-                      TenantContext.getCurrentTenant()))
+                      Tenant.DEFAULT_TENANT_UUID))
           .isInstanceOf(ElementNotFoundException.class);
     }
   }

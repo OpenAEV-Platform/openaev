@@ -11,7 +11,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Endpoint;
@@ -43,9 +42,7 @@ import org.springframework.test.web.servlet.MockMvc;
  * service account the platform provisions per tenant: the agent account (installer) and the catalog
  * connector account (expectation polls, endpoints). They call the non-prefixed routes with no
  * {@code X-Tenant-Ids} header. No {@code @WithMockUser}: the token is the only authenticator. The
- * accounts and the rows are committed, as the platform holds them, and removed after each test. The
- * ambient tenant of the test thread is cleared before each request and falls back to the default
- * tenant.
+ * accounts and the rows are committed, as the platform holds them, and removed after each test.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @DisplayName("Service accounts call the agent and collector routes with their bearer token")
@@ -82,7 +79,6 @@ class ServiceAccountRoutesTenantTest extends IntegrationTest {
 
   @AfterEach
   void cleanup() {
-    TenantContext.clearCurrentTenant();
     seededInjects.forEach(id -> jdbc.update("DELETE FROM injects WHERE inject_id = ?", id));
     seededAssets.forEach(id -> jdbc.update("DELETE FROM assets WHERE asset_id = ?", id));
     seededInjects.clear();
@@ -107,7 +103,6 @@ class ServiceAccountRoutesTenantTest extends IntegrationTest {
     void given_agentAccount_should_returnItsOwnInstallerToken() throws Exception {
       // Arrange
       String token = agentToken(Tenant.DEFAULT_TENANT_UUID);
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act
       String response = installer(token, INSTALLER_TOKEN_PATH);
@@ -121,7 +116,6 @@ class ServiceAccountRoutesTenantTest extends IntegrationTest {
     void given_agentAccount_should_buildTheInstallCommandWithItsOwnToken() throws Exception {
       // Arrange
       String token = agentToken(Tenant.DEFAULT_TENANT_UUID);
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act
       String command = installer(token, INSTALLER_PATH);
@@ -140,7 +134,6 @@ class ServiceAccountRoutesTenantTest extends IntegrationTest {
       String token = collectorToken(Tenant.DEFAULT_TENANT_UUID);
       Seeded ofDefault = seed(Tenant.DEFAULT_TENANT_UUID);
       Seeded ofB = seed(tenantB);
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act
       String response =
@@ -165,7 +158,6 @@ class ServiceAccountRoutesTenantTest extends IntegrationTest {
       // Arrange
       String token = collectorToken(Tenant.DEFAULT_TENANT_UUID);
       Seeded ofDefault = seed(Tenant.DEFAULT_TENANT_UUID);
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act & Assert
       mvc.perform(
@@ -192,7 +184,6 @@ class ServiceAccountRoutesTenantTest extends IntegrationTest {
         throws Exception {
       // Arrange
       String token = agentToken(tenantB);
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act
       String response = installer(token, INSTALLER_TOKEN_PATH);
@@ -208,7 +199,6 @@ class ServiceAccountRoutesTenantTest extends IntegrationTest {
       // Arrange
       String token = collectorToken(tenantB);
       Seeded ofB = seed(tenantB);
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act
       String response =
@@ -218,7 +208,6 @@ class ServiceAccountRoutesTenantTest extends IntegrationTest {
               .andReturn()
               .getResponse()
               .getContentAsString();
-      assertAmbientTenantIsTheDefaultOne();
       mvc.perform(
               get(ENDPOINT_URI + "/" + ofB.endpoint())
                   .header(HttpHeaders.AUTHORIZATION, bearer(token)))
@@ -235,7 +224,6 @@ class ServiceAccountRoutesTenantTest extends IntegrationTest {
       // Arrange
       String token = collectorToken(tenantB);
       Seeded ofB = seed(tenantB);
-      assertAmbientTenantIsTheDefaultOne();
 
       // Act
       String response =
@@ -246,7 +234,6 @@ class ServiceAccountRoutesTenantTest extends IntegrationTest {
               .andReturn()
               .getResponse()
               .getContentAsString();
-      assertAmbientTenantIsTheDefaultOne();
       mvc.perform(
               get(TENANT_ENDPOINT_URI.replace("{tenantId}", tenantB) + "/" + ofB.endpoint())
                   .header(HttpHeaders.AUTHORIZATION, bearer(token)))
@@ -369,10 +356,5 @@ class ServiceAccountRoutesTenantTest extends IntegrationTest {
         type,
         agentId);
     return id;
-  }
-
-  private static void assertAmbientTenantIsTheDefaultOne() {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 }

@@ -63,8 +63,7 @@ public interface AttackPatternRepository
   /**
    * External-id lookup scoped by the transaction alone. The caller does not name a tenant: the
    * statement inspector restricts the rows to the request's scope, which is what a read on the
-   * non-prefixed route needs (the v1 thread-local resolves to the default tenant there, so a {@code
-   * ...AndTenantId} variant would silently read nothing).
+   * non-prefixed route needs.
    */
   List<AttackPattern> findAllByExternalIdInIgnoreCase(List<String> externalIds);
 

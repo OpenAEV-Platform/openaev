@@ -18,7 +18,6 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Grant;
@@ -269,7 +268,6 @@ class GrantListFilterTenantScopeTest extends IntegrationTest {
       payload.setTenant(new Tenant(tenantOf(row)));
       String id = payloadComposer.forPayload(payload).persist().get().getId();
       grantThrough(holder, id, Grant.GRANT_RESOURCE_TYPE.PAYLOAD);
-      TenantContext.clearCurrentTenant();
 
       // Act
       Page<Payload> result =
@@ -515,13 +513,9 @@ class GrantListFilterTenantScopeTest extends IntegrationTest {
     return asJsonString(PaginationFixture.getDefault().size(100).textSearch("").build());
   }
 
-  /**
-   * The non-prefixed route naming A and B. A fixture leaves a tenant on the test thread; production
-   * starts a request with none.
-   */
+  /** The non-prefixed route naming A and B. */
   private ResultActions inBothTenants(MockHttpServletRequestBuilder request, String body)
       throws Exception {
-    TenantContext.clearCurrentTenant();
     return mvc.perform(
         request
             .header(TENANT_IDS_HEADER, tenantA + "," + tenantB)

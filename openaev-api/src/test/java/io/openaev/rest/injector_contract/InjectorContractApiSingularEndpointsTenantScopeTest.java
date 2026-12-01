@@ -9,7 +9,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.injectors.manual.ManualContract;
 import io.openaev.integration.impl.injectors.manual.ManualInjectorIntegrationFactory;
@@ -182,9 +181,7 @@ class InjectorContractApiSingularEndpointsTenantScopeTest extends IntegrationTes
   void given_headerSelectedUpdateWithNewDomain_should_createTheDomainInTheContractTenant()
       throws Exception {
     // -- ARRANGE --
-    // The ambient tenant of the non-prefixed route is the default one; the header selects the
-    // other tenant, whose copy of the contract is the one updated.
-    TenantContext.clearCurrentTenant();
+    // The header selects the other tenant, whose copy of the contract is the one updated.
     String domainName = "ic-update-domain-" + UUID.randomUUID();
     InjectorContractUpdateInput input = new InjectorContractUpdateInput();
     input.setContent("{\"fields\":[]}");

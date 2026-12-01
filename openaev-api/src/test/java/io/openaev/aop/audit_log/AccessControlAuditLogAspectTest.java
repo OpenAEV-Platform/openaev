@@ -33,7 +33,6 @@ import io.openaev.IntegrationTest;
 import io.openaev.api.groups.PlatformGroupUpdateUsersInput;
 import io.openaev.config.AuditLogProperties;
 import io.openaev.config.ShutdownService;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.audit.AuditLogContext;
 import io.openaev.database.model.Capability;
@@ -70,7 +69,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.logging.Level;
 import org.assertj.core.api.InstanceOfAssertFactories;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -217,11 +215,6 @@ class AccessControlAuditLogAspectTest extends IntegrationTest {
       tagComposer.reset();
     }
 
-    @AfterEach
-    void clearAmbientTenant() {
-      TenantContext.clearCurrentTenant();
-    }
-
     @Test
     @WithMockUser
     @DisplayName("A read refused in another tenant of the scope is audited as unauthorized")
@@ -238,8 +231,7 @@ class AccessControlAuditLogAspectTest extends IntegrationTest {
       entityManager.flush();
 
       // Act
-      MockHttpServletResponse response =
-          performWithoutAmbientTenant(get(CHANNEL_URI + "/{channelId}", channelId));
+      MockHttpServletResponse response = perform(get(CHANNEL_URI + "/{channelId}", channelId));
 
       // Assert
       assertRefusedInScope(response);
@@ -263,20 +255,15 @@ class AccessControlAuditLogAspectTest extends IntegrationTest {
       entityManager.flush();
 
       // Act
-      MockHttpServletResponse response =
-          performWithoutAmbientTenant(delete(TAG_URI + "/{tagId}", tagId).with(csrf()));
+      MockHttpServletResponse response = perform(delete(TAG_URI + "/{tagId}", tagId).with(csrf()));
 
       // Assert
       assertRefusedInScope(response);
       assertUnauthorizedEvent(ResourceType.TAG, tagId);
     }
 
-    private MockHttpServletResponse performWithoutAmbientTenant(
-        MockHttpServletRequestBuilder request) throws Exception {
-      // The non-prefixed route never sets the ambient tenant: reproduce production's empty
-      // thread-local instead of inheriting what the fixtures left on the test thread.
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.hasCurrentTenant()).as("precondition: no ambient tenant").isFalse();
+    private MockHttpServletResponse perform(MockHttpServletRequestBuilder request)
+        throws Exception {
       return mvc.perform(request).andReturn().getResponse();
     }
 

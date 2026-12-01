@@ -11,7 +11,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Document;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.DocumentRepository;
@@ -24,7 +23,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.assertj.core.api.SoftAssertions;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -70,15 +68,6 @@ class DocumentTagLinkTenantTest extends IntegrationTest {
     documentInB = saveDocumentInB();
     entityManager.flush();
     entityManager.clear();
-    // Onboarding leaves B on the test thread, while the request thread of the header route carries
-    // none: the ambient tenant must be the default one here.
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested

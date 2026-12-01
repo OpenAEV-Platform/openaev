@@ -16,13 +16,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
 import io.openaev.config.DefaultOpenAEVPrincipal;
 import io.openaev.config.OpenAEVPrincipal;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.Grant;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.ResourceType;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.InjectRepository;
 import io.openaev.service.StreamService;
@@ -113,40 +113,43 @@ class StreamServiceInjectsScopeTest extends IntegrationTest {
           "stream-injects-scope-" + id);
     }
 
-    TenantContext.setCurrentTenant(tenantB);
-    try {
-      // The rows of the tenant are written in a transaction scoped to it, as a request writes them.
-      tenantTx.execute(
-          TxCtx.forTenant(tenantB),
-          () -> {
-            Inject atomicTesting =
-                injectComposer.forInject(InjectFixture.getDefaultInject()).persist().get();
-            injectId = atomicTesting.getId();
+    // The rows of the tenant are written in a transaction scoped to it, as a request writes them.
+    tenantTx.execute(
+        TxCtx.forTenant(tenantB),
+        () -> {
+          Inject atomicTesting =
+              injectComposer
+                  .forInject(InjectFixture.getDefaultInject())
+                  .withTenant(new Tenant(tenantB))
+                  .persist()
+                  .get();
+          injectId = atomicTesting.getId();
 
-            Grant observer =
-                GrantFixture.getGrant(
-                    injectId,
-                    Grant.GRANT_RESOURCE_TYPE.ATOMIC_TESTING,
-                    Grant.GRANT_TYPE.OBSERVER,
-                    null);
-            // Empty-capability role: the read must come from the grant, so the grant query runs.
-            TenantGroupComposer.Composer group =
-                tenantGroupComposer
-                    .forGroup(TenantGroupFixture.getGroup())
-                    .withRole(tenantRoleComposer.forRole(TenantRoleFixture.getRole(Set.of())))
-                    .withGrant(grantComposer.forGrant(observer));
-            grantedUser =
-                userComposer
-                    .forUser(
-                        UserFixture.getUser(
-                            "Stream", "Observer", UUID.randomUUID() + "@unittests.invalid"))
-                    .withGroup(group)
-                    .persist()
-                    .get();
-          });
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+          Grant observer =
+              GrantFixture.getGrant(
+                  injectId,
+                  Grant.GRANT_RESOURCE_TYPE.ATOMIC_TESTING,
+                  Grant.GRANT_TYPE.OBSERVER,
+                  null);
+          // Empty-capability role: the read must come from the grant, so the grant query runs.
+          TenantGroupComposer.Composer group =
+              tenantGroupComposer
+                  .forGroup(TenantGroupFixture.getGroup())
+                  .withTenant(new Tenant(tenantB))
+                  .withRole(
+                      tenantRoleComposer
+                          .forRole(TenantRoleFixture.getRole(Set.of()))
+                          .withTenant(new Tenant(tenantB)))
+                  .withGrant(grantComposer.forGrant(observer));
+          grantedUser =
+              userComposer
+                  .forUser(
+                      UserFixture.getUser(
+                          "Stream", "Observer", UUID.randomUUID() + "@unittests.invalid"))
+                  .withGroup(group)
+                  .persist()
+                  .get();
+        });
 
     StreamService target = AopTestUtils.getUltimateTargetObject(streamService);
     @SuppressWarnings("unchecked")

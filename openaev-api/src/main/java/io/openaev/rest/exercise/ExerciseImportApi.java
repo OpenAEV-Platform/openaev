@@ -4,6 +4,7 @@ import static io.openaev.rest.exercise.ExerciseApi.EXERCISE_URI;
 import static io.openaev.rest.exercise.ExerciseApi.TENANT_EXERCISE_URI;
 
 import io.openaev.aop.AccessControl;
+import io.openaev.config.RequireTenantSelector;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.Exercise;
@@ -148,7 +149,7 @@ public class ExerciseImportApi extends RestBehavior {
       // which the importer reads InjectorContract#getFirstInjector() to attach an injector to
       // each imported inject and writes in the simulation's tenant, which must lie inside that
       // scope. The simulation itself is looked up in that scope.
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @RequestPart("file") MultipartFile file,
       @PathVariable @NotBlank final String simulationId,
       HttpServletResponse response)

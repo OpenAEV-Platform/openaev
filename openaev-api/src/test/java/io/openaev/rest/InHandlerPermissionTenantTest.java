@@ -29,7 +29,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import io.openaev.IntegrationTest;
 import io.openaev.api.groups.dto.GroupUpdateMarkingsInput;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Exercise;
@@ -86,9 +85,10 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>The caller holds the rights {@code @WithMockUser} grants in the default tenant, and is a
  * member of tenant B, where it holds only what a test grants there. The requests select B with the
- * {@code X-Tenant-Ids} header: the rows come from B while the ambient tenant stays the default one.
- * A decision taken in the ambient tenant would therefore answer with the default tenant's rights on
- * B's rows. The member contrast grants the same rights in B and expects the rows back.
+ * {@code X-Tenant-Ids} header: the rows come from B, not from the default tenant the mock user's
+ * rights are granted in. A decision keyed on the default tenant would therefore answer with the
+ * default tenant's rights on B's rows. The member contrast grants the same rights in B and expects
+ * the rows back.
  */
 @TestInstance(PER_CLASS)
 @Transactional
@@ -526,8 +526,7 @@ class InHandlerPermissionTenantTest extends IntegrationTest {
   /**
    * Scenarios are read in the scope of the request, like every active table. On the plain route
    * selecting B the scope names B alone, so the list holds B's scenarios and decides on each of
-   * them with the rights the caller holds in B, whatever it holds in the default tenant that stays
-   * the ambient one.
+   * them with the rights the caller holds in B, whatever it holds in the default tenant.
    */
   @Nested
   @DisplayName("Scenario list on the plain route")
@@ -573,8 +572,9 @@ class InHandlerPermissionTenantTest extends IntegrationTest {
   /**
    * The launch right of a re-test is decided on the inject the finding came from, so in the tenant
    * of that inject: the endpoint's own right (managing findings) is checked in the request scope,
-   * and the launch right follows the tenant of the inject whatever tenant is ambient. The caller is
-   * a member of the default tenant and of B, and holds the launch right in one of them only.
+   * and the launch right follows the tenant of the inject whatever tenant the request selects. The
+   * caller is a member of the default tenant and of B, and holds the launch right in one of them
+   * only.
    */
   @Nested
   @DisplayName("Finding re-test")
@@ -849,17 +849,11 @@ class InHandlerPermissionTenantTest extends IntegrationTest {
     Group group = TenantGroupFixture.getGroup("in-handler-" + UUID.randomUUID());
     group.setUsers(new ArrayList<>(members));
     group.setMarkings(new HashSet<>(markings));
-    // The group composer attributes the group to the ambient tenant.
-    String previousTenant = TenantContext.getCurrentTenant();
-    TenantContext.setCurrentTenant(tenantB);
-    try {
-      Group saved = tenantGroupComposer.forGroup(group).persist().get();
-      entityManager.flush();
-      clearanceCache.evictForUser(testUserHolder.get().getId());
-      return saved;
-    } finally {
-      TenantContext.setCurrentTenant(previousTenant);
-    }
+    Group saved =
+        tenantGroupComposer.forGroup(group).withTenant(new Tenant(tenantB)).persist().get();
+    entityManager.flush();
+    clearanceCache.evictForUser(testUserHolder.get().getId());
+    return saved;
   }
 
   /** An asset of B carrying the marking the caller is cleared for through its group in B. */
@@ -895,17 +889,13 @@ class InHandlerPermissionTenantTest extends IntegrationTest {
 
   /**
    * The non-prefixed route with no selector: the scope is the caller's whole membership, so the
-   * rows come from the default tenant and from B at once. The ambient tenant is cleared first:
-   * fixtures leave one on the test thread, and the request must see production's fallback to the
-   * default tenant.
+   * rows come from the default tenant and from B at once.
    */
   private MockHttpServletRequestBuilder withoutSelector(MockHttpServletRequestBuilder request) {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     return request.contentType(MediaType.APPLICATION_JSON).with(csrf());
   }
 
-  /** The same route selecting B, so the scope names B alone while the ambient tenant stays out. */
+  /** The same route selecting B, so the scope names B alone, without the default tenant. */
   private MockHttpServletRequestBuilder inB(MockHttpServletRequestBuilder request) {
     return withoutSelector(request).header(TENANT_IDS_HEADER, tenantB);
   }

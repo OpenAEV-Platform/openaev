@@ -8,7 +8,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.DocumentContext;
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.ContractOutputType;
 import io.openaev.database.model.Finding;
 import io.openaev.database.model.Inject;
@@ -82,9 +81,6 @@ class FindingAssetGroupSinkTest extends IntegrationTest {
     // tenant itself. Leaving it behind is what accumulates onboarding residue and per-tenant broker
     // queues across a run (#7873).
     tenantHelper.deleteCommittedTenants(tenantId);
-    // switchToTenant set the thread-local; it is not transactional either and would otherwise leak
-    // into whatever test runs next on this thread.
-    TenantContext.clearCurrentTenant();
   }
 
   @BeforeEach
@@ -102,8 +98,6 @@ class FindingAssetGroupSinkTest extends IntegrationTest {
               } catch (Exception e) {
                 throw new IllegalStateException(e);
               }
-              tenantHelper.switchToTenant(tenantId, entityManager);
-
               Inject inject = InjectFixture.getDefaultInject();
               inject.setTenant(new Tenant(tenantId));
               entityManager.persist(inject);

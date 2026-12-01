@@ -113,8 +113,8 @@ public class StreamService {
   private static final String CHECK_ATTACK_PATH = "attack-path";
 
   /**
-   * Resolves the per-event READ permission through the short-lived decision cache. Must be called
-   * inside {@link #inConsumerTenant}: the underlying check reads the user's rights there. Cache
+   * Resolves the per-event READ permission through the short-lived decision cache. The user is the
+   * one {@link #consumerRights} gives, whose rights are the ones of the consumer's tenant. Cache
    * misses of the same key may race and both hit the database: bounded and far cheaper than one
    * resolution per event per consumer.
    *
@@ -412,27 +412,24 @@ public class StreamService {
 
     // Resolved from a short-lived cache instead of a DB query per event per consumer,
     // which used to exhaust the connection pool while viewing busy simulations.
-    User user = resolveUser(consumer.principal().getId());
-    inConsumerTenant(consumer, () -> deliver(consumer, user, event, visibility));
+    deliver(consumer, consumerRights(consumer), event, visibility);
   }
 
   /**
-   * Runs {@code delivery} with the consumer's rights read in its tenant: the permission checks, the
-   * capabilities and grants of the user, and the user fields derived from them all read the rights
-   * of the user in that tenant. A consumer with no tenant reads them in the default tenant; the
-   * stream API names a tenant for every consumer.
+   * The consumer's user with its rights read in the tenant of the consumer: the permission checks,
+   * the capabilities and grants of the user all read the rights of the user in that tenant. A
+   * consumer with no tenant reads them in the default tenant; the stream API names a tenant for
+   * every consumer.
    */
-  private void inConsumerTenant(StreamConsumer consumer, Runnable delivery) {
-    String tenantId =
-        consumer.tenantId() != null && !consumer.tenantId().isBlank()
-            ? consumer.tenantId()
-            : Tenant.DEFAULT_TENANT_UUID;
-    permissionService.inTenant(
-        tenantId,
-        () -> {
-          delivery.run();
-          return null;
-        });
+  private User consumerRights(StreamConsumer consumer) {
+    return permissionService.rightsIn(
+        resolveUser(consumer.principal().getId()), consumerTenantOf(consumer));
+  }
+
+  private static String consumerTenantOf(StreamConsumer consumer) {
+    return consumer.tenantId() != null && !consumer.tenantId().isBlank()
+        ? consumer.tenantId()
+        : Tenant.DEFAULT_TENANT_UUID;
   }
 
   private void deliver(
@@ -498,8 +495,8 @@ public class StreamService {
    * </ul>
    *
    * When the write was made in the consumer's tenant, the groups, capabilities and flags are
-   * derived from the rights of the user in the consumer's tenant, which the caller reads there
-   * ({@link #inConsumerTenant}), and need no trim.
+   * derived from the rights of the user in the consumer's tenant, which the user is serialized
+   * with, and need no trim.
    *
    * <p>When the consumer's tenant is null, the write is never in the consumer's tenant: no id is of
    * its tenant, and {@code user_teams} and {@code user_tags} are left out, not sent empty.
@@ -511,7 +508,9 @@ public class StreamService {
     String consumerTenantId = consumer.tenantId();
     boolean writtenInConsumerTenant =
         consumerTenantId != null && consumerTenantId.equals(event.getTenantId());
-    ObjectNode data = userStreamMapper().valueToTree(user);
+    ObjectNode data =
+        userStreamMapper()
+            .valueToTree(permissionService.rightsIn(user, consumerTenantOf(consumer)));
     putIdsOfTenant(
         data, USER_TEAMS_FIELD, user.getTeams(), consumerTenantId, writtenInConsumerTenant);
     putIdsOfTenant(
@@ -640,20 +639,16 @@ public class StreamService {
           if (!event.tenantId().equals(consumer.tenantId())) {
             return;
           }
-          User user = resolveUser(consumer.principal().getId());
           // The read check resolves the simulation and the user's grants in the consumer's tenant.
-          inConsumerTenant(
+          User user = consumerRights(consumer);
+          if (hasReadPermission(
               consumer,
-              () -> {
-                if (hasReadPermission(
-                    consumer,
-                    event.simulationId(),
-                    ResourceType.SIMULATION,
-                    CHECK_ATTACK_PATH,
-                    () -> attackPathAccessControl.canRead(user, event.simulationId()))) {
-                  consumer.fluxSink().next(message);
-                }
-              });
+              event.simulationId(),
+              ResourceType.SIMULATION,
+              CHECK_ATTACK_PATH,
+              () -> attackPathAccessControl.canRead(user, event.simulationId()))) {
+            consumer.fluxSink().next(message);
+          }
         });
   }
 

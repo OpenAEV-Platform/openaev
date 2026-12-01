@@ -1,10 +1,10 @@
 package io.openaev.utils.fixtures.composers;
 
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Challenge;
 import io.openaev.database.model.Document;
 import io.openaev.database.model.Executable;
 import io.openaev.database.model.Tag;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.DocumentRepository;
 import io.openaev.service.FileService;
 import io.openaev.utils.fixtures.files.BaseFile;
@@ -24,7 +24,7 @@ public class DocumentComposer extends ComposerBase<Document> {
   @Autowired private DocumentRepository documentRepository;
   @Autowired private FileService fileService;
 
-  public class Composer extends InnerComposerBase<Document> {
+  public class Composer extends TenantInnerComposerBase<Document> {
 
     private final Document document;
     private BaseFile<?> companionFile = null;
@@ -34,6 +34,11 @@ public class DocumentComposer extends ComposerBase<Document> {
 
     public Composer(Document document) {
       this.document = document;
+    }
+
+    public Composer withTenant(Tenant tenant) {
+      chooseTenant(tenant);
+      return this;
     }
 
     public Composer withTag(TagComposer.Composer tagComposer) {
@@ -81,12 +86,11 @@ public class DocumentComposer extends ComposerBase<Document> {
         try (ByteArrayInputStream bais =
             new ByteArrayInputStream(companionFile.getContentBytes())) {
           MultipartFile mmf = new MockMultipartFile(document.getTarget(), bais.readAllBytes());
-          // The object goes under the tenant the row is saved in: its own, or the one the
-          // listener stamps from the thread.
+          // The object goes under the tenant the row is saved in: its own, or the default one.
           String tenantId =
               document.getTenant() != null
                   ? document.getTenant().getId()
-                  : TenantContext.getCurrentTenant();
+                  : Tenant.DEFAULT_TENANT_UUID;
           fileService.uploadFile(
               tenantId,
               document.getTarget(),

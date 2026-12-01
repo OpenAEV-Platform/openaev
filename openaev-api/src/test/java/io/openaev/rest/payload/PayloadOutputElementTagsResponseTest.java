@@ -16,7 +16,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.repository.AttackPatternRepository;
@@ -105,7 +104,6 @@ class PayloadOutputElementTagsResponseTest extends IntegrationTest {
 
   @AfterEach
   void cleanup() {
-    TenantContext.clearCurrentTenant();
     tenantHelper.deleteCommittedTenants(tenant, otherTenant);
   }
 
@@ -294,11 +292,6 @@ class PayloadOutputElementTagsResponseTest extends IntegrationTest {
   }
 
   private <T> T inScope(String tenantId, Supplier<T> work) {
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      return tenantTx.execute(TxCtx.forTenant(tenantId), work);
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    return tenantTx.execute(TxCtx.forTenant(tenantId), work);
   }
 }

@@ -16,7 +16,6 @@ import io.openaev.IntegrationTest;
 import io.openaev.api.autonomous.AutonomousRunApi;
 import io.openaev.api.chaining.dto.WorkflowConfigurationInput;
 import io.openaev.api.chaining.dto.WorkflowScopeRuleInput;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Asset;
@@ -511,17 +510,13 @@ class ScopeRuleIdLookupTenantTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName(
-        "given a thread tenant B when rules of a workflow of A name an object of B then no rule"
-            + " carries a name")
+    @DisplayName("given rules of a workflow of A naming an object of B then no rule carries a name")
     void given_rulesNamingObjectsOfAnotherTenant_should_snapshotNoName() {
       // Arrange
-      // The configuration route is tenant-prefixed, so its scope is the workflow tenant alone; the
-      // thread tenant names the tenant of the objects, the one a label must not come from: a
-      // lookup that reads the thread finds the objects of B and labels them.
+      // The configuration route is tenant-prefixed, so its scope is the workflow tenant alone: a
+      // label must not come from the tenant of the named objects.
       String workflow = seedWorkflowOfTenantA();
       tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(tenantA));
-      TenantContext.setCurrentTenant(tenantB);
 
       // Act: an allowlisted group of another tenant refuses the whole update when the scope is
       // realigned ("Asset group not found"), so the group source is left out of this input.

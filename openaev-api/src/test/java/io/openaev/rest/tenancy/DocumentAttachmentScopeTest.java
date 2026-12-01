@@ -10,7 +10,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Article;
@@ -22,6 +21,7 @@ import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectDocument;
 import io.openaev.database.model.Injection;
+import io.openaev.database.model.Injector;
 import io.openaev.database.model.Tenant;
 import io.openaev.execution.ExecutableInject;
 import io.openaev.executors.InjectorContext;
@@ -37,6 +37,7 @@ import io.openaev.utils.fixtures.DocumentFixture;
 import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.InjectFixture;
 import io.openaev.utils.fixtures.InjectorContractFixture;
+import io.openaev.utils.fixtures.InjectorFixture;
 import io.openaev.utils.fixtures.composers.DocumentComposer;
 import io.openaev.utils.fixtures.composers.InjectComposer;
 import io.openaev.utils.fixtures.composers.InjectorContractComposer;
@@ -137,7 +138,6 @@ class DocumentAttachmentScopeTest extends IntegrationTest {
     committedRows.clear();
     tenantHelper.deleteCommittedTenants(createdTenants.toArray(new String[0]));
     createdTenants.clear();
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -312,8 +312,6 @@ class DocumentAttachmentScopeTest extends IntegrationTest {
             throws Exception {
       // -- Arrange --
       ExportableInject exportable = buildExportableInject(false);
-      TenantContext.clearCurrentTenant();
-      assertEquals(Tenant.DEFAULT_TENANT_UUID, TenantContext.getCurrentTenant());
 
       // -- Act --
       byte[] zip =
@@ -390,15 +388,12 @@ class DocumentAttachmentScopeTest extends IntegrationTest {
         given_a_caller_scoped_to_both_tenants_when_a_player_downloads_the_cross_tenant_document_then_the_owning_tenant_check_refuses_it()
             throws Exception {
       // -- Arrange --
-      // The header route resolves the exercise under the ambient tenant, the default one there, so
-      // the parent lives in the default tenant; the caller selects both tenants, so the scoped read
+      // The parent lives in the default tenant; the caller selects both tenants, so the scoped read
       // of the article documents does return B's row and only the exercise's tenant refuses it.
       tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
       String inScopeId = seedDocumentInTenant(DEFAULT_TENANT, "in-scope".getBytes());
       String crossTenantId = seedDocumentInTenant(tenantB, "cross-tenant".getBytes());
       String exerciseId = seedExerciseWithArticle(DEFAULT_TENANT, inScopeId, crossTenantId);
-      TenantContext.clearCurrentTenant();
-      assertEquals(DEFAULT_TENANT, TenantContext.getCurrentTenant());
 
       // -- Act & Assert --
       mvc.perform(
@@ -458,21 +453,25 @@ class DocumentAttachmentScopeTest extends IntegrationTest {
     // Build the inject (and its same-tenant attachment) under a tenant the caller is a member of,
     // so the prefixed export route authorises and the same-tenant attachment resolves under it.
     String tenantA = createTenant("attach-export-a");
-    tenantHelper.switchToTenant(tenantA, entityManager);
     PlainTextFile inScopeFile =
         new PlainTextFile("attach-export-" + UUID.randomUUID(), UUID.randomUUID() + ".txt");
     Document inScopeDocument = DocumentFixture.getDocument(inScopeFile);
-    // documents is v2-active: the fixture stamps the default tenant, so attribute the in-scope
-    // attachment to tenantA explicitly instead of relying on the removed listener + switchToTenant.
+    // documents is v2-active: the fixture stamps the default tenant, so the in-scope attachment
+    // is attributed to tenantA explicitly.
     inScopeDocument.setTenant(new Tenant(tenantA));
     DocumentComposer.Composer inScopeDoc =
         documentComposer.forDocument(inScopeDocument).withInMemoryFile(inScopeFile);
+    Injector injector = InjectorFixture.createDefaultPayloadInjector();
+    injector.setTenantId(tenantA);
     Inject inject =
         injectComposer
             .forInject(InjectFixture.getDefaultInject())
+            .withTenant(new Tenant(tenantA))
             .withInjectorContract(
-                injectorContractComposer.forInjectorContract(
-                    InjectorContractFixture.createDefaultInjectorContract()))
+                injectorContractComposer
+                    .forInjectorContract(InjectorContractFixture.createDefaultInjectorContract())
+                    .withTenant(new Tenant(tenantA))
+                    .withInjector(injector))
             .withDocument(inScopeDoc)
             .persist()
             .get();

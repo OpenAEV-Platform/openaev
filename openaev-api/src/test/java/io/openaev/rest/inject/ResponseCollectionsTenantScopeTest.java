@@ -15,7 +15,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Document;
@@ -124,7 +123,6 @@ class ResponseCollectionsTenantScopeTest extends IntegrationTest {
                 + " (SELECT scenario_id FROM scenarios WHERE tenant_id = ?)",
             tenantId);
     tenantHelper.deleteCommittedTenants(tenantId, otherTenantId);
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -579,21 +577,13 @@ class ResponseCollectionsTenantScopeTest extends IntegrationTest {
     return composer;
   }
 
-  /**
-   * Runs the work in a committed transaction scoped to the test tenant. The composers read the v1
-   * thread-local tenant to attribute some rows, so it is set too.
-   */
+  /** Runs the work in a committed transaction scoped to the test tenant. */
   private <T> T inTenant(Supplier<T> work) {
     return inTenant(tenantId, work);
   }
 
   private <T> T inTenant(String tenant, Supplier<T> work) {
-    TenantContext.setCurrentTenant(tenant);
-    try {
-      return tenantTx.execute(TxCtx.forTenant(tenant), work);
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    return tenantTx.execute(TxCtx.forTenant(tenant), work);
   }
 
   // -- CALLS --

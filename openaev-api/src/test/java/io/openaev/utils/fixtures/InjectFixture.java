@@ -7,7 +7,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.injectors.challenge.model.ChallengeContent;
 import io.openaev.rest.atomic_testing.form.AtomicTestingInput;
@@ -192,12 +191,12 @@ public class InjectFixture {
 
   /**
    * An inject carries the tenant of its parent row. A fixture knows no parent, so it takes the
-   * tenant of the test thread; a test that attaches the inject to a row of another tenant sets that
-   * tenant on the inject.
+   * default tenant; a test that attaches the inject to a row of another tenant sets that tenant on
+   * the inject.
    */
   private static Inject newInject() {
     Inject inject = new Inject();
-    inject.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+    inject.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     return inject;
   }
 }

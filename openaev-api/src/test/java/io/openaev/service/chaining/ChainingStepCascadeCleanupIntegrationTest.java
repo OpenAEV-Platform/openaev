@@ -133,9 +133,9 @@ class ChainingStepCascadeCleanupIntegrationTest extends IntegrationTest {
   }
 
   @Test
-  @DisplayName("Deleting by id takes the tenant from its argument, not from the ambient tenant")
-  void given_contractDeletedByIdForAnotherTenant_should_leaveTheAmbientTenantCopyAndItsSteps() {
-    // Arrange: the fixture lives in the default tenant, which is also the ambient one
+  @DisplayName("Deleting by id takes the tenant from its argument, not from the default tenant")
+  void given_contractDeletedByIdForAnotherTenant_should_leaveTheDefaultTenantCopyAndItsSteps() {
+    // Arrange: the fixture lives in the default tenant, which the fixtures stamp
     Fixture fixture = persistContractAndScenarioSteps();
     String otherTenantId = "other-tenant-" + UUID.randomUUID();
 
@@ -149,7 +149,7 @@ class ChainingStepCascadeCleanupIntegrationTest extends IntegrationTest {
         injectorContractRepository
             .findById(new InjectorContractId(fixture.contractId(), Tenant.DEFAULT_TENANT_UUID))
             .isPresent(),
-        "the contract of the ambient tenant is not the one the request names");
+        "the contract of the default tenant is not the one the request names");
     Assertions.assertTrue(
         stepRepository.findById(fixture.templateStepId()).isPresent(),
         "the sweep of the step templates follows the tenant of the request too");
@@ -158,7 +158,7 @@ class ChainingStepCascadeCleanupIntegrationTest extends IntegrationTest {
   @Test
   @DisplayName("Deleting a contract entity takes its tenant from the entity")
   void given_contractEntityWithoutTenant_should_refuseTheDelete() {
-    // Arrange: the ambient tenant is the default one, and the contract names none
+    // Arrange: the contract names no tenant
     InjectorContract contractWithoutTenant = new InjectorContract();
     contractWithoutTenant.setId(UUID.randomUUID().toString());
 

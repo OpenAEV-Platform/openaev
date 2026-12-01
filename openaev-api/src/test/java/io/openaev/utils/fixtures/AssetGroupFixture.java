@@ -1,6 +1,5 @@
 package io.openaev.utils.fixtures;
 
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Asset;
 import io.openaev.database.model.AssetGroup;
 import io.openaev.database.model.Filters;
@@ -15,11 +14,9 @@ public class AssetGroupFixture {
     AssetGroup assetGroup = new AssetGroup();
     assetGroup.setName(name);
     assetGroup.setDescription("An asset group");
-    // asset_groups is tenant-active: stamp the tenant explicitly here rather than leaving every
-    // call site to remember it. TenantContext.getCurrentTenant() never throws (it defaults to
-    // Tenant.DEFAULT_TENANT_UUID), so this is safe even outside a request context. Same shape as
-    // SecurityCoverageFixture, the other activated entity that carries no listener.
-    assetGroup.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+    // asset_groups is tenant-active: the row is stamped with the default tenant, and a test that
+    // needs another tenant sets it on the result.
+    assetGroup.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     return assetGroup;
   }
 

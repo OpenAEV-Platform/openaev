@@ -8,7 +8,6 @@ import static io.openaev.rest.scenario.ScenarioApi.SCENARIO_URI;
 import static io.openaev.rest.scenario.ScenarioApi.TENANT_SCENARIO_URI;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.hasItem;
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -16,8 +15,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
-import io.openaev.database.model.Tenant;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.ArrayList;
@@ -43,11 +40,9 @@ import org.springframework.test.web.servlet.ResultActions;
  * documents} and {@code tags} active the arrays come back empty although the links exist. The
  * associations must be initialized inside the scoped transaction.
  *
- * <p>On the non-prefixed route with {@code X-Tenant-Ids} the ambient tenant stays on the default
- * one while the request scope is the selected tenant. The links still serialize: {@code documents}
- * and {@code tags} follow the request scope, and the entity-level tenant filter on {@code Exercise}
- * and {@code Scenario} does not apply to the initialization of a collection, which only carries the
- * filters declared on the collection itself.
+ * <p>On the non-prefixed route with {@code X-Tenant-Ids} the request scope is the selected tenant
+ * while the fixtures stamp the default tenant. The links serialize: {@code documents} and {@code
+ * tags} follow the request scope.
  *
  * <p>The class is deliberately NOT {@code @Transactional}: a rolled-back test transaction never
  * commits, so the scope would still be set during serialization and mask the failure. Rows are
@@ -254,7 +249,7 @@ class DocumentSerializationTenantScopeTest extends IntegrationTest {
   }
 
   @Nested
-  @DisplayName("Header route, ambient tenant on the default one")
+  @DisplayName("Header route, rows in the default tenant")
   class HeaderRoute {
 
     @Test
@@ -262,13 +257,6 @@ class DocumentSerializationTenantScopeTest extends IntegrationTest {
         "given a linked document when read by id through the header route then its three link"
             + " arrays are filled")
     void given_linkedDocument_should_serializeLinksOnReadThroughHeader() throws Exception {
-      // -- Arrange --
-      // The tenant fixtures leave a tenant on the test thread; the request thread of the header
-      // route carries none, so the ambient tenant falls back to the default one while the request
-      // scope is the document's tenant, and the two disagree for the whole request.
-      TenantContext.clearCurrentTenant();
-      assertEquals(Tenant.DEFAULT_TENANT_UUID, TenantContext.getCurrentTenant());
-
       // -- Act & Assert --
       assertLinksSerialized(
           mvc.perform(
@@ -281,10 +269,6 @@ class DocumentSerializationTenantScopeTest extends IntegrationTest {
         "given a tagged document when its tags are read through the header route then the tag is"
             + " serialized")
     void given_taggedDocument_should_serializeTagsOnTagsReadThroughHeader() throws Exception {
-      // -- Arrange --
-      TenantContext.clearCurrentTenant();
-      assertEquals(Tenant.DEFAULT_TENANT_UUID, TenantContext.getCurrentTenant());
-
       // -- Act & Assert --
       mvc.perform(
               get(DOCUMENT_API + "/{documentId}/tags", documentId).header(TENANT_HEADER, tenant))
@@ -300,8 +284,6 @@ class DocumentSerializationTenantScopeTest extends IntegrationTest {
         throws Exception {
       // -- Arrange --
       seedArticleWithDocument(null, exerciseId);
-      TenantContext.clearCurrentTenant();
-      assertEquals(Tenant.DEFAULT_TENANT_UUID, TenantContext.getCurrentTenant());
 
       // -- Act & Assert --
       assertLinksSerialized(
@@ -319,8 +301,6 @@ class DocumentSerializationTenantScopeTest extends IntegrationTest {
         throws Exception {
       // -- Arrange --
       seedArticleWithDocument(scenarioId, null);
-      TenantContext.clearCurrentTenant();
-      assertEquals(Tenant.DEFAULT_TENANT_UUID, TenantContext.getCurrentTenant());
 
       // -- Act & Assert --
       assertLinksSerialized(

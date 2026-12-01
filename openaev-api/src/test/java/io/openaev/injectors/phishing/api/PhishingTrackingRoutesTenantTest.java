@@ -53,10 +53,10 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 /**
  * The public phishing routes an anonymous browser calls take the tenant of the tracking row from
- * the request, never from the ambient tenant: the {@code tenantId} path segment on the tracking
- * routes, the token's own tenant on the hosted routes. Each tenant holds a recipient player of a
- * team, the three step expectations of the player and of the team, a landing page that captures the
- * submitted data, and a second tracking row whose inject is to be read from its chaining step. No
+ * the request, not the default tenant: the {@code tenantId} path segment on the tracking routes,
+ * the token's own tenant on the hosted routes. Each tenant holds a recipient player of a team, the
+ * three step expectations of the player and of the team, a landing page that captures the submitted
+ * data, and a second tracking row whose inject is to be read from its chaining step. No
  * {@code @WithMockUser}: the token is the only authenticator.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -372,6 +372,41 @@ class PhishingTrackingRoutesTenantTest extends IntegrationTest {
                         ? hostname
                         : "unknown-" + UUID.randomUUID() + ".example.test");
       };
+    }
+  }
+
+  @Nested
+  @DisplayName("Connections held by the tracking routes")
+  class TrackingRouteConnections {
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"open", "click", "page", "submit"})
+    @DisplayName("given a known token, should hold one connection at a time")
+    void given_knownToken_should_holdOneConnectionAtATime(String route) throws Exception {
+      // Arrange: a landing page that captures nothing, so the submission writes the tracking row
+      // only
+      jdbc.update(
+          "UPDATE phishing_landing_pages SET phishing_landing_page_capture_submitted_data = false"
+              + " WHERE tenant_id = ?",
+          b.tenant());
+      MockHttpServletRequestBuilder request =
+          switch (route) {
+            case "open" -> tracking("/o/{token}", b.tenant(), b.token());
+            case "click" -> tracking("/c/{token}", b.tenant(), b.token());
+            case "page" -> tracking("/page/{token}", b.tenant(), b.token());
+            default ->
+                post(PHISHING_TRACKING_URI + "/{tenantId}/s/{token}", b.tenant(), b.token())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(CREDENTIALS);
+          };
+      ConnectionWatchTestConfig.reset();
+
+      // Act
+      mvc.perform(request.header("User-Agent", HUMAN_USER_AGENT))
+          .andExpect(result -> assertThat(result.getResponse().getStatus()).isIn(200, 302));
+
+      // Assert
+      assertThat(ConnectionWatchTestConfig.peakOnThisThread()).isEqualTo(1);
     }
   }
 

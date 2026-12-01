@@ -12,10 +12,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.AttackPatternRepository;
 import io.openaev.database.repository.EndpointRepository;
 import io.openaev.engine.EngineContext;
@@ -89,7 +89,7 @@ class DashboardApiTest extends IntegrationTest {
    * those requests need.
    */
   private void scopeToAmbientTenant() {
-    tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(TenantContext.getCurrentTenant()));
+    tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID));
   }
 
   /**
@@ -129,7 +129,7 @@ class DashboardApiTest extends IntegrationTest {
     // TenantIsolationTestHelper#attachCurrentUserToTenant), so the engine read's TxCtx would
     // resolve to missing() and every widget query below would see nothing. Every fixture in this
     // class is stamped with the ambient default tenant, so grant real membership there.
-    tenantIsolationHelper.attachCurrentUserToTenant(TenantContext.getCurrentTenant());
+    tenantIsolationHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);
   }
 
   @Nested
@@ -1351,7 +1351,7 @@ class DashboardApiTest extends IntegrationTest {
     @Test
     @DisplayName("Given security coverage widget should return list of inject expectations")
     void given_securityCoverageWidget_should_returnListOfInjectExpectations() throws Exception {
-      String tenantId = TenantContext.getCurrentTenant();
+      String tenantId = Tenant.DEFAULT_TENANT_UUID;
       AttackPattern attackPattern1 =
           attackPatternRepository.save(AttackPatternFixture.createDefaultAttackPattern(tenantId));
       AttackPattern attackPattern2 =

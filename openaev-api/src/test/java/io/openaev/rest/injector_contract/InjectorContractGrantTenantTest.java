@@ -14,7 +14,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Grant;
 import io.openaev.database.model.Group;
 import io.openaev.database.model.Tenant;
@@ -262,19 +261,14 @@ class InjectorContractGrantTenantTest extends IntegrationTest {
   // -- Helpers --
 
   private void grantThroughTenantGroup(Tenant tenant, Grant.GRANT_TYPE grantType) {
-    String previous = TenantContext.getCurrentTenant();
-    TenantContext.setCurrentTenant(tenant.getId());
-    try {
-      Group group = TenantGroupFixture.getGroup("Grant holders " + tenant.getName());
-      group.setUsers(new ArrayList<>(List.of(testUserHolder.get())));
-      tenantGroupComposer
-          .forGroup(group)
-          .withGrant(
-              grantComposer.forGrant(GrantFixture.getGrantForThreatArsenal(CONTRACT, grantType)))
-          .persist();
-    } finally {
-      TenantContext.setCurrentTenant(previous);
-    }
+    Group group = TenantGroupFixture.getGroup("Grant holders " + tenant.getName());
+    group.setUsers(new ArrayList<>(List.of(testUserHolder.get())));
+    tenantGroupComposer
+        .forGroup(group)
+        .withTenant(tenant)
+        .withGrant(
+            grantComposer.forGrant(GrantFixture.getGrantForThreatArsenal(CONTRACT, grantType)))
+        .persist();
     reloadCurrentUser();
   }
 

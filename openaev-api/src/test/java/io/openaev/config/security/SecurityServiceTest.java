@@ -261,10 +261,8 @@ class SecurityServiceTest extends IntegrationTest {
   /**
    * The group part of the login reaches no ambient v2 scope of its own: {@code @WithoutTenantScope}
    * strips the test's default ambient scope so the transaction carries none at all, the way a
-   * production SSO callback does, while fixture setup still runs under the v1 ambient tenant {@code
-   * DefaultTenantExtension} sets regardless (every {@code groups} read it does is through the
-   * v1-unfiltered {@code Group} entity, not the inspector). Before the fix, every one of these
-   * reads a {@code groups} row of an active table with no scope and fails closed.
+   * production SSO callback does. Before the fix, every one of these reads a {@code groups} row of
+   * an active table with no scope and fails closed.
    */
   @Nested
   @WithoutTenantScope

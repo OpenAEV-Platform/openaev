@@ -13,9 +13,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Grant;
 import io.openaev.database.model.Group;
+import io.openaev.database.model.Injector;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.Tenant;
@@ -23,6 +23,7 @@ import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.GrantFixture;
 import io.openaev.utils.fixtures.InjectorContractFixture;
+import io.openaev.utils.fixtures.InjectorFixture;
 import io.openaev.utils.fixtures.ScenarioFixture;
 import io.openaev.utils.fixtures.TenantGroupFixture;
 import io.openaev.utils.fixtures.composers.GrantComposer;
@@ -37,8 +38,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.function.Supplier;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -99,11 +98,6 @@ class GrantTenantRegularPathTest extends IntegrationTest {
     injectorContractComposer.reset();
     tenantB = tenantHelper.createTenantWithCurrentUser("grant-regular-path-b").getId();
     tenantHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);
-  }
-
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -196,12 +190,9 @@ class GrantTenantRegularPathTest extends IntegrationTest {
   }
 
   /**
-   * Contrast case: the same grant, held through a platform group instead of a tenant group of B.
-   * Injector contracts cannot show this contrast on the regular route: {@code injectors_contracts}
-   * is a v1 table, so its read is hidden by the Hibernate {@code tenantFilter} on the ambient
-   * (default) tenant regardless of the grant, which is unrelated to this rule. Autonomous runs are
-   * v2-active, so their read is governed by the request's {@code TxCtx} scope, which names B on
-   * both the header and the no-selector case, and by the grant check alone.
+   * Contrast case: the same grant, held through a platform group rather than a tenant group of B.
+   * The read of an autonomous run is governed by the request's {@code TxCtx} scope, which names B
+   * on both the header and the no-selector case, and by the grant check alone.
    */
   @Nested
   @DisplayName("An autonomous run of B bound to a scenario granted through a platform group")
@@ -260,17 +251,20 @@ class GrantTenantRegularPathTest extends IntegrationTest {
   }
 
   private String createContractInTenantB(String label) {
-    TenantContext.setCurrentTenant(tenantB);
-    try {
-      InjectorContract contract = InjectorContractFixture.createDefaultInjectorContract();
-      contract.setLabels(Map.of("en", label));
-      String contractId =
-          injectorContractComposer.forInjectorContract(contract).persist().get().getId();
-      entityManager.flush();
-      return contractId;
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    InjectorContract contract = InjectorContractFixture.createDefaultInjectorContract();
+    contract.setLabels(Map.of("en", label));
+    Injector injector = InjectorFixture.createDefaultPayloadInjector();
+    injector.setTenantId(tenantB);
+    String contractId =
+        injectorContractComposer
+            .forInjectorContract(contract)
+            .withTenant(new Tenant(tenantB))
+            .withInjector(injector)
+            .persist()
+            .get()
+            .getId();
+    entityManager.flush();
+    return contractId;
   }
 
   private String grantedScenario() {
@@ -292,29 +286,22 @@ class GrantTenantRegularPathTest extends IntegrationTest {
   }
 
   private Scenario createScenarioInTenantB() {
-    return inTenantB(
-        () -> scenarioComposer.forScenario(ScenarioFixture.getScenario()).persist().get());
-  }
-
-  private <T> T inTenantB(Supplier<T> work) {
-    TenantContext.setCurrentTenant(tenantB);
-    try {
-      return work.get();
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    return scenarioComposer
+        .forScenario(ScenarioFixture.getScenario())
+        .withTenant(new Tenant(tenantB))
+        .persist()
+        .get();
   }
 
   private void grantThroughTenantBGroup(Grant grant) {
-    TenantContext.setCurrentTenant(tenantB);
-    try {
-      Group group = TenantGroupFixture.getGroup("Grant holders B");
-      group.setUsers(new ArrayList<>(List.of(testUserHolder.get())));
-      tenantGroupComposer.forGroup(group).withGrant(grantComposer.forGrant(grant)).persist();
-      entityManager.flush();
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    Group group = TenantGroupFixture.getGroup("Grant holders B");
+    group.setUsers(new ArrayList<>(List.of(testUserHolder.get())));
+    tenantGroupComposer
+        .forGroup(group)
+        .withTenant(new Tenant(tenantB))
+        .withGrant(grantComposer.forGrant(grant))
+        .persist();
+    entityManager.flush();
     reloadCurrentUser();
   }
 
@@ -325,21 +312,14 @@ class GrantTenantRegularPathTest extends IntegrationTest {
   }
 
   private MockHttpServletRequestBuilder nonPrefixedWithHeader(String uri, String id) {
-    // The non-prefixed route never sets the ambient tenant: reproduce production's empty
-    // thread-local instead of inheriting what the fixtures left on the test thread.
-    TenantContext.clearCurrentTenant();
-    assertFalse(TenantContext.hasCurrentTenant(), "precondition: no ambient tenant");
     return get(uri, id).header(TENANT_IDS_HEADER, tenantB);
   }
 
   private MockHttpServletRequestBuilder nonPrefixedNoHeader(String uri, String id) {
-    TenantContext.clearCurrentTenant();
-    assertFalse(TenantContext.hasCurrentTenant(), "precondition: no ambient tenant");
     return get(uri, id);
   }
 
   private MockHttpServletRequestBuilder prefixed(String uri, String id) {
-    TenantContext.clearCurrentTenant();
     return get(uri, tenantB, id);
   }
 

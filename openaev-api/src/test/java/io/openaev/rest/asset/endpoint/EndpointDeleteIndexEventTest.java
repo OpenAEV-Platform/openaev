@@ -9,7 +9,6 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
@@ -295,7 +294,6 @@ class EndpointDeleteIndexEventTest extends IntegrationTest {
 
   /** Deletes the asset through the endpoint routes, with {@code scopeTenant} as the scope. */
   private int deleteAsset(Route route, String scopeTenant, String assetId) throws Exception {
-    TenantContext.clearCurrentTenant();
     MockHttpServletRequestBuilder request =
         switch (route) {
           case TENANT_PREFIXED ->

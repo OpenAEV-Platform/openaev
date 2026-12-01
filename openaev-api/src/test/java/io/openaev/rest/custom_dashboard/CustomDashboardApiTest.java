@@ -15,7 +15,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.CustomDashboard;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Scenario;
@@ -54,7 +53,7 @@ class CustomDashboardApiTest extends IntegrationTest {
       List.of("Test 1", "Test 2", "Test 3");
 
   private void setTenantSetting(String key, String value) {
-    String tenantId = TenantContext.getCurrentTenant();
+    String tenantId = Tenant.DEFAULT_TENANT_UUID;
     Setting setting =
         settingRepository
             .findByKeyAndTenantId(key, tenantId)
@@ -71,7 +70,7 @@ class CustomDashboardApiTest extends IntegrationTest {
 
   private String tenantSettingValue(String key) {
     return settingRepository
-        .findByKeyAndTenantId(key, TenantContext.getCurrentTenant())
+        .findByKeyAndTenantId(key, Tenant.DEFAULT_TENANT_UUID)
         .map(Setting::getValue)
         .orElse("");
   }
@@ -178,7 +177,7 @@ class CustomDashboardApiTest extends IntegrationTest {
     void given_default_home_dashboard_id_when_deleting_should_throw_error() throws Exception {
       CustomDashboardComposer.Composer wrapper = createCustomDashboardComposer();
 
-      String tenantId = TenantContext.getCurrentTenant();
+      String tenantId = Tenant.DEFAULT_TENANT_UUID;
       Setting defaultDashboardSetting =
           settingRepository
               .findByKeyAndTenantId(TENANT_HOME_DASHBOARD.key(), tenantId)
@@ -208,7 +207,7 @@ class CustomDashboardApiTest extends IntegrationTest {
         throws Exception {
       CustomDashboardComposer.Composer wrapper = createCustomDashboardComposer();
 
-      String tenantId = TenantContext.getCurrentTenant();
+      String tenantId = Tenant.DEFAULT_TENANT_UUID;
       Setting defaultDashboardSetting =
           settingRepository
               .findByKeyAndTenantId(TENANT_SCENARIO_DASHBOARD.key(), tenantId)
@@ -237,7 +236,7 @@ class CustomDashboardApiTest extends IntegrationTest {
         throws Exception {
       CustomDashboardComposer.Composer wrapper = createCustomDashboardComposer();
 
-      String tenantId = TenantContext.getCurrentTenant();
+      String tenantId = Tenant.DEFAULT_TENANT_UUID;
       Setting defaultDashboardSetting =
           settingRepository
               .findByKeyAndTenantId(TENANT_SIMULATION_DASHBOARD.key(), tenantId)
@@ -271,7 +270,7 @@ class CustomDashboardApiTest extends IntegrationTest {
         throws Exception {
       // -- PREPARE --
       CustomDashboard dashboard = createCustomDashboardComposer().get();
-      Tenant tenant = new Tenant(TenantContext.getCurrentTenant());
+      Tenant tenant = new Tenant(Tenant.DEFAULT_TENANT_UUID);
       for (int i = 0; i < 2; i++) {
         Scenario scenario = createDefaultIncidentResponseScenario();
         scenario.setTenant(tenant);

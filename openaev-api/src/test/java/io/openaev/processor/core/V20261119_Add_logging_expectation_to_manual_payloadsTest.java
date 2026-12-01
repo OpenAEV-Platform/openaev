@@ -15,7 +15,6 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.IntegrationTest;
 import io.openaev.api.expectations.ExpectationsDriftService;
 import io.openaev.config.OpenAEVConfig;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.BaseInjectExpectation.EXPECTATION_TYPE;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectorContract;
@@ -111,7 +110,7 @@ class V20261119_Add_logging_expectation_to_manual_payloadsTest extends Integrati
   }
 
   private Tenant tenant() {
-    return new Tenant(TenantContext.getCurrentTenant());
+    return new Tenant(Tenant.DEFAULT_TENANT_UUID);
   }
 
   /**

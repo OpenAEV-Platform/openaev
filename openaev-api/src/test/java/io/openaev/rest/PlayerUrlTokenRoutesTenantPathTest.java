@@ -2,14 +2,12 @@ package io.openaev.rest;
 
 import static io.openaev.api.url_access_token.UrlAccessTokenApi.URL_ACCESS_COOKIE_NAME;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import io.openaev.IntegrationTest;
 import io.openaev.config.WaivesUnscopedReads;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.service.FileService;
 import jakarta.servlet.http.Cookie;
@@ -169,13 +167,6 @@ class PlayerUrlTokenRoutesTenantPathTest extends IntegrationTest {
     challengeId = seedChallengeExpectation(playerId);
     seedLessons();
     rawToken = seedUrlAccessToken(playerId);
-    // Production has no ambient tenant on the non-prefixed route, where it falls back to the
-    // default one. Nothing in this class sets one, but a leftover would decide the outcome.
-    TenantContext.clearCurrentTenant();
-    assertEquals(
-        Tenant.DEFAULT_TENANT_UUID,
-        TenantContext.getCurrentTenant(),
-        "the ambient tenant must be the default one, as it is outside a tenant-prefixed request");
   }
 
   @AfterEach
@@ -186,7 +177,6 @@ class PlayerUrlTokenRoutesTenantPathTest extends IntegrationTest {
     }
     seededRows.clear();
     fileService.deleteFile(tenantB, documentTarget);
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested

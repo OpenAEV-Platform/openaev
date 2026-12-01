@@ -6,7 +6,6 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.openaev.context.TenantContext;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.rest.inject.form.DirectInjectInput;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -25,12 +24,12 @@ import org.springframework.mock.web.MockMultipartFile;
  * The direct inject execution attributes the inject it creates to its simulation's tenant on the
  * entity itself: {@code SimulationInjectApi} attaches it with {@code InjectUtils#attachToExercise},
  * which sets the simulation's tenant on the row; an inject that names no tenant is refused by the
- * {@code NOT NULL} column. The ambient tenant of the non-prefixed route is the default one, and the
- * tenant the row carries comes from the inject. The events of the dispatch carry the tenant of the
- * simulation too, also when the request scope holds several tenants.
+ * {@code NOT NULL} column. The tenant the row carries comes from the inject. The events of the
+ * dispatch carry the tenant of the simulation too, also when the request scope holds several
+ * tenants.
  */
 @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
-@DisplayName("A directly executed inject carries its simulation's tenant, not the ambient one")
+@DisplayName("A directly executed inject carries its simulation's tenant")
 class DirectInjectExecutionTenantTest extends ByIdRequestScopeEnterpriseEditionTestBase {
 
   private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -74,7 +73,6 @@ class DirectInjectExecutionTenantTest extends ByIdRequestScopeEnterpriseEditionT
     if (route.headerTenant() != null) {
       request.header(TENANT_IDS_HEADER, route.headerTenant());
     }
-    TenantContext.clearCurrentTenant();
     published.events.clear();
     return mvc.perform(request).andReturn().getResponse().getStatus();
   }
@@ -82,7 +80,7 @@ class DirectInjectExecutionTenantTest extends ByIdRequestScopeEnterpriseEditionT
   @Test
   @DisplayName("given_simulationOfTheSelectedTenant_should_writeTheInjectInItsTenant")
   void given_simulationOfTheSelectedTenant_should_writeTheInjectInItsTenant() throws Exception {
-    // Arrange: the selector pins the simulation's tenant, the ambient tenant stays the default one.
+    // Arrange: the selector pins the simulation's tenant.
     String simulationId = seedSimulation(memberTenant);
     String contractId = seedInjectorContract(memberTenant);
 

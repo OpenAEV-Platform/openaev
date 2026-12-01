@@ -23,11 +23,9 @@ import org.springframework.util.Assert;
 public interface AssetGroupRepository
     extends CrudRepository<AssetGroup, String>, JpaSpecificationExecutor<AssetGroup> {
 
-  // Kept deliberately at the asset_groups go-live. The runbook's Phase 7 removes tenant filters
-  // that read the v1 thread-local; this one takes the tenant as an explicit argument, is called by
-  // WorkflowService's rule-label switch alongside the identical Asset, Team and Player lookups, and
-  // narrowing only the AssetGroup branch would make that switch inconsistent for no gain. The
-  // inspector scopes the statement on top of it; the two agree.
+  // The tenant is an explicit argument, as in the Asset, Team and Player lookups that the
+  // rule-label switch of WorkflowService calls alongside. The inspector scopes the statement on top
+  // of it; the two agree.
   Optional<AssetGroup> findByIdAndTenantId(@NotNull String id, @NotNull String tenantId);
 
   Optional<AssetGroup> findByExternalReferenceAndTenantId(

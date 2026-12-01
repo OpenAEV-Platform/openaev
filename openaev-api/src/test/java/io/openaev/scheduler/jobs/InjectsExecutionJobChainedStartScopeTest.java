@@ -32,7 +32,7 @@ import org.springframework.test.util.ReflectionTestUtils;
  * once with no asset target instead of once per asset of the scope.
  *
  * <p>The tests run the job on a bare thread, as a Quartz worker does: no transaction, no session,
- * no ambient tenant. Not {@code @Transactional}: the scoped primitive refuses to open inside an
+ * no tenant scope. Not {@code @Transactional}: the scoped primitive refuses to open inside an
  * active transaction, so rows are committed through JDBC in a tenant of their own and removed after
  * each test.
  *

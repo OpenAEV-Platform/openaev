@@ -261,9 +261,8 @@ class AutonomousRunHttpIsolationTest extends IntegrationTest {
   @DisplayName("POST event on the orchestrator's route stamps the parent run's tenant")
   void recordEventViaCallbackRouteStampsParentRunTenant() throws Exception {
     // The exact callback write AutonomousEventService#doAppend serves: the tenant must come from
-    // the parent run, never from a thread-local default (the orchestrator rides the non-prefixed
-    // route as the verified service identity, where the legacy TenantContext default would
-    // misattribute the row).
+    // the parent run (the orchestrator rides the non-prefixed route as the verified service
+    // identity).
     String response =
         mvc.perform(
                 asVerifiedServiceIdentity(post(PLAIN + "/{runId}/events", runId))
@@ -550,7 +549,7 @@ class AutonomousRunHttpIsolationTest extends IntegrationTest {
   @DisplayName("POST bare create with no selector lands on the default tenant (platform fallback)")
   void createBareRunWithoutSelectorLandsOnDefaultTenantForDefaultMember() throws Exception {
     // The platform-wide rule for a request with no tenant selector (issues #6331 / #6332, same
-    // convention as TxCtxArgumentResolver#fallbackSelector and TenantContext#getCurrentTenant):
+    // convention as TxCtxArgumentResolver#fallbackSelector):
     // a multi-tenant caller falls back to the DEFAULT tenant - deterministic and well-known,
     // never a "first membership" guess - and only a multi-tenant caller WITHOUT default-tenant
     // access is refused, which createOutsideValidWriteScopeIsRefusedAndWritesNothing pins. With no

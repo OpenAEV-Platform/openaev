@@ -14,9 +14,10 @@ import io.openaev.IntegrationTest;
 import io.openaev.aop.audit_log.AuditEvent;
 import io.openaev.aop.audit_log.AuditLogger;
 import io.openaev.config.ShutdownService;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
+import io.openaev.database.model.Agent;
+import io.openaev.database.model.Injector;
 import io.openaev.database.model.Tenant;
 import io.openaev.rest.inject.service.InjectStatusService;
 import io.openaev.utils.TenantIsolationTestHelper;
@@ -129,7 +130,6 @@ class ImplantDownloadUnsupportedPlatformTest extends IntegrationTest {
 
   @AfterEach
   void tearDown() {
-    TenantContext.clearCurrentTenant();
     SecurityContextHolder.clearContext();
     tenantHelper.deleteCommittedTenants(tenant);
   }
@@ -222,11 +222,9 @@ class ImplantDownloadUnsupportedPlatformTest extends IntegrationTest {
   private MockHttpServletResponse download(
       Route route, String platform, String architecture, String injectId, String agentId)
       throws Exception {
-    // The platform's download command carries no credentials and runs without a tenant on the
-    // thread: the call carries no authentication, as in production.
-    TenantContext.clearCurrentTenant();
+    // The platform's download command carries no credentials: the call carries no authentication,
+    // as in production.
     SecurityContextHolder.clearContext();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     String base =
         route == Route.TENANT
             ? TENANT_BASE_PATH + tenant + "/implant/openaev"
@@ -268,15 +266,23 @@ class ImplantDownloadUnsupportedPlatformTest extends IntegrationTest {
   }
 
   private Seeded seed() {
+    Tenant seedTenant = new Tenant(tenant);
     DomainComposer.Composer domain = domainComposer.forDomain(DomainFixture.getRandomDomain());
-    domain.get().setTenant(new Tenant(TenantContext.getCurrentTenant()));
-    AgentComposer.Composer targetingAgent =
-        agentComposer.forAgent(AgentFixture.createDefaultAgentService());
+    domain.get().setTenant(seedTenant);
+    Agent targetingAgentEntity = AgentFixture.createDefaultAgentService();
+    targetingAgentEntity.setTenant(seedTenant);
+    AgentComposer.Composer targetingAgent = agentComposer.forAgent(targetingAgentEntity);
     EndpointComposer.Composer targetedEndpoint =
-        endpointComposer.forEndpoint(EndpointFixture.createEndpoint()).withAgent(targetingAgent);
+        endpointComposer
+            .forEndpoint(EndpointFixture.createEndpoint())
+            .withTenant(seedTenant)
+            .withAgent(targetingAgent);
+    Injector injector = InjectorFixture.createDefaultPayloadInjector();
+    injector.setTenantId(tenant);
     InjectComposer.Composer inject =
         injectComposer
             .forInject(InjectFixture.getDefaultInject())
+            .withTenant(seedTenant)
             .withInjectStatus(
                 injectStatusComposer.forInjectStatus(
                     InjectStatusFixture.createPendingInjectStatus()))
@@ -284,22 +290,26 @@ class ImplantDownloadUnsupportedPlatformTest extends IntegrationTest {
             .withInjectorContract(
                 injectorContractComposer
                     .forInjectorContract(InjectorContractFixture.createDefaultInjectorContract())
+                    .withTenant(seedTenant)
                     .withDomain(domain)
-                    .withInjector(InjectorFixture.createDefaultPayloadInjector())
-                    .withPayload(payloadComposer.forPayload(PayloadFixture.createDefaultCommand())))
+                    .withInjector(injector)
+                    .withPayload(
+                        payloadComposer
+                            .forPayload(PayloadFixture.createDefaultCommand())
+                            .withTenant(seedTenant)))
             .persist();
-    AgentComposer.Composer otherAgent =
-        agentComposer.forAgent(AgentFixture.createDefaultAgentService());
-    endpointComposer.forEndpoint(EndpointFixture.createEndpoint()).withAgent(otherAgent).persist();
+    Agent otherAgentEntity = AgentFixture.createDefaultAgentService();
+    otherAgentEntity.setTenant(seedTenant);
+    AgentComposer.Composer otherAgent = agentComposer.forAgent(otherAgentEntity);
+    endpointComposer
+        .forEndpoint(EndpointFixture.createEndpoint())
+        .withTenant(seedTenant)
+        .withAgent(otherAgent)
+        .persist();
     return new Seeded(inject.get().getId(), targetingAgent.get().getId(), otherAgent.get().getId());
   }
 
   private <T> T inTenant(String tenantId, Supplier<T> work) {
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      return tenantTx.execute(TxCtx.forTenant(tenantId), work);
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    return tenantTx.execute(TxCtx.forTenant(tenantId), work);
   }
 }

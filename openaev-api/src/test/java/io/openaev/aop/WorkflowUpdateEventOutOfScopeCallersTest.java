@@ -17,9 +17,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import io.openaev.IntegrationTest;
 import io.openaev.config.ExpectsEmptyScopeReads;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
+import io.openaev.database.model.Agent;
 import io.openaev.database.model.BaseInjectExpectation;
 import io.openaev.database.model.ExecutionStatus;
 import io.openaev.database.model.InjectStatus;
@@ -53,7 +53,6 @@ import io.openaev.utils.fixtures.composers.StepComposer;
 import io.openaev.utils.fixtures.composers.WorkflowComposer;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.io.IOException;
-import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -73,10 +72,10 @@ import org.springframework.test.web.servlet.MockMvc;
  * the simulation that owns the inject, which a request scoped to another tenant does not see once
  * the chaining tables are scoped by the statement inspector.
  *
- * <p>The simulation lives in a tenant of its own. Each call is sent on the non-prefixed route, from
- * the request thread's empty ambient tenant, by a caller who is a member of another tenant only, by
- * one with no membership at all, and by a member of the simulation's tenant. The member of the
- * simulation's tenant notifies the step, stamped with the simulation's tenant.
+ * <p>The simulation lives in a tenant of its own. Each call is sent on the non-prefixed route, by a
+ * caller who is a member of another tenant only, by one with no membership at all, and by a member
+ * of the simulation's tenant. The member of the simulation's tenant notifies the step, stamped with
+ * the simulation's tenant.
  *
  * <p>The other two callers are refused: the inject execution callback and the expectation update
  * both resolve their inject in the request's tenant scope before they report anything, so a caller
@@ -150,7 +149,6 @@ class WorkflowUpdateEventOutOfScopeCallersTest extends IntegrationTest {
   void restoreTheUpdateQueue() {
     queueChainingService.setUpdateQueueService(
         (BatchQueueService<ExternalUpdateEvent>) originalUpdateQueue);
-    TenantContext.clearCurrentTenant();
   }
 
   @AfterAll
@@ -273,10 +271,9 @@ class WorkflowUpdateEventOutOfScopeCallersTest extends IntegrationTest {
     }
   }
 
-  // -- Act helpers, always on the non-prefixed route and from an empty ambient tenant --
+  // -- Act helpers, always on the non-prefixed route --
 
   private int updateExpectation(String expectationId) throws Exception {
-    clearTheAmbientTenant();
     return mvc.perform(
             put(EXPECTATIONS_URI + "/" + expectationId)
                 .content(
@@ -290,7 +287,6 @@ class WorkflowUpdateEventOutOfScopeCallersTest extends IntegrationTest {
   }
 
   private int reportInjectExecution(String injectId) throws Exception {
-    clearTheAmbientTenant();
     InjectExecutionInput input = new InjectExecutionInput();
     input.setAction(InjectExecutionAction.command_execution);
     input.setStatus("SUCCESS");
@@ -305,11 +301,6 @@ class WorkflowUpdateEventOutOfScopeCallersTest extends IntegrationTest {
         .andReturn()
         .getResponse()
         .getStatus();
-  }
-
-  private void clearTheAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 
   // -- Assertion shared by every caller --
@@ -352,28 +343,33 @@ class WorkflowUpdateEventOutOfScopeCallersTest extends IntegrationTest {
    * from it, and a running workflow whose step runs that inject.
    */
   private Seeded seedChainedInject() {
-    return inTenant(
-        ownerTenantId,
+    Tenant owner = new Tenant(ownerTenantId);
+    return tenantTx.execute(
+        TxCtx.forTenant(ownerTenantId),
         () -> {
           BaseInjectExpectation expectation =
               InjectExpectationFixture.createDefaultDetectionInjectExpectation();
-          AgentComposer.Composer agent =
-              agentComposer.forAgent(AgentFixture.createDefaultAgentService());
+          Agent agentEntity = AgentFixture.createDefaultAgentService();
+          agentEntity.setTenant(owner);
+          AgentComposer.Composer agent = agentComposer.forAgent(agentEntity);
           InjectStatus injectStatus = new InjectStatus();
           injectStatus.setName(ExecutionStatus.PENDING);
           InjectComposer.Composer inject =
               injectComposer
                   .forInject(InjectFixture.getDefaultInject())
+                  .withTenant(owner)
                   .withInjectStatus(injectStatusComposer.forInjectStatus(injectStatus))
                   .withEndpoint(
                       endpointComposer
                           .forEndpoint(EndpointFixture.createEndpoint())
+                          .withTenant(owner)
                           .withAgent(agent))
                   .withExpectation(
                       injectExpectationComposer.forExpectation(expectation).withAgent(agent));
           ExerciseComposer.Composer simulation =
               exerciseComposer
                   .forExercise(ExerciseFixture.createDefaultExercise())
+                  .withTenant(owner)
                   .withInject(inject)
                   .persist();
           StepComposer.Composer step =
@@ -385,14 +381,5 @@ class WorkflowUpdateEventOutOfScopeCallersTest extends IntegrationTest {
           workflowComposer.forWorkflow(workflow).withStep(step).persist();
           return new Seeded(inject.get().getId(), expectation.getId(), step.get().getId());
         });
-  }
-
-  private <T> T inTenant(String tenant, Supplier<T> work) {
-    TenantContext.setCurrentTenant(tenant);
-    try {
-      return tenantTx.execute(TxCtx.forTenant(tenant), work);
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
   }
 }

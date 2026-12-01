@@ -195,10 +195,8 @@ public interface StepRepository extends JpaRepository<Step, String> {
    * Reads the tenant a step belongs to from its own {@code tenant_id}, which is set from its
    * workflow when the row is written. Used to stamp the tenant on chaining update events (#6357). A
    * scalar projection of the foreign key: no entity or lazy association is loaded, so it needs no
-   * open session, and {@code Step} carries no Hibernate filter, so the ambient {@code
-   * TenantContext} of a producer thread does not change the result. Empty when no such step exists
-   * or, once {@code steps} is tenant-active, when the transaction's scope does not include its
-   * tenant.
+   * open session, and {@code Step} carries no Hibernate filter. Empty when no such step exists or,
+   * once {@code steps} is tenant-active, when the transaction's scope does not include its tenant.
    */
   @Query("SELECT s.tenant.id FROM Step s WHERE s.id = :stepId")
   Optional<String> findTenantIdByStepId(@Param("stepId") String stepId);

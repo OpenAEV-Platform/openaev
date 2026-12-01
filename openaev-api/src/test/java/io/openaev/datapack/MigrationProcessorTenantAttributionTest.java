@@ -4,7 +4,6 @@ import static io.openaev.database.model.Tenant.DEFAULT_TENANT_UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.Tenant;
@@ -43,10 +42,9 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
 /**
- * The migration processor runs every data pack and runtime migration of the platform for a tenant
- * with no thread-local tenant, at startup and at the creation of a tenant. It runs on a bare
- * thread: {@link TenantContext} answers the default tenant to anyone who reads it, and the tenants
- * processed are other ones, so a row or an event that falls back to the default tenant shows as a
+ * The migration processor runs every data pack and runtime migration of the platform for a tenant,
+ * at startup and at the creation of a tenant. It runs on a bare thread: the tenants processed are
+ * other than the default one, so a row or an event that falls back to the default tenant shows as a
  * wrong tenant, and a row that names no tenant fails its insert.
  *
  * <p>The processor is built by hand with every data pack and runtime migration of the context: the
@@ -136,14 +134,12 @@ class MigrationProcessorTenantAttributionTest extends IntegrationTest {
     void given_twoTenantsProcessedInARow_should_writeEachInTheTenantProcessed() throws Exception {
       // Arrange
       Map<String, Long> defaultTenantRows = rowsOfTheDefaultTenant();
-      AtomicReference<Boolean> threadTenantLeft = new AtomicReference<>();
 
       // Act
       onBareThread(
           () -> {
             processor.createDependencyForTenant(tenantRepository.findById(tenantA).orElseThrow());
             processor.createDependencyForTenant(tenantRepository.findById(tenantB).orElseThrow());
-            threadTenantLeft.set(TenantContext.hasCurrentTenant());
           });
 
       // Assert
@@ -155,7 +151,6 @@ class MigrationProcessorTenantAttributionTest extends IntegrationTest {
       assertEveryTableHoldsRows(tenantB);
       assertThat(rowsOfTenant(tenantA)).isEqualTo(rowsOfTenant(tenantB));
       assertThat(rowsOfTheDefaultTenant()).isEqualTo(defaultTenantRows);
-      assertThat(threadTenantLeft.get()).isFalse();
       assertThat(publishedEvents)
           .isNotEmpty()
           .extracting(BaseEvent::getTenantId)
@@ -175,7 +170,6 @@ class MigrationProcessorTenantAttributionTest extends IntegrationTest {
         throws Exception {
       // Arrange
       Map<String, Long> defaultTenantRows = rowsOfTheDefaultTenant();
-      AtomicReference<Boolean> threadTenantLeft = new AtomicReference<>();
 
       // Act
       onBareThread(
@@ -193,7 +187,6 @@ class MigrationProcessorTenantAttributionTest extends IntegrationTest {
                           throw new IllegalStateException(e);
                         }
                       });
-              threadTenantLeft.set(TenantContext.hasCurrentTenant());
             } finally {
               RequestContextHolder.resetRequestAttributes();
             }
@@ -204,7 +197,6 @@ class MigrationProcessorTenantAttributionTest extends IntegrationTest {
           .containsExactlyInAnyOrderElementsOf(processables());
       assertEveryTableHoldsRows(tenantB);
       assertThat(rowsOfTheDefaultTenant()).isEqualTo(defaultTenantRows);
-      assertThat(threadTenantLeft.get()).isFalse();
       assertThat(publishedEvents)
           .isNotEmpty()
           .extracting(BaseEvent::getTenantId)
@@ -265,16 +257,13 @@ class MigrationProcessorTenantAttributionTest extends IntegrationTest {
     void run() throws Exception;
   }
 
-  /** Runs the work on a new thread with no thread-local tenant, transaction or request. */
+  /** Runs the work on a new thread with no transaction or request. */
   private static void onBareThread(Work work) throws InterruptedException {
     AtomicReference<Throwable> failure = new AtomicReference<>();
     Thread thread =
         new Thread(
             () -> {
               try {
-                TenantContext.clearCurrentTenant();
-                assertThat(TenantContext.hasCurrentTenant()).isFalse();
-                assertThat(TenantContext.getCurrentTenant()).isEqualTo(DEFAULT_TENANT_UUID);
                 work.run();
               } catch (Throwable t) {
                 failure.set(t);

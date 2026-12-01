@@ -23,6 +23,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.openaev.api.users.dto.UserMapper;
 import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
@@ -579,8 +580,6 @@ public class ScenarioService {
   /**
    * Looks a scenario up by id inside the request's tenant scope: the path tenant on the tenant
    * route, the {@code X-Tenant-Ids} selector or the caller's memberships on the non-prefixed route.
-   * The v1 ambient tenant is set only on the tenant route, so it does not carry the request scope
-   * on the other one.
    */
   public Optional<Scenario> findInScope(
       @NotNull final TxCtx ctx, @NotBlank final String scenarioId) {
@@ -612,9 +611,9 @@ public class ScenarioService {
 
   /**
    * Returns the tenant of a scenario, provided it is one of the given tenants. The scenario is
-   * resolved by its id whatever the ambient tenant, so a request whose scope spans several tenants
-   * finds it in any of them. A scenario outside those tenants is reported as not found, exactly
-   * like one that does not exist.
+   * resolved by its id alone, so a request whose scope spans several tenants finds it in any of
+   * them. A scenario outside those tenants is reported as not found, exactly like one that does not
+   * exist.
    *
    * @param scenarioId the scenario to locate
    * @param tenantIds the tenants the caller may work in
@@ -1078,6 +1077,7 @@ public class ScenarioService {
           scenario.getTeams().stream()
               .flatMap(team -> team.getUsers().stream())
               .distinct()
+              .map(user -> UserMapper.toResponseView(user, scenario.getTenant().getId()))
               .toList();
       scenarioFileExport.setUsers(players);
       objectMapper.addMixIn(User.class, Mixins.User.class);

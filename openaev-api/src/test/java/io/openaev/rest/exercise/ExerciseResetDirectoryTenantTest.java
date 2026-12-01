@@ -33,12 +33,10 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * The simulation reset's storage delete (#7961) runs in an {@code afterCommit} callback, after the
  * request's transaction and its scope are both gone, so it is only correct if it captured the
- * simulation's own tenant beforehand rather than reading it from the ambient {@code TenantContext}
- * at that later point ({@code ExerciseService#changeExerciseStatus}, the {@code
- * fileService.deleteDirectoryForTenant} call). The non-prefixed route never sets that ambient
- * thread-local at all, so for a caller of several tenants it falls back to the default tenant,
- * which can differ from the simulation's own: exactly the gap a revert to the ambient-based {@code
- * FileService#deleteDirectory} would reopen, with nothing here going red first.
+ * simulation's own tenant beforehand ({@code ExerciseService#changeExerciseStatus}, the {@code
+ * fileService.deleteDirectoryForTenant} call). For a caller of several tenants the default tenant
+ * can differ from the simulation's own: a delete under the default tenant's prefix reopens exactly
+ * that gap, with nothing here going red first.
  *
  * <p>{@code @Transactional(propagation = NOT_SUPPORTED)} on the test method suspends the class's
  * own rollback-only transaction so the request's transaction commits for real, the only way the
@@ -71,12 +69,11 @@ class ExerciseResetDirectoryTenantTest extends IntegrationTest {
       "given a caller of both tenants and a cancelled simulation of the other one when the"
           + " non-prefixed route resets it then its storage directory is deleted under its own"
           + " tenant, and the earlier layout's default-tenant prefix is cleared too")
-  void given_ambientFallsBackToDefault_should_deleteUnderTheSimulationsOwnTenant()
+  void given_cancelledSimulationOfAnotherTenant_should_deleteUnderTheSimulationsOwnTenant()
       throws Exception {
     // -- Arrange: a cancelled simulation of the other tenant, a file under its own tenant path
-    // and a file under the default tenant's path, the earlier storage layout and what an
-    // ambient-based delete would target, since the non-prefixed route never sets the v1 ambient
-    // tenant, which then falls back to the default one. The reset clears both layouts.
+    // and a file under the default tenant's path, the earlier storage layout. The reset clears
+    // both layouts.
     String exerciseId = saveCanceledExercise(otherTenant);
     uploadFileUnderBothLayouts(exerciseId);
 

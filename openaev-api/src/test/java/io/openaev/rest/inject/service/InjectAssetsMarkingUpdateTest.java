@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Agent;
 import io.openaev.database.model.AssetGroup;
@@ -13,6 +12,7 @@ import io.openaev.database.model.ExecutionTrace;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectStatus;
 import io.openaev.database.model.InjectorContract;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.AgentRepository;
 import io.openaev.database.repository.AssetGroupRepository;
 import io.openaev.database.repository.EndpointRepository;
@@ -113,7 +113,7 @@ class InjectAssetsMarkingUpdateTest extends IntegrationTest {
   private void actAsGreenUser() {
     entityManager
         .createNativeQuery("SELECT set_config('app.current_tenants', :tenants, true)")
-        .setParameter("tenants", TenantContext.getCurrentTenant())
+        .setParameter("tenants", Tenant.DEFAULT_TENANT_UUID)
         .getSingleResult();
     entityManager
         .createNativeQuery("SELECT set_config('app.current_markings', :markings, true)")
@@ -169,7 +169,7 @@ class InjectAssetsMarkingUpdateTest extends IntegrationTest {
 
       // -- ACT --
       atomicTestingService.createOrUpdate(
-          TxCtx.forTenant(TenantContext.getCurrentTenant()), null, input, inject.getId());
+          TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), null, input, inject.getId());
       entityManager.flush();
 
       // -- ASSERT --

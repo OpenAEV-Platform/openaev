@@ -11,7 +11,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Team;
 import io.openaev.database.model.Tenant;
@@ -29,7 +28,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -43,8 +41,9 @@ import org.springframework.transaction.annotation.Transactional;
  * A communication check writes a status row for each player of the teams it names, among the teams
  * of the simulation's own tenant.
  *
- * <p>On the non-prefixed route {@code X-Tenant-Ids} can name several tenants. The team ids of the
- * body resolve in the tenant of the simulation alone. The status rows are read from {@code
+ * <p>On the non-prefixed route {@code X-Tenant-Ids} names the tenant of the simulation, and a route
+ * that writes rows with no tenant column refuses a header naming several tenants. The team ids of
+ * the body resolve in the tenant of the simulation alone. The status rows are read from {@code
  * comchecks_statuses} through JDBC on the test connection, which the statement inspector does not
  * rewrite.
  */
@@ -73,7 +72,8 @@ class ComcheckTeamLinkTenantTest extends IntegrationTest {
 
   @BeforeEach
   void seedBothTenants() throws Exception {
-    // The caller belongs to both tenants, so the header can name both of them.
+    // The caller belongs to both tenants: the foreign ids live in the tenant the header does not
+    // name.
     tenantHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);
     tenantB = tenantHelper.createTenantWithCurrentUser("comcheck-team-link-b").getId();
     playerInDefault = savePlayer();
@@ -87,14 +87,9 @@ class ComcheckTeamLinkTenantTest extends IntegrationTest {
     entityManager.clear();
   }
 
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
-  }
-
   @Nested
-  @DisplayName("Header route naming two tenants")
-  class HeaderRouteNamingTwoTenants {
+  @DisplayName("Header route naming the tenant of the simulation")
+  class HeaderRouteNamingTheOwnerTenant {
 
     @Test
     @DisplayName(
@@ -108,7 +103,7 @@ class ComcheckTeamLinkTenantTest extends IntegrationTest {
       String response =
           mvc.perform(
                   post(EXERCISE_URI + "/" + exercise + "/comchecks")
-                      .header(TENANT_HEADER, Tenant.DEFAULT_TENANT_UUID + "," + tenantB)
+                      .header(TENANT_HEADER, Tenant.DEFAULT_TENANT_UUID)
                       .contentType(MediaType.APPLICATION_JSON)
                       .content(objectMapper.writeValueAsString(body(teamInDefault, teamInB)))
                       .with(csrf()))
@@ -195,8 +190,8 @@ class ComcheckTeamLinkTenantTest extends IntegrationTest {
   }
 
   /**
-   * Each team carries the tenant the scenario relies on, then the ambient tenant is reset to the
-   * default one the request thread of the header route carries.
+   * Each team carries the tenant the scenario relies on: B for the team of B, the default tenant
+   * for the other.
    */
   private void armRequest() {
     assertThat(column(entityManager, "SELECT tenant_id FROM teams WHERE team_id = ?", teamInB))
@@ -204,7 +199,5 @@ class ComcheckTeamLinkTenantTest extends IntegrationTest {
     assertThat(
             column(entityManager, "SELECT tenant_id FROM teams WHERE team_id = ?", teamInDefault))
         .containsExactly(Tenant.DEFAULT_TENANT_UUID);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 }

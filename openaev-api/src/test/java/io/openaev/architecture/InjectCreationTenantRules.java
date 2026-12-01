@@ -13,7 +13,7 @@ import java.util.Set;
 
 /**
  * An inject is written in the tenant of its owner. {@code Inject} declares no tenant listener, so
- * an inject that names no tenant fails its insert, and one that names the ambient tenant lands in
+ * an inject that names no tenant fails its insert, and one that names the default tenant lands in
  * the default tenant on the non-prefixed route whatever tenant its parent simulation or scenario
  * belongs to: the caller of that tenant then finds no inject of its own by id.
  *

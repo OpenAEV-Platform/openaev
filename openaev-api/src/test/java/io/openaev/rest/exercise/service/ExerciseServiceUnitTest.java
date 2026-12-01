@@ -9,7 +9,6 @@ import io.openaev.api.url_access_token.UrlAccessTokenService;
 import io.openaev.config.OpenAEVPrincipal;
 import io.openaev.config.SessionHelper;
 import io.openaev.config.cache.LicenseCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.*;
@@ -147,9 +146,6 @@ class ExerciseServiceUnitTest {
       org.springframework.test.util.ReflectionTestUtils.setField(
           mockedExerciseService, "entityManager", entityManager);
 
-      // The non-prefixed route never sets the ambient TenantContext: it falls back to the default
-      // tenant, whatever tenant the request's TxCtx actually names.
-      TenantContext.clearCurrentTenant();
       TransactionSynchronizationManager.initSynchronization();
 
       // Act - the request scope names the simulation's own tenant (e.g. via X-Tenant-Ids)
@@ -191,7 +187,6 @@ class ExerciseServiceUnitTest {
       org.springframework.test.util.ReflectionTestUtils.setField(
           mockedExerciseService, "entityManager", entityManager);
 
-      TenantContext.clearCurrentTenant();
       TransactionSynchronizationManager.initSynchronization();
 
       // Act

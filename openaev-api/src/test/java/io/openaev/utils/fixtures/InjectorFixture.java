@@ -1,7 +1,7 @@
 package io.openaev.utils.fixtures;
 
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Injector;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.InjectorRepository;
 import io.openaev.injectors.email.EmailContract;
 import io.openaev.injectors.openaev.OpenAEVImplantContract;
@@ -43,7 +43,7 @@ public class InjectorFixture {
     injector.setCreatedAt(Instant.now());
     injector.setUpdatedAt(Instant.now());
     // Write attribution is explicit since injectors went fully v2 (no listener stamps the tenant).
-    injector.setTenantId(TenantContext.getCurrentTenant());
+    injector.setTenantId(Tenant.DEFAULT_TENANT_UUID);
     return injector;
   }
 
@@ -105,7 +105,7 @@ public class InjectorFixture {
 
   @org.springframework.transaction.annotation.Transactional
   public Injector getWellKnownOaevImplantInjector() {
-    return getWellKnownOaevImplantInjector(TenantContext.getCurrentTenant());
+    return getWellKnownOaevImplantInjector(Tenant.DEFAULT_TENANT_UUID);
   }
 
   @org.springframework.transaction.annotation.Transactional
@@ -117,9 +117,6 @@ public class InjectorFixture {
   @org.springframework.transaction.annotation.Transactional
   public Injector getWellKnownEmailInjector(boolean isPayload) {
     return getWellKnownInjector(
-        EmailContract.TYPE,
-        emailInjectorIntegrationFactory,
-        isPayload,
-        TenantContext.getCurrentTenant());
+        EmailContract.TYPE, emailInjectorIntegrationFactory, isPayload, Tenant.DEFAULT_TENANT_UUID);
   }
 }

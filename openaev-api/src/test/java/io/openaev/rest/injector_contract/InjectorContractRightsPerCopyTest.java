@@ -14,7 +14,6 @@ import com.jayway.jsonpath.JsonPath;
 import com.opencsv.CSVReader;
 import io.openaev.IntegrationTest;
 import io.openaev.config.TenantUriUtils;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Grant;
 import io.openaev.database.model.Tenant;
@@ -173,9 +172,6 @@ class InjectorContractRightsPerCopyTest extends IntegrationTest {
 
   private MockHttpServletRequestBuilder request(
       MockHttpServletRequestBuilder builder, Route route, String scope) {
-    // a fixture leaves a tenant on the test thread: production's thread starts with none
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     return route == Route.HEADER && scope != null ? builder.header(HEADER, scope) : builder;
   }
 

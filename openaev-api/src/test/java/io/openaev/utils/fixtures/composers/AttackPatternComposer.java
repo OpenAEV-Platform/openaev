@@ -1,6 +1,5 @@
 package io.openaev.utils.fixtures.composers;
 
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.AttackPattern;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.AttackPatternRepository;
@@ -11,11 +10,16 @@ import org.springframework.stereotype.Component;
 public class AttackPatternComposer extends ComposerBase<AttackPattern> {
   @Autowired private AttackPatternRepository attackPatternRepository;
 
-  public class Composer extends InnerComposerBase<AttackPattern> {
+  public class Composer extends TenantInnerComposerBase<AttackPattern> {
     private final AttackPattern attackPattern;
 
     public Composer(AttackPattern attackPattern) {
       this.attackPattern = attackPattern;
+    }
+
+    public Composer withTenant(Tenant tenant) {
+      chooseTenant(tenant);
+      return this;
     }
 
     public Composer withId(String id) {
@@ -25,11 +29,7 @@ public class AttackPatternComposer extends ComposerBase<AttackPattern> {
 
     @Override
     public AttackPatternComposer.Composer persist() {
-      // The listener now fails fast on an unattributed write; stamp the ambient tenant here when
-      // the caller left it unset, mirroring EndpointComposer and SecurityPlatformComposer.
-      if (attackPattern.getTenant() == null) {
-        attackPattern.setTenant(new Tenant(TenantContext.getCurrentTenant()));
-      }
+      resolveTenant();
       attackPatternRepository.save(attackPattern);
       return this;
     }

@@ -6,6 +6,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.openaev.api.users.dto.UserMapper;
 import io.openaev.database.model.*;
 import io.openaev.export.FileExportBase;
 import io.openaev.rest.exercise.exports.ExportOptions;
@@ -113,9 +114,16 @@ public class InjectsFileExport extends FileExportBase {
 
   @JsonProperty("inject_users")
   private List<User> getUsers() {
-    return ExportOptions.has(ExportOptions.WITH_PLAYERS, this.exportOptionsMask)
-        ? this.getTeams().stream().flatMap(team -> team.getUsers().stream()).toList()
-        : List.of();
+    if (!ExportOptions.has(ExportOptions.WITH_PLAYERS, this.exportOptionsMask)
+        || injects.isEmpty()) {
+      return List.of();
+    }
+    // Exported injects all belong to one tenant, in which the players are described.
+    String tenantId = injects.getFirst().getTenant().getId();
+    return this.getTeams().stream()
+        .flatMap(team -> team.getUsers().stream())
+        .map(user -> UserMapper.toResponseView(user, tenantId))
+        .toList();
   }
 
   @JsonProperty("inject_organizations")
@@ -123,8 +131,8 @@ public class InjectsFileExport extends FileExportBase {
     if (injects.isEmpty()) {
       return List.of();
     }
-    // Exported injects all belong to the request's tenant (v1 tenant filter on injects): only that
-    // tenant's organizations are exported, a player may belong to another tenant's.
+    // Exported injects all belong to the request's tenant: only that tenant's organizations are
+    // exported, a player may belong to another tenant's.
     String tenantId = injects.getFirst().getTenant().getId();
     return organizationService.organizationsInTenant(this.getUsers(), this.getTeams(), tenantId);
   }

@@ -9,12 +9,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.AttackPattern;
 import io.openaev.database.model.BaseInjectExpectation;
 import io.openaev.database.model.Exercise;
+import io.openaev.database.model.Tenant;
 import io.openaev.engine.EngineContext;
 import io.openaev.engine.EsModel;
 import io.openaev.engine.facade.EngineService;
@@ -104,7 +104,7 @@ class DashboardAttackPathIsolationTest extends IntegrationTest {
 
     // The mock admin user carries no users_tenants row by default, so without this the request
     // scope would resolve to missing() and the engine read would see nothing at all.
-    tenantA = TenantContext.getCurrentTenant();
+    tenantA = Tenant.DEFAULT_TENANT_UUID;
     tenantIsolationHelper.attachCurrentUserToTenant(tenantA);
     String tenantB = tenantIsolationHelper.createTenantWithCurrentUser("attack-path-iso-b").getId();
 

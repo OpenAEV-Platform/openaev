@@ -10,7 +10,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.rest.payload.form.PayloadsDeprecateInput;
 import io.openaev.utils.TenantIsolationTestHelper;
@@ -75,14 +74,12 @@ class PayloadDeprecationWriteTenantTest extends IntegrationTest {
   private record SeededTenant(String tenantId, SeededPayloads payloads) {}
 
   @BeforeEach
-  void startWithTheEmptyThreadLocalOfProduction() {
+  void openJdbc() {
     jdbc = new JdbcTemplate(dataSource);
-    TenantContext.clearCurrentTenant();
   }
 
   @AfterEach
   void cleanup() {
-    TenantContext.clearCurrentTenant();
     for (String id : payloadIds) {
       jdbc.update("DELETE FROM payloads WHERE payload_id = ?", id);
     }
@@ -103,8 +100,6 @@ class PayloadDeprecationWriteTenantTest extends IntegrationTest {
   private String createTenant(String name) throws Exception {
     String id = tenantHelper.createTenantWithCurrentUser(name).getId();
     tenantsToDelete.add(id);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.hasCurrentTenant()).isFalse();
     return id;
   }
 

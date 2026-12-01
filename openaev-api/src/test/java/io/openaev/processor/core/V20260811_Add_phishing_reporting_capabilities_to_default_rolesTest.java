@@ -3,7 +3,6 @@ package io.openaev.processor.core;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Role;
 import io.openaev.database.model.Tenant;
@@ -96,10 +95,9 @@ public class V20260811_Add_phishing_reporting_capabilities_to_default_rolesTest
   @DisplayName("Should add phishing and reporting capabilities to a pristine Manager role")
   void given_pristineManagerRole_should_addPhishingAndReportingCapabilities() {
     Role manager =
-        roleService.createRole(
-            TenantContext.getCurrentTenant(), "Manager", "Manager", PRE_FIX_MANAGER);
+        roleService.createRole(Tenant.DEFAULT_TENANT_UUID, "Manager", "Manager", PRE_FIX_MANAGER);
 
-    migration.doMigrate(new Tenant(TenantContext.getCurrentTenant()));
+    migration.doMigrate(new Tenant(Tenant.DEFAULT_TENANT_UUID));
 
     assertThat(reload(manager).getCapabilities())
         .contains(
@@ -117,9 +115,9 @@ public class V20260811_Add_phishing_reporting_capabilities_to_default_rolesTest
   void given_pristineObserverRole_should_addAccessCapabilities() {
     Role observer =
         roleService.createRole(
-            TenantContext.getCurrentTenant(), "Observer", "Observer", PRE_FIX_OBSERVER);
+            Tenant.DEFAULT_TENANT_UUID, "Observer", "Observer", PRE_FIX_OBSERVER);
 
-    migration.doMigrate(new Tenant(TenantContext.getCurrentTenant()));
+    migration.doMigrate(new Tenant(Tenant.DEFAULT_TENANT_UUID));
 
     Set<Capability> healed = reload(observer).getCapabilities();
     assertThat(healed)
@@ -135,10 +133,10 @@ public class V20260811_Add_phishing_reporting_capabilities_to_default_rolesTest
     Set<Capability> customized = new HashSet<>(PRE_FIX_MANAGER);
     customized.remove(Capability.DELETE_ASSESSMENT);
     Role manager =
-        roleService.createRole(TenantContext.getCurrentTenant(), "Manager", "Manager", customized);
+        roleService.createRole(Tenant.DEFAULT_TENANT_UUID, "Manager", "Manager", customized);
     Set<Capability> before = Set.copyOf(reload(manager).getCapabilities());
 
-    migration.doMigrate(new Tenant(TenantContext.getCurrentTenant()));
+    migration.doMigrate(new Tenant(Tenant.DEFAULT_TENANT_UUID));
 
     assertThat(reload(manager).getCapabilities())
         .containsExactlyInAnyOrderElementsOf(before)
@@ -157,11 +155,10 @@ public class V20260811_Add_phishing_reporting_capabilities_to_default_rolesTest
             Capability.ACCESS_PHISHING,
             Capability.MANAGE_PHISHING,
             Capability.DELETE_PHISHING));
-    Role manager =
-        roleService.createRole(TenantContext.getCurrentTenant(), "Manager", "Manager", fixed);
+    Role manager = roleService.createRole(Tenant.DEFAULT_TENANT_UUID, "Manager", "Manager", fixed);
     Set<Capability> before = Set.copyOf(reload(manager).getCapabilities());
 
-    migration.doMigrate(new Tenant(TenantContext.getCurrentTenant()));
+    migration.doMigrate(new Tenant(Tenant.DEFAULT_TENANT_UUID));
 
     assertThat(reload(manager).getCapabilities()).containsExactlyInAnyOrderElementsOf(before);
   }

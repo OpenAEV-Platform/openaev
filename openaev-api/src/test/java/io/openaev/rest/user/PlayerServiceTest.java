@@ -3,10 +3,10 @@ package io.openaev.rest.user;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Organization;
 import io.openaev.database.model.Tag;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.rest.user.form.player.PlayerInput;
 import io.openaev.utils.fixtures.OrganizationFixture;
@@ -26,9 +26,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 class PlayerServiceTest extends IntegrationTest {
 
-  /** The write scope of a request addressed to the ambient tenant. */
+  /** The write scope of a request addressed to the default tenant. */
   private static TxCtx ctx() {
-    return TxCtx.forTenant(TenantContext.getCurrentTenant());
+    return TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID);
   }
 
   @Autowired private PlayerService playerService;

@@ -10,7 +10,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Filters;
 import io.openaev.database.model.Tenant;
 import io.openaev.injectors.manual.ManualContract;
@@ -101,14 +100,12 @@ class InjectorContractApiCopyRankingTenantScopeTest extends IntegrationTest {
     throw new IllegalStateException("no tenant id on the requested side of the default id");
   }
 
-  /** The caller of the default tenant and of {@code other}, with the ambient tenant the default. */
+  /** The caller of the default tenant and of {@code other}. */
   private void callerOfDefaultAnd(String other) {
     assertThat(other).isNotEqualTo(Tenant.DEFAULT_TENANT_UUID);
     tenantHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);
     builtinConnectorRegistration.register(
         manualInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 
   private static String labelOf(String tenantId) {

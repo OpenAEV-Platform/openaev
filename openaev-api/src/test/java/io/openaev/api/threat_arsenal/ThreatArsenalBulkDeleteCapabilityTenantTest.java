@@ -4,10 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.InjectorContract;
+import io.openaev.database.model.Tenant;
 import io.openaev.rest.injector_contract.input.InjectorContractSearchPaginationInput;
 import io.openaev.service.threat_arsenal.ThreatArsenalService;
 import io.openaev.utils.TenantIsolationTestHelper;
@@ -59,7 +59,6 @@ class ThreatArsenalBulkDeleteCapabilityTenantTest extends IntegrationTest {
     tenantHelper.deleteCommittedTenants(tenantIds.toArray(new String[0]));
     contractIds.clear();
     tenantIds.clear();
-    TenantContext.clearCurrentTenant();
   }
 
   private String tenantHolding(String name, Set<Capability> capabilities) throws Exception {
@@ -69,29 +68,25 @@ class ThreatArsenalBulkDeleteCapabilityTenantTest extends IntegrationTest {
   }
 
   private String commitUnlinkedItem(String tenantId) {
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      String id =
-          new TransactionTemplate(transactionManager)
-              .execute(
-                  status -> {
-                    InjectorContract contract =
-                        InjectorContractFixture.createDefaultInjectorContract();
-                    contract.setCustom(true);
-                    contract.setExternalId("bulk-delete-capability-" + UUID.randomUUID());
-                    contract.setLabels(new HashMap<>(Map.of("en", "bulk-delete-capability")));
-                    contract.clearInjectors();
-                    return injectorContractComposer
-                        .forInjectorContract(contract)
-                        .persist()
-                        .get()
-                        .getId();
-                  });
-      contractIds.add(id);
-      return id;
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    String id =
+        new TransactionTemplate(transactionManager)
+            .execute(
+                status -> {
+                  InjectorContract contract =
+                      InjectorContractFixture.createDefaultInjectorContract();
+                  contract.setCustom(true);
+                  contract.setExternalId("bulk-delete-capability-" + UUID.randomUUID());
+                  contract.setLabels(new HashMap<>(Map.of("en", "bulk-delete-capability")));
+                  contract.clearInjectors();
+                  return injectorContractComposer
+                      .forInjectorContract(contract)
+                      .withTenant(new Tenant(tenantId))
+                      .persist()
+                      .get()
+                      .getId();
+                });
+    contractIds.add(id);
+    return id;
   }
 
   private static InjectorContractSearchPaginationInput selectionOf(String contractId) {
@@ -113,14 +108,11 @@ class ThreatArsenalBulkDeleteCapabilityTenantTest extends IntegrationTest {
   }
 
   @Test
-  @DisplayName("given_rightHeldOnlyInTheWriteTenant_should_deleteTheItemWithNoAmbientTenant")
-  void given_rightHeldOnlyInTheWriteTenant_should_deleteTheItemWithNoAmbientTenant()
-      throws Exception {
+  @DisplayName("given_rightHeldOnlyInTheWriteTenant_should_deleteTheItem")
+  void given_rightHeldOnlyInTheWriteTenant_should_deleteTheItem() throws Exception {
     // Arrange
     String writeTenant = tenantHolding("bulk-cap-write", Set.of(Capability.DELETE_THREAT_ARSENALS));
     String item = commitUnlinkedItem(writeTenant);
-    TenantContext.clearCurrentTenant();
-
     // Act
     List<String> deleted =
         threatArsenalService.bulkDelete(TxCtx.forTenant(writeTenant), selectionOf(item));
@@ -131,16 +123,13 @@ class ThreatArsenalBulkDeleteCapabilityTenantTest extends IntegrationTest {
   }
 
   @Test
-  @DisplayName("given_rightHeldOnlyInTheAmbientTenant_should_deleteNothingInTheWriteTenant")
-  void given_rightHeldOnlyInTheAmbientTenant_should_deleteNothingInTheWriteTenant()
-      throws Exception {
+  @DisplayName("given_rightHeldOnlyInAnotherTenant_should_deleteNothingInTheWriteTenant")
+  void given_rightHeldOnlyInAnotherTenant_should_deleteNothingInTheWriteTenant() throws Exception {
     // Arrange
-    String ambientTenant =
-        tenantHolding("bulk-cap-ambient", Set.of(Capability.DELETE_THREAT_ARSENALS));
+    // The caller holds the delete right in this tenant only; the write tenant grants read access.
+    tenantHolding("bulk-cap-other", Set.of(Capability.DELETE_THREAT_ARSENALS));
     String writeTenant = tenantHolding("bulk-cap-read", Set.of(Capability.ACCESS_THREAT_ARSENALS));
     String item = commitUnlinkedItem(writeTenant);
-    TenantContext.setCurrentTenant(ambientTenant);
-
     // Act
     List<String> deleted =
         threatArsenalService.bulkDelete(TxCtx.forTenant(writeTenant), selectionOf(item));

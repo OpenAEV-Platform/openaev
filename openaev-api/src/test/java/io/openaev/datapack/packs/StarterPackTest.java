@@ -8,7 +8,6 @@ import static org.mockito.Mockito.doThrow;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.google.common.collect.Lists;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.model.Tag;
 import io.openaev.database.repository.*;
@@ -107,7 +106,7 @@ public class StarterPackTest extends IntegrationTest {
     ReflectionTestUtils.setField(datapack, "isStarterPackEnabled", false);
 
     // EXECUTE
-    datapack.process(new Tenant(TenantContext.getCurrentTenant()));
+    datapack.process(new Tenant(Tenant.DEFAULT_TENANT_UUID));
 
     // VERIFY
     long assetsCount = assetRepository.count();
@@ -126,7 +125,7 @@ public class StarterPackTest extends IntegrationTest {
         dataPackService
             .findByIdAndTenant(
                 V20260101_Starter_pack.class.getCanonicalName(),
-                new Tenant(TenantContext.getCurrentTenant()))
+                new Tenant(Tenant.DEFAULT_TENANT_UUID))
             .isPresent());
   }
 
@@ -147,11 +146,11 @@ public class StarterPackTest extends IntegrationTest {
             resolver);
 
     // EXECUTE
-    datapack.process(new Tenant(TenantContext.getCurrentTenant()));
+    datapack.process(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     ReflectionTestUtils.setField(datapack, "isStarterPackEnabled", true);
 
     // EXECUTE
-    datapack.process(new Tenant(TenantContext.getCurrentTenant()));
+    datapack.process(new Tenant(Tenant.DEFAULT_TENANT_UUID));
 
     // VERIFY
     long assetsCount = assetRepository.count();
@@ -170,7 +169,7 @@ public class StarterPackTest extends IntegrationTest {
         dataPackService
             .findByIdAndTenant(
                 V20260101_Starter_pack.class.getCanonicalName(),
-                new Tenant(TenantContext.getCurrentTenant()))
+                new Tenant(Tenant.DEFAULT_TENANT_UUID))
             .isPresent());
   }
 
@@ -195,7 +194,7 @@ public class StarterPackTest extends IntegrationTest {
         .handleFileImport(any(), any(), isNull(), isNull());
 
     // EXECUTE
-    datapack.process(new Tenant(TenantContext.getCurrentTenant()));
+    datapack.process(new Tenant(Tenant.DEFAULT_TENANT_UUID));
 
     // VERIFY
     this.verifyTagsExist();
@@ -231,7 +230,7 @@ public class StarterPackTest extends IntegrationTest {
         .handleImport(any(), eq("custom_dashboard_name"), isNull(), isNull(), eq(""), any());
 
     // EXECUTE
-    datapack.process(new Tenant(TenantContext.getCurrentTenant()));
+    datapack.process(new Tenant(Tenant.DEFAULT_TENANT_UUID));
 
     // VERIFY
     this.verifyTagsExist();
@@ -267,7 +266,7 @@ public class StarterPackTest extends IntegrationTest {
         .getResources(eq("classpath:starterpack/dashboards/*"));
 
     // EXECUTE
-    datapack.process(new Tenant(TenantContext.getCurrentTenant()));
+    datapack.process(new Tenant(Tenant.DEFAULT_TENANT_UUID));
 
     // VERIFY
     this.verifyTagsExist();
@@ -298,7 +297,7 @@ public class StarterPackTest extends IntegrationTest {
     ReflectionTestUtils.setField(datapack, "isStarterPackEnabled", true);
 
     // EXECUTE
-    datapack.process(new Tenant(TenantContext.getCurrentTenant()));
+    datapack.process(new Tenant(Tenant.DEFAULT_TENANT_UUID));
 
     // VERIFY
     this.verifyTagsExist();
@@ -334,7 +333,7 @@ public class StarterPackTest extends IntegrationTest {
     ReflectionTestUtils.setField(datapack, "isStarterPackEnabled", true);
 
     // EXECUTE
-    datapack.process(new Tenant(TenantContext.getCurrentTenant()));
+    datapack.process(new Tenant(Tenant.DEFAULT_TENANT_UUID));
 
     // VERIFY
     this.verifyTagsExist();
@@ -383,7 +382,7 @@ public class StarterPackTest extends IntegrationTest {
     ReflectionTestUtils.setField(datapack, "isStarterPackEnabled", true);
 
     // EXECUTE
-    datapack.process(new Tenant(TenantContext.getCurrentTenant()));
+    datapack.process(new Tenant(Tenant.DEFAULT_TENANT_UUID));
 
     // VERIFY
     this.verifyTagsExist();
@@ -442,7 +441,7 @@ public class StarterPackTest extends IntegrationTest {
     ReflectionTestUtils.setField(datapack, "isStarterPackEnabled", true);
 
     // EXECUTE
-    datapack.process(new Tenant(TenantContext.getCurrentTenant()));
+    datapack.process(new Tenant(Tenant.DEFAULT_TENANT_UUID));
 
     // VERIFY
     this.verifyTagsExist();
@@ -486,7 +485,7 @@ public class StarterPackTest extends IntegrationTest {
     ReflectionTestUtils.setField(datapack, "isStarterPackEnabled", true);
 
     // EXECUTE
-    datapack.process(new Tenant(TenantContext.getCurrentTenant()));
+    datapack.process(new Tenant(Tenant.DEFAULT_TENANT_UUID));
 
     // VERIFY — the regression is fixed: every non-custom contract that was built from an
     // injector_contract_payload (its label matches an imported payload name) carries its payload.
@@ -517,7 +516,7 @@ public class StarterPackTest extends IntegrationTest {
 
     // The repair migration must be a no-op on a healthy platform: contracts still carry their
     // payloads and no static contract is touched.
-    fixPayloadContractsMigration.process(new Tenant(TenantContext.getCurrentTenant()));
+    fixPayloadContractsMigration.process(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     for (InjectorContract contract : payloadContracts) {
       InjectorContract reloaded =
           injectorContractRepository.findById(contract.getId()).orElseThrow();
@@ -567,8 +566,7 @@ public class StarterPackTest extends IntegrationTest {
   private void verifyEndpointExist() {
     List<Asset> assets =
         StreamSupport.stream(
-                assetRepository.findByTenantId(TenantContext.getCurrentTenant()).spliterator(),
-                false)
+                assetRepository.findByTenantId(Tenant.DEFAULT_TENANT_UUID).spliterator(), false)
             .toList();
     assertEquals(1, assets.size());
 
@@ -577,7 +575,7 @@ public class StarterPackTest extends IntegrationTest {
 
     List<Endpoint> endpoints =
         endpointRepository.findByHostnameAndAtleastOneIp(
-            "honey.scanme.sh", new String[] {"67.205.158.113"}, TenantContext.getCurrentTenant());
+            "honey.scanme.sh", new String[] {"67.205.158.113"}, Tenant.DEFAULT_TENANT_UUID);
     assertNotNull(endpoints);
     assertEquals(1, endpoints.size());
 
@@ -635,7 +633,7 @@ public class StarterPackTest extends IntegrationTest {
         dataPackService
             .findByIdAndTenant(
                 V20260101_Starter_pack.class.getCanonicalName(),
-                new Tenant(TenantContext.getCurrentTenant()))
+                new Tenant(Tenant.DEFAULT_TENANT_UUID))
             .isPresent());
   }
 
@@ -645,7 +643,7 @@ public class StarterPackTest extends IntegrationTest {
 
     Optional<Setting> staticsParameters =
         settingRepository.findByKeyAndTenantId(
-            "platform_home_dashboard", TenantContext.getCurrentTenant());
+            "platform_home_dashboard", Tenant.DEFAULT_TENANT_UUID);
     assertTrue(staticsParameters.isPresent());
     assertEquals(dashboardTest.get().getId(), staticsParameters.get().getValue());
   }
@@ -656,7 +654,7 @@ public class StarterPackTest extends IntegrationTest {
 
     Optional<Setting> staticsParameters =
         settingRepository.findByKeyAndTenantId(
-            "platform_scenario_dashboard", TenantContext.getCurrentTenant());
+            "platform_scenario_dashboard", Tenant.DEFAULT_TENANT_UUID);
     assertTrue(staticsParameters.isPresent());
     assertEquals(dashboardTest.get().getId(), staticsParameters.get().getValue());
   }
@@ -667,7 +665,7 @@ public class StarterPackTest extends IntegrationTest {
 
     Optional<Setting> staticsParameters =
         settingRepository.findByKeyAndTenantId(
-            "platform_simulation_dashboard", TenantContext.getCurrentTenant());
+            "platform_simulation_dashboard", Tenant.DEFAULT_TENANT_UUID);
     assertTrue(staticsParameters.isPresent());
     assertEquals(dashboardTest.get().getId(), staticsParameters.get().getValue());
   }

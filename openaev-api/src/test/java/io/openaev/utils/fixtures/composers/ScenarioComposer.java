@@ -1,6 +1,5 @@
 package io.openaev.utils.fixtures.composers;
 
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.ScenarioRepository;
 import io.openaev.service.scenario.ScenarioService;
@@ -19,7 +18,7 @@ public class ScenarioComposer extends ComposerBase<Scenario> {
   @Autowired private ScenarioService scenarioService;
   @Autowired private RowTenantScope rowTenantScope;
 
-  public class Composer extends InnerComposerBase<Scenario> {
+  public class Composer extends TenantInnerComposerBase<Scenario> {
     private final Scenario scenario;
     private final List<InjectComposer.Composer> injectComposers = new ArrayList<>();
     private final List<ExerciseComposer.Composer> simulationComposers = new ArrayList<>();
@@ -29,6 +28,11 @@ public class ScenarioComposer extends ComposerBase<Scenario> {
 
     public Composer(Scenario scenario) {
       this.scenario = scenario;
+    }
+
+    public Composer withTenant(Tenant tenant) {
+      chooseTenant(tenant);
+      return this;
     }
 
     public Composer withInjects(List<InjectComposer.Composer> injectComposers) {
@@ -81,15 +85,16 @@ public class ScenarioComposer extends ComposerBase<Scenario> {
 
     @Override
     public Composer persist() {
-      // The listener now fails fast on an unattributed write; stamp the ambient tenant here when
-      // the caller left it unset, mirroring EndpointComposer and SecurityPlatformComposer.
-      if (scenario.getTenant() == null) {
-        scenario.setTenant(new Tenant(TenantContext.getCurrentTenant()));
-      }
+      Tenant tenant = resolveTenant();
+      // Injects, articles and simulations take the tenant of the scenario unless the test chose
+      // another one for them.
+      injectComposers.forEach(composer -> composer.inheritTenant(tenant));
+      articleComposers.forEach(composer -> composer.inheritTenant(tenant));
+      simulationComposers.forEach(composer -> composer.inheritTenant(tenant));
       // The scenario is saved, then saved again by createScenario: that second write is an UPDATE,
       // which must run in the scenario's tenant scope.
       rowTenantScope.write(
-          scenario.getTenant().getId(),
+          tenant.getId(),
           () -> {
             articleComposers.forEach(ArticleComposer.Composer::persist);
             simulationComposers.forEach(ExerciseComposer.Composer::persist);

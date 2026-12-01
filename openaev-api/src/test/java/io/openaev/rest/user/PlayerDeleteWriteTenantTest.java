@@ -9,7 +9,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Organization;
 import io.openaev.database.model.Scenario;
@@ -36,8 +35,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.function.Supplier;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -87,11 +84,6 @@ public class PlayerDeleteWriteTenantTest extends IntegrationTest {
     tenantA = tenantIsolationHelper.createTenant("player-delete-a").getId();
   }
 
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-  }
-
   private User playerOf(String... tenantIds) {
     User player = userComposer.forUser(UserFixture.getUserWithDefaultEmail()).persist().get();
     for (String tenantId : tenantIds) {
@@ -99,7 +91,6 @@ public class PlayerDeleteWriteTenantTest extends IntegrationTest {
     }
     entityManager.flush();
     entityManager.clear();
-    TenantContext.clearCurrentTenant();
     return player;
   }
 
@@ -113,21 +104,11 @@ public class PlayerDeleteWriteTenantTest extends IntegrationTest {
         .getResultList();
   }
 
-  /** Builds and saves what the fixtures stamp with the ambient tenant, in the given tenant. */
-  private <T> T inTenant(String tenantId, Supplier<T> create) {
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      return create.get();
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
-  }
-
   /** What one tenant holds about a player: a team used by a simulation and a scenario, a tag. */
   private record LinksOf(
       Team team, Exercise exercise, Scenario scenario, Tag tag, Organization org) {}
 
-  // Tags and organizations are v2 tables: nothing stamps the ambient tenant on them.
+  // Tags and organizations take the tenant the fixture names on them.
   private static Tag tagOf(String tenantId) {
     Tag tag = TagFixture.getTagWithText("tag-of-" + tenantId + UUID.randomUUID());
     tag.setTenant(new Tenant(tenantId));
@@ -141,16 +122,19 @@ public class PlayerDeleteWriteTenantTest extends IntegrationTest {
   }
 
   private LinksOf linkTo(User player, String tenantId) {
+    Team team = TeamFixture.getEmptyTeam();
+    team.setTenant(new Tenant(tenantId));
+    Exercise exercise = ExerciseFixture.createDefaultExercise();
+    exercise.setTenant(new Tenant(tenantId));
+    Scenario scenario = ScenarioFixture.createDefaultCrisisScenario();
+    scenario.setTenant(new Tenant(tenantId));
     LinksOf links =
-        inTenant(
-            tenantId,
-            () ->
-                new LinksOf(
-                    teamRepository.save(TeamFixture.getEmptyTeam()),
-                    exerciseRepository.save(ExerciseFixture.createDefaultExercise()),
-                    scenarioRepository.save(ScenarioFixture.createDefaultCrisisScenario()),
-                    tagRepository.save(tagOf(tenantId)),
-                    organizationRepository.save(organizationOf(tenantId))));
+        new LinksOf(
+            teamRepository.save(team),
+            exerciseRepository.save(exercise),
+            scenarioRepository.save(scenario),
+            tagRepository.save(tagOf(tenantId)),
+            organizationRepository.save(organizationOf(tenantId)));
     entityManager.flush();
     execute(
         "INSERT INTO users_teams (user_id, team_id) VALUES (:user, :team)",

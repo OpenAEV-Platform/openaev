@@ -15,7 +15,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.Tenant;
@@ -30,7 +29,6 @@ import io.openaev.service.scenario.ScenarioService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -44,12 +42,12 @@ import org.springframework.transaction.annotation.Transactional;
  * A simulation, a simulation log or a scenario links only the tags of its own tenant when an edit
  * names tags of several tenants.
  *
- * <p>The simulation and the scenario live in the default tenant, the one the ambient thread-local
- * falls back to. On the non-prefixed route {@code X-Tenant-Ids} can name several tenants, and these
- * edits carry no tenant selector, so the request scope holds all of them. The tag ids of the body
- * resolve in the tenant of the entity written alone. The links are read through {@code
- * exercises_tags}, {@code logs_tags} and {@code scenarios_tags} on the test connection, which the
- * statement inspector does not rewrite.
+ * <p>The simulation and the scenario live in the default tenant. On the non-prefixed route {@code
+ * X-Tenant-Ids} can name several tenants, and these edits carry no tenant selector, so the request
+ * scope holds all of them. The tag ids of the body resolve in the tenant of the entity written
+ * alone. The links are read through {@code exercises_tags}, {@code logs_tags} and {@code
+ * scenarios_tags} on the test connection, which the statement inspector does not rewrite. The log
+ * routes select one tenant, so their header names the default tenant alone.
  *
  * <p>The create endpoints ({@code POST /exercises}, {@code POST /scenarios}) resolve their write
  * tenant with {@code TenantWriteScopeResolver#tenantForWrite(ctx, null)}, which refuses any scope
@@ -100,11 +98,6 @@ class SimulationScenarioTagLinkTenantTest extends IntegrationTest {
 
     tagInOther = saveTag(tagRepository, otherTenant);
     tagInDefault = saveTag(tagRepository, Tenant.DEFAULT_TENANT_UUID);
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -179,7 +172,7 @@ class SimulationScenarioTagLinkTenantTest extends IntegrationTest {
       String response =
           mvc.perform(
                   post(EXERCISE_URI + "/{exerciseId}/logs", exercise)
-                      .header(TENANT_HEADER, Tenant.DEFAULT_TENANT_UUID + "," + otherTenant)
+                      .header(TENANT_HEADER, Tenant.DEFAULT_TENANT_UUID)
                       .contentType(MediaType.APPLICATION_JSON)
                       .content(asJsonString(input))
                       .with(csrf()))
@@ -208,7 +201,7 @@ class SimulationScenarioTagLinkTenantTest extends IntegrationTest {
       // -- Act --
       mvc.perform(
               put(EXERCISE_URI + "/{exerciseId}/logs/{logId}", exercise, logId)
-                  .header(TENANT_HEADER, Tenant.DEFAULT_TENANT_UUID + "," + otherTenant)
+                  .header(TENANT_HEADER, Tenant.DEFAULT_TENANT_UUID)
                   .contentType(MediaType.APPLICATION_JSON)
                   .content(asJsonString(logInput(List.of(tagInOther, tagInDefault))))
                   .with(csrf()))
@@ -396,9 +389,8 @@ class SimulationScenarioTagLinkTenantTest extends IntegrationTest {
   }
 
   /**
-   * The tag of the other tenant carries its tenant, the simulation and scenario carry the default
-   * tenant, then the ambient tenant is reset to the default one the request thread of the header
-   * route carries.
+   * Asserts the stored tenants the request relies on: the tag of the other tenant carries its
+   * tenant, and the simulation and scenario carry the default tenant.
    */
   private void armRequest() {
     assertThat(column(entityManager, "SELECT tenant_id FROM tags WHERE tag_id = ?", tagInOther))
@@ -411,7 +403,5 @@ class SimulationScenarioTagLinkTenantTest extends IntegrationTest {
             column(
                 entityManager, "SELECT tenant_id FROM scenarios WHERE scenario_id = ?", scenario))
         .containsExactly(Tenant.DEFAULT_TENANT_UUID);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 }

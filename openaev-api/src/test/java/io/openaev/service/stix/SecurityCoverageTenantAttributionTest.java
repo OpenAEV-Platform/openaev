@@ -299,7 +299,7 @@ class SecurityCoverageTenantAttributionTest extends IntegrationTest {
     void run() throws Exception;
   }
 
-  /** Runs the work on a new thread with no thread-local tenant, transaction or request. */
+  /** Runs the work on a new thread with no scope, transaction or request. */
   private static void onBareThread(Work work) throws InterruptedException {
     AtomicReference<Throwable> failure = new AtomicReference<>();
     Thread thread =

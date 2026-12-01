@@ -7,7 +7,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.injectors.manual.ManualContract;
 import io.openaev.integration.impl.injectors.manual.ManualInjectorIntegrationFactory;
@@ -26,7 +25,7 @@ import org.springframework.test.web.servlet.MvcResult;
 /**
  * The raw contract list ({@code GET /api/injector_contracts}) is scoped by the request's tenant
  * scope alone. On the non-prefixed route the selector sits in {@code X-Tenant-Ids} while the
- * ambient tenant stays the default one, so a list that also filtered on the ambient tenant would
+ * fixtures stamp the default tenant, so a list that also filtered on the default tenant would
  * intersect the two and answer nothing for a caller whose only tenant is not the default.
  *
  * <p>Deliberately NOT {@code @Transactional}: the HTTP call must run in its own transaction with
@@ -76,19 +75,16 @@ class InjectorContractApiRawListTenantScopeTest extends IntegrationTest {
   void given_callerOfTwoTenantsAndNoHeader_should_listTheSameIdOnce() throws Exception {
     // Arrange: the caller belongs to the default tenant and to B, both holding the built-in
     // contract under the same id (the one in B comes from setUp). With no header the scope is the
-    // whole membership while the
-    // ambient tenant stays the default one: TenantContext is set on the prefixed route only.
+    // whole membership.
     tenantHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);
     builtinConnectorRegistration.register(
         manualInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
 
     // Act
     MvcResult result = mvc.perform(get(INJECTOR_CONTRACT_URL).with(csrf())).andReturn();
 
     // Assert: the response carries no tenant field, so the two copies are one row. A list that
-    // grouped per tenant would repeat the id, and one that also filtered on the ambient tenant
+    // grouped per tenant would repeat the id, and one that also filtered on the default tenant
     // would answer the default tenant's copy alone: either way the id could not be told apart.
     assertThat(result.getResponse().getStatus()).isEqualTo(200);
     List<String> ids =

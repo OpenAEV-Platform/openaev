@@ -11,7 +11,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Evaluation;
 import io.openaev.database.model.Objective;
@@ -269,8 +268,6 @@ class ScenarioObjectiveApiTest extends IntegrationTest {
         String name, Supplier<MockHttpServletRequestBuilder> request) throws Exception {
       // Arrange
       String before = foreignRows();
-      // Fixtures leave a tenant on the test thread: the request must resolve its own scope.
-      TenantContext.clearCurrentTenant();
 
       // Act
       String body =
