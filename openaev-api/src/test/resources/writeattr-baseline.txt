@@ -90,29 +90,6 @@ users_tenants DEFAULT io.openaev.api.platform.users.PlatformUserApi.update
 # TxCtx.forTenant(tenantB), stamping its other rows with the default tenant. The importer now
 # attributes those writes from the request's write scope instead.
 
-# --- Real wrong-tenant writes on the non-prefixed route (X-Tenant-Ids), on tables that are not
-# active yet. On the header route the row is stamped with the default tenant while the request
-# scope is another tenant.
-# These tables are not active, so no cross-tenant leak occurs in production today, but the write
-# is genuinely misattributed, not inert behaviour. The non-prefixed route is corrected table by
-# table with the v2 activations, not by site fixes outside an activation: remove each line when
-# its table activates (the activation attributes the create from the request's write scope and
-# the signature is no longer produced):
-#   groups TenantGroupApi.createGroup              -> activation of groups (#6433)
-#   injectors_contracts and its attack-pattern link rows,
-#     InjectorContractApi.updateInjectorContract    -> activation of injectors_contracts (#7905)
-# The detector's own attribution tests drive these paths on purpose (a deferred insert of a merged
-# copy, a composite-key row, a collection's link rows) and move to raw writes when the table
-# activates. The three simulation and scenario creates (ExerciseApi.createExercise,
-# ScenarioApi.createScenario, ScenarioApi.createScenarioWithInjectorContracts) are no longer in this
-# group: they take the tenant of the request scope on both routes, so their header-route write is
-# inside the scope and produces no signature. The groups and injectors_contracts lines
-# were invisible before those tests: the same request shapes were waived as test-driven by the
-# attribution holes the tests pin.
-groups DEFAULT io.openaev.api.groups.TenantGroupApi.createGroup
-injectors_contracts DEFAULT io.openaev.rest.injector_contract.InjectorContractApi.updateInjectorContract
-injectors_contracts_attack_patterns DEFAULT io.openaev.rest.injector_contract.InjectorContractApi.updateInjectorContract
-
 # --- Shared-catalog rows written by the lazy per-tenant manager creation inside a background job.
 # CredentialConnectivityCheckJobIntegrationTest seeds its tenants with plain SQL, so they were never
 # onboarded and have no manager. The job's per-tenant work (validateTenantCredentials, inside

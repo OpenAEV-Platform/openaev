@@ -188,6 +188,7 @@ class PayloadDocumentLinkTenantTest extends IntegrationTest {
     String response =
         mvc.perform(
                 post(PAYLOAD_URI)
+                    .header(TENANT_HEADER, Tenant.DEFAULT_TENANT_UUID)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(asJsonString(input))
                     .with(csrf()))

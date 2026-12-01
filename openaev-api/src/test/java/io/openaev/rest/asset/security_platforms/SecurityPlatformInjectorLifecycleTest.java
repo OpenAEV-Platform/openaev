@@ -78,6 +78,7 @@ class SecurityPlatformInjectorLifecycleTest extends IntegrationTest {
     String response =
         mvc.perform(
                 post(SECURITY_PLATFORM_URI + "/upsert")
+                    .header("X-Tenant-Ids", Tenant.DEFAULT_TENANT_UUID)
                     .content(asJsonString(input))
                     .contentType(MediaType.APPLICATION_JSON)
                     .accept(MediaType.APPLICATION_JSON)

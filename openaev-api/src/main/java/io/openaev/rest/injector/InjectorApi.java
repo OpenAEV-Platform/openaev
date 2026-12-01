@@ -236,7 +236,7 @@ public class InjectorApi extends RestBehavior {
   @AccessControl(actionPerformed = Action.CREATE, resourceType = ResourceType.INJECTOR)
   @Transactional(rollbackFor = Exception.class)
   public InjectorRegistration registerInjector(
-      @RequireTenantSelector TxCtx ctx,
+      TxCtx ctx,
       @Valid @RequestPart("input") InjectorCreateInput input,
       @RequestPart("icon") Optional<MultipartFile> file) {
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);

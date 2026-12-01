@@ -128,25 +128,22 @@ class AssetTagLinkTenantTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "given an upsert naming a security platform of B when the body names a tag of each tenant"
-            + " then only the tag of B is linked")
-    void given_securityPlatformUpsertOfB_should_linkOnlyTheTagOfB() throws Exception {
+        "given an upsert matching a security platform of B when the header names two tenants then"
+            + " the upsert is refused and links no tag")
+    void given_securityPlatformUpsertOnTwoTenants_should_refuseAndLinkNothing() throws Exception {
       // -- Arrange --
       String reference = "asset-tag-link-" + UUID.randomUUID();
       String platform = saveSecurityPlatform(tenantB, reference);
       armRequest("assets", "asset_id", platform, tenantB);
 
       // -- Act --
+      // An upsert resolves the one tenant it writes to before it looks the platform up.
       Map<String, Object> body = securityPlatformBody(bothTags());
       body.put("asset_external_reference", reference);
-      postOnHeaderRoute(SECURITY_PLATFORM_URI + "/upsert", body).andExpect(status().isOk());
+      postOnHeaderRoute(SECURITY_PLATFORM_URI + "/upsert", body).andExpect(status().isBadRequest());
 
       // -- Assert --
-      assertThat(column(entityManager, ASSETS_TAGS, platform))
-          .as(
-              "tags linked to the security platform of B: kept %s, dropped %s",
-              tagInB, tagInDefault)
-          .containsExactly(tagInB);
+      assertThat(column(entityManager, ASSETS_TAGS, platform)).isEmpty();
     }
 
     @Test
@@ -242,6 +239,34 @@ class AssetTagLinkTenantTest extends IntegrationTest {
 
       // -- Assert --
       assertThat(column(entityManager, ASSETS_TAGS, aiTarget)).containsExactly(tagInB);
+    }
+
+    @Test
+    @DisplayName(
+        "given an upsert under the path of B matching a security platform of B when the body names"
+            + " a tag of each tenant then only the tag of B is linked")
+    void given_securityPlatformUpsertOfB_should_linkOnlyTheTagOfB() throws Exception {
+      // -- Arrange --
+      String reference = "asset-tag-link-" + UUID.randomUUID();
+      String platform = saveSecurityPlatform(tenantB, reference);
+      armRequest("assets", "asset_id", platform, tenantB);
+      Map<String, Object> body = securityPlatformBody(bothTags());
+      body.put("asset_external_reference", reference);
+
+      // -- Act --
+      mvc.perform(
+              post(TENANT_PREFIX + "/security_platforms/upsert", tenantB)
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(objectMapper.writeValueAsString(body))
+                  .with(csrf()))
+          .andExpect(status().isOk());
+
+      // -- Assert --
+      assertThat(column(entityManager, ASSETS_TAGS, platform))
+          .as(
+              "tags linked to the security platform of B: kept %s, dropped %s",
+              tagInB, tagInDefault)
+          .containsExactly(tagInB);
     }
   }
 

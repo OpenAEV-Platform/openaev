@@ -546,17 +546,14 @@ class AutonomousRunHttpIsolationTest extends IntegrationTest {
   }
 
   @Test
-  @DisplayName("POST bare create with no selector lands on the default tenant (platform fallback)")
-  void createBareRunWithoutSelectorLandsOnDefaultTenantForDefaultMember() throws Exception {
-    // The platform-wide rule for a request with no tenant selector (issues #6331 / #6332, same
-    // convention as TxCtxArgumentResolver#fallbackSelector):
-    // a multi-tenant caller falls back to the DEFAULT tenant - deterministic and well-known,
-    // never a "first membership" guess - and only a multi-tenant caller WITHOUT default-tenant
-    // access is refused, which createOutsideValidWriteScopeIsRefusedAndWritesNothing pins. With no
-    // selector the request scope is the caller's whole membership set, so the create that
-    // provisions its own scenario resolves its write tenant to the default one and runs entirely
-    // in it. This case pins the convention: 200, and every new row lands on the default tenant at
-    // the raw column level.
+  @DisplayName(
+      "POST bare create with no selector by a member of the default tenant and another is refused"
+          + " (400), no run written")
+  void createBareRunWithoutSelectorForDefaultMemberIsRefusedAndWritesNothing() throws Exception {
+    // A run with no scenario provisions its own one in the tenant the request writes to. With no
+    // selector the request scope is the caller's whole membership set, two tenants here, so the
+    // write tenant is ambiguous: the create answers 400 and writes nothing, the default tenant
+    // being one of them or not.
     String userId = testUserHolder.get().getId();
     if (!tenantMembershipCacheManager
         .findTenantIdsByUserId(userId)
@@ -565,23 +562,15 @@ class AutonomousRunHttpIsolationTest extends IntegrationTest {
       tenantMembershipCacheManager.evict(userId, Tenant.DEFAULT_TENANT_UUID);
     }
 
-    String response =
-        mvc.perform(
-                post(PLAIN)
-                    .with(csrf())
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content("{\"objective\": \"Bare default-scope run\", \"plan_mode\": true}"))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.autonomous_run_id").exists())
-            .andReturn()
-            .getResponse()
-            .getContentAsString();
-    String createdRunId = JsonPath.read(response, "$.autonomous_run_id");
+    mvc.perform(
+            post(PLAIN)
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"objective\": \"Bare default-scope run\", \"plan_mode\": true}"))
+        .andExpect(status().isBadRequest());
 
-    assertThat(rawTenantId("autonomous_runs", "autonomous_run_id", createdRunId))
-        .isEqualTo(Tenant.DEFAULT_TENANT_UUID);
-    assertThat(rawTenantId("autonomous_events", "autonomous_event_run_id", createdRunId))
-        .isEqualTo(Tenant.DEFAULT_TENANT_UUID);
+    assertThat(rawCount("autonomous_runs", "autonomous_run_objective", "Bare default-scope run"))
+        .isEqualTo(0L);
   }
 
   @Test
@@ -810,11 +799,12 @@ class AutonomousRunHttpIsolationTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("given_noSelectorAndTemplateKeyInDefaultAndA_should_provisionWithDefaultTemplate")
-    void given_noSelectorAndTemplateKeyInDefaultAndA_should_provisionWithDefaultTemplate()
+    @DisplayName(
+        "given_headerNamingDefaultAndTemplateKeyInDefaultAndA_should_provisionWithDefaultTemplate")
+    void given_headerNamingDefaultAndTemplateKeyInDefaultAndA_should_provisionWithDefaultTemplate()
         throws Exception {
-      // Arrange: a run with no scenario and no selector is written in the default tenant, so the
-      // template it reads by key is the default tenant's one.
+      // Arrange: a run with no scenario whose header names the default tenant is written there, so
+      // the template it reads by key is the default tenant's one.
       setDefaultTenantMembership(true);
       String key = "iso-template-" + UUID.randomUUID();
       seedObjectiveTemplate(Tenant.DEFAULT_TENANT_UUID, key, "Prompt of the default tenant");
@@ -824,6 +814,7 @@ class AutonomousRunHttpIsolationTest extends IntegrationTest {
       String response =
           mvc.perform(
                   post(PLAIN)
+                      .header("X-Tenant-Ids", Tenant.DEFAULT_TENANT_UUID)
                       .with(csrf())
                       .contentType(MediaType.APPLICATION_JSON)
                       .content(

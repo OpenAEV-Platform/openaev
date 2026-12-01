@@ -77,6 +77,17 @@ On the non-prefixed routes, these image responses carry `Cache-Control: no-store
 
 The tenant-prefixed routes (`/api/tenants/{tenantId}/...`), which the web interface uses, are unchanged.
 
+### Creates that name no tenant
+
+A create writes its row in the tenant of the request scope. On the non-prefixed route:
+
+| Caller | With `X-Tenant-Ids: B` | Without the header |
+|:--|:--|:--|
+| Belongs to one tenant | row in B | row in that tenant |
+| Belongs to several tenants | row in B | `400` with `TENANT_WRITE_SCOPE`, nothing written |
+
+The rule covers the creates and the upserts of tags, tag rules, teams, players, payloads, documents, endpoints, security platforms, connector instances, injectors, injector contracts, inject expectation traces, atomic testings, tenant groups, roles and users, the imports of a simulation, a scenario, a threat arsenal, and of endpoints from a CSV file, and the creation of a threat arsenal item. The duplicates of a simulation, a scenario, an atomic testing, a mapper, a payload and a threat arsenal item refuse a scope of several tenants the same way, and so does an autonomous run that provisions its own scenario. A caller of several tenants that belonged to the default one wrote in the default tenant until now.
+
 ## Impact
 
 API clients that call these endpoints on the non-prefixed route with an `X-Tenant-Ids` header naming a tenant other than the default one read and write that tenant, and are authorized with their rights in that tenant. A client of several tenants that calls a write route of the table above without the header acts in the default tenant. A client in several tenants that sets an organization through `PUT /api/me/profile` without the header receives `400`.
@@ -93,6 +104,8 @@ The collectors, the EDR integrations and the agent install scripts call the expe
 On the non-prefixed route, the access check of these endpoints reads the rights the caller holds in the tenants of the request scope, as the table above describes.
 
 An API client that belongs to no tenant, such as a platform administrator, reads no tenant data on the non-prefixed route: the user reads answer `400` with `TENANT_MEMBERSHIP_REQUIRED`, and a Scenario, a Simulation, an Inject or a custom Dashboard read by id answers `404`. It reads the platform users on `/api/platform-users`, and the data of a tenant once it is a member of that tenant.
+
+A collector, an injector or an agent whose identity belongs to several tenants and calls one of the creates above without the header receives `400`. Configure it with the prefixed route of its tenant or with `X-Tenant-Ids` naming that tenant.
 
 ## Migration guide
 

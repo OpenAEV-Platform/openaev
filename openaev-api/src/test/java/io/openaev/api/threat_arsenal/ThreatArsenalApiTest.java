@@ -2002,6 +2002,7 @@ public class ThreatArsenalApiTest extends IntegrationTest {
       String response =
           mvc.perform(
                   post(THREAT_ARSENAL_URI)
+                      .header("X-Tenant-Ids", Tenant.DEFAULT_TENANT_UUID)
                       .with(csrf())
                       .contentType(MediaType.APPLICATION_JSON)
                       .content(asJsonString(input)))

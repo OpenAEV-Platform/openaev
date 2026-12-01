@@ -213,7 +213,7 @@ public class ThreatArsenalApi {
   @Transactional
   @AccessControl(actionPerformed = Action.CREATE, resourceType = ResourceType.THREAT_ARSENAL)
   public ThreatArsenalAction createAction(
-      @RequireTenantSelector TxCtx ctx, @Valid @RequestBody ThreatArsenalActionCreateInput input) {
+      TxCtx ctx, @Valid @RequestBody ThreatArsenalActionCreateInput input) {
     return threatArsenalService.create(ctx, input);
   }
 
@@ -241,7 +241,7 @@ public class ThreatArsenalApi {
       actionPerformed = Action.DUPLICATE,
       resourceType = ResourceType.THREAT_ARSENAL)
   public ThreatArsenalAction duplicateAction(
-      @RequireTenantSelector TxCtx ctx, @NotBlank @PathVariable final String actionId) {
+      TxCtx ctx, @NotBlank @PathVariable final String actionId) {
     writeScopeResolver.tenantForWrite(ctx, null);
     return threatArsenalService.duplicate(actionId);
   }
