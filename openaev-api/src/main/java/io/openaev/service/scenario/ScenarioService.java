@@ -26,6 +26,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.api.users.dto.UserMapper;
 import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.context.TxCtx;
+import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.*;
 import io.openaev.database.model.scenario.ScenarioIdentity;
 import io.openaev.database.raw.RawCatalogInstalledScenario;
@@ -820,7 +821,10 @@ public class ScenarioService {
 
   // Non-transactional body shared by both @Transactional entry points (no self-invocation).
   private void deleteScenarioInScope(final TxCtx ctx, final String scenarioId) {
-    existsInScope(ctx, scenarioId);
+    String scenarioTenantId = scenario(ctx, scenarioId).getTenant().getId();
+    // The objectives, lessons and expectations the delete cascades to have no tenant column: under
+    // a scope of several tenants their events take the tenant of the scenario.
+    BaseEvent.attributeRequestEventsTo(scenarioTenantId, Base.class);
     this.scenarioRepository.deleteById(scenarioId);
   }
 
