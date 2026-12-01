@@ -10,37 +10,11 @@ import java.time.Duration;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * Waits, between the batches of a large-table data migration, while WAL archiving or a replica is
- * too far behind (ADR-023, {@code migration.instructions.md} rule 5). A batch loop that only pauses
- * for a fixed time writes WAL faster than a slow archiver or replica drains it, and the WAL fills
- * the disk of the primary.
+ * Holds a batched data migration while WAL archiving, a replica or an active slot is more than the
+ * bound behind, or while that lag cannot be read (ADR-023). Call {@link #await()} before the first
+ * batch, after each committed batch and after the last pass.
  *
- * <p>One pacer per run: create it with {@link #start(Connection, String)} before the first batch,
- * then call {@link #await()} after each committed batch and after the last pass. It holds no write
- * of its own: with a connection outside autocommit, each lag read ends in a rollback, because
- * PostgreSQL serves {@code pg_stat_archiver} from a snapshot held until the end of the transaction.
- *
- * <p>The lag is the largest of three measures, in bytes: the replay position of each replica in
- * {@code pg_stat_replication}, the restart position of each active replication slot, and the
- * archiver, from WAL file names, counted from the first file of the run while no WAL segment is
- * archived yet. Inactive slots, and the archiver when {@code archive_mode} is off, are left out:
- * they never catch up, so nothing is counted when archiving is off and there is no replica. {@code
- * pg_stat_replication} shows the replay position of another role's replica only to a role with
- * {@code pg_read_all_stats} or {@code pg_monitor}; the pacer logs once how many replicas it cannot
- * read.
- *
- * <p>The pacer never lets a batch run while the lag is above the bound or unknown: a stuck archiver
- * (object storage out of reach, for example) holds the migration, which is safer than a full disk.
- *
- * <ul>
- *   <li>A wait logs one line a minute; past {@link #DEFAULT_WARN_AFTER} the line is a warning that
- *       asks the operator to check the archiver, the replicas and the replication slots.
- *   <li>A lag that cannot be read holds the migration as well: the pacer retries each second and
- *       warns once a minute.
- * </ul>
- *
- * <p>A hold that lasts outlives the startup probe of an orchestrator, which restarts the
- * application; a batched migration then resumes from the rows it has not converted yet.
+ * <p>Logs once a minute while it holds, as a warning past {@link #DEFAULT_WARN_AFTER}.
  */
 @AllowRawJdbc(
     reason =
@@ -60,15 +34,9 @@ public final class WalLagPacer {
   private static final long MEGABYTE = 1_024L * 1_024;
 
   /**
-   * The WAL not yet archived or replayed, in bytes, then the number of replicas whose replay
-   * position the role cannot read (0 when it reads at least one). The parameter is the first WAL
-   * file of the run.
-   *
-   * <p>The archiver lag counts from the segment it fails on when its last attempt failed: that
-   * segment is the oldest one not archived, and it survives a restart of the application. It counts
-   * from the last archived segment otherwise, and from the first file of the run while no segment
-   * is archived or failed yet. Counting from the failed segment leaves that one segment out, well
-   * below the bound.
+   * The largest lag in bytes (replicas, active slots, archiver), then the replicas whose position
+   * the role cannot read. The archiver lag counts from its failed segment, else its last archived
+   * one, else the first file of the run (the parameter).
    */
   static final String WAL_LAG_QUERY =
       "SELECT MAX(lag),"
@@ -149,10 +117,7 @@ public final class WalLagPacer {
     return start(connection, label, DEFAULT_BOUND_BYTES, DEFAULT_WARN_AFTER);
   }
 
-  /**
-   * As {@link #start(Connection, String)}, with the bound and the wait after which each log line is
-   * a warning.
-   */
+  /** As {@link #start(Connection, String)}, with the bound and the warning threshold. */
   public static WalLagPacer start(
       Connection connection, String label, long boundBytes, Duration warnAfter) {
     LagSource run =
@@ -188,11 +153,7 @@ public final class WalLagPacer {
     WalLag read(String startWalFile) throws SQLException;
   }
 
-  /**
-   * The lag of a run. The first read that succeeds reads the first WAL file of the run, then each
-   * read counts from it. A failed read of that file fails the lag read, so {@link #await()} holds
-   * and retries.
-   */
+  /** Reads the first WAL file of the run once, then the lag from it; a failed read holds. */
   static LagSource runLagSource(SqlSupplier<String> startWalFile, LagReader reader) {
     String[] start = {null};
     return () -> {
@@ -204,9 +165,8 @@ public final class WalLagPacer {
   }
 
   /**
-   * Returns at once when the lag is within the bound; otherwise waits, polling each second, until
-   * the lag falls to the bound. A lag that cannot be read counts as above the bound. Call it
-   * outside a write: after a commit.
+   * Waits until the lag is within the bound; an unreadable lag counts as above it. Call it after a
+   * commit.
    *
    * @throws IllegalStateException when the thread is interrupted while it waits
    */

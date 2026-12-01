@@ -48,14 +48,10 @@ import org.springframework.stereotype.Component;
  *       status.
  * </ul>
  *
- * <p>{@code injects_statuses} grows with the use of the platform, so this follows ADR-023: a walk
- * in physical order, one committed transaction per range of pages, a pause after each, a wait
- * before the first range and after each while WAL archiving or a replica is too far behind ({@link
- * WalLagPacer}), row lock requests under a short {@code lock_timeout} with retry, and a final pass
- * for the rows a concurrent update moved behind the walk. Every step is guarded by {@code
- * status_expected_agent_count IS NULL}, so an interrupted run finishes on the next start. A range
- * rewrites each row it fills, with its index entries, so the WAL grows with the closed rows of the
- * table: the wait lets the archiver and the replicas drain it between ranges.
+ * <p>{@code injects_statuses} grows with use, so this follows ADR-023: ranges of pages in physical
+ * order, one commit per range, {@link WalLagPacer} before the first range and after each, a short
+ * {@code lock_timeout} with retry, then a final pass. Every step is guarded by {@code
+ * status_expected_agent_count IS NULL}, so an interrupted run finishes on the next start.
  */
 @Slf4j
 @Component
