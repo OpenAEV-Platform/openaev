@@ -401,7 +401,12 @@ public class InjectExpectationService {
   public BaseInjectExpectation updateInjectExpectationFromCollector(
       @NotBlank String expectationId,
       @Valid @NotNull InjectExpectationUpdateFromCollectorInput input) {
-    TechnicalInjectExpectation technicalExpectation = findTechnicalExpectation(expectationId);
+    return writeCollectorVerdict(findTechnicalExpectation(expectationId), input);
+  }
+
+  private TechnicalInjectExpectation writeCollectorVerdict(
+      TechnicalInjectExpectation technicalExpectation,
+      InjectExpectationUpdateFromCollectorInput input) {
     Collector collector = this.collectorService.collector(input.getCollectorId());
     updateInjectExpectationsFromExternalSource(
         List.of(technicalExpectation),
@@ -428,7 +433,14 @@ public class InjectExpectationService {
       @NotBlank String expectationId,
       boolean isSuccess,
       @NotNull SecurityPlatform securityPlatform) {
-    TechnicalInjectExpectation technicalExpectation = findTechnicalExpectation(expectationId);
+    return writeSecurityPlatformVerdict(
+        findTechnicalExpectation(expectationId), isSuccess, securityPlatform);
+  }
+
+  private TechnicalInjectExpectation writeSecurityPlatformVerdict(
+      TechnicalInjectExpectation technicalExpectation,
+      boolean isSuccess,
+      SecurityPlatform securityPlatform) {
     updateInjectExpectationsFromExternalSource(
         List.of(technicalExpectation),
         answered -> ExpectationVerdict.fromSecurityPlatform(securityPlatform, isSuccess, answered));
@@ -1430,7 +1442,8 @@ public class InjectExpectationService {
    * label is derived from the success flag. No workflow update event is published from here: see
    * {@link #matchesVulnerabilityExpectations}.
    *
-   * @param expectation the vulnerability expectation to conclude
+   * @param expectation the vulnerability expectation to conclude, taken from the inject the caller
+   *     resolved in its scope
    * @param vulnerable whether the target of this expectation was found vulnerable
    * @param securityPlatform the injector's security platform, when one is declared
    */
@@ -1439,11 +1452,10 @@ public class InjectExpectationService {
       boolean vulnerable,
       Optional<SecurityPlatform> securityPlatform) {
     if (securityPlatform.isPresent()) {
-      updateInjectExpectationFromSecurityPlatform(
-          expectation.getId(), !vulnerable, securityPlatform.get());
+      writeSecurityPlatformVerdict(expectation, !vulnerable, securityPlatform.get());
     } else {
-      updateInjectExpectationFromCollector(
-          expectation.getId(),
+      writeCollectorVerdict(
+          expectation,
           InjectExpectationUpdateFromCollectorInput.builder()
               .collectorId(EXPECTATIONS_VULNERABILITY_COLLECTOR_ID)
               .isSuccess(!vulnerable)
