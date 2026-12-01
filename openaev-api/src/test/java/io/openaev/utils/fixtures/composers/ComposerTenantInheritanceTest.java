@@ -12,6 +12,7 @@ import io.openaev.utils.fixtures.ChannelFixture;
 import io.openaev.utils.fixtures.DocumentFixture;
 import io.openaev.utils.fixtures.DomainFixture;
 import io.openaev.utils.fixtures.EndpointFixture;
+import io.openaev.utils.fixtures.ExecutorFixture;
 import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.InjectFixture;
 import io.openaev.utils.fixtures.InjectorContractFixture;
@@ -73,6 +74,8 @@ class ComposerTenantInheritanceTest extends IntegrationTest {
   @Autowired private TagComposer tagComposer;
   @Autowired private EndpointComposer endpointComposer;
   @Autowired private AgentComposer agentComposer;
+  @Autowired private ExecutorComposer executorComposer;
+  @Autowired private ExecutorFixture executorFixture;
   @Autowired private OrganizationComposer organizationComposer;
   @Autowired private TenantGroupComposer tenantGroupComposer;
   @Autowired private TenantRoleComposer tenantRoleComposer;
@@ -108,6 +111,7 @@ class ComposerTenantInheritanceTest extends IntegrationTest {
   }
 
   private static final String INJECT_CONTRACT_REFUSAL = "injector_contract_fk";
+  private static final String AGENT_EXECUTOR_REFUSAL = "agent_executor_id_fk";
   private static final String GROUP_ROLE_REFUSAL =
       "the role and the group are not of the same tenant";
 
@@ -129,6 +133,28 @@ class ComposerTenantInheritanceTest extends IntegrationTest {
         return new Composed(
             parentC::persist,
             row("injectors_contracts", "injector_contract_id", () -> contract.get().getId()));
+      };
+
+  /**
+   * A pair the database ties to one tenant on both sides: the agent names its executor with {@code
+   * (executor id, tenant id)}, so the pair persists only when both share a tenant.
+   */
+  private static final Pair ENDPOINT_AND_EXECUTOR_OF_ITS_AGENT =
+      (t, parent, own) -> {
+        ExecutorComposer.Composer executor =
+            t.executorComposer.forExecutor(t.executorFixture.createDefaultExecutor("executor"));
+        if (own != null) executor.withTenant(own);
+        AgentComposer.Composer agent =
+            t.agentComposer
+                .forAgent(AgentFixture.createDefaultAgentService())
+                .withExecutor(executor);
+        EndpointComposer.Composer parentC =
+            t.endpointComposer
+                .forEndpoint(EndpointFixture.createEndpoint())
+                .withTenant(parent)
+                .withAgent(agent);
+        return new Composed(
+            parentC::persist, row("executors", "executor_id", () -> executor.get().getId()));
       };
 
   /** A pair the database ties to one tenant: a group and a role must share their tenant. */
@@ -396,6 +422,7 @@ class ComposerTenantInheritanceTest extends IntegrationTest {
                       parentC::persist,
                       row("organizations", "organization_id", () -> organization.get().getId()));
                 }),
+        Arguments.of("endpoint and the executor of its agent", ENDPOINT_AND_EXECUTOR_OF_ITS_AGENT),
         Arguments.of("group and role", GROUP_AND_ROLE));
   }
 
@@ -403,6 +430,10 @@ class ComposerTenantInheritanceTest extends IntegrationTest {
   static Stream<Arguments> pairsTiedToOneTenant() {
     return Stream.of(
         Arguments.of("inject and contract", INJECT_AND_CONTRACT, INJECT_CONTRACT_REFUSAL),
+        Arguments.of(
+            "endpoint and the executor of its agent",
+            ENDPOINT_AND_EXECUTOR_OF_ITS_AGENT,
+            AGENT_EXECUTOR_REFUSAL),
         Arguments.of("group and role", GROUP_AND_ROLE, GROUP_ROLE_REFUSAL));
   }
 

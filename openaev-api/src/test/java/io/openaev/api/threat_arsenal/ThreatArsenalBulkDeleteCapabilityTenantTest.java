@@ -126,7 +126,8 @@ class ThreatArsenalBulkDeleteCapabilityTenantTest extends IntegrationTest {
   @DisplayName("given_rightHeldOnlyInAnotherTenant_should_deleteNothingInTheWriteTenant")
   void given_rightHeldOnlyInAnotherTenant_should_deleteNothingInTheWriteTenant() throws Exception {
     // Arrange
-    String otherTenant = tenantHolding("bulk-cap-other", Set.of(Capability.DELETE_THREAT_ARSENALS));
+    // The caller holds the delete right in this tenant only; the write tenant grants read access.
+    tenantHolding("bulk-cap-other", Set.of(Capability.DELETE_THREAT_ARSENALS));
     String writeTenant = tenantHolding("bulk-cap-read", Set.of(Capability.ACCESS_THREAT_ARSENALS));
     String item = commitUnlinkedItem(writeTenant);
     // Act

@@ -31,6 +31,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -233,6 +234,9 @@ public class TenantIsolationTestHelper {
    * it (each MockMvc request starts from a cleared scope anyway, see {@code
    * RequestTenantScopeTestConfiguration}).
    *
+   * <p>The onboarding inserts are flushed before the scope is restored, so no pending write of the
+   * new tenant is left for a later flush under another scope.
+   *
    * @param name the tenant name
    * @return the persisted {@link Tenant}
    */
@@ -241,7 +245,13 @@ public class TenantIsolationTestHelper {
     Tenant tenant =
         TenantFixture.getTenant(name + "-" + UUID.randomUUID().toString().substring(0, 8));
     try {
-      return tenantService.create(tenant);
+      Tenant created = tenantService.create(tenant);
+      // Onboarding leaves inserts pending in the test transaction. Write them while the scope holds
+      // the new tenant: a later flush inside a request writes them under that request's scope.
+      if (TransactionSynchronizationManager.isActualTransactionActive()) {
+        entityManager.flush();
+      }
+      return created;
     } finally {
       restoreScopeWith(previousScope, tenant.getId());
     }

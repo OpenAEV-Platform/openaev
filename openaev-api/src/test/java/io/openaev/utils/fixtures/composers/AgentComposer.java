@@ -32,7 +32,13 @@ public class AgentComposer extends ComposerBase<Agent> {
 
     @Override
     public AgentComposer.Composer persist() {
-      executorComposer.ifPresent(ExecutorComposer.Composer::persist);
+      Tenant tenant = resolveTenant();
+      executorComposer.ifPresent(
+          composer -> {
+            composer.inheritTenant(tenant);
+            composer.persist();
+            agent.setExecutor(composer.get());
+          });
       agentRepository.save(agent);
       return this;
     }

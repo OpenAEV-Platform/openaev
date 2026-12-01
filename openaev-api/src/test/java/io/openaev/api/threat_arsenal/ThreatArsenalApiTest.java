@@ -1980,10 +1980,6 @@ public class ThreatArsenalApiTest extends IntegrationTest {
     void given_tagOfAnotherTenant_should_notLinkItToTheOutputElement() throws Exception {
       // Arrange
       String otherTenantId = tenantHelper.createTenant("output-element-tags-other").getId();
-      // The onboarding of the new tenant can leave inserts pending in the test transaction. Write
-      // them now, in a scope that holds the new tenant: the request below flushes them otherwise,
-      // in the scope of the caller's default tenant.
-      entityManager.flush();
       Tag otherTenantTag = TagFixture.getTagWithText("Other tenant output tag");
       otherTenantTag.setTenant(new Tenant(otherTenantId));
       tagComposer.forTag(otherTenantTag).persist();
