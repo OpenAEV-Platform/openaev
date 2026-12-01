@@ -105,7 +105,7 @@ On the non-prefixed route, the access check of these endpoints reads the rights 
 
 An API client that belongs to no tenant, such as a platform administrator, reads no tenant data on the non-prefixed route: the user reads answer `400` with `TENANT_MEMBERSHIP_REQUIRED`, and a Scenario, a Simulation, an Inject or a custom Dashboard read by id answers `404`. It reads the platform users on `/api/platform-users`, and the data of a tenant once it is a member of that tenant.
 
-A collector, an injector or an agent whose identity belongs to several tenants and calls one of the creates above without the header receives `400`. Configure it with the prefixed route of its tenant or with `X-Tenant-Ids` naming that tenant.
+A collector, an injector or an agent whose identity belongs to several tenants and calls one of the creates above without the header receives `400`, at registration for most of them. Configure it with the prefixed route of its tenant or with `X-Tenant-Ids` naming that tenant. A connector built on the Python client (`pyoaev`) takes its tenant from `OPENAEV_TENANT_ID` (`openaev.tenant_id` in its configuration file) and then calls the prefixed routes. The OpenAEV agent and implant always call the prefixed routes and are not affected.
 
 ## Migration guide
 

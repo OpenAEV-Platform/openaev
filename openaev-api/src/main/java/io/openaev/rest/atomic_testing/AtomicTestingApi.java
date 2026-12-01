@@ -111,7 +111,7 @@ public class AtomicTestingApi extends RestBehavior {
   @Transactional(rollbackFor = Exception.class)
   public InjectResultOverviewOutput createAtomicTesting(
       // An atomic testing has no parent to take its tenant from: the request's scope pins the
-      // single tenant it is written in (the default one for a caller that sends no selector).
+      // single tenant it is written in; a caller of several tenants that names none gets 400.
       TxCtx ctx, @Valid @RequestBody AtomicTestingInput input) {
     String tenantId = this.tenantWriteScopeResolver.tenantForWrite(ctx, null);
     return this.atomicTestingService.createOrUpdate(ctx, tenantId, input, null);
@@ -430,8 +430,8 @@ public class AtomicTestingApi extends RestBehavior {
   public void atomicTestingImport(
       // The TxCtx parameter signals the transaction aspect to set the tenant scope for this
       // read/write (the import reads InjectorContract#getFirstInjector()) and gives the importer
-      // the single tenant the imported rows are attributed to; without a selector it is resolved
-      // from the caller's memberships so tenant-unaware clients keep working.
+      // the single tenant the imported rows are attributed to; a caller of several tenants that
+      // names none gets 400.
       TxCtx ctx, @RequestPart("file") MultipartFile file, HttpServletResponse response)
       throws Exception {
     if (file == null || file.isEmpty()) {
