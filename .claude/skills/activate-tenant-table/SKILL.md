@@ -892,14 +892,10 @@ Do not move to writes until all reads are green.
 
 Run `SharedTenantKeyJoinArchTest` and list every waiver in
 `openaev-api/src/test/resources/shared-tenant-key-join-waivers.txt` whose key or reason mentions
-`{table}`. Two classifications are about to change meaning under you:
+`{table}`. `reaches-active-table:{table}` becomes **true** once you activate: a waiver that claimed
+it before the activation claimed something that did not hold.
 
-- `reaches-active-table:{table}` becomes **true** once you activate: a waiver that claimed it before
-  the activation was claiming something that did not hold.
-- `not-established until-active:{table}` **expires** on your activation: the guard fails the build
-  until each one is settled or reclassified.
-
-The guard checks both against the production list, so this is not a reminder, it is a gate you will
+The guard checks it against the production list, so this is not a reminder, it is a gate you will
 hit in Phase 6 whether or not you looked here.
 
 Phase 1 finds code that reads `{table}` through `{EntityRepository}` or a
@@ -1510,10 +1506,8 @@ Model (from PR #6255): commit "feat(multi-tenancy): activate import_mappers on v
    step — that is deliberate.
 6. Settle every shared-key waiver your activation retires, in this same commit.
    `SharedTenantKeyJoinArchTest` reads the production list, so the moment
-   `{table}` joins it: each `not-established until-active:{table}` entry must be
-   measured and fixed, or reclassified with what now makes it safe; and each
-   `reaches-active-table:{table}` entry becomes legitimate rather than a claim
-   about a table nobody had activated. Leaving them is not an option the build
+   `{table}` joins it: each `reaches-active-table:{table}` entry becomes legitimate
+   rather than a claim about a table nobody had activated. Leaving them is not an option the build
    offers: it fails until the file agrees with the list.
 7. Remove `{table}` from
    `openaev-api/src/test/resources/tenant-tables-not-yet-activated.txt`.
