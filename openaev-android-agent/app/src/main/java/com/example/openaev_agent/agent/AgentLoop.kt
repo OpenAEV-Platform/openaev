@@ -26,6 +26,7 @@ class AgentLoop(
                 if (!registered) {
                     val assetId = api.register(
                         name = DeviceInfo.name,
+                        hostname = DeviceInfo.hostname,
                         deviceId = config.deviceId,
                         version = AgentConfig.AGENT_VERSION,
                         ips = DeviceInfo.ips(),

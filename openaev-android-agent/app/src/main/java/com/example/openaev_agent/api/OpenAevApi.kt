@@ -51,6 +51,7 @@ class OpenAevApi(baseUrl: String, private val token: String) {
     /** 1. POST /api/endpoints/register */
     fun register(
         name: String,
+        hostname: String,
         deviceId: String,
         version: String,
         ips: List<String>,
@@ -67,7 +68,7 @@ class OpenAevApi(baseUrl: String, private val token: String) {
             .put("endpoint_platform", "Android")
             .put("endpoint_arch", arch)
             .put("endpoint_mac_addresses", JSONArray(macs))
-            .put("endpoint_hostname", name)
+            .put("endpoint_hostname", hostname)
             .put("agent_is_service", true)
             .put("agent_is_elevated", elevated)
             .put("agent_executed_by_user", user)

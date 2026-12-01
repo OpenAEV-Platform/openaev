@@ -5,6 +5,7 @@
 In the app (debug build) set the server URL to http://10.0.2.2:8080 (emulator) and any token.
 It returns one `whoami` job right after registration, then prints the callback it receives.
 """
+import base64
 import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -48,7 +49,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         print("GET", self.path)
-        self._send(200, {"payload_type": "Command", "command_executor": "sh", "command_content": "whoami"})
+        self._send(200, {"payload_type": "Command", "command_executor": "sh", "command_content": base64.b64encode(b"whoami").decode()})
 
 
 HTTPServer(("0.0.0.0", 8080), Handler).serve_forever()

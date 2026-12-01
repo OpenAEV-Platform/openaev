@@ -23,6 +23,15 @@ object DeviceInfo {
     val name: String
         get() = "${Build.MODEL} (test)"
 
+    /** RFC 1034 label the server accepts: letters, digits and inner hyphens, at most 63 chars. */
+    val hostname: String
+        get() = Build.MODEL.lowercase()
+            .replace(Regex("[^a-z0-9-]+"), "-")
+            .trim('-')
+            .take(63)
+            .trimEnd('-')
+            .ifEmpty { "android" }
+
     /** Output of `whoami` (the app sandbox user, e.g. u0_a245). Cached after first success. */
     val user: String
         get() = cachedUser ?: run {

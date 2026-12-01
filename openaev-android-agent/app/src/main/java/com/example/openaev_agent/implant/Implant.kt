@@ -3,6 +3,7 @@ package com.example.openaev_agent.implant
 import android.content.Context
 import com.example.openaev_agent.agent.AgentLog
 import com.example.openaev_agent.api.OpenAevApi
+import java.util.Base64
 
 /**
  * In-process implant: given an inject id + agent id, fetch the payload, run it with `sh -c`
@@ -36,7 +37,14 @@ class Implant(private val context: Context, private val api: OpenAevApi) {
             reportError(agentId, injectId, "Payload has no command_content")
             return
         }
-        val command = content.replace("#{location}", context.filesDir.absolutePath)
+        // The server Base64-encodes command_content (as for the desktop implant).
+        val decoded = try {
+            String(Base64.getDecoder().decode(content.trim()), Charsets.UTF_8)
+        } catch (e: IllegalArgumentException) {
+            reportError(agentId, injectId, "command_content is not valid Base64")
+            return
+        }
+        val command = decoded.replace("#{location}", context.filesDir.absolutePath)
 
         AgentLog.i("[$injectId] running: ${command.take(120)}")
         val result = try {
