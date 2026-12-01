@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.core5.http.io.HttpClientResponseHandler;
+import org.apache.hc.core5.util.Timeout;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -37,7 +38,7 @@ class SentinelOneExecutorClientTest {
     when(config.getAccountId()).thenReturn("account-1");
     when(config.getSiteId()).thenReturn(null);
     when(config.getGroupId()).thenReturn(null);
-    when(httpClientFactory.httpClientCustom()).thenReturn(httpClient);
+    when(httpClientFactory.httpClientCustom(any(Timeout.class))).thenReturn(httpClient);
     client = new SentinelOneExecutorClient(config, httpClientFactory);
   }
 
