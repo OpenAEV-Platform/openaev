@@ -26,15 +26,22 @@ import io.openaev.aop.audit_log.AuditEvent;
 import io.openaev.aop.audit_log.AuditLogger;
 import io.openaev.aop.lock.Lock;
 import io.openaev.aop.lock.LockResourceType;
+import io.openaev.collectors.expectations_expiration_manager.config.ExpectationsExpirationManagerConfig;
 import io.openaev.config.ShutdownService;
 import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
+import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.Agent;
+import io.openaev.database.model.BaseInjectExpectation;
 import io.openaev.database.model.Capability;
+import io.openaev.database.model.Collector;
 import io.openaev.database.model.EventType;
+import io.openaev.database.model.InjectExpectationResult;
 import io.openaev.database.model.Injector;
 import io.openaev.database.model.Tenant;
+import io.openaev.database.model.VulnerabilityInjectExpectation;
+import io.openaev.database.repository.CollectorRepository;
 import io.openaev.rest.exception.ForbiddenException;
 import io.openaev.rest.inject.form.InjectExecutionAction;
 import io.openaev.rest.inject.form.InjectExecutionCallback;
@@ -45,8 +52,10 @@ import io.openaev.service.LogService;
 import io.openaev.service.queue.BatchQueueService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.AgentFixture;
+import io.openaev.utils.fixtures.CollectorFixture;
 import io.openaev.utils.fixtures.DomainFixture;
 import io.openaev.utils.fixtures.EndpointFixture;
+import io.openaev.utils.fixtures.InjectExpectationFixture;
 import io.openaev.utils.fixtures.InjectFixture;
 import io.openaev.utils.fixtures.InjectStatusFixture;
 import io.openaev.utils.fixtures.InjectorContractFixture;
@@ -56,12 +65,14 @@ import io.openaev.utils.fixtures.composers.AgentComposer;
 import io.openaev.utils.fixtures.composers.DomainComposer;
 import io.openaev.utils.fixtures.composers.EndpointComposer;
 import io.openaev.utils.fixtures.composers.InjectComposer;
+import io.openaev.utils.fixtures.composers.InjectExpectationComposer;
 import io.openaev.utils.fixtures.composers.InjectStatusComposer;
 import io.openaev.utils.fixtures.composers.InjectorContractComposer;
 import io.openaev.utils.fixtures.composers.PayloadComposer;
 import io.openaev.utils.fixtures.tenants.TenantFixture;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utilstest.KeepRabbit;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -97,6 +108,8 @@ import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -116,6 +129,7 @@ import org.springframework.transaction.annotation.Transactional;
  * and read back with plain SQL, the way production sees them.
  */
 @KeepRabbit
+@RecordApplicationEvents
 @Import(InjectImplantTenantScopeTest.LockHolderConfig.class)
 @DisplayName("Implant inject endpoints load the inject in the request's tenant scope")
 class InjectImplantTenantScopeTest extends IntegrationTest {
@@ -123,6 +137,12 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
   private enum Endpoint {
     CALLBACK,
     EXECUTABLE_PAYLOAD
+  }
+
+  /** The callbacks of an injector and of an implant that write expectations. */
+  private enum EventWriter {
+    LEGACY_CALLBACK,
+    AGENT_CALLBACK
   }
 
   private enum Route {
@@ -151,6 +171,9 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
   private record Seeded(String agentId, String injectId, String endpointId) {}
 
   @Autowired private MockMvc mvc;
+  @Autowired private CollectorRepository collectorRepository;
+  @Autowired private ApplicationEvents applicationEvents;
+  @Autowired private InjectExpectationComposer injectExpectationComposer;
   @Autowired private LockHolder lockHolder;
   @Autowired private DataSource dataSource;
   @Autowired private TenantIsolationTestHelper tenantHelper;
@@ -628,6 +651,57 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
   }
 
   /**
+   * The implant and injector writes that name no tenant in their path run under the scope of every
+   * tenant of the caller. The rows they write that have no tenant column (a re-scored expectation
+   * and its result line) take the tenant of their parent inject on the stream, the way the inject
+   * does.
+   */
+  @Nested
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+  @DisplayName("A caller of the default tenant and of two others, with no selector")
+  class EventsOfTheImplantWrites {
+
+    private String tenantA;
+    private String tenantB;
+
+    @BeforeEach
+    void createTenants() throws Exception {
+      tenantA = tenantHelper.createTenantWithCurrentUser("implant-event-a").getId();
+      tenantB = tenantHelper.createTenantWithCurrentUser("implant-event-b").getId();
+    }
+
+    @AfterEach
+    void deleteTenants() {
+      tenantHelper.deleteCommittedTenants(tenantA, tenantB);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(EventWriter.class)
+    @DisplayName("has every event of the request attributed to the tenant of the inject")
+    void given_noSelector_should_attributeEveryEventToTheTenantOfTheInject(EventWriter writer)
+        throws Exception {
+      // Arrange: the scope of the request holds three tenants, the inject belongs to one of them
+      Seeded seeded = inTenant(tenantB, () -> seed(tenantB, true));
+      applicationEvents.clear();
+
+      // Act
+      performEventWriter(writer, seeded).andExpect(status().is2xxSuccessful());
+
+      // Assert
+      List<BaseEvent> events = applicationEvents.stream(BaseEvent.class).toList();
+      assertThat(events)
+          .anyMatch(event -> event.getInstance() instanceof VulnerabilityInjectExpectation);
+      assertThat(events).anyMatch(event -> event.getInstance() instanceof InjectExpectationResult);
+      assertThat(events)
+          .allSatisfy(
+              event -> {
+                assertThat(event.getTenantId()).isEqualTo(tenantB);
+                assertThat(event.isTenantAttributed()).isTrue();
+              });
+    }
+  }
+
+  /**
    * The refusal of the tenant gate logs the inject id the caller chose, on one line. The service is
    * called directly: the servlet container and the HTTP firewall refuse a line break in a path
    * before it reaches the endpoint, so this is the gate's own guarantee.
@@ -1033,6 +1107,11 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
   // The fixtures below take the tenant the rows are seeded in.
 
   private Seeded seed(String tenantId) {
+    return seed(tenantId, false);
+  }
+
+  /** With a prevention expectation of the agent on the inject, a row that has no tenant column. */
+  private Seeded seed(String tenantId, boolean withExpectation) {
     Tenant tenant = new Tenant(tenantId);
     // The domain belongs to the tenant of the rows, as the other fixtures do.
     DomainComposer.Composer domain = domainComposer.forDomain(DomainFixture.getRandomDomain());
@@ -1064,9 +1143,42 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
                     .withPayload(
                         payloadComposer
                             .forPayload(PayloadFixture.createDefaultCommand())
-                            .withTenant(tenant)))
-            .persist();
+                            .withTenant(tenant)));
+    if (withExpectation) {
+      // The re-score of an untested expectation is written by the expiration collector of the
+      // tenant
+      Collector expirationManager =
+          CollectorFixture.createDefaultCollector(ExpectationsExpirationManagerConfig.COLLECTOR_ID);
+      expirationManager.setTenantId(tenantId);
+      collectorRepository.save(expirationManager);
+      inject.withExpectation(
+          injectExpectationComposer
+              .forExpectation(untestedVulnerabilityExpectation())
+              .withAgent(agent));
+    }
+    inject.persist();
     return new Seeded(agent.get().getId(), inject.get().getId(), endpoint.get().getId());
+  }
+
+  /**
+   * A vulnerability expectation closed as untested: a successful execution trace that arrives
+   * afterwards scores it again, in the request that carries the trace.
+   */
+  private static VulnerabilityInjectExpectation untestedVulnerabilityExpectation() {
+    VulnerabilityInjectExpectation expectation =
+        InjectExpectationFixture.createVulnerabilityInjectExpectation(null, null);
+    expectation
+        .getResults()
+        .add(
+            InjectExpectationResult.builder()
+                .injectExpectation(expectation)
+                .date(Instant.now())
+                .result(BaseInjectExpectation.UNTESTED_NEVER_RAN)
+                .sourceId(ExpectationsExpirationManagerConfig.COLLECTOR_ID)
+                .sourceName("Expiration Manager")
+                .sourceType("expiration-type")
+                .build());
+    return expectation;
   }
 
   /** The agent and its asset of another tenant than the inject that targets them. */
@@ -1131,6 +1243,23 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
       request.header("X-Tenant-Ids", selector);
     }
     return mvc.perform(request.accept(MediaType.APPLICATION_JSON).with(csrf()));
+  }
+
+  /** The callback on the non-prefixed route, with no selector. */
+  private ResultActions performEventWriter(EventWriter writer, Seeded seeded) throws Exception {
+    TenantContext.clearCurrentTenant();
+    String uri =
+        switch (writer) {
+          case LEGACY_CALLBACK -> INJECT_URI + "/execution/callback/" + seeded.injectId();
+          case AGENT_CALLBACK ->
+              INJECT_URI + "/execution/" + seeded.agentId() + "/callback/" + seeded.injectId();
+        };
+    return mvc.perform(
+        post(uri)
+            .content(asJsonString(traceInput()))
+            .contentType(MediaType.APPLICATION_JSON)
+            .accept(MediaType.APPLICATION_JSON)
+            .with(csrf()));
   }
 
   private static String tenantInjectUri(String tenantId) {

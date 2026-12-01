@@ -11,6 +11,7 @@ import io.openaev.aop.lock.Lock;
 import io.openaev.aop.lock.LockResourceType;
 import io.openaev.comparator.InjectExecutionComparator;
 import io.openaev.context.TxCtx;
+import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.*;
 import io.openaev.database.raw.RawDocument;
 import io.openaev.database.repository.ExerciseRepository;
@@ -105,6 +106,14 @@ public class InjectApi extends RestBehavior {
   /** Resolves the inject inside the request's tenant scope, or answers not found. */
   private void requireInjectInScope(final TxCtx ctx, final String injectId) {
     injectService.existsInScope(ctx, injectId);
+  }
+
+  /**
+   * The rows a callback writes under a scope of several tenants (an expectation and its results)
+   * have no tenant column: their events take the tenant of the inject they belong to.
+   */
+  private static void attributeEventsToTheTenantOfTheInject(final String injectTenantId) {
+    BaseEvent.attributeRequestEventsTo(injectTenantId, Base.class);
   }
 
   /**
@@ -414,7 +423,8 @@ public class InjectApi extends RestBehavior {
   public void injectExecutionCallback(
       TxCtx ctx, @PathVariable String injectId, @Valid @RequestBody InjectExecutionInput input)
       throws IOException {
-    requireInjectInScope(ctx, injectId);
+    String injectTenant = injectService.inject(ctx, injectId).getTenant().getId();
+    attributeEventsToTheTenantOfTheInject(injectTenant);
     injectExecutionCallbackService.injectExecutionCallback(null, injectId, input);
   }
 
@@ -457,7 +467,7 @@ public class InjectApi extends RestBehavior {
       @PathVariable String injectId,
       @Valid @RequestBody InjectExecutionInput input)
       throws IOException {
-    injectService.requireInScopeForAgent(ctx, injectId);
+    attributeEventsToTheTenantOfTheInject(injectService.requireInScopeForAgent(ctx, injectId));
     injectExecutionCallbackService.injectExecutionCallback(agentId, injectId, input);
   }
 
