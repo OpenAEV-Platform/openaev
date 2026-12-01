@@ -1,10 +1,11 @@
 package io.openaev.executors.mde.client;
 
-import static io.openaev.executors.utils.ExecutorUtils.EDR_LOGGED_BODY_LIMIT;
-import static io.openaev.executors.utils.ExecutorUtils.EDR_QUERY_TIMEOUT;
-import static io.openaev.executors.utils.ExecutorUtils.EDR_SEND_TIMEOUT;
-import static io.openaev.executors.utils.ExecutorUtils.edrHttpClient;
-import static io.openaev.executors.utils.ExecutorUtils.failOnErrorStatus;
+import static io.openaev.executors.utils.EdrHttp.EDR_LOGGED_BODY_LIMIT;
+import static io.openaev.executors.utils.EdrHttp.EDR_QUERY_TIMEOUT;
+import static io.openaev.executors.utils.EdrHttp.EDR_SEND_TIMEOUT;
+import static io.openaev.executors.utils.EdrHttp.edrHttpClient;
+import static io.openaev.executors.utils.EdrHttp.failOnErrorStatus;
+import static io.openaev.executors.utils.EdrHttp.failOnLoginError;
 import static io.openaev.integration.impl.executors.mde.MdeExecutorIntegration.MDE_EXECUTOR_NAME;
 import static org.apache.commons.lang3.StringUtils.abbreviate;
 
@@ -426,7 +427,13 @@ public class MdeExecutorClient {
       params.add(new BasicNameValuePair("grant_type", "client_credentials"));
       httpPost.setEntity(new UrlEncodedFormEntity(params));
       String jsonResponse =
-          httpClient.execute(httpPost, response -> EntityUtils.toString(response.getEntity()));
+          httpClient.execute(
+              httpPost,
+              response -> {
+                String body = EntityUtils.toString(response.getEntity());
+                failOnLoginError(response.getCode(), "login: " + body, MDE_EXECUTOR_NAME);
+                return body;
+              });
       MdeAuthentication auth = objectMapper.readValue(jsonResponse, new TypeReference<>() {});
       if (auth.getAccess_token() == null || auth.getAccess_token().isBlank()) {
         throw new ExecutorRefusedException(

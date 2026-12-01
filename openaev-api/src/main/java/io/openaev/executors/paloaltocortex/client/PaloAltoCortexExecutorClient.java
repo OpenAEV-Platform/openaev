@@ -1,9 +1,9 @@
 package io.openaev.executors.paloaltocortex.client;
 
-import static io.openaev.executors.utils.ExecutorUtils.EDR_QUERY_TIMEOUT;
-import static io.openaev.executors.utils.ExecutorUtils.EDR_SEND_TIMEOUT;
-import static io.openaev.executors.utils.ExecutorUtils.edrHttpClient;
-import static io.openaev.executors.utils.ExecutorUtils.failOnErrorStatus;
+import static io.openaev.executors.utils.EdrHttp.EDR_QUERY_TIMEOUT;
+import static io.openaev.executors.utils.EdrHttp.EDR_SEND_TIMEOUT;
+import static io.openaev.executors.utils.EdrHttp.edrHttpClient;
+import static io.openaev.executors.utils.EdrHttp.failOnErrorStatus;
 import static io.openaev.integration.impl.executors.paloaltocortex.PaloAltoCortexExecutorIntegration.PALOALTOCORTEX_EXECUTOR_NAME;
 
 import com.fasterxml.jackson.core.type.TypeReference;

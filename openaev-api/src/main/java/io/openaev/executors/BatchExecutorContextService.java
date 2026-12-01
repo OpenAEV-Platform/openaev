@@ -161,9 +161,8 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
     } catch (RuntimeException e) {
       log.error("Sending to agent {} failed: {}", agentReference(action), e.getMessage(), e);
       Optional<String> unreachable = unreachableReason(e).map(NOT_SENT::concat);
-      refusedReason(e)
-          .map(NOT_SENT::concat)
-          .or(() -> unreachable)
+      unreachable
+          .or(() -> refusedReason(e).map(NOT_SENT::concat))
           .ifPresent(reason -> reportOn(delivery, reason));
       return unreachable;
     }
