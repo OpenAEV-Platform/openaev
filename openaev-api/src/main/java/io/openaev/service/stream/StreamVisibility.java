@@ -13,6 +13,7 @@ import io.openaev.service.stream.StreamMarkingRules.EmbeddedRule;
 import io.openaev.service.stream.StreamMarkingRules.EntityRule;
 import io.openaev.service.stream.StreamMarkingRules.ListingRule;
 import io.openaev.service.stream.StreamMarkingRules.RowRule;
+import io.openaev.utils.ExecutionTraceUtils;
 import io.openaev.utils.InjectStatusUtils;
 import jakarta.annotation.Nullable;
 import java.util.ArrayList;
@@ -145,13 +146,9 @@ public final class StreamVisibility {
     status.put("status_name", visible.name());
     if (!InjectStatusUtils.showsGlobalTraces(
         visible, expectedAgentCount, throughAgents, visibleCompleteTraces)) {
-      keepOnly(filtered, "inject_status.status_traces", trace -> !isGlobal(trace));
+      keepOnly(
+          filtered, "inject_status.status_traces", trace -> !ExecutionTraceUtils.isGlobal(trace));
     }
-  }
-
-  /** {@code ExecutionTrace.isGlobal} on a serialized trace. */
-  private static boolean isGlobal(JsonNode trace) {
-    return !trace.hasNonNull("agent") && trace.path("execution_context_identifiers").isEmpty();
   }
 
   private static List<InjectStatusUtils.CompleteTrace> completeTraces(JsonNode injectPayload) {
