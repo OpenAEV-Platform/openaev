@@ -43,6 +43,7 @@ const PhoneFieldController: FunctionComponent<Props> = ({
 }) => {
   const { t } = useFormatter();
   const theme = useTheme();
+  const dialCodeLabel = t('Dial code');
   const { control } = useFormContext();
   const {
     field,
@@ -132,7 +133,18 @@ const PhoneFieldController: FunctionComponent<Props> = ({
             <span style={{ whiteSpace: 'nowrap' }}>{`${option.label} (${option.dialCode})`}</span>
           )}
         >
-          <ComboboxLabel>{t('Dial code')}</ComboboxLabel>
+          {/* One line in every language, so the input stays aligned with the number field next to it. */}
+          <ComboboxLabel
+            title={dialCodeLabel}
+            style={{
+              display: 'block',
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+          >
+            {dialCodeLabel}
+          </ComboboxLabel>
           <ComboboxField>
             <ComboboxInput />
             <ComboboxControls>

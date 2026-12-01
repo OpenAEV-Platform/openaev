@@ -2,7 +2,7 @@ import { Button } from '@filigran/design-system';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useTheme } from '@mui/material/styles';
 import { type FunctionComponent, type SyntheticEvent, useEffect, useMemo } from 'react';
-import { FormProvider, type Resolver, useForm } from 'react-hook-form';
+import { FormProvider, useForm } from 'react-hook-form';
 import { z } from 'zod';
 
 import CountryFieldController from '../../../components/fields/CountryFieldController';
@@ -32,11 +32,11 @@ const ProfileForm: FunctionComponent<ProfileFormProps> = ({
 
   const phoneValidation = z
     .string()
-    .optional()
     .refine(
       val => !val || PHONE_REGEX.test(val),
       t('Phone number must start with + and contain only digits'),
-    );
+    )
+    .optional();
 
   const defaultValues: ProfileFormInput = useMemo(() => ({
     user_firstname: initialValues.user_firstname ?? '',
@@ -56,11 +56,11 @@ const ProfileForm: FunctionComponent<ProfileFormProps> = ({
         user_lastname: z.string().min(1, { message: t('Should not be empty') }),
         user_organization: z.string().optional(),
         user_country: z.string().optional(),
-        user_phone: phoneValidation as unknown as z.ZodOptional<z.ZodType<string | undefined>>,
-        user_phone2: phoneValidation as unknown as z.ZodOptional<z.ZodType<string | undefined>>,
+        user_phone: phoneValidation,
+        user_phone2: phoneValidation,
         user_pgp_key: z.string().optional(),
       }),
-    ) as Resolver<ProfileFormInput>,
+    ),
     defaultValues,
   });
 

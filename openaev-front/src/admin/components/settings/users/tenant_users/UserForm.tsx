@@ -47,11 +47,11 @@ const UserForm: FunctionComponent<UserFormProps> = ({
 
   const phoneValidation = z
     .string()
-    .optional()
     .refine(
       val => !val || PHONE_REGEX.test(val),
       t('Phone number must start with + and contain only digits'),
-    );
+    )
+    .optional();
 
   const schema = zodImplement<UserInput>().with({
     user_email: z.email(t('Should be a valid email address')),
@@ -61,8 +61,8 @@ const UserForm: FunctionComponent<UserFormProps> = ({
     user_organization: z.string().optional(),
     user_tags: z.array(z.string()).optional(),
     user_tenants: z.array(z.string()).optional(),
-    user_phone: phoneValidation as unknown as z.ZodOptional<z.ZodType<string | undefined>>,
-    user_phone2: phoneValidation as unknown as z.ZodOptional<z.ZodType<string | undefined>>,
+    user_phone: phoneValidation,
+    user_phone2: phoneValidation,
     user_pgp_key: z.string().optional(),
     user_admin: z.boolean().optional(),
   });

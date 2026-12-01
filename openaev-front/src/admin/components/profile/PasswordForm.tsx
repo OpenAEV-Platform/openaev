@@ -2,17 +2,15 @@ import { Button } from '@filigran/design-system';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useTheme } from '@mui/material/styles';
 import { type FunctionComponent, type SyntheticEvent } from 'react';
-import { FormProvider, type Resolver, useForm } from 'react-hook-form';
+import { FormProvider, useForm } from 'react-hook-form';
 import { z } from 'zod';
 
 import TextFieldController from '../../../components/fields/TextFieldController';
 import { useFormatter } from '../../../components/i18n';
+import type { UpdateMePasswordInput } from '../../../utils/api-types';
 
-export interface PasswordFormInput {
-  user_current_password: string;
-  user_plain_password: string;
-  password_confirmation: string;
-}
+// password_confirmation only lives in the form, it is never sent to the API
+export type PasswordFormInput = UpdateMePasswordInput & { password_confirmation: string };
 
 interface PasswordFormProps { onSubmit: (data: PasswordFormInput) => void }
 
@@ -33,7 +31,7 @@ const PasswordForm: FunctionComponent<PasswordFormProps> = ({ onSubmit }) => {
 
   const methods = useForm<PasswordFormInput>({
     mode: 'onTouched',
-    resolver: zodResolver(schema) as Resolver<PasswordFormInput>,
+    resolver: zodResolver(schema),
     defaultValues: {
       user_current_password: '',
       user_plain_password: '',
