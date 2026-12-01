@@ -3,6 +3,7 @@ package io.openaev.utils.mapper;
 import static io.openaev.api.expectations.mapper.InjectExpectationMapper.toOutputs;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.api.users.dto.UserSimple;
 import io.openaev.database.model.*;
@@ -13,6 +14,7 @@ import io.openaev.rest.document.form.RelatedEntityOutput;
 import io.openaev.rest.inject.output.InjectOutput;
 import io.openaev.rest.inject.output.InjectSimple;
 import io.openaev.service.InjectVisibleStatusService;
+import io.openaev.service.InjectVisibleStatusService.VisibleStatus;
 import io.openaev.utils.InjectExpectationResultUtils;
 import io.openaev.utils.InjectUtils;
 import io.openaev.utils.TargetType;
@@ -230,8 +232,9 @@ public class InjectMapper {
   /**
    * The JSON of an inject entity, as the endpoints that return {@code Inject} serialize it, but
    * with the status its reader sees ({@link InjectVisibleStatusService#visibleStatus}) instead of
-   * the stored one. The entity is left untouched: a read path never changes a managed entity
-   * (#7092). With the MARKING preview feature off, the JSON is the entity's own.
+   * the stored one, and without the global traces when the reader does not get them. The entity is
+   * left untouched: a read path never changes a managed entity (#7092). With the MARKING preview
+   * feature off, the JSON is the entity's own.
    *
    * <p>TODO: replace by smaller outputs on new endpoints, then deprecate the routes returning the
    * entity https://github.com/OpenAEV-Platform/openaev/issues/9439
@@ -247,11 +250,28 @@ public class InjectMapper {
         .ifPresent(
             status -> {
               if (json.get("inject_status") instanceof ObjectNode statusJson) {
-                statusJson.put(
-                    "status_name", injectVisibleStatusService.visibleStatus(status).name());
+                VisibleStatus visible = injectVisibleStatusService.visibleStatus(status);
+                statusJson.put("status_name", visible.status().name());
+                if (!visible.showsGlobalTraces()
+                    && statusJson.get("status_traces") instanceof ArrayNode traces) {
+                  removeGlobalTraces(traces, status);
+                }
               }
             });
     return json;
+  }
+
+  private static void removeGlobalTraces(ArrayNode traces, InjectStatus status) {
+    Set<String> globalTraceIds =
+        status.getTraces().stream()
+            .filter(ExecutionTrace::isGlobal)
+            .map(ExecutionTrace::getId)
+            .collect(Collectors.toSet());
+    for (int i = traces.size() - 1; i >= 0; i--) {
+      if (globalTraceIds.contains(traces.get(i).path("execution_trace_id").asText())) {
+        traces.remove(i);
+      }
+    }
   }
 
   /**

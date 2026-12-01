@@ -656,9 +656,18 @@ class InjectVisibleStatusTest extends IntegrationTest {
   @DisplayName("an injector on assets, read by a TLP:GREEN then a TLP:RED clearance")
   class InjectorTargets {
 
-    /** The assets sent to the injector and those refused to the launcher, each RED or not. */
+    /**
+     * The assets sent to the injector and those refused to the launcher, each RED or not, and
+     * whether the injector is still running.
+     */
     record Row(
-        String name, List<Boolean> sentRed, List<Boolean> refusedRed, String green, String red) {
+        String name,
+        List<Boolean> sentRed,
+        List<Boolean> refusedRed,
+        boolean inFlight,
+        String green,
+        String red,
+        boolean greenGetsOutput) {
 
       @Override
       public String toString() {
@@ -672,16 +681,42 @@ class InjectVisibleStatusTest extends IntegrationTest {
               "1. GREEN and RED assets",
               List.of(false, true),
               List.of(),
+              false,
               "NOT_VISIBLE",
-              "EXECUTED"),
-          new Row("2. GREEN asset only", List.of(false), List.of(), "EXECUTED", "EXECUTED"),
-          new Row("3. RED asset only", List.of(true), List.of(), "NOT_VISIBLE", "EXECUTED"),
+              "EXECUTED",
+              false),
+          new Row(
+              "2. GREEN asset only",
+              List.of(false),
+              List.of(),
+              false,
+              "EXECUTED",
+              "EXECUTED",
+              true),
+          new Row(
+              "3. RED asset only",
+              List.of(true),
+              List.of(),
+              false,
+              "NOT_VISIBLE",
+              "EXECUTED",
+              false),
           new Row(
               "4. launcher not cleared for the RED asset",
               List.of(false),
               List.of(true),
+              false,
               "EXECUTED",
-              "EXECUTED"));
+              "EXECUTED",
+              true),
+          new Row(
+              "5. GREEN and RED assets, injector still running",
+              List.of(false, true),
+              List.of(),
+              true,
+              "PENDING",
+              "PENDING",
+              false));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -691,9 +726,10 @@ class InjectVisibleStatusTest extends IntegrationTest {
             + " it, and the traces of the assets it sees")
     void given_row_should_showEachClearanceItsStatusAndOutput(Row row) throws Exception {
       // Arrange
-      Inject inject = injectorInject(row.sentRed(), row.refusedRed());
+      Inject inject = injectorInject(row.sentRed(), row.refusedRed(), row.inFlight());
       String details = INJECT_STATUS_URI + "?injectId=" + inject.getId();
       String log = INJECT_STATUS_ALL_TRACES_URI + "?injectId=" + inject.getId();
+      String injectJson = INJECT_URI + "/" + inject.getId();
       List<Boolean> assetsRed =
           Stream.concat(row.sentRed().stream(), row.refusedRed().stream()).toList();
       long greenAssets = assetsRed.stream().filter(isRed -> !isRed).count();
@@ -703,34 +739,49 @@ class InjectVisibleStatusTest extends IntegrationTest {
       String greenPage = search();
       String greenDetails = getJson(details);
       String greenLog = getJson(log);
+      String greenInject = getJson(injectJson);
       // One session per request, as in production: not the traces the GREEN read loaded
       entityManager.clear();
       grant(tlpRed);
       String redPage = search();
       String redDetails = getJson(details);
       String redLog = getJson(log);
+      String redInject = getJson(injectJson);
 
       // Assert
       assertThat(statusInPage(greenPage, inject)).as("GREEN clearance").isEqualTo(row.green());
       assertThat(statusInPage(redPage, inject)).as("RED clearance").isEqualTo(row.red());
       assertThat(JsonPath.<String>read(greenDetails, "$.status_name")).isEqualTo(row.green());
       assertThat(JsonPath.<String>read(redDetails, "$.status_name")).isEqualTo(row.red());
-      // The injector's output covers every asset it was sent to
+      // The injector's output covers every asset it was sent to, from the start of the run
+      int greenOutput = row.greenGetsOutput() ? 1 : 0;
       assertThat(
               JsonPath.<List<String>>read(
                   greenDetails, "$.status_main_traces[*].execution_message"))
           .as("global traces, GREEN clearance")
-          .hasSize("NOT_VISIBLE".equals(row.green()) ? 0 : 1);
+          .hasSize(greenOutput);
       assertThat(
               JsonPath.<List<String>>read(redDetails, "$.status_main_traces[*].execution_message"))
           .as("global traces, RED clearance")
           .hasSize(1);
-      // The complete log: one trace per asset seen, and the injector's output
+      // The complete log and the inject: one trace per asset seen, and the injector's output
       assertThat(JsonPath.<List<String>>read(greenLog, "$.status_main_traces[*].execution_message"))
           .as("complete log, GREEN clearance")
-          .hasSize((int) greenAssets + ("NOT_VISIBLE".equals(row.green()) ? 0 : 1));
+          .hasSize((int) greenAssets + greenOutput);
       assertThat(JsonPath.<List<String>>read(redLog, "$.status_main_traces[*].execution_message"))
           .as("complete log, RED clearance")
+          .hasSize(assetsRed.size() + 1);
+      assertThat(JsonPath.<String>read(greenInject, "$.inject_status.status_name"))
+          .isEqualTo(row.green());
+      assertThat(
+              JsonPath.<List<String>>read(
+                  greenInject, "$.inject_status.status_traces[*].execution_message"))
+          .as("inject, GREEN clearance")
+          .hasSize((int) greenAssets + greenOutput);
+      assertThat(
+              JsonPath.<List<String>>read(
+                  redInject, "$.inject_status.status_traces[*].execution_message"))
+          .as("inject, RED clearance")
           .hasSize(assetsRed.size() + 1);
     }
   }
@@ -850,16 +901,22 @@ class InjectVisibleStatusTest extends IntegrationTest {
   }
 
   /**
-   * An atomic testing dispatched to an injector, which reported one verdict, a success, over all
-   * its assets: those sent to it, and those the launcher was refused (RED or GREEN each).
+   * An atomic testing dispatched to an injector over its assets: those sent to it, and those the
+   * launcher was refused (RED or GREEN each). Closed, the injector reported one verdict, a success,
+   * over all of them; in flight, one global trace of its output so far.
    */
-  private Inject injectorInject(List<Boolean> sentRed, List<Boolean> refusedRed) {
+  private Inject injectorInject(List<Boolean> sentRed, List<Boolean> refusedRed, boolean inFlight) {
     InjectStatusComposer.Composer statusComposer =
         injectStatusComposer
-            .forInjectStatus(InjectStatusFixture.createSuccessStatus())
+            .forInjectStatus(
+                inFlight
+                    ? InjectStatusFixture.createPendingInjectStatus()
+                    : InjectStatusFixture.createSuccessStatus())
             .withExecutionTrace(
                 executionTraceComposer.forExecutionTrace(
-                    ExecutionTraceFixture.createDefaultExecutionTraceComplete()));
+                    inFlight
+                        ? ExecutionTraceFixture.createDefaultExecutionTraceStart()
+                        : ExecutionTraceFixture.createDefaultExecutionTraceComplete()));
     InjectComposer.Composer injectComposerWrapper =
         injectComposer
             .forInject(InjectFixture.getDefaultInject())

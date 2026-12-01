@@ -109,9 +109,9 @@ public class InjectStatusUtils {
       return stored;
     }
     if (!throughAgents) {
-      return visibleAssets(visibleCompleteTraces) == expectedTargetCount
-          ? stored
-          : ExecutionStatus.NOT_VISIBLE;
+      return missesInjectorTarget(expectedTargetCount, false, visibleCompleteTraces)
+          ? ExecutionStatus.NOT_VISIBLE
+          : stored;
     }
     long visibleAgents =
         visibleCompleteTraces.stream()
@@ -128,6 +128,33 @@ public class InjectStatusUtils {
       return ExecutionStatus.NOT_VISIBLE;
     }
     return computeStatusFromTraceStatuses(visibleStatuses);
+  }
+
+  /**
+   * Whether the reader gets the inject's global traces: not when shown {@link
+   * ExecutionStatus#NOT_VISIBLE}, nor when they miss an asset the inject was sent to through an
+   * injector, in flight too. An injector's global traces hold its output for every target, the
+   * hidden ones included, from the start of the run.
+   *
+   * @param visibleStatus what {@link #visibleStatus} shows the reader
+   */
+  public static boolean showsGlobalTraces(
+      ExecutionStatus visibleStatus,
+      @Nullable Integer expectedTargetCount,
+      boolean throughAgents,
+      List<CompleteTrace> visibleCompleteTraces) {
+    return visibleStatus != ExecutionStatus.NOT_VISIBLE
+        && !missesInjectorTarget(expectedTargetCount, throughAgents, visibleCompleteTraces);
+  }
+
+  private static boolean missesInjectorTarget(
+      @Nullable Integer expectedTargetCount,
+      boolean throughAgents,
+      List<CompleteTrace> visibleCompleteTraces) {
+    return !throughAgents
+        && expectedTargetCount != null
+        && expectedTargetCount > 0
+        && visibleAssets(visibleCompleteTraces) != expectedTargetCount;
   }
 
   /**
