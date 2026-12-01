@@ -1,13 +1,19 @@
 """Tiny mock OpenAEV server for testing the Android agent without the real backend.
 
-    python tools/mock_server.py            # listens on http://0.0.0.0:8080
+    python tools/mock_server.py                              # serves a `whoami` payload
+    OAEV_MOCK_PAYLOAD='oaev://discovery/device' python tools/mock_server.py   # a native technique
 
 In the app (debug build) set the server URL to http://10.0.2.2:8080 (emulator) and any token.
-It returns one `whoami` job right after registration, then prints the callback it receives.
+It returns one job right after registration, then prints the callback it receives. The payload is
+whatever OAEV_MOCK_PAYLOAD holds (default `whoami`): a shell command, or an `oaev://...` marker the
+agent runs as a native ATT&CK technique.
 """
 import base64
 import json
+import os
 from http.server import BaseHTTPRequestHandler, HTTPServer
+
+PAYLOAD = os.environ.get("OAEV_MOCK_PAYLOAD", "whoami")
 
 JOB = {
     "asset_agent_id": "job-1",
@@ -49,7 +55,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         print("GET", self.path)
-        self._send(200, {"payload_type": "Command", "command_executor": "sh", "command_content": base64.b64encode(b"whoami").decode()})
+        self._send(200, {"payload_type": "Command", "command_executor": "sh", "command_content": base64.b64encode(PAYLOAD.encode()).decode()})
 
 
 HTTPServer(("0.0.0.0", 8080), Handler).serve_forever()

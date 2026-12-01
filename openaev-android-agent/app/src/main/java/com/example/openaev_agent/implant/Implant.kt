@@ -3,6 +3,7 @@ package com.example.openaev_agent.implant
 import android.content.Context
 import com.example.openaev_agent.agent.AgentLog
 import com.example.openaev_agent.api.OpenAevApi
+import com.example.openaev_agent.techniques.NativeTechniques
 import java.util.Base64
 
 /**
@@ -44,11 +45,16 @@ class Implant(private val context: Context, private val api: OpenAevApi) {
             reportError(agentId, injectId, "command_content is not valid Base64")
             return
         }
-        val command = decoded.replace("#{location}", context.filesDir.absolutePath)
-
-        AgentLog.i("[$injectId] running: ${command.take(120)}")
+        AgentLog.i("[$injectId] running: ${decoded.take(120)}")
         val result = try {
-            ShellRunner.run(command)
+            // An oaev:// marker runs a native ATT&CK technique in-process; anything else is a shell
+            // command.
+            if (NativeTechniques.isMarker(decoded)) {
+                NativeTechniques.run(context, decoded)
+            } else {
+                val command = decoded.replace("#{location}", context.filesDir.absolutePath)
+                ShellRunner.run(command)
+            }
         } catch (e: Exception) {
             AgentLog.e("[$injectId] execution failed", e)
             reportError(agentId, injectId, "Execution failed: ${e.message}")
