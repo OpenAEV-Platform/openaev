@@ -446,21 +446,26 @@ public class InjectService {
    *
    * @param ctx the request's tenant scope
    * @param injectId the inject the implant is acting on
+   * @return the tenant of the inject
    * @throws ForbiddenException if the inject does not exist or is not in the request's scope
    */
   @Transactional(readOnly = true)
-  public void requireInScopeForAgent(@NotNull final TxCtx ctx, final String injectId) {
+  public String requireInScopeForAgent(@NotNull final TxCtx ctx, final String injectId) {
     Set<String> scope = TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
-    boolean inScope =
-        injectId != null
-            && injectRepository.findTenantIdsByInjectIds(List.of(injectId)).stream()
-                .anyMatch(row -> scope.contains((String) row[1]));
-    if (!inScope) {
+    Optional<String> injectTenant =
+        injectId == null
+            ? Optional.empty()
+            : injectRepository.findTenantIdsByInjectIds(List.of(injectId)).stream()
+                .map(row -> (String) row[1])
+                .filter(scope::contains)
+                .findFirst();
+    if (injectTenant.isEmpty()) {
       log.warn(
           "Agent access to inject denied: inject {} is not in the request's scope",
           forLog(injectId));
       throw new ForbiddenException(AGENT_ACCESS_DENIED);
     }
+    return injectTenant.get();
   }
 
   /** A path variable the caller chose: no line break, bounded, so it stays on one log line. */

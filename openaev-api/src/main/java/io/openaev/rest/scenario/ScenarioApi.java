@@ -20,6 +20,7 @@ import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.context.BulkOperationContext;
 import io.openaev.context.TxCtx;
+import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.*;
 import io.openaev.database.model.TenantSettingKeys;
 import io.openaev.database.raw.RawPaginationScenario;
@@ -733,6 +734,10 @@ public class ScenarioApi extends RestBehavior {
       resourceType = ResourceType.SCENARIO)
   public Exercise createRunningExerciseFromScenario(
       TxCtx ctx, @PathVariable @NotBlank final String scenarioId) throws ChainingException {
+    // The objectives, lessons and articles the launch copies have no tenant column: under a scope
+    // of several tenants their events take the tenant of the scenario.
+    BaseEvent.attributeRequestEventsTo(
+        this.scenarioService.scenario(ctx, scenarioId).getTenant().getId(), Base.class);
     String simulationId = scenarioLaunchService.launch(ctx, scenarioId, TargetChoice.NONE);
     return ExerciseResponseHydrator.hydrateForResponse(exerciseService.exercise(ctx, simulationId));
   }
