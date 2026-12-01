@@ -388,9 +388,8 @@ class SimulationScenarioTagLinkTenantTest extends IntegrationTest {
   }
 
   /**
-   * The tag of the other tenant carries its tenant, the simulation and scenario carry the default
-   * tenant, then the ambient tenant is reset to the default one the request thread of the header
-   * route carries.
+   * Asserts the stored tenants the request relies on: the tag of the other tenant carries its
+   * tenant, and the simulation and scenario carry the default tenant.
    */
   private void armRequest() {
     assertThat(column(entityManager, "SELECT tenant_id FROM tags WHERE tag_id = ?", tagInOther))

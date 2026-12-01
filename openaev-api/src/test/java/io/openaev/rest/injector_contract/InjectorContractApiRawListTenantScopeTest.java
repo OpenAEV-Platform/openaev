@@ -25,7 +25,7 @@ import org.springframework.test.web.servlet.MvcResult;
 /**
  * The raw contract list ({@code GET /api/injector_contracts}) is scoped by the request's tenant
  * scope alone. On the non-prefixed route the selector sits in {@code X-Tenant-Ids} while the
- * ambient tenant stays the default one, so a list that also filtered on the ambient tenant would
+ * fixtures stamp the default tenant, so a list that also filtered on the default tenant would
  * intersect the two and answer nothing for a caller whose only tenant is not the default.
  *
  * <p>Deliberately NOT {@code @Transactional}: the HTTP call must run in its own transaction with
@@ -84,7 +84,7 @@ class InjectorContractApiRawListTenantScopeTest extends IntegrationTest {
     MvcResult result = mvc.perform(get(INJECTOR_CONTRACT_URL).with(csrf())).andReturn();
 
     // Assert: the response carries no tenant field, so the two copies are one row. A list that
-    // grouped per tenant would repeat the id, and one that also filtered on the ambient tenant
+    // grouped per tenant would repeat the id, and one that also filtered on the default tenant
     // would answer the default tenant's copy alone: either way the id could not be told apart.
     assertThat(result.getResponse().getStatus()).isEqualTo(200);
     List<String> ids =

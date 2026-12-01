@@ -85,8 +85,8 @@ class WriteAttrMembershipTableTest extends IntegrationTest {
     @DisplayName("in the default tenant while the scope is another tenant is flagged")
     void given_membershipInDefaultTenantOutsideScope_should_beFlagged() {
       // -- PREPARE --
-      // The shape a request writer produced when it took the ambient tenant instead of the
-      // request's write scope.
+      // The shape of a request writer that names the default tenant rather than the request's
+      // write scope.
       startScoped(tenantB);
 
       // -- EXECUTE --

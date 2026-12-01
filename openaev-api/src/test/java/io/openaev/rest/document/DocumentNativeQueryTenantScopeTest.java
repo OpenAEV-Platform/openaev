@@ -37,7 +37,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * Two freshly created tenants keep the assertions exact on a shared database; everything seeded is
  * removed in teardown.
  */
-@DisplayName("Document native queries are scoped and valid once documents is v2-active")
+@DisplayName("Document native queries are scoped and valid under the statement inspector")
 class DocumentNativeQueryTenantScopeTest extends IntegrationTest {
 
   @Autowired private DocumentRepository documentRepository;
@@ -140,9 +140,8 @@ class DocumentNativeQueryTenantScopeTest extends IntegrationTest {
     @Test
     @DisplayName("the list is exactly the caller's documents, never another tenant's")
     void given_twoTenants_should_returnOnlyCallersDocuments() {
-      // rawAllDocuments carries no tenant predicate of its own since the activation removed the
-      // v1 SpEL one: the statement inspector is the only scope, so the v2 scope set to A is what
-      // decides the list.
+      // rawAllDocuments carries no tenant predicate of its own: the statement inspector is the
+      // only scope, so the scope set to A decides the list.
       List<RawDocument> documents = rawAllDocumentsAs(tenantA);
 
       List<String> ids = documents.stream().map(RawDocument::getDocument_id).toList();

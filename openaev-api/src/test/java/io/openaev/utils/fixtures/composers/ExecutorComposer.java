@@ -3,17 +3,20 @@ package io.openaev.utils.fixtures.composers;
 import io.openaev.database.model.Executor;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.ExecutorRepository;
+import jakarta.persistence.EntityManager;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 @Component
 public class ExecutorComposer extends ComposerBase<Executor> {
   @Autowired private ExecutorRepository executorRepository;
+  @Autowired private EntityManager entityManager;
 
   /**
    * An executor carries its tenant as a plain id, and the fixtures stamp the default tenant. It
    * takes the tenant of the agent composer that persists it unless the test called {@code
-   * withTenant} on it, or the entity carries a tenant other than the default one.
+   * withTenant} on it, the entity carries a tenant other than the default one, or the entity is
+   * already managed (its tenant is part of its key).
    */
   public class Composer extends InnerComposerBase<Executor> implements TenantInheritor {
     private Executor executor;
@@ -31,7 +34,7 @@ public class ExecutorComposer extends ComposerBase<Executor> {
 
     @Override
     public void inheritTenant(Tenant parentTenant) {
-      if (tenantChosen) {
+      if (tenantChosen || entityManager.contains(executor)) {
         return;
       }
       String own = executor.getTenantId();

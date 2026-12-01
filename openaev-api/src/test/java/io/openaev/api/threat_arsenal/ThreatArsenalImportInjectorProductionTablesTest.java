@@ -88,7 +88,7 @@ class ThreatArsenalImportInjectorProductionTablesTest extends IntegrationTest {
   void cleanup() {
     // The source contract, its payload and the foreign injector are planted under the default
     // tenant by exportOfSourceContractWithForeignInjector(): the well-known injector lookup there
-    // searches by type under the ambient tenant, so a row left behind by one test's foreign
+    // searches by type in the default tenant, so a row left behind by one test's foreign
     // injector (same type) is a candidate the next test's lookup can mistake for the real
     // well-known injector, whatever the lookup's row order.
     tenantTx.execute(

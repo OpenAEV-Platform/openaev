@@ -1039,7 +1039,7 @@ class TenantActiveTableAccessArchTest {
           .that()
           .doNotBelongToAnyOf(
               // Owns the tracking lifecycle; scoped via TxCtx on the token-only public routes
-              // (REQUIRES_NEW) and via the ambient TxCtx on the tenant-prefixed legacy route.
+              // (REQUIRES_NEW) and via the request's TxCtx on the tenant-prefixed legacy route.
               PhishingTrackingService.class,
               // The one deliberately cross-tenant read, resolving a token's owning tenant with no
               // tenant of its own to scope with, under TxCtx.allTenants() through the background
@@ -1408,7 +1408,7 @@ class TenantActiveTableAccessArchTest {
               ManagerFactory.class,
               // Security-platform registration links the registering injector using an explicit
               // tenant predicate (findByTypeAndTenantId with the platform row's own tenant), safe
-              // under v2 regardless of the ambient scope:
+              // regardless of the request scope:
               SecurityPlatformApi.class,
               // Autonomous arsenal inventory reads injectors via inspector-scoped findAll() under
               // the caller's TxCtx / per-tenant background scope; with no scope it fails closed

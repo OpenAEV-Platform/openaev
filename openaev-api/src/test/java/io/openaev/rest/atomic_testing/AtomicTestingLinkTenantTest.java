@@ -256,10 +256,7 @@ class AtomicTestingLinkTenantTest extends IntegrationTest {
         secretReferenceRepository.save(secretReference).getId());
   }
 
-  /**
-   * Each row of the other tenant carries that tenant, then the ambient tenant is reset to the
-   * default one the request thread of the header route carries.
-   */
+  /** Each row of the other tenant carries that tenant, which the scenario relies on. */
   private void armRequest() {
     assertThat(column(entityManager, "SELECT tenant_id FROM teams WHERE team_id = ?", inB.team()))
         .containsExactly(tenantB);

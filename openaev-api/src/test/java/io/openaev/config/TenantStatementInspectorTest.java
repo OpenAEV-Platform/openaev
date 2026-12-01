@@ -1337,10 +1337,8 @@ class TenantStatementInspectorTest {
   @DisplayName("Document native queries survive documents being active")
   class DocumentNativeQueries {
 
-    // None of the document native queries carries a SpEL selector any more: the v1 tenant
-    // predicate rawAllDocuments used to resolve from the ambient tenant was removed on activation,
-    // so the inspector is the only scope and the SQL is inspected exactly as the repository
-    // declares it.
+    // None of the document native queries carries a SpEL selector: the inspector is the only
+    // scope and the SQL is inspected exactly as the repository declares it.
     private final TenantStatementInspector goLive =
         new TenantStatementInspector(
             new TenantTables(
@@ -1374,7 +1372,7 @@ class TenantStatementInspectorTest {
     void everyDocumentQueryFiltersDocumentsAndStaysValid(String method) throws Exception {
       String out = rewrite(method);
       // The documents rows are scoped to the caller: without this predicate the list and relations
-      // endpoints span tenants once the v1 filter is gone.
+      // endpoints span tenants.
       assertTrue(
           out.contains("can_access_tenant(d.tenant_id)"),
           method + " must filter documents on d.tenant_id: " + out);

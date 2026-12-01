@@ -26,7 +26,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * allTenants()}.
  *
  * <p>The production active tables are armed together with the chaining tables. Each sweep runs on a
- * bare thread, as a Quartz worker does: no transaction, no session, no ambient tenant. Rows are
+ * bare thread, as a Quartz worker does: no transaction, no session, no tenant scope. Rows are
  * committed through JDBC in a tenant of their own and removed after each test.
  */
 @WithMockUser(isAdmin = true)

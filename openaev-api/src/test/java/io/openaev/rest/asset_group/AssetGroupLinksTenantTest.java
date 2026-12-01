@@ -572,8 +572,8 @@ class AssetGroupLinksTenantTest extends IntegrationTest {
   }
 
   /**
-   * The rows the scenario relies on carry the tenant it expects, then the ambient tenant is reset
-   * to the default one the request thread of the header route carries.
+   * The rows the scenario relies on carry the tenant it expects: B for the rows of B, the default
+   * tenant for the others.
    */
   private void armCommon() {
     assertThat(tenantOf("asset_groups", "asset_group_id", groupInB)).containsExactly(tenantB);

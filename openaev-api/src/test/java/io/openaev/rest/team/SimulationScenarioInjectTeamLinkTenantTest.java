@@ -346,8 +346,8 @@ class SimulationScenarioInjectTeamLinkTenantTest extends IntegrationTest {
   }
 
   /**
-   * Each team carries the tenant the simulation and scenario rely on, then the ambient tenant is
-   * reset to the default one the request thread of the header route carries.
+   * Asserts the stored tenants the request relies on: each team carries the tenant the simulation
+   * and scenario rely on, and the simulation and scenario carry the default tenant.
    */
   private void armRequest() {
     assertThat(column(entityManager, "SELECT tenant_id FROM teams WHERE team_id = ?", teamInOther))

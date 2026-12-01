@@ -34,7 +34,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * removed.
  *
  * <p>Notifier ids are left empty on purpose: the mapper short-circuits an empty id list, so this
- * test says nothing about notifier resolution, which is still v1 and is corrected by #7864.
+ * test says nothing about notifier resolution, which #7864 covers.
  */
 @WithMockUser(isAdmin = true)
 @DisplayName("child triggers resolve in the write tenant, not across the whole read scope")

@@ -188,8 +188,8 @@ class ComcheckTeamLinkTenantTest extends IntegrationTest {
   }
 
   /**
-   * Each team carries the tenant the scenario relies on, then the ambient tenant is reset to the
-   * default one the request thread of the header route carries.
+   * Each team carries the tenant the scenario relies on: B for the team of B, the default tenant
+   * for the other.
    */
   private void armRequest() {
     assertThat(column(entityManager, "SELECT tenant_id FROM teams WHERE team_id = ?", teamInB))

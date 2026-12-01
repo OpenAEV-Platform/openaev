@@ -40,10 +40,10 @@ import org.springframework.transaction.annotation.Transactional;
  * the real {@link PermissionService#holdsInTenant}. The scope names both tenants, as on the {@code
  * X-Tenant-Ids} route.
  *
- * <p>The filter is applied to tags because {@code tags} carries no v1 tenant filter and this class
- * arms no active table, so the query returns the rows of both tenants and only the filter under
- * test decides which of them are read. A decision taken in the default tenant only reads B's rows
- * as if the caller held its default-tenant right there.
+ * <p>The filter is applied to tags because this class arms no active table, so a read of {@code
+ * tags} returns the rows of both tenants and only the filter under test decides which of them are
+ * read. A decision taken in the default tenant only reads B's rows as if the caller held its
+ * default-tenant right there.
  */
 @TestInstance(PER_CLASS)
 @Transactional

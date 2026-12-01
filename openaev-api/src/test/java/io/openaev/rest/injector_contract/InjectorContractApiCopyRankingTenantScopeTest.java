@@ -100,7 +100,7 @@ class InjectorContractApiCopyRankingTenantScopeTest extends IntegrationTest {
     throw new IllegalStateException("no tenant id on the requested side of the default id");
   }
 
-  /** The caller of the default tenant and of {@code other}, with the ambient tenant the default. */
+  /** The caller of the default tenant and of {@code other}. */
   private void callerOfDefaultAnd(String other) {
     assertThat(other).isNotEqualTo(Tenant.DEFAULT_TENANT_UUID);
     tenantHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);

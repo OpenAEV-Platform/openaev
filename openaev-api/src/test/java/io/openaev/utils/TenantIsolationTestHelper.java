@@ -234,8 +234,10 @@ public class TenantIsolationTestHelper {
    * it (each MockMvc request starts from a cleared scope anyway, see {@code
    * RequestTenantScopeTestConfiguration}).
    *
-   * <p>The onboarding inserts are flushed before the scope is restored, so no pending write of the
-   * new tenant is left for a later flush under another scope.
+   * <p>Pending writes are flushed before onboarding, under the caller's scope, and the onboarding
+   * inserts before the scope is restored, so no write is left for a later flush under another
+   * scope. A failure of onboarding is the one thrown; a failure to restore the scope is added to
+   * it.
    *
    * @param name the tenant name
    * @return the persisted {@link Tenant}
@@ -244,17 +246,27 @@ public class TenantIsolationTestHelper {
     String previousScope = ambientScope();
     Tenant tenant =
         TenantFixture.getTenant(name + "-" + UUID.randomUUID().toString().substring(0, 8));
+    boolean inTransaction = TransactionSynchronizationManager.isActualTransactionActive();
+    if (inTransaction) {
+      // Pending fixture writes go out under the caller's scope, before onboarding narrows it
+      entityManager.flush();
+    }
+    Tenant created;
     try {
-      Tenant created = tenantService.create(tenant);
-      // Onboarding leaves inserts pending in the test transaction. Write them while the scope holds
-      // the new tenant: a later flush inside a request writes them under that request's scope.
-      if (TransactionSynchronizationManager.isActualTransactionActive()) {
+      created = tenantService.create(tenant);
+      if (inTransaction) {
         entityManager.flush();
       }
-      return created;
-    } finally {
-      restoreScopeWith(previousScope, tenant.getId());
+    } catch (RuntimeException | DependenciesManagerException failure) {
+      try {
+        restoreScopeWith(previousScope, tenant.getId());
+      } catch (RuntimeException restoreFailure) {
+        failure.addSuppressed(restoreFailure);
+      }
+      throw failure;
     }
+    restoreScopeWith(previousScope, tenant.getId());
+    return created;
   }
 
   private String currentScope() {
