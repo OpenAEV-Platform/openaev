@@ -395,7 +395,7 @@ public class InjectorContract implements TenantBase, CompositeIdResolvableI, Aut
       },
       inverseJoinColumns = @JoinColumn(name = "domain_id"))
   @JsonProperty("injector_contract_domains")
-  @Queryable(filterable = true, dynamicValues = true, paths = "domains.id")
+  @Queryable(filterable = true, dynamicValues = true, path = "domains.id")
   @JsonSerialize(using = MultiIdSetSerializer.class)
   @JsonDeserialize(contentUsing = MonoIdDeserializerHelper.class)
   private Set<Domain> domains = new HashSet<>();
