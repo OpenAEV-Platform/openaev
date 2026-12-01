@@ -691,14 +691,6 @@
     "seconds": 1.53,
     "tests": 8
   },
-  "io.openaev.architecture.V1TenantConstructArchTest": {
-    "seconds": 6.32,
-    "tests": 5
-  },
-  "io.openaev.architecture.V1TenantConstructRulesTest": {
-    "seconds": 3.94,
-    "tests": 9
-  },
   "io.openaev.architecture.WorkflowOwnerScopeCallerArchTest": {
     "seconds": 0.52,
     "tests": 6

@@ -7,7 +7,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.LessonsCategory;
 import io.openaev.database.model.Objective;
@@ -93,7 +92,6 @@ class ScenarioLaunchEventTenantTest extends IntegrationTest {
         throws Exception {
       // Arrange
       Seeded seeded = scenarioOfASecondTenantWithAnObjectiveAndALessonsCategory();
-      TenantContext.clearCurrentTenant();
       applicationEvents.clear();
 
       // Act

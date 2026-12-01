@@ -17,7 +17,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.openaev.IntegrationTest;
 import io.openaev.config.cache.TenantMembershipCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
@@ -243,8 +242,6 @@ class MeApiAmbientRolesTest extends IntegrationTest {
     @DisplayName("given_thePathNamingTenantA_should_sendTheCapabilitiesOfTenantA")
     void given_thePathNamingTenantA_should_sendTheCapabilitiesOfTenantA() throws Exception {
       // Arrange: no thread carries a tenant, the path is the only source
-      TenantContext.clearCurrentTenant();
-
       // Act + Assert
       mvc.perform(
               get(TENANT_ME_URI, tenantA).with(authentication(buildAuthenticationToken(member))))

@@ -805,8 +805,7 @@ public class MeApiTest extends IntegrationTest {
       entityManager.flush();
       entityManager.clear();
 
-      // -------- Act — GET /api/me without tenantId in URL → TenantContext = DEFAULT (platform)
-      // --------
+      // -------- Act — GET /api/me without tenantId in URL → platform scope --------
       String response =
           mvc.perform(get(ME_URI).accept(MediaType.APPLICATION_JSON).with(csrf()))
               .andExpect(status().isOk())
@@ -838,7 +837,7 @@ public class MeApiTest extends IntegrationTest {
       entityManager.flush();
       entityManager.clear();
 
-      // -------- Act — GET /api/tenants/{tenantX}/me → TenantContext = tenantX --------
+      // -------- Act — GET /api/tenants/{tenantX}/me → scope of tenantX --------
       String response =
           mvc.perform(
                   get("/api/tenants/" + tenantX.getId() + "/me")

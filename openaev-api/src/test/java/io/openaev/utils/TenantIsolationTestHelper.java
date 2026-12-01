@@ -1,7 +1,6 @@
 package io.openaev.utils;
 
 import io.openaev.config.cache.TenantMembershipCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
@@ -222,33 +221,23 @@ public class TenantIsolationTestHelper {
    * javadoc): {@code setScopeOnCurrentTransaction} is an unconditional overwrite (unlike the
    * transaction aspect's guarded scope check), so calling this method more than once in the same
    * {@code @Transactional} test (the dominant two-tenant {@code @BeforeEach} idiom) leaves the
-   * scope pinned to whichever tenant was created LAST. Onboarding also sets {@link TenantContext},
-   * so restore both scopes here; otherwise a later request can target the tenant created only for
-   * test data instead of the caller's original tenant. The database scope is restored with the new
-   * tenant added, so the test can seed data in it (each MockMvc request starts from a cleared scope
-   * anyway, see {@code RequestTenantScopeTestConfiguration}).
+   * scope pinned to whichever tenant was created LAST. The scope is restored here; otherwise a
+   * later request can target the tenant created only for test data instead of the caller's original
+   * tenant. The database scope is restored with the new tenant added, so the test can seed data in
+   * it (each MockMvc request starts from a cleared scope anyway, see {@code
+   * RequestTenantScopeTestConfiguration}).
    *
    * @param name the tenant name
    * @return the persisted {@link Tenant}
    */
   public Tenant createTenant(String name) throws DependenciesManagerException {
-    boolean hadTenant = TenantContext.hasCurrentTenant();
-    String previousTenantId = hadTenant ? TenantContext.getCurrentTenant() : null;
     String previousScope = ambientScope();
     Tenant tenant =
         TenantFixture.getTenant(name + "-" + UUID.randomUUID().toString().substring(0, 8));
     try {
       return tenantService.create(tenant);
     } finally {
-      try {
-        restoreScopeWith(previousScope, tenant.getId());
-      } finally {
-        if (hadTenant) {
-          TenantContext.setCurrentTenant(previousTenantId);
-        } else {
-          TenantContext.clearCurrentTenant();
-        }
-      }
+      restoreScopeWith(previousScope, tenant.getId());
     }
   }
 

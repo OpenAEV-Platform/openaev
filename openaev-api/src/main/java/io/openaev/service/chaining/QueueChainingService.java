@@ -103,10 +103,9 @@ public class QueueChainingService {
 
   /**
    * Server-side tenant source for a ready event: the workflow row's own tenant, read with a
-   * projection query (not {@code TenantContext}, not lazy entity navigation), for a run owned by a
-   * simulation or a scenario alike. It needs no Hibernate session and no ambient tenant, so it is
-   * correct on any thread (the request thread, the chaining worker, or a scheduler such as {@code
-   * QueueChainingJob}), none of which is guaranteed to carry either. {@code workflows} is
+   * projection query (not lazy entity navigation), for a run owned by a simulation or a scenario
+   * alike. It needs no Hibernate session, so it is correct on any thread (the request thread, the
+   * chaining worker, or a scheduler such as {@code QueueChainingJob}). {@code workflows} is
    * tenant-active, so the read follows the transaction's scope (see {@link
    * WorkflowRepository#findTenantIdByWorkflowId}): it is the run's own tenant when the producer
    * runs in it, which every producer of a ready event does. Null when no row is visible, either

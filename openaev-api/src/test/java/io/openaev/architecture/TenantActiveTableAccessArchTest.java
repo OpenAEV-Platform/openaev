@@ -1454,9 +1454,9 @@ class TenantActiveTableAccessArchTest {
   // tenant-scoped transaction; fix it and move it to the reviewed-safe list above instead.
   //  - ScenarioToExerciseService: ScenarioApi#createRunningExerciseFromScenario is fixed, but
   //    ScenarioExecutionJob (the recurring-scenario cron job) still calls it under a single
-  //    cross-tenant @Transactional with only the v1 TenantContext bridge set per scenario — no
-  //    v2 TxCtx/TenantScopedTransaction at all. This is a real Phase 5b gap (background writer
-  //    not converted to the primitive), tracked under injector-background-paths.
+  //    cross-tenant @Transactional, with no v2 TxCtx/TenantScopedTransaction at all. This is a real
+  //    Phase 5b gap (background writer not converted to the primitive), tracked under
+  //    injector-background-paths.
   @ArchTest
   static final ArchRule injectors_contract_association_access_is_reviewed =
       noClasses()
@@ -2224,8 +2224,9 @@ class TenantActiveTableAccessArchTest {
               // getEndpointJobs (both), cleanupAssetAgentJob (both), upsertEndpoint/register.
               EndpointApi.class,
               // Register/getEndpointJobs write and read path behind EndpointApi; every write sets
-              // tenant explicitly from the owning agent, so it does not depend on the ambient v1
-              // listener either.
+              // tenant explicitly from the owning agent, so it does not depend on an entity
+              // listener
+              // either.
               EndpointService.class,
               // Reads a job's inject/agent to log a retrieval trace, inside the caller's scope
               // (EndpointApi#cleanupAssetAgentJob or the scheduled-execution job runner).
@@ -2324,8 +2325,8 @@ class TenantActiveTableAccessArchTest {
           .doNotBelongToAnyOf(
               // Same shape as phishing_email_templates above. The unauthenticated HostedPublicApi
               // routes carry no {tenantId} path segment, so TxCtxArgumentResolver resolves their
-              // ctx to TxCtx.missing() regardless of the recipient's tenant bound onto the legacy
-              // TenantContext - a direct repository read from HostedPublicApi would fail-closed.
+              // ctx to TxCtx.missing() regardless of the recipient's tenant - a direct repository
+              // read from HostedPublicApi would fail-closed.
               // It never touches this repository itself: it resolves the landing page through
               // PhishingLandingPagePublicLookupService instead, scoped to the one tenant recovered
               // from the per-recipient token (same shape as CustomDomainPublicLookupService, kept
@@ -2607,7 +2608,7 @@ class TenantActiveTableAccessArchTest {
               io.openaev.service.chaining.ScopeService.class,
               io.openaev.service.chaining.ScopeSnapshotService.class,
               io.openaev.service.chaining.WorkflowService.class,
-              // Export path, HTTP-only in practice, still keyed on the legacy ambient tenant:
+              // Export path, HTTP-only in practice, keyed on an explicit tenant id:
               io.openaev.export.WorkflowExportInitializer.class,
               // Indexing fetch, under the sweep's allTenants() scope:
               io.openaev.engine.model.team.TeamHandler.class)
@@ -3494,7 +3495,7 @@ class TenantActiveTableAccessArchTest {
         "findByContractIdAndTenant",
         "keyed by the contract id and the one tenant of the request's scope: a scope of several"
             + " tenants never reaches the lookup, and a gate that carries no scope reads the"
-            + " ambient tenant"),
+            + " tenant of the caller's rights view"),
     allow(
         io.openaev.service.payload.PayloadContentHashService.class,
         "attackPatternsOf",
@@ -4761,8 +4762,9 @@ class TenantActiveTableAccessArchTest {
               InjectHelper.class,
               ExerciseMapper.class,
               InjectExpectationMapper.class,
-              // The ATOMIC_TESTING grant check reads the ambient (v1) tenant via
-              // User#scopedTenantId(), not this read's own TxCtx. Not a cross-tenant leak: every
+              // The ATOMIC_TESTING grant check reads the tenant of the caller's rights
+              // view via User#scopedTenantId(), not this read's own TxCtx. Not a cross-tenant leak:
+              // every
               // by-id read of an inject behind it is refused in the request's tenant scope
               // independently of the grant.
               GrantService.class,

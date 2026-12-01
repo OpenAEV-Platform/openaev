@@ -38,10 +38,8 @@ public class AssetGroup implements TenantBase {
 
   // asset_groups is on multi-tenancy v2 (#6435).
   //
-  // The v1 @Filter is GONE and must not come back: reads are scoped by TenantStatementInspector
-  // from app.current_tenants, and re-adding the filter would AND a thread-local predicate onto the
-  // rewritten one, silently emptying every result reached without TenantContext, the header route
-  // first.
+  // No Hibernate @Filter is declared: reads are scoped by TenantStatementInspector from
+  // app.current_tenants, and a filter would add a second tenant predicate to the rewritten query.
   //
   // No entity listener stamps the tenant: an unattributed write is a NOT NULL violation on
   // asset_groups.tenant_id. Every create path resolves the tenant explicitly:

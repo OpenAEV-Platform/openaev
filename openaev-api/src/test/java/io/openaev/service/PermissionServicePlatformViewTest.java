@@ -3,7 +3,6 @@ package io.openaev.service;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.User;
 import io.openaev.utils.TenantIsolationTestHelper;
@@ -35,7 +34,6 @@ class PermissionServicePlatformViewTest extends IntegrationTest {
   void platformViewOfAMemberOfTenantA() throws Exception {
     tenantA = tenantHelper.createTenantWithCurrentUser("permission-platform-view-a").getId();
     platformView = permissionService.platformRightsOf(testUserHolder.get());
-    TenantContext.clearCurrentTenant();
     DefaultTenantScopeTestListener.setAmbientScope(entityManager, tenantA);
   }
 

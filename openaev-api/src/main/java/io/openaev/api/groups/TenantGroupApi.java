@@ -159,7 +159,7 @@ public class TenantGroupApi extends RestBehavior {
       @RequireTenantSelector TxCtx ctx,
       @PathVariable String groupId,
       @Valid @RequestBody GroupUpdateMarkingsInput input) {
-    // Tenant resolved here and passed down - the service never touches TenantContext directly.
+    // The tenant is resolved here and passed to the service as an argument.
     return TenantGroupMarkingsOutput.from(
         tenantGroupService.updateGroupMarkings(
             writeScopeResolver.tenantForWrite(ctx, null), groupId, input));

@@ -12,7 +12,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.AttackPattern;
 import io.openaev.database.model.Capability;
@@ -262,24 +261,17 @@ class InjectImportStepReferenceScopeTest extends IntegrationTest {
   }
 
   @Nested
-  @DisplayName("Tags, teams, domains and players named by a step, ambient tenant on another tenant")
+  @DisplayName("Tags, teams, domains and players named by a step")
   class StepNamedReferences {
 
-    @BeforeEach
-    void leaveAnotherTenantAmbient() {
-      // The simulation, hence the write tenant, is A: ambient tenant B is a distractor the import
-      // must ignore.
-      TenantContext.setCurrentTenant(tenantB);
-    }
-
     @Test
-    @DisplayName("given_stepTagOfTheAmbientTenant_should_dropItAndRetainTheTagOfTheWriteTenant")
-    void given_stepTagOfTheAmbientTenant_should_dropItAndRetainTheTagOfTheWriteTenant()
+    @DisplayName("given_stepTagOfAnotherTenant_should_dropItAndRetainTheTagOfTheWriteTenant")
+    void given_stepTagOfAnotherTenant_should_dropItAndRetainTheTagOfTheWriteTenant()
         throws Exception {
       // Arrange
       String parentId = saveExercise(tenantA);
       String ownTagId = saveTag(tenantA);
-      String ambientTagId = saveTag(tenantB);
+      String otherTenantTagId = saveTag(tenantB);
       String contractId = persistStepContract(tenantA);
       String exerciseName = uniqueName();
       byte[] zip =
@@ -290,7 +282,7 @@ class InjectImportStepReferenceScopeTest extends IntegrationTest {
                   stepData ->
                       stepData.set(
                           "inject_tags",
-                          mapper.createArrayNode().add(ownTagId).add(ambientTagId))));
+                          mapper.createArrayNode().add(ownTagId).add(otherTenantTagId))));
 
       // Act
       importZip(parentId, zip).andExpect(status().isOk());
@@ -302,13 +294,13 @@ class InjectImportStepReferenceScopeTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("given_stepTeamOfTheAmbientTenant_should_dropItAndRetainTheTeamOfTheWriteTenant")
-    void given_stepTeamOfTheAmbientTenant_should_dropItAndRetainTheTeamOfTheWriteTenant()
+    @DisplayName("given_stepTeamOfAnotherTenant_should_dropItAndRetainTheTeamOfTheWriteTenant")
+    void given_stepTeamOfAnotherTenant_should_dropItAndRetainTheTeamOfTheWriteTenant()
         throws Exception {
       // Arrange
       String parentId = saveExercise(tenantA);
       String ownTeamId = saveTeam(tenantA);
-      String ambientTeamId = saveTeam(tenantB);
+      String otherTenantTeamId = saveTeam(tenantB);
       String contractId = persistStepContract(tenantA);
       String exerciseName = uniqueName();
       byte[] zip =
@@ -319,7 +311,7 @@ class InjectImportStepReferenceScopeTest extends IntegrationTest {
                   stepData ->
                       stepData.set(
                           "inject_teams",
-                          mapper.createArrayNode().add(ownTeamId).add(ambientTeamId))));
+                          mapper.createArrayNode().add(ownTeamId).add(otherTenantTeamId))));
 
       // Act
       importZip(parentId, zip).andExpect(status().isOk());

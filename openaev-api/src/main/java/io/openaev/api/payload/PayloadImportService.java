@@ -69,8 +69,7 @@ public class PayloadImportService {
   public PayloadImportResult importPayload(TxCtx ctx, MultipartFile file, ImportTypes types)
       throws Exception {
     // A payload bundle can carry documents (file drop, executable). Attribute any imported
-    // document to the request's write tenant, so an active documents table gets a valid tenant_id
-    // whatever the ambient TenantContext of the import.
+    // document to the request's write tenant, so an active documents table gets a valid tenant_id.
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     ZipJsonService.ImportOutput<Payload> response =
         zipJsonApi.handleImport(file, "payload_name", IMPORT_OPTIONS, null, tenantId, types);

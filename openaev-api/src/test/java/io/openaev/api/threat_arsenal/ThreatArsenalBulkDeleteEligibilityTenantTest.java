@@ -10,7 +10,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Filters;
 import io.openaev.database.model.Injector;
@@ -196,10 +195,8 @@ class ThreatArsenalBulkDeleteEligibilityTenantTest extends IntegrationTest {
         .content(asJsonString(labelledWith(label)));
   }
 
-  /** Sends the request from the request thread's empty ambient tenant. */
+  /** Sends the request and returns the response. */
   private MockHttpServletResponse send(MockHttpServletRequestBuilder request) throws Exception {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     return mvc.perform(request.with(csrf())).andReturn().getResponse();
   }
 

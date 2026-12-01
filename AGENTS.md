@@ -133,7 +133,7 @@ Do NOT look for conventions here — they live in dedicated instruction files, a
 | PR touches `openaev-api/src/main/java/io/openaev/migration/**` | **Migration Reviewer** |
 | PR touches `@AccessControl`, `@Filter`, `Capability`, `Permission`, native `@Query` | **Security Reviewer** |
 | PR touches entity collections, `@Fetch`, `@Transactional`, new endpoints, `findAll` | **Performance Reviewer** |
-| PR touches tenant-scoped entities, migrations with `tenant_id`, `TenantContext` | **Multi-Tenancy Reviewer** |
+| PR touches tenant-scoped entities, migrations with `tenant_id`, `TxCtx` | **Multi-Tenancy Reviewer** |
 | PR touches frontend (`.tsx`, `.ts`, forms, components, design system) | **Frontend Reviewer** |
 | PR adds a new feature without tests, or coverage is below threshold | **Test Specialist** |
 | PR touches chaining (steps, conditions, workflows, queues, scope, WorkflowState) | **Chaining Engine Reviewer** |

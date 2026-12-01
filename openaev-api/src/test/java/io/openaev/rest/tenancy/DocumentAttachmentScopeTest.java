@@ -10,7 +10,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Article;
@@ -313,7 +312,6 @@ class DocumentAttachmentScopeTest extends IntegrationTest {
             throws Exception {
       // -- Arrange --
       ExportableInject exportable = buildExportableInject(false);
-      TenantContext.clearCurrentTenant();
 
       // -- Act --
       byte[] zip =
@@ -390,8 +388,7 @@ class DocumentAttachmentScopeTest extends IntegrationTest {
         given_a_caller_scoped_to_both_tenants_when_a_player_downloads_the_cross_tenant_document_then_the_owning_tenant_check_refuses_it()
             throws Exception {
       // -- Arrange --
-      // The header route resolves the exercise under the ambient tenant, the default one there, so
-      // the parent lives in the default tenant; the caller selects both tenants, so the scoped read
+      // The parent lives in the default tenant; the caller selects both tenants, so the scoped read
       // of the article documents does return B's row and only the exercise's tenant refuses it.
       tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
       String inScopeId = seedDocumentInTenant(DEFAULT_TENANT, "in-scope".getBytes());

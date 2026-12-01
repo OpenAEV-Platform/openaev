@@ -14,7 +14,6 @@ import io.openaev.database.repository.TenantXtmHubRegistrationRepository;
 import io.openaev.utils.fixtures.tenants.TenantComposer;
 import io.openaev.utils.fixtures.tenants.TenantFixture;
 import io.openaev.utils.mockUser.WithMockUser;
-import io.openaev.utilstest.DefaultTenantExtension;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -24,7 +23,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -32,7 +30,6 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 /** Integration test for {@link XtmHubService#refreshConnectivityAllTenants}. */
 @TestInstance(TestInstance.Lifecycle.PER_METHOD)
 @WithMockUser(isAdmin = true)
-@ExtendWith(DefaultTenantExtension.class)
 @DisplayName("XtmHubService connectivity refresh integration tests")
 class XtmHubConnectivityRefreshIntegrationTest extends IntegrationTest {
 

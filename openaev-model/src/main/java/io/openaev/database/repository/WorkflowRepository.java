@@ -19,10 +19,9 @@ public interface WorkflowRepository extends JpaRepository<Workflow, String> {
    * Reads the tenant a workflow belongs to from its own {@code tenant_id}, which is set from the
    * owning simulation or scenario when the row is written. Used to stamp the tenant on chaining
    * ready events (#6357). A scalar projection of the foreign key: no entity or lazy association is
-   * loaded, so it needs no open session, and {@code Workflow} carries no Hibernate filter, so the
-   * ambient {@code TenantContext} of a producer thread does not change the result. Empty when no
-   * such workflow exists or, once {@code workflows} is tenant-active, when the transaction's scope
-   * does not include its tenant.
+   * loaded, so it needs no open session, and {@code Workflow} carries no Hibernate filter. Empty
+   * when no such workflow exists or, once {@code workflows} is tenant-active, when the
+   * transaction's scope does not include its tenant.
    */
   @Query("SELECT w.tenant.id FROM Workflow w WHERE w.id = :workflowId")
   Optional<String> findTenantIdByWorkflowId(@Param("workflowId") String workflowId);

@@ -7,7 +7,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.KillChainPhase;
 import io.openaev.database.repository.KillChainPhaseRepository;
 import io.openaev.utils.TenantIsolationTestHelper;
@@ -135,26 +134,20 @@ class KillChainPhaseUpsertIsolationTest extends IntegrationTest {
   }
 
   @Test
-  @DisplayName("a write with no explicit attribution is refused, never attributed from the context")
+  @DisplayName("a write with no explicit attribution is refused, never guessed")
   void writeWithoutExplicitAttributionIsRefused() {
     // The entity has no listener that stamps the tenant: attribution is explicit, through
     // TenantWriteScopeResolver on the endpoints and the resolved write tenant in the importer. A
-    // save that forgets it must fail loudly rather than silently land on TenantContext's tenant,
-    // which would mask the missing attribution and put the row on whatever tenant happened to be
-    // set.
-    TenantContext.setCurrentTenant(tenantA);
-    try {
-      assertThrows(
-          RuntimeException.class,
-          () -> {
-            provisioningStyleWriter.saveFreshPhase("TA-PROV");
-            entityManager.flush();
-          },
-          "an unattributed write must be refused by the non-nullable tenant_id, not rescued by a"
-              + " listener reading TenantContext");
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    // save that forgets it must fail loudly rather than silently land on some tenant, which masks
+    // the missing attribution.
+    assertThrows(
+        RuntimeException.class,
+        () -> {
+          provisioningStyleWriter.saveFreshPhase("TA-PROV");
+          entityManager.flush();
+        },
+        "an unattributed write must be refused by the non-nullable tenant_id, not rescued by a"
+            + " listener");
   }
 
   private static String upsertBody(String name, String shortName, String externalId) {
@@ -203,9 +196,7 @@ class KillChainPhaseUpsertIsolationTest extends IntegrationTest {
     return count == null ? 0 : count;
   }
 
-  /**
-   * Mirrors the provisioning write shape: @Transactional, TenantContext only, no TxCtx anywhere.
-   */
+  /** Mirrors the provisioning write shape: @Transactional, no TxCtx anywhere. */
   public static class ProvisioningStyleWriter {
     private final KillChainPhaseRepository killChainPhaseRepository;
 

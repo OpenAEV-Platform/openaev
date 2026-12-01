@@ -2,10 +2,8 @@ package io.openaev.database.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.openaev.context.TenantContext;
 import java.util.List;
 import java.util.Set;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -44,12 +42,6 @@ class UserWithNoViewRightsTest {
     user = new User();
     user.setId("user-with-no-view");
     user.getUnscopedGroups().addAll(List.of(defaultTenantGroup, platformGroup));
-    TenantContext.setCurrentTenant(Tenant.DEFAULT_TENANT_UUID);
-  }
-
-  @AfterEach
-  void clearTheThread() {
-    TenantContext.clearCurrentTenant();
   }
 
   private static Group group(Tenant tenant) {
@@ -65,8 +57,9 @@ class UserWithNoViewRightsTest {
   }
 
   @Test
-  @DisplayName("Its capabilities come from the platform group, not from the tenant of the thread")
-  void given_noViewAndAThreadOnTheDefaultTenant_should_answerCapabilitiesOfThePlatformGroup() {
+  @DisplayName(
+      "Its capabilities come from the platform group, not from the group of the default tenant")
+  void given_noView_should_answerCapabilitiesOfThePlatformGroup() {
     // Act
     Set<Capability> capabilities = user.getCapabilities();
 
@@ -77,8 +70,8 @@ class UserWithNoViewRightsTest {
   }
 
   @Test
-  @DisplayName("Its grants come from the platform group, not from the tenant of the thread")
-  void given_noViewAndAThreadOnTheDefaultTenant_should_answerGrantsOfThePlatformGroup() {
+  @DisplayName("Its grants come from the platform group, not from the group of the default tenant")
+  void given_noView_should_answerGrantsOfThePlatformGroup() {
     // Act
     var grants = user.getGrants();
 
@@ -87,8 +80,8 @@ class UserWithNoViewRightsTest {
   }
 
   @Test
-  @DisplayName("It holds no tenant bypass, whatever the roles of the group of the thread's tenant")
-  void given_noViewAndAThreadOnTheDefaultTenant_should_holdNoTenantBypass() {
+  @DisplayName("It holds no tenant bypass, whatever the roles of the group of the default tenant")
+  void given_noView_should_holdNoTenantBypass() {
     // Act + Assert
     assertThat(user.hasTenantBypass()).isFalse();
     assertThat(user.isAdminOrBypass()).isFalse();
@@ -96,7 +89,7 @@ class UserWithNoViewRightsTest {
 
   @Test
   @DisplayName("It is a planner and an observer only through the grants of the platform group")
-  void given_noViewAndAThreadOnTheDefaultTenant_should_answerFlagsOfThePlatformGroup() {
+  void given_noView_should_answerFlagsOfThePlatformGroup() {
     // Act + Assert
     assertThat(user.isPlanner()).isFalse();
     assertThat(user.isObserver()).isTrue();

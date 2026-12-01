@@ -29,11 +29,9 @@ import org.springframework.transaction.annotation.Transactional;
  * Endpoint creation must carry the tenant it belongs to explicitly, and must refuse an ambiguous
  * write rather than attribute it silently.
  *
- * <p>Today {@code EndpointApi#createEndpoint} passes {@code TenantContext.getCurrentTenant()}, the
- * v1 thread-local, which always yields something: the DEFAULT tenant when unset. So an ambiguous
- * create succeeds and the row lands somewhere. {@code /register}, three methods below in the same
- * controller, already resolves through {@link io.openaev.config.TenantWriteScopeResolver}; these
- * tests hold the create paths to that same standard.
+ * <p>{@code /register}, in the same controller, resolves its tenant through {@link
+ * io.openaev.config.TenantWriteScopeResolver}; these tests hold the create paths to that same
+ * standard.
  */
 @Transactional
 @WithMockUser(isAdmin = true)
@@ -50,8 +48,7 @@ class EndpointWriteAttributionTest extends IntegrationTest {
   void createTwoTenantsTheUserBelongsTo() throws Exception {
     // TWO tenants, deliberately: with a single membership a create without a selector is not
     // ambiguous at all and TenantWriteScopeResolver resolves it legitimately. The refusal this
-    // class asserts only exists when the caller spans several tenants, which is the real-world
-    // shape the v1 thread-local used to paper over by falling back to DEFAULT.
+    // class asserts only exists when the caller spans several tenants.
     tenantA = tenantHelper.createTenantWithCurrentUser("ep-write-a-" + UUID.randomUUID()).getId();
     tenantHelper.createTenantWithCurrentUser("ep-write-b-" + UUID.randomUUID());
   }

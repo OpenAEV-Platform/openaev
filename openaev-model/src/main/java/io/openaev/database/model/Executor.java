@@ -26,8 +26,7 @@ import org.hibernate.annotations.Type;
 /**
  * Fully on v2 tenant isolation (TenantStatementInspector + can_access_tenant). The inspector scopes
  * every query, and write attribution is explicit via TenantWriteScopeResolver. Do not add a
- * Hibernate filter ({@code TenantFilterRemovedArchTest}), nor a listener that stamps the tenant
- * from {@code TenantContext}.
+ * Hibernate filter ({@code TenantFilterRemovedArchTest}), nor a listener that stamps the tenant.
  */
 public class Executor extends BaseConnectorEntity implements TenantIdBase, AuditStateCapturable {
 

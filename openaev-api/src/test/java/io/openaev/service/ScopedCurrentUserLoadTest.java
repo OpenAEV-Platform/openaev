@@ -12,7 +12,6 @@ import io.openaev.IntegrationTest;
 import io.openaev.aop.AccessControl;
 import io.openaev.api.users.dto.UserMapper;
 import io.openaev.config.cache.TenantMembershipCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
@@ -129,7 +128,6 @@ class ScopedCurrentUserLoadTest extends IntegrationTest {
       tenantB = tenantHelper.createTenant("roles-load-b").getId();
     } finally {
       SecurityContextHolder.clearContext();
-      TenantContext.clearCurrentTenant();
     }
 
     memberOfB = newUser("member-of-b");
@@ -159,7 +157,6 @@ class ScopedCurrentUserLoadTest extends IntegrationTest {
     member(tenantAndPlatformRoleHolder, tenantB);
     bearerToken = UUID.randomUUID().toString();
     userService.createUserToken(memberOfB, bearerToken);
-    TenantContext.clearCurrentTenant();
   }
 
   @AfterAll
@@ -179,7 +176,6 @@ class ScopedCurrentUserLoadTest extends IntegrationTest {
       jdbc.update("DELETE FROM users WHERE user_id = ?", userId);
     }
     tenantHelper.deleteCommittedTenants(tenantA, tenantB);
-    TenantContext.clearCurrentTenant();
   }
 
   /**
@@ -338,7 +334,6 @@ class ScopedCurrentUserLoadTest extends IntegrationTest {
     @DisplayName("given_aPlatformRole_should_passTheCapabilityCheck")
     void given_aPlatformRole_should_passTheCapabilityCheck() throws Exception {
       // Arrange
-      TenantContext.clearCurrentTenant();
       Authentication caller = authenticated(platformRoleHolder);
 
       // Act + Assert

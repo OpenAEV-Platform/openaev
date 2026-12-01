@@ -8,7 +8,6 @@ import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
 import io.openaev.aop.AccessControl;
 import io.openaev.config.RequireTenantSelector;
 import io.openaev.config.TenantWriteScopeResolver;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.raw.RawDocument;
@@ -159,9 +158,8 @@ public class SecurityPlatformApi {
    * the catalog (FK is ON DELETE SET NULL). Collector external references are collector ids and
    * never match an injector type, so collector registrations are unaffected (#7063).
    *
-   * <p>The lookup is scoped by the persisted platform row's tenant, not {@link TenantContext}: the
-   * thread-local falls back to the default tenant when unset (e.g. a call on the non-tenant URI),
-   * which could link the default tenant's injector to another tenant's platform.
+   * <p>The lookup is scoped by the persisted platform row's tenant, so an injector of one tenant is
+   * never linked to a platform of another.
    */
   private void linkRegisteringInjector(
       SecurityPlatform securityPlatform, String externalReference) {

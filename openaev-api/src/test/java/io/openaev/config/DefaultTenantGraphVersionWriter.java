@@ -1,7 +1,6 @@
 package io.openaev.config;
 
 import io.openaev.aop.AccessControl;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.attackpath.AttackPathGraphVersion;
@@ -16,9 +15,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * A deliberately wrong writer for the write-attribution detector tests: it stamps the row with the
- * ambient tenant, which is the default tenant on the non-prefixed route, while the request scope is
- * the tenant the caller selected. It saves a transient entity with an assigned id, the shape that
- * reaches Hibernate as a merge.
+ * default tenant while the request scope is the tenant the caller selected. It saves a transient
+ * entity with an assigned id, the shape that reaches Hibernate as a merge.
  *
  * <p>The row is an {@code attackpath_graph_version} counter because that table is self-isolated
  * ({@code TenantTables#selfIsolatedTables}): the statement inspector never gates it, so nothing
@@ -28,11 +26,11 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequiredArgsConstructor
-public class AmbientTenantGraphVersionWriter {
+public class DefaultTenantGraphVersionWriter {
 
-  public static final String URI = "/api/test/write-attribution/ambient-graph-versions";
+  public static final String URI = "/api/test/write-attribution/default-tenant-graph-versions";
   public static final String CONTROLLER =
-      AmbientTenantGraphVersionWriter.class.getName() + ".create";
+      DefaultTenantGraphVersionWriter.class.getName() + ".create";
   public static final String TABLE = "attackpath_graph_version";
 
   private final AttackPathGraphVersionRepository versionRepository;
@@ -44,16 +42,16 @@ public class AmbientTenantGraphVersionWriter {
     AttackPathGraphVersion version = new AttackPathGraphVersion();
     version.setId(UUID.randomUUID().toString());
     version.setValue(1L);
-    version.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+    version.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     return versionRepository.save(version).getId();
   }
 
   @TestConfiguration
   public static class Config {
     @Bean
-    AmbientTenantGraphVersionWriter ambientTenantGraphVersionWriter(
+    DefaultTenantGraphVersionWriter defaultTenantGraphVersionWriter(
         AttackPathGraphVersionRepository versionRepository) {
-      return new AmbientTenantGraphVersionWriter(versionRepository);
+      return new DefaultTenantGraphVersionWriter(versionRepository);
     }
   }
 }

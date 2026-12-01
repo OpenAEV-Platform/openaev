@@ -58,9 +58,8 @@ public class Asset implements TenantBase, Marked {
 
   // assets is on multi-tenancy v2 (#6438 / #6422).
   //
-  // The v1 @Filter is GONE and must not come back: reads are scoped by TenantStatementInspector
-  // from app.current_tenants, and re-adding the filter would AND a thread-local predicate onto the
-  // rewritten one, silently emptying every result reached without TenantContext.
+  // No Hibernate @Filter is declared: reads are scoped by TenantStatementInspector from
+  // app.current_tenants, and a filter would add a second tenant predicate to the rewritten query.
   //
   // No entity listener stamps the tenant, as on asset_groups. An unattributed asset insert is a
   // NOT NULL violation on assets.tenant_id.
