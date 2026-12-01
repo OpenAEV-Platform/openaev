@@ -1,0 +1,53 @@
+package io.openaev.executors;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+
+import io.openaev.executors.exception.ExecutorRefusedException;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.core5.http.ClassicHttpRequest;
+import org.apache.hc.core5.http.ClassicHttpResponse;
+import org.apache.hc.core5.http.io.HttpClientResponseHandler;
+import org.apache.hc.core5.http.io.entity.StringEntity;
+import org.apache.hc.core5.http.message.BasicClassicHttpResponse;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.mockito.stubbing.Answer;
+import org.mockito.stubbing.OngoingStubbing;
+
+public final class EdrClientTestHelper {
+
+  private EdrClientTestHelper() {}
+
+  // Runs the client's own response handler on a fake EDR reply, as the real HTTP client does.
+  public static Answer<Object> reply(int code, String body) {
+    return invocation -> {
+      ClassicHttpResponse response = new BasicClassicHttpResponse(code);
+      response.setEntity(new StringEntity(body, StandardCharsets.UTF_8));
+      HttpClientResponseHandler<?> handler = invocation.getArgument(1);
+      return handler.handleResponse(response);
+    };
+  }
+
+  // The EDR answers each call in turn; the last reply repeats.
+  @SuppressWarnings("unchecked")
+  public static void givenReplies(CloseableHttpClient httpClient, Answer<?>... replies)
+      throws IOException {
+    OngoingStubbing<Object> stubbing =
+        when(
+            httpClient.execute(
+                any(ClassicHttpRequest.class), (HttpClientResponseHandler<Object>) any()));
+    for (Answer<?> reply : replies) {
+      stubbing = stubbing.thenAnswer(reply);
+    }
+  }
+
+  public static void assertRefused(ThrowingCallable call, String reason) {
+    assertThatThrownBy(call)
+        .isInstanceOfSatisfying(
+            ExecutorRefusedException.class, e -> assertThat(e.getReason()).isEqualTo(reason));
+  }
+}

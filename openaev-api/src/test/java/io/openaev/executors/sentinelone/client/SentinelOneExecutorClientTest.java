@@ -1,11 +1,17 @@
 package io.openaev.executors.sentinelone.client;
 
+import static io.openaev.executors.EdrClientTestHelper.assertRefused;
+import static io.openaev.executors.EdrClientTestHelper.givenReplies;
+import static io.openaev.executors.EdrClientTestHelper.reply;
+import static io.openaev.integration.impl.executors.sentinelone.SentinelOneExecutorIntegration.SENTINELONE_EXECUTOR_NAME;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 import io.openaev.authorisation.HttpClientFactory;
+import io.openaev.executors.exception.ExecutorBusyException;
 import io.openaev.executors.sentinelone.config.SentinelOneExecutorConfig;
 import io.openaev.executors.sentinelone.model.SentinelOneAgent;
 import java.util.ArrayList;
@@ -17,12 +23,17 @@ import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.core5.http.io.HttpClientResponseHandler;
 import org.apache.hc.core5.util.Timeout;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
 
 @ExtendWith(MockitoExtension.class)
+// The script tests never list agents, so they leave the filter stubs unused.
+@MockitoSettings(strictness = Strictness.LENIENT)
 class SentinelOneExecutorClientTest {
 
   @Mock private SentinelOneExecutorConfig config;
@@ -96,6 +107,55 @@ class SentinelOneExecutorClientTest {
 
     assertEquals(2, agents.size());
     verify(httpClient, times(2)).execute(any(HttpGet.class), anyResponseHandler());
+  }
+
+  @Test
+  @DisplayName("Skips a listing the EDR answers with errors")
+  void given_listingErrors_should_returnNoAgent() throws Exception {
+    // Arrange
+    givenReplies(httpClient, reply(200, "{\"errors\":[{\"code\":4010010,\"title\":\"x\"}]}"));
+
+    // Act & Assert
+    assertTrue(client.agents().isEmpty());
+  }
+
+  @Test
+  @DisplayName("Refuses a script the EDR answers with errors, with their codes only")
+  void given_scriptErrors_should_refuseWithTheirCodes() throws Exception {
+    // Arrange
+    givenReplies(
+        httpClient,
+        reply(
+            400,
+            "{\"errors\":[{\"code\":4000010,\"title\":\"Validation\",\"detail\":\"token-123\"}]}"));
+
+    // Act & Assert
+    assertRefused(
+        () -> client.executeScript("agent-1", "script-1", "whoami"),
+        SENTINELONE_EXECUTOR_NAME + " refused the script (code 4000010)");
+  }
+
+  @Test
+  @DisplayName("Refuses a script when the API key is rejected")
+  void given_rejectedApiKey_should_refuse() throws Exception {
+    // Arrange
+    givenReplies(httpClient, reply(401, "{}"));
+
+    // Act & Assert
+    assertRefused(
+        () -> client.executeScript("agent-1", "script-1", "whoami"),
+        SENTINELONE_EXECUTOR_NAME + " authentication failed (HTTP 401)");
+  }
+
+  @Test
+  @DisplayName("Treats a rate limit as a busy device")
+  void given_rateLimit_should_beBusy() throws Exception {
+    // Arrange
+    givenReplies(httpClient, reply(429, ""));
+
+    // Act & Assert
+    assertThatThrownBy(() -> client.executeScript("agent-1", "script-1", "whoami"))
+        .isInstanceOf(ExecutorBusyException.class);
   }
 
   private static int countOccurrences(String input, String token) {
