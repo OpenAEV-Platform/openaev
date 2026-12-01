@@ -8,6 +8,8 @@ import io.openaev.config.OpenAEVConfig;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.AssetAgentJobRepository;
 import io.openaev.executors.ExecutorContextService;
+import io.openaev.rest.settings.PreviewFeature;
+import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.account.AgentServiceAccountPrivilegeService;
 import jakarta.validation.constraints.NotNull;
 import java.util.ArrayList;
@@ -25,6 +27,7 @@ public class OpenAEVExecutorContextService extends ExecutorContextService {
   private final AssetAgentJobRepository assetAgentJobRepository;
   private final AgentServiceAccountPrivilegeService agentServiceAccountPrivilegeService;
   private final OpenAEVConfig openAEVConfig;
+  private final PreviewFeatureService previewFeatureService;
 
   private String computeCommand(
       @NotNull final Inject inject,
@@ -58,6 +61,19 @@ public class OpenAEVExecutorContextService extends ExecutorContextService {
             Integer.toString(openAEVConfig.getLogsMaxSize()),
             Boolean.toString(openAEVConfig.isUnsecuredCertificate()),
             Boolean.toString(openAEVConfig.isWithProxy()));
+      }
+      // The Android agent embeds its implant and runs it from the job's inject and agent ids: its
+      // command is a marker with no placeholder to replace.
+      case Android -> {
+        if (!previewFeatureService.isFeatureEnabled(PreviewFeature.ANDROID_AGENT)) {
+          throw new RuntimeException("Unsupported platform: " + platform);
+        }
+        String executorCommandKey = platform.name() + "." + arch.name();
+        String cmd = injector.getExecutorCommands().get(executorCommandKey);
+        if (cmd == null) {
+          throw new RuntimeException("No executor command for " + executorCommandKey);
+        }
+        yield cmd;
       }
       default -> throw new RuntimeException("Unsupported platform: " + platform);
     };

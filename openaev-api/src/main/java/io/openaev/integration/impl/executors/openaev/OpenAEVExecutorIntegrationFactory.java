@@ -10,6 +10,7 @@ import io.openaev.executors.ExecutorService;
 import io.openaev.integration.BuiltinIntegrationFactory;
 import io.openaev.integration.ComponentRequestEngine;
 import io.openaev.integration.Integration;
+import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.account.AgentServiceAccountPrivilegeService;
 import io.openaev.service.catalog_connectors.CatalogConnectorService;
 import io.openaev.service.connector_instances.ConnectorInstanceService;
@@ -25,6 +26,7 @@ public class OpenAEVExecutorIntegrationFactory extends BuiltinIntegrationFactory
   private final AssetAgentJobRepository assetAgentJobRepository;
   private final AgentServiceAccountPrivilegeService agentServiceAccountPrivilegeService;
   private final OpenAEVConfig openAEVConfig;
+  private final PreviewFeatureService previewFeatureService;
 
   public OpenAEVExecutorIntegrationFactory(
       ConnectorInstanceService connectorInstanceService,
@@ -34,13 +36,15 @@ public class OpenAEVExecutorIntegrationFactory extends BuiltinIntegrationFactory
       AssetAgentJobRepository assetAgentJobRepository,
       HttpClientFactory httpClientFactory,
       AgentServiceAccountPrivilegeService agentServiceAccountPrivilegeService,
-      OpenAEVConfig openAEVConfig) {
+      OpenAEVConfig openAEVConfig,
+      PreviewFeatureService previewFeatureService) {
     super(connectorInstanceService, catalogConnectorService, httpClientFactory);
     this.executorService = executorService;
     this.componentRequestEngine = componentRequestEngine;
     this.assetAgentJobRepository = assetAgentJobRepository;
     this.agentServiceAccountPrivilegeService = agentServiceAccountPrivilegeService;
     this.openAEVConfig = openAEVConfig;
+    this.previewFeatureService = previewFeatureService;
   }
 
   @Override
@@ -76,7 +80,8 @@ public class OpenAEVExecutorIntegrationFactory extends BuiltinIntegrationFactory
         assetAgentJobRepository,
         componentRequestEngine,
         agentServiceAccountPrivilegeService,
-        openAEVConfig);
+        openAEVConfig,
+        previewFeatureService);
   }
 
   @Override

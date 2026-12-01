@@ -153,7 +153,7 @@ const ThreatArsenalActionForm = ({
         z.enum(['EDR', 'XDR', 'SIEM', 'SOAR', 'NDR', 'ISPM', 'LLM_FIREWALL', 'AI_GATEWAY', 'VULNERABILITY_SCANNER']).array(),
       ).optional(),
     ),
-    action_platforms: z.enum(['Linux', 'Windows', 'MacOS', 'Container', 'Service', 'Generic', 'Internal', 'Unknown']).array().min(1, { error: t('Should not be empty') }).describe('Commands-tab'),
+    action_platforms: z.enum(['Linux', 'Windows', 'MacOS', 'Android', 'Container', 'Service', 'Generic', 'Internal', 'Unknown']).array().min(1, { error: t('Should not be empty') }).describe('Commands-tab'),
     action_execution_arch: z.enum(['x86_64', 'arm64', 'ALL_ARCHITECTURES'], { error: t('Should not be empty') }).describe('Commands-tab'),
     action_cleanup_command: z.string().optional().nullable().describe('Commands-tab'),
     action_cleanup_executor: z.string().optional().nullable().describe('Commands-tab'),

@@ -6,11 +6,16 @@ import static org.mockito.Mockito.*;
 import io.openaev.config.OpenAEVConfig;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.AssetAgentJobRepository;
+import io.openaev.rest.settings.PreviewFeature;
+import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.account.AgentServiceAccountPrivilegeService;
 import java.util.*;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -21,9 +26,11 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class OpenAEVExecutorContextServiceTest {
 
   private static final String TENANT_ID = "tenant-id";
+  private static final String ANDROID_COMMAND = "android-marker";
 
   @Mock private AssetAgentJobRepository assetAgentJobRepository;
   @Mock private AgentServiceAccountPrivilegeService agentServiceAccountPrivilegeService;
+  @Mock private PreviewFeatureService previewFeatureService;
   @Spy private OpenAEVConfig openAEVConfig = new OpenAEVConfig();
 
   @InjectMocks private OpenAEVExecutorContextService service;
@@ -173,16 +180,85 @@ class OpenAEVExecutorContextServiceTest {
     // Arrange
     Inject inject = createInjectWithDirectInjector();
     Agent agent = createAgent("agent-unsupported");
-    Endpoint endpoint =
-        createEndpoint(Endpoint.PLATFORM_TYPE.Android, Endpoint.PLATFORM_ARCH.x86_64);
+    Endpoint endpoint = createEndpoint(Endpoint.PLATFORM_TYPE.iOS, Endpoint.PLATFORM_ARCH.arm64);
 
     // Act + Assert
     RuntimeException exception =
         assertThrows(
             RuntimeException.class,
             () -> service.launchExecutorSubprocess(inject, endpoint, agent, "token"));
-    assertEquals("Unsupported platform: Android", exception.getMessage());
+    assertEquals("Unsupported platform: iOS", exception.getMessage());
     verifyNoInteractions(assetAgentJobRepository);
+  }
+
+  @Nested
+  @DisplayName("Android agent")
+  class AndroidAgent {
+
+    @ParameterizedTest
+    @EnumSource(
+        value = Endpoint.PLATFORM_ARCH.class,
+        names = {"arm64", "x86_64"})
+    @DisplayName("with the flag on, a job is created with the Android command of the arch")
+    void given_androidEndpointAndFlagOn_should_saveAssetAgentJobWithAndroidCommand(
+        Endpoint.PLATFORM_ARCH arch) {
+      // Arrange
+      when(previewFeatureService.isFeatureEnabled(PreviewFeature.ANDROID_AGENT)).thenReturn(true);
+      Inject inject = createInjectWithDirectInjector();
+      Agent agent = createAgent("agent-android");
+      Endpoint endpoint = createEndpoint(Endpoint.PLATFORM_TYPE.Android, arch);
+
+      // Act
+      service.launchExecutorSubprocess(inject, endpoint, agent, "token");
+
+      // Assert
+      ArgumentCaptor<AssetAgentJob> assetAgentJobCaptor =
+          ArgumentCaptor.forClass(AssetAgentJob.class);
+      verify(assetAgentJobRepository).save(assetAgentJobCaptor.capture());
+      AssetAgentJob saved = assetAgentJobCaptor.getValue();
+      assertEquals(ANDROID_COMMAND, saved.getCommand());
+      assertSame(agent, saved.getAgent());
+      assertSame(inject, saved.getInject());
+    }
+
+    @Test
+    @DisplayName("with the flag off, Android stays unsupported and no job is created")
+    void given_androidEndpointAndFlagOff_should_throwRuntimeException() {
+      // Arrange
+      when(previewFeatureService.isFeatureEnabled(PreviewFeature.ANDROID_AGENT)).thenReturn(false);
+      Inject inject = createInjectWithDirectInjector();
+      Agent agent = createAgent("agent-android");
+      Endpoint endpoint =
+          createEndpoint(Endpoint.PLATFORM_TYPE.Android, Endpoint.PLATFORM_ARCH.arm64);
+
+      // Act + Assert
+      RuntimeException exception =
+          assertThrows(
+              RuntimeException.class,
+              () -> service.launchExecutorSubprocess(inject, endpoint, agent, "token"));
+      assertEquals("Unsupported platform: Android", exception.getMessage());
+      verifyNoInteractions(assetAgentJobRepository);
+    }
+
+    @Test
+    @DisplayName("with the flag on, an injector without an Android command creates no job")
+    void given_injectorWithoutAndroidCommand_should_throwRuntimeException() {
+      // Arrange
+      when(previewFeatureService.isFeatureEnabled(PreviewFeature.ANDROID_AGENT)).thenReturn(true);
+      Inject inject = createInjectWithDirectInjector();
+      inject.getInjector().getExecutorCommands().keySet().removeIf(k -> k.startsWith("Android."));
+      Agent agent = createAgent("agent-android");
+      Endpoint endpoint =
+          createEndpoint(Endpoint.PLATFORM_TYPE.Android, Endpoint.PLATFORM_ARCH.arm64);
+
+      // Act + Assert
+      RuntimeException exception =
+          assertThrows(
+              RuntimeException.class,
+              () -> service.launchExecutorSubprocess(inject, endpoint, agent, "token"));
+      assertEquals("No executor command for Android.arm64", exception.getMessage());
+      verifyNoInteractions(assetAgentJobRepository);
+    }
   }
 
   @Test
@@ -226,6 +302,12 @@ class OpenAEVExecutorContextServiceTest {
     executorCommands.put(
         Endpoint.PLATFORM_TYPE.MacOS.name() + "." + Endpoint.PLATFORM_ARCH.arm64.name(),
         "cmd-mac-#{inject}-#{agent}-#{tenant}-#{token}-#{baseUrl}");
+    executorCommands.put(
+        Endpoint.PLATFORM_TYPE.Android.name() + "." + Endpoint.PLATFORM_ARCH.arm64.name(),
+        ANDROID_COMMAND);
+    executorCommands.put(
+        Endpoint.PLATFORM_TYPE.Android.name() + "." + Endpoint.PLATFORM_ARCH.x86_64.name(),
+        ANDROID_COMMAND);
     injector.setExecutorCommands(executorCommands);
 
     return injector;
