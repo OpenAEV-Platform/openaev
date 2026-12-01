@@ -186,12 +186,18 @@ public class TenantIsolationTestHelper {
     try {
       // Create a role with the requested capabilities using fixture + composer
       TenantRoleComposer.Composer roleComposer =
-          tenantRoleComposer.forRole(TenantRoleFixture.getRole(capabilities)).withTenant(tenantId);
+          tenantRoleComposer
+              .forRole(TenantRoleFixture.getRole(capabilities))
+              .withTenant(new Tenant(tenantId));
 
       // Create a group in the tenant, assign the role and the user using fixture + composer
       var group = TenantGroupFixture.getGroup();
       group.setUsers(List.of(user));
-      tenantGroupComposer.forGroup(group).withTenant(tenantId).withRole(roleComposer).persist();
+      tenantGroupComposer
+          .forGroup(group)
+          .withTenant(new Tenant(tenantId))
+          .withRole(roleComposer)
+          .persist();
 
       // Flush to DB and clear persistence context so that subsequent user loads
       // (e.g., userService.currentUser()) see the new group/role/capabilities

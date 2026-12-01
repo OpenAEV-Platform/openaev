@@ -217,11 +217,11 @@ class StreamTenantlessRowRoutingTest extends IntegrationTest {
           TenantRoleComposer.Composer role =
               tenantRoleComposer
                   .forRole(TenantRoleFixture.getRole(READER_CAPABILITIES))
-                  .withTenant(tenantId);
+                  .withTenant(new Tenant(tenantId));
           TenantGroupComposer.Composer group =
               tenantGroupComposer
                   .forGroup(TenantGroupFixture.getGroup())
-                  .withTenant(tenantId)
+                  .withTenant(new Tenant(tenantId))
                   .withRole(role);
           reader[0] =
               userComposer

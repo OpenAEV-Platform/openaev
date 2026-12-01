@@ -29,7 +29,7 @@ public class InjectorContractComposer extends ComposerBase<InjectorContract> {
   @Autowired private InjectorRepository injectorRepository;
   @Autowired private ObjectMapper objectMapper;
 
-  public class Composer extends InnerComposerBase<InjectorContract> {
+  public class Composer extends TenantInnerComposerBase<InjectorContract> {
     private final List<String> WELL_KNOWN_CONTRACT_IDS =
         List.of(CHALLENGE_PUBLISH, CHANNEL_PUBLISH, EMAIL_DEFAULT, EMAIL_GLOBAL);
 
@@ -47,7 +47,7 @@ public class InjectorContractComposer extends ComposerBase<InjectorContract> {
     }
 
     public Composer withTenant(Tenant tenant) {
-      this.injectorContract.setTenant(tenant);
+      chooseTenant(tenant);
       return this;
     }
 
@@ -176,6 +176,14 @@ public class InjectorContractComposer extends ComposerBase<InjectorContract> {
 
     @Override
     public Composer persist() {
+      // The payload, the attack patterns, the vulnerabilities, the domains and the tags take the
+      // tenant of the contract unless the test chose another one for them.
+      Tenant tenant = resolveTenant();
+      payloadComposer.ifPresent(composer -> composer.inheritTenant(tenant));
+      attackPatternComposer.forEach(composer -> composer.inheritTenant(tenant));
+      vulnerabilityComposer.forEach(composer -> composer.inheritTenant(tenant));
+      domainComposers.forEach(composer -> composer.inheritTenant(tenant));
+      tagComposers.forEach(composer -> composer.inheritTenant(tenant));
       domainComposers.forEach(DomainComposer.Composer::persist);
       tagComposers.forEach(TagComposer.Composer::persist);
       payloadComposer.ifPresent(PayloadComposer.Composer::persist);
@@ -184,6 +192,7 @@ public class InjectorContractComposer extends ComposerBase<InjectorContract> {
       attackPatternComposer.forEach(AttackPatternComposer.Composer::persist);
       vulnerabilityComposer.forEach(VulnerabilityComposer.Composer::persist);
       if (!WELL_KNOWN_CONTRACT_IDS.contains(injectorContract.getId())) {
+        linkInjectorsInTheTenantOfTheContract(tenant);
         // Persist injectors first — they are the owning side of the ManyToMany
         // join table. Before the ManyToOne→ManyToMany migration, the FK on
         // injectors_contracts forced implicit persistence; now it must be explicit.
@@ -192,17 +201,37 @@ public class InjectorContractComposer extends ComposerBase<InjectorContract> {
             entityManager.persist(injector);
           }
         }
-        // An unattributed write fails on the not-null tenant column: a row the test left without a
-        // tenant takes the default one. withTenant, or a tenant set on the entity, attributes it.
-        if (injectorContract.getTenant() == null) {
-          injectorContract.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
-        }
         entityManager.persist(injectorContract);
         for (Injector injector : new ArrayList<>(injectorContract.getInjectors())) {
           injector.linkContract(injectorContract);
         }
       }
       return this;
+    }
+
+    /**
+     * The fixtures link the contract to an injector of the default tenant before the contract has
+     * its tenant, and a link names one tenant for both of its keys. A contract of another tenant
+     * rebuilds its links before it is persisted. An injector the fixture built for this contract
+     * and nobody persisted takes the tenant of the contract; an injector already persisted is
+     * shared and is not re-stamped, so it is refused when it belongs to another tenant than the
+     * contract.
+     */
+    private void linkInjectorsInTheTenantOfTheContract(Tenant tenant) {
+      boolean linkedInAnotherTenant =
+          injectorContract.getInjectorLinks().stream()
+              .anyMatch(link -> !tenant.getId().equals(link.getTenantId()));
+      if (!linkedInAnotherTenant) {
+        return;
+      }
+      List<Injector> injectors = new ArrayList<>(injectorContract.getInjectors());
+      injectorContract.clearInjectors();
+      for (Injector injector : injectors) {
+        if (!entityManager.contains(injector)) {
+          injector.setTenantId(tenant.getId());
+        }
+        injectorContract.addInjector(injector);
+      }
     }
 
     @Override

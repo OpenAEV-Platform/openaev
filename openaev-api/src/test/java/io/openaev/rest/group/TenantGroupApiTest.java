@@ -506,7 +506,7 @@ public class TenantGroupApiTest extends IntegrationTest {
       Role role =
           tenantRoleComposer
               .forRole(TenantRoleFixture.getRole("RoleOfAnotherTenant", Set.of()))
-              .withTenant(otherTenantId)
+              .withTenant(new Tenant(otherTenantId))
               .persist()
               .get();
       entityManager.flush();
@@ -724,14 +724,14 @@ public class TenantGroupApiTest extends IntegrationTest {
       Group group =
           tenantGroupComposer
               .forGroup(TenantGroupFixture.getGroup("RoleGroupOtherTenant"))
-              .withTenant(otherTenantId)
+              .withTenant(new Tenant(otherTenantId))
               .persist()
               .get();
       Role role =
           tenantRoleComposer
               .forRole(
                   TenantRoleFixture.getRole("RoleOtherTenant", Set.of(Capability.ACCESS_ASSETS)))
-              .withTenant(otherTenantId)
+              .withTenant(new Tenant(otherTenantId))
               .persist()
               .get();
       entityManager.flush();
@@ -1033,7 +1033,7 @@ public class TenantGroupApiTest extends IntegrationTest {
       Group group =
           tenantGroupComposer
               .forGroup(TenantGroupFixture.getGroup("AutoOnOtherTenant"))
-              .withTenant(otherTenantId)
+              .withTenant(new Tenant(otherTenantId))
               .persist()
               .get();
       entityManager.flush();

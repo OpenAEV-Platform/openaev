@@ -1183,7 +1183,7 @@ class ChainedRunDispatchParityTest extends IntegrationTest {
   private TenantGroupComposer.Composer group(String name) {
     return tenantGroupComposer
         .forGroup(TenantGroupFixture.getGroup("dispatch-parity-" + name + "-" + UUID.randomUUID()))
-        .withTenant(tenantId);
+        .withTenant(new Tenant(tenantId));
   }
 
   private User launcher(String name, TenantGroupComposer.Composer group) {

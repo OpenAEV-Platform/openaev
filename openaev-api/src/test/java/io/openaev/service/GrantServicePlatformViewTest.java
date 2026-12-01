@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.openaev.IntegrationTest;
 import io.openaev.database.model.Grant;
 import io.openaev.database.model.Group;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.GrantFixture;
@@ -193,7 +194,7 @@ class GrantServicePlatformViewTest extends IntegrationTest {
       group.setUsers(new ArrayList<>(List.of(caller)));
       tenantGroupComposer
           .forGroup(group)
-          .withTenant(tenantId)
+          .withTenant(new Tenant(tenantId))
           .withGrant(grantComposer.forGrant(grant))
           .persist();
     }

@@ -24,7 +24,7 @@ public class DocumentComposer extends ComposerBase<Document> {
   @Autowired private DocumentRepository documentRepository;
   @Autowired private FileService fileService;
 
-  public class Composer extends InnerComposerBase<Document> {
+  public class Composer extends TenantInnerComposerBase<Document> {
 
     private final Document document;
     private BaseFile<?> companionFile = null;
@@ -34,6 +34,11 @@ public class DocumentComposer extends ComposerBase<Document> {
 
     public Composer(Document document) {
       this.document = document;
+    }
+
+    public Composer withTenant(Tenant tenant) {
+      chooseTenant(tenant);
+      return this;
     }
 
     public Composer withTag(TagComposer.Composer tagComposer) {
