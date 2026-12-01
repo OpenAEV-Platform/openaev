@@ -76,8 +76,8 @@ public abstract class CreateHandlerTenantFixtures {
 
   @PostMapping
   @Transactional
-  public String readsOnly(TxCtx ctx, Team team) {
-    return team.getName();
+  public boolean readsOnly(TxCtx ctx, Team team) {
+    return team.getName() != null;
   }
 
   @PostMapping
