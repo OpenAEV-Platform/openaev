@@ -423,7 +423,7 @@ Record a video of the full run on day 2 morning as a fallback.
 | **Day 2 AM** | `MultipassLabProvider` | Destroy (tag + delete), quota, dry-run tags (§5.6), tests | Rehearsal, fallback video |
 | **Day 2 PM** | Freeze at 14:00, fixes only | Fixes | Demo |
 
-**Safety net**: a step-by-step script in `demo/` (to write) runs the same loop from the command line with
+**Safety net**: [`demo/lab.sh`](./demo/README.md) runs the same loop step by step from the command line with
 the existing API. If the injector is not ready, the demo uses it.
 
 ## 10. Out of all three iterations
