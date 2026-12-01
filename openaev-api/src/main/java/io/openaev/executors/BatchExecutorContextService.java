@@ -94,7 +94,7 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
     }
   }
 
-  private void schedule(Runnable task, Duration delay) {
+  protected final void schedule(Runnable task, Duration delay) {
     scheduler.schedule(task, delay.toMillis(), TimeUnit.MILLISECONDS);
   }
 }

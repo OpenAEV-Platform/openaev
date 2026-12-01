@@ -21,9 +21,12 @@ import io.openaev.executors.mde.client.MdeExecutorClient;
 import io.openaev.executors.mde.config.MdeExecutorConfig;
 import io.openaev.executors.mde.model.MdeDevice;
 import io.openaev.executors.model.AgentRegisterInput;
+import io.openaev.rest.inject.service.InjectExecutionService;
+import io.openaev.scheduler.TenantScopedJobRunner;
 import io.openaev.service.AgentService;
 import io.openaev.service.AssetGroupService;
 import io.openaev.service.EndpointService;
+import io.openaev.service.settings.InjectExecutionThresholdService;
 import io.openaev.utils.fixtures.*;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -36,6 +39,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.factory.ObjectProvider;
 
 @ExtendWith(MockitoExtension.class)
 public class MdeExecutorServiceTest {
@@ -58,6 +62,9 @@ public class MdeExecutorServiceTest {
   @Mock private OpenAEVConfig openAEVConfig;
 
   @Mock private TenantScopedTransaction tenantTx;
+  @Mock private InjectExecutionThresholdService injectExecutionThresholdService;
+  @Mock private TenantScopedJobRunner tenantScopedJobRunner;
+  @Mock private ObjectProvider<InjectExecutionService> injectExecutionService;
 
   @InjectMocks private MdeExecutorService mdeExecutorService;
 
