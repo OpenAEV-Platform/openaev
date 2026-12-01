@@ -47,9 +47,9 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  *       carries no tenant segment. The simulation itself is resolved in the request's tenant scope,
  *       here the default tenant, so the page is refused before any document or challenge is read.
  *   <li>the non-prefixed route, which the SPA never produces and only a direct client reaches. No
- *       tenant is named, so the simulation is resolved in the ambient tenant, the default one, and
- *       the page is refused the same way. {@code challenges} accepted an empty legacy route at its
- *       own activation, pinned by {@code SimulationChallengeApiPlayerLegacyRouteTest}.
+ *       tenant is named, so the simulation is resolved in the default tenant and the page is
+ *       refused the same way. {@code challenges} accepted an empty legacy route at its own
+ *       activation, pinned by {@code SimulationChallengeApiPlayerLegacyRouteTest}.
  * </ul>
  *
  * <p>Not {@code @Transactional}: the rows are committed through an auto-committing {@link

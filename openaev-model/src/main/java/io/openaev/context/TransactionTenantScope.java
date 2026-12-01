@@ -73,27 +73,6 @@ public final class TransactionTenantScope {
         : Optional.empty();
   }
 
-  /**
-   * Whether the scope last written on the current transaction holds more than one tenant. False
-   * outside a transaction and before a scope is written on it. Read without a query.
-   */
-  public static boolean holdsSeveralTenants() {
-    return TransactionSynchronizationManager.getResource(Pin.class) instanceof Pin pin
-        && pin.tenants != null
-        && pin.tenants.size() > 1;
-  }
-
-  /**
-   * Whether the scope last written on the current transaction holds no tenant, the scope of a
-   * request that names none. False outside a transaction and before a scope is written on it. Read
-   * without a query.
-   */
-  public static boolean holdsNoTenant() {
-    return TransactionSynchronizationManager.getResource(Pin.class) instanceof Pin pin
-        && pin.tenants != null
-        && pin.tenants.isEmpty();
-  }
-
   private static final class Pin implements TransactionSynchronization {
 
     // Null when no scope is written on the transaction: a pin is created by a write, and restored

@@ -50,15 +50,13 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 /**
- * The implant target check ({@code InjectService#checkAgentTargetsInject}) must follow the
- * transaction's {@code TxCtx}, not the v1 {@code TenantContext} thread-local.
+ * The implant target check ({@code InjectService#checkAgentTargetsInject}) follows the
+ * transaction's {@code TxCtx}.
  *
  * <p>The implant callback is served on the non-prefixed {@code /api/injects/...} route: there is no
- * {@code {tenantId}} path variable, so {@code TenantInterceptor} never sets the thread-local and
- * {@code TenantContext.getCurrentTenant()} falls back to the default tenant, while {@code
- * TxCtxArgumentResolver} resolves the scope from the caller's memberships. A check rooted on a v1
- * filtered entity ({@code Agent}, {@code Inject}) therefore rejected every valid callback of an
- * agent living in a non-default tenant.
+ * {@code {tenantId}} path variable, and {@code TxCtxArgumentResolver} resolves the scope from the
+ * caller's memberships. A check keyed on the default tenant rather than on that scope rejects every
+ * valid callback of an agent living in a non-default tenant.
  *
  * <p>The class is deliberately NOT {@code @Transactional}: the data is committed in its own tenant
  * through {@link TenantScopedTransaction}, so the request resolves its scope exactly as in
@@ -223,7 +221,7 @@ class InjectAgentTargetCheckTenantScopeTest extends IntegrationTest {
     return new Seeded(agent.get().getId(), injectId);
   }
 
-  /** The non-prefixed implant route: no {tenantId} path variable, so no v1 thread-local. */
+  /** The non-prefixed implant route: no {tenantId} path variable. */
   private ResultActions performCallback(Seeded seeded) throws Exception {
     InjectExecutionInput input = new InjectExecutionInput();
     input.setMessage("trace");

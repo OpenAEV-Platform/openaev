@@ -131,10 +131,8 @@ public interface TeamRepository
   }
 
   /**
-   * By-id read keyed on a request's resolved tenant scope rather than on the v1 ambient tenant. The
-   * ambient tenant is set only on the tenant-prefixed route, so an ambient-keyed lookup read the
-   * default tenant's row while the request scope pinned another tenant: the row read and the row
-   * written could disagree by route.
+   * By-id read keyed on a request's resolved tenant scope, so the row read and the row written
+   * agree whatever the route.
    */
   Optional<Team> findByIdAndTenantIdIn(@NotNull String id, @NotNull Collection<String> tenantIds);
 

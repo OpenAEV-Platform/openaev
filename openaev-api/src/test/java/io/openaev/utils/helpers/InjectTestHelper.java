@@ -79,8 +79,8 @@ public class InjectTestHelper {
   @Transactional(propagation = Propagation.REQUIRES_NEW)
   public Payload forceSavePayload(Payload payload) {
     inDefaultScope();
-    // The listener no longer stamps an unattributed write; fall back to the ambient tenant when
-    // the caller left it unset, mirroring PayloadComposer.
+    // A write names its tenant explicitly; fall back to the default tenant when the caller left
+    // it unset, mirroring PayloadComposer.
     if (payload.getTenant() == null) {
       payload.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     }

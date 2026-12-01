@@ -41,8 +41,8 @@ import org.springframework.test.util.ReflectionTestUtils;
  * the poller thread the resolve fails closed, finds nothing, and every reply is dropped silently.
  *
  * <p>Real stack: two tenants each holding their own inject and participant, both replies parsed in
- * one call on a thread with no ambient tenant, as on the {@code @Scheduled} poller. The outcome is
- * read back with JDBC, which the statement inspector never rewrites.
+ * one call on a thread with no scope, as on the {@code @Scheduled} poller. The outcome is read back
+ * with JDBC, which the statement inspector never rewrites.
  *
  * <p>NOT {@code @Transactional}: the router opens its own transactions, and {@code
  * TenantScopedTransaction#execute} refuses an active one. Cleanup is auto-committed JDBC.

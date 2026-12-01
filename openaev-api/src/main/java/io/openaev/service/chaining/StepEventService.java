@@ -41,9 +41,9 @@ public class StepEventService implements StepEventHandler, ExternalUpdateEventHa
    * {@code TransactionTemplate}. This sets the v2 GUC ({@code app.current_tenants}), scoping the
    * tenant-active tables the run writes (e.g. {@code attackpath_execution}).
    *
-   * <p>Each consumer runs its event in a transaction scoped to the run's tenant and sets no ambient
-   * tenant: every row it writes names its tenant, and the entity events it publishes take the one
-   * tenant that scope pins.
+   * <p>Each consumer runs its event in a transaction scoped to the run's tenant: every row it
+   * writes names its tenant, and the entity events it publishes take the one tenant that scope
+   * pins.
    */
   private final TenantScopedTransaction tenantTx;
 
@@ -172,7 +172,7 @@ public class StepEventService implements StepEventHandler, ExternalUpdateEventHa
    * back to READY or RUN. A failed evaluation is tried again, each time in a new transaction, up to
    * the retry count of the chaining configuration: no later event may come to evaluate the run. A
    * failure left is logged; nothing is thrown. The evaluation runs in a transaction scoped to
-   * {@code tenantId}, which is all it needs: it reads no ambient tenant.
+   * {@code tenantId}, which is all it needs.
    *
    * @param workflowRun the workflow run to evaluate, or {@code null} for none
    * @param tenantId the tenant of the run

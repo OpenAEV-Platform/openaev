@@ -357,8 +357,8 @@ class AssetTagLinkTenantTest extends IntegrationTest {
   }
 
   /**
-   * Each tag and the owner carry the tenant the scenario relies on, then the ambient tenant is
-   * reset to the default one the request thread of the header route carries.
+   * Checks that each tag and the owner carry the tenant the scenario relies on: one tag in B, one
+   * in the default tenant, and the owner in its own tenant.
    */
   private void armRequest(String table, String idColumn, String ownerId, String ownerTenant) {
     assertThat(column(entityManager, "SELECT tenant_id FROM tags WHERE tag_id = ?", tagInB))

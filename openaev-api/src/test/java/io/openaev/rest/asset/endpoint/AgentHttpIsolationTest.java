@@ -206,7 +206,7 @@ class AgentHttpIsolationTest extends IntegrationTest {
     @Test
     @DisplayName(
         "given the X-Tenant-Ids header naming tenant B, when an agent registers, then its row"
-            + " belongs to B and not to the ambient tenant")
+            + " belongs to B and not to the default tenant")
     void given_the_header_route_when_an_agent_registers_then_the_row_belongs_to_header_tenant()
         throws Exception {
       // Arrange

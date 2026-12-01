@@ -130,12 +130,9 @@ public class EndpointService implements AuditLoggedService {
    * Creates an endpoint owned by {@code tenantId}.
    *
    * <p>The tenant is a required parameter and is never inferred. {@code assets} is a v2-activated
-   * table, so a row that reaches the database without its tenant is either invisible to every
-   * subsequent read or attributed to whichever tenant the v1 thread-local happened to hold, which
-   * on a background or provisioning path is the wrong one as often as the right one. HTTP callers
-   * resolve it through {@link io.openaev.config.TenantWriteScopeResolver}, which refuses an
-   * ambiguous multi-tenant scope with a 400; background callers pass the tenant their own scope was
-   * opened for.
+   * table, so a row without its tenant fails on the {@code NOT NULL} column. HTTP callers resolve
+   * it through {@link io.openaev.config.TenantWriteScopeResolver}, which refuses an ambiguous
+   * multi-tenant scope with a 400; background callers pass the tenant of their own scope.
    *
    * <p>The parameter is deliberately not optional: making it required is what turns a forgotten
    * attribution into a compile error instead of a silent one.
@@ -383,7 +380,7 @@ public class EndpointService implements AuditLoggedService {
         endpointToSave = (Endpoint) agentToUpdate.getAsset();
         setUpdatedEndpointAttributes(endpointToSave, inputToSave);
         // Ensure the endpoint tenant is always consistent with the executor's tenant.
-        // Guards against stale cross-tenant data created before TenantContext was set correctly.
+        // Guards against stale cross-tenant endpoint rows.
         endpointToSave.setTenant(new Tenant(inputToSave.getExecutor().getTenantId()));
         agentToUpdate.setAsset(endpointToSave);
         agentToUpdate.setLastSeen(inputToSave.getLastSeen());
@@ -438,7 +435,7 @@ public class EndpointService implements AuditLoggedService {
         endpointToSave.setIps(inputToUpdate.getIps());
         endpointToSave.setSeenIp(inputToUpdate.getSeenIp());
         endpointToSave.setMacAddresses(inputToUpdate.getMacAddresses());
-        // Set tenant explicitly: this background path has no ambient tenant.
+        // The tenant is the explicit argument of this path.
         endpointToSave.setTenant(new Tenant(tenantId));
         endpointsToSave.add(endpointToSave);
         agentToSave = new Agent();

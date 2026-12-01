@@ -22,12 +22,16 @@ class UserResponseViewTest {
 
   private static final String TENANT_ID = "tenant-of-the-request";
 
+  /** The fields only a view carries: the tenant its answers are given in. */
+  private static final Set<String> VIEW_FIELDS =
+      Set.of("organizationTenantId", "rightsTenantId", "platformRightsOnly");
+
   private static List<Field> persistedFields() {
     return List.of(User.class.getDeclaredFields()).stream()
         .filter(field -> !Modifier.isStatic(field.getModifiers()))
         .filter(field -> !Modifier.isFinal(field.getModifiers()))
         .filter(field -> !field.isSynthetic())
-        .filter(field -> !field.getName().equals("organizationTenantId"))
+        .filter(field -> !VIEW_FIELDS.contains(field.getName()))
         .toList();
   }
 
@@ -93,15 +97,20 @@ class UserResponseViewTest {
     void given_aUser_should_keepTheTenantOnTheViewOnly() throws Exception {
       // -- PREPARE --
       User user = new User();
-      Field tenantField = User.class.getDeclaredField("organizationTenantId");
-      tenantField.setAccessible(true);
+      Field organizationField = User.class.getDeclaredField("organizationTenantId");
+      organizationField.setAccessible(true);
+      Field rightsField = User.class.getDeclaredField("rightsTenantId");
+      rightsField.setAccessible(true);
 
       // -- EXECUTE --
       User view = UserMapper.toResponseView(user, TENANT_ID);
 
       // -- ASSERT --
-      assertNull(tenantField.get(user));
-      assertEquals(TENANT_ID, tenantField.get(view));
+      assertNull(organizationField.get(user));
+      assertNull(rightsField.get(user));
+      assertEquals(TENANT_ID, organizationField.get(view));
+      assertEquals(TENANT_ID, rightsField.get(view));
+      assertEquals(TENANT_ID, view.scopedTenantId());
     }
   }
 }

@@ -44,7 +44,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
  *
  * <p>The production active tables are armed with the chaining tables and the three tables these
  * sweeps read. Every sweep runs on a bare thread, as a Quartz worker does: no transaction, no
- * session, no ambient tenant. Rows are committed through JDBC in tenants of their own and removed
+ * session, no tenant scope. Rows are committed through JDBC in tenants of their own and removed
  * after each test.
  */
 @WithMockUser(isAdmin = true)

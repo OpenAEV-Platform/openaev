@@ -73,10 +73,9 @@ public class AssetGroupService implements AssetGroupMembershipResolver {
   /**
    * Creates an asset group owned by {@code tenantId}.
    *
-   * <p>The tenant is an explicit parameter and is never inferred: the ambient tenant is wrong off
-   * the request path. HTTP callers resolve the tenant through {@link
-   * io.openaev.config.TenantWriteScopeResolver}, which refuses an unscoped or ambiguous request
-   * with a 400; background callers pass the tenant their own scope was opened for.
+   * <p>The tenant is an explicit parameter and is never inferred. HTTP callers resolve the tenant
+   * through {@link io.openaev.config.TenantWriteScopeResolver}, which refuses an unscoped or
+   * ambiguous request with a 400; background callers pass the tenant of their own scope.
    */
   public AssetGroup createAssetGroup(
       @NotNull final AssetGroup assetGroup, @NotBlank final String tenantId) {

@@ -92,8 +92,8 @@ class UsersTenantsWritersArchTest {
                   + " it from the request's write scope (TenantWriteScopeResolver)"),
           new Writer(
               V1_DataImporter.class,
-              "the tenant the import writes to: importData aligns the ambient tenant on the"
-                  + " resolved write tenant for the whole import (AmbientTenantBridge)"));
+              "the tenant the import writes to: importData resolves it from the request scope and"
+                  + " passes it down"));
 
   /** Callers of {@code TenantUserService#attachToTenant}. */
   private static final List<Writer> ATTACH_CALLERS =
@@ -132,8 +132,7 @@ class UsersTenantsWritersArchTest {
               SecurityService.class,
               "the tenant configured for the SSO provider, the default tenant otherwise"),
           new Writer(
-              V1_DataImporter.class,
-              "the ambient tenant, aligned on the import's write tenant (AmbientTenantBridge)"),
+              V1_DataImporter.class, "the import's write tenant, passed down from importData"),
           new Writer(
               V20260805_Observer_and_manager_users.class, "the tenant the datapack runs for"),
           new Writer(NotificationEngineListener.class, "reads the tenant ids only"),

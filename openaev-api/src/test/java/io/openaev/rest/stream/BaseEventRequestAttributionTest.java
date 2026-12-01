@@ -6,10 +6,10 @@ import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TransactionTenantScope;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.Tag;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.helper.ObjectMapperHelper;
 import io.openaev.utils.fixtures.TagFixture;
@@ -32,16 +32,15 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 class BaseEventRequestAttributionTest {
 
   private static final String WRITE_TENANT = "tenant-write";
-  private static final String AMBIENT_TENANT = "tenant-ambient";
   private static final String OTHER_TENANT = "tenant-other";
+  private static final String EARLIER_TENANT = "0-tenant-earlier";
 
   private final ObjectMapper mapper = ObjectMapperHelper.openAEVJsonMapper();
   private final MockHttpServletRequest request = new MockHttpServletRequest();
 
   @BeforeEach
-  void inARequestWhoseAmbientTenantIsNotTheWriteTenant() {
+  void inARequest() {
     RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
-    TenantContext.setCurrentTenant(AMBIENT_TENANT);
   }
 
   @AfterEach
@@ -52,7 +51,6 @@ class BaseEventRequestAttributionTest {
       TransactionSynchronizationManager.clear();
     }
     RequestContextHolder.resetRequestAttributes();
-    TenantContext.clearCurrentTenant();
   }
 
   /**
@@ -144,8 +142,9 @@ class BaseEventRequestAttributionTest {
       // Act
       BaseEvent event = new BaseEvent(DATA_UPDATE, tag, mapper);
 
-      // Assert
-      assertThat(event.getTenantId()).isEqualTo(AMBIENT_TENANT);
+      // Assert: the tenant column of the row, not the tenant declared for users
+      assertThat(event.getTenantId()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
+      assertThat(event.isTenantAttributed()).isTrue();
     }
   }
 
@@ -167,16 +166,31 @@ class BaseEventRequestAttributionTest {
     }
 
     @Test
-    @DisplayName("given_aScopeHoldingTheAmbientTenant_should_stampAUserEventWithTheAmbientTenant")
-    void given_aScopeHoldingTheAmbientTenant_should_stampAUserEventWithTheAmbientTenant() {
-      // Arrange
-      BaseEvent.attributeRequestEventsToOneOf(List.of(WRITE_TENANT, AMBIENT_TENANT), User.class);
+    @DisplayName("given_noPinnedTenantAndTheDefaultTenantDeclared_should_stampTheDefaultTenant")
+    void given_noPinnedTenantAndTheDefaultTenantDeclared_should_stampTheDefaultTenant() {
+      // Arrange: a declared tenant sorts before the default one
+      BaseEvent.attributeRequestEventsToOneOf(
+          List.of(WRITE_TENANT, Tenant.DEFAULT_TENANT_UUID, EARLIER_TENANT), User.class);
 
       // Act
       BaseEvent event = new BaseEvent(DATA_UPDATE, savedUser(), mapper);
 
       // Assert
-      assertThat(event.getTenantId()).isEqualTo(AMBIENT_TENANT);
+      assertThat(event.getTenantId()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
+    }
+
+    @Test
+    @DisplayName("given_noPinnedTenantAndNoDefaultTenantDeclared_should_stampTheFirstDeclared")
+    void given_noPinnedTenantAndNoDefaultTenantDeclared_should_stampTheFirstDeclared() {
+      // Arrange: three declared tenants, none pinned
+      BaseEvent.attributeRequestEventsToOneOf(
+          List.of(WRITE_TENANT, OTHER_TENANT, EARLIER_TENANT), User.class);
+
+      // Act
+      BaseEvent event = new BaseEvent(DATA_UPDATE, savedUser(), mapper);
+
+      // Assert: the first of the declared tenants in the order of their ids
+      assertThat(event.getTenantId()).isEqualTo(EARLIER_TENANT);
     }
 
     @Test
@@ -194,8 +208,8 @@ class BaseEventRequestAttributionTest {
     }
 
     @Test
-    @DisplayName("given_noTenantDeclared_should_stampAUserEventWithTheAmbientTenant")
-    void given_noTenantDeclared_should_stampAUserEventWithTheAmbientTenant() {
+    @DisplayName("given_noTenantDeclared_should_stampAUserEventWithNoTenant")
+    void given_noTenantDeclared_should_stampAUserEventWithNoTenant() {
       // Arrange
       BaseEvent.attributeRequestEventsTo(null, User.class);
 
@@ -203,7 +217,8 @@ class BaseEventRequestAttributionTest {
       BaseEvent event = new BaseEvent(DATA_UPDATE, savedUser(), mapper);
 
       // Assert
-      assertThat(event.getTenantId()).isEqualTo(AMBIENT_TENANT);
+      assertThat(event.getTenantId()).isNull();
+      assertThat(event.isTenantAttributed()).isFalse();
     }
   }
 
@@ -214,7 +229,7 @@ class BaseEventRequestAttributionTest {
     @Test
     @DisplayName("given_aScopePinningOneTenant_should_stampAnEventWithThatTenant")
     void given_aScopePinningOneTenant_should_stampAnEventWithThatTenant() {
-      // Arrange: the scope of the header route, the ambient tenant left at another one
+      // Arrange: the scope of the header route
       inATransactionScopedTo(WRITE_TENANT);
       Tag tag = TagFixture.getTagWithText("header-route");
 
@@ -227,36 +242,32 @@ class BaseEventRequestAttributionTest {
     }
 
     @Test
-    @DisplayName(
-        "given_aScopeOfTwoTenants_should_stampAnEventWithTheAmbientTenantAndMarkItUnattributed")
-    void given_aScopeOfTwoTenants_should_stampAnEventWithTheAmbientTenantAndMarkItUnattributed() {
+    @DisplayName("given_aScopeOfTwoTenants_should_stampAnEventWithNoTenantAndMarkItUnattributed")
+    void given_aScopeOfTwoTenants_should_stampAnEventWithNoTenantAndMarkItUnattributed() {
       // Arrange: the short route with no header, for a caller in two tenants
       inATransactionScopedTo(WRITE_TENANT + "," + OTHER_TENANT);
-      Tag tag = TagFixture.getTagWithText("two-tenants");
 
       // Act
-      BaseEvent event = new BaseEvent(DATA_UPDATE, tag, mapper);
+      BaseEvent event = new BaseEvent(DATA_UPDATE, savedUser(), mapper);
 
-      // Assert: the tenant the other listeners read is the ambient one, and the event says the
-      // request named no tenant for its write
-      assertThat(event.getTenantId()).isEqualTo(AMBIENT_TENANT);
+      // Assert: the event names no tenant, and says the request named none for its write
+      assertThat(event.getTenantId()).isNull();
       assertThat(event.isTenantAttributed()).isFalse();
     }
 
     @Test
     @DisplayName(
-        "given_aScopeOfTwoTenantsOffARequest_should_stampAnEventWithTheAmbientTenantAndMarkItUnattributed")
-    void given_aScopeOfTwoTenantsOffARequest_should_stampTheAmbientAndMarkItUnattributed() {
+        "given_aScopeOfTwoTenantsOffARequest_should_stampAnEventWithNoTenantAndMarkItUnattributed")
+    void given_aScopeOfTwoTenantsOffARequest_should_stampNoTenantAndMarkItUnattributed() {
       // Arrange: a background transaction of several tenants
       RequestContextHolder.resetRequestAttributes();
       inATransactionScopedTo(WRITE_TENANT + "," + OTHER_TENANT);
-      Tag tag = TagFixture.getTagWithText("two-tenants-off-request");
 
       // Act
-      BaseEvent event = new BaseEvent(DATA_UPDATE, tag, mapper);
+      BaseEvent event = new BaseEvent(DATA_UPDATE, savedUser(), mapper);
 
       // Assert
-      assertThat(event.getTenantId()).isEqualTo(AMBIENT_TENANT);
+      assertThat(event.getTenantId()).isNull();
       assertThat(event.isTenantAttributed()).isFalse();
     }
 
@@ -277,35 +288,32 @@ class BaseEventRequestAttributionTest {
     }
 
     @Test
-    @DisplayName(
-        "given_aScopeOfNoTenant_should_stampAnEventWithTheAmbientTenantAndMarkItUnattributed")
-    void given_aScopeOfNoTenant_should_stampTheAmbientTenantAndMarkItUnattributed() {
+    @DisplayName("given_aScopeOfNoTenant_should_stampAnEventWithNoTenantAndMarkItUnattributed")
+    void given_aScopeOfNoTenant_should_stampNoTenantAndMarkItUnattributed() {
       // Arrange: a public route with no tenant in its path, for an anonymous caller
       inATransactionScopedTo("");
-      Tag tag = TagFixture.getTagWithText("no-tenant");
 
       // Act
-      BaseEvent event = new BaseEvent(DATA_UPDATE, tag, mapper);
+      BaseEvent event = new BaseEvent(DATA_UPDATE, savedUser(), mapper);
 
       // Assert
-      assertThat(event.getTenantId()).isEqualTo(AMBIENT_TENANT);
+      assertThat(event.getTenantId()).isNull();
       assertThat(event.isTenantAttributed()).isFalse();
     }
 
     @Test
     @DisplayName(
-        "given_aScopeOfNoTenantOffARequest_should_stampAnEventWithTheAmbientTenantAndMarkItUnattributed")
-    void given_aScopeOfNoTenantOffARequest_should_stampTheAmbientAndMarkItUnattributed() {
+        "given_aScopeOfNoTenantOffARequest_should_stampAnEventWithNoTenantAndMarkItUnattributed")
+    void given_aScopeOfNoTenantOffARequest_should_stampNoTenantAndMarkItUnattributed() {
       // Arrange: a background entry with no tenant, processed with no scope
       RequestContextHolder.resetRequestAttributes();
       inATransactionScopedTo("");
-      Tag tag = TagFixture.getTagWithText("no-tenant-off-request");
 
       // Act
-      BaseEvent event = new BaseEvent(DATA_UPDATE, tag, mapper);
+      BaseEvent event = new BaseEvent(DATA_UPDATE, savedUser(), mapper);
 
       // Assert
-      assertThat(event.getTenantId()).isEqualTo(AMBIENT_TENANT);
+      assertThat(event.getTenantId()).isNull();
       assertThat(event.isTenantAttributed()).isFalse();
     }
 
@@ -342,8 +350,23 @@ class BaseEventRequestAttributionTest {
     }
 
     @Test
-    @DisplayName("given_noScope_should_stampAnEventWithTheAmbientTenant")
-    void given_noScope_should_stampAnEventWithTheAmbientTenant() {
+    @DisplayName("given_aScopeOfTwoTenants_should_stampARowOfATenantWithItsOwnTenant")
+    void given_aScopeOfTwoTenants_should_stampARowOfATenantWithItsOwnTenant() {
+      // Arrange: the short route with no header, for a caller in two tenants
+      inATransactionScopedTo(WRITE_TENANT + "," + OTHER_TENANT);
+      Tag tag = TagFixture.getTagWithText("two-tenants-row");
+
+      // Act
+      BaseEvent event = new BaseEvent(DATA_UPDATE, tag, mapper);
+
+      // Assert: the row's own tenant is stamped, whatever tenants the scope names
+      assertThat(event.getTenantId()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
+      assertThat(event.isTenantAttributed()).isTrue();
+    }
+
+    @Test
+    @DisplayName("given_noScope_should_stampAnEventWithNoTenantAndMarkItUnattributed")
+    void given_noScope_should_stampAnEventWithNoTenantAndMarkItUnattributed() {
       // Arrange
       User user = savedUser();
 
@@ -351,8 +374,8 @@ class BaseEventRequestAttributionTest {
       BaseEvent event = new BaseEvent(DATA_UPDATE, user, mapper);
 
       // Assert
-      assertThat(event.getTenantId()).isEqualTo(AMBIENT_TENANT);
-      assertThat(event.isTenantAttributed()).isTrue();
+      assertThat(event.getTenantId()).isNull();
+      assertThat(event.isTenantAttributed()).isFalse();
     }
 
     @Test

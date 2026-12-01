@@ -5,11 +5,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Grant;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.rest.inject.form.InjectIndividualExportRequestInput;
 import io.openaev.rest.inject.form.InjectInput;
@@ -78,7 +78,7 @@ abstract class ByIdRequestScopeNonAdminTestBase extends ByIdRequestScopeTestBase
               TenantRoleComposer.Composer roleComposer =
                   tenantRoleComposer
                       .forRole(TenantRoleFixture.getRole(Set.of()))
-                      .withTenant(tenantId);
+                      .withTenant(new Tenant(tenantId));
               var group = TenantGroupFixture.getGroup();
               group.setUsers(List.of(user));
               GrantComposer.Composer grant =
@@ -86,7 +86,7 @@ abstract class ByIdRequestScopeNonAdminTestBase extends ByIdRequestScopeTestBase
                       GrantFixture.getGrant(resourceId, resourceType, grantType, null));
               tenantGroupComposer
                   .forGroup(group)
-                  .withTenant(tenantId)
+                  .withTenant(new Tenant(tenantId))
                   .withRole(roleComposer)
                   .withGrant(grant)
                   .persist();
@@ -138,7 +138,6 @@ abstract class ByIdRequestScopeNonAdminTestBase extends ByIdRequestScopeTestBase
   }
 
   private int performStatus(MockHttpServletRequestBuilder request) throws Exception {
-    TenantContext.clearCurrentTenant();
     return mvc.perform(request).andReturn().getResponse().getStatus();
   }
 }

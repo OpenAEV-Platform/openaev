@@ -79,9 +79,8 @@ import org.hibernate.type.SqlTypes;
 @Entity
 @Table(name = "scenarios")
 @EntityListeners(ModelBaseListener.class)
-// scenarios is fully on v2 (statement inspector + can_access_tenant); no v1 @Filter
-// (#6432). A create path that forgets to stamp the tenant fails loudly
-// on the NOT NULL constraint of tenant_id.
+// scenarios is scoped by the statement inspector (can_access_tenant). A create path that forgets
+// to stamp the tenant fails loudly on the NOT NULL constraint of tenant_id.
 @NamedEntityGraphs({
   @NamedEntityGraph(
       name = "Scenario.tags-injects",

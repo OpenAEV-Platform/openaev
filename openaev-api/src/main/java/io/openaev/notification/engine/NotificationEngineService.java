@@ -292,8 +292,8 @@ public class NotificationEngineService {
    * Runs {@code prepare} and dispatches what it returns in the trigger's scope, the only place the
    * live stage opens one: a transaction scoped to the trigger's tenant ({@code TxCtx}) scopes the
    * reads, every row written names that tenant, and every dispatch is made in the work of that
-   * scope. No ambient tenant is set: the permission checks run in the trigger's tenant through
-   * {@link NotificationRecipientFilter}.
+   * scope. The permission checks run in the trigger's tenant through {@link
+   * NotificationRecipientFilter}.
    */
   private void inTriggerScope(
       ResolvedNotificationTrigger trigger, Supplier<List<Dispatch>> prepare) {

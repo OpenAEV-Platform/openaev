@@ -646,10 +646,9 @@ class ByIdRequestScopeTest extends ByIdRequestScopeEnterpriseEditionTestBase {
       int onHeaderRoute = getScenarioHealthChecks(headerRoute(memberTenant), scenarioId);
 
       // Assert
-      // The scenario health checks resolve the scenario through the scope query. The v1 entity
-      // filter narrowed that query to the ambient tenant, the default one on the non-prefixed
-      // route, so the selector answered "not found"; with the table isolated the scope query is
-      // the only narrowing left and the selector answers the scenario.
+      // The scenario health checks resolve the scenario through the scope query, so on the
+      // non-prefixed route the selector names the member tenant and the scenario of that tenant is
+      // answered on both routes.
       assertThat(new int[] {onTenantRoute, onHeaderRoute}).containsExactly(200, 200);
     }
   }

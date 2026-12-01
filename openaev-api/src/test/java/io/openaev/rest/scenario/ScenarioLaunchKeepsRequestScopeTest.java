@@ -107,9 +107,8 @@ class ScenarioLaunchKeepsRequestScopeTest extends IntegrationTest {
     void given_launchWithTheTenantIdsHeader_should_keepTheRequestScopeAfterTheLaunch()
         throws Exception {
       // -- ARRANGE --
-      // Without a path tenant the scenario is looked up in the ambient tenant, which falls back to
-      // the default one, so the scenario lives there. The request scope also names a second tenant
-      // of the caller, so it is wider than the scenario's own tenant.
+      // The scenario lives in the default tenant, the one the fixtures stamp. The request scope
+      // also names a second tenant of the caller, so it is wider than the scenario's own tenant.
       String defaultTenant = Tenant.DEFAULT_TENANT_UUID;
       tenantHelper.grantCapabilitiesInTenant(defaultTenant, LAUNCH);
       String tenantB = tenantHelper.createTenantWithCurrentUser("launch-scope-b").getId();

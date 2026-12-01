@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
@@ -44,10 +43,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  * existing ingestion tests call the service with the tenant of their rows at hand, so they cannot
  * see what production does.
  *
- * <p>What production does is worse than losing the row. {@code TenantContext.getCurrentTenant()}
- * never returns null, it falls back to the default tenant, so code that takes its tenant from it
- * attributes an unscoped write to the default tenant without any error. The owning tenant sees
- * nothing, and every tenant's rows pile up under one that should not hold them.
+ * <p>The failure to catch is worse than losing the row: an unscoped write that takes its tenant
+ * from anywhere but its own inject attributes the row to another tenant without any error. The
+ * owning tenant sees nothing, and every tenant's rows pile up under one that should not hold them.
  *
  * <p>Hence the shape of this test: no ambient scope, and ground truth read through raw JDBC. A
  * scoped read could not distinguish a misplaced row from a missing one, which is exactly how this
@@ -93,15 +91,12 @@ class AttackPathIngestionTenantAttributionTest extends IntegrationTest {
   private String injectId;
 
   @BeforeEach
-  void createTenantAndDropAnyAmbientScope() throws Exception {
+  void createTenant() throws Exception {
     jdbc = new JdbcTemplate(dataSource);
     String suffix = UUID.randomUUID().toString();
     sim = "SIM-REALPATH-" + suffix;
     injectId = "inj-realpath-" + suffix;
     tenant = tenantHelper.createTenantWithCurrentUser("ap-realpath");
-    // The point of the test: reproduce the executor's context, which has no scope. Clearing it
-    // explicitly stops a scope leaked by another test from handing us a false green.
-    TenantContext.clearCurrentTenant();
   }
 
   @AfterEach
@@ -119,7 +114,6 @@ class AttackPathIngestionTenantAttributionTest extends IntegrationTest {
         "DELETE FROM attackpath_graph_version WHERE attackpath_graph_version_simulation_id = ?",
         sim);
     tenantHelper.deleteCommittedTenants(tenant.getId());
-    TenantContext.clearCurrentTenant();
   }
 
   @Test
@@ -849,7 +843,7 @@ class AttackPathIngestionTenantAttributionTest extends IntegrationTest {
   // Eva's resolution reads the endpoint, its agent and the agent's executor back through the
   // services, so the whole graph must be persisted under the inject's tenant.
   // executorFixture.getDefaultExecutor(tenantId) creates the executor explicitly under the given
-  // tenant (Executor carries no ambient tenant default on v2), so it must run inside this scope
+  // tenant (Executor takes no default tenant), so it must run inside this scope
   // (the agents FK is composite on (executor, tenant_id)).
   private Target persistTarget() {
     return tenantTx.execute(

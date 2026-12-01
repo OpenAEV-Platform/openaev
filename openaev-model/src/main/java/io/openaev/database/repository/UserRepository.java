@@ -185,9 +185,9 @@ public interface UserRepository
   List<RawUserAuthFlat> getUserWithAuth(@Param("userId") String userId);
 
   /**
-   * The players of the given tenants only. Scopes the roster to the caller's resolved tenant scope
-   * (never the ambient default tenant), so a caller reads the players of the tenants it belongs to
-   * and no other. An empty scope must not reach this query; the caller returns nothing instead.
+   * The players of the given tenants only. Scopes the roster to the caller's resolved tenant scope,
+   * so a caller reads the players of the tenants it belongs to and no other. An empty scope does
+   * not reach this query: the caller returns nothing for it.
    */
   @Query(
       value =

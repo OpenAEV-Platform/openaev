@@ -47,8 +47,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * A read by id and the profile of the caller take their tenant from the request's scope, on both
  * routes: the path tenant on {@code /api/tenants/{tenantId}/...}, the {@code X-Tenant-Ids} header
- * on the non-prefixed route. The caller belongs to tenant B only, and the ambient tenant of the
- * test thread reads as the default tenant: a read that relies on it misses tenant B.
+ * on the non-prefixed route. The caller belongs to tenant B only, and the fixtures stamp the
+ * default tenant: a read keyed on the default tenant misses tenant B.
  */
 @Transactional
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)

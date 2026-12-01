@@ -17,7 +17,7 @@ import org.hibernate.annotations.UuidGenerator;
 @Entity
 @Table(name = "cwes")
 @EntityListeners(ModelBaseListener.class)
-// cwes is fully on v2 (statement inspector + can_access_tenant); no v1 @Filter (#6398). Reads are
+// cwes is scoped by the statement inspector (can_access_tenant). Reads are
 // scoped by the inspector; writes are attributed explicitly by TenantWriteScopeResolver in
 // VulnerabilityService (a new cwe belongs to exactly one tenant). A row saved without a tenant
 // fails on the NOT NULL column.

@@ -16,7 +16,7 @@ import org.springframework.stereotype.Component;
 public class TeamComposer extends ComposerBase<Team> {
   @Autowired private TeamRepository teamRepository;
 
-  public class Composer extends InnerComposerBase<Team> {
+  public class Composer extends TenantInnerComposerBase<Team> {
     private final Team team;
     private final List<UserComposer.Composer> userComposers = new ArrayList<>();
     private final List<TagComposer.Composer> tagComposers = new ArrayList<>();
@@ -27,7 +27,7 @@ public class TeamComposer extends ComposerBase<Team> {
     }
 
     public Composer withTenant(Tenant tenant) {
-      this.team.setTenant(tenant);
+      chooseTenant(tenant);
       return this;
     }
 
@@ -60,14 +60,11 @@ public class TeamComposer extends ComposerBase<Team> {
 
     @Override
     public Composer persist() {
+      Tenant tenant = resolveTenant();
+      organisationComposer.ifPresent(composer -> composer.inheritTenant(tenant));
       organisationComposer.ifPresent(OrganizationComposer.Composer::persist);
       userComposers.forEach(UserComposer.Composer::persist);
       tagComposers.forEach(TagComposer.Composer::persist);
-      // An unattributed write fails on the not-null tenant column: a row the test left without a
-      // tenant takes the default one. withTenant, or a tenant set on the entity, attributes it.
-      if (team.getTenant() == null) {
-        team.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
-      }
       teamRepository.save(team);
       return this;
     }

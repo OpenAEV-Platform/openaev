@@ -2,7 +2,7 @@ package io.openaev.database.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.openaev.context.TenantContext;
+import io.openaev.api.users.dto.UserMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -91,16 +91,23 @@ class UserOrganizationTest {
       user.setOrganizationForTenant(TENANT_B, organizationB);
 
       // Act
-      TenantContext.setCurrentTenant(TENANT_B);
-      Organization current;
-      try {
-        current = user.getOrganization();
-      } finally {
-        TenantContext.clearCurrentTenant();
-      }
+      Organization current = UserMapper.toResponseView(user, TENANT_B).getOrganization();
 
       // Assert
       assertThat(current).isEqualTo(organizationB);
+    }
+
+    @Test
+    @DisplayName("It is null when no tenant is described")
+    void given_noViewOfATenant_should_returnNull() {
+      // Arrange
+      User user = new User();
+      user.setOrganizationForTenant(TENANT_A, organization("org-a", TENANT_A));
+      // Act
+      Organization current = user.getOrganization();
+
+      // Assert
+      assertThat(current).isNull();
     }
 
     @Test
@@ -111,13 +118,7 @@ class UserOrganizationTest {
       user.setOrganizationForTenant(TENANT_A, organization("org-a", TENANT_A));
 
       // Act
-      TenantContext.setCurrentTenant(TENANT_B);
-      Organization current;
-      try {
-        current = user.getOrganization();
-      } finally {
-        TenantContext.clearCurrentTenant();
-      }
+      Organization current = UserMapper.toResponseView(user, TENANT_B).getOrganization();
 
       // Assert
       assertThat(current).isNull();

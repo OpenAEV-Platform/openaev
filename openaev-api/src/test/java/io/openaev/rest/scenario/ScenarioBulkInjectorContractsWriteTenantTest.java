@@ -10,7 +10,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Injector;
@@ -57,10 +56,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  *
  * <p>The production active tables are armed and the rows are committed, as a real request sees
  * them; the caller is a member of two tenants and holds the scenario write right in both. The
- * caller is an administrator, as in the create posture test: on the header route the access check
- * reads the ambient tenant, the default one, where a member of A and B only is refused with 403
- * before the write tenant is resolved. The rows are read back through plain JDBC, which the tenant
- * inspector never rewrites.
+ * caller is an administrator, as in the create posture test. The rows are read back through plain
+ * JDBC, which the tenant inspector never rewrites.
  */
 @TestInstance(PER_CLASS)
 @WithMockUser(isAdmin = true)
@@ -175,9 +172,8 @@ class ScenarioBulkInjectorContractsWriteTenantTest extends IntegrationTest {
     return TENANT_SCENARIO_URI.replace("{tenantId}", tenantId);
   }
 
-  /** Sends from the request thread's empty ambient tenant, as production does. */
+  /** Sends the request and returns the response. */
   private MockHttpServletResponse send(MockHttpServletRequestBuilder request) throws Exception {
-    TenantContext.clearCurrentTenant();
     return mvc.perform(request.with(csrf())).andReturn().getResponse();
   }
 
@@ -308,23 +304,17 @@ class ScenarioBulkInjectorContractsWriteTenantTest extends IntegrationTest {
       TxCtx bothTenants = TxCtx.forTenants(List.of(tenantA, tenantB));
 
       // Act
-      List<String> updated;
-      TenantContext.setCurrentTenant(tenantA);
-      try {
-        updated =
-            scenarioService
-                .updateScenariosWithInjectorContracts(
-                    bothTenants,
-                    tenantA,
-                    List.of(scenarioInA, scenarioInB),
-                    selectionOf(contractInA),
-                    LOCALE)
-                .stream()
-                .map(ScenarioSimple::getId)
-                .toList();
-      } finally {
-        TenantContext.clearCurrentTenant();
-      }
+      List<String> updated =
+          scenarioService
+              .updateScenariosWithInjectorContracts(
+                  bothTenants,
+                  tenantA,
+                  List.of(scenarioInA, scenarioInB),
+                  selectionOf(contractInA),
+                  LOCALE)
+              .stream()
+              .map(ScenarioSimple::getId)
+              .toList();
 
       // Assert
       assertThat(updated).as("the scenarios updated").containsExactly(scenarioInA);

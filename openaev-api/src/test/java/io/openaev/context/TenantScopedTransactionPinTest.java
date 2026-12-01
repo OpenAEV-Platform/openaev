@@ -219,8 +219,8 @@ class TenantScopedTransactionPinTest extends IntegrationTest {
    */
   private record State(Set<String> written, Optional<String> pin, boolean none) {
     static State now() {
-      return new State(
-          TransactionTenantScope.writtenScope(), pinned(), TransactionTenantScope.holdsNoTenant());
+      Set<String> written = TransactionTenantScope.writtenScope();
+      return new State(written, pinned(), written != null && written.isEmpty());
     }
 
     static final State NO_SCOPE = new State(null, Optional.empty(), false);
@@ -324,7 +324,7 @@ class TenantScopedTransactionPinTest extends IntegrationTest {
 
       // Assert
       assertThat(after).isEqualTo(new State(Set.of(tenantA, tenantB), Optional.empty(), false));
-      assertThat(TransactionTenantScope.holdsSeveralTenants()).isFalse();
+      assertThat(TransactionTenantScope.writtenScope()).isNull();
     }
 
     @Test
@@ -532,8 +532,8 @@ class TenantScopedTransactionPinTest extends IntegrationTest {
   /** Whether the current scope holds several tenants, and whether it holds none. */
   private record Held(boolean several, boolean none) {
     static Held now() {
-      return new Held(
-          TransactionTenantScope.holdsSeveralTenants(), TransactionTenantScope.holdsNoTenant());
+      Set<String> written = TransactionTenantScope.writtenScope();
+      return new Held(written != null && written.size() > 1, written != null && written.isEmpty());
     }
   }
 

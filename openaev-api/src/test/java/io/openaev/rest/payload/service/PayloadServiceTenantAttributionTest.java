@@ -4,7 +4,6 @@ import static io.openaev.service.stix.SecurityCoverageInjectService.ALL_PLATFORM
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.DnsResolution;
@@ -30,7 +29,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * The Dynamic DNS Resolution and File Drop built-in payloads are lazily created the first time a
  * tenant needs them (STIX security-coverage ingestion). With {@code payloads} v2-active, both
  * creation paths must attribute the row to the write tenant explicitly: relying on a shared global
- * primary key, or on the ambient {@code TenantContext} fallback, breaks under more than one tenant.
+ * primary key, or on a default tenant fallback, breaks under more than one tenant.
  */
 @WithMockUser(isAdmin = true)
 @DisplayName("payloads v2 attribution of the lazily-created built-in payloads")
@@ -56,7 +55,6 @@ class PayloadServiceTenantAttributionTest extends IntegrationTest {
       jdbcTemplate.update("DELETE FROM documents WHERE tenant_id IN (?, ?)", tenantA, tenantB);
       tenantHelper.deleteCommittedTenants(tenantA, tenantB);
     }
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -74,8 +72,8 @@ class PayloadServiceTenantAttributionTest extends IntegrationTest {
 
       // Act: tenant A creates it first, then tenant B - unfixed code makes B's create collide on
       // the same hardcoded primary key that A already owns (a row A's scope hides from B). This
-      // test is about the primary key and the lock, not about attribution from the ambient
-      // context, which the File Drop payload test below covers on its own.
+      // test is about the primary key and the lock, not about attribution, which the File Drop
+      // payload test below covers on its own.
       DnsResolution createdForA =
           inTenant(
               tenantA,
@@ -118,15 +116,12 @@ class PayloadServiceTenantAttributionTest extends IntegrationTest {
     @Test
     @DisplayName(
         "given tenant B's write scope should stamp the created DNS resolution payload to B, not"
-            + " the ambient default tenant")
+            + " the default tenant")
     void given_tenantBWriteScope_should_stampCreatedDnsResolutionToB() throws Exception {
       // Arrange: a raw tenant row (no onboarding-provisioned injector), same reason as the File
       // Drop test below - isolates the payload's own attribution from the unrelated (still-v1)
       // injector contract side effect.
-      tenantB = insertRawTenant("dns-payload-ambient-b");
-      // Simulate the non-prefixed (X-Tenant-Ids) route: TenantInterceptor never sets the v1
-      // ambient tenant there, so it is left cleared while the resolved write scope is B.
-      TenantContext.clearCurrentTenant();
+      tenantB = insertRawTenant("dns-payload-write-b");
 
       // Act
       DnsResolution created =
@@ -174,7 +169,7 @@ class PayloadServiceTenantAttributionTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "given tenant B's write scope should stamp the created file drop to B, not the ambient"
+        "given tenant B's write scope should stamp the created file drop to B, not the"
             + " default tenant")
     void given_tenantBWriteScope_should_stampCreatedFileDropToB() throws Exception {
       // Arrange: a raw tenant row, not tenantHelper.createTenantWithCurrentUser - onboarding
@@ -191,9 +186,6 @@ class PayloadServiceTenantAttributionTest extends IntegrationTest {
                 document.setTenant(new Tenant(tenantB));
                 return documentRepository.save(document).getId();
               });
-      // Simulate the non-prefixed (X-Tenant-Ids) route: TenantInterceptor never sets the v1
-      // ambient tenant there, so it is left cleared while the resolved write scope is B.
-      TenantContext.clearCurrentTenant();
 
       // Act
       FileDrop created =

@@ -10,7 +10,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -33,10 +32,9 @@ import org.springframework.transaction.annotation.Transactional;
  * Proof for the write-attribution detector. The detector must record a signature for every
  * INSERT/UPDATE that stamps a {@code tenant_id} outside the transaction's v2 scope, and stay silent
  * when the write is correctly attributed. This class proves it on a real statement, the
- * header-route create of {@link AmbientTenantGraphVersionWriter}, which stamps the row with the
- * default tenant through the ambient {@code TenantContext} while the request scope is tenant B. The
- * scenario creates take their tenant from the request scope on both routes, so they are silent
- * controls here.
+ * header-route create of {@link DefaultTenantGraphVersionWriter}, which stamps the row with the
+ * default tenant while the request scope is tenant B. The scenario creates take their tenant from
+ * the request scope on both routes, so they are silent controls here.
  *
  * <p>It wires the detector for this context only ({@link WriteAttrDetectorTestConfig}) and installs
  * the trigger in a rolled-back transaction, so nothing here changes the shared schema. The
@@ -44,13 +42,13 @@ import org.springframework.transaction.annotation.Transactional;
  * datasource-proxy listener into {@link WriteAttrDetectorRecorder}.
  */
 @Transactional
-@Import({WriteAttrDetectorTestConfig.class, AmbientTenantGraphVersionWriter.Config.class})
+@Import({WriteAttrDetectorTestConfig.class, DefaultTenantGraphVersionWriter.Config.class})
 @WithMockUser(isAdmin = true)
 @DisplayName("Write-attribution detector fires on a wrong-tenant write, is silent on a correct one")
 class WriteAttributionDetectorSpikeTest extends IntegrationTest {
 
   private static final String DEFAULT_TENANT = Tenant.DEFAULT_TENANT_UUID;
-  private static final String SPECIMEN_TABLE = AmbientTenantGraphVersionWriter.TABLE;
+  private static final String SPECIMEN_TABLE = DefaultTenantGraphVersionWriter.TABLE;
   private static final String BODY = "{\"scenario_name\":\"wattr-scenario\"}";
   private static final String SCENARIO_WITH_CONTRACTS_BODY =
       "{\"locale\":\"en\",\"scenario_input\":{\"scenario_name\":\"wattr-scenario\"},"
@@ -71,7 +69,6 @@ class WriteAttributionDetectorSpikeTest extends IntegrationTest {
 
   @AfterEach
   void clearContext() {
-    TenantContext.clearCurrentTenant();
     WriteAttrDetectorRecorder.stop();
     // The deliberate wrong-tenant specimen write is asserted on in the test body; the gate would
     // judge the same write again as a production one. Any other violation stays for the gate.
@@ -228,7 +225,7 @@ class WriteAttributionDetectorSpikeTest extends IntegrationTest {
 
   private String postSpecimen() throws Exception {
     return mvc.perform(
-            post(AmbientTenantGraphVersionWriter.URI).header("X-Tenant-Ids", tenantB).with(csrf()))
+            post(DefaultTenantGraphVersionWriter.URI).header("X-Tenant-Ids", tenantB).with(csrf()))
         .andExpect(status().isOk())
         .andReturn()
         .getResponse()

@@ -34,10 +34,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * A document used by a payload (file drop or executable) cannot be deleted. The check reads the
- * document's payload associations, and payloads still take the ambient tenant, which on the
- * non-prefixed route is the default one while the document is scoped to the header tenant. The
- * refusal must hold on both routes: a document of B used by a payload of B stays in place whatever
- * the ambient tenant.
+ * document's payload associations in the request scope, which on the non-prefixed route is the
+ * header tenant while the fixtures stamp the default tenant. The refusal must hold on both routes:
+ * a document of B used by a payload of B stays in place whichever route selects B.
  *
  * <p>Rows are written through the repositories and the persistence context is cleared, so the
  * delete loads the document and its associations from the database. Ground truth is read with raw
@@ -59,8 +58,8 @@ class DocumentDeleteInUseScopeTest extends IntegrationTest {
 
   @BeforeEach
   void seedCallerInBothTenants() throws Exception {
-    // The caller belongs to the default tenant and to B, so the header selects B while the ambient
-    // tenant stays the default.
+    // The caller belongs to the default tenant and to B, so the header selects B while the
+    // fixtures stamp the default tenant.
     tenantRepository.addUserToTenant(testUserHolder.get().getId(), Tenant.DEFAULT_TENANT_UUID);
     tenantB = tenantHelper.createTenantWithCurrentUser("doc-in-use-b").getId();
   }

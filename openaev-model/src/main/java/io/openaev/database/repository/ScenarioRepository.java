@@ -418,10 +418,7 @@ public interface ScenarioRepository
 
   boolean existsByIdAndTenantId(@NotNull String id, @NotNull String tenantId);
 
-  /**
-   * By-id read keyed on a request's resolved tenant scope rather than on the v1 ambient tenant,
-   * which is set only on the tenant-prefixed route.
-   */
+  /** By-id read keyed on a request's resolved tenant scope. */
   Optional<Scenario> findByIdAndTenantIdIn(
       @NotNull String id, @NotNull Collection<String> tenantIds);
 

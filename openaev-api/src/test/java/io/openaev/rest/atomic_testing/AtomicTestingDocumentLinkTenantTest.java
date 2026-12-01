@@ -197,10 +197,7 @@ class AtomicTestingDocumentLinkTenantTest extends IntegrationTest {
     return documentRepository.save(document).getId();
   }
 
-  /**
-   * Each seeded document carries the tenant the scenario relies on, then the ambient tenant is
-   * reset to the default one the request thread of the header route carries.
-   */
+  /** Each seeded document carries the tenant the scenario relies on. */
   private void armRequest() {
     assertThat(
             column(

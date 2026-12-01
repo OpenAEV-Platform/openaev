@@ -182,7 +182,7 @@ class DualScopeRolesActivationTest extends IntegrationTest {
       // Assert
       List<String> ids = JsonPath.read(response, "$[*].role_id");
       assertThat(ids).contains(roleA).doesNotContain(roleB, PLATFORM_ADMIN_ROLE_ID);
-      verify(callerRightsInTenant, never()).loadInAmbientTenant(any());
+      verify(callerRightsInTenant, never()).loadIn(any(), any());
     }
 
     @Test
@@ -269,7 +269,7 @@ class DualScopeRolesActivationTest extends IntegrationTest {
       // Assert
       List<String> ids = JsonPath.read(response, "$[*].role_id");
       assertThat(ids).contains(roleA).doesNotContain(roleB, PLATFORM_ADMIN_ROLE_ID);
-      verify(callerRightsInTenant, never()).loadInAmbientTenant(any());
+      verify(callerRightsInTenant, never()).loadIn(any(), any());
     }
 
     @Test
@@ -378,7 +378,7 @@ class DualScopeRolesActivationTest extends IntegrationTest {
       // Assert
       List<String> ids = JsonPath.read(response, "$[*].role_id");
       assertThat(ids).contains(roleA).doesNotContain(roleB, PLATFORM_ADMIN_ROLE_ID);
-      verify(callerRightsInTenant, never()).loadInAmbientTenant(any());
+      verify(callerRightsInTenant, never()).loadIn(any(), any());
     }
 
     @Test

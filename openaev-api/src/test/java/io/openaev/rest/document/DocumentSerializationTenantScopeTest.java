@@ -40,11 +40,9 @@ import org.springframework.test.web.servlet.ResultActions;
  * documents} and {@code tags} active the arrays come back empty although the links exist. The
  * associations must be initialized inside the scoped transaction.
  *
- * <p>On the non-prefixed route with {@code X-Tenant-Ids} the ambient tenant stays on the default
- * one while the request scope is the selected tenant. The links still serialize: {@code documents}
- * and {@code tags} follow the request scope, and the entity-level tenant filter on {@code Exercise}
- * and {@code Scenario} does not apply to the initialization of a collection, which only carries the
- * filters declared on the collection itself.
+ * <p>On the non-prefixed route with {@code X-Tenant-Ids} the request scope is the selected tenant
+ * while the fixtures stamp the default tenant. The links serialize: {@code documents} and {@code
+ * tags} follow the request scope.
  *
  * <p>The class is deliberately NOT {@code @Transactional}: a rolled-back test transaction never
  * commits, so the scope would still be set during serialization and mask the failure. Rows are
@@ -251,7 +249,7 @@ class DocumentSerializationTenantScopeTest extends IntegrationTest {
   }
 
   @Nested
-  @DisplayName("Header route, ambient tenant on the default one")
+  @DisplayName("Header route, rows in the default tenant")
   class HeaderRoute {
 
     @Test

@@ -7,6 +7,7 @@ import io.openaev.database.raw.RawInjectExpectationIndexing;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -61,6 +62,15 @@ public interface InjectExpectationRepository
 
   @NotNull
   Optional<BaseInjectExpectation> findById(@NotNull String id);
+
+  // An expectation has no tenant column: the join on its inject, a gated table, limits the result
+  // to the
+  // expectations of an inject in the scope of the transaction.
+  @Query("SELECT e FROM InjectExpectation e JOIN e.inject i WHERE e.id = :id")
+  Optional<BaseInjectExpectation> findByIdOfInjectInScope(@Param("id") String id);
+
+  @Query("SELECT e FROM InjectExpectation e JOIN e.inject i WHERE e.id IN :ids")
+  List<BaseInjectExpectation> findAllByIdOfInjectInScope(@Param("ids") Collection<String> ids);
 
   // -- COLLECTOR-POLLED "NOT FILLED" QUERIES --
   // These used to load the entire expectation table for a type and filter in Java; the

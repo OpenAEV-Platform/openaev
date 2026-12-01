@@ -43,16 +43,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
  *
  * <p>The delete's own {@code @Query} already carries an explicit {@code tenant_id = :tenantId}
  * predicate (bind parameter, not the {@code TenantStatementInspector} rewrite), so its correctness
- * never depended on the v2 GUC. It DID depend on where that {@code tenantId} bind value came from:
- * {@link WorkflowEndService#manageWorkflowEnd} used to read it from the ambient v1 {@code
- * TenantContext} - correct on the prefixed {@code /api/tenants/{id}/...} route ({@code
- * TenantInterceptor} sets it from the path) but WRONG on the legacy {@code X-Tenant-Ids} header
- * route, which {@code TenantInterceptor} never touches: {@code TenantContext.getCurrentTenant()}
- * falls back to the default tenant there, so a CANCELED end for any non-default tenant deleted zero
- * rows, silently, exactly the D29/I4 header-route gap this activation must close. The fix (this
- * activation) reads the tenant from the already-loaded simulation instead, which is correct on both
- * routes by construction - this test pins that shape directly: the right tenant deletes, any other
- * tenant id does not.
+ * never depended on the v2 GUC. It does depend on where that {@code tenantId} bind value comes
+ * from: {@link WorkflowEndService#manageWorkflowEnd} reads it from the already-loaded simulation,
+ * which is correct on both the prefixed {@code /api/tenants/{id}/...} route and the legacy {@code
+ * X-Tenant-Ids} header route by construction. This test pins that shape directly: the right tenant
+ * deletes, any other tenant id does not.
  *
  * <p>NOT {@code @Transactional}: {@link TenantScopedTransaction#execute} refuses to open inside an
  * already-active transaction (see its javadoc; {@code AssetGroupBackgroundIsolationTest} is the
@@ -166,7 +161,7 @@ class AssetAgentJobDeletionScopeTest extends IntegrationTest {
 
   @Test
   @DisplayName(
-      "given the simulation's own tenant - what manageWorkflowEnd now passes - the delete removes the row")
+      "given the simulation's own tenant - what manageWorkflowEnd passes - the delete removes the row")
   void given_theSimulationsOwnTenant_should_removeTheRow() {
     tenantTx.execute(
         TxCtx.forTenant(tenantId),
@@ -180,9 +175,7 @@ class AssetAgentJobDeletionScopeTest extends IntegrationTest {
   }
 
   @Test
-  @DisplayName(
-      "given any OTHER tenant id - what the pre-fix TenantContext fallback produced on the header"
-          + " route - the delete removes NOTHING, silently")
+  @DisplayName("given any OTHER tenant id, the delete removes NOTHING, silently")
   void given_anyOtherTenantId_should_removeNothing() {
     tenantTx.execute(
         TxCtx.forTenant(otherTenantId),
@@ -192,10 +185,7 @@ class AssetAgentJobDeletionScopeTest extends IntegrationTest {
 
     assertTrue(
         rowStillExists(),
-        "a tenant id other than the simulation's own must fail closed (delete nothing) - this is"
-            + " exactly the shape TenantContext.getCurrentTenant()'s default-tenant fallback"
-            + " produced on the X-Tenant-Ids header route before manageWorkflowEnd read the"
-            + " simulation's own tenant instead");
+        "a tenant id other than the simulation's own must fail closed (delete nothing)");
   }
 
   /**

@@ -20,6 +20,7 @@ import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.context.BulkOperationContext;
 import io.openaev.context.TxCtx;
+import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.*;
 import io.openaev.database.model.TenantSettingKeys;
 import io.openaev.database.raw.RawPaginationScenario;
@@ -206,7 +207,9 @@ public class ScenarioApi extends RestBehavior {
       summary = "Duplicate a scenario",
       description =
           "Duplicates a scenario's authored content. A chained scenario also gets a copy of its logic map (workflow, steps and conditions); execution artefacts are never copied. Requires an Enterprise Edition license when the scenario is chained.")
-  public Scenario duplicateScenario(TxCtx ctx, @PathVariable @NotBlank final String scenarioId)
+  public Scenario duplicateScenario(
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable @NotBlank final String scenarioId)
       throws ChainingException {
     // A faithful copy keeps the targets the user is not cleared for; the response is read back
     // under their clearance. The copy starts from a cleared persistence context, so the scenario is
@@ -733,6 +736,10 @@ public class ScenarioApi extends RestBehavior {
       resourceType = ResourceType.SCENARIO)
   public Exercise createRunningExerciseFromScenario(
       TxCtx ctx, @PathVariable @NotBlank final String scenarioId) throws ChainingException {
+    // The objectives, lessons and articles the launch copies have no tenant column: under a scope
+    // of several tenants their events take the tenant of the scenario.
+    BaseEvent.attributeRequestEventsTo(
+        this.scenarioService.scenario(ctx, scenarioId).getTenant().getId(), Base.class);
     String simulationId = scenarioLaunchService.launch(ctx, scenarioId, TargetChoice.NONE);
     return ExerciseResponseHydrator.hydrateForResponse(exerciseService.exercise(ctx, simulationId));
   }

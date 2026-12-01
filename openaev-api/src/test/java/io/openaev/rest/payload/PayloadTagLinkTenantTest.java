@@ -36,12 +36,11 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * The payload update links the payload to the tags of the payload's own tenant.
  *
- * <p>The payload lives in the default tenant, the one the ambient thread-local falls back to. On
- * the non-prefixed route {@code X-Tenant-Ids} can name several tenants, and a payload update
- * carries no tenant selector, so the request scope holds all of them. The tag ids of the body
- * resolve in the tenant of the payload alone. The payload keeps its tags on its injector contract,
- * read from {@code injector_contract_tags} through JDBC on the test connection, which the statement
- * inspector does not rewrite.
+ * <p>The payload lives in the default tenant. On the non-prefixed route {@code X-Tenant-Ids} can
+ * name several tenants, and a payload update carries no tenant selector, so the request scope holds
+ * all of them. The tag ids of the body resolve in the tenant of the payload alone. The payload
+ * holds its tags on its injector contract, read from {@code injector_contract_tags} through JDBC on
+ * the test connection, which the statement inspector does not rewrite.
  */
 @Transactional
 @WithMockUser(isAdmin = true)

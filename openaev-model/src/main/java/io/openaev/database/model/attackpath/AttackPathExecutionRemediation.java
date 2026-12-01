@@ -21,9 +21,8 @@ import org.hibernate.type.SqlTypes;
 /**
  * Snapshot of payload remediations frozen at step execution time for attack-path execution detail.
  *
- * <p>This entity is fully switched to v2 tenant isolation (statement inspector + {@code
- * can_access_tenant}). The v1 {@code @Filter} must not come back: it would add a second isolation
- * mode; every write stamps {@code tenant} explicitly from the inject it snapshots (see {@code
+ * <p>This entity is scoped by the statement inspector ({@code can_access_tenant}); every write
+ * stamps {@code tenant} explicitly from the inject it snapshots (see {@code
  * AttackPathExecutionIngestionService}).
  */
 @Getter

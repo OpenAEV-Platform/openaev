@@ -360,9 +360,9 @@ class ExerciseServiceIntegrationTest extends IntegrationTest {
 
   /**
    * The repository returns simulations of the default tenant and of B together, as the list query
-   * does once {@code exercises} is activated. Until then its native predicate on the ambient tenant
-   * returns the rows of one tenant only, which is why the rows are stubbed here: through the real
-   * repository a decision taken in the ambient tenant would pass this test.
+   * does for a scope that names both tenants. Under the test transaction's ambient scope its native
+   * query reads the rows of the default tenant only, which is why the rows are stubbed here:
+   * through the real repository a decision taken in the default tenant would pass this test.
    */
   @Nested
   @Transactional

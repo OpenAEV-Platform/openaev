@@ -16,7 +16,6 @@ import io.openaev.IntegrationTest;
 import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.collectors.expectations_expiration_manager.config.ExpectationsExpirationManagerConfig;
 import io.openaev.collectors.expectations_expiration_manager.service.ExpectationsExpirationManagerService;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Agent;
@@ -137,7 +136,6 @@ class WorkflowUpdateEventScopedCallersTest extends IntegrationTest {
           tenantHelper.deleteCommittedTenants(tenantId);
           return null;
         });
-    TenantContext.clearCurrentTenant();
   }
 
   private ExpirationManagerIntegrationFactory getExpirationManagerIntegrationFactory() {
@@ -186,11 +184,6 @@ class WorkflowUpdateEventScopedCallersTest extends IntegrationTest {
     @Test
     @DisplayName("given the non-prefixed route with a tenant header, should notify the owning step")
     void given_nonPrefixedRouteWithTenantHeader_should_notifyOwningStep() throws Exception {
-      // -- Arrange --
-      // No path tenant, so nothing sets the thread-local: start from production's empty one.
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
-
       // -- Act --
       mvc.perform(
               put(INJECTS_EXPECTATIONS_URI + "/{expectationId}", seeded.expectationId())
@@ -209,10 +202,7 @@ class WorkflowUpdateEventScopedCallersTest extends IntegrationTest {
         "given the non-prefixed route without a header, as a collector calls it,"
             + " should notify the owning step")
     void given_nonPrefixedRouteWithoutHeader_should_notifyOwningStep() throws Exception {
-      // -- Arrange --
-      // The scope is then the caller's memberships, which is this tenant only.
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
+      // The scope is the caller's memberships, which is this tenant only.
 
       // -- Act --
       mvc.perform(
@@ -243,8 +233,6 @@ class WorkflowUpdateEventScopedCallersTest extends IntegrationTest {
       Seeded seeded =
           seedChainedInject(InjectExpectationFixture.createDefaultDetectionInjectExpectation());
       backdatePastItsExpiration(seeded.expectationId());
-
-      TenantContext.clearCurrentTenant();
 
       // -- Act --
       inTenant(

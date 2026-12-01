@@ -45,8 +45,8 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>The caller holds the rights {@code @WithMockUser} grants in the default tenant, and is a
  * member of tenant B, where it holds only what a test grants there. The requests select B with the
- * {@code X-Tenant-Ids} header: the rows come from B while the ambient tenant stays the default one.
- * The member contrast grants the same right in B and expects the rows back.
+ * {@code X-Tenant-Ids} header: the rows come from B, not from the default tenant the mock user's
+ * rights are granted in. The member contrast grants the same right in B and expects the rows back.
  */
 @TestInstance(PER_CLASS)
 @Transactional

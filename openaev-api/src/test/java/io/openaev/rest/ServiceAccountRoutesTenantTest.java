@@ -42,8 +42,7 @@ import org.springframework.test.web.servlet.MockMvc;
  * service account the platform provisions per tenant: the agent account (installer) and the catalog
  * connector account (expectation polls, endpoints). They call the non-prefixed routes with no
  * {@code X-Tenant-Ids} header. No {@code @WithMockUser}: the token is the only authenticator. The
- * accounts and the rows are committed, as the platform holds them, and removed after each test. The
- * ambient tenant of the test thread reads as the default tenant.
+ * accounts and the rows are committed, as the platform holds them, and removed after each test.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @DisplayName("Service accounts call the agent and collector routes with their bearer token")

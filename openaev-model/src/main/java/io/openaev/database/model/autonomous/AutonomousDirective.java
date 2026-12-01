@@ -19,8 +19,7 @@ import org.hibernate.annotations.CreationTimestamp;
  * instructions take effect without stopping the run.
  *
  * <p>Tenant-active (multi-tenancy v2): every INSERT point ({@code AutonomousRunService}) stamps the
- * tenant explicitly from the parent run - no thread-local default fills it for
- * orchestrator-callback writes.
+ * tenant explicitly from the parent run.
  */
 @Getter
 @Setter

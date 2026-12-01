@@ -542,10 +542,10 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
   private PermissionService permissionsGrantingEverything() {
     PermissionService permissions = mock(PermissionService.class);
     when(permissions.hasPermissionInTenant(any(), any(), any(), any(), any())).thenReturn(true);
-    when(permissions.inTenant(any(), any()))
+    when(permissions.rightsIn(any(), any()))
         .thenAnswer(
             invocation ->
-                permissionService.inTenant(invocation.getArgument(0), invocation.getArgument(1)));
+                permissionService.rightsIn(invocation.getArgument(0), invocation.getArgument(1)));
     return permissions;
   }
 

@@ -29,8 +29,7 @@ public class UserQueryHelper {
 
   /**
    * Selects users with the organization they hold in the given tenant (tenant-scoped APIs): the
-   * tenant the request works on, which is not the ambient one when the request names it in {@code
-   * X-Tenant-Ids}.
+   * tenant the request works on, which the request may name in {@code X-Tenant-Ids}.
    */
   public static void select(
       CriteriaBuilder cb, CriteriaQuery<Tuple> cq, Root<User> userRoot, String tenantId) {

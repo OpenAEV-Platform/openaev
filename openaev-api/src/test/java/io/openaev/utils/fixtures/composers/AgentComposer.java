@@ -1,6 +1,7 @@
 package io.openaev.utils.fixtures.composers;
 
 import io.openaev.database.model.Agent;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.AgentRepository;
 import java.util.Optional;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -10,12 +11,17 @@ import org.springframework.stereotype.Component;
 public class AgentComposer extends ComposerBase<Agent> {
   @Autowired private AgentRepository agentRepository;
 
-  public class Composer extends InnerComposerBase<Agent> {
+  public class Composer extends TenantInnerComposerBase<Agent> {
     private final Agent agent;
     private Optional<ExecutorComposer.Composer> executorComposer = Optional.empty();
 
     public Composer(Agent agent) {
       this.agent = agent;
+    }
+
+    public Composer withTenant(Tenant tenant) {
+      chooseTenant(tenant);
+      return this;
     }
 
     public Composer withExecutor(ExecutorComposer.Composer executorComposer) {
@@ -26,7 +32,13 @@ public class AgentComposer extends ComposerBase<Agent> {
 
     @Override
     public AgentComposer.Composer persist() {
-      executorComposer.ifPresent(ExecutorComposer.Composer::persist);
+      Tenant tenant = resolveTenant();
+      executorComposer.ifPresent(
+          composer -> {
+            composer.inheritTenant(tenant);
+            composer.persist();
+            agent.setExecutor(composer.get());
+          });
       agentRepository.save(agent);
       return this;
     }

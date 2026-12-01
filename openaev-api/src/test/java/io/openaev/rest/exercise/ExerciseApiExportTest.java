@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
+import io.openaev.api.users.dto.UserMapper;
 import io.openaev.database.model.*;
 import io.openaev.database.model.Tag;
 import io.openaev.export.Mixins;
@@ -651,7 +652,11 @@ class ExerciseApiExportTest extends IntegrationTest {
 
     objectMapper.addMixIn(User.class, Mixins.User.class);
     objectMapper.addMixIn(Base.class, Mixins.Base.class);
-    String usersJson = objectMapper.writeValueAsString(userComposer.generatedItems);
+    String usersJson =
+        objectMapper.writeValueAsString(
+            userComposer.generatedItems.stream()
+                .map(user -> UserMapper.toResponseView(user, ex.getTenant().getId()))
+                .toList());
 
     assertThatJson(actualJson)
         .when(IGNORING_ARRAY_ORDER)

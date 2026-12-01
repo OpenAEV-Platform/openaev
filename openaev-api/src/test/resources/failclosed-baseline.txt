@@ -178,7 +178,7 @@ io.openaev.rest.exercise.service.ExerciseService.lambda$exercises$5 tables=asset
 # BENIGN - roles activation (#9147). These production paths load a user with no scope, so the roles
 # of its groups come back without its tenant roles, and none of them evaluates a right from that
 # load. The password login and the password reset run before any tenant is chosen (no tenant scope,
-# no access check) and rebuild their response through PermissionService.withRolesInAmbientTenant,
+# no access check) and rebuild their response through PermissionService.describedInDefaultTenant,
 # pinned by UserApiLoginAmbientRolesTest and MeApiAmbientRolesTest (PasswordReset); the session
 # principal they leave holds the id, the admin flag and the language only. The password setup email
 # runs asynchronously after the request commits and reads the user for its name and email. The by-id

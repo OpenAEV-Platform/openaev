@@ -186,7 +186,7 @@ public class PlayerRosterDefaultTenantReadTest extends IntegrationTest {
 
   @Test
   @WithMockUser
-  @DisplayName("Search projects the organization of the caller's tenant, not the ambient tenant")
+  @DisplayName("Search projects the organization of the caller's tenant, not the default tenant")
   void given_callerOfATenant_search_should_projectThatTenantsOrganization() throws Exception {
     String tenant = callerTenant();
     Organization organization = OrganizationFixture.createOrganization();
@@ -200,8 +200,8 @@ public class PlayerRosterDefaultTenantReadTest extends IntegrationTest {
     entityManager.flush();
     entityManager.clear();
 
-    // The player's organization in the caller's tenant must be projected; it would be null if the
-    // join stayed on the ambient (default) tenant.
+    // The player's organization in the caller's tenant must be projected: the join is keyed on the
+    // caller's tenant, not on the default one, which holds no such organization.
     mvc.perform(
             post(PLAYER_URI + "/search")
                 .content(asJsonString(searchAll()))

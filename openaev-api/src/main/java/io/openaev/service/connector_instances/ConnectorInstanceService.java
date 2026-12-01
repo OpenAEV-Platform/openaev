@@ -177,11 +177,9 @@ public class ConnectorInstanceService implements AuditLoggedService {
    * Resolves the persisted {@link ConnectorInstancePersisted} that owns the given connector
    * (collector / injector / executor), scoped to the connector's tenant.
    *
-   * <p>{@code connector_instances}/{@code connector_instance_configurations} are now on v2
-   * isolation (activated #6408). The lookup below still carries {@code tenantId} explicitly, not as
-   * a leftover v1 workaround: it is a native query (bypasses the Hibernate {@code @Filter} either
-   * way), and the same connector ID can exist in several tenants (collectors use a composite PK),
-   * so the caller-resolved tenant must be carried explicitly to select the one matching row.
+   * <p>The lookup below carries {@code tenantId} explicitly: the same connector ID can exist in
+   * several tenants (collectors use a composite PK), so the caller-resolved tenant selects the one
+   * matching row.
    *
    * @param connectorType the connector type whose ID key is matched in the instance configuration
    * @param connectorId the connector entity ID
@@ -242,7 +240,7 @@ public class ConnectorInstanceService implements AuditLoggedService {
    * scoped to a specific tenant and the instance must be found regardless of the current tenant
    * context. Widens the caller's already-open transaction to every tenant via {@code
    * TenantScopedTransaction#setScopeOnCurrentTransaction}, which the v2 statement inspector reads
-   * for {@code connector_instances}. Nothing this lookup loads carries the v1 {@code @Filter}.
+   * for {@code connector_instances}.
    *
    * @param id the connector instance ID to search for
    * @return the connector instance matching the ID

@@ -10,30 +10,25 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * Pins decision Q10: a table may stay on tenant isolation <b>v1</b> (a Hibernate {@code @Filter},
- * i.e. a table the tenant inspector does not gate) and be marking-active at the same time. This is
- * what lets marking be activated on {@code assets} and {@code asset_groups} without waiting for
- * their tenant v2 migration.
+ * Pins what the marking rewrite does to the statement it wraps: it adds its predicate, and leaves
+ * the statement's own conditions and bind placeholders as they are. The tenant dimension is given
+ * no table here, so the marking dimension is the only rewrite in play, as on a table the tenant
+ * dimension does not gate.
  *
- * <p>The two mechanisms act at different layers — v1 injects its condition while Hibernate
- * <i>generates</i> the SQL, marking rewrites the finished string — so the only way they could
- * collide is through bind parameters. The marking predicate carries its clearance in a session
- * setting and adds no {@code ?}; if it ever did, the wrap being inserted in the FROM (which
- * precedes the WHERE) would shift every later placeholder and silently break positional binding.
- * Every case below therefore asserts the placeholder count is preserved.
+ * <p>The marking predicate carries its clearance in a session setting and adds no {@code ?}. A
+ * predicate that added one would shift every later placeholder (the wrap is inserted in the FROM,
+ * which precedes the WHERE) and break positional binding. Every case below therefore asserts the
+ * placeholder count is preserved.
  *
- * <p><b>Synthetic, not config-driven:</b> the inspector below is hand-built with a {@code
- * documents} entry hardcoded as v1 (empty {@link TenantTables}) and marking-active — it does not
- * read the real {@code Document} entity's {@code @Filter} annotation, nor the gated tenant tables /
- * {@code openaev.marking.active-tables} from {@code application.properties}. It passes even if
- * {@code documents} is later migrated to tenant v2, since nothing here is wired to that migration.
- * If/when that happens, this class stops describing a real table and should be re-pointed at a
- * table that is genuinely v1, or have this note updated to say so explicitly.
+ * <p>The inspector is hand-built with a {@code documents} entry marking-active: it does not read
+ * the gated tenant tables nor {@code openaev.marking.active-tables} from {@code
+ * application.properties}, so it describes the rewrite and not the configuration of {@code
+ * documents}.
  */
-@DisplayName("Marking coexists with tenant isolation v1")
-class MarkingCoexistsWithTenantV1Test {
+@DisplayName("Marking rewrite preserves the statement's own conditions and placeholders")
+class MarkingRewritePreservesStatementTest {
 
-  /** Tenant v2 inactive (empty tables) — the table is on v1 — while marking is active. */
+  /** The tenant dimension gates no table, so only the marking dimension rewrites. */
   private final ScopeStatementInspector inspector =
       new ScopeStatementInspector(
           List.of(
@@ -58,36 +53,36 @@ class MarkingCoexistsWithTenantV1Test {
   private static final String MARKING_PREDICATE = "is_marking_set_allowed(d.marking_ids)";
 
   @Test
-  @DisplayName("no tenant predicate is emitted for a table that is still on v1")
-  void noTenantPredicateOnAV1Table() {
+  @DisplayName("no tenant predicate is emitted for a table the tenant dimension does not gate")
+  void noTenantPredicateOnAnUngatedTable() {
     String out = rewrite("SELECT d.doc_id FROM documents d WHERE d.tenant_id = ?");
     assertTrue(!out.contains("can_access_tenant"), out);
   }
 
   @Test
-  @DisplayName("the v1 filter condition survives verbatim next to the marking predicate")
-  void v1ConditionSurvives() {
+  @DisplayName("the statement's own condition is preserved verbatim next to the marking predicate")
+  void ownConditionIsKept() {
     String out =
         rewrite("SELECT d.doc_id, d.name FROM documents d WHERE d.tenant_id = ? AND d.name = ?");
-    // The primary table is narrowed into the existing WHERE (not wrapped): the v1 condition and
+    // The primary table is narrowed into the existing WHERE (not wrapped): the own condition and
     // the marking predicate are ANDed together, both apply.
     assertTrue(out.contains("WHERE (d.tenant_id = ? AND d.name = ?)"), out);
     assertTrue(out.endsWith("AND (" + MARKING_PREDICATE + ")"), out);
   }
 
   @Test
-  @DisplayName("the wrapper projects everything, so the v1 condition still resolves tenant_id")
-  void wrapperKeepsTheTenantColumnAvailable() {
-    // The primary table is narrowed into the WHERE: the v1 condition and the marking predicate are
-    // ANDed together in place, so the outer reference to tenant_id still resolves against the base
-    // table (never wrapped away).
+  @DisplayName(
+      "the primary table is narrowed in place, so tenant_id resolves against the base table")
+  void tenantColumnResolvesAgainstTheBaseTable() {
+    // The primary table is narrowed into the WHERE: the own condition and the marking predicate are
+    // ANDed together in place, so a reference to tenant_id resolves against the base table.
     String out = rewrite("SELECT d.doc_id FROM documents d WHERE d.tenant_id = ?");
     assertTrue(out.contains("WHERE (d.tenant_id = ?) AND (" + MARKING_PREDICATE + ")"), out);
   }
 
   @Test
-  @DisplayName("a v1 dual-scope OR condition keeps its parentheses")
-  void v1OrConditionKeepsItsPrecedence() {
+  @DisplayName("an OR condition of the statement is parenthesised before the marking predicate")
+  void orConditionIsParenthesised() {
     String out =
         rewrite(
             "SELECT d.doc_id FROM documents d"
@@ -101,8 +96,8 @@ class MarkingCoexistsWithTenantV1Test {
   }
 
   @Test
-  @DisplayName("a joined v1 table is filtered on the marked side only")
-  void joinIsFilteredOnTheMarkedSideOnly() {
+  @DisplayName("a joined table that is not marked is left untouched")
+  void joinedTableThatIsNotMarkedIsUntouched() {
     String out =
         rewrite(
             "SELECT d.doc_id FROM documents d JOIN tags t ON t.doc_id = d.doc_id"
@@ -116,17 +111,15 @@ class MarkingCoexistsWithTenantV1Test {
   }
 
   @Test
-  @DisplayName("a bulk UPDATE is marking-guarded even though a v1 @Filter would not apply to it")
+  @DisplayName("a bulk UPDATE is marking-guarded")
   void bulkUpdateIsGuarded() {
-    // Deliberate asymmetry, recorded as Q10 consequence 2: on a v1 + marking table, marking covers
-    // paths tenant v1 does not (bulk HQL updates, native queries).
     String out = rewrite("UPDATE documents SET name = ? WHERE tenant_id = ? AND doc_id = ?");
     assertTrue(out.contains("(tenant_id = ? AND doc_id = ?)"), out);
     assertTrue(out.contains("is_marking_set_allowed(documents.marking_ids)"), out);
   }
 
   @Test
-  @DisplayName("a plain INSERT is untouched, so v1 keeps owning tenant assignment on write")
+  @DisplayName("a plain INSERT is untouched, so the write names its own tenant")
   void insertIsUntouched() {
     String sql = "INSERT INTO documents (doc_id, tenant_id, name) VALUES (?, ?, ?)";
     // MarkingDimension declares no write attribution column, so it adds no INSERT validation.

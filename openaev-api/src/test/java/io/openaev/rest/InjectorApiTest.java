@@ -223,10 +223,9 @@ public class InjectorApiTest extends IntegrationTest {
 
     @BeforeEach
     void grantCurrentUserDefaultTenant() {
-      // Fixture injectors are created in the default tenant; the related-ids endpoint now requires
-      // a single-tenant scope to safely look up
-      // connector_instance_configurations (still v1, native query), so the mock user needs real
-      // membership in that tenant.
+      // Fixture injectors are created in the default tenant; the related-ids endpoint requires a
+      // single-tenant scope to safely look up connector_instance_configurations (native query), so
+      // the mock user needs real membership in that tenant.
       tenantHelper.grantCapabilitiesInTenant(
           Tenant.DEFAULT_TENANT_UUID, Set.of(Capability.ACCESS_TENANT_SETTINGS));
     }
@@ -308,9 +307,9 @@ public class InjectorApiTest extends IntegrationTest {
 
     @BeforeEach
     void grantCurrentUserATenant() throws Exception {
-      // The mock user's default group carries no explicit tenant membership, so a create under
-      // the ambient default tenant path is refused (TenantAccessDeniedException). Grant real
-      // membership in a fresh tenant instead, same pattern as TenantIsolationApi below.
+      // The mock user's default group carries no explicit tenant membership, so a create on the
+      // default tenant path is refused (TenantAccessDeniedException). Grant real membership in a
+      // fresh tenant, same pattern as TenantIsolationApi below.
       tenantId =
           tenantHelper
               .createTenantWithCapabilities(

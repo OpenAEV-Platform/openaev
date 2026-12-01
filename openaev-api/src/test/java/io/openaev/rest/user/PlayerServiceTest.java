@@ -26,7 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 class PlayerServiceTest extends IntegrationTest {
 
-  /** The write scope of a request addressed to the ambient tenant. */
+  /** The write scope of a request addressed to the default tenant. */
   private static TxCtx ctx() {
     return TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID);
   }

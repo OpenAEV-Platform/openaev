@@ -24,7 +24,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import io.openaev.IntegrationTest;
 import io.openaev.config.ExpectsEmptyScopeReads;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.ConnectorInstanceConfiguration;
@@ -82,12 +81,11 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * A handler behind the access check reads the tenant of the request, never the ambient one: on the
- * route that names no tenant, the ambient tenant is the default one while the request selects
- * another.
+ * A handler behind the access check reads the tenant of the request: on the route that names no
+ * tenant, the request selects its tenant by header.
  *
  * <p>The caller is a member of tenants A and B and of no other tenant, and holds only the rights a
- * test grants. The thread carries no tenant when a request starts, as in production.
+ * test grants.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Transactional
@@ -127,11 +125,6 @@ class RequestScopeHandlerTenantTest extends IntegrationTest {
     customDashboardComposer.reset();
     tenantA = tenantHelper.createTenantWithCurrentUser("handler-tenant-a").getId();
     tenantB = tenantHelper.createTenantWithCurrentUser("handler-tenant-b").getId();
-  }
-
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -346,7 +339,7 @@ class RequestScopeHandlerTenantTest extends IntegrationTest {
       namedScenarioIn(tenantB);
 
       // Act + Assert
-      mvc.perform(noTenantOnThread(searchCount()))
+      mvc.perform(searchCount())
           .andExpect(status().isOk())
           .andExpect(jsonPath("$['" + Scenario.class.getName() + "'].count").value(1));
     }
@@ -495,8 +488,7 @@ class RequestScopeHandlerTenantTest extends IntegrationTest {
       withoutMembership();
 
       // Act + Assert
-      mvc.perform(noTenantOnThread(get(SCENARIO_URI + "/{scenarioId}", scenarioId)))
-          .andExpect(status().isNotFound());
+      mvc.perform(get(SCENARIO_URI + "/{scenarioId}", scenarioId)).andExpect(status().isNotFound());
     }
 
     @Test
@@ -510,7 +502,7 @@ class RequestScopeHandlerTenantTest extends IntegrationTest {
       withoutMembership();
 
       // Act + Assert
-      mvc.perform(noTenantOnThread(get(EXERCISE_URI + "/{exerciseId}", simulationId)))
+      mvc.perform(get(EXERCISE_URI + "/{exerciseId}", simulationId))
           .andExpect(status().isNotFound());
     }
 
@@ -525,8 +517,7 @@ class RequestScopeHandlerTenantTest extends IntegrationTest {
       withoutMembership();
 
       // Act + Assert
-      mvc.perform(noTenantOnThread(get(INJECT_URI + "/{injectId}", injectId)))
-          .andExpect(status().isNotFound());
+      mvc.perform(get(INJECT_URI + "/{injectId}", injectId)).andExpect(status().isNotFound());
     }
 
     @Test
@@ -542,8 +533,7 @@ class RequestScopeHandlerTenantTest extends IntegrationTest {
       withoutMembership();
 
       // Act + Assert
-      mvc.perform(
-              noTenantOnThread(get(CUSTOM_DASHBOARDS_URI + "/{customDashboardId}", dashboardId)))
+      mvc.perform(get(CUSTOM_DASHBOARDS_URI + "/{customDashboardId}", dashboardId))
           .andExpect(status().isNotFound());
     }
 
@@ -562,19 +552,9 @@ class RequestScopeHandlerTenantTest extends IntegrationTest {
 
   // -- HELPERS --
 
-  /**
-   * A request on the route that names no tenant. The fixtures leave a tenant on the test thread;
-   * production starts a request with none.
-   */
-  private MockHttpServletRequestBuilder noTenantOnThread(MockHttpServletRequestBuilder request) {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.hasCurrentTenant()).as("precondition: no ambient tenant").isFalse();
-    return request;
-  }
-
   private MockHttpServletRequestBuilder selecting(
       MockHttpServletRequestBuilder request, String tenantIds) {
-    return noTenantOnThread(request).header(TENANT_IDS_HEADER, tenantIds);
+    return request.header(TENANT_IDS_HEADER, tenantIds);
   }
 
   private String plainText(MockHttpServletRequestBuilder request) throws Exception {

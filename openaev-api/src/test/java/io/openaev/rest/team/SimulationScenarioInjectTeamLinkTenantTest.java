@@ -46,12 +46,11 @@ import org.springframework.transaction.annotation.Transactional;
  * A simulation, a scenario or an inject links only the teams of its own tenant when an edit names
  * teams of several tenants.
  *
- * <p>The simulation, the scenario and the inject live in the default tenant, the one the ambient
- * thread-local falls back to. On the non-prefixed route {@code X-Tenant-Ids} can name several
- * tenants, and these edits carry no tenant selector, so the request scope holds all of them. The
- * team ids of the body resolve in the tenant of the entity written alone. The links are read
- * through {@code exercises_teams}, {@code scenarios_teams} and {@code injects_teams} on the test
- * connection, which the statement inspector does not rewrite.
+ * <p>The simulation, the scenario and the inject live in the default tenant. On the non-prefixed
+ * route {@code X-Tenant-Ids} can name several tenants, and these edits carry no tenant selector, so
+ * the request scope holds all of them. The team ids of the body resolve in the tenant of the entity
+ * written alone. The links are read through {@code exercises_teams}, {@code scenarios_teams} and
+ * {@code injects_teams} on the test connection, which the statement inspector does not rewrite.
  */
 @Transactional
 @WithMockUser(isAdmin = true)
@@ -347,8 +346,8 @@ class SimulationScenarioInjectTeamLinkTenantTest extends IntegrationTest {
   }
 
   /**
-   * Each team carries the tenant the simulation and scenario rely on, then the ambient tenant is
-   * reset to the default one the request thread of the header route carries.
+   * Asserts the stored tenants the request relies on: each team carries the tenant the simulation
+   * and scenario rely on, and the simulation and scenario carry the default tenant.
    */
   private void armRequest() {
     assertThat(column(entityManager, "SELECT tenant_id FROM teams WHERE team_id = ?", teamInOther))

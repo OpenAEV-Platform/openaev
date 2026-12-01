@@ -385,11 +385,7 @@ public class ScopeSnapshotService {
   private ScopeRuleSnapshot resolveAssetSnapshot(String assetId) {
     try {
       // Reads under the caller's own scope, exactly like resolveSecurityPlatformSnapshot below.
-      // This used to open a REQUIRES_NEW transaction scoped to TenantContext.getCurrentTenant(),
-      // which falls back to the DEFAULT tenant: on the timeout job, which sets no thread-local,
-      // every asset of another tenant failed to resolve and its rule was frozen as
-      // DELETED_DURING_EXECUTION although the asset still existed. Scoping is the caller's job, and
-      // both freeze paths now establish it.
+      // Scoping is the caller's job, and both freeze paths establish it.
       Asset asset = assetService.asset(assetId);
       if (asset == null) {
         return null;

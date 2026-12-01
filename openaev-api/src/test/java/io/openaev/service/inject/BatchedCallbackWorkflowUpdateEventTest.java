@@ -10,7 +10,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Agent;
@@ -119,7 +118,6 @@ class BatchedCallbackWorkflowUpdateEventTest extends IntegrationTest {
             return null;
           });
     }
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -134,8 +132,6 @@ class BatchedCallbackWorkflowUpdateEventTest extends IntegrationTest {
         throws Exception {
       // -- Arrange --
       Seeded seeded = seedChainedInject(tenantA);
-      // The batch worker carries no ambient tenant.
-      TenantContext.clearCurrentTenant();
 
       // -- Act --
       batchingInjectStatusService.handleInjectExecutionCallback(List.of(callbackFor(seeded)));
@@ -153,7 +149,6 @@ class BatchedCallbackWorkflowUpdateEventTest extends IntegrationTest {
       // -- Arrange --
       Seeded inA = seedChainedInject(tenantA);
       Seeded inB = seedChainedInject(tenantB);
-      TenantContext.clearCurrentTenant();
 
       // -- Act --
       batchingInjectStatusService.handleInjectExecutionCallback(
@@ -179,7 +174,6 @@ class BatchedCallbackWorkflowUpdateEventTest extends IntegrationTest {
       // -- Arrange --
       Seeded inA = seedChainedInject(tenantA);
       Seeded inB = seedChainedInject(tenantB);
-      TenantContext.clearCurrentTenant();
       // The first batch's send and its immediate replay both fail.
       doThrow(new IOException("queue down"))
           .doThrow(new IOException("queue down"))
@@ -210,7 +204,6 @@ class BatchedCallbackWorkflowUpdateEventTest extends IntegrationTest {
       // -- Arrange --
       Seeded inA = seedChainedInject(tenantA);
       Seeded inB = seedChainedInject(tenantB);
-      TenantContext.clearCurrentTenant();
       // Groups follow arrival order, so the first lookup is tenant A's.
       doThrow(new IllegalStateException("lookup failed"))
           .doCallRealMethod()

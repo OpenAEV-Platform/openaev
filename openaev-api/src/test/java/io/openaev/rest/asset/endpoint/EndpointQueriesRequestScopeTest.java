@@ -33,9 +33,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * The endpoint option lists and the endpoint delete read the tenants of the request's scope, on the
- * tenant-prefixed route and on the plain route with {@code X-Tenant-Ids}. On the plain route the
- * ambient tenant is the default one while the scope is tenant A, so a query that filters on the
- * ambient tenant answers the default tenant's rows, or none, and not A's.
+ * tenant-prefixed route and on the plain route with {@code X-Tenant-Ids}. The fixtures stamp the
+ * default tenant while the scope is tenant A, so a query that filters on the default tenant rather
+ * than the request scope answers the default tenant's rows, or none, and not A's.
  *
  * <p>One request per test: the first request sets the transaction's tenant scope. The fixture uses
  * single native INSERTs on the active tables, as in {@code SnapshotObservationTenantScopeTest}.

@@ -105,7 +105,7 @@ class InjectLaunchClearanceOutsideSessionTest extends IntegrationTest {
           TenantGroupComposer.Composer group =
               tenantGroupComposer
                   .forGroup(TenantGroupFixture.getGroup("launch-clearance-" + UUID.randomUUID()))
-                  .withTenant(tenantId);
+                  .withTenant(new Tenant(tenantId));
           User launcher =
               userComposer
                   .forUser(

@@ -21,9 +21,8 @@ import org.hibernate.annotations.UuidGenerator;
 @Data
 @Entity
 @Table(name = "kill_chain_phases")
-// Fully on v2: no v1 @Filter. It must not come back: its thread-local predicate ANDs with the v2
-// scope and empties header-route reads. A write path missing its explicit attribution fails on the
-// NOT NULL column.
+// Scoped by the statement inspector (can_access_tenant). A write path missing its explicit
+// attribution fails on the NOT NULL column.
 @EntityListeners({ModelBaseListener.class, AuditableListener.class})
 public class KillChainPhase implements TenantBase, Auditable {
 

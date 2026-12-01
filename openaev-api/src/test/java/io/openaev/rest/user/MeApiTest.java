@@ -805,8 +805,7 @@ public class MeApiTest extends IntegrationTest {
       entityManager.flush();
       entityManager.clear();
 
-      // -------- Act — GET /api/me without tenantId in URL → TenantContext = DEFAULT (platform)
-      // --------
+      // -------- Act — GET /api/me without tenantId in URL → platform scope --------
       String response =
           mvc.perform(get(ME_URI).accept(MediaType.APPLICATION_JSON).with(csrf()))
               .andExpect(status().isOk())
@@ -838,7 +837,7 @@ public class MeApiTest extends IntegrationTest {
       entityManager.flush();
       entityManager.clear();
 
-      // -------- Act — GET /api/tenants/{tenantX}/me → TenantContext = tenantX --------
+      // -------- Act — GET /api/tenants/{tenantX}/me → scope of tenantX --------
       String response =
           mvc.perform(
                   get("/api/tenants/" + tenantX.getId() + "/me")
@@ -862,8 +861,8 @@ public class MeApiTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "Given tenant context, user_groups should include both tenant group and platform group")
-    void given_tenantContext_should_includeTenantAndPlatformGroups() throws Exception {
+        "Given a tenant route, user_groups should include both tenant group and platform group")
+    void given_tenantRoute_should_includeTenantAndPlatformGroups() throws Exception {
       // -------- Arrange --------
       Tenant tenantX =
           tenantIsolationHelper.createTenantWithCapabilities(
