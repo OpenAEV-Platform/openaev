@@ -1,0 +1,72 @@
+package com.example.openaev_agent.implant
+
+import android.content.Context
+import com.example.openaev_agent.agent.AgentLog
+import com.example.openaev_agent.api.OpenAevApi
+
+/**
+ * In-process implant: given an inject id + agent id, fetch the payload, run it with `sh -c`
+ * and report the result. Nothing is downloaded; no separate binary.
+ */
+class Implant(private val context: Context, private val api: OpenAevApi) {
+
+    fun execute(injectId: String, agentId: String) {
+        val payload = try {
+            api.getPayload(injectId, agentId)
+        } catch (e: Exception) {
+            AgentLog.e("[$injectId] fetching payload failed", e)
+            reportError(agentId, injectId, "Failed to fetch payload: ${e.message}")
+            return
+        }
+
+        if (payload.type != "Command") {
+            reportError(agentId, injectId, "Unsupported payload_type '${payload.type}' on Android")
+            return
+        }
+
+        // Windows executors can't run here; every other executor maps to `sh`.
+        val executor = payload.executor?.lowercase().orEmpty()
+        if (executor == "psh" || executor == "cmd") {
+            reportError(agentId, injectId, "Executor '$executor' is Windows-only and is not supported on Android")
+            return
+        }
+
+        val content = payload.content
+        if (content.isNullOrBlank()) {
+            reportError(agentId, injectId, "Payload has no command_content")
+            return
+        }
+        val command = content.replace("#{location}", context.filesDir.absolutePath)
+
+        AgentLog.i("[$injectId] running: ${command.take(120)}")
+        val result = try {
+            ShellRunner.run(command)
+        } catch (e: Exception) {
+            AgentLog.e("[$injectId] execution failed", e)
+            reportError(agentId, injectId, "Execution failed: ${e.message}")
+            return
+        }
+
+        try {
+            api.report(
+                agentId, injectId,
+                stdout = result.stdout,
+                stderr = result.stderr,
+                exitCode = result.exitCode,
+                success = result.exitCode == 0,
+                durationMs = result.durationMs,
+            )
+            AgentLog.i("[$injectId] reported exit=${result.exitCode} in ${result.durationMs}ms")
+        } catch (e: Exception) {
+            AgentLog.e("[$injectId] report failed", e)
+        }
+    }
+
+    private fun reportError(agentId: String, injectId: String, message: String) {
+        try {
+            api.report(agentId, injectId, stdout = "", stderr = message, exitCode = 1, success = false, durationMs = 0)
+        } catch (e: Exception) {
+            AgentLog.e("[$injectId] could not report error", e)
+        }
+    }
+}

@@ -1,0 +1,61 @@
+package com.example.openaev_agent.agent
+
+import android.os.Build
+import com.example.openaev_agent.implant.ShellRunner
+import java.net.Inet4Address
+import java.net.NetworkInterface
+
+/** Facts about this phone sent at registration / polling. */
+object DeviceInfo {
+
+    /** `arm64-v8a` -> `arm64`, `x86_64` -> `x86_64` (emulator). */
+    val arch: String
+        get() {
+            val abi = Build.SUPPORTED_ABIS.firstOrNull().orEmpty()
+            return when {
+                abi.startsWith("arm64") -> "arm64"
+                abi == "x86_64" -> "x86_64"
+                abi.isNotEmpty() -> abi
+                else -> "arm64"
+            }
+        }
+
+    val name: String
+        get() = "${Build.MODEL} (test)"
+
+    /** Output of `whoami` (the app sandbox user, e.g. u0_a245). Cached after first success. */
+    val user: String
+        get() = cachedUser ?: run {
+            val r = runCatching { ShellRunner.run("whoami", 5_000) }.getOrNull()
+            val out = r?.stdout?.trim().orEmpty()
+            (if (r != null && r.exitCode == 0 && out.isNotEmpty()) out else "u0_a${android.os.Process.myUid() % 100000 - 10000}")
+                .also { cachedUser = it }
+        }
+
+    fun ips(): List<String> = runCatching {
+        NetworkInterface.getNetworkInterfaces().toList()
+            .filter { it.isUp && !it.isLoopback }
+            .flatMap { it.inetAddresses.toList() }
+            .filterIsInstance<Inet4Address>()
+            .mapNotNull { it.hostAddress }
+    }.getOrDefault(emptyList())
+
+    /**
+     * Android 11+ hides real MAC addresses from apps (getHardwareAddress returns null), so fall
+     * back to a locally-administered placeholder so the field is never empty.
+     */
+    fun macs(): List<String> {
+        val real = runCatching {
+            NetworkInterface.getNetworkInterfaces().toList()
+                .filter { !it.isLoopback }
+                .mapNotNull { it.hardwareAddress }
+                .filter { it.size == 6 }
+                .map { b -> b.joinToString(":") { "%02x".format(it) } }
+                .filter { it != "00:00:00:00:00:00" }
+        }.getOrDefault(emptyList())
+        return real.ifEmpty { listOf("02:00:00:00:00:00") }
+    }
+
+    @Volatile
+    private var cachedUser: String? = null
+}
