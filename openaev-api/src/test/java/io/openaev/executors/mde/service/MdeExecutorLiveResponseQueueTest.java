@@ -1,7 +1,6 @@
 package io.openaev.executors.mde.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -117,8 +116,9 @@ class MdeExecutorLiveResponseQueueTest {
     }
 
     // Assert
-    await().atMost(Duration.ofSeconds(10)).until(() -> sent.size() == 4);
-    assertThat(sent).containsExactly("cmd-inject-1", "cmd-inject-2", "cmd-inject-3", "cmd-inject-4");
+    waitUntil(() -> sent.size() == 4);
+    assertThat(sent)
+        .containsExactly("cmd-inject-1", "cmd-inject-2", "cmd-inject-3", "cmd-inject-4");
     assertThat(maxActive.get()).isEqualTo(1);
     verify(injectExecutionService, never()).handleInjectExecutionCallback(any(), any(), any());
   }
@@ -214,6 +214,18 @@ class MdeExecutorLiveResponseQueueTest {
             })
         .start();
     return id;
+  }
+
+  private static void waitUntil(java.util.function.BooleanSupplier condition) {
+    Instant end = Instant.now().plusSeconds(10);
+    while (!condition.getAsBoolean() && Instant.now().isBefore(end)) {
+      try {
+        Thread.sleep(10);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        return;
+      }
+    }
   }
 
   private InjectExecutionInput awaitErrorFor(String injectId, String agentId) {
