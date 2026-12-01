@@ -10,10 +10,12 @@ import io.openaev.executors.ExecutorService;
 import io.openaev.integration.BuiltinIntegrationFactory;
 import io.openaev.integration.ComponentRequestEngine;
 import io.openaev.integration.Integration;
+import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.account.AgentServiceAccountPrivilegeService;
 import io.openaev.service.catalog_connectors.CatalogConnectorService;
 import io.openaev.service.connector_instances.ConnectorInstanceService;
+import java.util.ArrayList;
 import java.util.List;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
@@ -86,6 +88,18 @@ public class OpenAEVExecutorIntegrationFactory extends BuiltinIntegrationFactory
 
   @Override
   public void registerConnectorForTenant(String tenantId) throws Exception {
+    List<String> platforms =
+        new ArrayList<>(
+            List.of(
+                Endpoint.PLATFORM_TYPE.Windows.name(),
+                Endpoint.PLATFORM_TYPE.Linux.name(),
+                Endpoint.PLATFORM_TYPE.MacOS.name()));
+    // Behind the flag, Android shows up as an install target (QR enrollment on the agents page).
+    // Read once at startup, so toggling the flag needs a restart — acceptable for a preview
+    // feature.
+    if (previewFeatureService.isFeatureEnabled(PreviewFeature.ANDROID_AGENT)) {
+      platforms.add(Endpoint.PLATFORM_TYPE.Android.name());
+    }
     executorService.register(
         tenantId,
         OpenAEVExecutorIntegration.OPENAEV_EXECUTOR_ID,
@@ -95,11 +109,7 @@ public class OpenAEVExecutorIntegrationFactory extends BuiltinIntegrationFactory
         OpenAEVExecutorIntegration.OPENAEV_EXECUTOR_BACKGROUND_COLOR,
         getClass().getResourceAsStream("/img/icon-openaev.png"),
         getClass().getResourceAsStream("/img/banner-openaev.png"),
-        new String[] {
-          Endpoint.PLATFORM_TYPE.Windows.name(),
-          Endpoint.PLATFORM_TYPE.Linux.name(),
-          Endpoint.PLATFORM_TYPE.MacOS.name()
-        },
+        platforms.toArray(new String[0]),
         false);
   }
 }

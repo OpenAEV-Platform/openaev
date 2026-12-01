@@ -15,12 +15,14 @@ import { MESSAGING$ } from '../../../utils/Environment';
 import useAuth from '../../../utils/hooks/useAuth';
 import { DEFAULT_TENANT_UUID } from '../../../utils/url-helper';
 import { copyToClipboard, download } from '../../../utils/utils';
+import AndroidEnrollment from './AndroidEnrollment';
 
 const USER = 'user';
 const SYSTEM = 'system';
 const WINDOWS = 'Windows';
 const MACOS = 'MacOS';
 const LINUX = 'Linux';
+const ANDROID = 'Android';
 const x86_64 = 'x86_64';
 const OPENAEV_CALDERA = 'openaev_caldera_executor';
 const OPENAEV_AGENT = 'openaev_agent';
@@ -465,6 +467,10 @@ nohup ${agentFolder ?? '/opt/openaev-caldera-agent'}/openaev-caldera-agent -serv
           <CircularProgress size={24} />
         </div>
       );
+    }
+    if (platform === ANDROID) {
+      // Android enrols with QR codes (download + deep link), not a shell install command.
+      return <AndroidEnrollment baseUrl={settings.platform_base_url ?? ''} token={installerToken} />;
     }
     return (
       <div>
