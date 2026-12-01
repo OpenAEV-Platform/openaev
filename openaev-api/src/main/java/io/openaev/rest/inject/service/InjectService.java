@@ -33,6 +33,7 @@ import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
 import io.openaev.context.MarkingCtx;
 import io.openaev.context.TxCtx;
+import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.audit.IndexEvent;
 import io.openaev.database.audit.ModelBaseListener;
 import io.openaev.database.model.*;
@@ -940,15 +941,21 @@ public class InjectService {
     return savedInject;
   }
 
-  /** Deletes an inject. */
+  /**
+   * Deletes an inject. The expectations the delete cascades to have no tenant column: their events
+   * take the tenant of the inject, under a scope of several tenants too.
+   *
+   * @param id the inject to delete
+   */
   @Transactional
   public void delete(String id) {
-    deleteInject(id);
-  }
-
-  // Non-transactional body shared by both @Transactional entry points (no self-invocation).
-  private void deleteInject(String id) {
-    injectRepository.deleteById(id);
+    injectRepository
+        .findById(id)
+        .ifPresent(
+            inject -> {
+              BaseEvent.attributeRequestEventsTo(inject.getTenant().getId(), Base.class);
+              injectRepository.delete(inject);
+            });
   }
 
   // Only ever runs inside the relaunch transaction: private and non-transactional by design (a
