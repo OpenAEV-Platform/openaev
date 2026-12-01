@@ -183,6 +183,81 @@ class ImportUserWriteTenantTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("given_sameNameOnlyRuleImportedIntoTwoTenants_should_giveEachTenantItsOwnPlayer")
+    void given_sameNameOnlyRuleImportedIntoTwoTenants_should_giveEachTenantItsOwnPlayer()
+        throws Exception {
+      // Arrange
+      String firstname = "Twin" + UUID.randomUUID().toString().substring(0, 8);
+      String name = firstname + " Bravo";
+      String parentOfB = saveExercise(tenantB);
+      String parentOfA = saveExercise(tenantA);
+
+      // Act
+      importPlayerRule(parentOfB, UUID.randomUUID().toString(), name);
+      List<String> playersOfB = playerIdsNamed(firstname);
+      importPlayerRule(parentOfA, UUID.randomUUID().toString(), name);
+      List<String> players = playerIdsNamed(firstname);
+
+      // Assert
+      assertThat(playersOfB).as("the import into B creates a player").hasSize(1);
+      assertThat(players)
+          .as("the import into A creates a player of its own")
+          .hasSize(2)
+          .containsAll(playersOfB);
+      String playerOfA = players.stream().filter(id -> !playersOfB.contains(id)).findFirst().get();
+      assertThat(membershipsOfUser(playersOfB.getFirst()))
+          .as("the player created for B is not attached to A")
+          .containsExactly(tenantB);
+      assertThat(membershipsOfUser(playerOfA)).containsExactly(tenantA);
+      assertThat(rulesNaming(playerOfA)).as("the rule of A is bound").isEqualTo(1);
+      assertThat(rulesNaming(playersOfB.getFirst())).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("given_sameSingleWordNameImportedTwiceIntoTheWriteTenant_should_reuseThePlayer")
+    void given_sameSingleWordNameImportedTwiceIntoTheWriteTenant_should_reuseThePlayer()
+        throws Exception {
+      // Arrange
+      String name = "solo" + UUID.randomUUID().toString().substring(0, 8);
+      String parentId = saveExercise(tenantA);
+
+      // Act
+      importPlayerRule(parentId, UUID.randomUUID().toString(), name);
+      importPlayerRule(parentId, UUID.randomUUID().toString(), name);
+
+      // Assert
+      List<String> players =
+          column(
+              "SELECT u.user_id FROM users u JOIN users_tenants ut ON ut.user_id = u.user_id"
+                  + " WHERE u.user_email LIKE ? AND ut.tenant_id = ?",
+              name + "%@openaev.import",
+              tenantA);
+      assertThat(players).as("the second import binds the player the first created").hasSize(1);
+      assertThat(rulesNaming(players.getFirst())).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("given_nameOnlyRuleOfAMemberOfTheWriteTenant_should_bindThatMember")
+    void given_nameOnlyRuleOfAMemberOfTheWriteTenant_should_bindThatMember() throws Exception {
+      // Arrange
+      String parentId = saveExercise(tenantA);
+      String firstname = "Mia" + UUID.randomUUID().toString().substring(0, 8);
+      User member = saveUser(firstname, "Mauve", uniqueEmail(), tenantA);
+      String usersBefore = column("SELECT count(*) FROM users").getFirst();
+
+      // Act
+      importPlayerRule(parentId, UUID.randomUUID().toString(), firstname + " Mauve");
+
+      // Assert
+      assertThat(rulesNaming(member.getId()))
+          .as("the name is resolved among the members of the write tenant")
+          .isEqualTo(1);
+      assertThat(column("SELECT count(*) FROM users").getFirst())
+          .as("no new player is created for a name that matches a member")
+          .isEqualTo(usersBefore);
+    }
+
+    @Test
     @DisplayName("given_teamMemberLabelOfAMemberOfAnotherTenantOnly_should_notLinkItToTheTeam")
     void given_teamMemberLabelOfAMemberOfAnotherTenantOnly_should_notLinkItToTheTeam()
         throws Exception {
@@ -520,6 +595,14 @@ class ImportUserWriteTenantTest extends IntegrationTest {
         "SELECT ut.tenant_id FROM users_tenants ut JOIN users u ON u.user_id = ut.user_id"
             + " WHERE u.user_email = ?",
         email);
+  }
+
+  private List<String> playerIdsNamed(String firstname) {
+    return column("SELECT user_id FROM users WHERE user_firstname = ?", firstname);
+  }
+
+  private List<String> membershipsOfUser(String userId) {
+    return column("SELECT tenant_id FROM users_tenants WHERE user_id = ?", userId);
   }
 
   private int rulesNaming(String userId) {

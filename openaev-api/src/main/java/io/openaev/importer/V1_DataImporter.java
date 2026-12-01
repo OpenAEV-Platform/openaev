@@ -71,6 +71,7 @@ import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.codec.digest.DigestUtils;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.NoTransactionException;
 import org.springframework.transaction.annotation.Transactional;
@@ -2798,26 +2799,19 @@ public class V1_DataImporter implements Importer {
       return cachedUser;
     }
 
-    String sourceEmail = sourceNode == null ? null : getTextValue(sourceNode, "user_email");
-    if (hasText(sourceEmail)) {
-      if (isReservedUserEmail(sourceEmail)) {
+    // Only an email written in the import file names one platform identity, so only that one is
+    // looked up across the platform. A name or an id names no identity: it matches a member of the
+    // write tenant.
+    String suppliedEmail = suppliedWorkflowScopePlayerEmail(label, sourceNode);
+    if (suppliedEmail != null) {
+      if (isReservedUserEmail(suppliedEmail)) {
         logSkippedUser("a service account email", rawValue);
         return null;
       }
-      Optional<User> bySourceEmail = userRepository.findByEmailIgnoreCase(sourceEmail);
-      if (bySourceEmail.isPresent()) {
-        return bindExistingPlayer(bySourceEmail.get(), rawValue, baseIds, writeTenant);
+      Optional<User> bySuppliedEmail = userRepository.findByEmailIgnoreCase(suppliedEmail);
+      if (bySuppliedEmail.isPresent()) {
+        return bindExistingPlayer(bySuppliedEmail.get(), rawValue, baseIds, writeTenant);
       }
-    }
-
-    String email = resolveWorkflowScopePlayerEmail(label, rawValue);
-    if (isReservedUserEmail(email)) {
-      logSkippedUser("a service account email", rawValue);
-      return null;
-    }
-    Optional<User> globalUser = userRepository.findByEmailIgnoreCase(email);
-    if (globalUser.isPresent()) {
-      return bindExistingPlayer(globalUser.get(), rawValue, baseIds, writeTenant);
     }
 
     if (hasText(rawValue)) {
@@ -2842,7 +2836,26 @@ public class V1_DataImporter implements Importer {
         return existingUser.get();
       }
     }
-    User player = createWorkflowScopePlayer(label, rawValue, sourceNode, writeTenant);
+
+    String placeholderEmail = null;
+    if (suppliedEmail == null) {
+      // The placeholder of a name carries the write tenant, so the player an earlier import created
+      // for that name in this tenant is found again and no other tenant owns the same email.
+      placeholderEmail = placeholderWorkflowScopePlayerEmail(label, rawValue, writeTenant);
+      Optional<User> placeholderUser = userRepository.findByEmailIgnoreCase(placeholderEmail);
+      if (placeholderUser.isPresent()) {
+        if (!isMemberOfTenant(placeholderUser.get(), writeTenant)) {
+          logSkippedUser("the generated email belongs to another player", rawValue);
+          return null;
+        }
+        if (hasText(rawValue)) {
+          baseIds.put(rawValue, placeholderUser.get());
+        }
+        return placeholderUser.get();
+      }
+    }
+    User player =
+        createWorkflowScopePlayer(label, sourceNode, suppliedEmail, placeholderEmail, writeTenant);
     User savedPlayer = userRepository.save(player);
     if (hasText(rawValue)) {
       baseIds.put(rawValue, savedPlayer);
@@ -2891,11 +2904,13 @@ public class V1_DataImporter implements Importer {
   }
 
   private User createWorkflowScopePlayer(
-      String label, String rawValue, @Nullable JsonNode sourceNode, String writeTenant) {
+      String label,
+      @Nullable JsonNode sourceNode,
+      @Nullable String suppliedEmail,
+      @Nullable String placeholderEmail,
+      String writeTenant) {
     User player = new User();
-    String sourceEmail = sourceNode == null ? null : getTextValue(sourceNode, "user_email");
-    player.setEmail(
-        hasText(sourceEmail) ? sourceEmail : resolveWorkflowScopePlayerEmail(label, rawValue));
+    player.setEmail(suppliedEmail != null ? suppliedEmail : placeholderEmail);
     if (sourceNode != null) {
       String firstname = getTextValue(sourceNode, "user_firstname");
       String lastname = getTextValue(sourceNode, "user_lastname");
@@ -2943,7 +2958,7 @@ public class V1_DataImporter implements Importer {
    * attached only by a caller who may create a player in that tenant, as the player API requires.
    */
   private boolean mayJoinWriteTenant(User user, String writeTenant) {
-    if (!userRepository.findAllByIdInAndTenantId(List.of(user.getId()), writeTenant).isEmpty()) {
+    if (isMemberOfTenant(user, writeTenant)) {
       return true;
     }
     User caller = userService.currentUserOrNull();
@@ -2954,6 +2969,10 @@ public class V1_DataImporter implements Importer {
             holder ->
                 permissionService.hasCapabilityPermission(
                     holder, ResourceType.PLAYER, Action.CREATE));
+  }
+
+  private boolean isMemberOfTenant(User user, String tenantId) {
+    return !userRepository.findAllByIdInAndTenantId(List.of(user.getId()), tenantId).isEmpty();
   }
 
   private void logSkippedUser(String reason, String entryId) {
@@ -2967,11 +2986,28 @@ public class V1_DataImporter implements Importer {
     tenantUserService.attachToTenant(user.getId(), tenantId);
   }
 
-  private String resolveWorkflowScopePlayerEmail(String label, String rawValue) {
+  /** The email the import file gives the player, or null when it names the player by a name. */
+  @Nullable
+  private String suppliedWorkflowScopePlayerEmail(
+      @Nullable String label, @Nullable JsonNode sourceNode) {
+    String sourceEmail = sourceNode == null ? null : getTextValue(sourceNode, "user_email");
+    if (hasText(sourceEmail)) {
+      return sourceEmail;
+    }
     if (hasText(label) && label.contains("@")) {
       return label.trim().toLowerCase(Locale.ROOT);
     }
+    return null;
+  }
 
+  /**
+   * The email of a player known by a name only: the name, a digest of the whole name, and the write
+   * tenant, so the same name imported into two tenants gives two emails. The local part stays
+   * within the 64 characters an email address allows: at most 20 of the name, 8 of the digest and
+   * 32 of the tenant.
+   */
+  private static String placeholderWorkflowScopePlayerEmail(
+      @Nullable String label, @Nullable String rawValue, String writeTenant) {
     String seed = hasText(label) ? label : rawValue;
     String normalized =
         seed == null
@@ -2981,7 +3017,10 @@ public class V1_DataImporter implements Importer {
     if (!hasText(normalized)) {
       normalized = "imported-player";
     }
-    return normalized + "@openaev.import";
+    String readable = normalized.length() > 20 ? normalized.substring(0, 20) : normalized;
+    String digest = DigestUtils.sha256Hex(normalized).substring(0, 8);
+    String tenantPart = writeTenant.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+    return readable + "." + digest + "." + tenantPart + "@openaev.import";
   }
 
   private String resolveWorkflowScopePlayerLabel(JsonNode memberNode, String rawValue) {
