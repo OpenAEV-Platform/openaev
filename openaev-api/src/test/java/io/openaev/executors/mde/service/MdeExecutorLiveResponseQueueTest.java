@@ -198,6 +198,69 @@ class MdeExecutorLiveResponseQueueTest {
     assertThat(input.getMessage()).contains("Failed");
   }
 
+  @Test
+  @DisplayName("A Live Response still running at the threshold frees the machine, no ERROR")
+  void given_actionStillRunningAtThreshold_should_runNextWithoutError() {
+    // Arrange: the status read of the first action fails until its deadline passes.
+    when(client.executeAction(eq("machine-1"), anyString(), eq("cmd-inject-1")))
+        .thenReturn("action-s");
+    doThrow(new ExecutorException("HTTP 503", "mde"))
+        .when(client)
+        .getMachineActionStatus("action-s");
+    when(client.executeAction(eq("machine-1"), anyString(), eq("cmd-inject-2")))
+        .thenAnswer(invocation -> startAction(new AtomicInteger()));
+
+    // Act
+    service.send(action("machine-1", "agent-1", "inject-1", Instant.now().plusMillis(100)));
+    service.send(action("machine-1", "agent-2", "inject-2", inFuture()));
+
+    // Assert
+    verify(client, timeout(5000)).executeAction(eq("machine-1"), anyString(), eq("cmd-inject-2"));
+    verify(injectExecutionService, never())
+        .handleInjectExecutionCallback(eq("inject-1"), any(), any());
+  }
+
+  @Test
+  @DisplayName("A failure to record the ERROR trace still frees the machine")
+  void given_errorTraceNotRecorded_should_runNext() {
+    // Arrange
+    when(client.executeAction(eq("machine-1"), anyString(), eq("cmd-inject-1")))
+        .thenThrow(new ExecutorException("HTTP 403 DisallowedOperation", "mde"));
+    when(client.executeAction(eq("machine-1"), anyString(), eq("cmd-inject-2")))
+        .thenAnswer(invocation -> startAction(new AtomicInteger()));
+    doThrow(new IllegalStateException("database down"))
+        .when(injectExecutionService)
+        .handleInjectExecutionCallback(eq("inject-1"), any(), any());
+
+    // Act
+    service.send(action("machine-1", "agent-1", "inject-1", inFuture()));
+    service.send(action("machine-1", "agent-1", "inject-2", inFuture()));
+
+    // Assert
+    verify(client, timeout(5000)).executeAction(eq("machine-1"), anyString(), eq("cmd-inject-2"));
+  }
+
+  @Test
+  @DisplayName("An action without a tenant is given up without an ERROR trace")
+  void given_actionWithoutTenant_should_skipErrorTrace() {
+    // Arrange
+    when(client.executeAction(eq("machine-1"), anyString(), eq("cmd-inject-1")))
+        .thenThrow(new ExecutorException("HTTP 403 DisallowedOperation", "mde"));
+    when(client.executeAction(eq("machine-1"), anyString(), eq("cmd-inject-2")))
+        .thenAnswer(invocation -> startAction(new AtomicInteger()));
+    MdeAction orphan = action("machine-1", "agent-1", "inject-1", inFuture());
+    orphan.setTenantId(null);
+
+    // Act
+    service.send(orphan);
+    service.send(action("machine-1", "agent-1", "inject-2", inFuture()));
+
+    // Assert
+    verify(client, timeout(5000)).executeAction(eq("machine-1"), anyString(), eq("cmd-inject-2"));
+    verify(injectExecutionService, never())
+        .handleInjectExecutionCallback(eq("inject-1"), any(), any());
+  }
+
   // Starts a machine action that MDE reports ended a little later.
   private String startAction(AtomicInteger active) {
     String id = "action-" + actionIds.incrementAndGet();
