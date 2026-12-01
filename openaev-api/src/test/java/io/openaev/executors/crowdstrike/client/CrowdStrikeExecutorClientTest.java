@@ -5,9 +5,9 @@ import static io.openaev.executors.EdrClientTestHelper.assertRefused;
 import static io.openaev.executors.EdrClientTestHelper.givenEdrHttpClient;
 import static io.openaev.executors.EdrClientTestHelper.givenReplies;
 import static io.openaev.executors.EdrClientTestHelper.reply;
-import static io.openaev.executors.utils.ExecutorUtils.EDR_CONNECT_TIMEOUT;
-import static io.openaev.executors.utils.ExecutorUtils.EDR_QUERY_TIMEOUT;
-import static io.openaev.executors.utils.ExecutorUtils.EDR_SEND_TIMEOUT;
+import static io.openaev.executors.utils.EdrHttp.EDR_CONNECT_TIMEOUT;
+import static io.openaev.executors.utils.EdrHttp.EDR_QUERY_TIMEOUT;
+import static io.openaev.executors.utils.EdrHttp.EDR_SEND_TIMEOUT;
 import static io.openaev.integration.impl.executors.crowdstrike.CrowdStrikeExecutorIntegration.CROWDSTRIKE_EXECUTOR_NAME;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -129,31 +129,23 @@ class CrowdStrikeExecutorClientTest {
         CROWDSTRIKE_EXECUTOR_NAME + " cannot open a session on the device");
   }
 
-  @Test
-  @DisplayName("Refuses the command when the login fails, with the error codes once")
-  void given_loginErrors_should_refuseWithTheirCodes() throws Exception {
+  @ParameterizedTest(name = "HTTP {0}")
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "401|{\"errors\":[{\"code\":401,\"message\":\"invalid\"}]}|authentication failed (HTTP 401)",
+        "503|<html>Service Unavailable</html>|authentication failed (HTTP 503)",
+        "200|{\"errors\":[{\"code\":401,\"message\":\"a\"},{\"code\":401,\"message\":\"b\"}]}|authentication failed (code 401)",
+        "201|{}|authentication failed"
+      })
+  @DisplayName("Refuses the command when the login fails, since nothing was sent")
+  void given_failedLogin_should_refuse(int status, String body, String reason) throws Exception {
     // Arrange
-    givenReplies(
-        httpClient,
-        reply(
-            401,
-            "{\"errors\":[{\"code\":401,\"message\":\"invalid\"},{\"code\":401,\"message\":\"x\"}]}"));
+    givenReplies(httpClient, reply(status, body));
 
     // Act & Assert
     assertRefused(
         () -> client.executeAction("device-1", "script", "whoami"),
-        CROWDSTRIKE_EXECUTOR_NAME + " authentication failed (code 401)");
-  }
-
-  @Test
-  @DisplayName("Refuses the command when the login returns no token")
-  void given_loginWithoutToken_should_refuse() throws Exception {
-    // Arrange
-    givenReplies(httpClient, reply(201, "{}"));
-
-    // Act & Assert
-    assertRefused(
-        () -> client.executeAction("device-1", "script", "whoami"),
-        CROWDSTRIKE_EXECUTOR_NAME + " authentication failed");
+        CROWDSTRIKE_EXECUTOR_NAME + " " + reason);
   }
 }

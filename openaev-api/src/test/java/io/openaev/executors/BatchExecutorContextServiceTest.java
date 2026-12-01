@@ -159,6 +159,25 @@ class BatchExecutorContextServiceTest {
   }
 
   @Test
+  @DisplayName("Blames the EDR API, not the device, when a refusal comes from an unreachable API")
+  void given_refusalCausedByUnreachableApi_should_reportUnreachable() {
+    // Arrange
+    executor.failing(
+        "device-1",
+        new ExecutorRefusedException(
+            new ConnectException("refused"), "cannot open a session on the device", "fake"));
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1")));
+
+    // Assert
+    ArgumentCaptor<String> reason = ArgumentCaptor.forClass(String.class);
+    verify(executor.executorService, timeout(5000))
+        .reportSendFailure(any(), any(), any(), reason.capture());
+    assertThat(reason.getValue()).contains("cannot be reached");
+  }
+
+  @Test
   @DisplayName("Ends the agent in error when its device stays busy")
   void given_alwaysBusyDeviceOfInject_should_reportOnInject() {
     // Arrange

@@ -5,9 +5,9 @@ import static io.openaev.executors.EdrClientTestHelper.assertRefused;
 import static io.openaev.executors.EdrClientTestHelper.givenEdrHttpClient;
 import static io.openaev.executors.EdrClientTestHelper.givenReplies;
 import static io.openaev.executors.EdrClientTestHelper.reply;
-import static io.openaev.executors.utils.ExecutorUtils.EDR_CONNECT_TIMEOUT;
-import static io.openaev.executors.utils.ExecutorUtils.EDR_QUERY_TIMEOUT;
-import static io.openaev.executors.utils.ExecutorUtils.EDR_SEND_TIMEOUT;
+import static io.openaev.executors.utils.EdrHttp.EDR_CONNECT_TIMEOUT;
+import static io.openaev.executors.utils.EdrHttp.EDR_QUERY_TIMEOUT;
+import static io.openaev.executors.utils.EdrHttp.EDR_SEND_TIMEOUT;
 import static io.openaev.integration.impl.executors.mde.MdeExecutorIntegration.MDE_EXECUTOR_NAME;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
@@ -137,15 +137,20 @@ class MdeExecutorClientHttpTest {
     assertNotRefused(this::runScript);
   }
 
-  @ParameterizedTest(name = "{0}")
-  @ValueSource(
-      strings = {"{\"access_token\":\"\"}", "{\"access_token\":\"token\",\"expires_in\":0}"})
-  @DisplayName("Refuses the script when the login fails")
-  void given_failedLogin_should_refuse(String loginReply) throws Exception {
+  @ParameterizedTest(name = "HTTP {0}")
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "200|{\"access_token\":\"\"}|authentication failed",
+        "200|{\"access_token\":\"token\",\"expires_in\":0}|authentication failed",
+        "503|<html>Service Unavailable</html>|authentication failed (HTTP 503)"
+      })
+  @DisplayName("Refuses the script when the login fails, since nothing was sent")
+  void given_failedLogin_should_refuse(int status, String body, String reason) throws Exception {
     // Arrange
-    givenReplies(httpClient, reply(200, loginReply));
+    givenReplies(httpClient, reply(status, body));
 
     // Act & Assert
-    assertRefused(this::runScript, MDE_EXECUTOR_NAME + " authentication failed");
+    assertRefused(this::runScript, MDE_EXECUTOR_NAME + " " + reason);
   }
 }
