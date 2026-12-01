@@ -7,6 +7,7 @@ import static io.openaev.injectors.channel.ChannelContract.CHANNEL_PUBLISH;
 import static io.openaev.rest.exercise.exports.ExerciseFileExport.EXERCISE_VARIABLES;
 import static io.openaev.rest.payload.PayloadUtils.buildPayload;
 import static io.openaev.rest.scenario.export.ScenarioFileExport.SCENARIO_VARIABLES;
+import static io.openaev.service.account.ReservedKeyValidator.isReservedUserEmail;
 import static io.openaev.service.chaining.WorkflowService.DEFAULT_TIMEOUT_SECONDS;
 import static java.util.Optional.ofNullable;
 import static org.apache.commons.collections4.ListUtils.emptyIfNull;
@@ -48,6 +49,7 @@ import io.openaev.service.*;
 import io.openaev.service.payload.PayloadContentHashService;
 import io.openaev.service.payload.PayloadVersionMatcher;
 import io.openaev.service.scenario.ScenarioService;
+import io.openaev.service.tenants.TenantUserService;
 import io.openaev.utils.CollectorTypeHumanizer;
 import io.openaev.utils.ConditionKeyTypesUtils;
 import io.openaev.utils.WorkflowScopeRuleUtils;
@@ -91,7 +93,7 @@ public class V1_DataImporter implements Importer {
   private final ExerciseService exerciseService;
   private final ScenarioService scenarioService;
   private final TeamRepository teamRepository;
-  private final TenantRepository tenantRepository;
+  private final TenantUserService tenantUserService;
   private final ObjectiveRepository objectiveRepository;
   private final InjectRepository injectRepository;
   private final InjectorContractRepository injectorContractRepository;
@@ -367,7 +369,7 @@ public class V1_DataImporter implements Importer {
     }
 
     importOrganizations(ctx, importNode, prefix, baseIds);
-    importUsers(importNode, prefix, baseIds);
+    List<User> importedUsers = importUsers(importNode, prefix, baseIds, writeTenant);
     importTeams(importNode, prefix, savedExercise, savedScenario, baseIds, writeTenant);
     importChallenges(ctx, importNode, prefix, baseIds);
     importChannels(ctx, importNode, prefix, baseIds);
@@ -396,6 +398,8 @@ public class V1_DataImporter implements Importer {
             ctx, importNode, prefix, savedExercise, savedScenario, baseIds, resolvedContracts);
     List<MissingImportedAction> missingActions =
         skippedSteps.stream().map(V1_DataImporter::toMissingImportedAction).toList();
+    // Last, because attaching a user clears the persistence context.
+    importedUsers.forEach(user -> attachUserToTenant(user, writeTenant));
     return new ImportResult(
         new ArrayList<>(missingActions),
         savedScenario == null ? null : savedScenario.getId(),
@@ -1130,7 +1134,13 @@ public class V1_DataImporter implements Importer {
 
   // -- USERS --
 
-  private void importUsers(JsonNode importNode, String prefix, Map<String, Base> baseIds) {
+  /**
+   * The users the import file names, found by email or created. They are not yet members of the
+   * write tenant: the caller attaches them.
+   */
+  private List<User> importUsers(
+      JsonNode importNode, String prefix, Map<String, Base> baseIds, String writeTenant) {
+    List<User> importedUsers = new ArrayList<>();
     resolveJsonElements(importNode, prefix + "users")
         .forEach(
             nodeUser -> {
@@ -1141,10 +1151,19 @@ public class V1_DataImporter implements Importer {
               }
               String email = nodeUser.get("user_email").textValue();
 
+              if (isReservedUserEmail(email)) {
+                logSkippedUser("a service account email", id);
+                return;
+              }
+              // An email names one platform identity: a player already known is bound to the
+              // team and joins the write tenant, as through the player API.
               User existingUser = this.userRepository.findByEmailIgnoreCase(email).orElse(null);
+              if (existingUser != null && !mayJoinWriteTenant(existingUser, writeTenant)) {
+                logSkippedUser("no right to add a player to the tenant", id);
+                return;
+              }
 
-              baseIds.put(
-                  id,
+              User user =
                   Objects.requireNonNullElseGet(
                       existingUser,
                       () -> {
@@ -1157,8 +1176,11 @@ public class V1_DataImporter implements Importer {
                               savedUser, organization.getTenant().getId(), organization);
                         }
                         return savedUser;
-                      }));
+                      });
+              importedUsers.add(user);
+              baseIds.put(id, user);
             });
+    return importedUsers;
   }
 
   private User createUser(JsonNode jsonNode, Map<String, Base> baseIds) {
@@ -2482,7 +2504,8 @@ public class V1_DataImporter implements Importer {
       if (workflowNode.has("workflow_scope_rules")) {
         // Team scope rules need both the scoped team identity and the exported companion members,
         // so resolve the player lookup cache once and reuse it for all rules in this workflow.
-        Map<String, List<String>> workflowScopePlayersByLabel = loadWorkflowScopePlayersByLabel();
+        Map<String, List<String>> workflowScopePlayersByLabel =
+            loadWorkflowScopePlayersByLabel(workflowWriteTenant);
         // The companion payload is exported separately from the rule itself; index it by the rule
         // value so each TEAM rule can restore its users without a second pass over the JSON.
         Map<String, JsonNode> teamMembersByRuleValue =
@@ -2504,7 +2527,9 @@ public class V1_DataImporter implements Importer {
                   teamMembersByRuleValue,
                   workflowScopePlayersByLabel,
                   workflowWriteTenant);
-          scopeRules.add(rule);
+          if (rule != null) {
+            scopeRules.add(rule);
+          }
         }
         workflow.setWorkflowScopeRules(scopeRules);
       }
@@ -2627,6 +2652,9 @@ public class V1_DataImporter implements Importer {
       User player =
           resolveWorkflowScopePlayer(
               rawValue, importedLabel, baseIds, null, workflowScopePlayersByLabel, writeTenant);
+      if (player == null) {
+        return null;
+      }
       return WorkflowScopeRule.builder()
           .selectedMode(selectedMode)
           .ruleSource(ruleSource)
@@ -2687,9 +2715,12 @@ public class V1_DataImporter implements Importer {
       String rawValue =
           memberNode.isTextual() ? memberNode.asText() : getTextValue(memberNode, "user_id");
       String label = resolveWorkflowScopePlayerLabel(memberNode, rawValue);
-      users.add(
+      User member =
           resolveWorkflowScopePlayer(
-              rawValue, label, baseIds, memberNode, workflowScopePlayersByLabel, writeTenant));
+              rawValue, label, baseIds, memberNode, workflowScopePlayersByLabel, writeTenant);
+      if (member != null) {
+        users.add(member);
+      }
     }
     return users;
   }
@@ -2755,6 +2786,7 @@ public class V1_DataImporter implements Importer {
 
   // -- workflow-scope player lookup --
   //
+  @Nullable
   private User resolveWorkflowScopePlayer(
       String rawValue,
       String label,
@@ -2768,24 +2800,24 @@ public class V1_DataImporter implements Importer {
 
     String sourceEmail = sourceNode == null ? null : getTextValue(sourceNode, "user_email");
     if (hasText(sourceEmail)) {
+      if (isReservedUserEmail(sourceEmail)) {
+        logSkippedUser("a service account email", rawValue);
+        return null;
+      }
       Optional<User> bySourceEmail = userRepository.findByEmailIgnoreCase(sourceEmail);
       if (bySourceEmail.isPresent()) {
-        attachUserToTenant(bySourceEmail.get(), writeTenant);
-        if (hasText(rawValue)) {
-          baseIds.put(rawValue, bySourceEmail.get());
-        }
-        return bySourceEmail.get();
+        return bindExistingPlayer(bySourceEmail.get(), rawValue, baseIds, writeTenant);
       }
     }
 
     String email = resolveWorkflowScopePlayerEmail(label, rawValue);
+    if (isReservedUserEmail(email)) {
+      logSkippedUser("a service account email", rawValue);
+      return null;
+    }
     Optional<User> globalUser = userRepository.findByEmailIgnoreCase(email);
     if (globalUser.isPresent()) {
-      attachUserToTenant(globalUser.get(), writeTenant);
-      if (hasText(rawValue)) {
-        baseIds.put(rawValue, globalUser.get());
-      }
-      return globalUser.get();
+      return bindExistingPlayer(globalUser.get(), rawValue, baseIds, writeTenant);
     }
 
     if (hasText(rawValue)) {
@@ -2796,12 +2828,6 @@ public class V1_DataImporter implements Importer {
         attachUserToTenant(existingUser.get(), writeTenant);
         baseIds.put(rawValue, existingUser.get());
         return existingUser.get();
-      }
-      Optional<User> globalById = userRepository.findById(rawValue);
-      if (globalById.isPresent()) {
-        attachUserToTenant(globalById.get(), writeTenant);
-        baseIds.put(rawValue, globalById.get());
-        return globalById.get();
       }
     }
 
@@ -2831,19 +2857,15 @@ public class V1_DataImporter implements Importer {
     if (matchingIds.isEmpty()) {
       return Optional.empty();
     }
-    Optional<User> tenantScoped =
-        userRepository.findAllByIdInAndTenantId(matchingIds, tenantId).stream().findFirst();
-    if (tenantScoped.isPresent()) {
-      return tenantScoped;
-    }
-    return userRepository.findById(matchingIds.getFirst());
+    return userRepository.findAllByIdInAndTenantId(matchingIds, tenantId).stream().findFirst();
   }
 
-  private Map<String, List<String>> loadWorkflowScopePlayersByLabel() {
-    // Build one global label index up front so chained imports can resolve repeated team member
-    // labels without repeating the same projection query for every unresolved rule.
+  private Map<String, List<String>> loadWorkflowScopePlayersByLabel(String writeTenant) {
+    // Build one label index of the write tenant's players up front so chained imports can resolve
+    // repeated team member labels without repeating the same projection query for every
+    // unresolved rule.
     Map<String, List<String>> playersByLabel = new HashMap<>();
-    for (RawUserIdentity player : userRepository.rawAllIdentities()) {
+    for (RawUserIdentity player : userRepository.rawIdentitiesOfTenant(writeTenant)) {
       String userId = player.getUser_id();
       String email = player.getUser_email();
       if (hasText(email)) {
@@ -2901,11 +2923,48 @@ public class V1_DataImporter implements Importer {
     return player;
   }
 
+  /** The player the email names, or null when the import may not bring it into the tenant. */
+  @Nullable
+  private User bindExistingPlayer(
+      User player, String rawValue, Map<String, Base> baseIds, String writeTenant) {
+    if (!mayJoinWriteTenant(player, writeTenant)) {
+      logSkippedUser("no right to add a player to the tenant", rawValue);
+      return null;
+    }
+    attachUserToTenant(player, writeTenant);
+    if (hasText(rawValue)) {
+      baseIds.put(rawValue, player);
+    }
+    return player;
+  }
+
+  /**
+   * A member of the write tenant is bound as it is. A user of the platform who is not a member is
+   * attached only by a caller who may create a player in that tenant, as the player API requires.
+   */
+  private boolean mayJoinWriteTenant(User user, String writeTenant) {
+    if (!userRepository.findAllByIdInAndTenantId(List.of(user.getId()), writeTenant).isEmpty()) {
+      return true;
+    }
+    User caller = userService.currentUserOrNull();
+    return caller != null
+        && permissionService.holdsInTenant(
+            writeTenant,
+            caller,
+            holder ->
+                permissionService.hasCapabilityPermission(
+                    holder, ResourceType.PLAYER, Action.CREATE));
+  }
+
+  private void logSkippedUser(String reason, String entryId) {
+    log.info("Import skips the user entry {}: {}", entryId, reason);
+  }
+
   private void attachUserToTenant(User user, String tenantId) {
     if (user == null || !hasText(user.getId())) {
       return;
     }
-    tenantRepository.addUserToTenant(user.getId(), tenantId);
+    tenantUserService.attachToTenant(user.getId(), tenantId);
   }
 
   private String resolveWorkflowScopePlayerEmail(String label, String rawValue) {
