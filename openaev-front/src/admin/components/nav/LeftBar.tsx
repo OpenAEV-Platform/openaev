@@ -2,7 +2,7 @@ import { Icon } from '@filigran/design-system';
 
 import AppNavbar from '../../../components/common/menu/navbar/AppNavbar';
 import { type NavMenuEntries } from '../../../components/common/menu/navbar/nav-menu-model';
-import { DASHBOARD_BASE_URL, THREAT_ARSENAL_BASE_URL } from '../../../constants/BaseUrls';
+import { DASHBOARD_BASE_URL, THREAT_ARSENAL_BASE_URL, VMS_BASE_URL } from '../../../constants/BaseUrls';
 import useAuth from '../../../utils/hooks/useAuth';
 import useExplorationGraph from '../../../utils/hooks/useExplorationGraph';
 import { useAbility } from '../../../utils/permissions/permissionsContext';
@@ -118,6 +118,12 @@ const LeftBar = () => {
           path: `/admin/assets`,
           icon: () => (<Icon name="server" size={16} />),
           label: 'Assets',
+          userRight: ability.can(ACTIONS.ACCESS, SUBJECTS.ASSETS),
+        },
+        {
+          path: VMS_BASE_URL,
+          icon: () => (<Icon name="monitor" size={16} />),
+          label: 'VMs',
           userRight: ability.can(ACTIONS.ACCESS, SUBJECTS.ASSETS),
         },
         {

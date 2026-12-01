@@ -27,6 +27,7 @@ export const CHALLENGE_BASE_URL = '/admin/components/challenges';
 
 export const PAYLOAD_BASE_URL = '/admin/payloads';
 export const THREAT_ARSENAL_BASE_URL = '/admin/threat-arsenal';
+export const VMS_BASE_URL = '/admin/vms';
 export const FINDING_BASE_URL = '/admin/findings';
 
 // Integrations
