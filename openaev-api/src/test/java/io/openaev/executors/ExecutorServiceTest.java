@@ -1,7 +1,7 @@
 package io.openaev.executors;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
@@ -13,7 +13,6 @@ import io.openaev.database.repository.ExecutorRepository;
 import io.openaev.rest.inject.form.InjectExecutionAction;
 import io.openaev.rest.inject.form.InjectExecutionInput;
 import io.openaev.rest.inject.service.InjectExecutionCallbackService;
-import io.openaev.scheduler.TenantScopedJobRunner;
 import io.openaev.service.EndpointService;
 import io.openaev.service.FileService;
 import io.openaev.service.catalog_connectors.CatalogConnectorService;
@@ -21,6 +20,7 @@ import io.openaev.service.connector_instances.ConnectorInstanceService;
 import io.openaev.utils.mapper.CatalogConnectorMapper;
 import io.openaev.utils.mapper.ExecutorMapper;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
@@ -48,7 +48,6 @@ class ExecutorServiceTest {
   @Mock
   private ObjectProvider<InjectExecutionCallbackService> injectExecutionCallbackServiceProvider;
 
-  @Mock private TenantScopedJobRunner tenantScopedJobRunner;
   @Mock private InjectExecutionCallbackService injectExecutionCallbackService;
   @InjectMocks private ExecutorService executorService;
 
@@ -247,14 +246,7 @@ class ExecutorServiceTest {
   class ReportSendFailure {
 
     @BeforeEach
-    void runInTheTenant() {
-      doAnswer(
-              invocation -> {
-                invocation.<Runnable>getArgument(1).run();
-                return null;
-              })
-          .when(tenantScopedJobRunner)
-          .runInTenant(eq("tenant-001"), any(Runnable.class));
+    void provideTheCallbackService() {
       when(injectExecutionCallbackServiceProvider.getObject())
           .thenReturn(injectExecutionCallbackService);
     }
@@ -269,26 +261,26 @@ class ExecutorServiceTest {
       ArgumentCaptor<InjectExecutionInput> input =
           ArgumentCaptor.forClass(InjectExecutionInput.class);
       verify(injectExecutionCallbackService)
-          .injectExecutionCallback(eq("agent-1"), eq("inject-1"), input.capture());
+          .recordPlatformCallback(eq("tenant-001"), eq("agent-1"), eq("inject-1"), input.capture());
       assertThat(input.getValue().getStatus()).isEqualTo("ERROR");
       assertThat(input.getValue().getAction()).isEqualTo(InjectExecutionAction.complete);
       assertThat(input.getValue().getMessage()).isEqualTo("Device offline");
     }
 
     @Test
-    @DisplayName("Given the report itself fails, the failure is logged and not thrown")
-    void given_reportFails_should_notThrow() throws Exception {
+    @DisplayName("Given the report itself fails, the failure is thrown so the caller tries again")
+    void given_reportFails_should_throw() throws Exception {
       // Arrange
       doThrow(new IOException("down"))
           .when(injectExecutionCallbackService)
-          .injectExecutionCallback(any(), any(), any());
+          .recordPlatformCallback(any(), any(), any(), any());
 
       // Act & Assert
-      assertThatCode(
+      assertThatThrownBy(
               () ->
                   executorService.reportSendFailure(
                       "tenant-001", "inject-1", "agent-1", "Device offline"))
-          .doesNotThrowAnyException();
+          .isInstanceOf(UncheckedIOException.class);
     }
   }
 }

@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.after;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
@@ -165,6 +166,24 @@ class BatchExecutorContextServiceTest {
 
     // Assert
     verify(executor.executorService, timeout(5000))
+        .reportSendFailure(eq("tenant-1"), eq("inject-1"), eq("agent-device-1"), anyString());
+  }
+
+  @Test
+  @DisplayName("Tries the report again when it comes before the inject is pending")
+  void given_reportRefused_should_retryIt() {
+    // Arrange
+    executor.failing("device-1", refused("HTTP 403"));
+    doThrow(new IllegalStateException("not pending yet"))
+        .doNothing()
+        .when(executor.executorService)
+        .reportSendFailure(any(), any(), any(), any());
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1")));
+
+    // Assert
+    verify(executor.executorService, timeout(5000).times(2))
         .reportSendFailure(eq("tenant-1"), eq("inject-1"), eq("agent-device-1"), anyString());
   }
 
