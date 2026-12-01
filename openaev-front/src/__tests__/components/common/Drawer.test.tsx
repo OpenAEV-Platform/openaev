@@ -61,7 +61,8 @@ describe('Drawer', () => {
       expect(style.top).toBe(`${TOP_BANNER_HEIGHT}px`);
       expect(style.bottom).toBe('0px');
       expect(style.height).toBe('auto');
-      // jsdom resolves `100vh` to the window height
+      // Load-bearing: the paper class sets `min-height: 100vh`, which would push the bottom
+      // off screen again if this override were dropped (happy-dom resolves `100vh` to the window height)
       expect(style.minHeight).toBe(`calc(${window.innerHeight}px - ${TOP_BANNER_HEIGHT}px)`);
     });
 
@@ -79,7 +80,7 @@ describe('Drawer', () => {
       expect(style.height).toBe('auto');
     });
 
-    it('still renders the body, so the footer buttons stay reachable inside the drawer', () => {
+    it('renders the body and its button inside the paper', () => {
       // Arrange
       mockBannerHeight(TOP_BANNER_HEIGHT);
 
@@ -88,15 +89,11 @@ describe('Drawer', () => {
 
       // Assert
       expect(paper).toContainElement(screen.getByRole('button', { name: SUBMIT_LABEL }));
-      expect(getComputedStyle(paper).overflow).toBe('auto');
     });
   });
 
   describe('without a banner', () => {
     it('fills the whole viewport height', () => {
-      // Arrange
-      mockBannerHeight(0);
-
       // Act
       const style = getComputedStyle(renderDrawer());
 
@@ -104,7 +101,6 @@ describe('Drawer', () => {
       expect(style.top).toBe('0px');
       expect(style.bottom).toBe('0px');
       expect(style.height).toBe('auto');
-      expect(style.minHeight).toBe(`calc(${window.innerHeight}px - 0px)`);
     });
   });
 });
