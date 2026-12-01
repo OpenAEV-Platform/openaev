@@ -92,7 +92,7 @@ users_teams | bounded | users, organizations and their links: bounded by the peo
 users_tenants | bounded | users, organizations and their links: bounded by the people of the tenants
 organizations | bounded | users, organizations and their links: bounded by the people of the tenants
 tokens | bounded | users, organizations and their links: bounded by the people of the tenants
-teams | bounded | users, organizations and their links: bounded by the people of the tenants
+teams | growing | contextual teams created for each simulation: grows with every simulation
 notifiers | bounded | notification configuration authored by users
 notification_triggers | bounded | notification configuration authored by users
 notification_triggers_notifiers | bounded | notification configuration authored by users
@@ -100,23 +100,23 @@ notification_rules | bounded | notification configuration authored by users
 scenarios | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
 scenarios_teams_users | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
 subaudiences | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
-articles | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
+articles | growing | copied into every simulation: grows with every simulation
 channels | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
 challenges | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
 challenges_flags | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
-objectives | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
-evaluations | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
-outcomes | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
-variables | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
+objectives | growing | copied into every simulation: grows with every simulation
+evaluations | growing | one row per evaluation of the objectives of a simulation: grows with every simulation
+outcomes | growing | linked to inject outcomes: grows with the injects run
+variables | growing | copied into every simulation: grows with every simulation
 documents | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
 reports | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
 reportings | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
 lessons_templates | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
 lessons_template_questions | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
 lessons_template_categories | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
-lessons_questions | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
-lessons_categories | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
-lessons_answers | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
+lessons_questions | growing | copied into every simulation: grows with every simulation
+lessons_categories | growing | copied into every simulation: grows with every simulation
+lessons_answers | growing | one row per player, question and simulation: grows with every simulation
 import_mappers | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
 asset_groups | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
 workflow_scope_rules | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write

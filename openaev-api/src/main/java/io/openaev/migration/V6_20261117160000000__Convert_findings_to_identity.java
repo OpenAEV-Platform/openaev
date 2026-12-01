@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Function;
 import lombok.extern.slf4j.Slf4j;
 import org.flywaydb.core.api.migration.BaseJavaMigration;
 import org.flywaydb.core.api.migration.Context;
@@ -101,7 +102,7 @@ public class V6_20261117160000000__Convert_findings_to_identity extends BaseJava
   private final int pauseMillis;
   private final long walLagBoundBytes;
   private final BatchRetry batchRetry;
-  private final Duration warnAfter;
+  private final Function<Connection, WalLagPacer> pacerFactory;
   private final TimeOrderedIds ids = new TimeOrderedIds();
 
   public V6_20261117160000000__Convert_findings_to_identity() {
@@ -129,11 +130,25 @@ public class V6_20261117160000000__Convert_findings_to_identity extends BaseJava
       long walLagBoundBytes,
       BatchRetry batchRetry,
       Duration warnAfter) {
+    this(
+        pagesPerRangeOverride,
+        pauseMillis,
+        walLagBoundBytes,
+        batchRetry,
+        connection -> WalLagPacer.start(connection, "findings", walLagBoundBytes, warnAfter));
+  }
+
+  V6_20261117160000000__Convert_findings_to_identity(
+      Long pagesPerRangeOverride,
+      int pauseMillis,
+      long walLagBoundBytes,
+      BatchRetry batchRetry,
+      Function<Connection, WalLagPacer> pacerFactory) {
     this.pagesPerRangeOverride = pagesPerRangeOverride;
     this.pauseMillis = pauseMillis;
     this.walLagBoundBytes = walLagBoundBytes;
     this.batchRetry = batchRetry;
-    this.warnAfter = warnAfter;
+    this.pacerFactory = pacerFactory;
   }
 
   /** {@link #UNKNOWN_DENSITY_PAGES_PER_RANGE} when the table has no statistics yet. */
@@ -184,10 +199,16 @@ public class V6_20261117160000000__Convert_findings_to_identity extends BaseJava
 
   @Override
   public void migrate(Context context) throws Exception {
-    Connection connection = context.getConnection();
+    migrate(context.getConnection());
+  }
+
+  void migrate(Connection connection) throws SQLException {
     boolean autoCommit = connection.getAutoCommit();
     connection.setAutoCommit(false);
     try {
+      // Nothing written yet: a restart waits here for the WAL of the last run
+      WalLagPacer pacer = pacerFactory.apply(connection);
+      pacer.await();
       changeCatalog(connection, LockPolicy.DEFAULT);
       // Each batch reads the first rows left without a hash: without this index it would scan the
       // rows already converted again. Built without blocking writes; a leftover of an interrupted
@@ -200,7 +221,6 @@ public class V6_20261117160000000__Convert_findings_to_identity extends BaseJava
               + UNCONVERTED_INDEX
               + " ON findings (finding_id) WHERE finding_value_hash IS NULL");
 
-      WalLagPacer pacer = WalLagPacer.start(connection, "findings", walLagBoundBytes, warnAfter);
       walk(connection, pacer);
       drain(connection, pacer);
 

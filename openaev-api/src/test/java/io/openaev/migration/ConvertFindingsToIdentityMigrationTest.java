@@ -8,6 +8,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 import io.openaev.IntegrationTest;
+import io.openaev.migration.V6_20261117160000000__Convert_findings_to_identity.BatchRetry;
 import io.openaev.utils.migration.WalLagPacer;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -267,6 +268,34 @@ class ConvertFindingsToIdentityMigrationTest extends IntegrationTest {
   @Nested
   @DisplayName("Pacing")
   class Pacing {
+
+    @Test
+    @DisplayName("The pacer is awaited before the first write of the migration")
+    void given_migrate_should_awaitThePacerBeforeAnyWrite() throws Exception {
+      // Arrange: a connection that refuses every statement
+      WalLagPacer pacer = mock(WalLagPacer.class);
+      Connection refusing =
+          mock(
+              Connection.class,
+              call ->
+                  switch (call.getMethod().getName()) {
+                    case "getAutoCommit" -> false;
+                    case "setAutoCommit", "rollback", "commit" -> null;
+                    case "toString" -> "refusing connection";
+                    case "hashCode" -> 0;
+                    case "equals" -> call.getArgument(0) == call.getMock();
+                    default -> throw new SQLException("statement before the pacer");
+                  });
+      V6_20261117160000000__Convert_findings_to_identity conversion =
+          new V6_20261117160000000__Convert_findings_to_identity(
+              1L, 0, Long.MAX_VALUE, BatchRetry.DEFAULT, ignored -> pacer);
+
+      // Act
+      assertThatThrownBy(() -> conversion.migrate(refusing)).isInstanceOf(SQLException.class);
+
+      // Assert
+      verify(pacer).await();
+    }
 
     @Test
     @DisplayName("Each batch waits on the shared WAL pacer")
