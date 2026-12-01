@@ -47,8 +47,8 @@ import org.springframework.stereotype.Component;
  *   <li>write each new finding once, with its final dates, computed in Java from the occurrences it
  *       receives; the new findings and their occurrences take time-ordered ids, so their entries
  *       land on the last pages of the indexes keyed by these ids;
- *   <li>after each batch, pause, and wait while WAL archiving or a replica is too far behind, for
- *       30 minutes at most in one pause ({@link WalLagPacer});
+ *   <li>after each batch, pause, and wait while WAL archiving or a replica is too far behind, or
+ *       while the lag cannot be read ({@link WalLagPacer});
  *   <li>convert the old rows the walk misses (written meanwhile by an older pod), through a partial
  *       index.
  * </ol>
