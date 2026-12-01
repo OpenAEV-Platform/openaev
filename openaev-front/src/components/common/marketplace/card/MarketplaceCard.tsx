@@ -7,6 +7,7 @@ import {
   CardInfoGroup,
   CardOverview,
   CardTitle,
+  Text,
   Thumbnail,
 } from '@filigran/design-system';
 import { Box } from '@mui/material';
@@ -91,7 +92,10 @@ const MarketplaceCard: FunctionComponent<Props> = ({
     >
       {chips}
     </div>
-    <CardDescription style={{ minHeight: '3lh' }}>{description}</CardDescription>
+    {/* FDS-WORKAROUND: a style on CardDescription replaces its 3-line clamp, so the wrapper reserves the 3 lines */}
+    <Text as="div" variant="content-base" style={{ minHeight: '3lh' }}>
+      <CardDescription>{description}</CardDescription>
+    </Text>
     {info && (
       <CardInfoGroup type="block">
         {info.map(item => <CardInfo key={item.label} label={item.label} value={item.value} />)}
