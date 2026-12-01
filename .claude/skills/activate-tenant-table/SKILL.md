@@ -72,7 +72,7 @@ incident. Do not trade them away to make a test pass.
    write zero rows, silently.
    ONE documented waiver exists: a writer that only INSERTs fresh rows (VALUES
    inserts are not blocked by the inspector), never READS the table, and
-   attributes `tenant_id` correctly (listener + `TenantContext`, or explicit) may
+   attributes `tenant_id` explicitly (from the owning row or `tenantForWrite`) may
    ship unconverted IF a test pins that write shape under activation AND the
    conversion is a tracked follow-up. The tenant-provisioning datapack writing
    `cwes` was the original example; it has since been converted (it now writes
@@ -109,8 +109,7 @@ incident. Do not trade them away to make a test pass.
     e.g. `@RequireTenantSelector TxCtx ctx`). Keep this order through service
     call chains too, so wiring remains grep-auditable and consistent.
 11. **No v1 tenant context in v2/integration tests.** For API v2 activation
-    tests and integration tests, do not add `TenantContext.getCurrentTenant()`,
-    `TenantContext.setCurrentTenant(...)`, or `enableFilter("tenantFilter")`.
+    tests and integration tests, do not add `enableFilter("tenantFilter")`.
     Use explicit tenant ids + `TxCtx`/`TenantScopedTransaction` helpers.
 12. **Repository extends `CrudRepository`, not `JpaRepository`.** The
     convention for strict tenant-scoped repositories in this codebase (see
@@ -304,8 +303,8 @@ Quick hygiene checks on changed files before deeper inventory:
 grep -rn "(.*,[[:space:]]*[@A-Za-z0-9_ ]*TxCtx[[:space:]]+[a-zA-Z_][a-zA-Z0-9_]*" \
   openaev-api/src/main/java openaev-model/src/main/java --include="*.java"
 
-# In API v2 / integration tests, block v1 tenant-context/filter idioms
-grep -rn "TenantContext.getCurrentTenant\|TenantContext.setCurrentTenant\|enableFilter(\"tenantFilter\")" \
+# In API v2 / integration tests, block v1 filter idioms
+grep -rn "enableFilter(\"tenantFilter\")" \
   openaev-api/src/test/java --include="*.java"
 ```
 
@@ -893,14 +892,10 @@ Do not move to writes until all reads are green.
 
 Run `SharedTenantKeyJoinArchTest` and list every waiver in
 `openaev-api/src/test/resources/shared-tenant-key-join-waivers.txt` whose key or reason mentions
-`{table}`. Two classifications are about to change meaning under you:
+`{table}`. `reaches-active-table:{table}` becomes **true** once you activate: a waiver that claimed
+it before the activation claimed something that did not hold.
 
-- `reaches-active-table:{table}` becomes **true** once you activate: a waiver that claimed it before
-  the activation was claiming something that did not hold.
-- `not-established until-active:{table}` **expires** on your activation: the guard fails the build
-  until each one is settled or reclassified.
-
-The guard checks both against the production list, so this is not a reminder, it is a gate you will
+The guard checks it against the production list, so this is not a reminder, it is a gate you will
 hit in Phase 6 whether or not you looked here.
 
 Phase 1 finds code that reads `{table}` through `{EntityRepository}` or a
@@ -1179,15 +1174,10 @@ must keep the default `false` (see Phase 2's note on this same flag). Models:
 `TagApiCapabilityTest#given_manageTags_should_createTag`,
 `ImportExportMapperApiTest#testImportCsvWithEndpointsCsvType`.
 
-Do NOT keep `TenantBaseListener` / `TenantIdBaseListener` on the entity. It is
-a v1 pattern that reads from `TenantContext` — which is no longer the source of
-truth for activated tables. Write attribution is now explicit via the resolver;
-any test that relied on the listener auto-populating tenant must be fixed to set
-`tenantId` explicitly. Keeping the listener creates a hidden fallback path that
-masks missing write attribution and blocks the eventual removal of
-`TenantContext` from the codebase.
+No entity carries a tenant listener. Write attribution is explicit via the
+resolver; a test sets `tenantId` explicitly.
 
-**Write-path completeness check — before removing the listener, audit every
+**Write-path completeness check: audit every
 persist call on the entity:**
 
 ```bash
@@ -1205,8 +1195,10 @@ grep -rn "{EntityRepository}\.\(save\|saveAll\|saveAndFlush\)\|persist({entity}\
 ```
 
 Any save that creates a new entity without explicit tenant attribution is a
-**silent data corruption** once the listener is removed — `tenant_id` will be
-NULL. Fix it (add `tenantForWrite` + `setTenant`) before proceeding to go-live.
+**write in the wrong place or refused**: a persist with no tenant fails on
+`tenant_id NOT NULL`, and a native insert that omits the column takes the
+default tenant's database default and lands there silently. Fix it (add
+`tenantForWrite` + `setTenant`) before proceeding to go-live.
 This check catches paths that the Phase 1 inventory (which greps for readers)
 and the Phase 2 isolation test (which covers the main API only) can miss:
 services shared by multiple controllers, internal helpers, bulk importers.
@@ -1491,12 +1483,10 @@ over them:**
 Model (from PR #6255): commit "feat(multi-tenancy): activate import_mappers on v2 isolation (#6212)"
 (find it with `git log --oneline --grep "activate import_mappers on v2 isolation"`). Four changes, together, nothing else:
 
-1. Remove `@Filter(name = "tenantFilter", ...)` and remove the `TenantBaseListener.class`
-   (or `TenantIdBaseListener.class`) from `@EntityListeners` in
+1. Remove `@Filter(name = "tenantFilter", ...)` from
    `openaev-model/src/main/java/io/openaev/database/model/{Entity}.java`.
    Replace it with a javadoc comment stating the table is fully on v2 and why
-   the v1 filter and listener must not come back. Fix any test that relied on
-   the listener to auto-populate `tenantId` — set it explicitly instead.
+   the v1 filter must not come back. A test sets `tenantId` explicitly.
 2. Append `{table}` to `openaev.tenant.active-tables` in
    `openaev-api/src/main/resources/application.properties` (comma-separated,
    keep existing entries).
@@ -1516,10 +1506,8 @@ Model (from PR #6255): commit "feat(multi-tenancy): activate import_mappers on v
    step — that is deliberate.
 6. Settle every shared-key waiver your activation retires, in this same commit.
    `SharedTenantKeyJoinArchTest` reads the production list, so the moment
-   `{table}` joins it: each `not-established until-active:{table}` entry must be
-   measured and fixed, or reclassified with what now makes it safe; and each
-   `reaches-active-table:{table}` entry becomes legitimate rather than a claim
-   about a table nobody had activated. Leaving them is not an option the build
+   `{table}` joins it: each `reaches-active-table:{table}` entry becomes legitimate
+   rather than a claim about a table nobody had activated. Leaving them is not an option the build
    offers: it fails until the file agrees with the list.
 7. Remove `{table}` from
    `openaev-api/src/test/resources/tenant-tables-not-yet-activated.txt`.
@@ -1549,19 +1537,14 @@ patterns that conflict with or duplicate the v2 mechanism.
 
 **What to search for:**
 
-1. **`TenantContext.getCurrentTenant()`** — the v1 thread-local tenant. Any
-   call in the controller, service, repository, or specification layer that
-   touches `{table}` is a v1 remnant. The v2 inspector handles scoping; the
-   thread-local is no longer the source of truth for activated tables.
-2. **`findByIdAndTenantId`** or any repository method that explicitly filters
+1. **`findByIdAndTenantId`** or any repository method that explicitly filters
    by `tenant_id` on `{table}` — redundant and restrictive. The inspector
    already scopes reads; an explicit `AND tenant_id = ?` prevents multi-tenant
    queries that v2 intentionally supports.
-3. **`TenantBaseListener`** on `@EntityListeners` of the entity — if write
-   attribution is now explicit via `TenantWriteScopeResolver`, the listener is
-   dead code for this entity and should be removed to avoid a hidden fallback
-   to `TenantContext`.
-4. **`// TODO v2:` markers anywhere in the codebase naming `{table}`** — a
+2. **A tenant listener** on `@EntityListeners` of the entity: write attribution is
+   explicit via `TenantWriteScopeResolver`, so a listener that stamps the tenant
+   is a hidden fallback and is removed.
+3. **`// TODO v2:` markers anywhere in the codebase naming `{table}`** — a
    previous activation or bugfix may have left an explicit tenant-scoping
    workaround (an extra `tenantId` parameter on a native query, a manual
    filter, a duplicated lookup) specifically BECAUSE `{table}` (or an entity it
@@ -1582,7 +1565,7 @@ patterns that conflict with or duplicate the v2 mechanism.
 
 ```bash
 # 7.1 Direct usage in the API package and its services
-grep -rn "TenantContext.getCurrentTenant\|findByIdAndTenantId\|findByTenantId" \
+grep -rn "findByIdAndTenantId\|findByTenantId" \
   openaev-api/src/main/java/io/openaev/rest/{domain}/ \
   openaev-api/src/main/java/io/openaev/service/ \
   --include="*.java" | grep -i "{table_or_entity}"
@@ -1592,15 +1575,11 @@ grep -rn "TenantId\|tenant_id\|tenantId" \
   openaev-model/src/main/java/io/openaev/database/repository/{EntityRepository}.java \
   openaev-model/src/main/java/io/openaev/database/specification/*{Entity}*.java
 
-# 7.3 Deep stack: check services called by the API methods
-grep -rn "TenantContext" \
-  $(grep -rln "{EntityRepository}\|{Entity}Service" openaev-api/src/main/java --include="*.java")
-
-# 7.4 TenantBaseListener still on entity
-grep -n "TenantBaseListener" \
+# 7.3 tenant listener on the entity
+grep -n "EntityListeners" \
   openaev-model/src/main/java/io/openaev/database/model/{Entity}.java
 
-# 7.5 codebase-wide: workarounds left for THIS table's activation, wherever
+# 7.4 codebase-wide: workarounds left for THIS table's activation, wherever
 # they live (may be on a repository/service far from {table}'s own package)
 grep -rln "// TODO v2:" openaev-api/src/main/java openaev-model/src/main/java --include="*.java" \
   | xargs grep -l "{table}\|{Entity}\|{table_or_entity}"
@@ -1610,11 +1589,9 @@ grep -rln "// TODO v2:" openaev-api/src/main/java openaev-model/src/main/java --
 
 | Finding | On `{table}`? | Action |
 |---------|---------------|--------|
-| `TenantContext.getCurrentTenant()` used to look up `{Entity}` | Yes | **Remove** — the inspector scopes the query |
-| `TenantContext.getCurrentTenant()` used to look up a *different* entity | No | **Report only** — out of scope for this activation |
 | `findByIdAndTenantId` on `{EntityRepository}` | Yes | **Replace with `findById`** — inspector handles scoping, explicit tenant filter blocks multi-tenant reads |
 | `findByIdAndTenantId` on a *different* repository | No | **Report only** — that table is still on v1 |
-| `TenantBaseListener` on `{Entity}` | Yes | **Remove** — it is a v1 pattern that reads from `TenantContext`; write attribution is now explicit via the resolver. Fix any test or code path that relied on the listener to auto-populate tenant; set `tenantId` explicitly instead |
+| Tenant listener on `{Entity}` | Yes | **Remove**: write attribution is explicit via the resolver. Fix any test or code path that relied on it to fill the tenant; set `tenantId` explicitly |
 | Specification with `tenant_id` predicate on `{table}` | Yes | **Remove the predicate** — inspector handles it |
 | `// TODO v2:` comment naming `{table}`'s activation issue | Yes | **Resolve it now**: drop the explicit tenant workaround, add/update a regression test proving the inspector's automatic scoping covers the case, remove the comment |
 | `// TODO v2:` comment naming a *different* table's activation issue | No | **Report only** — leave it, it is that other table's future trigger |
@@ -1627,11 +1604,11 @@ in the Phase 9 report. Hits on other tables are informational — they document
 the v1 surface that remains for future activations.
 
 When THIS activation itself introduces a new explicit tenant-scoping
-workaround on a query that joins a still-v1 table (the mirror image of 7.5 —
+workaround on a query that joins a still-v1 table (the mirror image of 7.4 —
 you are now the one leaving a marker for someone else's future activation),
 leave a `// TODO v2: once {other_table} get v2 activated <issue-url>, <what to
 remove>` comment on that workaround so the eventual `{other_table}` activation
-finds it via its own Phase 7.5 grep.
+finds it via its own Phase 7.4 grep.
 
 ### Phase 8 — Full regression pass
 
@@ -1768,12 +1745,11 @@ Before marking the issue done, write down:
       count), so `TenantIsolationCoverageArchTest` counts it; the table has no line in
       `tenant-isolation-coverage-baseline.txt`, which an activation never grows
 - [ ] API v2/integration tests added or modified in this activation do not use
-      `TenantContext.getCurrentTenant()`, `TenantContext.setCurrentTenant(...)`,
-      or `enableFilter("tenantFilter")`; tenant scope is expressed via explicit
+      `enableFilter("tenantFilter")`; tenant scope is expressed via explicit
       tenant ids and `TxCtx`/`TenantScopedTransaction`
 - [ ] arch tests updated and green
 - [ ] go-live is one commit: @Filter removed + allowlist entry + re-enabled test + config guard
-- [ ] v1 remnant audit complete: no `TenantContext`/`findByIdAndTenantId`/`TenantBaseListener`
+- [ ] v1 remnant audit complete: no `findByIdAndTenantId`/tenant listener
       targeting the activated table remains in the call stack; codebase-wide
       `// TODO v2:` markers naming this table's activation issue resolved
 - [ ] spotless, compile

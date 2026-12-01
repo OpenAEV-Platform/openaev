@@ -3,10 +3,8 @@ package io.openaev.service.autonomous;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.Exercise;
-import io.openaev.database.model.Tenant;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.ArrayList;
 import java.util.List;
@@ -23,10 +21,10 @@ import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 
 /**
- * The autonomous run watchdog sweeps the runs of every tenant on a bare thread, as a Quartz worker
- * does: no request, no transaction, no ambient tenant. Each run is settled in a transaction scoped
- * to the run's tenant, and its simulation is stopped in that tenant, so a run past its deadline and
- * a run gone silent are both settled with their simulation, whatever their tenant.
+ * The autonomous run watchdog sweeps the runs of every tenant as a Quartz worker does: no request
+ * and no transaction. Each run is settled in a transaction scoped to the run's tenant, and its
+ * simulation is stopped in that tenant, so a run past its deadline and a run gone silent are both
+ * settled with their simulation, whatever their tenant.
  *
  * <p>Not {@code @Transactional}: the sweep opens one transaction per tenant and one per run, which
  * do not see rows left uncommitted in a test-managed one. The rows are committed through JDBC in
@@ -51,7 +49,6 @@ class AutonomousTimeoutSweepTenantTest extends IntegrationTest {
 
   @AfterEach
   void removeTheTenantsAndWhatTheyOwn() {
-    TenantContext.clearCurrentTenant();
     // Every foreign key to tenants cascades: the delete removes the runs, their timeline and
     // their simulations.
     for (String tenantId : seededTenants) {
@@ -74,7 +71,6 @@ class AutonomousTimeoutSweepTenantTest extends IntegrationTest {
       String simulationOfB = seedRunningSimulation(tenantB);
       String runOfA = seedRunPastItsDeadline(tenantA, simulationOfA);
       String runOfB = seedRunPastItsDeadline(tenantB, simulationOfB);
-      clearAmbientTenant();
 
       // Act
       autonomousTimeoutService.sweep();
@@ -94,7 +90,6 @@ class AutonomousTimeoutSweepTenantTest extends IntegrationTest {
       String simulationOfB = seedRunningSimulation(tenantB);
       String runOfA = seedSilentRun(tenantA, simulationOfA);
       String runOfB = seedSilentRun(tenantB, simulationOfB);
-      clearAmbientTenant();
 
       // Act
       autonomousTimeoutService.sweep();
@@ -106,12 +101,6 @@ class AutonomousTimeoutSweepTenantTest extends IntegrationTest {
   }
 
   // -- assertions --
-
-  private void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.hasCurrentTenant()).isFalse();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
-  }
 
   private void assertSettled(String runId, String tenantId, String simulationId, String runStatus) {
     assertThat(

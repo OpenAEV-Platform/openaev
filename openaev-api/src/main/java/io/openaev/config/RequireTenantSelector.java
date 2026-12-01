@@ -28,4 +28,11 @@ public @interface RequireTenantSelector {
    * feature is off): the endpoint then refuses the caller itself where it needs one tenant.
    */
   boolean refuseAmbiguousCaller() default true;
+
+  /**
+   * Whether a request whose resolved scope holds several tenants, an {@code X-Tenant-Ids} header
+   * naming several of them, is refused (400, {@code TENANT_SINGLE_SCOPE_REQUIRED}). For a write of
+   * a row with no tenant column, whose live update carries the one tenant of the scope.
+   */
+  boolean singleTenant() default false;
 }

@@ -16,11 +16,9 @@ import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.api.groups.dto.TenantGroupCreateInput;
 import io.openaev.architecture.CoversTenantIsolation;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
-import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.GroupRepository;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.service.account.AdminPrivilegeService;
@@ -113,15 +111,6 @@ class DualScopeGroupsActivationTest extends IntegrationTest {
               }
             });
     return groupId;
-  }
-
-  /**
-   * Production's thread-local when a request carries no path tenant: empty, so the default tenant.
-   * The fixtures leave a tenant on the thread, which a MockMvc call would otherwise inherit.
-   */
-  private void givenNoAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-    assertEquals(Tenant.DEFAULT_TENANT_UUID, TenantContext.getCurrentTenant());
   }
 
   private String rawString(String sql, String argument) {
@@ -284,9 +273,6 @@ class DualScopeGroupsActivationTest extends IntegrationTest {
     @Test
     @DisplayName("given_aSearchSelectingAByHeader_should_returnTheTenantGroupsOfAOnly")
     void given_aSearchSelectingAByHeader_should_returnTheTenantGroupsOfAOnly() throws Exception {
-      // Arrange
-      givenNoAmbientTenant();
-
       // Act
       List<String> ids =
           searchedIds(
@@ -306,11 +292,6 @@ class DualScopeGroupsActivationTest extends IntegrationTest {
   @WithMockUser(isAdmin = true)
   @DisplayName("an admin selecting A by header on the plain route")
   class AdminSelectingAByHeader {
-
-    @BeforeEach
-    void selectAByHeader() {
-      givenNoAmbientTenant();
-    }
 
     @Test
     @DisplayName("given_aSearch_should_returnTheTenantGroupsOfAOnly")

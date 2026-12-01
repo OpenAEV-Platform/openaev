@@ -8,7 +8,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.openaev.IntegrationTest;
 import io.openaev.config.cache.TenantMembershipCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
@@ -82,7 +81,6 @@ class UserApiLoginAmbientRolesTest extends IntegrationTest {
       tenantA = tenantHelper.createTenant("login-roles-a").getId();
     } finally {
       SecurityContextHolder.clearContext();
-      TenantContext.clearCurrentTenant();
     }
     member =
         userRepository.save(
@@ -108,7 +106,6 @@ class UserApiLoginAmbientRolesTest extends IntegrationTest {
           () -> tenantRepository.addUserToTenant(member.getId(), tenantId));
       membershipCache.evict(member.getId(), tenantId);
     }
-    TenantContext.clearCurrentTenant();
   }
 
   @AfterAll
@@ -125,7 +122,6 @@ class UserApiLoginAmbientRolesTest extends IntegrationTest {
     jdbc.update("DELETE FROM users_tenants WHERE user_id = ?", member.getId());
     jdbc.update("DELETE FROM users WHERE user_id = ?", member.getId());
     tenantHelper.deleteCommittedTenants(tenantA);
-    TenantContext.clearCurrentTenant();
   }
 
   private Group tenantGroup(String tenantId, Capability capability) {

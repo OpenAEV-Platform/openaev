@@ -11,7 +11,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Document;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Scenario;
@@ -57,13 +56,12 @@ import org.springframework.transaction.annotation.Transactional;
  * The document create and update endpoints resolve the ids a caller supplies (simulations,
  * scenarios, tags) in the same tenant as the document they write.
  *
- * <p>On the non-prefixed route the write tenant comes from {@code X-Tenant-Ids} while the ambient
- * {@link TenantContext} stays on the default tenant. Simulations and scenarios are v2: a lookup of
- * their ids follows the request scope, which holds every tenant the header names, so the update
- * keeps only the parents of the tenant of the document; the create paths are pinned with a header
- * that names the write tenant alone. The links are read from the join tables through plain JDBC,
- * which the statement inspector never rewrites. The assertions hold with the inspector scoping the
- * lookup.
+ * <p>On the non-prefixed route the write tenant comes from {@code X-Tenant-Ids}. Simulations and
+ * scenarios are v2: a lookup of their ids follows the request scope, which holds every tenant the
+ * header names, so the update keeps only the parents of the tenant of the document; the create
+ * paths are pinned with a header that names the write tenant alone. The links are read from the
+ * join tables through plain JDBC, which the statement inspector never rewrites. The assertions hold
+ * with the inspector scoping the lookup.
  */
 @Transactional
 @WithMockUser(isAdmin = true)
@@ -106,11 +104,6 @@ class DocumentWriteAssociationScopeTest extends IntegrationTest {
     tagInDefault = saveTag(Tenant.DEFAULT_TENANT_UUID);
     entityManager.flush();
     entityManager.clear();
-    // Onboarding leaves B on the test thread, and the request thread of the header route carries
-    // none: the ambient tenant must fall back to the default one here, or the header tests run
-    // with B already ambient and the bridge they exist to pin never has anything to do.
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 
   @AfterEach
@@ -123,7 +116,6 @@ class DocumentWriteAssociationScopeTest extends IntegrationTest {
       }
     }
     uploadedObjects.clear();
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested

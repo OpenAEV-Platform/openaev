@@ -12,7 +12,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.LessonsCategory;
 import io.openaev.database.model.Scenario;
@@ -31,7 +30,6 @@ import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -46,10 +44,11 @@ import org.springframework.transaction.annotation.Transactional;
  * The teams of a lessons category are the teams of the category's own tenant, the tenant of its
  * simulation or scenario.
  *
- * <p>On the non-prefixed route {@code X-Tenant-Ids} can name several tenants. The team ids of the
- * body resolve in the tenant of the simulation or scenario alone. The links are read from {@code
- * lessons_categories_teams} through JDBC on the test connection, which the statement inspector does
- * not rewrite.
+ * <p>On the non-prefixed route {@code X-Tenant-Ids} names the tenant of the simulation or scenario,
+ * and a route that writes rows with no tenant column refuses a header naming several tenants. The
+ * team ids of the body resolve in the tenant of the simulation or scenario alone. The links are
+ * read from {@code lessons_categories_teams} through JDBC on the test connection, which the
+ * statement inspector does not rewrite.
  */
 @Transactional
 @WithMockUser(isAdmin = true)
@@ -74,16 +73,12 @@ class LessonsCategoryTeamLinkTenantTest extends IntegrationTest {
 
   @BeforeEach
   void seedBothTenants() throws Exception {
-    // The caller belongs to both tenants, so the header can name both of them.
+    // The caller belongs to both tenants: the foreign team lives in the tenant the header does not
+    // name.
     tenantHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);
     tenantB = tenantHelper.createTenantWithCurrentUser("lessons-team-link-b").getId();
     teamInDefault = saveTeam(Tenant.DEFAULT_TENANT_UUID);
     teamInB = saveTeam(tenantB);
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -104,7 +99,7 @@ class LessonsCategoryTeamLinkTenantTest extends IntegrationTest {
       mvc.perform(
               withBody(
                   put(EXERCISE_URL + exercise + "/lessons_categories/" + category + "/teams")
-                      .header(TENANT_HEADER, Tenant.DEFAULT_TENANT_UUID + "," + tenantB),
+                      .header(TENANT_HEADER, Tenant.DEFAULT_TENANT_UUID),
                   teamInDefault,
                   teamInB))
           .andExpect(status().isOk());
@@ -159,7 +154,7 @@ class LessonsCategoryTeamLinkTenantTest extends IntegrationTest {
       mvc.perform(
               withBody(
                   put(SCENARIO_URI + "/" + scenario + "/lessons_categories/" + category + "/teams")
-                      .header(TENANT_HEADER, Tenant.DEFAULT_TENANT_UUID + "," + tenantB),
+                      .header(TENANT_HEADER, Tenant.DEFAULT_TENANT_UUID),
                   teamInDefault,
                   teamInB))
           .andExpect(status().isOk());
@@ -234,17 +229,12 @@ class LessonsCategoryTeamLinkTenantTest extends IntegrationTest {
     return id;
   }
 
-  /**
-   * Each team carries the tenant the scenario relies on, then the ambient tenant is reset to the
-   * default one the request thread of the header route carries.
-   */
+  /** Each team carries the tenant the scenario relies on. */
   private void armRequest() {
     assertThat(column(entityManager, "SELECT tenant_id FROM teams WHERE team_id = ?", teamInB))
         .containsExactly(tenantB);
     assertThat(
             column(entityManager, "SELECT tenant_id FROM teams WHERE team_id = ?", teamInDefault))
         .containsExactly(Tenant.DEFAULT_TENANT_UUID);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 }

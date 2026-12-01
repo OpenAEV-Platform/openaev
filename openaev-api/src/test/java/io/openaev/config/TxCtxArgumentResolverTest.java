@@ -283,9 +283,9 @@ class TxCtxArgumentResolverTest {
       "an anonymous caller on a tenant-prefixed permitAll() route trusts the path tenant, no"
           + " membership check")
   void anonymousCallerTrustsPathTenant() {
-    // Mirrors the long-standing v1 TenantInterceptor behavior for the same permitAll() routes
-    // (agent installer, phishing tracking, URL-access redirect, player pages...): there is no
-    // caller identity to check tenant membership against, so the path tenant is trusted outright.
+    // The permitAll() routes (agent installer, phishing tracking, URL-access redirect, player
+    // pages...) have no caller identity to check tenant membership against, so the path tenant is
+    // trusted outright.
     // Before this carve-out, membershipCache.findTenantIdsByUserId("anonymous") always returned
     // an empty authorized set, so this always threw TenantAccessDeniedException.
     anonymousCaller();

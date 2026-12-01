@@ -14,12 +14,13 @@ import static org.springframework.util.StringUtils.hasText;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.openaev.context.AmbientTenantBridge;
+import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.Base;
 import io.openaev.database.model.Document;
 import io.openaev.database.model.DualScopeBase;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.TenantBase;
+import io.openaev.database.model.TenantIdBase;
 import io.openaev.service.FileService;
 import jakarta.annotation.Resource;
 import jakarta.persistence.EntityManager;
@@ -55,7 +56,6 @@ public class GenericJsonApiImporter<T extends Base> {
   private final EntityManager entityManager;
   @Resource private final ObjectMapper objectMapper;
   private final FileService fileService;
-  private final AmbientTenantBridge ambientTenantBridge;
 
   /** A related resource of a type {@code types} does not allow is skipped, not built nor bound. */
   @Transactional
@@ -65,6 +65,7 @@ public class GenericJsonApiImporter<T extends Base> {
       Function<T, T> sanityCheck,
       String writeTenantId,
       ImportTypes types) {
+    Objects.requireNonNull(writeTenantId, "writeTenantId must not be null");
     if (doc == null || doc.data() == null) {
       throw new IllegalArgumentException("Data is required to import document");
     }
@@ -74,11 +75,8 @@ public class GenericJsonApiImporter<T extends Base> {
     }
     IncludeOptions options =
         includeOptions == null ? IncludeOptions.of(emptyMap()) : includeOptions;
-    // The built entities are attributed explicitly below, but existing rows are still matched
-    // through the ambient tenant, as are the rows a cascade creates, so the whole import runs with
-    // the ambient tenant aligned on the write tenant: one request, one tenant.
-    return ambientTenantBridge.callInTenant(
-        writeTenantId, () -> importEntity(doc, options, sanityCheck, writeTenantId, types));
+    BaseEvent.attributeRequestEventsTo(writeTenantId, Base.class);
+    return importEntity(doc, options, sanityCheck, writeTenantId, types);
   }
 
   private T importEntity(
@@ -106,7 +104,7 @@ public class GenericJsonApiImporter<T extends Base> {
             types);
     T toPersist = Optional.ofNullable(sanityCheck).map(check -> check.apply(entity)).orElse(entity);
 
-    // An activated table has a non-nullable tenant_id and no TenantBaseListener to fill it, so a
+    // An activated table has a non-nullable tenant_id that nothing fills implicitly, so a
     // row built reflectively here would insert with a null tenant. Attribute every built entity to
     // the resolved write tenant (the request scope), which the bundle has no say in.
     stampTenant(toPersist, writeTenantId);
@@ -237,9 +235,7 @@ public class GenericJsonApiImporter<T extends Base> {
    * set (the imported root) or that was loaded from the database is left untouched.
    */
   private void stampTenant(Object entity, String writeTenantId) {
-    if (writeTenantId != null
-        && entity instanceof TenantBase tenantScoped
-        && tenantScoped.getTenant() == null) {
+    if (entity instanceof TenantBase tenantScoped && tenantScoped.getTenant() == null) {
       tenantScoped.setTenant(new Tenant(writeTenantId));
     }
   }
@@ -327,13 +323,15 @@ public class GenericJsonApiImporter<T extends Base> {
               .toList();
 
       if (!businessIdFields.isEmpty()) {
+        String tenantClause = writeTenantClause(clazz);
         String jpql =
             "SELECT e FROM "
                 + clazz.getSimpleName()
                 + " e WHERE "
                 + businessIdFields.stream()
                     .map(f -> "e." + f.getName() + " = :" + f.getName())
-                    .collect(Collectors.joining(" AND "));
+                    .collect(Collectors.joining(" AND "))
+                + tenantClause;
 
         TypedQuery<T> query = entityManager.createQuery(jpql, clazz);
 
@@ -341,6 +339,9 @@ public class GenericJsonApiImporter<T extends Base> {
           JsonProperty annotation = field.getAnnotation(JsonProperty.class);
           Object value = resource.attributes().get(annotation.value());
           query.setParameter(field.getName(), value);
+        }
+        if (!tenantClause.isEmpty()) {
+          query.setParameter("writeTenantId", writeTenantId);
         }
         List<T> results = query.getResultList();
         if (!results.isEmpty()) {
@@ -557,6 +558,24 @@ public class GenericJsonApiImporter<T extends Base> {
       return entityManager.getReference(clazz, id);
     }
     return existingRowOfWriteTenant(clazz, id, type, ifExistsOnly, writeTenantId);
+  }
+
+  /**
+   * A row found by its business key belongs to the write tenant. A dual-scope row of the platform
+   * (no tenant) is shared and also matches, after the rows of the tenant.
+   */
+  private static String writeTenantClause(Class<?> clazz) {
+    if (TenantBase.class.isAssignableFrom(clazz)) {
+      return " AND e.tenant.id = :writeTenantId";
+    }
+    if (DualScopeBase.class.isAssignableFrom(clazz)) {
+      return " AND (e.tenant.id = :writeTenantId OR e.tenant IS NULL)"
+          + " ORDER BY CASE WHEN e.tenant IS NULL THEN 1 ELSE 0 END";
+    }
+    if (TenantIdBase.class.isAssignableFrom(clazz)) {
+      return " AND e.tenantId = :writeTenantId";
+    }
+    return "";
   }
 
   private static boolean isTenantScoped(Class<?> clazz) {

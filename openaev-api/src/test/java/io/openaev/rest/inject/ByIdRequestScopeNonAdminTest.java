@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
  * a caller who is not a platform admin: a tenant member holding every tenant-scoped capability (the
  * standing a tenant's own top role has on its assessment resources), and a plain member holding a
  * grant on one resource of their own tenant only. Both are exercised on the tenant route, where the
- * ambient tenant used by capability and grant resolution matches the path tenant.
+ * tenant used by capability and grant resolution is the path tenant.
  */
 @WithMockUser
 @DisplayName("Atomic testing and inject by-id access for a caller who is not a platform admin")
@@ -318,7 +318,7 @@ class ByIdRequestScopeNonAdminTest extends ByIdRequestScopeNonAdminTestBase {
     @DisplayName(
         "given an exercise and inject of the caller's own, non-default tenant named by the"
             + " selector, the update succeeds on the non-prefixed route: requireInjectBelongsToExercise"
-            + " does not run under the ambient (default) tenant instead of the selected one")
+            + " resolves the selected tenant, not the default one")
     void given_ownNonDefaultTenantExerciseAndInject_should_beUpdatedOnNonPrefixedRoute()
         throws Exception {
       // Arrange: admin bypasses AccessControlAspect's own grant/capability resolution entirely, so

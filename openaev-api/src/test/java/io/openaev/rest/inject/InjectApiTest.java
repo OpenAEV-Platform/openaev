@@ -54,6 +54,7 @@ import io.openaev.service.inject.BatchingInjectStatusService;
 import io.openaev.service.queue.BatchQueueService;
 import io.openaev.service.scenario.ScenarioService;
 import io.openaev.telemetry.metric_collectors.CredentialMetricCollector;
+import io.openaev.utils.InjectUtils;
 import io.openaev.utils.TargetType;
 import io.openaev.utils.fixtures.*;
 import io.openaev.utils.fixtures.composers.*;
@@ -581,7 +582,7 @@ class InjectApiTest extends IntegrationTest {
 
     injectForScenario1.setInjectorContract(
         injectorContractFixture.getWellKnownSingleEmailContract());
-    injectForScenario1.setScenario(SCENARIO);
+    InjectUtils.attachToScenario(injectForScenario1, SCENARIO);
     Inject createdInject = injectRepository.save(injectForScenario1);
 
     InjectDocument injectDocument4 = new InjectDocument();
@@ -787,7 +788,8 @@ class InjectApiTest extends IntegrationTest {
     injectInput.setTitle("Test inject");
     injectInput.setDependsDuration(0L);
     InjectorContract emailContract = injectorContractFixture.getWellKnownSingleEmailContract();
-    Inject inject = injectInput.toInject(emailContract, emailContract.getFirstInjector());
+    Inject inject =
+        injectInput.toInject(EXERCISE.getTenant(), emailContract, emailContract.getFirstInjector());
     inject.setExercise(EXERCISE);
     Inject savedInject = injectRepository.save(inject);
 
@@ -1021,14 +1023,14 @@ class InjectApiTest extends IntegrationTest {
     injectForExercise1.setCreatedAt(Instant.now());
     injectForExercise1.setUpdatedAt(Instant.now());
     injectForExercise1.setDependsDuration(1L);
-    injectForExercise1.setExercise(EXERCISE);
+    InjectUtils.attachToExercise(injectForExercise1, EXERCISE);
 
     Inject injectForExercise2 = new Inject();
     injectForExercise2.setTitle("Inject for exercise 2");
     injectForExercise2.setCreatedAt(Instant.now());
     injectForExercise2.setUpdatedAt(Instant.now());
     injectForExercise2.setDependsDuration(2L);
-    injectForExercise2.setExercise(EXERCISE);
+    InjectUtils.attachToExercise(injectForExercise2, EXERCISE);
 
     Inject createdInject1 = injectRepository.save(injectForExercise1);
     Inject createdInject2 = injectRepository.save(injectForExercise2);

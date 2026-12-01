@@ -13,7 +13,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Document;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Tenant;
@@ -27,7 +26,6 @@ import io.openaev.utils.fixtures.InjectorContractFixture;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -41,14 +39,12 @@ import org.springframework.transaction.annotation.Transactional;
  * A simulation inject resolves the document ids of a create or an edit within its own tenant, never
  * within the wider scope of the request that carries them.
  *
- * <p>The simulation and the inject live in the default tenant, the one the ambient thread-local
- * falls back to. On the non-prefixed route {@code X-Tenant-Ids} can name several tenants, and these
- * edits carry no tenant selector, so the request scope holds all of them. A document id of another
- * tenant is treated like an unknown one: on create that already answers 404 (the same as a wholly
- * unknown id); on edit it is silently skipped (the same as any other unknown id on that endpoint),
- * so only the document(s) resolving inside the inject's own tenant get linked. The links are read
- * through {@code injects_documents} on the test connection, which the statement inspector does not
- * rewrite.
+ * <p>The simulation and the inject live in the default tenant. On the non-prefixed route {@code
+ * X-Tenant-Ids} can name several tenants, and these edits carry no tenant selector, so the request
+ * scope holds all of them. A document id of another tenant is treated like an unknown one: on
+ * create and on edit that answers 404, the same as a wholly unknown id, and nothing is linked. The
+ * links are read through {@code injects_documents} on the test connection, which the statement
+ * inspector does not rewrite.
  */
 @Transactional
 @WithMockUser(isAdmin = true)
@@ -85,13 +81,7 @@ class InjectDocumentLinkTenantTest extends IntegrationTest {
     documentInOther = saveDocument(otherTenant);
     documentInDefault = saveDocument(Tenant.DEFAULT_TENANT_UUID);
 
-    TenantContext.clearCurrentTenant();
     injectorContract = injectorContractFixture.getWellKnownSingleEmailContract().getId();
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -122,9 +112,8 @@ class InjectDocumentLinkTenantTest extends IntegrationTest {
     @Test
     @DisplayName(
         "given a simulation inject of the default tenant when it is edited with a document of"
-            + " each tenant then only the document of the default tenant is linked")
-    void given_bodyNamingBothTenants_should_linkOnlyTheDefaultTenantDocument_onUpdateInject()
-        throws Exception {
+            + " each tenant then the edit is refused and nothing is linked")
+    void given_bodyNamingBothTenants_should_refuseTheEdit_onUpdateInject() throws Exception {
       // -- Arrange --
       armRequest();
       String injectId = createInject();
@@ -138,12 +127,7 @@ class InjectDocumentLinkTenantTest extends IntegrationTest {
                   .contentType(MediaType.APPLICATION_JSON)
                   .content(asJsonString(input))
                   .with(csrf()))
-          .andExpect(status().isOk());
-
-      // -- Assert --
-      assertThat(column(entityManager, INJECT_DOCUMENTS, injectId))
-          .as("documents linked: kept %s, dropped %s", documentInDefault, documentInOther)
-          .containsExactly(documentInDefault);
+          .andExpect(status().isNotFound());
     }
   }
 
@@ -154,8 +138,8 @@ class InjectDocumentLinkTenantTest extends IntegrationTest {
     @Test
     @DisplayName(
         "given a simulation inject of the default tenant when the body under its path names the"
-            + " document of the other tenant then none is linked")
-    void given_bodyNamingTheOtherTenant_should_linkNothing() throws Exception {
+            + " document of the other tenant then the edit is refused")
+    void given_bodyNamingTheOtherTenant_should_refuseTheEdit() throws Exception {
       // -- Arrange --
       armRequest();
       String injectId = createInject();
@@ -172,10 +156,7 @@ class InjectDocumentLinkTenantTest extends IntegrationTest {
                   .contentType(MediaType.APPLICATION_JSON)
                   .content(asJsonString(input))
                   .with(csrf()))
-          .andExpect(status().isOk());
-
-      // -- Assert --
-      assertThat(column(entityManager, INJECT_DOCUMENTS, injectId)).isEmpty();
+          .andExpect(status().isNotFound());
     }
 
     @Test
@@ -251,10 +232,7 @@ class InjectDocumentLinkTenantTest extends IntegrationTest {
     return documentRepository.save(document).getId();
   }
 
-  /**
-   * Each seeded row carries the tenant the simulation relies on, then the ambient tenant is reset
-   * to the default one the request thread of the header route carries.
-   */
+  /** Each seeded row carries the tenant the simulation relies on. */
   private void armRequest() {
     assertThat(
             column(
@@ -266,7 +244,5 @@ class InjectDocumentLinkTenantTest extends IntegrationTest {
             column(
                 entityManager, "SELECT tenant_id FROM exercises WHERE exercise_id = ?", exercise))
         .containsExactly(Tenant.DEFAULT_TENANT_UUID);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 }

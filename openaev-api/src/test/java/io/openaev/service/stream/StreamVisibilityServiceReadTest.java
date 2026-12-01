@@ -6,10 +6,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.MarkingDefinition;
+import io.openaev.database.model.Tenant;
 import io.openaev.utils.fixtures.AgentFixture;
 import io.openaev.utils.fixtures.EndpointFixture;
 import io.openaev.utils.fixtures.composers.AgentComposer;
@@ -40,7 +40,7 @@ class StreamVisibilityServiceReadTest extends IntegrationTest {
   @DisplayName("given marked and unmarked assets should read their markings, through an agent too")
   void given_assetsAndAgents_should_readTheirMarkings() {
     // Arrange
-    String tenantId = TenantContext.getCurrentTenant();
+    String tenantId = Tenant.DEFAULT_TENANT_UUID;
     AgentComposer.Composer agent = agentComposer.forAgent(AgentFixture.createDefaultAgentService());
     String marked =
         endpointComposer

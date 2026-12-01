@@ -20,7 +20,6 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.config.OpenAEVConfig;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.CollectorRepository;
 import io.openaev.database.repository.DocumentRepository;
@@ -94,8 +93,8 @@ class PayloadApiTest extends IntegrationTest {
   @BeforeEach
   void beforeEach() throws Exception {
     builtinConnectorRegistration.register(
-        openaevInjectorIntegrationFactory, TenantContext.getCurrentTenant());
-    managerFactory.getManager(TenantContext.getCurrentTenant()).monitorIntegrations();
+        openaevInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
+    managerFactory.getManager(Tenant.DEFAULT_TENANT_UUID).monitorIntegrations();
   }
 
   /**
@@ -498,7 +497,7 @@ class PayloadApiTest extends IntegrationTest {
       // real document here rather than an arbitrary string.
       Document document = DocumentFixture.getDocumentJpeg();
       document.setName("payload-argument-type-" + UUID.randomUUID());
-      document.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+      document.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
       String documentId = documentRepository.save(document).getId();
       PayloadCreateInput input =
           PayloadInputFixture.createDefaultPayloadCreateInputForCommandLine(
@@ -1333,38 +1332,27 @@ class PayloadApiTest extends IntegrationTest {
     payloadUpsertInput2.setCollector(collectorId);
     payloadUpsertInput2.setExternalId("7a1ecc3c-3201-45cb-9a93-58405c0a680d");
 
-    // The upsert endpoint is not tenant-prefixed, so it carries no ambient tenant for the write
-    // (the known header-route gap for a table not yet activated, D29). Name it explicitly rather
-    // than let the write fail closed.
-    io.openaev.context.TenantContext.setCurrentTenant(
-        io.openaev.database.model.Tenant.DEFAULT_TENANT_UUID);
-    String upsertedPayload1;
-    String upsertedPayload2;
-    try {
-      upsertedPayload1 =
-          mvc.perform(
-                  post(PAYLOAD_URI + "/upsert")
-                      .contentType(MediaType.APPLICATION_JSON)
-                      .content(asJsonString(payloadUpsertInput1))
-                      .with(csrf()))
-              .andExpect(status().is2xxSuccessful())
-              .andReturn()
-              .getResponse()
-              .getContentAsString();
+    String upsertedPayload1 =
+        mvc.perform(
+                post(PAYLOAD_URI + "/upsert")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(asJsonString(payloadUpsertInput1))
+                    .with(csrf()))
+            .andExpect(status().is2xxSuccessful())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
 
-      upsertedPayload2 =
-          mvc.perform(
-                  post(PAYLOAD_URI + "/upsert")
-                      .contentType(MediaType.APPLICATION_JSON)
-                      .content(asJsonString(payloadUpsertInput2))
-                      .with(csrf()))
-              .andExpect(status().is2xxSuccessful())
-              .andReturn()
-              .getResponse()
-              .getContentAsString();
-    } finally {
-      io.openaev.context.TenantContext.clearCurrentTenant();
-    }
+    String upsertedPayload2 =
+        mvc.perform(
+                post(PAYLOAD_URI + "/upsert")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(asJsonString(payloadUpsertInput2))
+                    .with(csrf()))
+            .andExpect(status().is2xxSuccessful())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
     String payloadId1 = JsonPath.read(upsertedPayload1, "$.payload_id");
     String payloadId2 = JsonPath.read(upsertedPayload2, "$.payload_id");
 

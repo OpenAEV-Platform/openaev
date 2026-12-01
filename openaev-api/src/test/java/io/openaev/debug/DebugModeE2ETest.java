@@ -9,6 +9,7 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import io.openaev.IntegrationTest;
+import io.openaev.database.model.Tenant;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -43,6 +44,8 @@ import org.springframework.test.web.servlet.MockMvc;
     })
 @DisplayName("Debug mode end-to-end (real context, real PostgreSQL)")
 class DebugModeE2ETest extends IntegrationTest {
+
+  private static final String TENANT_IDS_HEADER = "X-Tenant-Ids";
 
   @Autowired private MockMvc mvc;
   @Autowired private DataSource dataSource;
@@ -89,7 +92,8 @@ class DebugModeE2ETest extends IntegrationTest {
   void requestSucceedsAndLogsAreCorrelated() throws Exception {
     appender.list.clear();
 
-    mvc.perform(get(TAG_URI)).andExpect(status().isOk());
+    mvc.perform(get(TAG_URI).header(TENANT_IDS_HEADER, Tenant.DEFAULT_TENANT_UUID))
+        .andExpect(status().isOk());
 
     List<ILoggingEvent> events = new ArrayList<>(appender.list);
     List<ILoggingEvent> correlated =
@@ -118,10 +122,27 @@ class DebugModeE2ETest extends IntegrationTest {
                 "io.openaev.debug.orm".equals(e.getLoggerName())
                     && e.getFormattedMessage().contains("queries"));
 
-    // Request log lines (controller-time app + SQL) are tagged with the tenant in the MDC.
+    // Request log lines (controller-time app + SQL) are tagged with the tenant the request names.
     assertThat(correlated)
         .as("request log lines are tagged with the tenant")
-        .anyMatch(e -> e.getMDCPropertyMap().get("tenant") != null);
+        .anyMatch(e -> Tenant.DEFAULT_TENANT_UUID.equals(e.getMDCPropertyMap().get("tenant")));
+  }
+
+  @Test
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+  @DisplayName("a request that names no tenant carries no tenant tag")
+  void given_requestNamingNoTenant_should_carryNoTenantTag() throws Exception {
+    appender.list.clear();
+
+    mvc.perform(get(TAG_URI)).andExpect(status().isOk());
+
+    List<ILoggingEvent> events = new ArrayList<>(appender.list);
+    assertThat(events)
+        .as("the request produced log lines")
+        .anyMatch(e -> e.getMDCPropertyMap().get("traceId") != null);
+    assertThat(events)
+        .as("no log line of the request is tagged with a tenant")
+        .allMatch(e -> e.getMDCPropertyMap().get("tenant") == null);
   }
 
   @Test

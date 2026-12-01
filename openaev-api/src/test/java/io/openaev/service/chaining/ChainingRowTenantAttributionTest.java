@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.openaev.IntegrationTest;
 import io.openaev.api.chaining.dto.ConditionCreateInput;
 import io.openaev.api.chaining.dto.EventInput;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Condition;
 import io.openaev.database.model.ConditionType;
 import io.openaev.database.model.Exercise;
@@ -40,7 +39,6 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -50,13 +48,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Every chaining row takes its tenant from its parent row, never from the tenant thread-local nor
- * from the transaction's tenant scope. None of these other sources can pass for the right answer:
- * the thread-local is set to a tenant of its own throughout, the default-tenant fallback is another
- * tenant, and a test that has to read the owner's rows runs in a scope of three tenants with the
- * owner in the middle, so neither the whole scope nor its first or last entry can match the owner.
- * The other tests run in the default tenant's scope. No scope ever includes the thread-local's
- * tenant.
+ * Every chaining row takes its tenant from its parent row, never from the transaction's tenant
+ * scope. None of these other sources can pass for the right answer: the default-tenant fallback is
+ * another tenant, and a test that has to read the owner's rows runs in a scope of three tenants
+ * with the owner in the middle, so neither the whole scope nor its first or last entry can match
+ * the owner. The other tests run in the default tenant's scope.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Transactional
@@ -90,19 +86,12 @@ class ChainingRowTenantAttributionTest extends IntegrationTest {
     simulationTenant = persistTenant("chaining-simulation");
     scenarioTenant = persistTenant("chaining-scenario");
     bystanderTenant = persistTenant("chaining-bystander");
-    Tenant threadTenant = persistTenant("chaining-thread");
     simulation = ExerciseFixture.createDefaultExercise();
     simulation.setTenant(simulationTenant);
     exerciseComposer.forExercise(simulation).persist();
     scenario = ScenarioFixture.getScenario();
     scenario.setTenant(scenarioTenant);
     scenarioComposer.forScenario(scenario).persist();
-    TenantContext.setCurrentTenant(threadTenant.getId());
-  }
-
-  @AfterEach
-  void clearThreadLocal() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested

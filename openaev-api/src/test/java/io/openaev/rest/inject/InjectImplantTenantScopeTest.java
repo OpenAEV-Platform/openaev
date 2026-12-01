@@ -26,13 +26,21 @@ import io.openaev.aop.audit_log.AuditEvent;
 import io.openaev.aop.audit_log.AuditLogger;
 import io.openaev.aop.lock.Lock;
 import io.openaev.aop.lock.LockResourceType;
+import io.openaev.collectors.expectations_expiration_manager.config.ExpectationsExpirationManagerConfig;
 import io.openaev.config.ShutdownService;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
+import io.openaev.database.audit.BaseEvent;
+import io.openaev.database.model.Agent;
+import io.openaev.database.model.BaseInjectExpectation;
 import io.openaev.database.model.Capability;
+import io.openaev.database.model.Collector;
 import io.openaev.database.model.EventType;
+import io.openaev.database.model.InjectExpectationResult;
+import io.openaev.database.model.Injector;
 import io.openaev.database.model.Tenant;
+import io.openaev.database.model.VulnerabilityInjectExpectation;
+import io.openaev.database.repository.CollectorRepository;
 import io.openaev.rest.exception.ForbiddenException;
 import io.openaev.rest.inject.form.InjectExecutionAction;
 import io.openaev.rest.inject.form.InjectExecutionCallback;
@@ -43,8 +51,10 @@ import io.openaev.service.LogService;
 import io.openaev.service.queue.BatchQueueService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.AgentFixture;
+import io.openaev.utils.fixtures.CollectorFixture;
 import io.openaev.utils.fixtures.DomainFixture;
 import io.openaev.utils.fixtures.EndpointFixture;
+import io.openaev.utils.fixtures.InjectExpectationFixture;
 import io.openaev.utils.fixtures.InjectFixture;
 import io.openaev.utils.fixtures.InjectStatusFixture;
 import io.openaev.utils.fixtures.InjectorContractFixture;
@@ -54,12 +64,14 @@ import io.openaev.utils.fixtures.composers.AgentComposer;
 import io.openaev.utils.fixtures.composers.DomainComposer;
 import io.openaev.utils.fixtures.composers.EndpointComposer;
 import io.openaev.utils.fixtures.composers.InjectComposer;
+import io.openaev.utils.fixtures.composers.InjectExpectationComposer;
 import io.openaev.utils.fixtures.composers.InjectStatusComposer;
 import io.openaev.utils.fixtures.composers.InjectorContractComposer;
 import io.openaev.utils.fixtures.composers.PayloadComposer;
 import io.openaev.utils.fixtures.tenants.TenantFixture;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utilstest.KeepRabbit;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -95,6 +107,8 @@ import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -114,6 +128,7 @@ import org.springframework.transaction.annotation.Transactional;
  * and read back with plain SQL, the way production sees them.
  */
 @KeepRabbit
+@RecordApplicationEvents
 @Import(InjectImplantTenantScopeTest.LockHolderConfig.class)
 @DisplayName("Implant inject endpoints load the inject in the request's tenant scope")
 class InjectImplantTenantScopeTest extends IntegrationTest {
@@ -121,6 +136,12 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
   private enum Endpoint {
     CALLBACK,
     EXECUTABLE_PAYLOAD
+  }
+
+  /** The callbacks of an injector and of an implant that write expectations. */
+  private enum EventWriter {
+    LEGACY_CALLBACK,
+    AGENT_CALLBACK
   }
 
   private enum Route {
@@ -149,6 +170,9 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
   private record Seeded(String agentId, String injectId, String endpointId) {}
 
   @Autowired private MockMvc mvc;
+  @Autowired private CollectorRepository collectorRepository;
+  @Autowired private ApplicationEvents applicationEvents;
+  @Autowired private InjectExpectationComposer injectExpectationComposer;
   @Autowired private LockHolder lockHolder;
   @Autowired private DataSource dataSource;
   @Autowired private TenantIsolationTestHelper tenantHelper;
@@ -176,18 +200,16 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
   @AfterEach
   void restoreTheQueue() {
     injectExecutionCallbackService.setInjectTraceQueueService(savedQueueService);
-    TenantContext.clearCurrentTenant();
   }
 
   /**
    * The agent of a non-default tenant calls with its tenant's service-account token: the {@code
    * AGENT_RUNTIME_ACCESS} capability in that tenant, and no other membership. The capability is
-   * checked in the ambient tenant, which only the prefixed route sets, so that is the route it
-   * calls (the command line the platform builds carries {@code --tenant-id}).
+   * checked in the tenants of the request scope, which is that tenant on every route.
    */
   @Nested
   @WithMockUser
-  @DisplayName("An agent of a non-default tenant, on the prefixed route")
+  @DisplayName("An agent of a non-default tenant")
   class NonDefaultTenant {
 
     /** The tenant of the agent's service account: the caller's only membership. */
@@ -220,7 +242,7 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
     void given_agentAndInjectOfTheCallersTenant_should_beServed(Endpoint endpoint)
         throws Exception {
       // Arrange
-      Seeded seeded = inTenant(memberTenant, InjectImplantTenantScopeTest.this::seed);
+      Seeded seeded = inTenant(memberTenant, () -> seed(memberTenant));
 
       // Act
       ResultActions result = perform(endpoint, Route.PREFIXED, memberTenant, seeded);
@@ -237,7 +259,7 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
         Endpoint endpoint) throws Exception {
       // Arrange: the agent and its asset are in the caller's tenant, so the agent-to-inject check
       // alone lets the request through; only the inject is in another tenant.
-      Seeded seeded = inTenant(otherTenant, InjectImplantTenantScopeTest.this::seed);
+      Seeded seeded = inTenant(otherTenant, () -> seed(otherTenant));
       moveAgentAndAssetTo(seeded, memberTenant);
 
       // Act
@@ -254,7 +276,7 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
     void given_agentAndInjectOfAnotherTenant_should_refuseAndWriteNothing(Endpoint endpoint)
         throws Exception {
       // Arrange
-      Seeded seeded = inTenant(otherTenant, InjectImplantTenantScopeTest.this::seed);
+      Seeded seeded = inTenant(otherTenant, () -> seed(otherTenant));
 
       // Act
       ResultActions result = perform(endpoint, Route.PREFIXED, memberTenant, seeded);
@@ -272,7 +294,7 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
         throws Exception {
       // Arrange: the agent is the caller's, one inject belongs to another tenant, one does not
       // exist
-      Seeded foreign = inTenant(otherTenant, InjectImplantTenantScopeTest.this::seed);
+      Seeded foreign = inTenant(otherTenant, () -> seed(otherTenant));
       moveAgentAndAssetTo(foreign, memberTenant);
       Seeded unknown = new Seeded(foreign.agentId(), UUID.randomUUID().toString(), null);
       int tracesBefore = executionTraceCount();
@@ -290,19 +312,19 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
 
     @ParameterizedTest(name = "{0} on {1}")
     @MethodSource(UNPREFIXED_CALLS)
-    @DisplayName("is refused on a route that sets no ambient tenant")
-    void given_nonPrefixedRoute_should_refuseAnAgentOfANonDefaultTenant(
+    @DisplayName("is served on the non-prefixed route for an inject of its own tenant")
+    void given_nonPrefixedRoute_should_serveAnAgentOfANonDefaultTenant(
         Endpoint endpoint, Route route) throws Exception {
-      // Arrange: the capability is held in the caller's tenant, and the ambient tenant of this
-      // route is the default one.
-      Seeded seeded = inTenant(memberTenant, InjectImplantTenantScopeTest.this::seed);
+      // Arrange: the capability is held in the caller's tenant only, and the thread of this route
+      // carries no tenant.
+      Seeded seeded = inTenant(memberTenant, () -> seed(memberTenant));
 
       // Act
       ResultActions result = perform(endpoint, route, memberTenant, seeded);
 
       // Assert
-      result.andExpect(status().isForbidden());
-      assertThat(executionTraceCount(seeded.injectId())).isZero();
+      result.andExpect(status().is2xxSuccessful());
+      assertThat(executionTraceCount(seeded.injectId())).isPositive();
     }
   }
 
@@ -341,7 +363,7 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
     void given_injectOfAnotherTenantTargetingTheCallersAgent_should_refuseAndWriteNothing(
         Endpoint endpoint, Route route) throws Exception {
       // Arrange
-      Seeded seeded = inTenant(otherTenant, InjectImplantTenantScopeTest.this::seed);
+      Seeded seeded = inTenant(otherTenant, () -> seed(otherTenant));
       moveAgentAndAssetTo(seeded, Tenant.DEFAULT_TENANT_UUID);
       moved.add(seeded);
 
@@ -373,7 +395,7 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
     void given_agentAndInjectOfTheDefaultTenant_should_beServed(Endpoint endpoint, Route route)
         throws Exception {
       // Arrange
-      Seeded seeded = seed();
+      Seeded seeded = seed(Tenant.DEFAULT_TENANT_UUID);
       entityManager.flush();
       entityManager.clear();
 
@@ -389,10 +411,8 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
 
   /**
    * A caller that holds the runtime capability in two tenants (A and B), with no capability in the
-   * default tenant. Only the prefixed route lets it past {@code @AccessControl}: the non-prefixed
-   * route checks the capability in the ambient tenant, which is the default one, before it looks at
-   * the scope. The scope on the prefixed route is the path tenant, never the union of the
-   * memberships.
+   * default tenant. The capability is checked in the tenants of the request scope: the path tenant
+   * on the prefixed route, the memberships or the tenants the selector names on the other one.
    */
   @Nested
   @WithMockUser
@@ -428,7 +448,7 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
     void given_prefixedRouteOfOneMembership_should_serveAnInjectOfThatTenant(Endpoint endpoint)
         throws Exception {
       // Arrange
-      Seeded seeded = inTenant(tenantB, InjectImplantTenantScopeTest.this::seed);
+      Seeded seeded = inTenant(tenantB, () -> seed(tenantB));
 
       // Act
       ResultActions result = perform(endpoint, Route.PREFIXED, tenantB, seeded);
@@ -446,7 +466,7 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
       // Arrange: the agent and its asset are in the path tenant, so only the inject is outside it.
       // "A" is a tenant the caller belongs to, "C" one it does not.
       String injectTenant = "A".equals(otherTenant) ? tenantA : tenantC;
-      Seeded seeded = inTenant(injectTenant, InjectImplantTenantScopeTest.this::seed);
+      Seeded seeded = inTenant(injectTenant, () -> seed(injectTenant));
       moveAgentAndAssetTo(seeded, tenantB);
 
       // Act
@@ -459,25 +479,25 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
 
     @ParameterizedTest(name = "{0} on {1}")
     @MethodSource(UNPREFIXED_CALLS)
-    @DisplayName("is refused on a route that sets no ambient tenant, even for its own tenant")
-    void given_nonPrefixedRoute_should_refuseBeforeTheScopeIsRead(Endpoint endpoint, Route route)
-        throws Exception {
+    @DisplayName("is served on the non-prefixed route for an inject of one of its tenants")
+    void given_nonPrefixedRoute_should_serveAnInjectOfOneOfItsTenants(
+        Endpoint endpoint, Route route) throws Exception {
       // Arrange
-      Seeded seeded = inTenant(tenantB, InjectImplantTenantScopeTest.this::seed);
+      Seeded seeded = inTenant(tenantB, () -> seed(tenantB));
 
       // Act
       ResultActions result = perform(endpoint, route, tenantB, seeded);
 
       // Assert
-      result.andExpect(status().isForbidden());
-      assertThat(executionTraceCount(seeded.injectId())).isZero();
+      result.andExpect(status().is2xxSuccessful());
+      assertThat(executionTraceCount(seeded.injectId())).isPositive();
     }
   }
 
   /**
-   * The same caller with the capability in the default tenant too: the ambient tenant of the
-   * non-prefixed route then passes the capability check, and the scope is the whole membership set
-   * (no selector) or the tenant {@code X-Tenant-Ids} names.
+   * The same caller with the capability in the default tenant too: the scope of the non-prefixed
+   * route is the whole membership set (no selector) or the tenant {@code X-Tenant-Ids} names, and
+   * the capability holds in each of them.
    */
   @Nested
   @WithMockUser
@@ -549,7 +569,7 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
     void given_noSelector_should_serveAnInjectOfAMembershipTenant(Endpoint endpoint)
         throws Exception {
       // Arrange
-      Seeded seeded = inTenant(tenantB, InjectImplantTenantScopeTest.this::seed);
+      Seeded seeded = inTenant(tenantB, () -> seed(tenantB));
 
       // Act
       ResultActions result = perform(endpoint, Route.NON_PREFIXED, tenantB, seeded);
@@ -565,7 +585,7 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
     void given_noSelector_should_refuseAnInjectOfAForeignTenant(Endpoint endpoint)
         throws Exception {
       // Arrange: the agent and its asset are in a membership tenant, so only the inject is foreign.
-      Seeded seeded = inTenant(tenantC, InjectImplantTenantScopeTest.this::seed);
+      Seeded seeded = inTenant(tenantC, () -> seed(tenantC));
       moveAgentAndAssetTo(seeded, tenantB);
 
       // Act
@@ -582,7 +602,7 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
     void given_selectorOfOneTenant_should_refuseAnInjectOfAnotherMembershipTenant(Endpoint endpoint)
         throws Exception {
       // Arrange: both tenants are memberships of the caller, the selector narrows the scope to A.
-      Seeded seeded = inTenant(tenantB, InjectImplantTenantScopeTest.this::seed);
+      Seeded seeded = inTenant(tenantB, () -> seed(tenantB));
       moveAgentAndAssetTo(seeded, tenantA);
 
       // Act
@@ -599,7 +619,7 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
     void given_selectorOfTwoTenants_should_serveAnInjectOfOneOfThem(Endpoint endpoint)
         throws Exception {
       // Arrange
-      Seeded seeded = inTenant(tenantB, InjectImplantTenantScopeTest.this::seed);
+      Seeded seeded = inTenant(tenantB, () -> seed(tenantB));
 
       // Act
       ResultActions result =
@@ -616,7 +636,7 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
     void given_selectorOfTwoTenants_should_refuseAnInjectOfAThirdTenant(Endpoint endpoint)
         throws Exception {
       // Arrange: the agent and its asset are in a selected tenant, so only the inject is outside.
-      Seeded seeded = inTenant(tenantC, InjectImplantTenantScopeTest.this::seed);
+      Seeded seeded = inTenant(tenantC, () -> seed(tenantC));
       moveAgentAndAssetTo(seeded, tenantB);
 
       // Act
@@ -626,6 +646,57 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
       // Assert
       assertAgentAccessDenied(result);
       assertThat(executionTraceCount(seeded.injectId())).isZero();
+    }
+  }
+
+  /**
+   * The implant and injector writes that name no tenant in their path run under the scope of every
+   * tenant of the caller. The rows they write that have no tenant column (a re-scored expectation
+   * and its result line) take the tenant of their parent inject on the stream, the way the inject
+   * does.
+   */
+  @Nested
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+  @DisplayName("A caller of the default tenant and of two others, with no selector")
+  class EventsOfTheImplantWrites {
+
+    private String tenantA;
+    private String tenantB;
+
+    @BeforeEach
+    void createTenants() throws Exception {
+      tenantA = tenantHelper.createTenantWithCurrentUser("implant-event-a").getId();
+      tenantB = tenantHelper.createTenantWithCurrentUser("implant-event-b").getId();
+    }
+
+    @AfterEach
+    void deleteTenants() {
+      tenantHelper.deleteCommittedTenants(tenantA, tenantB);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(EventWriter.class)
+    @DisplayName("has every event of the request attributed to the tenant of the inject")
+    void given_noSelector_should_attributeEveryEventToTheTenantOfTheInject(EventWriter writer)
+        throws Exception {
+      // Arrange: the scope of the request holds three tenants, the inject belongs to one of them
+      Seeded seeded = inTenant(tenantB, () -> seed(tenantB, true));
+      applicationEvents.clear();
+
+      // Act
+      performEventWriter(writer, seeded).andExpect(status().is2xxSuccessful());
+
+      // Assert
+      List<BaseEvent> events = applicationEvents.stream(BaseEvent.class).toList();
+      assertThat(events)
+          .anyMatch(event -> event.getInstance() instanceof VulnerabilityInjectExpectation);
+      assertThat(events).anyMatch(event -> event.getInstance() instanceof InjectExpectationResult);
+      assertThat(events)
+          .allSatisfy(
+              event -> {
+                assertThat(event.getTenantId()).isEqualTo(tenantB);
+                assertThat(event.isTenantAttributed()).isTrue();
+              });
     }
   }
 
@@ -756,7 +827,7 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
     void given_injectOfTheDefaultTenant_should_refuseAtTheGateAndWriteNothing(Endpoint endpoint)
         throws Exception {
       // Arrange
-      Seeded seeded = seed();
+      Seeded seeded = seed(Tenant.DEFAULT_TENANT_UUID);
       entityManager.flush();
       entityManager.clear();
 
@@ -801,7 +872,7 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
     void given_injectOfAnotherTenant_should_refuseAtTheGateAndWriteNothing(Endpoint endpoint)
         throws Exception {
       // Arrange
-      Seeded seeded = inTenant(otherTenant, InjectImplantTenantScopeTest.this::seed);
+      Seeded seeded = inTenant(otherTenant, () -> seed(otherTenant));
 
       // Act
       ResultActions result =
@@ -864,7 +935,7 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
     @DisplayName("is emitted before the commit: a failing transport leaves nothing of the callback")
     void given_failingAuditTransport_should_commitNothingOfTheCallback() throws Exception {
       // Arrange
-      Seeded seeded = inTenant(memberTenant, InjectImplantTenantScopeTest.this::seed);
+      Seeded seeded = inTenant(memberTenant, () -> seed(memberTenant));
 
       // Act
       ResultActions result = perform(Endpoint.CALLBACK, Route.PREFIXED, memberTenant, seeded);
@@ -915,7 +986,7 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
     @DisplayName("is waited for by a refused callback, which is then answered 403")
     void given_injectOutsideTheScope_should_refuseOnceTheLockIsReleased() throws Exception {
       // Arrange: another thread holds the lock of the inject until the test releases it
-      Seeded seeded = inTenant(otherTenant, InjectImplantTenantScopeTest.this::seed);
+      Seeded seeded = inTenant(otherTenant, () -> seed(otherTenant));
       moveAgentAndAssetTo(seeded, memberTenant);
 
       // Act + Assert: the gate runs under the lock, so the refusal comes once it is released
@@ -933,10 +1004,10 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
     @DisplayName("is taken by a served callback")
     void given_injectInTheScope_should_waitForTheLockOfTheInject() throws Exception {
       // Arrange
-      Seeded seeded = inTenant(memberTenant, InjectImplantTenantScopeTest.this::seed);
+      Seeded seeded = inTenant(memberTenant, () -> seed(memberTenant));
       // A first callback, on another inject, loads the classes and caches the held one will use,
       // so that only the lock can keep the next one from completing within the short wait
-      Seeded warmUp = inTenant(memberTenant, InjectImplantTenantScopeTest.this::seed);
+      Seeded warmUp = inTenant(memberTenant, () -> seed(memberTenant));
       perform(Endpoint.CALLBACK, Route.PREFIXED, memberTenant, warmUp).andExpect(status().isOk());
 
       // Act + Assert: the callback does not complete while the lock is held, then does once
@@ -1032,18 +1103,32 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
   }
 
   // -- helpers --
-  // The fixtures stamp the tenant of the current context: call seed() inside inTenant().
+  // The fixtures below take the tenant the rows are seeded in.
 
-  private Seeded seed() {
-    // The domain belongs to the tenant of the context, as the other fixtures do.
+  private Seeded seed(String tenantId) {
+    return seed(tenantId, false);
+  }
+
+  /** With a prevention expectation of the agent on the inject, a row that has no tenant column. */
+  private Seeded seed(String tenantId, boolean withExpectation) {
+    Tenant tenant = new Tenant(tenantId);
+    // The domain belongs to the tenant of the rows, as the other fixtures do.
     DomainComposer.Composer domain = domainComposer.forDomain(DomainFixture.getRandomDomain());
-    domain.get().setTenant(new Tenant(TenantContext.getCurrentTenant()));
-    AgentComposer.Composer agent = agentComposer.forAgent(AgentFixture.createDefaultAgentService());
+    domain.get().setTenant(tenant);
+    Agent agentEntity = AgentFixture.createDefaultAgentService();
+    agentEntity.setTenant(tenant);
+    AgentComposer.Composer agent = agentComposer.forAgent(agentEntity);
     EndpointComposer.Composer endpoint =
-        endpointComposer.forEndpoint(EndpointFixture.createEndpoint()).withAgent(agent);
+        endpointComposer
+            .forEndpoint(EndpointFixture.createEndpoint())
+            .withTenant(tenant)
+            .withAgent(agent);
+    Injector injector = InjectorFixture.createDefaultPayloadInjector();
+    injector.setTenantId(tenantId);
     InjectComposer.Composer inject =
         injectComposer
             .forInject(InjectFixture.getDefaultInject())
+            .withTenant(tenant)
             .withInjectStatus(
                 injectStatusComposer.forInjectStatus(
                     InjectStatusFixture.createPendingInjectStatus()))
@@ -1051,11 +1136,48 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
             .withInjectorContract(
                 injectorContractComposer
                     .forInjectorContract(InjectorContractFixture.createDefaultInjectorContract())
+                    .withTenant(tenant)
                     .withDomain(domain)
-                    .withInjector(InjectorFixture.createDefaultPayloadInjector())
-                    .withPayload(payloadComposer.forPayload(PayloadFixture.createDefaultCommand())))
-            .persist();
+                    .withInjector(injector)
+                    .withPayload(
+                        payloadComposer
+                            .forPayload(PayloadFixture.createDefaultCommand())
+                            .withTenant(tenant)));
+    if (withExpectation) {
+      // The re-score of an untested expectation is written by the expiration collector of the
+      // tenant
+      Collector expirationManager =
+          CollectorFixture.createDefaultCollector(ExpectationsExpirationManagerConfig.COLLECTOR_ID);
+      expirationManager.setTenantId(tenantId);
+      collectorRepository.save(expirationManager);
+      inject.withExpectation(
+          injectExpectationComposer
+              .forExpectation(untestedVulnerabilityExpectation())
+              .withAgent(agent));
+    }
+    inject.persist();
     return new Seeded(agent.get().getId(), inject.get().getId(), endpoint.get().getId());
+  }
+
+  /**
+   * A vulnerability expectation closed as untested: a successful execution trace that arrives
+   * afterwards scores it again, in the request that carries the trace.
+   */
+  private static VulnerabilityInjectExpectation untestedVulnerabilityExpectation() {
+    VulnerabilityInjectExpectation expectation =
+        InjectExpectationFixture.createVulnerabilityInjectExpectation(null, null);
+    expectation
+        .getResults()
+        .add(
+            InjectExpectationResult.builder()
+                .injectExpectation(expectation)
+                .date(Instant.now())
+                .result(BaseInjectExpectation.UNTESTED_NEVER_RAN)
+                .sourceId(ExpectationsExpirationManagerConfig.COLLECTOR_ID)
+                .sourceName("Expiration Manager")
+                .sourceType("expiration-type")
+                .build());
+    return expectation;
   }
 
   /** The agent and its asset of another tenant than the inject that targets them. */
@@ -1091,11 +1213,7 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
             injectId);
   }
 
-  /**
-   * The request an implant sends, on one of the three ways to reach the platform. No fixture leaves
-   * a tenant on the thread of the request: the non-prefixed route runs with no ambient tenant, as
-   * in production.
-   */
+  /** The request an implant sends, on one of the three ways to reach the platform. */
   private ResultActions perform(Endpoint endpoint, Route route, String callerTenant, Seeded seeded)
       throws Exception {
     return perform(endpoint, route, callerTenant, callerTenant, seeded);
@@ -1105,7 +1223,6 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
   private ResultActions perform(
       Endpoint endpoint, Route route, String callerTenant, String selector, Seeded seeded)
       throws Exception {
-    TenantContext.clearCurrentTenant();
     String base = route == Route.PREFIXED ? tenantInjectUri(callerTenant) : INJECT_URI;
     MockHttpServletRequestBuilder request =
         switch (endpoint) {
@@ -1122,6 +1239,22 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
     return mvc.perform(request.accept(MediaType.APPLICATION_JSON).with(csrf()));
   }
 
+  /** The callback on the non-prefixed route, with no selector. */
+  private ResultActions performEventWriter(EventWriter writer, Seeded seeded) throws Exception {
+    String uri =
+        switch (writer) {
+          case LEGACY_CALLBACK -> INJECT_URI + "/execution/callback/" + seeded.injectId();
+          case AGENT_CALLBACK ->
+              INJECT_URI + "/execution/" + seeded.agentId() + "/callback/" + seeded.injectId();
+        };
+    return mvc.perform(
+        post(uri)
+            .content(asJsonString(traceInput()))
+            .contentType(MediaType.APPLICATION_JSON)
+            .accept(MediaType.APPLICATION_JSON)
+            .with(csrf()));
+  }
+
   private static String tenantInjectUri(String tenantId) {
     return TENANT_INJECT_URI.replace("{tenantId}", tenantId);
   }
@@ -1135,11 +1268,6 @@ class InjectImplantTenantScopeTest extends IntegrationTest {
   }
 
   private <T> T inTenant(String tenantId, Supplier<T> work) {
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      return tenantTx.execute(TxCtx.forTenant(tenantId), work);
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    return tenantTx.execute(TxCtx.forTenant(tenantId), work);
   }
 }

@@ -11,7 +11,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.CatalogConnector;
 import io.openaev.database.model.Tenant;
@@ -43,8 +42,9 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * The connector instance create endpoint attributes the row to the write tenant of the request on
  * every route: the prefixed route, the {@code X-Tenant-Ids} route and the plain route with no
- * header. The ambient tenant is at its fallback before each request; the interceptor sets the path
- * tenant on the prefixed route only, so the other two routes run with the fallback.
+ * header. The test transaction's ambient scope is cleared before each request. The write tenant is
+ * the path tenant on the prefixed route, the header tenant on the {@code X-Tenant-Ids} route, and
+ * the default tenant, the caller's only membership, on the plain route.
  */
 @Transactional
 @WithMockUser(isAdmin = true)
@@ -82,11 +82,9 @@ class ConnectorInstanceCreateAttributionTest extends IntegrationTest {
     catalogConnectorId =
         catalogConnectorComposer.forCatalogConnector(catalogConnector).persist().get().getId();
 
-    // Onboarding leaves the new tenant on the test thread and in the scope of the transaction; a
-    // request carries neither, so both are reset and the fallback is asserted.
+    // Onboarding leaves the new tenant in the scope of the transaction; a request carries none, so
+    // it is reset.
     DefaultTenantScopeTestListener.setAmbientScope(entityManager, "");
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 
   @Test

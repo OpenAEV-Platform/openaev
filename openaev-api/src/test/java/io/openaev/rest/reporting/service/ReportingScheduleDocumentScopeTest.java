@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 
 import io.openaev.IntegrationTest;
 import io.openaev.config.ExpectsEmptyScopeReads;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Document;
 import io.openaev.database.model.Reporting;
 import io.openaev.database.model.ReportingFormat;
@@ -74,7 +73,6 @@ class ReportingScheduleDocumentScopeTest extends IntegrationTest {
     jdbc.update("DELETE FROM reportings WHERE tenant_id = ?", tenantB);
     jdbc.update("DELETE FROM documents WHERE tenant_id = ?", tenantB);
     jdbc.update("DELETE FROM tenants WHERE tenant_id = ?", tenantB);
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -101,20 +99,14 @@ class ReportingScheduleDocumentScopeTest extends IntegrationTest {
     @ExpectsEmptyScopeReads("the poll with no scope is the subject: it finds neither row")
     @DisplayName("without a v2 scope the same query finds neither the generation nor its document")
     void given_noPrimitiveScope_should_failCloseTheGenerationAndItsDocument() {
-      // -- Act -- the identical query in a scope-less transaction (v1 TenantContext only)
+      // -- Act -- the identical query in a scope-less transaction
       ReportingGeneration unscoped =
           rawTransaction()
               .execute(
-                  status -> {
-                    TenantContext.setCurrentTenant(tenantB);
-                    try {
-                      return reportingGenerationRepository
+                  status ->
+                      reportingGenerationRepository
                           .findWithDocumentByIdAndTenantId(generationId, tenantB)
-                          .orElse(null);
-                    } finally {
-                      TenantContext.clearCurrentTenant();
-                    }
-                  });
+                          .orElse(null));
 
       // -- Assert -- reporting_generations and documents are both active: with no v2 scope the
       // query fail-closes, which is the state the primitive scope fixes.

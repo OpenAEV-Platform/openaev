@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Agent;
@@ -55,6 +54,7 @@ import io.openaev.utils.fixtures.composers.WorkflowComposer;
 import io.openaev.utils.fixtures.tenants.TenantFixture;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utilstest.DefaultTenantScopeTestListener;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -72,7 +72,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
  * Phase A create (issue 5048, #203): at RUN, one EXECUTION row per resolved edge, tenant-attributed
- * from the current tenant context and keyed by the deterministic id, on the columns the read
+ * from the tenant of its inject and keyed by the deterministic id, on the columns the read
  * consumes.
  */
 @Transactional
@@ -107,7 +107,7 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
   private String verdictTenantId;
 
   @AfterEach
-  void clearTenant() {
+  void cleanUp() {
     if (verdictTenantId != null) {
       JdbcTemplate jdbc = new JdbcTemplate(dataSource);
       jdbc.update("DELETE FROM attackpath_execution WHERE tenant_id = ?", verdictTenantId);
@@ -116,7 +116,6 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
       verdictTenantId = null;
     }
     nudgeRecorder.clear();
-    TenantContext.clearCurrentTenant();
   }
 
   @Test
@@ -125,7 +124,6 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
   void onRunPersistsRemediationSnapshotsWithTextValues() {
     // Arrange
     Tenant tenant = tenantRepository.save(TenantFixture.getTenant("ap-remediation-values"));
-    TenantContext.setCurrentTenant(tenant.getId());
     // This test runs untransacted (NOT_SUPPORTED) so its rows are COMMITTED; register the tenant
     // for the AfterEach purge (the tenant FK cascade clears the snapshot rows with it).
     verdictTenantId = tenant.getId();
@@ -149,6 +147,7 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
               AgentFixture.createDefaultAgentSession(
                   executorFixture.getDefaultExecutor(tenant.getId()));
           agent.setId("agt-rem-1");
+          agent.setTenant(tenant);
           agent.setAsset(endpoint);
           agent.setExecutedByUser("agent-rem-1");
           endpointComposer.forEndpoint(endpoint).withAgent(agentComposer.forAgent(agent)).persist();
@@ -165,27 +164,32 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
             () ->
                 payloadComposer
                     .forPayload(PayloadFixture.createDefaultCommand())
+                    .withTenant(tenant)
                     .withDetectionRemediation(
                         detectionRemediationComposer
                             .forDetectionRemediation(remediationPlain)
                             .withSecurityPlatform(
-                                securityPlatformComposer.forSecurityPlatform(
-                                    SecurityPlatformFixture.createDefault(
-                                        "CrowdStrike Falcon", "EDR"))))
+                                securityPlatformComposer
+                                    .forSecurityPlatform(
+                                        SecurityPlatformFixture.createDefault(
+                                            "CrowdStrike Falcon", "EDR"))
+                                    .withTenant(tenant)))
                     .withDetectionRemediation(
                         detectionRemediationComposer
                             .forDetectionRemediation(remediationHtml)
                             .withSecurityPlatform(
-                                securityPlatformComposer.forSecurityPlatform(
-                                    SecurityPlatformFixture.createDefault(
-                                        "Microsoft Defender", "EDR"))))
+                                securityPlatformComposer
+                                    .forSecurityPlatform(
+                                        SecurityPlatformFixture.createDefault(
+                                            "Microsoft Defender", "EDR"))
+                                    .withTenant(tenant)))
                     .persist()
                     .get());
 
     Exercise exercise = new Exercise();
     exercise.setId("SIM-REMEDIATION");
 
-    InjectorContract contract = InjectorContractFixture.createDefaultInjectorContract();
+    InjectorContract contract = contractOf(tenant);
     contract.setNeedsExecutor(true);
     contract.setPayload(payload);
 
@@ -209,7 +213,9 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
             workflowComposer
                 .forWorkflow(WorkflowFixture.getDefaultWorkflowExecution(WorkflowStatus.RUN))
                 .withSimulation(
-                    exerciseComposer.forExercise(ExerciseFixture.createDefaultExercise()))
+                    exerciseComposer
+                        .forExercise(ExerciseFixture.createDefaultExercise())
+                        .withTenant(tenant))
                 .withStep(templateComposer)
                 .withStep(stepComposer.forStep(step).withStepTemplate(templateComposer))
                 .persist());
@@ -238,8 +244,6 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
   void generatesAndPersistsRow() {
     // Arrange
     Tenant tenant = tenantRepository.save(TenantFixture.getTenant("ap-ingest-tenant"));
-    TenantContext.setCurrentTenant(tenant.getId());
-
     Endpoint endpoint = EndpointFixture.createEndpoint("corp-dc");
     endpoint.setHostname("corp-dc");
     endpoint.setIps(new String[] {"10.0.0.5"});
@@ -249,6 +253,7 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
     Agent agent =
         AgentFixture.createDefaultAgentSession(executorFixture.getDefaultExecutor(tenant.getId()));
     agent.setId("agt-1");
+    agent.setTenant(tenant);
     agent.setAsset(endpoint);
     agent.setExecutedByUser("agent-1");
 
@@ -261,7 +266,7 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
     Command command = (Command) PayloadFixture.createDefaultCommand();
     command.setName("crackmapexec");
 
-    InjectorContract contract = InjectorContractFixture.createDefaultInjectorContract();
+    InjectorContract contract = contractOf(tenant);
     contract.setNeedsExecutor(true);
     contract.setPayload(command);
 
@@ -322,6 +327,7 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
     Agent agent =
         AgentFixture.createDefaultAgentSession(executorFixture.getDefaultExecutor(tenant.getId()));
     agent.setId("agt-1");
+    agent.setTenant(tenant);
     agent.setAsset(endpoint);
     agent.setExecutedByUser("agent-1");
     endpointComposer.forEndpoint(endpoint).withAgent(agentComposer.forAgent(agent)).persist();
@@ -329,7 +335,7 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
     Exercise exercise = new Exercise();
     exercise.setId("SIM-" + injectId);
 
-    InjectorContract contract = InjectorContractFixture.createDefaultInjectorContract();
+    InjectorContract contract = contractOf(tenant);
     contract.setNeedsExecutor(true);
     contract.setPayload(payload);
 
@@ -341,6 +347,17 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
     inject.setInjectorContract(contract);
     inject.setAssets(List.of(endpoint));
     return inject;
+  }
+
+  /** A contract of the tenant, with its injector linked in that tenant. */
+  private static InjectorContract contractOf(Tenant tenant) {
+    InjectorContract contract = InjectorContractFixture.createDefaultInjectorContract();
+    List<Injector> injectors = new ArrayList<>(contract.getInjectors());
+    contract.clearInjectors();
+    contract.setTenant(tenant);
+    injectors.forEach(injector -> injector.setTenantId(tenant.getId()));
+    contract.addInjectors(injectors);
+    return contract;
   }
 
   private static Step stepOf(String templateId, String stepId) {
@@ -367,8 +384,6 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
   void given_commandWithLoopbackHostArgument_should_targetItsOwnEndpoint() {
     // Arrange
     Tenant tenant = tenantRepository.save(TenantFixture.getTenant("ap-cmd-loopback"));
-    TenantContext.setCurrentTenant(tenant.getId());
-
     Command command =
         (Command)
             PayloadFixture.createDefaultCommandWithArguments(
@@ -401,8 +416,6 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
   void given_injectArgumentOverride_should_targetTheOverriddenValue() {
     // Arrange
     Tenant tenant = tenantRepository.save(TenantFixture.getTenant("ap-cmd-override"));
-    TenantContext.setCurrentTenant(tenant.getId());
-
     Command command =
         (Command)
             PayloadFixture.createDefaultCommandWithArguments(
@@ -442,8 +455,6 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
   void given_networkTrafficPayload_should_ingestOneExecutionRow() {
     // Arrange
     Tenant tenant = tenantRepository.save(TenantFixture.getTenant("ap-network-traffic"));
-    TenantContext.setCurrentTenant(tenant.getId());
-
     Inject inject = injectRunningPayload(tenant, "exec-network", networkTrafficTo("203.0.113.7"));
 
     // Act
@@ -468,8 +479,6 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
   void given_loopbackNetworkTrafficDestination_should_targetItsOwnEndpoint() {
     // Arrange
     Tenant tenant = tenantRepository.save(TenantFixture.getTenant("ap-network-loopback"));
-    TenantContext.setCurrentTenant(tenant.getId());
-
     Inject inject =
         injectRunningPayload(tenant, "exec-network-loop", networkTrafficTo("127.0.0.1"));
     String endpointId = inject.getAssets().getFirst().getId();
@@ -491,8 +500,6 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
   void given_blankInjectOverride_should_fallBackToPayloadDefault() {
     // Arrange
     Tenant tenant = tenantRepository.save(TenantFixture.getTenant("ap-cmd-blank"));
-    TenantContext.setCurrentTenant(tenant.getId());
-
     Command command =
         (Command)
             PayloadFixture.createDefaultCommandWithArguments(
@@ -519,8 +526,6 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
   void given_paddedTargetValue_should_persistTheTrimmedValue() {
     // Arrange
     Tenant tenant = tenantRepository.save(TenantFixture.getTenant("ap-cmd-trim"));
-    TenantContext.setCurrentTenant(tenant.getId());
-
     Command command =
         (Command)
             PayloadFixture.createDefaultCommandWithArguments(
@@ -561,7 +566,6 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
   void given_targetedAssetArgument_should_targetTheResolvedEndpointValue() {
     // Arrange
     Tenant tenant = tenantRepository.save(TenantFixture.getTenant("ap-cmd-targeted-asset"));
-    TenantContext.setCurrentTenant(tenant.getId());
     DefaultTenantScopeTestListener.setAmbientScope(entityManager, tenant.getId());
 
     Command command =
@@ -603,8 +607,6 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
   void given_targetedAssetArgumentWithSeveralEndpoints_should_fallBackToExecutingEndpoint() {
     // Arrange
     Tenant tenant = tenantRepository.save(TenantFixture.getTenant("ap-cmd-targeted-multi"));
-    TenantContext.setCurrentTenant(tenant.getId());
-
     Command command =
         (Command)
             PayloadFixture.createDefaultCommandWithArguments(
@@ -646,7 +648,6 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
   void idempotentOnSameKey() {
     // Arrange
     Tenant tenant = tenantRepository.save(TenantFixture.getTenant("ap-ingest-idem"));
-    TenantContext.setCurrentTenant(tenant.getId());
     DefaultTenantScopeTestListener.setAmbientScope(entityManager, tenant.getId());
 
     Endpoint endpoint = EndpointFixture.createEndpoint("corp-dc");
@@ -658,6 +659,7 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
     Agent agent =
         AgentFixture.createDefaultAgentSession(executorFixture.getDefaultExecutor(tenant.getId()));
     agent.setId("agt-1");
+    agent.setTenant(tenant);
     agent.setAsset(endpoint);
     agent.setExecutedByUser("agent-1");
 
@@ -670,7 +672,7 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
     Command command = (Command) PayloadFixture.createDefaultCommand();
     command.setName("crackmapexec");
 
-    InjectorContract contract = InjectorContractFixture.createDefaultInjectorContract();
+    InjectorContract contract = contractOf(tenant);
     contract.setNeedsExecutor(true);
     contract.setPayload(command);
 
@@ -708,8 +710,6 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
   void teamTargetedInjectRendersTeamAndRecipients() {
     // Arrange
     Tenant tenant = tenantRepository.save(TenantFixture.getTenant("ap-team-target"));
-    TenantContext.setCurrentTenant(tenant.getId());
-
     Exercise exercise = new Exercise();
     exercise.setId("SIM-TEAM");
 
@@ -732,7 +732,7 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
     injector.setName("Email");
 
     // An email injector needs no executor and targets a TEAM (no assets, no target_selector).
-    InjectorContract contract = InjectorContractFixture.createDefaultInjectorContract();
+    InjectorContract contract = contractOf(tenant);
     contract.setNeedsExecutor(false);
 
     Inject inject = InjectFixture.getDefaultInject();
@@ -782,8 +782,6 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
   void getAttackPathExecutionReturnsEmptyWithoutInjectorContract() {
     // Arrange
     Tenant tenant = tenantRepository.save(TenantFixture.getTenant("ap-onrun-tenant"));
-    TenantContext.setCurrentTenant(tenant.getId());
-
     Exercise exercise = new Exercise();
     exercise.setId("SIM-NOCONTRACT");
 
@@ -965,10 +963,10 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
   }
 
   /**
-   * Calls the service the way the chaining engine does: from inside an ambient tenant-scoped
-   * transaction. The write opens its own {@code executeNew} boundary so it commits independently of
-   * the run, and that primitive refuses to run at the top level — in production the ambient
-   * transaction is the one {@code StepEventService} opens per event.
+   * Calls the service the way the chaining engine does: from inside a tenant-scoped transaction.
+   * The write opens its own {@code executeNew} boundary so it commits independently of the run, and
+   * that primitive refuses to run at the top level; in production the enclosing transaction is the
+   * one {@code StepEventService} opens per event.
    */
   private void updateExpectations(
       Tenant tenant,
@@ -1003,7 +1001,6 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
    */
   private Tenant verdictTenant(String name) {
     Tenant tenant = tenantRepository.save(TenantFixture.getTenant(name));
-    TenantContext.setCurrentTenant(tenant.getId());
     verdictTenantId = tenant.getId();
     return tenant;
   }

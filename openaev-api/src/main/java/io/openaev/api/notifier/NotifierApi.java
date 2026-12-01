@@ -68,9 +68,10 @@ public class NotifierApi {
               tenantId ->
                   permissionService.holdsInTenant(
                       tenantId,
-                      () ->
+                      user,
+                      caller ->
                           permissionService.hasCapabilityPermission(
-                              user, ResourceType.NOTIFIER, Action.READ)));
+                              caller, ResourceType.NOTIFIER, Action.READ)));
       return notifierMapper.toNotifierOutput(notifier, includeConfiguration);
     };
   }

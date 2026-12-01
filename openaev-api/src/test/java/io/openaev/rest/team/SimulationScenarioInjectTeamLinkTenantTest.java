@@ -14,7 +14,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.Team;
@@ -34,7 +33,6 @@ import io.openaev.utils.fixtures.InjectorContractFixture;
 import io.openaev.utils.fixtures.TeamFixture;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -48,12 +46,11 @@ import org.springframework.transaction.annotation.Transactional;
  * A simulation, a scenario or an inject links only the teams of its own tenant when an edit names
  * teams of several tenants.
  *
- * <p>The simulation, the scenario and the inject live in the default tenant, the one the ambient
- * thread-local falls back to. On the non-prefixed route {@code X-Tenant-Ids} can name several
- * tenants, and these edits carry no tenant selector, so the request scope holds all of them. The
- * team ids of the body resolve in the tenant of the entity written alone. The links are read
- * through {@code exercises_teams}, {@code scenarios_teams} and {@code injects_teams} on the test
- * connection, which the statement inspector does not rewrite.
+ * <p>The simulation, the scenario and the inject live in the default tenant. On the non-prefixed
+ * route {@code X-Tenant-Ids} can name several tenants, and these edits carry no tenant selector, so
+ * the request scope holds all of them. The team ids of the body resolve in the tenant of the entity
+ * written alone. The links are read through {@code exercises_teams}, {@code scenarios_teams} and
+ * {@code injects_teams} on the test connection, which the statement inspector does not rewrite.
  */
 @Transactional
 @WithMockUser(isAdmin = true)
@@ -101,13 +98,7 @@ class SimulationScenarioInjectTeamLinkTenantTest extends IntegrationTest {
     teamInOther = saveTeam(otherTenant);
     teamInDefault = saveTeam(Tenant.DEFAULT_TENANT_UUID);
 
-    TenantContext.clearCurrentTenant();
     injectorContract = injectorContractFixture.getWellKnownSingleEmailContract().getId();
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -355,8 +346,8 @@ class SimulationScenarioInjectTeamLinkTenantTest extends IntegrationTest {
   }
 
   /**
-   * Each team carries the tenant the simulation and scenario rely on, then the ambient tenant is
-   * reset to the default one the request thread of the header route carries.
+   * Asserts the stored tenants the request relies on: each team carries the tenant the simulation
+   * and scenario rely on, and the simulation and scenario carry the default tenant.
    */
   private void armRequest() {
     assertThat(column(entityManager, "SELECT tenant_id FROM teams WHERE team_id = ?", teamInOther))
@@ -369,7 +360,5 @@ class SimulationScenarioInjectTeamLinkTenantTest extends IntegrationTest {
             column(
                 entityManager, "SELECT tenant_id FROM scenarios WHERE scenario_id = ?", scenario))
         .containsExactly(Tenant.DEFAULT_TENANT_UUID);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 }

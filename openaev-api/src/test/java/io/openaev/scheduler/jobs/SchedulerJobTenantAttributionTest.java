@@ -11,7 +11,6 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.audit.BaseEvent;
@@ -84,11 +83,10 @@ import org.springframework.test.util.ReflectionTestUtils;
 import reactor.core.Disposable;
 
 /**
- * The scheduler jobs write and read each item in the item's own tenant with no ambient tenant on
- * the thread. Each job runs on a bare thread, as a Quartz worker does: no transaction, no request,
- * no ambient tenant, so {@link TenantContext} answers the default tenant to anyone who reads it.
- * The items live in a second tenant, so a row, a lookup or an event that falls back to the default
- * tenant shows as a wrong tenant or a missing row.
+ * The scheduler jobs write and read each item in the item's own tenant. Each job runs on a bare
+ * thread, as a Quartz worker does: no transaction and no request. The items live in a second
+ * tenant, so a row, a lookup or an event that falls back to the default tenant shows as a wrong
+ * tenant or a missing row.
  *
  * <p>Not {@code @Transactional}: the jobs open their own transactions, and the rows they read are
  * committed first. The context runs with the production activation list.
@@ -789,7 +787,7 @@ class SchedulerJobTenantAttributionTest extends IntegrationTest {
     return publishedEvents.stream().filter(event -> type.isInstance(event.getInstance())).toList();
   }
 
-  /** The job's body, run as a Quartz worker runs it: a fresh thread with no ambient tenant. */
+  /** The job's body, run as a Quartz worker runs it: a fresh thread. */
   private interface JobBody {
     void run() throws Exception;
   }
@@ -800,9 +798,6 @@ class SchedulerJobTenantAttributionTest extends IntegrationTest {
         new Thread(
             () -> {
               try {
-                TenantContext.clearCurrentTenant();
-                assertThat(TenantContext.hasCurrentTenant()).isFalse();
-                assertThat(TenantContext.getCurrentTenant()).isEqualTo(DEFAULT_TENANT_UUID);
                 body.run();
               } catch (Throwable t) {
                 failure.set(t);

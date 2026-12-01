@@ -10,7 +10,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.integration.impl.injectors.email.EmailInjectorIntegrationFactory;
 import io.openaev.rest.atomic_testing.form.AtomicTestingInput;
@@ -32,17 +31,15 @@ import org.springframework.test.web.servlet.MockMvc;
 /**
  * {@code injectors_contracts} is tenant-active and the built-in email contract id repeats across
  * tenants (#8485). {@code AtomicTestingApi#createAtomicTesting} is only reachable through the
- * tenant-prefixed route or the non-prefixed one with an {@code X-Tenant-Ids} selector; on the
- * non-prefixed route {@code TenantInterceptor} never sets the v1 ambient tenant, so a service
- * resolving the contract through {@code TenantContext} would silently reach for the platform
- * default tenant's copy instead of the selected tenant's, while the caller asked to write into
- * another tenant entirely.
+ * tenant-prefixed route or the non-prefixed one with an {@code X-Tenant-Ids} selector. A contract
+ * lookup on the non-prefixed route must use the selected tenant, not the platform default tenant's
+ * copy, since the caller asked to write into another tenant entirely.
  *
  * <p>Deliberately NOT {@code @Transactional}: the HTTP call must run in its own transaction with
  * its own tenant scope, the way a real request does.
  */
 @DisplayName(
-    "AtomicTestingApi resolves the built-in contract in the write tenant, not the ambient one")
+    "AtomicTestingApi resolves the built-in contract in the write tenant, not the default one")
 @WithMockUser(isAdmin = true)
 class AtomicTestingApiWriteTenantContractTest extends IntegrationTest {
 
@@ -60,8 +57,7 @@ class AtomicTestingApiWriteTenantContractTest extends IntegrationTest {
   void setUp() throws Exception {
     otherTenantId = tenantHelper.createTenantWithCurrentUser("at-write-tenant-contract").getId();
     // The built-in contract exists in both tenants, as it does in production: this is what makes
-    // the ambient-tenant lookup resolve a copy at all (rather than throw outright) when it reaches
-    // for the wrong tenant.
+    // a lookup in the wrong tenant resolve a copy at all (rather than throw outright).
     builtinConnectorRegistration.register(emailInjectorIntegrationFactory, otherTenantId);
     builtinConnectorRegistration.register(
         emailInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
@@ -77,15 +73,10 @@ class AtomicTestingApiWriteTenantContractTest extends IntegrationTest {
   @Test
   @DisplayName(
       "given the non-prefixed route with a selector naming a member tenant, should create the"
-          + " inject in that tenant, not the ambient default")
+          + " inject in that tenant, not the default tenant")
   void given_nonPrefixedRouteWithMemberTenantSelector_should_createInSelectedTenant()
       throws Exception {
     // -- ARRANGE --
-    // The request thread's ambient tenant is empty, exactly as a fresh request thread is: the
-    // non-prefixed route never sets it, so it falls back to the platform default.
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
-
     AtomicTestingInput input = InjectFixture.createAtomicTesting("write-tenant-contract", null);
 
     // -- ACT --
@@ -107,19 +98,19 @@ class AtomicTestingApiWriteTenantContractTest extends IntegrationTest {
             .queryForObject(
                 "SELECT tenant_id FROM injects WHERE inject_id = ?", String.class, injectId);
     assertThat(tenantId)
-        .as("the inject is attributed to the selected tenant, not the ambient default")
+        .as("the inject is attributed to the selected tenant, not the default tenant")
         .isEqualTo(otherTenantId);
   }
 
   @Test
   @DisplayName(
       "given the non-prefixed route and an explicit injector of the selected tenant, should create"
-          + " the inject with that injector, not look it up in the ambient default")
+          + " the inject with that injector, not look it up in the default tenant")
   void given_nonPrefixedRouteWithExplicitInjectorOfSelectedTenant_should_createWithThatInjector()
       throws Exception {
     // -- ARRANGE --
     // The injector id repeats across tenants (a composite key), so only a lookup in the contract's
-    // tenant finds the selected tenant's copy; the ambient tenant of this route is the default one.
+    // tenant finds the selected tenant's copy; the default tenant holds another one.
     String injectorId =
         new JdbcTemplate(dataSource)
             .queryForObject(
@@ -129,8 +120,6 @@ class AtomicTestingApiWriteTenantContractTest extends IntegrationTest {
                 String.class,
                 EMAIL_DEFAULT,
                 otherTenantId);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     AtomicTestingInput input = InjectFixture.createAtomicTesting("write-tenant-injector", null);
     input.setInjectorId(injectorId);
 

@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Group;
@@ -76,7 +75,6 @@ class UserGroupMembershipWriteSafetyTest extends IntegrationTest {
       tenantB = tenantHelper.createTenant("membership-b-" + UUID.randomUUID()).getId();
     } finally {
       SecurityContextHolder.clearContext();
-      TenantContext.clearCurrentTenant();
     }
     user =
         userRepository.save(
@@ -103,7 +101,6 @@ class UserGroupMembershipWriteSafetyTest extends IntegrationTest {
     // simply match zero rows here; every other test group is tenant-scoped to A or B.
     jdbc.update("DELETE FROM groups WHERE tenant_id IN (?, ?)", tenantA, tenantB);
     tenantHelper.deleteCommittedTenants(tenantA, tenantB);
-    TenantContext.clearCurrentTenant();
   }
 
   private List<String> groupIdsOf(String userId) {

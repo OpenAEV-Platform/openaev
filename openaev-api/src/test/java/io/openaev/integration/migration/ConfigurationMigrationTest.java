@@ -102,8 +102,7 @@ public class ConfigurationMigrationTest {
           .isEqualTo(TestConfigurationMigration.FACTORY_CLASSNAME);
       assertThat(singleInstance.getSource())
           .isEqualTo(ConnectorInstance.SOURCE.PROPERTIES_MIGRATION);
-      // Explicit write attribution (Phase 5b): stamped with the migrate() tenant argument, not
-      // relying on the v1 TenantBaseListener/TenantContext fallback.
+      // Explicit write attribution: stamped with the migrate() tenant argument.
       assertThat(singleInstance.getTenant().getId()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
       assertThat(connector.isPropertiesMigrated()).isTrue();
     }

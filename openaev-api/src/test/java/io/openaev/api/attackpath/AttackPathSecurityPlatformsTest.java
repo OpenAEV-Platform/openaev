@@ -9,7 +9,6 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Agent;
 import io.openaev.database.model.Asset;
 import io.openaev.database.model.Inject;
@@ -93,7 +92,7 @@ class AttackPathSecurityPlatformsTest extends IntegrationTest {
     siem.setExternalReference("ext-siem");
     siem.setName("Splunk");
     siem.setSecurityPlatformType(SECURITY_PLATFORM_TYPE.SIEM);
-    siem.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+    siem.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     siem = securityPlatformRepository.save(siem);
   }
 
@@ -148,15 +147,6 @@ class AttackPathSecurityPlatformsTest extends IntegrationTest {
     }
   }
 
-  private AttackPathExecutionDetailDTO executionDetailForCurrentTenant(String executionId) {
-    TenantContext.setCurrentTenant(tenant.getId());
-    try {
-      return graphService.executionDetail(SIM, executionId);
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
-  }
-
   @Test
   @DisplayName("an asset-scoped detection expectation surfaces its platform and alerts")
   void assetExecution_listsDetectionPlatform_withAlerts() {
@@ -173,7 +163,7 @@ class AttackPathSecurityPlatformsTest extends IntegrationTest {
     entityManager.flush();
 
     // Act
-    AttackPathExecutionDetailDTO d = executionDetailForCurrentTenant(executionId);
+    AttackPathExecutionDetailDTO d = graphService.executionDetail(SIM, executionId);
 
     // Assert
     assertThat(d).isNotNull();
@@ -202,7 +192,7 @@ class AttackPathSecurityPlatformsTest extends IntegrationTest {
     entityManager.flush();
 
     // Act
-    AttackPathExecutionDetailDTO d = executionDetailForCurrentTenant(executionId);
+    AttackPathExecutionDetailDTO d = graphService.executionDetail(SIM, executionId);
 
     // Assert
     assertThat(d.loggingStatus()).isEqualTo("Logged");
@@ -221,7 +211,7 @@ class AttackPathSecurityPlatformsTest extends IntegrationTest {
     entityManager.flush();
 
     // Act
-    AttackPathExecutionDetailDTO d = executionDetailForCurrentTenant(executionId);
+    AttackPathExecutionDetailDTO d = graphService.executionDetail(SIM, executionId);
 
     // Assert
     assertThat(d.securityPlatforms())
@@ -246,7 +236,7 @@ class AttackPathSecurityPlatformsTest extends IntegrationTest {
     entityManager.flush();
 
     // Act
-    AttackPathExecutionDetailDTO d = executionDetailForCurrentTenant(executionId);
+    AttackPathExecutionDetailDTO d = graphService.executionDetail(SIM, executionId);
 
     // Assert
     assertThat(d.securityPlatforms()).hasSize(1);
@@ -266,7 +256,7 @@ class AttackPathSecurityPlatformsTest extends IntegrationTest {
     entityManager.flush();
 
     // Act
-    AttackPathExecutionDetailDTO d = executionDetailForCurrentTenant(executionId);
+    AttackPathExecutionDetailDTO d = graphService.executionDetail(SIM, executionId);
 
     // Assert
     AttackPathSecurityPlatformDTO detected =
@@ -288,7 +278,7 @@ class AttackPathSecurityPlatformsTest extends IntegrationTest {
     entityManager.flush();
 
     // Act + Assert
-    assertThat(executionDetailForCurrentTenant(executionId).securityPlatforms()).isEmpty();
+    assertThat(graphService.executionDetail(SIM, executionId).securityPlatforms()).isEmpty();
   }
 
   @Test
@@ -316,6 +306,6 @@ class AttackPathSecurityPlatformsTest extends IntegrationTest {
     entityManager.flush();
 
     // Act + Assert
-    assertThat(executionDetailForCurrentTenant(executionId).securityPlatforms()).isEmpty();
+    assertThat(graphService.executionDetail(SIM, executionId).securityPlatforms()).isEmpty();
   }
 }

@@ -214,13 +214,11 @@ public class ExerciseService {
   /**
    * Looks an exercise up by id inside the request's tenant scope: the path tenant on the tenant
    * route, the {@code X-Tenant-Ids} selector or the caller's memberships on the non-prefixed route.
-   * The v1 ambient tenant is set only on the tenant route, so it does not carry the request scope
-   * on the other one.
    */
   public Optional<Exercise> findInScope(
       @NotNull final TxCtx ctx, @NotBlank final String exerciseId) {
     return this.exerciseRepository.findByIdAndTenantIdIn(
-        exerciseId, TxCtxScopeUtils.requestReadScope(ctx));
+        exerciseId, TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx));
   }
 
   /**
@@ -233,7 +231,7 @@ public class ExerciseService {
   @Transactional(readOnly = true)
   public Optional<Exercise> findByIdInScope(
       @NotNull final TxCtx ctx, @NotBlank final String exerciseId) {
-    Set<String> scope = TxCtxScopeUtils.requestReadScope(ctx);
+    Set<String> scope = TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
     return this.exerciseRepository
         .findById(exerciseId)
         .filter(exercise -> scope.contains(exercise.getTenant().getId()));
@@ -248,7 +246,7 @@ public class ExerciseService {
   /** Validates that the exercise exists inside the request's tenant scope. Throws if not. */
   public void existsInScope(@NotNull final TxCtx ctx, @NotBlank final String exerciseId) {
     if (!this.exerciseRepository.existsByIdAndTenantIdIn(
-        exerciseId, TxCtxScopeUtils.requestReadScope(ctx))) {
+        exerciseId, TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx))) {
       throw new ElementNotFoundException("Exercise not found");
     }
   }
@@ -889,7 +887,7 @@ public class ExerciseService {
       exerciseRepository.save(exercise);
       // Captured now, before the afterCommit callback below: the entity is not safe to read once
       // the transaction has committed, and the directory must be removed from the exercise's own
-      // tenant path, not the caller's ambient one (it differs on the non-prefixed route).
+      // tenant path.
       final String exerciseTenantId = exercise.getTenant().getId();
       // Delete exercise transient files (communications, ...) AFTER commit: this is an external
       // MinIO/S3 call. Running it inside the transaction pinned the DB connection and every row
@@ -1586,8 +1584,7 @@ public class ExerciseService {
     }
 
     List<HealthCheck> healthChecks = new ArrayList<>();
-    healthChecks.addAll(
-        healthCheckUtils.runRevocationChecks(injectRepository.findByExerciseId(exerciseId)));
+    healthChecks.addAll(healthCheckUtils.runSimulationRevocationChecks(exerciseId));
 
     // Scope definition check
     workflowService

@@ -65,6 +65,7 @@ public class ComchecksExecutionJob implements Job {
     // The contract and the injector both exist once per tenant under the same id: resolve this
     // tenant's own, explicitly by (id, tenant).
     Inject emailInject = new Inject();
+    emailInject.setTenant(new Tenant(tenantId));
     InjectorContract contract =
         injectorContractRepository
             .findByContractIdAndTenant(EmailContract.EMAIL_DEFAULT, tenantId)

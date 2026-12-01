@@ -5,6 +5,7 @@ import static io.openaev.service.FileService.COLLECTORS_IMAGES_BASE_PATH;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.openaev.context.TxCtx;
 import io.openaev.database.audit.AuditLoggedService;
 import io.openaev.database.model.*;
 import io.openaev.database.model.BaseInjectExpectation.EXPECTATION_TYPE;
@@ -159,22 +160,20 @@ public class CollectorService extends AbstractConnectorService<Collector, Collec
   /**
    * Retrieve all collectors.
    *
+   * @param ctx the request scope
    * @param isIncludeNext Include pending collectors.
    * @return List of collector output
    */
-  public Iterable<CollectorOutput> collectorsOutput(boolean isIncludeNext) {
-    return getConnectorsOutput(isIncludeNext);
+  public Iterable<CollectorOutput> collectorsOutput(TxCtx ctx, boolean isIncludeNext) {
+    return getConnectorsOutput(ctx, isIncludeNext);
   }
 
   /**
    * Retrieves IDs of resources associated with a collector, using the full composite key.
    *
-   * <p>Tenant safety: {@code connector_instances}/{@code connector_instance_configurations} are now
-   * on v2 isolation (activated #6408). This lookup still carries {@code tenantId} explicitly, not
-   * as a leftover v1 workaround, but because it is a native query (bypasses the Hibernate
-   * {@code @Filter} either way) called with one specific collector's tenant - {@code tenantId} is
-   * also reused below for the composite-PK {@code registered} check, which the automatic inspector
-   * scoping cannot substitute for.
+   * <p>The lookup carries {@code tenantId} explicitly because it runs for one specific collector's
+   * tenant: {@code tenantId} is also reused below for the composite-PK {@code registered} check,
+   * which the automatic inspector scoping cannot substitute for.
    *
    * @param collectorId collector identifier
    * @param tenantId tenant for the composite PK lookup

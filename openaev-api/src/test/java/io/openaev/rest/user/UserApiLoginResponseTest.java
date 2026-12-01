@@ -16,7 +16,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
 import io.openaev.config.WaivesUnscopedReads;
 import io.openaev.config.cache.TenantMembershipCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Organization;
@@ -105,7 +104,6 @@ class UserApiLoginResponseTest extends IntegrationTest {
       tenantC = tenantHelper.createTenant("login-response-c").getId();
     } finally {
       SecurityContextHolder.clearContext();
-      TenantContext.clearCurrentTenant();
     }
     member =
         userRepository.save(
@@ -129,7 +127,6 @@ class UserApiLoginResponseTest extends IntegrationTest {
     seedTagsAndTeam(tenantC, 1, foreignTagIds, foreignTeamIds);
     organizationOfDefault = seedOrganization(Tenant.DEFAULT_TENANT_UUID);
     organizationOfA = seedOrganization(tenantA);
-    TenantContext.clearCurrentTenant();
   }
 
   private String seedOrganization(String tenantId) {
@@ -148,34 +145,29 @@ class UserApiLoginResponseTest extends IntegrationTest {
   private void seedTagsAndTeam(
       String tenantId, int tags, List<String> tagSink, List<String> teamSink) {
     List<String[]> created = new ArrayList<>();
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      tenantTx.execute(
-          TxCtx.forTenant(tenantId),
-          () -> {
-            for (int i = 0; i < tags; i++) {
-              Tag tag = TagFixture.getTagWithText("login-response-" + UUID.randomUUID());
-              tag.setTenant(new Tenant(tenantId));
-              String tagId = tagRepository.save(tag).getId();
-              tagSink.add(tagId);
-              created.add(new String[] {"users_tags", "tag_id", tagId});
-            }
-            Team team = TeamFixture.createTeamWithName("login-response-" + UUID.randomUUID());
-            team.setTenant(new Tenant(tenantId));
-            String teamId = teamRepository.save(team).getId();
-            teamSink.add(teamId);
-            created.add(new String[] {"users_teams", "team_id", teamId});
-          });
-      // The links go in once the rows are committed: they reference them from another connection
-      created.forEach(
-          link ->
-              jdbc.update(
-                  "INSERT INTO %s (user_id, %s) VALUES (?, ?)".formatted(link[0], link[1]),
-                  member.getId(),
-                  link[2]));
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    tenantTx.execute(
+        TxCtx.forTenant(tenantId),
+        () -> {
+          for (int i = 0; i < tags; i++) {
+            Tag tag = TagFixture.getTagWithText("login-response-" + UUID.randomUUID());
+            tag.setTenant(new Tenant(tenantId));
+            String tagId = tagRepository.save(tag).getId();
+            tagSink.add(tagId);
+            created.add(new String[] {"users_tags", "tag_id", tagId});
+          }
+          Team team = TeamFixture.createTeamWithName("login-response-" + UUID.randomUUID());
+          team.setTenant(new Tenant(tenantId));
+          String teamId = teamRepository.save(team).getId();
+          teamSink.add(teamId);
+          created.add(new String[] {"users_teams", "team_id", teamId});
+        });
+    // The links go in once the rows are committed: they reference them from another connection
+    created.forEach(
+        link ->
+            jdbc.update(
+                "INSERT INTO %s (user_id, %s) VALUES (?, ?)".formatted(link[0], link[1]),
+                member.getId(),
+                link[2]));
   }
 
   @AfterAll
@@ -191,7 +183,6 @@ class UserApiLoginResponseTest extends IntegrationTest {
         .forEach(ids -> ids.forEach(id -> jdbc.update("DELETE FROM tags WHERE tag_id = ?", id)));
     jdbc.update("DELETE FROM organizations WHERE organization_id = ?", organizationOfDefault);
     tenantHelper.deleteCommittedTenants(tenantA, tenantC);
-    TenantContext.clearCurrentTenant();
   }
 
   private JsonNode meOfMember() throws Exception {
@@ -217,7 +208,7 @@ class UserApiLoginResponseTest extends IntegrationTest {
     assertThat(ids(response, "user_teams")).isEqualTo(ids(me, "user_teams"));
     assertThat(ids(response, "user_tags")).isEqualTo(ids(me, "user_tags"));
     assertThat(response.get("user_organization")).isEqualTo(me.get("user_organization"));
-    // The ambient tenant of the plain route is the default one: its organization, not the one of A
+    // The plain route answers for the default tenant: its organization, not the one of A
     assertThat(me.get("user_organization").asText()).isEqualTo(organizationOfDefault);
     assertThat(response.get("user_organization").asText())
         .isEqualTo(organizationOfDefault)

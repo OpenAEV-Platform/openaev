@@ -2,11 +2,13 @@ package io.openaev.context;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import io.openaev.IntegrationTest;
 import jakarta.persistence.EntityManager;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
@@ -212,6 +214,276 @@ class TenantScopedTransactionPinTest extends IntegrationTest {
     }
   }
 
+  /**
+   * What a transaction's tenant scope holds: the tenants written, the one pinned, and none held.
+   */
+  private record State(Set<String> written, Optional<String> pin, boolean none) {
+    static State now() {
+      Set<String> written = TransactionTenantScope.writtenScope();
+      return new State(written, pinned(), written != null && written.isEmpty());
+    }
+
+    static final State NO_SCOPE = new State(null, Optional.empty(), false);
+    static final State NO_TENANT = new State(Set.of(), Optional.empty(), true);
+
+    static State of(String tenantId) {
+      return new State(Set.of(tenantId), Optional.of(tenantId), false);
+    }
+  }
+
+  private record Readings(boolean before, boolean after) {}
+
+  @Nested
+  @DisplayName("Scope put back after work run in one tenant")
+  class ScopePutBack {
+
+    private void narrowedReadIn(String tenantId) {
+      tenantTx.executeOnCurrentTransaction(TxCtx.forTenant(tenantId), () -> null);
+    }
+
+    private Throwable failingWorkIn(String tenantId) {
+      return catchThrowable(
+          () ->
+              tenantTx.executeOnCurrentTransaction(
+                  TxCtx.forTenant(tenantId),
+                  () -> {
+                    throw new IllegalStateException("work failed");
+                  }));
+    }
+
+    private boolean markingSettingReadsAsNoClearance() {
+      return (Boolean)
+          manager
+              .createNativeQuery(
+                  "SELECT NULLIF(current_setting('app.current_markings', true), '') IS NULL")
+              .getSingleResult();
+    }
+
+    @Test
+    @DisplayName(
+        "given a transaction holding no scope, should hold no scope after the work, not an empty"
+            + " one")
+    void given_noScopeBefore_should_holdNoScopeAfter() {
+      // Arrange
+      AtomicReference<State> before = new AtomicReference<>();
+      AtomicReference<State> duringWork = new AtomicReference<>();
+
+      // Act
+      State after =
+          transaction(TransactionDefinition.PROPAGATION_REQUIRED)
+              .execute(
+                  status -> {
+                    before.set(State.now());
+                    tenantTx.executeOnCurrentTransaction(
+                        TxCtx.forTenant(tenantA),
+                        () -> {
+                          duringWork.set(State.now());
+                          return null;
+                        });
+                    return State.now();
+                  });
+
+      // Assert
+      assertThat(before.get()).isEqualTo(State.NO_SCOPE);
+      assertThat(duringWork.get()).isEqualTo(State.of(tenantA));
+      assertThat(after).isEqualTo(State.NO_SCOPE);
+    }
+
+    @Test
+    @DisplayName(
+        "given a scope that names no tenant, should hold a scope that names no tenant after the"
+            + " work")
+    void given_emptyScopeBefore_should_holdEmptyScopeAfter() {
+      // Act
+      State after =
+          transaction(TransactionDefinition.PROPAGATION_REQUIRED)
+              .execute(
+                  status -> {
+                    TransactionTenantScope.write(manager, "");
+                    narrowedReadIn(tenantA);
+                    return State.now();
+                  });
+
+      // Assert
+      assertThat(after).isEqualTo(State.NO_TENANT);
+    }
+
+    @Test
+    @DisplayName("given a scope of two tenants, should hold the same two tenants after the work")
+    void given_scopeOfTwoTenantsBefore_should_holdThemAfter() {
+      // Act
+      State after =
+          transaction(TransactionDefinition.PROPAGATION_REQUIRED)
+              .execute(
+                  status -> {
+                    tenantTx.setScopeOnCurrentTransaction(
+                        TxCtx.forTenants(List.of(tenantA, tenantB)));
+                    narrowedReadIn(tenantA);
+                    return State.now();
+                  });
+
+      // Assert
+      assertThat(after).isEqualTo(new State(Set.of(tenantA, tenantB), Optional.empty(), false));
+      assertThat(TransactionTenantScope.writtenScope()).isNull();
+    }
+
+    @Test
+    @DisplayName(
+        "given a scope set by another writer, should hold the same pin and setting after the work")
+    void given_settingFromAnotherWriter_should_holdTheSamePinAndSettingAfter() {
+      // Arrange
+      AtomicReference<State> after = new AtomicReference<>();
+
+      // Act
+      String setting =
+          transaction(TransactionDefinition.PROPAGATION_REQUIRED)
+              .execute(
+                  status -> {
+                    manager
+                        .createNativeQuery("SELECT set_config('app.current_tenants', :scope, true)")
+                        .setParameter("scope", tenantB)
+                        .getSingleResult();
+                    narrowedReadIn(tenantA);
+                    after.set(State.now());
+                    return (String)
+                        manager
+                            .createNativeQuery(
+                                "SELECT current_setting('app.current_tenants', true)")
+                            .getSingleResult();
+                  });
+
+      // Assert
+      assertThat(after.get()).isEqualTo(State.NO_SCOPE);
+      assertThat(setting).isEqualTo(tenantB);
+    }
+
+    @Test
+    @DisplayName(
+        "given work that throws on a transaction holding no scope and a caller that catches it,"
+            + " should hold no scope after")
+    void given_workThrowsWithNoScopeBefore_should_holdNoScopeAfterTheCatch() {
+      // Act
+      AtomicReference<Throwable> thrown = new AtomicReference<>();
+      State after =
+          transaction(TransactionDefinition.PROPAGATION_REQUIRED)
+              .execute(
+                  status -> {
+                    thrown.set(failingWorkIn(tenantA));
+                    return State.now();
+                  });
+
+      // Assert
+      assertThat(thrown.get()).isInstanceOf(IllegalStateException.class).hasMessage("work failed");
+      assertThat(after).isEqualTo(State.NO_SCOPE);
+    }
+
+    @Test
+    @DisplayName(
+        "given work that throws on a transaction scoped to B and a caller that catches it, should"
+            + " hold the scope of B after")
+    void given_workThrowsWithScopeOfBBefore_should_holdScopeOfBAfterTheCatch() {
+      // Act
+      AtomicReference<Throwable> thrown = new AtomicReference<>();
+      State after =
+          transaction(TransactionDefinition.PROPAGATION_REQUIRED)
+              .execute(
+                  status -> {
+                    tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(tenantB));
+                    thrown.set(failingWorkIn(tenantA));
+                    return State.now();
+                  });
+
+      // Assert
+      assertThat(thrown.get()).isInstanceOf(IllegalStateException.class).hasMessage("work failed");
+      assertThat(after).isEqualTo(State.of(tenantB));
+    }
+
+    @Test
+    @DisplayName(
+        "given work run in another tenant inside work, should hold the outer tenant after the"
+            + " inner work and no scope after the outer one")
+    void given_nestedWorkWithNoScopeBefore_should_holdTheOuterTenantThenNoScope() {
+      // Arrange
+      AtomicReference<State> inner = new AtomicReference<>();
+      AtomicReference<State> afterInner = new AtomicReference<>();
+
+      // Act
+      State after =
+          transaction(TransactionDefinition.PROPAGATION_REQUIRED)
+              .execute(
+                  status -> {
+                    tenantTx.executeOnCurrentTransaction(
+                        TxCtx.forTenant(tenantA),
+                        () -> {
+                          tenantTx.executeOnCurrentTransaction(
+                              TxCtx.forTenant(tenantB),
+                              () -> {
+                                inner.set(State.now());
+                                return null;
+                              });
+                          afterInner.set(State.now());
+                          return null;
+                        });
+                    return State.now();
+                  });
+
+      // Assert
+      assertThat(inner.get()).isEqualTo(State.of(tenantB));
+      assertThat(afterInner.get()).isEqualTo(State.of(tenantA));
+      assertThat(after).isEqualTo(State.NO_SCOPE);
+    }
+
+    @Test
+    @DisplayName(
+        "given a new transaction opened inside the work, should hold no scope inside it, the"
+            + " tenant of the work after it and no scope after the work")
+    void given_requiresNewInsideWork_should_holdNoScopeInsideThenTheTenantThenNoScope() {
+      // Arrange
+      AtomicReference<State> inside = new AtomicReference<>();
+      AtomicReference<State> afterNew = new AtomicReference<>();
+
+      // Act
+      State after =
+          transaction(TransactionDefinition.PROPAGATION_REQUIRED)
+              .execute(
+                  status -> {
+                    tenantTx.executeOnCurrentTransaction(
+                        TxCtx.forTenant(tenantA),
+                        () -> {
+                          transaction(TransactionDefinition.PROPAGATION_REQUIRES_NEW)
+                              .executeWithoutResult(s -> inside.set(State.now()));
+                          afterNew.set(State.now());
+                          return null;
+                        });
+                    return State.now();
+                  });
+
+      // Assert
+      assertThat(inside.get()).isEqualTo(State.NO_SCOPE);
+      assertThat(afterNew.get()).isEqualTo(State.of(tenantA));
+      assertThat(after).isEqualTo(State.NO_SCOPE);
+    }
+
+    @Test
+    @DisplayName(
+        "given no marking scope before, should put back a marking setting that reads as no"
+            + " clearance, as an unset one does")
+    void given_noMarkingScopeBefore_should_putBackASettingReadingAsNoClearance() {
+      // Act
+      Readings readings =
+          transaction(TransactionDefinition.PROPAGATION_REQUIRED)
+              .execute(
+                  status -> {
+                    boolean before = markingSettingReadsAsNoClearance();
+                    narrowedReadIn(tenantA);
+                    return new Readings(before, markingSettingReadsAsNoClearance());
+                  });
+
+      // Assert
+      assertThat(readings).isEqualTo(new Readings(true, true));
+    }
+  }
+
   @Nested
   @DisplayName("No transaction")
   class NoTransaction {
@@ -260,8 +532,8 @@ class TenantScopedTransactionPinTest extends IntegrationTest {
   /** Whether the current scope holds several tenants, and whether it holds none. */
   private record Held(boolean several, boolean none) {
     static Held now() {
-      return new Held(
-          TransactionTenantScope.holdsSeveralTenants(), TransactionTenantScope.holdsNoTenant());
+      Set<String> written = TransactionTenantScope.writtenScope();
+      return new Held(written != null && written.size() > 1, written != null && written.isEmpty());
     }
   }
 

@@ -361,6 +361,18 @@ runs:
           echo "java_version=$JAVA_VERSION" >> "$GITHUB_OUTPUT"
         fi
 
+        # Verify the report renderer starts offline: Chromium is shipped and Playwright is told not
+        # to download the other browsers at the first report
+        BROWSER_CHECK=$(docker run --rm --network none --entrypoint sh "$IMAGE" -c \
+          'test "${PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD:-}" = 1 && ls -d "$PLAYWRIGHT_BROWSERS_PATH"/chromium_headless_shell-*' \
+          2>&1) || BROWSER_CHECK=""
+        if [ -z "$BROWSER_CHECK" ]; then
+          echo "Report renderer would download browsers at runtime: PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 or the Chromium headless shell is missing"
+          VALIDATION_FAILED=1
+        else
+          echo "  Report renderer browser: $BROWSER_CHECK (no runtime download)"
+        fi
+
         # Count layers
         LAYER_COUNT=$(docker image inspect "$IMAGE" --format='{{len .RootFS.Layers}}')
         echo "  Layers: $LAYER_COUNT"

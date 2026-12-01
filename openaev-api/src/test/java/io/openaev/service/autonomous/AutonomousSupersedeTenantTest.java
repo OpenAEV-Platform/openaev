@@ -3,10 +3,8 @@ package io.openaev.service.autonomous;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
-import io.openaev.database.model.Tenant;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.xtmone.XtmOneClient;
@@ -21,7 +19,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /**
  * A normal launch of a scenario removes the plan simulation of its settled run, read in the tenant
- * of the scenario whatever the ambient tenant is.
+ * of the scenario, not in the default tenant the fixtures stamp.
  *
  * <p>Not transactional: the removal runs in a transaction of its own, so the rows are committed and
  * removed with their tenant.
@@ -67,19 +65,16 @@ class AutonomousSupersedeTenantTest extends IntegrationTest {
         tenantB,
         scenarioOfB,
         planSimulationOfB);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 
   @AfterEach
   void deleteTheTenant() {
     tenantHelper.deleteCommittedTenants(tenantB);
-    TenantContext.clearCurrentTenant();
   }
 
   @Test
-  @DisplayName("given_settledPlanRunOfTenantBAndNoAmbientTenant_should_deleteItsPlanSimulation")
-  void given_settledPlanRunOfTenantBAndNoAmbientTenant_should_deleteItsPlanSimulation() {
+  @DisplayName("given_settledPlanRunOfTenantB_should_deleteItsPlanSimulation")
+  void given_settledPlanRunOfTenantB_should_deleteItsPlanSimulation() {
     // Arrange
     TxCtx scopeOfB = TxCtx.forTenant(tenantB);
 

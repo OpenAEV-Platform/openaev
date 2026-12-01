@@ -8,7 +8,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Document;
 import io.openaev.database.model.Executable;
 import io.openaev.database.model.FileDrop;
@@ -24,7 +23,6 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.util.UUID;
 import org.hibernate.Session;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -36,10 +34,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * A document used by a payload (file drop or executable) cannot be deleted. The check reads the
- * document's payload associations, and payloads still take the ambient tenant, which on the
- * non-prefixed route is the default one while the document is scoped to the header tenant. The
- * refusal must hold on both routes: a document of B used by a payload of B stays in place whatever
- * the ambient tenant.
+ * document's payload associations in the request scope, which on the non-prefixed route is the
+ * header tenant while the fixtures stamp the default tenant. The refusal must hold on both routes:
+ * a document of B used by a payload of B stays in place whichever route selects B.
  *
  * <p>Rows are written through the repositories and the persistence context is cleared, so the
  * delete loads the document and its associations from the database. Ground truth is read with raw
@@ -61,19 +58,10 @@ class DocumentDeleteInUseScopeTest extends IntegrationTest {
 
   @BeforeEach
   void seedCallerInBothTenants() throws Exception {
-    // The caller belongs to the default tenant and to B, so the header selects B while the ambient
-    // tenant stays the default.
+    // The caller belongs to the default tenant and to B, so the header selects B while the
+    // fixtures stamp the default tenant.
     tenantRepository.addUserToTenant(testUserHolder.get().getId(), Tenant.DEFAULT_TENANT_UUID);
     tenantB = tenantHelper.createTenantWithCurrentUser("doc-in-use-b").getId();
-    // Onboarding leaves B on the test thread, and the request thread of the header route carries
-    // none: the ambient tenant must fall back to the default one before the header requests.
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
-  }
-
-  @AfterEach
-  void clearContext() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested

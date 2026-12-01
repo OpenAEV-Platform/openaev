@@ -9,6 +9,7 @@ import static java.time.Instant.now;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.UrlAccessControl;
+import io.openaev.config.RequireTenantSelector;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.*;
@@ -73,7 +74,9 @@ public class ExerciseLessonsApi extends RestBehavior {
   @Transactional(rollbackFor = Exception.class)
   // TxCtx scopes the template lookup so a cross-tenant template is not found. Not used directly.
   public Iterable<LessonsCategory> applyExerciseLessonsTemplate(
-      TxCtx ctx, @PathVariable String exerciseId, @PathVariable String lessonsTemplateId) {
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable String exerciseId,
+      @PathVariable String lessonsTemplateId) {
     Exercise exercise =
         exerciseService.findByIdInScope(ctx, exerciseId).orElseThrow(ElementNotFoundException::new);
     LessonsTemplate lessonsTemplate =
@@ -117,7 +120,7 @@ public class ExerciseLessonsApi extends RestBehavior {
       resourceType = ResourceType.SIMULATION)
   @Transactional(rollbackFor = Exception.class)
   public LessonsCategory createExerciseLessonsCategory(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String exerciseId,
       @Valid @RequestBody LessonsCategoryCreateInput input) {
     Exercise exercise =
@@ -138,7 +141,7 @@ public class ExerciseLessonsApi extends RestBehavior {
       resourceType = ResourceType.SIMULATION)
   @Transactional(rollbackFor = Exception.class)
   public Iterable<LessonsCategory> resetExerciseLessonsAnswers(
-      TxCtx ctx, @PathVariable String exerciseId) {
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx, @PathVariable String exerciseId) {
     exerciseService.findByIdInScope(ctx, exerciseId).orElseThrow(ElementNotFoundException::new);
     List<LessonsAnswer> lessonsAnswers =
         lessonsCategoryRepository
@@ -172,7 +175,7 @@ public class ExerciseLessonsApi extends RestBehavior {
       resourceType = ResourceType.SIMULATION)
   @Transactional(rollbackFor = Exception.class)
   public Iterable<LessonsCategory> emptyExerciseLessons(
-      TxCtx ctx, @PathVariable String exerciseId) {
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx, @PathVariable String exerciseId) {
     exerciseService.findByIdInScope(ctx, exerciseId).orElseThrow(ElementNotFoundException::new);
     List<LessonsCategory> lessonsCategories =
         lessonsCategoryRepository
@@ -198,7 +201,7 @@ public class ExerciseLessonsApi extends RestBehavior {
       resourceType = ResourceType.SIMULATION)
   @Transactional(rollbackFor = Exception.class)
   public LessonsCategory updateExerciseLessonsCategory(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String exerciseId,
       @PathVariable String lessonsCategoryId,
       @Valid @RequestBody LessonsCategoryUpdateInput input) {
@@ -219,7 +222,9 @@ public class ExerciseLessonsApi extends RestBehavior {
       resourceType = ResourceType.SIMULATION)
   @Transactional(rollbackFor = Exception.class)
   public void deleteExerciseLessonsCategory(
-      TxCtx ctx, @PathVariable String exerciseId, @PathVariable String lessonsCategoryId) {
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable String exerciseId,
+      @PathVariable String lessonsCategoryId) {
     exerciseService.findByIdInScope(ctx, exerciseId).orElseThrow(ElementNotFoundException::new);
     lessonsCategoryRepository.delete(categoryOfExercise(exerciseId, lessonsCategoryId));
   }
@@ -234,7 +239,7 @@ public class ExerciseLessonsApi extends RestBehavior {
       resourceType = ResourceType.SIMULATION)
   @Transactional(rollbackFor = Exception.class)
   public LessonsCategory updateExerciseLessonsCategoryTeams(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String exerciseId,
       @PathVariable String lessonsCategoryId,
       @Valid @RequestBody LessonsCategoryTeamsInput input) {
@@ -297,7 +302,7 @@ public class ExerciseLessonsApi extends RestBehavior {
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.SIMULATION)
   public LessonsQuestion createExerciseLessonsQuestion(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String exerciseId,
       @PathVariable String lessonsCategoryId,
       @Valid @RequestBody LessonsQuestionCreateInput input) {
@@ -321,7 +326,7 @@ public class ExerciseLessonsApi extends RestBehavior {
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.SIMULATION)
   public LessonsQuestion updateExerciseLessonsQuestion(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String exerciseId,
       @PathVariable String lessonsCategoryId,
       @PathVariable String lessonsQuestionId,
@@ -346,7 +351,7 @@ public class ExerciseLessonsApi extends RestBehavior {
       resourceType = ResourceType.SIMULATION)
   @Transactional(rollbackFor = Exception.class)
   public void deleteExerciseLessonsQuestion(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String exerciseId,
       @PathVariable String lessonsCategoryId,
       @PathVariable String lessonsQuestionId) {
@@ -510,7 +515,7 @@ public class ExerciseLessonsApi extends RestBehavior {
   @AccessControl(skipRBAC = true)
   @UrlAccessControl(exerciseId = "#exerciseId", userId = "#userId")
   public LessonsAnswer createExerciseLessonsQuestion(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String exerciseId,
       @PathVariable String lessonsCategoryId,
       @PathVariable String lessonsQuestionId,
@@ -593,8 +598,8 @@ public class ExerciseLessonsApi extends RestBehavior {
 
   /**
    * An administrator, or a user holding a read grant on the simulation, launcher included. A player
-   * route carries no tenant, so the user's scoped tenant is the default one: the grant is read in
-   * the tenant of the simulation, where the group that holds it lives.
+   * route carries no tenant: the grant is read in the tenant of the simulation, where the group
+   * that holds it lives.
    */
   private boolean canReadSimulation(Exercise exercise, User user) {
     return user.isAdmin()

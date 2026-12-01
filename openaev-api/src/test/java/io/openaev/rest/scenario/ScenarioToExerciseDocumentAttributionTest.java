@@ -3,7 +3,6 @@ package io.openaev.rest.scenario;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Document;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Scenario;
@@ -36,11 +35,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 /**
  * Converting a scenario to an exercise keeps each cloned document under the source document's
  * tenant. The clone copies the source with {@code BeanUtils.copyProperties}, which carries both the
- * id and the tenant, so the save is a merge of the existing row rather than an insert: {@code
- * TenantBaseListener.prePersist} never runs for it (and is gone entirely since {@code documents}
- * activated), and the row keeps its tenant whatever the ambient {@link TenantContext}. This pins
- * that the document attribution does not depend on the listener removed at {@code documents}
- * go-live.
+ * id and the tenant, so the save is a merge of the existing row rather than an insert: the row
+ * carries its tenant. This pins that the document attribution comes from the merged source row.
  *
  * <p>{@code @TestPropertySource} activates {@code documents} for this test only (the test classpath
  * keeps the allowlist empty), so the conversion runs against the statement inspector. The class is
@@ -50,10 +46,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * masking the very behaviour this pins. Seeding is committed through the background primitive (so
  * the document write lands under the source tenant's v2 scope) and cleaned up by tenant.
  *
- * <p>The conversion is run under the source tenant's v2 scope (as the HTTP and scheduled callers
- * do), but with the ambient {@link TenantContext} set to a THIRD tenant, distinct from the source
- * and from any expected value, so that no ambient fallback can attribute the clone: only the
- * merge-carried tenant of the source can produce it.
+ * <p>The conversion is run under the source tenant's v2 scope, as the HTTP and scheduled callers
+ * do.
  */
 @WithMockUser(isAdmin = true)
 @DisplayName("Scenario to exercise conversion keeps documents under their source tenant")
@@ -70,7 +64,6 @@ class ScenarioToExerciseDocumentAttributionTest extends IntegrationTest {
 
   private JdbcTemplate jdbc;
   private String tenantA;
-  private String tenantThird;
   private String scenarioId;
   private String documentId;
   private String target;
@@ -81,7 +74,6 @@ class ScenarioToExerciseDocumentAttributionTest extends IntegrationTest {
   void seed() throws Exception {
     jdbc = new JdbcTemplate(dataSource);
     tenantA = tenantHelper.createTenantWithCurrentUser("t22-clone-a").getId();
-    tenantThird = tenantHelper.createTenantWithCurrentUser("t22-clone-third").getId();
 
     byte[] bytes = ("t22-clone-body-" + UUID.randomUUID()).getBytes(StandardCharsets.UTF_8);
     target = DigestUtils.md5Hex(bytes) + ".jpg";
@@ -127,45 +119,37 @@ class ScenarioToExerciseDocumentAttributionTest extends IntegrationTest {
     // foreign key to their tenant-scoped parent, which must be cleared before the parent row.
     jdbc.update(
         "DELETE FROM exercise_mails_reply_to WHERE exercise_id IN (SELECT exercise_id FROM"
-            + " exercises WHERE tenant_id IN (?, ?))",
-        tenantA,
-        tenantThird);
+            + " exercises WHERE tenant_id = ?)",
+        tenantA);
     jdbc.update(
         "DELETE FROM scenario_mails_reply_to WHERE scenario_id IN (SELECT scenario_id FROM"
-            + " scenarios WHERE tenant_id IN (?, ?))",
-        tenantA,
-        tenantThird);
+            + " scenarios WHERE tenant_id = ?)",
+        tenantA);
     jdbc.update(
         "DELETE FROM exercises_documents WHERE exercise_id IN (SELECT exercise_id FROM exercises"
-            + " WHERE tenant_id IN (?, ?))",
-        tenantA,
-        tenantThird);
+            + " WHERE tenant_id = ?)",
+        tenantA);
     jdbc.update(
         "DELETE FROM scenarios_documents WHERE scenario_id IN (SELECT scenario_id FROM scenarios"
-            + " WHERE tenant_id IN (?, ?))",
-        tenantA,
-        tenantThird);
-    jdbc.update("DELETE FROM exercises WHERE tenant_id IN (?, ?)", tenantA, tenantThird);
-    jdbc.update("DELETE FROM scenarios WHERE tenant_id IN (?, ?)", tenantA, tenantThird);
-    jdbc.update("DELETE FROM documents WHERE tenant_id IN (?, ?)", tenantA, tenantThird);
-    TenantContext.clearCurrentTenant();
-    // Both tenants are committed by the helper (the class is not transactional): remove them with
-    // their memberships and onboarding rows, so they do not accumulate in the shared database.
-    tenantHelper.deleteCommittedTenants(tenantA, tenantThird);
+            + " WHERE tenant_id = ?)",
+        tenantA);
+    jdbc.update("DELETE FROM exercises WHERE tenant_id = ?", tenantA);
+    jdbc.update("DELETE FROM scenarios WHERE tenant_id = ?", tenantA);
+    jdbc.update("DELETE FROM documents WHERE tenant_id = ?", tenantA);
+    // The tenant is committed by the helper (the class is not transactional): remove it with its
+    // memberships and onboarding rows, so it does not accumulate in the shared database.
+    tenantHelper.deleteCommittedTenants(tenantA);
   }
 
   @Test
   @DisplayName("given_scenarioDocumentInTenantA_should_keepClonedDocumentAndObjectInTenantA")
   void given_scenarioDocumentInTenantA_should_keepClonedDocumentAndObjectInTenantA() {
-    // Act: convert under the source tenant's v2 scope (the caller's contract), with the ambient
-    // TenantContext pointed at a third tenant so only a merge-carried tenant can attribute the
-    // clone.
+    // Act: convert under the source tenant's v2 scope (the caller's contract).
     Exercise exercise =
         tenantScopedJobRunner.supplyInTenant(
             tenantA,
             () -> {
               Scenario scenario = scenarioRepository.findById(scenarioId).orElseThrow();
-              TenantContext.setCurrentTenant(tenantThird);
               return scenarioToExerciseService.toExercise(scenario, null, false, null);
             });
 
@@ -179,7 +163,7 @@ class ScenarioToExerciseDocumentAttributionTest extends IntegrationTest {
     assertEquals(
         tenantA,
         rowTenant(clonedDocumentId),
-        "the cloned document must stay under the source tenant (A), not the ambient third tenant");
+        "the cloned document must stay under the source tenant (A), in no other tenant");
     assertEquals(
         1,
         minioService.countObjects(tenantA + "/" + target),

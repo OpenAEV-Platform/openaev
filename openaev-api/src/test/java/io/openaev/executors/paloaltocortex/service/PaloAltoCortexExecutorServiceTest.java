@@ -10,11 +10,11 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.openaev.config.cache.LicenseCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.database.model.Agent;
 import io.openaev.database.model.AssetGroup;
 import io.openaev.database.model.Executor;
+import io.openaev.database.model.Tenant;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.executors.ExecutorService;
 import io.openaev.executors.model.AgentRegisterInput;
@@ -61,7 +61,7 @@ public class PaloAltoCortexExecutorServiceTest {
     paloAltoCortexExecutor = new Executor();
     paloAltoCortexExecutor.setName(PALOALTOCORTEX_EXECUTOR_NAME);
     paloAltoCortexExecutor.setType(PALOALTOCORTEX_EXECUTOR_TYPE);
-    paloAltoCortexExecutor.setTenantId(TenantContext.getCurrentTenant());
+    paloAltoCortexExecutor.setTenantId(Tenant.DEFAULT_TENANT_UUID);
     // The service wraps run() in tenantTx.execute(...): make the mock actually invoke the
     // supplied work, otherwise doRun() never happens and the tests below have nothing to verify.
     lenient()
@@ -85,7 +85,7 @@ public class PaloAltoCortexExecutorServiceTest {
     ArgumentCaptor<String> executorIdCaptor = ArgumentCaptor.forClass(String.class);
     verify(agentService)
         .getAgentsByExecutorIdAndTenantId(
-            executorIdCaptor.capture(), eq(TenantContext.getCurrentTenant()));
+            executorIdCaptor.capture(), eq(Tenant.DEFAULT_TENANT_UUID));
     assertEquals(paloAltoCortexExecutor.getId(), executorIdCaptor.getValue());
 
     ArgumentCaptor<List<AgentRegisterInput>> inputsCaptor = ArgumentCaptor.forClass(List.class);

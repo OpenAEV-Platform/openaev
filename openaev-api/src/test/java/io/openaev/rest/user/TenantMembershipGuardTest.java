@@ -18,7 +18,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import io.openaev.IntegrationTest;
 import io.openaev.api.users.dto.UserInput;
 import io.openaev.config.TenantInterceptor;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
@@ -32,7 +31,6 @@ import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -54,16 +52,17 @@ import org.springframework.transaction.annotation.Transactional;
  * WriteAttrMembershipTableTest} pins that the write-attribution detector watches every writer of
  * the table, background ones included). In front of those endpoints sits the membership check of
  * the addressed tenant. And on the route with no tenant in the URL the capability resolution runs
- * in the default tenant.
+ * in each tenant of the request's scope.
  *
  * <p>On {@code /api/tenants/{tenantId}/users} the caller's membership in the addressed tenant is
  * checked twice, independently, and each check has its own case below: {@code TenantInterceptor} is
  * driven directly, with the real membership data, and {@code TenantScopeResolver} is reached on the
  * route where the interceptor has no path tenant to look at (the {@code X-Tenant-Ids} header), so
  * it is the only one that can refuse. One more case drives the prefixed URL end to end. On {@code
- * /api/users} with no selector the service falls back to the default tenant, and what refuses the
- * call is the capability resolution, which reads the caller's groups in that same default tenant.
- * Cross-tenant read isolation on the prefixed route is covered by {@code TenantUserApiTest}.
+ * /api/users} with no selector the scope is the caller's memberships, and the capability resolution
+ * reads the caller's groups in each of them; a caller of no tenant has an empty scope and only its
+ * platform rights count. Cross-tenant read isolation on the prefixed route is covered by {@code
+ * TenantUserApiTest}.
  *
  * <p>The class declares the production active tables: the endpoints under test read and write
  * tables the inspector gates (tags, organizations), and the attribution of a membership has to hold
@@ -131,28 +130,76 @@ public class TenantMembershipGuardTest extends IntegrationTest {
 
     @Test
     @WithMockUser
-    @DisplayName("A tenant operator with no grant in the default tenant writes no membership there")
-    void given_noGrantInTheFallbackTenant_should_refuseTheMembershipWrite() throws Exception {
+    @DisplayName("A tenant operator with no selector writes the membership in its own tenant only")
+    void given_rightInTheOnlyTenantOfTheCaller_should_writeTheMembershipInThatTenant()
+        throws Exception {
       // -- PREPARE --
-      // The caller manages users in its own tenant, and holds nothing in the default tenant: the
-      // mock user's own group carries an empty role there.
-      tenantIsolationHelper.createTenantWithCapabilities(
-          "Tenant operator",
-          Set.of(
-              Capability.ACCESS_TENANT_USERS_GROUPS_AND_ROLES,
-              Capability.MANAGE_TENANT_USERS_GROUPS_AND_ROLES));
-      // The fixtures leave a tenant on the test thread; production reaches this route with none.
-      TenantContext.clearCurrentTenant();
-      assertEquals(
-          Tenant.DEFAULT_TENANT_UUID,
-          TenantContext.getCurrentTenant(),
-          "The non-prefixed route must fall back to the default tenant for this test to mean"
-              + " anything");
+      // The caller manages users in its own tenant, and holds nothing in the default tenant, which
+      // it does not belong to: the request's scope is its own tenant.
+      Tenant own =
+          tenantIsolationHelper.createTenantWithCapabilities(
+              "Tenant operator",
+              Set.of(
+                  Capability.ACCESS_TENANT_USERS_GROUPS_AND_ROLES,
+                  Capability.MANAGE_TENANT_USERS_GROUPS_AND_ROLES));
       assertFalse(
           tenantRepository.existsByUserIdAndTenantId(
               testUserHolder.get().getId(), Tenant.DEFAULT_TENANT_UUID),
-          "The caller must not be a member of the fallback tenant");
+          "The caller must not be a member of the default tenant");
       long before = membershipRowsIn(Tenant.DEFAULT_TENANT_UUID);
+      UserInput input = userInput();
+
+      // -- EXECUTE --
+      mvc.perform(
+              post(USER_URI)
+                  .content(asJsonString(input))
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .accept(MediaType.APPLICATION_JSON)
+                  .with(csrf()))
+          // -- ASSERT --
+          .andExpect(status().isCreated());
+
+      entityManager.flush();
+      assertEquals(List.of(own.getId()), membershipTenantsOf(input.email()));
+      assertEquals(
+          before,
+          membershipRowsIn(Tenant.DEFAULT_TENANT_UUID),
+          "The membership rows of the default tenant changed");
+    }
+
+    @Test
+    @WithMockUser
+    @DisplayName("The same caller with no selector reads the users of its own tenant")
+    void given_rightInTheOnlyTenantOfTheCaller_should_readTheUsersOfThatTenant() throws Exception {
+      // -- PREPARE --
+      tenantIsolationHelper.createTenantWithCapabilities(
+          "Tenant reader", Set.of(Capability.ACCESS_TENANT_USERS_GROUPS_AND_ROLES));
+
+      // -- EXECUTE --
+      mvc.perform(get(USER_URI).accept(MediaType.APPLICATION_JSON))
+          // -- ASSERT --
+          .andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser
+    @DisplayName("A caller of no tenant with no selector writes no membership")
+    void given_callerOfNoTenant_should_refuseTheMembershipWrite() throws Exception {
+      // -- PREPARE --
+      // The caller holds the right in a tenant it does not belong to: with no membership its scope
+      // names no tenant, and the check counts its platform rights only.
+      Tenant other =
+          tenantIsolationHelper.createTenantWithCapabilities(
+              "Tenant left",
+              Set.of(
+                  Capability.ACCESS_TENANT_USERS_GROUPS_AND_ROLES,
+                  Capability.MANAGE_TENANT_USERS_GROUPS_AND_ROLES));
+      String userId = testUserHolder.get().getId();
+      tenantRepository.removeUserFromTenant(userId, other.getId());
+      tenantMembershipCacheManager.evict(userId, other.getId());
+      entityManager.flush();
+      entityManager.clear();
+      long before = membershipRowsIn(other.getId());
 
       // -- EXECUTE --
       mvc.perform(
@@ -166,24 +213,7 @@ public class TenantMembershipGuardTest extends IntegrationTest {
 
       entityManager.flush();
       assertEquals(
-          before,
-          membershipRowsIn(Tenant.DEFAULT_TENANT_UUID),
-          "A membership row was written in the fallback tenant");
-    }
-
-    @Test
-    @WithMockUser
-    @DisplayName("The same caller reads no user from the default tenant either")
-    void given_noGrantInTheFallbackTenant_should_refuseTheRead() throws Exception {
-      // -- PREPARE --
-      tenantIsolationHelper.createTenantWithCapabilities(
-          "Tenant reader", Set.of(Capability.ACCESS_TENANT_USERS_GROUPS_AND_ROLES));
-      TenantContext.clearCurrentTenant();
-
-      // -- EXECUTE --
-      mvc.perform(get(USER_URI).accept(MediaType.APPLICATION_JSON))
-          // -- ASSERT --
-          .andExpect(status().isForbidden());
+          before, membershipRowsIn(other.getId()), "The membership rows of the tenant changed");
     }
   }
 
@@ -205,17 +235,6 @@ public class TenantMembershipGuardTest extends IntegrationTest {
       tenantB = tenantIsolationHelper.createTenantWithCurrentUser("membership-b").getId();
       entityManager.flush();
       entityManager.clear();
-      // The fixtures leave B on the test thread; the header route reaches the handler with none.
-      TenantContext.clearCurrentTenant();
-      assertEquals(
-          Tenant.DEFAULT_TENANT_UUID,
-          TenantContext.getCurrentTenant(),
-          "The ambient tenant must be the default one for the header route to prove anything");
-    }
-
-    @AfterEach
-    void clearAmbientTenant() {
-      TenantContext.clearCurrentTenant();
     }
 
     @Test
@@ -291,7 +310,6 @@ public class TenantMembershipGuardTest extends IntegrationTest {
       tenantRepository.addUserToTenant(member.getId(), tenantB);
       entityManager.flush();
       entityManager.clear();
-      TenantContext.clearCurrentTenant();
 
       // -- EXECUTE --
       mvc.perform(
@@ -367,7 +385,6 @@ public class TenantMembershipGuardTest extends IntegrationTest {
       tenantMembershipCacheManager.evict(userId, other.getId());
       entityManager.flush();
       entityManager.clear();
-      TenantContext.clearCurrentTenant();
       long before = membershipRowsIn(other.getId());
 
       // -- EXECUTE --

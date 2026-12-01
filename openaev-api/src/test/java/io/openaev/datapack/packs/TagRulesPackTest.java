@@ -3,7 +3,6 @@ package io.openaev.datapack.packs;
 import static org.assertj.core.api.AssertionsForInterfaceTypes.assertThat;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.TagRepository;
 import io.openaev.processor.datapack.V20260107_Tags_and_tagrules_and_assetgroups;
@@ -52,7 +51,7 @@ public class TagRulesPackTest extends IntegrationTest {
             dataPackService, tagService, tagRuleService, assetGroupService);
 
     // act
-    datapack.process(new Tenant(TenantContext.getCurrentTenant()));
+    datapack.process(new Tenant(Tenant.DEFAULT_TENANT_UUID));
 
     // assert
 

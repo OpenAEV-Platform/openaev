@@ -616,13 +616,14 @@ public class PayloadService {
       @NotNull final TxCtx ctx, @NotNull final SearchPaginationInput searchPaginationInput) {
     User currentUser = userService.currentUser();
     Set<String> tenantIds = tenantIdsFromHTTPCtx(ctx);
-    // An empty scope reads no payload of an active table, so the ambient rights decide, as before.
+    // An empty scope reads no payload of an active table, so the platform rights decide.
+    User platformRights = permissionService.platformRightsOf(currentUser);
     Specification<Payload> readable =
         tenantIds.isEmpty()
             ? SpecificationUtils.hasGrantAccess(
                 currentUser.getId(),
-                currentUser.isAdminOrBypass(),
-                currentUser.getCapabilities().contains(Capability.ACCESS_PAYLOADS),
+                platformRights.isAdminOrBypass(),
+                platformRights.getCapabilities().contains(Capability.ACCESS_PAYLOADS),
                 Grant.GRANT_TYPE.OBSERVER)
             : null;
     for (String tenantId : tenantIds) {
@@ -644,10 +645,12 @@ public class PayloadService {
   /** The payloads of one tenant the user can read there: by capability, or by an OBSERVER grant. */
   private Specification<Payload> readableInTenant(
       @NotBlank final String tenantId, @NotNull final User user) {
-    boolean adminOrBypass = permissionService.holdsInTenant(tenantId, user::isAdminOrBypass);
+    boolean adminOrBypass = permissionService.holdsInTenant(tenantId, user, User::isAdminOrBypass);
     boolean hasCapability =
         permissionService.holdsInTenant(
-            tenantId, () -> user.getCapabilities().contains(Capability.ACCESS_PAYLOADS));
+            tenantId,
+            user,
+            caller -> caller.getCapabilities().contains(Capability.ACCESS_PAYLOADS));
     return ((Specification<Payload>)
             (root, query, cb) -> cb.equal(root.get("tenant").get("id"), tenantId))
         .and(

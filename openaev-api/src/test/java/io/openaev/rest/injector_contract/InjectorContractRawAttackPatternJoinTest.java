@@ -7,7 +7,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.AttackPattern;
@@ -55,8 +54,8 @@ import org.springframework.test.web.servlet.MockMvc;
 @DisplayName("GET /injector_contracts attack pattern aggregation across tenants")
 class InjectorContractRawAttackPatternJoinTest extends IntegrationTest {
 
-  // The list carries no predicate on the ambient tenant: the statement inspector is what scopes it
-  // to the tenant of the path.
+  // The list carries no tenant predicate of its own: the statement inspector is what scopes it to
+  // the tenant of the path.
   private static final String PATTERN_A = "T9001.001";
   private static final String PATTERN_B = "T9002.002";
   private static final String PATTERN_SHARED = "T9003.003";
@@ -90,9 +89,8 @@ class InjectorContractRawAttackPatternJoinTest extends IntegrationTest {
     cleanupTenant(tenantBId);
     // The class is not @Transactional, so the two tenants and their membership rows are committed.
     // Deleting only the test entities would leave them in the shared integration database for every
-    // later class, so the onboarded tenants go too, and the ambient tenant is cleared after them.
+    // later class, so the onboarded tenants go too.
     tenantHelper.deleteCommittedTenants(tenantAId, tenantBId);
-    TenantContext.clearCurrentTenant();
   }
 
   @Test
@@ -116,8 +114,7 @@ class InjectorContractRawAttackPatternJoinTest extends IntegrationTest {
   @DisplayName("A caller of both tenants and no header gets the contract once, with the union")
   void given_callerOfTwoTenantsAndNoHeader_should_listTheContractOnceWithTheUnionOfItsPatterns()
       throws Exception {
-    // Arrange: the ambient tenant stays the default one, as on the non-prefixed route
-    TenantContext.clearCurrentTenant();
+    // Arrange: no header, as on the non-prefixed route
 
     // Act
     String body =

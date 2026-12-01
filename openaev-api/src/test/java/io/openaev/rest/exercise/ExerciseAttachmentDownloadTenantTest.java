@@ -5,7 +5,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Communication;
 import io.openaev.database.model.Inject;
@@ -33,9 +32,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * A communication attachment is read from the tenant of the inject it belongs to, restricted to the
- * caller's own authorized scope: this endpoint has no tenant-prefixed route, so the ambient {@link
- * TenantContext} always falls back to the default tenant, whatever tenant actually owns the file
- * and whatever tenant the caller is authorized for.
+ * caller's own authorized scope: this endpoint has no tenant-prefixed route, so the path carries no
+ * tenant, whatever tenant actually owns the file and whatever tenant the caller is authorized for.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Transactional
@@ -78,8 +76,12 @@ class ExerciseAttachmentDownloadTenantTest extends IntegrationTest {
    */
   private String createAttachment(String tenantId, String storageTenantId, byte[] content)
       throws Exception {
-    TenantContext.setCurrentTenant(tenantId);
-    Inject inject = injectComposer.forInject(InjectFixture.getDefaultInject()).persist().get();
+    Inject inject =
+        injectComposer
+            .forInject(InjectFixture.getDefaultInject())
+            .withTenant(new Tenant(tenantId))
+            .persist()
+            .get();
     entityManager.flush();
 
     Communication communication = new Communication();
@@ -109,15 +111,11 @@ class ExerciseAttachmentDownloadTenantTest extends IntegrationTest {
       given_attachmentOfAnotherTenant_when_callerIsAuthorizedForIt_should_downloadFromItsOwnTenant()
           throws Exception {
     // Arrange - an inject (and its communication) in a tenant of its own, not the default one, the
-    // caller authorized for it by membership rather than by the ambient tenant
+    // caller authorized for it by membership
     String tenantId = createTenant("attachment-download");
     tenantHelper.attachCurrentUserToTenant(tenantId);
     byte[] content = "attachment-body".getBytes(StandardCharsets.UTF_8);
     String uploadedPath = createAttachment(tenantId, tenantId, content);
-
-    // The non-prefixed route never sets the ambient TenantContext: it falls back to the default
-    // tenant, whatever tenant actually owns the file.
-    TenantContext.clearCurrentTenant();
 
     // Act
     MockHttpServletResponse response =
@@ -144,8 +142,6 @@ class ExerciseAttachmentDownloadTenantTest extends IntegrationTest {
     byte[] content = "attachment-body".getBytes(StandardCharsets.UTF_8);
     String uploadedPath = createAttachment(tenantId, tenantId, content);
 
-    TenantContext.clearCurrentTenant();
-
     // Act / Assert
     mvc.perform(get("/api/communications/attachment").param("file", uploadedPath))
         .andExpect(status().isNotFound());
@@ -163,8 +159,6 @@ class ExerciseAttachmentDownloadTenantTest extends IntegrationTest {
     tenantHelper.attachCurrentUserToTenant(tenantId);
     byte[] content = "legacy-attachment-body".getBytes(StandardCharsets.UTF_8);
     String uploadedPath = createAttachment(tenantId, Tenant.DEFAULT_TENANT_UUID, content);
-
-    TenantContext.clearCurrentTenant();
 
     // Act
     MockHttpServletResponse response =

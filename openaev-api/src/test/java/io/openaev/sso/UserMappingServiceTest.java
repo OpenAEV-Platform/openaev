@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Group;
@@ -84,7 +83,7 @@ public class UserMappingServiceTest extends IntegrationTest {
 
   private String tenantScopedId(String id) {
     return UUID.nameUUIDFromBytes(
-            (UUID.fromString(id) + ":" + TenantContext.getCurrentTenant()).getBytes())
+            (UUID.fromString(id) + ":" + Tenant.DEFAULT_TENANT_UUID).getBytes())
         .toString();
   }
 
@@ -129,7 +128,7 @@ public class UserMappingServiceTest extends IntegrationTest {
     // -- ARRANGE ---
     String object =
         "[{\"tenantId\": \"%s\",\"idpGroup\": \"observer\",\"userGroup\": \"observerUserGroup\",\"autoCreate\": \"false\"}]"
-            .formatted(TenantContext.getCurrentTenant());
+            .formatted(Tenant.DEFAULT_TENANT_UUID);
     Group specificGroup = TenantGroupFixture.getGroup("observerUserGroup");
     specificGroup.setId(tenantScopedGroupId());
     specificGroup.setDescription("a description");
@@ -264,7 +263,7 @@ public class UserMappingServiceTest extends IntegrationTest {
     // -- ARRANGE ---
     String object =
         "[{\"tenantId\": \"%1$s\",\"idpGroup\": \"observer1\",\"userGroup\": \"observerOAEV1\",\"autoCreate\": \"true\"},{\"tenantId\": \"%1$s\",\"idpGroup\": \"observer2\",\"userGroup\": \"observerOAEV2\",\"autoCreate\": \"true\"}]"
-            .formatted(TenantContext.getCurrentTenant());
+            .formatted(Tenant.DEFAULT_TENANT_UUID);
     Group specificGroup1 = TenantGroupFixture.getGroup("observerOAEV1");
     specificGroup1.setId(tenantScopedGroupId());
     specificGroup1.setDescription("a description");
@@ -303,7 +302,7 @@ public class UserMappingServiceTest extends IntegrationTest {
     // -- ARRANGE ---
     String object =
         "[{\"tenantId\": \"%1$s\",\"idpGroup\": \"observer1\",\"userGroup\": \"twinOAEV\",\"autoCreate\": \"false\"}]"
-            .formatted(TenantContext.getCurrentTenant());
+            .formatted(Tenant.DEFAULT_TENANT_UUID);
     Group twin1 = TenantGroupFixture.getGroup("twinOAEV");
     twin1.setRoles(new ArrayList<>());
     tenantGroupComposer.forGroup(twin1).persist();
@@ -336,7 +335,7 @@ public class UserMappingServiceTest extends IntegrationTest {
     // -- ARRANGE ---
     String object =
         "[{\"tenantId\": \"%1$s\",\"idpGroup\": \"observer1\",\"userGroup\": \"twinOAEV\",\"autoCreate\": \"false\"}]"
-            .formatted(TenantContext.getCurrentTenant());
+            .formatted(Tenant.DEFAULT_TENANT_UUID);
     List<Group> twins = persistTwinTenantGroups("twinOAEV");
     Group held = twins.getLast();
     User user = UserFixture.getUser();
@@ -364,7 +363,7 @@ public class UserMappingServiceTest extends IntegrationTest {
     // -- ARRANGE ---
     String object =
         "[{\"tenantId\": \"%1$s\",\"idpGroup\": \"observer1\",\"userGroup\": \"twinOAEV\",\"autoCreate\": \"false\"}]"
-            .formatted(TenantContext.getCurrentTenant());
+            .formatted(Tenant.DEFAULT_TENANT_UUID);
     List<Group> twins = persistTwinTenantGroups("twinOAEV");
     User user = UserFixture.getUser();
     userComposer.forUser(user).persist();
@@ -402,7 +401,7 @@ public class UserMappingServiceTest extends IntegrationTest {
   public void whenTenantIdIsSet_useTenantGroup_otherwisePlatformGroup() {
 
     // -- ARRANGE ---
-    String tenantId = TenantContext.getCurrentTenant();
+    String tenantId = Tenant.DEFAULT_TENANT_UUID;
     String object =
         "[{\"idpGroup\": \"observer\",\"userGroup\": \"SOC\",\"autoCreate\": \"true\"},{\"tenantId\": \"%s\",\"idpGroup\": \"observer\",\"userGroup\": \"SOC\",\"autoCreate\": \"true\"}]"
             .formatted(tenantId);

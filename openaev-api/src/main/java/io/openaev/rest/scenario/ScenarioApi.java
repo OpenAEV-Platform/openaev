@@ -18,9 +18,9 @@ import io.openaev.api.expectations.dto.ExpectationsRealignOutput;
 import io.openaev.config.RequireTenantSelector;
 import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.config.cache.LicenseCacheManager;
-import io.openaev.context.AmbientTenantBridge;
 import io.openaev.context.BulkOperationContext;
 import io.openaev.context.TxCtx;
+import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.*;
 import io.openaev.database.model.TenantSettingKeys;
 import io.openaev.database.raw.RawPaginationScenario;
@@ -106,7 +106,6 @@ public class ScenarioApi extends RestBehavior {
   private final AutonomousRunService autonomousRunService;
   private final EnterpriseEditionService enterpriseEditionService;
   private final TenantWriteScopeResolver writeScopeResolver;
-  private final AmbientTenantBridge ambientTenantBridge;
   private final LicenseCacheManager licenseCacheManager;
   private final FaithfulCopyTransaction faithfulCopy;
   private final ExerciseService exerciseService;
@@ -164,20 +163,14 @@ public class ScenarioApi extends RestBehavior {
   public ScenarioSimple createScenarioWithInjectorContracts(
       TxCtx ctx, @Valid @RequestBody final ScenarioAndInjectorContractsInputs inputs) {
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
-    // The injects take their scenario's tenant and the contract search runs in the request scope.
-    // The ambient tenant is aligned on the write tenant for any row of this path that
-    // TenantBaseListener stamps from it; removing the alignment belongs to the v1 exit.
-    return ambientTenantBridge.callInTenant(
-        tenantId,
+    return BulkOperationContext.runSuppressed(
         () ->
-            BulkOperationContext.runSuppressed(
-                () ->
-                    this.scenarioService.createScenarioWithInjectorContracts(
-                        ctx,
-                        tenantId,
-                        inputs.getScenarioInput(),
-                        inputs.getInjectorContractSearchPaginationInput(),
-                        inputs.getLocale())));
+            this.scenarioService.createScenarioWithInjectorContracts(
+                ctx,
+                tenantId,
+                inputs.getScenarioInput(),
+                inputs.getInjectorContractSearchPaginationInput(),
+                inputs.getLocale()));
   }
 
   @PutMapping({
@@ -194,20 +187,14 @@ public class ScenarioApi extends RestBehavior {
     // The injects are written in one tenant, the write tenant of the request: a scope naming
     // several tenants cannot designate it and is refused, as on the create endpoint above.
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
-    // The injects take their scenario's tenant and the contract search runs in the request scope.
-    // The ambient tenant is aligned on the write tenant for any row of this path that
-    // TenantBaseListener stamps from it; removing the alignment belongs to the v1 exit.
-    return ambientTenantBridge.callInTenant(
-        tenantId,
+    return BulkOperationContext.runSuppressed(
         () ->
-            BulkOperationContext.runSuppressed(
-                () ->
-                    this.scenarioService.updateScenariosWithInjectorContracts(
-                        ctx,
-                        tenantId,
-                        inputs.getScenarioIds(),
-                        inputs.getInjectorContractSearchPaginationInput(),
-                        inputs.getLocale())));
+            this.scenarioService.updateScenariosWithInjectorContracts(
+                ctx,
+                tenantId,
+                inputs.getScenarioIds(),
+                inputs.getInjectorContractSearchPaginationInput(),
+                inputs.getLocale()));
   }
 
   @PostMapping({SCENARIO_URI + "/{scenarioId}", TENANT_SCENARIO_URI + "/{scenarioId}"})
@@ -220,7 +207,9 @@ public class ScenarioApi extends RestBehavior {
       summary = "Duplicate a scenario",
       description =
           "Duplicates a scenario's authored content. A chained scenario also gets a copy of its logic map (workflow, steps and conditions); execution artefacts are never copied. Requires an Enterprise Edition license when the scenario is chained.")
-  public Scenario duplicateScenario(TxCtx ctx, @PathVariable @NotBlank final String scenarioId)
+  public Scenario duplicateScenario(
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable @NotBlank final String scenarioId)
       throws ChainingException {
     // A faithful copy keeps the targets the user is not cleared for; the response is read back
     // under their clearance. The copy starts from a cleared persistence context, so the scenario is
@@ -747,6 +736,10 @@ public class ScenarioApi extends RestBehavior {
       resourceType = ResourceType.SCENARIO)
   public Exercise createRunningExerciseFromScenario(
       TxCtx ctx, @PathVariable @NotBlank final String scenarioId) throws ChainingException {
+    // The objectives, lessons and articles the launch copies have no tenant column: under a scope
+    // of several tenants their events take the tenant of the scenario.
+    BaseEvent.attributeRequestEventsTo(
+        this.scenarioService.scenario(ctx, scenarioId).getTenant().getId(), Base.class);
     String simulationId = scenarioLaunchService.launch(ctx, scenarioId, TargetChoice.NONE);
     return ExerciseResponseHydrator.hydrateForResponse(exerciseService.exercise(ctx, simulationId));
   }

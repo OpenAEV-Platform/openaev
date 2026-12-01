@@ -2,7 +2,6 @@ package io.openaev.api.threat_arsenal;
 
 import static io.openaev.api.threat_arsenal.ThreatArsenalApi.TENANT_THREAT_ARSENAL_URL;
 import static io.openaev.api.threat_arsenal.ThreatArsenalApi.THREAT_ARSENAL_URL;
-import static io.openaev.rest.exception.TenantScopeForbiddenException.MESSAGE;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
@@ -11,9 +10,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Filters;
+import io.openaev.database.model.Injector;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Tenant;
 import io.openaev.rest.injector_contract.input.InjectorContractSearchPaginationInput;
@@ -21,6 +20,7 @@ import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.InjectorContractFixture;
 import io.openaev.utils.fixtures.composers.InjectorContractComposer;
 import io.openaev.utils.mockUser.WithMockUser;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -129,32 +129,32 @@ class ThreatArsenalBulkDeleteEligibilityTenantTest extends IntegrationTest {
 
   private CommittedItem commit(
       String tenantId, boolean linkedToInjector, String label, String contractId) {
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      return new TransactionTemplate(transactionManager)
-          .execute(
-              status -> {
-                InjectorContract contract = InjectorContractFixture.createDefaultInjectorContract();
-                contract.setCustom(true);
-                contract.setExternalId("bulk-delete-eligibility-" + UUID.randomUUID());
-                contract.setLabels(new HashMap<>(Map.of("en", label)));
-                if (!linkedToInjector) {
-                  contract.clearInjectors();
-                }
-                if (contractId != null) {
-                  contract.setId(contractId);
-                }
-                InjectorContract saved =
-                    injectorContractComposer.forInjectorContract(contract).persist().get();
-                return new CommittedItem(
-                    tenantId,
-                    saved.getId(),
-                    linkedToInjector ? saved.getInjectors().getFirst().getId() : null,
-                    label);
-              });
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    return new TransactionTemplate(transactionManager)
+        .execute(
+            status -> {
+              InjectorContract contract = InjectorContractFixture.createDefaultInjectorContract();
+              contract.setCustom(true);
+              contract.setExternalId("bulk-delete-eligibility-" + UUID.randomUUID());
+              contract.setLabels(new HashMap<>(Map.of("en", label)));
+              // The fixture links an injector of the default tenant: re-link it in the item's.
+              List<Injector> injectors = new ArrayList<>(contract.getInjectors());
+              contract.clearInjectors();
+              contract.setTenant(new Tenant(tenantId));
+              if (linkedToInjector) {
+                injectors.forEach(injector -> injector.setTenantId(tenantId));
+                contract.addInjectors(injectors);
+              }
+              if (contractId != null) {
+                contract.setId(contractId);
+              }
+              InjectorContract saved =
+                  injectorContractComposer.forInjectorContract(contract).persist().get();
+              return new CommittedItem(
+                  tenantId,
+                  saved.getId(),
+                  linkedToInjector ? saved.getInjectors().getFirst().getId() : null,
+                  label);
+            });
   }
 
   private static String newLabel() {
@@ -195,10 +195,8 @@ class ThreatArsenalBulkDeleteEligibilityTenantTest extends IntegrationTest {
         .content(asJsonString(labelledWith(label)));
   }
 
-  /** Sends the request from the request thread's empty ambient tenant. */
+  /** Sends the request and returns the response. */
   private MockHttpServletResponse send(MockHttpServletRequestBuilder request) throws Exception {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     return mvc.perform(request.with(csrf())).andReturn().getResponse();
   }
 
@@ -220,16 +218,13 @@ class ThreatArsenalBulkDeleteEligibilityTenantTest extends IntegrationTest {
 
   /**
    * Sends a bulk delete and checks the endpoint's own access check refused it: the right is missing
-   * in at least one tenant of the request scope (#6393), before the per-item eligibility check in
-   * the write tenant ever runs.
+   * in the tenant of the request scope (#6393), before the per-item eligibility check in the write
+   * tenant ever runs.
    */
   private void assertRefusedForMissingRightInScope(MockHttpServletRequestBuilder request)
       throws Exception {
     MockHttpServletResponse response = send(request);
     assertThat(response.getStatus()).as("the bulk delete is refused").isEqualTo(403);
-    assertThat(JsonPath.<String>read(response.getContentAsString(), "$.message"))
-        .as("the body names the scope rule and its remedy")
-        .isEqualTo(MESSAGE);
   }
 
   /**

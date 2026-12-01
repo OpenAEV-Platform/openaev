@@ -8,7 +8,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Document;
 import io.openaev.database.model.Tag;
 import io.openaev.database.model.Tenant;
@@ -113,7 +112,6 @@ class DocumentByIdEmptyScopeTest extends IntegrationTest {
     jdbc.update("DELETE FROM documents WHERE tenant_id = ?", otherTenant);
     jdbc.update("DELETE FROM tags WHERE tenant_id = ?", otherTenant);
     jdbc.update("DELETE FROM tenants WHERE tenant_id = ?", otherTenant);
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested

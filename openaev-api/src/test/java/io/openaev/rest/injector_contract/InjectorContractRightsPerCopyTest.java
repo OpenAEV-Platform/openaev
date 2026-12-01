@@ -14,7 +14,6 @@ import com.jayway.jsonpath.JsonPath;
 import com.opencsv.CSVReader;
 import io.openaev.IntegrationTest;
 import io.openaev.config.TenantUriUtils;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Grant;
 import io.openaev.database.model.Tenant;
@@ -62,8 +61,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  * into tenant A, labelled by tenant, and the built-in manual contract exists in both tenants.
  *
  * <p>Deliberately NOT {@code @Transactional}: each HTTP call runs in its own transaction with its
- * own tenant scope, the way a real request does. The ambient tenant of a request on the
- * non-prefixed route is the default one, whatever {@code X-Tenant-Ids} names.
+ * own tenant scope, the way a real request does. The scope of a request on the non-prefixed route
+ * is the tenants {@code X-Tenant-Ids} names.
  */
 @DisplayName("Rights per tenant copy of a contract")
 @WithMockUser
@@ -89,9 +88,9 @@ class InjectorContractRightsPerCopyTest extends IntegrationTest {
 
   /** The way the request names the tenant of its scope. */
   enum Route {
-    /** The non-prefixed route with {@code X-Tenant-Ids: A}: the ambient tenant is the default. */
+    /** The non-prefixed route with {@code X-Tenant-Ids: A}. */
     HEADER,
-    /** {@code /api/tenants/{A}/...}: the ambient tenant is A. */
+    /** {@code /api/tenants/{A}/...}. */
     PREFIXED
   }
 
@@ -173,9 +172,6 @@ class InjectorContractRightsPerCopyTest extends IntegrationTest {
 
   private MockHttpServletRequestBuilder request(
       MockHttpServletRequestBuilder builder, Route route, String scope) {
-    // a fixture leaves a tenant on the test thread: production's thread starts with none
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     return route == Route.HEADER && scope != null ? builder.header(HEADER, scope) : builder;
   }
 
@@ -595,7 +591,7 @@ class InjectorContractRightsPerCopyTest extends IntegrationTest {
   }
 
   @Nested
-  @DisplayName("Read by id, decided by the access gate in the ambient tenant")
+  @DisplayName("Read by id, decided by the access gate in the tenants of the request scope")
   class ReadById {
 
     private MvcResult getById(Surface surface, Route route) throws Exception {
@@ -649,16 +645,21 @@ class InjectorContractRightsPerCopyTest extends IntegrationTest {
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(Surface.class)
-    @DisplayName(
-        "given_grantOnlyInTenantAGroup_should_refuseOnTheHeaderRouteWhoseAmbientTenantIsTheDefaultOne")
-    void
-        given_grantOnlyInTenantAGroup_should_refuseOnTheHeaderRouteWhoseAmbientTenantIsTheDefaultOne(
-            Surface surface) throws Exception {
+    @DisplayName("given_grantInTenantAGroup_should_serveTenantACopyOnTheHeaderRoute")
+    void given_grantInTenantAGroup_should_serveTenantACopyOnTheHeaderRoute(Surface surface)
+        throws Exception {
       // Arrange
       grantOnContract(groupOf(tenantA, Set.of()));
 
-      // Act / Assert: the gate reads the caller's rights in the default tenant too
-      assertThat(getById(surface, Route.HEADER).getResponse().getStatus()).isEqualTo(403);
+      // Act
+      MvcResult result = getById(surface, Route.HEADER);
+
+      // Assert: the header names A, so the gate reads the caller's rights in A alone
+      assertThat(result.getResponse().getStatus()).isEqualTo(200);
+      String label =
+          JsonPath.read(
+              result.getResponse().getContentAsString(), "$." + surface.labelsField + ".en");
+      assertThat(label).isEqualTo(labelOf(tenantA));
     }
   }
 

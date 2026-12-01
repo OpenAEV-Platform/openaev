@@ -11,7 +11,6 @@ import io.openaev.api.groups.dto.TenantGroupCreateInput;
 import io.openaev.config.SessionManager;
 import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Group;
 import io.openaev.database.model.Role;
@@ -28,7 +27,6 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -254,16 +252,6 @@ class CatalogConnectorPrivilegeServiceTest {
   @Nested
   @DisplayName("Reservation")
   class Reservation {
-
-    @BeforeEach
-    void setTenant() {
-      TenantContext.setCurrentTenant(TENANT_ID);
-    }
-
-    @AfterEach
-    void clearTenant() {
-      TenantContext.clearCurrentTenant();
-    }
 
     @Test
     @DisplayName("Reserves the account email")

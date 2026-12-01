@@ -25,7 +25,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.collectors.expectations_vulnerability_manager.ExpectationsVulnerabilityManagerCollector;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Tenant;
@@ -72,11 +71,10 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder;
 
 /**
- * Every storage object key names the tenant of the row it belongs to, whatever the ambient
- * thread-local holds. The caller belongs to two tenants, A and B, and the ambient tenant is cleared
- * first, so it falls back to the default tenant, as on a request thread of the non-prefixed route
- * or on a job thread. A key derived from the ambient tenant lands under the default tenant's prefix
- * and goes red here.
+ * Every storage object key names the tenant of the row it belongs to. The caller belongs to two
+ * tenants, A and B, and the test thread carries no tenant of its own, as on a request thread of the
+ * non-prefixed route or on a job thread. A key derived from anything but the row's tenant lands
+ * under another tenant's prefix and goes red here.
  *
  * <p>Requests commit (no test transaction): the objects are real MinIO side effects, removed with
  * the tenants' prefixes on teardown, and the rows go with the committed tenants.
@@ -119,12 +117,9 @@ class StorageObjectKeyTenantTest extends IntegrationTest {
   private final List<String> injectorIds = new ArrayList<>();
 
   @BeforeEach
-  void seedTwoTenantsAndClearTheAmbientTenant() throws Exception {
+  void seedTwoTenants() throws Exception {
     tenantA = tenantHelper.createTenantWithCurrentUser("storage-key-a").getId();
     tenantB = tenantHelper.createTenantWithCurrentUser("storage-key-b").getId();
-    // Onboarding leaves a tenant on the test thread; production threads carry none.
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(DEFAULT_TENANT);
   }
 
   @AfterEach
@@ -138,7 +133,6 @@ class StorageObjectKeyTenantTest extends IntegrationTest {
     minioService.deleteDependencyForTenant(tenantA);
     minioService.deleteDependencyForTenant(tenantB);
     tenantHelper.deleteCommittedTenants(tenantA, tenantB);
-    TenantContext.clearCurrentTenant();
   }
 
   /** The tenant-prefixed route and the non-prefixed route with {@code X-Tenant-Ids}. */
@@ -230,9 +224,8 @@ class StorageObjectKeyTenantTest extends IntegrationTest {
     return new MockMultipartFile(name, name + ".png", MediaType.IMAGE_PNG_VALUE, content);
   }
 
-  /** Runs a registration scoped to the tenant on a thread with no ambient tenant, as a job does. */
-  private void registerWithNoAmbientTenant(String tenantId, Registration registration) {
-    TenantContext.clearCurrentTenant();
+  /** Runs a registration scoped to the tenant in its own tenant scope, as a job does. */
+  private void registerInTenantScope(String tenantId, Registration registration) {
     tenantTx.execute(
         TxCtx.forTenant(tenantId),
         () -> {
@@ -438,16 +431,16 @@ class StorageObjectKeyTenantTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "given a built-in collector registered for B on a thread with no ambient tenant should store"
-            + " its icon under B")
-    void given_builtinRegisteredForBWithNoAmbientTenant_should_storeItsIconUnderB() {
+        "given a built-in collector registered for B in its tenant scope should store its icon"
+            + " under B")
+    void given_builtinRegisteredForB_should_storeItsIconUnderB() {
       // Arrange: tenant creation may already have written B's built-in icon
       String iconKey =
           COLLECTORS_IMAGES_BASE_PATH + EXPECTATIONS_VULNERABILITY_COLLECTOR_TYPE + EXT_PNG;
       deleteUnder(tenantB, iconKey);
 
       // Act: the registration a manager runs for its tenant
-      registerWithNoAmbientTenant(tenantB, () -> builtinCollector.registerForTenant(tenantB));
+      registerInTenantScope(tenantB, () -> builtinCollector.registerForTenant(tenantB));
 
       // Assert
       assertThat(objectsUnder(tenantB, iconKey)).isEqualTo(1);
@@ -538,9 +531,9 @@ class StorageObjectKeyTenantTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "given an executor registered for B on a thread with no ambient tenant should store its icon"
-            + " and banner under B")
-    void given_executorRegisteredForBWithNoAmbientTenant_should_storeItsImagesUnderB() {
+        "given an executor registered for B in its tenant scope should store its icon and"
+            + " banner under B")
+    void given_executorRegisteredForB_should_storeItsImagesUnderB() {
       // Arrange
       String type = "storage-key-" + UUID.randomUUID();
       String iconKey = EXECUTORS_IMAGES_ICONS_BASE_PATH + type + EXT_PNG;
@@ -550,7 +543,7 @@ class StorageObjectKeyTenantTest extends IntegrationTest {
       InputStream banner = new ByteArrayInputStream(uniqueBytes("executor-banner"));
 
       // Act: the registration an executor integration runs for its tenant
-      registerWithNoAmbientTenant(
+      registerInTenantScope(
           tenantB,
           () ->
               executorService.register(
@@ -618,15 +611,15 @@ class StorageObjectKeyTenantTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "given a built-in injector registered for B on a thread with no ambient tenant should store"
-            + " its icon under B")
-    void given_builtinInjectorRegisteredForBWithNoAmbientTenant_should_storeItsIconUnderB() {
+        "given a built-in injector registered for B in its tenant scope should store its icon"
+            + " under B")
+    void given_builtinInjectorRegisteredForB_should_storeItsIconUnderB() {
       // Arrange: tenant creation may already have written B's built-in icon
       String iconKey = INJECTORS_IMAGES_BASE_PATH + ManualContract.TYPE + EXT_PNG;
       deleteUnder(tenantB, iconKey);
 
       // Act
-      registerWithNoAmbientTenant(tenantB, () -> manualInjectorFactory.registerForTenant(tenantB));
+      registerInTenantScope(tenantB, () -> manualInjectorFactory.registerForTenant(tenantB));
 
       // Assert
       assertThat(objectsUnder(tenantB, iconKey)).isEqualTo(1);
@@ -639,18 +632,16 @@ class StorageObjectKeyTenantTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "given the local secrets provider registered for B on a thread with no ambient tenant should"
-            + " store its icon under B and serve B's copy")
-    void given_localProviderRegisteredForBWithNoAmbientTenant_should_storeAndServeItsIconInB()
-        throws Exception {
+        "given the local secrets provider registered for B in its tenant scope should store its"
+            + " icon under B and serve B's copy")
+    void given_localProviderRegisteredForB_should_storeAndServeItsIconInB() throws Exception {
       // Arrange: tenant creation may already have written B's icon
       String type = SecretsProviderType.LOCAL.type;
       String iconKey = SECRETS_PROVIDERS_IMAGES_ICONS_BASE_PATH + type + EXT_PNG;
       deleteUnder(tenantB, iconKey);
 
       // Act
-      registerWithNoAmbientTenant(
-          tenantB, () -> localSecretsProviderFactory.registerForTenant(tenantB));
+      registerInTenantScope(tenantB, () -> localSecretsProviderFactory.registerForTenant(tenantB));
 
       // Assert: stored under B; B's route serves B's copy, not the default tenant's
       assertThat(objectsUnder(tenantB, iconKey)).isEqualTo(1);

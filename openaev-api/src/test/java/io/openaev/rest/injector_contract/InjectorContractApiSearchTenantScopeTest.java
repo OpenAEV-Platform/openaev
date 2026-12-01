@@ -9,7 +9,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.injectors.manual.ManualContract;
 import io.openaev.integration.impl.injectors.manual.ManualInjectorIntegrationFactory;
@@ -52,15 +51,12 @@ class InjectorContractApiSearchTenantScopeTest extends IntegrationTest {
   @BeforeEach
   void setUp() throws Exception {
     // The caller belongs to the default tenant and to B, both holding the built-in manual contract
-    // under the same id. With no header the scope is the whole membership while the ambient tenant
-    // stays the default one: TenantContext is set on the prefixed route only.
+    // under the same id. With no header the scope is the whole membership.
     tenantB = tenantHelper.createTenantWithCurrentUser("ic-search-b").getId();
     builtinConnectorRegistration.register(manualInjectorIntegrationFactory, tenantB);
     tenantHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);
     builtinConnectorRegistration.register(
         manualInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 
   @AfterEach

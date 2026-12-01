@@ -5,7 +5,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
@@ -46,7 +45,6 @@ class SimulationChallengeApiSecurityCoverageIsolationTest extends IntegrationTes
   @AfterEach
   void cleanUp() {
     tenantHelper.deleteCommittedTenants(tenantA, tenantB);
-    TenantContext.clearCurrentTenant();
   }
 
   @Test
@@ -78,7 +76,12 @@ class SimulationChallengeApiSecurityCoverageIsolationTest extends IntegrationTes
 
   private Exercise createExerciseForTenant(String tenantId) {
     return inTenant(
-        tenantId, () -> exerciseRepository.save(ExerciseFixture.createDefaultExercise()));
+        tenantId,
+        () -> {
+          Exercise exercise = ExerciseFixture.createDefaultExercise();
+          exercise.setTenant(entityManager.getReference(Tenant.class, tenantId));
+          return exerciseRepository.save(exercise);
+        });
   }
 
   private Challenge createChallengeForTenant(String tenantId) {
@@ -92,17 +95,6 @@ class SimulationChallengeApiSecurityCoverageIsolationTest extends IntegrationTes
   }
 
   private <T> T inTenant(String tenantId, Supplier<T> work) {
-    String previousTenant =
-        TenantContext.hasCurrentTenant() ? TenantContext.getCurrentTenant() : null;
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      return tenantTx.execute(TxCtx.forTenant(tenantId), work);
-    } finally {
-      if (previousTenant == null) {
-        TenantContext.clearCurrentTenant();
-      } else {
-        TenantContext.setCurrentTenant(previousTenant);
-      }
-    }
+    return tenantTx.execute(TxCtx.forTenant(tenantId), work);
   }
 }

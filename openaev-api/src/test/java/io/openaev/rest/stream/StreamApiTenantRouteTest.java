@@ -8,7 +8,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
 import io.openaev.config.cache.TenantMembershipCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.Tag;
 import io.openaev.database.model.Tenant;
@@ -43,7 +42,7 @@ import org.springframework.test.util.ReflectionTestUtils;
  * The tenant a stream subscriber receives the events of is the tenant of its route: the one the
  * {@code /api/tenants/{tenantId}/stream} route names, and the default tenant on {@code
  * /api/stream}, whatever its {@code X-Tenant-Ids} header names. Each subscriber is a real HTTP
- * client, and the subscribing thread and the delivering thread carry no ambient tenant.
+ * client, and the subscribing thread and the delivering thread hold no tenant scope of their own.
  *
  * <p>Not {@code @Transactional}: the server threads read the committed tenants and memberships.
  * Every committed row is removed in {@code @AfterEach}.
@@ -92,7 +91,6 @@ class StreamApiTenantRouteTest extends IntegrationTest {
       tenantMembershipCacheManager.evict(User.ADMIN_UUID, tenantId);
     }
     tenantIsolationHelper.deleteCommittedTenants(tenantA, tenantB);
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested

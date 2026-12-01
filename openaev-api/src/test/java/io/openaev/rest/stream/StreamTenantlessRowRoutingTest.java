@@ -18,7 +18,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
 import io.openaev.config.DefaultOpenAEVPrincipal;
 import io.openaev.config.OpenAEVPrincipal;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.audit.BaseEvent;
@@ -74,6 +73,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import reactor.core.publisher.FluxSink;
 
 /**
@@ -186,7 +186,6 @@ class StreamTenantlessRowRoutingTest extends IntegrationTest {
         simulations.get(Tenant.DEFAULT_TENANT_UUID).exerciseId());
     simulations.clear();
     tenantIsolationHelper.deleteCommittedTenants(tenantA, tenantB);
-    TenantContext.clearCurrentTenant();
     fanOut.close();
   }
 
@@ -203,49 +202,45 @@ class StreamTenantlessRowRoutingTest extends IntegrationTest {
   }
 
   private Simulation seedSimulation(String tenantId) {
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      Exercise exercise = ExerciseFixture.createDefaultExercise();
-      exercise.setTenant(new Tenant(tenantId));
-      Inject inject = InjectFixture.getDefaultInject();
-      exerciseComposer.forExercise(exercise).withInject(injectComposer.forInject(inject)).persist();
-      return new Simulation(exercise.getId(), inject.getId());
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    Exercise exercise = ExerciseFixture.createDefaultExercise();
+    exercise.setTenant(new Tenant(tenantId));
+    Inject inject = InjectFixture.getDefaultInject();
+    inject.setTenant(new Tenant(tenantId));
+    exerciseComposer.forExercise(exercise).withInject(injectComposer.forInject(inject)).persist();
+    return new Simulation(exercise.getId(), inject.getId());
   }
 
   /** A user who is no admin, a member of {@code tenantId} only, reading simulations there. */
   private String readerOf(String tenantId) {
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      User[] reader = new User[1];
-      tenantTx.execute(
-          TxCtx.forTenant(tenantId),
-          () -> {
-            TenantRoleComposer.Composer role =
-                tenantRoleComposer.forRole(TenantRoleFixture.getRole(READER_CAPABILITIES));
-            TenantGroupComposer.Composer group =
-                tenantGroupComposer.forGroup(TenantGroupFixture.getGroup()).withRole(role);
-            reader[0] =
-                userComposer
-                    .forUser(
-                        UserFixture.getUser(
-                            "Stream", "Reader", UUID.randomUUID() + "@unittests.invalid"))
-                    .withGroup(group)
-                    .persist()
-                    .get();
-            if (Tenant.DEFAULT_TENANT_UUID.equals(tenantId)) {
-              defaultTenantGroupIds.add(group.get().getId());
-              defaultTenantRoleIds.add(role.get().getId());
-            }
-          });
-      readerIds.add(reader[0].getId());
-      tenantIsolationHelper.attachUserToTenant(reader[0].getId(), tenantId);
-      return reader[0].getId();
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    User[] reader = new User[1];
+    tenantTx.execute(
+        TxCtx.forTenant(tenantId),
+        () -> {
+          TenantRoleComposer.Composer role =
+              tenantRoleComposer
+                  .forRole(TenantRoleFixture.getRole(READER_CAPABILITIES))
+                  .withTenant(new Tenant(tenantId));
+          TenantGroupComposer.Composer group =
+              tenantGroupComposer
+                  .forGroup(TenantGroupFixture.getGroup())
+                  .withTenant(new Tenant(tenantId))
+                  .withRole(role);
+          reader[0] =
+              userComposer
+                  .forUser(
+                      UserFixture.getUser(
+                          "Stream", "Reader", UUID.randomUUID() + "@unittests.invalid"))
+                  .withGroup(group)
+                  .persist()
+                  .get();
+          if (Tenant.DEFAULT_TENANT_UUID.equals(tenantId)) {
+            defaultTenantGroupIds.add(group.get().getId());
+            defaultTenantRoleIds.add(role.get().getId());
+          }
+        });
+    readerIds.add(reader[0].getId());
+    tenantIsolationHelper.attachUserToTenant(reader[0].getId(), tenantId);
+    return reader[0].getId();
   }
 
   @SuppressWarnings("unchecked")
@@ -318,13 +313,10 @@ class StreamTenantlessRowRoutingTest extends IntegrationTest {
 
   /**
    * Creates an objective through the API, on the route that names no tenant, with {@code tenantId}
-   * in the header. That route sets no thread-local tenant, so the thread falls back to the default
-   * tenant while the transaction scope names {@code tenantId}.
+   * in the header. That route has no path tenant: the transaction scope names {@code tenantId}.
    */
   private String createObjectiveOnTheHeaderRouteOf(String tenantId) throws Exception {
     tenantIsolationHelper.attachCurrentUserToTenant(tenantId);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     String body =
         mvc.perform(
                 post(EXERCISE_URI + simulations.get(tenantId).exerciseId() + "/objectives")
@@ -340,25 +332,16 @@ class StreamTenantlessRowRoutingTest extends IntegrationTest {
   }
 
   /**
-   * Creates an objective of the simulation of {@code tenantId} through the API, on the route that
-   * names no tenant and with no header: for a caller in several tenants, the scope of the request
-   * holds them all and pins none.
+   * Posts an objective of the simulation of {@code tenantId} through the API, on the route that
+   * names no tenant and with no header: the caller is scoped to the default tenant when it belongs
+   * to several.
    */
-  private String createObjectiveOnTheRouteWithNoTenantOf(String tenantId) throws Exception {
-    tenantIsolationHelper.attachCurrentUserToTenant(tenantId);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
-    String body =
-        mvc.perform(
-                post(EXERCISE_URI + simulations.get(tenantId).exerciseId() + "/objectives")
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content("{\"objective_title\":\"no tenant\",\"objective_priority\":1}")
-                    .with(csrf()))
-            .andExpect(status().isOk())
-            .andReturn()
-            .getResponse()
-            .getContentAsString();
-    return mapper.readTree(body).get("objective_id").asText();
+  private ResultActions postObjectiveOnTheRouteWithNoTenantOf(String tenantId) throws Exception {
+    return mvc.perform(
+        post(EXERCISE_URI + simulations.get(tenantId).exerciseId() + "/objectives")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"objective_title\":\"no tenant\",\"objective_priority\":1}")
+            .with(csrf()));
   }
 
   // -- Assert helpers --
@@ -506,31 +489,58 @@ class StreamTenantlessRowRoutingTest extends IntegrationTest {
   }
 
   @Nested
-  @DisplayName("A row written by a request whose scope holds several tenants")
+  @DisplayName("A row written by a request that names no tenant, from a caller of several tenants")
   class WrittenOnRequestOfSeveralTenants {
 
     @Test
     @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     @DisplayName(
-        "given an objective of tenant B created on the route that names no tenant by a caller in"
-            + " the default tenant and tenant B, should reach the reader of neither tenant")
-    void given_objectiveCreatedOnTheRouteWithNoTenantByACallerInTwoTenants_should_reachNoReader()
+        "given a simulation of tenant B and a caller in the default tenant and tenant B with no"
+            + " header, should not find the simulation and write no objective")
+    void given_simulationOfTenantBAndNoHeader_should_notFindTheSimulation() throws Exception {
+      // Arrange
+      tenantIsolationHelper.attachCurrentUserToTenant(tenantB);
+
+      // Act
+      int status =
+          postObjectiveOnTheRouteWithNoTenantOf(tenantB).andReturn().getResponse().getStatus();
+
+      // Assert
+      assertThat(status).isEqualTo(404);
+      assertThat(
+              jdbc.queryForObject(
+                  "SELECT count(*) FROM objectives WHERE objective_exercise = ?",
+                  Integer.class,
+                  simulations.get(tenantB).exerciseId()))
+          .isZero();
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+    @DisplayName(
+        "given an objective of the default tenant created with no header by a caller in the"
+            + " default tenant and tenant B, should reach the reader of the default tenant and not"
+            + " the one of tenant B")
+    void given_objectiveOfDefaultTenantAndNoHeader_should_reachTheReaderOfTheDefaultTenantOnly()
         throws Exception {
-      // Arrange: a consumer with no tenant receives every event, so it witnesses the fan-out
+      // Arrange
+      tenantIsolationHelper.attachCurrentUserToTenant(tenantB);
       FluxSink<Object> readerOfB = subscribe(readerOf(tenantB), false, tenantB);
       FluxSink<Object> readerOfDefault =
           subscribe(readerOf(Tenant.DEFAULT_TENANT_UUID), false, Tenant.DEFAULT_TENANT_UUID);
-      FluxSink<Object> adminWithNoTenant = subscribe(User.ADMIN_UUID, true, null);
 
       // Act
-      String objectiveId = createObjectiveOnTheRouteWithNoTenantOf(tenantB);
+      String body =
+          postObjectiveOnTheRouteWithNoTenantOf(Tenant.DEFAULT_TENANT_UUID)
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+      String objectiveId = mapper.readTree(body).get("objective_id").asText();
 
-      // Assert: the same row written on the route of tenant B reaches the reader of tenant B
-      assertReceives(adminWithNoTenant, objectiveId);
-      String objectiveOnTheRouteOfB = createObjectiveOnTheRouteOf(tenantB);
-      assertReceivesTheBarrierAndNotTheRow(readerOfB, objectiveOnTheRouteOfB, objectiveId);
-      assertReceivesTheBarrierAndNotTheRow(
-          readerOfDefault, barrierOf(Tenant.DEFAULT_TENANT_UUID), objectiveId);
+      // Assert
+      assertReceives(readerOfDefault, objectiveId);
+      assertReceivesTheBarrierAndNotTheRow(readerOfB, barrierOf(tenantB), objectiveId);
     }
   }
 

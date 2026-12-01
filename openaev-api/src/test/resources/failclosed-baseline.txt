@@ -28,6 +28,11 @@ io.openaev.rest.user.UserApi.login tables=groups
 io.openaev.service.UserService.user tables=groups
 io.openaev.service.platform.groups.PlatformGroupService.findById tables=marking_definitions
 
+# BENIGN - the grant lookup of a view of platform rights, whose caller's scope names no tenant: it
+# counts the grants held through a platform group, whose rows carry no tenant and which a scope
+# naming no tenant reads. Pinned by GrantServicePlatformViewTest.
+io.openaev.service.GrantService.hasPlatformGrant tables=groups
+
 # SCOPED-OK - SecurityCoverageJob reads the pending send jobs under TxCtx.allTenants() and loads,
 # bundles and consumes each one under TxCtx.forTenant of its simulation's tenant; a test that calls
 # these methods directly reads with no scope.
@@ -173,7 +178,7 @@ io.openaev.rest.exercise.service.ExerciseService.lambda$exercises$5 tables=asset
 # BENIGN - roles activation (#9147). These production paths load a user with no scope, so the roles
 # of its groups come back without its tenant roles, and none of them evaluates a right from that
 # load. The password login and the password reset run before any tenant is chosen (no tenant scope,
-# no access check) and rebuild their response through PermissionService.withRolesInAmbientTenant,
+# no access check) and rebuild their response through PermissionService.describedInDefaultTenant,
 # pinned by UserApiLoginAmbientRolesTest and MeApiAmbientRolesTest (PasswordReset); the session
 # principal they leave holds the id, the admin flag and the language only. The password setup email
 # runs asynchronously after the request commits and reads the user for its name and email. The by-id

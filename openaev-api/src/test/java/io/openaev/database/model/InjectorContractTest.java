@@ -3,13 +3,11 @@ package io.openaev.database.model;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import io.openaev.context.TenantContext;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -59,18 +57,10 @@ class InjectorContractTest {
   @DisplayName("The tenant of an injector link")
   class LinkTenant {
 
-    private static final String AMBIENT_TENANT = "ambient-tenant";
-
-    @AfterEach
-    void clearAmbientTenant() {
-      TenantContext.clearCurrentTenant();
-    }
-
     @Test
     @DisplayName("given an injector with no tenant should link in the tenant of the contract")
     void given_anInjectorWithNoTenant_should_linkInTheTenantOfTheContract() {
       // ARRANGE
-      TenantContext.setCurrentTenant(AMBIENT_TENANT);
       InjectorContract contract = contractInTenant("tenant-B");
 
       // ACT
@@ -86,7 +76,6 @@ class InjectorContractTest {
     @DisplayName("given neither an injector nor a contract tenant should refuse the link")
     void given_neitherAnInjectorNorAContractTenant_should_refuseTheLink() {
       // ARRANGE
-      TenantContext.setCurrentTenant(AMBIENT_TENANT);
       InjectorContract contract = new InjectorContract();
 
       // ACT & ASSERT

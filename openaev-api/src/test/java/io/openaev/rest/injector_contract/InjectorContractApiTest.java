@@ -351,6 +351,77 @@ public class InjectorContractApiTest extends IntegrationTest {
             .node("injector_contract_vulnerabilities")
             .isEqualTo(mapper.writeValueAsString(List.of(otherVulnWrapper.get().getId())));
       }
+
+      @Test
+      @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+      @DisplayName("Updating contract links the vulnerabilities whatever the case of their ext IDs")
+      void updateContractWithExtVulnIdsInAnyCaseLinksOnlyTheMatchingVulnerabilities()
+          throws Exception {
+        // Arrange: ids stored in genuinely different cases, a vulnerability that must stay out,
+        // and the same id as a linked one in another tenant
+        Vulnerability storedUpperSentLower =
+            persistVulnerability("CVE-" + UUID.randomUUID().toString().toUpperCase());
+        Vulnerability storedLowerSentUpper =
+            persistVulnerability("cve-" + UUID.randomUUID().toString().toLowerCase());
+        Vulnerability storedLowerSentAsStored =
+            persistVulnerability("cve-" + UUID.randomUUID().toString().toLowerCase());
+        Vulnerability unrelated =
+            persistVulnerability(VulnerabilityFixture.getRandomExternalVulnerabilityId());
+        Tenant otherTenant = tenantHelper.createTenant("other-tenant-vulnerabilities");
+        Vulnerability sameIdInOtherTenant =
+            persistVulnerabilityInTenant(storedUpperSentLower.getExternalId(), otherTenant);
+        em.flush();
+        em.clear();
+
+        InjectorContractUpdateInput input = new InjectorContractUpdateInput();
+        input.setContent("{\"fields\":[], \"arbitrary_field\": \"test\"}");
+        input.setVulnerabilityExternalIds(
+            List.of(
+                storedUpperSentLower.getExternalId().toLowerCase(),
+                storedLowerSentUpper.getExternalId().toUpperCase(),
+                storedLowerSentAsStored.getExternalId()));
+
+        // Act
+        String response =
+            mvc.perform(
+                    put(INJECTOR_CONTRACT_URL
+                            + "/"
+                            + injectorContractComposer.generatedItems.getFirst().getId())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(input))
+                        .with(csrf()))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        // Assert: exactly the three matching vulnerabilities of the contract's tenant
+        assertThatJson(response)
+            .when(Option.IGNORING_ARRAY_ORDER)
+            .node("injector_contract_vulnerabilities")
+            .isEqualTo(
+                mapper.writeValueAsString(
+                    List.of(
+                        storedUpperSentLower.getId(),
+                        storedLowerSentUpper.getId(),
+                        storedLowerSentAsStored.getId())));
+        assertThat(response)
+            .doesNotContain(unrelated.getId())
+            .doesNotContain(sameIdInOtherTenant.getId());
+      }
+
+      private Vulnerability persistVulnerability(String externalId) {
+        return vulnerabilityComposer
+            .forVulnerability(VulnerabilityFixture.createVulnerabilityInput(externalId))
+            .persist()
+            .get();
+      }
+
+      private Vulnerability persistVulnerabilityInTenant(String externalId, Tenant tenant) {
+        Vulnerability vulnerability = VulnerabilityFixture.createVulnerabilityInput(externalId);
+        vulnerability.setTenant(tenant);
+        return vulnerabilityComposer.forVulnerability(vulnerability).persist().get();
+      }
     }
 
     @Nested

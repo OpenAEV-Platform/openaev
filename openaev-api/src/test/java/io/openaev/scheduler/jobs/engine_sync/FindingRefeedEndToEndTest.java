@@ -65,9 +65,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * transaction through {@link TenantScopedTransaction}, which refuses to run inside an active one.
  * Rows are committed by the composers and the migration, and removed by auto-committed JDBC.
  *
- * <p>Findings are tenant-active here, as in production: in v2, a read without a tenant scope
- * silently returns nothing, so a re-feed reading without scope would rewrite nothing - which a test
- * with findings on v1 would not see.
+ * <p>Findings are tenant-scoped here, as in production: a read without a tenant scope silently
+ * returns nothing, so a re-feed reading without scope would rewrite nothing.
  *
  * <p>Engine-agnostic (es8, es9 and OpenSearch run it): documents are only written and read through
  * the {@link EngineService} facade.

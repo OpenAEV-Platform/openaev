@@ -10,9 +10,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
+import io.openaev.database.model.Injector;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.Tenant;
@@ -23,6 +23,7 @@ import io.openaev.rest.scenario.form.ScenarioSimple;
 import io.openaev.service.scenario.ScenarioService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.InjectorContractFixture;
+import io.openaev.utils.fixtures.InjectorFixture;
 import io.openaev.utils.fixtures.ScenarioFixture;
 import io.openaev.utils.fixtures.composers.InjectorContractComposer;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -55,10 +56,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  *
  * <p>The production active tables are armed and the rows are committed, as a real request sees
  * them; the caller is a member of two tenants and holds the scenario write right in both. The
- * caller is an administrator, as in the create posture test: on the header route the access check
- * reads the ambient tenant, the default one, where a member of A and B only is refused with 403
- * before the write tenant is resolved. The rows are read back through plain JDBC, which the tenant
- * inspector never rewrites.
+ * caller is an administrator, as in the create posture test. The rows are read back through plain
+ * JDBC, which the tenant inspector never rewrites.
  */
 @TestInstance(PER_CLASS)
 @WithMockUser(isAdmin = true)
@@ -118,40 +117,37 @@ class ScenarioBulkInjectorContractsWriteTenantTest extends IntegrationTest {
   }
 
   private String commitScenario(String tenantId) {
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      String id =
-          new TransactionTemplate(transactionManager)
-              .execute(
-                  status -> {
-                    Scenario scenario = ScenarioFixture.createDefaultCrisisScenario();
-                    scenario.setTenant(new Tenant(tenantId));
-                    return scenarioRepository.save(scenario).getId();
-                  });
-      scenarioIds.add(id);
-      return id;
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    String id =
+        new TransactionTemplate(transactionManager)
+            .execute(
+                status -> {
+                  Scenario scenario = ScenarioFixture.createDefaultCrisisScenario();
+                  scenario.setTenant(new Tenant(tenantId));
+                  return scenarioRepository.save(scenario).getId();
+                });
+    scenarioIds.add(id);
+    return id;
   }
 
   private String commitContract(String tenantId) {
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      return new TransactionTemplate(transactionManager)
-          .execute(
-              status -> {
-                InjectorContract contract = InjectorContractFixture.createDefaultInjectorContract();
-                contract.setLabels(Map.of("en", "bulk contracts " + UUID.randomUUID()));
-                InjectorContract saved =
-                    injectorContractComposer.forInjectorContract(contract).persist().get();
-                contractIds.add(saved.getId());
-                saved.getInjectors().forEach(injector -> injectorIds.add(injector.getId()));
-                return saved.getId();
-              });
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    return new TransactionTemplate(transactionManager)
+        .execute(
+            status -> {
+              InjectorContract contract = InjectorContractFixture.createDefaultInjectorContract();
+              contract.setLabels(Map.of("en", "bulk contracts " + UUID.randomUUID()));
+              Injector injector = InjectorFixture.createDefaultPayloadInjector();
+              injector.setTenantId(tenantId);
+              InjectorContract saved =
+                  injectorContractComposer
+                      .forInjectorContract(contract)
+                      .withTenant(new Tenant(tenantId))
+                      .withInjector(injector)
+                      .persist()
+                      .get();
+              contractIds.add(saved.getId());
+              saved.getInjectors().forEach(i -> injectorIds.add(i.getId()));
+              return saved.getId();
+            });
   }
 
   private static InjectorContractSearchPaginationInput selectionOf(String contractId) {
@@ -176,10 +172,8 @@ class ScenarioBulkInjectorContractsWriteTenantTest extends IntegrationTest {
     return TENANT_SCENARIO_URI.replace("{tenantId}", tenantId);
   }
 
-  /** Sends from the request thread's empty ambient tenant, as production does. */
+  /** Sends the request and returns the response. */
   private MockHttpServletResponse send(MockHttpServletRequestBuilder request) throws Exception {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     return mvc.perform(request.with(csrf())).andReturn().getResponse();
   }
 
@@ -310,23 +304,17 @@ class ScenarioBulkInjectorContractsWriteTenantTest extends IntegrationTest {
       TxCtx bothTenants = TxCtx.forTenants(List.of(tenantA, tenantB));
 
       // Act
-      List<String> updated;
-      TenantContext.setCurrentTenant(tenantA);
-      try {
-        updated =
-            scenarioService
-                .updateScenariosWithInjectorContracts(
-                    bothTenants,
-                    tenantA,
-                    List.of(scenarioInA, scenarioInB),
-                    selectionOf(contractInA),
-                    LOCALE)
-                .stream()
-                .map(ScenarioSimple::getId)
-                .toList();
-      } finally {
-        TenantContext.clearCurrentTenant();
-      }
+      List<String> updated =
+          scenarioService
+              .updateScenariosWithInjectorContracts(
+                  bothTenants,
+                  tenantA,
+                  List.of(scenarioInA, scenarioInB),
+                  selectionOf(contractInA),
+                  LOCALE)
+              .stream()
+              .map(ScenarioSimple::getId)
+              .toList();
 
       // Assert
       assertThat(updated).as("the scenarios updated").containsExactly(scenarioInA);

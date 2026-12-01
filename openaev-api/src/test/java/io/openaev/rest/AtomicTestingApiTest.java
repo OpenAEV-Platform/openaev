@@ -590,7 +590,7 @@ public class AtomicTestingApiTest extends IntegrationTest {
 
   @Test
   @DisplayName("Refuse a recurrence the scheduler cannot parse, accept a cron or a period")
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   void updateAtomicTestingRecurrenceValidatesTheExpression() throws Exception {
     Inject atomicTesting =
         getAtomicTestingWrapper(InjectStatusFixture.createQueuingInjectStatus(), null)
@@ -867,7 +867,7 @@ public class AtomicTestingApiTest extends IntegrationTest {
 
   @Nested
   @DisplayName("Expectation results computation")
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   public class ExpectationResultsComputation {
 
     @Nested
@@ -1490,7 +1490,6 @@ public class AtomicTestingApiTest extends IntegrationTest {
     @Autowired private TenantIsolationTestHelper tenantIsolationHelper;
 
     private Inject createInjectInTenant(Tenant tenant) {
-      tenantIsolationHelper.switchToTenant(tenant.getId(), entityManager);
       Inject inject = InjectFixture.getDefaultInject();
       inject.setTenant(tenant);
       Inject persisted = injectComposer.forInject(inject).persist().get();

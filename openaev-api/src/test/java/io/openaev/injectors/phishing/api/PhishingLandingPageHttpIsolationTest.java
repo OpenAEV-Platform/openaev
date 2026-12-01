@@ -14,12 +14,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.architecture.CoversTenantIsolation;
-import io.openaev.context.TenantContext;
 import io.openaev.injectors.phishing.form.PhishingLandingPageInput;
 import io.openaev.utils.TenantIsolationTestHelper;
 import java.util.UUID;
 import org.hibernate.Session;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -31,7 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * phishing_landing_pages read/write isolation through the real HTTP endpoint (v2 activation,
  * #7901), on both routes: the tenant path and the {@code X-Tenant-Ids} header. Every row is seeded
- * with a raw native INSERT carrying an explicit tenant_id, never through v1 TenantContext.
+ * with a raw native INSERT carrying an explicit tenant_id.
  */
 @CoversTenantIsolation("phishing_landing_pages")
 @Transactional
@@ -57,11 +55,6 @@ class PhishingLandingPageHttpIsolationTest extends IntegrationTest {
     tenantB = tenantHelper.createTenantWithCurrentUser("phishing-page-iso-b").getId();
     pageA = seedPage(tenantA, "page-a");
     pageB = seedPage(tenantB, "page-b");
-  }
-
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Test
@@ -94,7 +87,6 @@ class PhishingLandingPageHttpIsolationTest extends IntegrationTest {
   @DisplayName(
       "via the X-Tenant-Ids header: reading tenant A's landing page is not found for tenant B")
   void readCrossTenantViaHeaderIsNotFound() throws Exception {
-    TenantContext.clearCurrentTenant();
     mvc.perform(
             get(PAGES + "/{id}", pageA)
                 .header("X-Tenant-Ids", tenantB)
@@ -141,7 +133,6 @@ class PhishingLandingPageHttpIsolationTest extends IntegrationTest {
   @Test
   @DisplayName("a create via the X-Tenant-Ids header is attributed to the header tenant")
   void createViaHeaderIsAttributedToHeaderTenant() throws Exception {
-    TenantContext.clearCurrentTenant();
     PhishingLandingPageInput input = new PhishingLandingPageInput();
     input.setName("created-header-b");
 
@@ -164,7 +155,6 @@ class PhishingLandingPageHttpIsolationTest extends IntegrationTest {
   @Test
   @DisplayName("a create with no tenant selector is refused (a single-tenant scope is required)")
   void createWithoutSelectorIsRejected() throws Exception {
-    TenantContext.clearCurrentTenant();
     PhishingLandingPageInput input = new PhishingLandingPageInput();
     input.setName("no-selector");
 

@@ -3,7 +3,6 @@ package io.openaev.service.attackpath.ingestion;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Finding;
@@ -93,7 +92,6 @@ class AttackPathFindingIngestionServiceTest extends IntegrationTest {
     // Users are not tenant-owned, so the tenant delete does not cascade to them.
     userIds.forEach(id -> jdbc.update("DELETE FROM users WHERE user_id = ?", id));
     userIds.clear();
-    TenantContext.clearCurrentTenant();
   }
 
   @Test
@@ -300,7 +298,6 @@ class AttackPathFindingIngestionServiceTest extends IntegrationTest {
     step.setId(STEP_ID);
 
     // -- ACT --
-    TenantContext.setCurrentTenant(tenant.getId());
     Integer beforeCommit =
         new TransactionTemplate(transactionManager)
             .execute(
@@ -308,7 +305,6 @@ class AttackPathFindingIngestionServiceTest extends IntegrationTest {
                   findingIngestionService.copyFindingAfterCommit(inject, step, findingId);
                   return findingCountForValue("deferred", victim.getId());
                 });
-    TenantContext.clearCurrentTenant();
 
     // -- ASSERT --
     assertThat(beforeCommit).isZero();
@@ -337,11 +333,9 @@ class AttackPathFindingIngestionServiceTest extends IntegrationTest {
     step.setId(STEP_ID);
 
     // -- ACT --
-    TenantContext.setCurrentTenant(tenant.getId());
     new TransactionTemplate(transactionManager)
         .executeWithoutResult(
             s -> findingIngestionService.copyFindingAfterCommit(inject, step, submitted.getId()));
-    TenantContext.clearCurrentTenant();
 
     // -- ASSERT -- the given finding is on the snapshot, the inject's other one is not.
     assertThat(findingCountForValue("victim / hunter2", victim.getId())).isEqualTo(1);
@@ -353,11 +347,11 @@ class AttackPathFindingIngestionServiceTest extends IntegrationTest {
   // -- helpers --
 
   private Endpoint persistEndpoint() {
-    TenantContext.setCurrentTenant(tenant.getId());
-    Endpoint endpoint =
-        endpointComposer.forEndpoint(EndpointFixture.createEndpoint()).persist().get();
-    TenantContext.clearCurrentTenant();
-    return endpoint;
+    return endpointComposer
+        .forEndpoint(EndpointFixture.createEndpoint())
+        .withTenant(tenant)
+        .persist()
+        .get();
   }
 
   // Persists exercise -> inject -> a CVE finding of the given value, linked to already-committed
@@ -383,16 +377,15 @@ class AttackPathFindingIngestionServiceTest extends IntegrationTest {
   }
 
   private Inject persistInjectWithFindings(List<Finding> findings) {
-    TenantContext.setCurrentTenant(tenant.getId());
     InjectComposer.Composer injectWrapper =
-        injectComposer.forInject(InjectFixture.getDefaultInject());
+        injectComposer.forInject(InjectFixture.getDefaultInject()).withTenant(tenant);
     findings.forEach(finding -> injectWrapper.withFinding(findingComposer.forFinding(finding)));
     ExerciseComposer.Composer exerciseWrapper =
         exerciseComposer
             .forExercise(ExerciseFixture.createDefaultExercise())
+            .withTenant(tenant)
             .withInject(injectWrapper);
     exerciseWrapper.persist();
-    TenantContext.clearCurrentTenant();
 
     simulationId = exerciseWrapper.get().getId();
     Inject inject = injectWrapper.get();
@@ -404,10 +397,11 @@ class AttackPathFindingIngestionServiceTest extends IntegrationTest {
   }
 
   private Team persistTeam() {
-    TenantContext.setCurrentTenant(tenant.getId());
-    Team team = teamComposer.forTeam(TeamFixture.createTeamWithName(null)).persist().get();
-    TenantContext.clearCurrentTenant();
-    return team;
+    return teamComposer
+        .forTeam(TeamFixture.createTeamWithName(null))
+        .withTenant(tenant)
+        .persist()
+        .get();
   }
 
   private User persistUser() {
@@ -483,10 +477,8 @@ class AttackPathFindingIngestionServiceTest extends IntegrationTest {
   private void copy(Inject inject) {
     Step step = new Step();
     step.setId(STEP_ID);
-    TenantContext.setCurrentTenant(tenant.getId());
     new TransactionTemplate(transactionManager)
         .executeWithoutResult(s -> findingIngestionService.copyFindings(inject, step));
-    TenantContext.clearCurrentTenant();
   }
 
   private Integer findingCountForValue(String value, String endpointKey) {

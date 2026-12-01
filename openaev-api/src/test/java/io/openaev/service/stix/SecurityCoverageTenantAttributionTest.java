@@ -1,10 +1,8 @@
 package io.openaev.service.stix;
 
-import static io.openaev.database.model.Tenant.DEFAULT_TENANT_UUID;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -13,7 +11,6 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.audit.BaseEvent;
@@ -62,10 +59,9 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 
 /**
  * The security coverage job and the processing of a coverage bundle read and write each item in the
- * item's own tenant with no thread-local tenant. Each runs on a bare thread, as a Quartz worker
- * does: no transaction and no thread-local tenant, so {@link TenantContext} answers the default
- * tenant to anyone who reads it. The items live in tenants other than the default one, so a read, a
- * row or an event that falls back to the default tenant shows as a missing row or a wrong tenant.
+ * item's own tenant. Each runs on a bare thread, as a Quartz worker does, with no transaction. The
+ * items live in tenants other than the default one, so a read, a row or an event that falls back to
+ * the default tenant shows as a missing row or a wrong tenant.
  *
  * <p>Not {@code @Transactional}: the code under test opens its own transactions, and the rows it
  * reads are committed first.
@@ -94,7 +90,6 @@ class SecurityCoverageTenantAttributionTest extends IntegrationTest {
   private String tenantA;
   private String tenantB;
   private final List<BaseEvent> publishedEvents = new CopyOnWriteArrayList<>();
-  private final List<Boolean> threadTenantSeenByTheConnector = new CopyOnWriteArrayList<>();
   private final ApplicationListener<PayloadApplicationEvent<?>> eventRecorder =
       event -> {
         if (event.getPayload() instanceof BaseEvent baseEvent
@@ -111,20 +106,7 @@ class SecurityCoverageTenantAttributionTest extends IntegrationTest {
     ConnectorBase connector = mock(ConnectorBase.class);
     when(connector.isRegistered()).thenReturn(true);
     when(connector.getUrl()).thenReturn("https://opencti.local/");
-    doAnswer(
-            invocation -> {
-              threadTenantSeenByTheConnector.add(TenantContext.hasCurrentTenant());
-              return Optional.of(connector);
-            })
-        .when(openCTIConnectorService)
-        .getConnectorBase(anyString());
-    doAnswer(
-            invocation -> {
-              threadTenantSeenByTheConnector.add(TenantContext.hasCurrentTenant());
-              return null;
-            })
-        .when(openCTIConnectorService)
-        .pushSecurityCoverageStixBundle(any(), anyString());
+    doReturn(Optional.of(connector)).when(openCTIConnectorService).getConnectorBase(anyString());
   }
 
   @AfterEach
@@ -135,7 +117,6 @@ class SecurityCoverageTenantAttributionTest extends IntegrationTest {
             ApplicationEventMulticaster.class)
         .removeApplicationListener(eventRecorder);
     publishedEvents.clear();
-    threadTenantSeenByTheConnector.clear();
     for (String tenantId : List.of(tenantA, tenantB)) {
       jdbcTemplate.update(
           "DELETE FROM security_coverage_send_job WHERE security_coverage_send_job_simulation IN"
@@ -185,7 +166,6 @@ class SecurityCoverageTenantAttributionTest extends IntegrationTest {
       assertThat(bundleByTenant.get(tenantB)).contains(externalIdB).doesNotContain(externalIdA);
       assertThat(sendJobStatus(jobOfA)).isEqualTo("SENT");
       assertThat(sendJobStatus(jobOfB)).isEqualTo("SENT");
-      assertThat(threadTenantSeenByTheConnector).isNotEmpty().containsOnly(false);
       Map<String, String> eventTenantBySendJob = new HashMap<>();
       publishedEvents.stream()
           .filter(event -> event.getInstance() instanceof SecurityCoverageSendJob)
@@ -302,7 +282,6 @@ class SecurityCoverageTenantAttributionTest extends IntegrationTest {
                   scenarioId))
           .isNotEmpty()
           .containsOnly(tenantB);
-      assertThat(threadTenantSeenByTheConnector).isNotEmpty().containsOnly(false);
       assertThat(publishedEvents)
           .isNotEmpty()
           .extracting(BaseEvent::getTenantId)
@@ -320,16 +299,13 @@ class SecurityCoverageTenantAttributionTest extends IntegrationTest {
     void run() throws Exception;
   }
 
-  /** Runs the work on a new thread with no thread-local tenant, transaction or request. */
+  /** Runs the work on a new thread with no scope, transaction or request. */
   private static void onBareThread(Work work) throws InterruptedException {
     AtomicReference<Throwable> failure = new AtomicReference<>();
     Thread thread =
         new Thread(
             () -> {
               try {
-                TenantContext.clearCurrentTenant();
-                assertThat(TenantContext.hasCurrentTenant()).isFalse();
-                assertThat(TenantContext.getCurrentTenant()).isEqualTo(DEFAULT_TENANT_UUID);
                 work.run();
               } catch (Throwable t) {
                 failure.set(t);

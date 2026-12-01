@@ -11,7 +11,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
@@ -96,14 +95,14 @@ class ScenarioInjectApiTest extends IntegrationTest {
   @BeforeAll
   void beforeAll() throws Exception {
     builtinConnectorRegistration.register(
-        emailInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        emailInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     builtinConnectorRegistration.register(
-        manualInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        manualInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     Scenario scenario = new Scenario();
     scenario.setName("Scenario name");
     scenario.setReplyTos(List.of("test@test.com"));
-    // @BeforeAll runs before the per-test mock-user listener sets an ambient tenant, so this
-    // class-wide fixture names the default tenant explicitly rather than relying on it.
+    // @BeforeAll runs before the per-test mock-user listener, so this class-wide fixture names the
+    // default tenant explicitly.
     scenario.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     SCENARIO = scenarioService.createScenario(scenario);
 
@@ -256,6 +255,10 @@ class ScenarioInjectApiTest extends IntegrationTest {
     // -- ASSERT --
     assertNotNull(response);
     assertEquals(injectTitle, JsonPath.read(response, "$.inject_title"));
+    assertTrue(
+        Instant.parse(JsonPath.read(response, "$.inject_updated_at"))
+            .isAfter(inject.getUpdatedAt()),
+        "the page follows the inject changes by this date");
   }
 
   @DisplayName("Delete inject for scenario")
@@ -403,19 +406,14 @@ class ScenarioInjectApiTest extends IntegrationTest {
     }
 
     @DisplayName(
-        "Given a scenario in another tenant with no ambient tenant set, should create a technical"
-            + " inject rather than a manual placeholder")
+        "Given a scenario in another tenant, should create a technical inject rather than a manual"
+            + " placeholder")
     @Test
-    void
-        given_noAmbientTenantAndScenarioInAnotherTenant_should_selectTechnicalContractInThatTenant()
-            throws Exception {
+    void given_scenarioInAnotherTenant_should_selectTechnicalContractInThatTenant()
+        throws Exception {
       // Arrange: tenant B, with its own attack pattern, well-known injector and technical
-      // contract - none of it reachable through the caller's ambient (default) tenant. Calls
-      // InjectAssistantService directly rather than through the assistant HTTP endpoint: scenarios
-      // is still on v1 isolation (@Filter + TenantBaseListener), so a scenario outside the ambient
-      // tenant cannot be read back on the non-prefixed route at all yet (an unrelated, known gap,
-      // closed only when scenarios activates on v2) - calling the service directly reproduces the
-      // one thing this fix changes, the candidate-contract tenant, without that unrelated gap.
+      // contract, none of it in the default tenant. Calls InjectAssistantService directly with
+      // tenant B's scenario, so the candidate-contract tenant is what the test exercises.
       Tenant tenantB = tenantHelper.createTenantWithCurrentUser("inject-assistant-header-b");
       builtinConnectorRegistration.register(manualInjectorIntegrationFactory, tenantB.getId());
 
@@ -442,14 +440,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
           InjectorContractFixture.createInjectorContractWithPlatforms(allPlatforms);
       technicalContract.setTenant(new Tenant(tenantB.getId()));
 
-      String previousTenant = TenantContext.getCurrentTenant();
-      TenantContext.setCurrentTenant(tenantB.getId());
-      Injector injectorB;
-      try {
-        injectorB = injectorFixture.getWellKnownOaevImplantInjector();
-      } finally {
-        TenantContext.setCurrentTenant(previousTenant);
-      }
+      Injector injectorB = injectorFixture.getWellKnownOaevImplantInjector(tenantB.getId());
 
       InjectorContractComposer.Composer contractComposer =
           injectorContractComposer
@@ -467,15 +458,8 @@ class ScenarioInjectApiTest extends IntegrationTest {
       input.setAttackPatternIds(List.of(attackPatternB.getId()));
       input.setInjectByTTPNumber(1);
 
-      // Act: no ambient tenant set, exactly as on the non-prefixed route (TenantInterceptor only
-      // sets TenantContext on the tenant-prefixed path).
-      TenantContext.clearCurrentTenant();
-      List<Inject> generated;
-      try {
-        generated = injectAssistantService.generateInjectsForScenario(scenarioB, input);
-      } finally {
-        TenantContext.setCurrentTenant(previousTenant);
-      }
+      // Act
+      List<Inject> generated = injectAssistantService.generateInjectsForScenario(scenarioB, input);
 
       // Assert: the technical contract in tenant B was selected, not the manual placeholder.
       assertEquals(1, generated.size());
@@ -485,15 +469,13 @@ class ScenarioInjectApiTest extends IntegrationTest {
     }
 
     @DisplayName(
-        "Given a scenario in another tenant with no ambient tenant set, should create the injects"
-            + " of a vulnerability from that tenant's contract")
+        "Given a scenario in another tenant, should create the injects of a vulnerability from"
+            + " that tenant's contract")
     @Test
-    void
-        given_noAmbientTenantAndScenarioInAnotherTenant_should_selectVulnerabilityContractInThatTenant()
-            throws Exception {
+    void given_scenarioInAnotherTenant_should_selectVulnerabilityContractInThatTenant()
+        throws Exception {
       // Arrange: tenant B holds the vulnerability and the contract linked to it, nothing of it in
-      // the default tenant the ambient tenant falls back to. The service is called directly for the
-      // reason given by the sibling test above.
+      // the default tenant. The service is called directly, as in the sibling test above.
       Tenant tenantB = tenantHelper.createTenantWithCurrentUser("inject-assistant-vuln-b");
       builtinConnectorRegistration.register(manualInjectorIntegrationFactory, tenantB.getId());
 
@@ -510,14 +492,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
       InjectorContract technicalContract = InjectorContractFixture.createDefaultInjectorContract();
       technicalContract.setTenant(new Tenant(tenantB.getId()));
 
-      String previousTenant = TenantContext.getCurrentTenant();
-      TenantContext.setCurrentTenant(tenantB.getId());
-      Injector injectorB;
-      try {
-        injectorB = injectorFixture.getWellKnownOaevImplantInjector();
-      } finally {
-        TenantContext.setCurrentTenant(previousTenant);
-      }
+      Injector injectorB = injectorFixture.getWellKnownOaevImplantInjector(tenantB.getId());
 
       InjectorContractComposer.Composer contractComposer =
           injectorContractComposer
@@ -539,16 +514,10 @@ class ScenarioInjectApiTest extends IntegrationTest {
               .withInjector(injectorB)
               .persist());
 
-      // Act: no ambient tenant set, as on the non-prefixed route.
-      TenantContext.clearCurrentTenant();
-      List<Inject> generated;
-      try {
-        generated =
-            injectAssistantService.generateInjectsWithTargetsByVulnerabilities(
-                scenarioB, Set.of(vulnerabilityB), Map.of(), 1, placeholderContract);
-      } finally {
-        TenantContext.setCurrentTenant(previousTenant);
-      }
+      // Act
+      List<Inject> generated =
+          injectAssistantService.generateInjectsWithTargetsByVulnerabilities(
+              scenarioB, Set.of(vulnerabilityB), Map.of(), 1, placeholderContract);
 
       // Assert: the contract of tenant B linked to the vulnerability was selected, not the
       // placeholder.
@@ -561,13 +530,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
     private Tenant tenantWithPayloadInjector(String name) throws Exception {
       Tenant tenant = tenantHelper.createTenantWithCurrentUser(name);
       builtinConnectorRegistration.register(manualInjectorIntegrationFactory, tenant.getId());
-      String previousTenant = TenantContext.getCurrentTenant();
-      TenantContext.setCurrentTenant(tenant.getId());
-      try {
-        injectorFixture.getWellKnownOaevImplantInjector();
-      } finally {
-        TenantContext.setCurrentTenant(previousTenant);
-      }
+      injectorFixture.getWellKnownOaevImplantInjector(tenant.getId());
       return tenant;
     }
 
@@ -586,14 +549,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
 
       // The placeholder is linked to the injector of the same tenant: the default fixture's
       // injector lives in the default tenant, and the link row must carry the contract's tenant.
-      String previousTenant = TenantContext.getCurrentTenant();
-      TenantContext.setCurrentTenant(tenant.getId());
-      Injector injector;
-      try {
-        injector = injectorFixture.getWellKnownOaevImplantInjector();
-      } finally {
-        TenantContext.setCurrentTenant(previousTenant);
-      }
+      Injector injector = injectorFixture.getWellKnownOaevImplantInjector(tenant.getId());
 
       InjectorContract placeholderContract =
           InjectorContractFixture.createDefaultInjectorContract();
@@ -997,6 +953,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
       // -- ASSERT --
       assertNotNull(response);
       assertEquals(composer.get().getId(), JsonPath.read(response, "$[0].inject_scenario"));
+      assertNotNull(JsonPath.read(response, "$[0].inject_updated_at"));
 
       // -- CLEAN --
       composer.delete();

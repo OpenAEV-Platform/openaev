@@ -14,7 +14,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.openaev.IntegrationTest;
 import io.openaev.api.users.dto.UserInput;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Organization;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
@@ -29,7 +28,6 @@ import io.openaev.utils.fixtures.composers.UserComposer;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -154,20 +152,10 @@ public class TenantMembershipNoSelectorWriteScopeTest extends IntegrationTest {
     return "noselector-" + UUID.randomUUID() + "@filigran.io";
   }
 
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-  }
-
-  /** Production reaches the route with no thread-local tenant; the fixtures leave one behind. */
-  private void arriveWithNoAmbientTenant() {
+  /** Writes the seeded rows out and empties the persistence context before the request. */
+  private void flushAndClearPersistenceContext() {
     entityManager.flush();
     entityManager.clear();
-    TenantContext.clearCurrentTenant();
-    assertEquals(
-        DEFAULT_TENANT,
-        TenantContext.getCurrentTenant(),
-        "The ambient tenant must be the default one for a no-selector request to prove anything");
   }
 
   private List<String> membershipTenantsOf(String email) {
@@ -251,7 +239,7 @@ public class TenantMembershipNoSelectorWriteScopeTest extends IntegrationTest {
     void given_singleTenantCaller_should_attachToItsOwnTenant(Creator creator) throws Exception {
       // -- PREPARE --
       String tenant = tenantIsolationHelper.createTenantWithCurrentUser("noselector-solo").getId();
-      arriveWithNoAmbientTenant();
+      flushAndClearPersistenceContext();
       String email = newEmail();
 
       // -- EXECUTE --
@@ -269,7 +257,7 @@ public class TenantMembershipNoSelectorWriteScopeTest extends IntegrationTest {
       String tenant = tenantIsolationHelper.createTenantWithCurrentUser("noselector-solo").getId();
       Organization organizationOfTenant = organizationIn(tenant);
       User player = memberOf(tenant);
-      arriveWithNoAmbientTenant();
+      flushAndClearPersistenceContext();
 
       // -- EXECUTE --
       mvc.perform(playerUpdate(player, organizationOfTenant.getId()))
@@ -285,7 +273,7 @@ public class TenantMembershipNoSelectorWriteScopeTest extends IntegrationTest {
       // -- PREPARE --
       String tenant = tenantIsolationHelper.createTenantWithCurrentUser("noselector-solo").getId();
       User member = memberOf(tenant, DEFAULT_TENANT);
-      arriveWithNoAmbientTenant();
+      flushAndClearPersistenceContext();
 
       // -- EXECUTE --
       mvc.perform(
@@ -307,7 +295,7 @@ public class TenantMembershipNoSelectorWriteScopeTest extends IntegrationTest {
       // -- PREPARE --
       String tenant = tenantIsolationHelper.createTenantWithCurrentUser("noselector-solo").getId();
       User player = memberOf(tenant, DEFAULT_TENANT);
-      arriveWithNoAmbientTenant();
+      flushAndClearPersistenceContext();
 
       // -- EXECUTE --
       mvc.perform(deleter.request(player)).andExpect(status().is2xxSuccessful());
@@ -330,7 +318,7 @@ public class TenantMembershipNoSelectorWriteScopeTest extends IntegrationTest {
       // -- PREPARE --
       tenantIsolationHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
       tenantIsolationHelper.createTenantWithCurrentUser("noselector-default-and-b");
-      arriveWithNoAmbientTenant();
+      flushAndClearPersistenceContext();
       String email = newEmail();
 
       // -- EXECUTE --
@@ -350,7 +338,7 @@ public class TenantMembershipNoSelectorWriteScopeTest extends IntegrationTest {
           tenantIsolationHelper.createTenantWithCurrentUser("noselector-default-and-b").getId();
       Organization organizationOfDefault = organizationIn(DEFAULT_TENANT);
       User player = memberOf(DEFAULT_TENANT, tenantB);
-      arriveWithNoAmbientTenant();
+      flushAndClearPersistenceContext();
 
       // -- EXECUTE --
       mvc.perform(playerUpdate(player, organizationOfDefault.getId()))
@@ -368,7 +356,7 @@ public class TenantMembershipNoSelectorWriteScopeTest extends IntegrationTest {
       String tenantB =
           tenantIsolationHelper.createTenantWithCurrentUser("noselector-default-and-b").getId();
       User member = memberOf(DEFAULT_TENANT, tenantB);
-      arriveWithNoAmbientTenant();
+      flushAndClearPersistenceContext();
 
       // -- EXECUTE --
       mvc.perform(
@@ -392,7 +380,7 @@ public class TenantMembershipNoSelectorWriteScopeTest extends IntegrationTest {
       String tenantB =
           tenantIsolationHelper.createTenantWithCurrentUser("noselector-default-and-b").getId();
       User player = memberOf(DEFAULT_TENANT, tenantB);
-      arriveWithNoAmbientTenant();
+      flushAndClearPersistenceContext();
 
       // -- EXECUTE --
       mvc.perform(deleter.request(player)).andExpect(status().is2xxSuccessful());
@@ -414,7 +402,7 @@ public class TenantMembershipNoSelectorWriteScopeTest extends IntegrationTest {
       // -- PREPARE --
       tenantIsolationHelper.createTenantWithCurrentUser("noselector-b");
       tenantIsolationHelper.createTenantWithCurrentUser("noselector-c");
-      arriveWithNoAmbientTenant();
+      flushAndClearPersistenceContext();
       String email = newEmail();
 
       // -- EXECUTE --
@@ -433,7 +421,7 @@ public class TenantMembershipNoSelectorWriteScopeTest extends IntegrationTest {
       String tenantB = tenantIsolationHelper.createTenantWithCurrentUser("noselector-b").getId();
       String tenantC = tenantIsolationHelper.createTenantWithCurrentUser("noselector-c").getId();
       User member = memberOf(tenantB, tenantC);
-      arriveWithNoAmbientTenant();
+      flushAndClearPersistenceContext();
 
       // -- EXECUTE --
       mvc.perform(
@@ -455,7 +443,7 @@ public class TenantMembershipNoSelectorWriteScopeTest extends IntegrationTest {
       String tenantC = tenantIsolationHelper.createTenantWithCurrentUser("noselector-c").getId();
       User player = memberOf(tenantB, tenantC);
       String firstname = firstnameOf(player);
-      arriveWithNoAmbientTenant();
+      flushAndClearPersistenceContext();
 
       // -- EXECUTE --
       mvc.perform(playerUpdate(player))
@@ -475,7 +463,7 @@ public class TenantMembershipNoSelectorWriteScopeTest extends IntegrationTest {
       String tenantB = tenantIsolationHelper.createTenantWithCurrentUser("noselector-b").getId();
       String tenantC = tenantIsolationHelper.createTenantWithCurrentUser("noselector-c").getId();
       User player = memberOf(tenantB, tenantC);
-      arriveWithNoAmbientTenant();
+      flushAndClearPersistenceContext();
 
       // -- EXECUTE --
       mvc.perform(deleter.request(player))
@@ -499,7 +487,7 @@ public class TenantMembershipNoSelectorWriteScopeTest extends IntegrationTest {
       String tenantB = tenantIsolationHelper.createTenantWithCurrentUser("header-two-b").getId();
       User player = memberOf(DEFAULT_TENANT, tenantB);
       String firstname = firstnameOf(player);
-      arriveWithNoAmbientTenant();
+      flushAndClearPersistenceContext();
 
       // -- EXECUTE --
       mvc.perform(playerUpdate(player).header("X-Tenant-Ids", DEFAULT_TENANT + "," + tenantB))
@@ -520,7 +508,7 @@ public class TenantMembershipNoSelectorWriteScopeTest extends IntegrationTest {
       tenantIsolationHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
       String tenantB = tenantIsolationHelper.createTenantWithCurrentUser("header-two-b").getId();
       User player = memberOf(DEFAULT_TENANT, tenantB);
-      arriveWithNoAmbientTenant();
+      flushAndClearPersistenceContext();
 
       // -- EXECUTE --
       mvc.perform(deleter.request(player).header("X-Tenant-Ids", DEFAULT_TENANT + "," + tenantB))
@@ -541,7 +529,7 @@ public class TenantMembershipNoSelectorWriteScopeTest extends IntegrationTest {
     @DisplayName("A create is refused with TENANT_WRITE_SCOPE and writes nothing")
     void given_callerWithoutMembership_should_refuseTheCreate(Creator creator) throws Exception {
       // -- PREPARE --
-      arriveWithNoAmbientTenant();
+      flushAndClearPersistenceContext();
       String email = newEmail();
 
       // -- EXECUTE --
@@ -558,7 +546,7 @@ public class TenantMembershipNoSelectorWriteScopeTest extends IntegrationTest {
     void given_callerWithoutMembership_should_refuseTheDetach() throws Exception {
       // -- PREPARE --
       User member = memberOf(DEFAULT_TENANT);
-      arriveWithNoAmbientTenant();
+      flushAndClearPersistenceContext();
 
       // -- EXECUTE --
       mvc.perform(
@@ -579,7 +567,7 @@ public class TenantMembershipNoSelectorWriteScopeTest extends IntegrationTest {
         throws Exception {
       // -- PREPARE --
       User player = memberOf(DEFAULT_TENANT);
-      arriveWithNoAmbientTenant();
+      flushAndClearPersistenceContext();
 
       // -- EXECUTE --
       mvc.perform(deleter.request(player))
@@ -596,7 +584,7 @@ public class TenantMembershipNoSelectorWriteScopeTest extends IntegrationTest {
       // -- PREPARE --
       User player = memberOf(DEFAULT_TENANT);
       String firstname = firstnameOf(player);
-      arriveWithNoAmbientTenant();
+      flushAndClearPersistenceContext();
 
       // -- EXECUTE --
       mvc.perform(playerUpdate(player))

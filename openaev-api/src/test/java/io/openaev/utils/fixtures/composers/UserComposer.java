@@ -1,6 +1,5 @@
 package io.openaev.utils.fixtures.composers;
 
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Group;
 import io.openaev.database.model.Organization;
 import io.openaev.database.model.Tenant;
@@ -46,15 +45,15 @@ public class UserComposer extends ComposerBase<User> {
 
     /**
      * Links the user to an organization, in the tenant of that organization or, for an organization
-     * not yet persisted and so without tenant, in the current one (the tenant the persist listener
-     * gives it). The organization is never modified.
+     * not yet persisted and so without tenant, in the default one. The organization is never
+     * modified.
      */
     public Composer withOrganization(Organization organization) {
       this.organization = organization;
       this.organizationTenantId =
           Optional.ofNullable(organization.getTenant())
               .map(Tenant::getId)
-              .orElseGet(TenantContext::getCurrentTenant);
+              .orElse(Tenant.DEFAULT_TENANT_UUID);
       this.user.setOrganizationForTenant(this.organizationTenantId, organization);
       return this;
     }

@@ -5,10 +5,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.openaev.IntegrationTest;
 import io.openaev.architecture.CoversTenantIsolation;
 import io.openaev.config.ExpectsEmptyScopeReads;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.PhishingResult;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.InjectRepository;
 import io.openaev.utils.fixtures.InjectFixture;
 import io.openaev.utils.fixtures.composers.InjectComposer;
@@ -75,7 +75,6 @@ class PhishingResultTenantScopeTest extends IntegrationTest {
     tokenB = "tok-scope-b-" + UUID.randomUUID();
     seedPhishingResult(tenantA, tokenA, injectA.getId());
     seedPhishingResult(tenantB, tokenB, injectB.getId());
-    TenantContext.clearCurrentTenant();
   }
 
   @AfterEach
@@ -83,7 +82,6 @@ class PhishingResultTenantScopeTest extends IntegrationTest {
     jdbc.update("DELETE FROM phishing_results WHERE tenant_id IN (?, ?)", tenantA, tenantB);
     injectRepository.deleteAllById(List.of(injectA.getId(), injectB.getId()));
     jdbc.update("DELETE FROM tenants WHERE tenant_id IN (?, ?)", tenantA, tenantB);
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -158,17 +156,11 @@ class PhishingResultTenantScopeTest extends IntegrationTest {
   }
 
   private Inject persistInject(String tenantId) {
-    String previous = TenantContext.hasCurrentTenant() ? TenantContext.getCurrentTenant() : null;
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      return injectComposer.forInject(InjectFixture.getDefaultInject()).persist().get();
-    } finally {
-      if (previous == null) {
-        TenantContext.clearCurrentTenant();
-      } else {
-        TenantContext.setCurrentTenant(previous);
-      }
-    }
+    return injectComposer
+        .forInject(InjectFixture.getDefaultInject())
+        .withTenant(new Tenant(tenantId))
+        .persist()
+        .get();
   }
 
   private void seedPhishingResult(String tenantId, String token, String injectId) {

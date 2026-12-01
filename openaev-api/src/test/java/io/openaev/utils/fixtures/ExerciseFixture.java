@@ -2,7 +2,6 @@ package io.openaev.utils.fixtures;
 
 import static java.time.temporal.ChronoUnit.MINUTES;
 
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.ExerciseStatus;
 import io.openaev.database.model.Team;
@@ -138,14 +137,12 @@ public class ExerciseFixture {
   }
 
   /**
-   * Stamps the ambient tenant, which is what {@code TenantBaseListener} does for a simulation
-   * today. Once {@code exercises} is tenant-active the listener is gone from {@code Exercise}, so
-   * an unattributed simulation fails on the not-null tenant column; a test that needs another
-   * tenant overrides it.
+   * Stamps the default tenant: an unattributed simulation fails on the not-null tenant column. A
+   * test that needs another tenant sets it on the result.
    */
   private static Exercise newExercise() {
     Exercise exercise = new Exercise();
-    exercise.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+    exercise.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     return exercise;
   }
 }

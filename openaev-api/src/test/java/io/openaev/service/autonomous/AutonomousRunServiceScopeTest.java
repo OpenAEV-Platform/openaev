@@ -26,7 +26,6 @@ import io.openaev.api.chaining.dto.ConditionCreateInput;
 import io.openaev.api.chaining.dto.WorkflowScopeRuleInput;
 import io.openaev.config.OpenAEVConfig;
 import io.openaev.config.TenantWriteScopeResolver;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.ConditionType;
@@ -55,12 +54,10 @@ import io.openaev.service.ScenarioToExerciseService;
 import io.openaev.service.chaining.WorkflowService;
 import io.openaev.service.scenario.ScenarioService;
 import io.openaev.xtmone.XtmOneClient;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -83,8 +80,8 @@ import org.springframework.web.server.ResponseStatusException;
  * of each other (a projection failure previously propagated out of the callback as a 500 and
  * stalled the run, issue #7472), the run-saving callbacks must take the row lock so parallel
  * callbacks cannot last-write-wins the run, and the PRIMARY step author/update - not just the
- * secondary projections - must run under the run's own v1 tenant so a custom threat-arsenal
- * injector contract (which lives in the run's tenant, not the callback route's DEFAULT) resolves.
+ * secondary projections - must run under the run's own tenant so a custom threat-arsenal injector
+ * contract (which lives in the run's tenant, not the callback route's DEFAULT) resolves.
  */
 @ExtendWith(MockitoExtension.class)
 @DisplayName("AutonomousRunService scope + attack-path authoring callbacks")
@@ -142,11 +139,6 @@ class AutonomousRunServiceScopeTest {
     lenient()
         .when(runRepository.save(any(AutonomousRun.class)))
         .thenAnswer(inv -> inv.getArgument(0));
-  }
-
-  @AfterEach
-  void cleanUpTenantContext() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Test
@@ -256,25 +248,14 @@ class AutonomousRunServiceScopeTest {
   }
 
   @Test
-  @DisplayName(
-      "The projections take the run's tenant as their scope, the thread's tenant untouched")
-  void given_aThreadWithNoTenant_should_scopeTheProjectionsToTheRunTenant() {
+  @DisplayName("The projections take the run's tenant as their scope")
+  void given_aRun_should_scopeTheProjectionsToTheRunTenant() {
     // Arrange
-    TenantContext.clearCurrentTenant();
-    List<Boolean> ambientSetDuringProjections = new ArrayList<>();
-    doAnswer(
-            inv -> {
-              ambientSetDuringProjections.add(TenantContext.hasCurrentTenant());
-              return null;
-            })
+    doAnswer(inv -> null)
         .when(workflowService)
         .writeAllowlistScopeIsolated(
             ctxCaptor.capture(), anyString(), anyString(), anyList(), anyBoolean());
-    doAnswer(
-            inv -> {
-              ambientSetDuringProjections.add(TenantContext.hasCurrentTenant());
-              return null;
-            })
+    doAnswer(inv -> null)
         .when(exerciseService)
         .enableTargetedTeamMembersIsolated(ctxCaptor.capture(), anyString(), anyList());
 
@@ -284,31 +265,6 @@ class AutonomousRunServiceScopeTest {
     // Assert
     assertThat(ctxCaptor.getAllValues())
         .containsExactly(TxCtx.forTenant("tenant-1"), TxCtx.forTenant("tenant-1"));
-    assertThat(ambientSetDuringProjections).containsExactly(false, false);
-    assertThat(TenantContext.hasCurrentTenant()).isFalse();
-  }
-
-  @Test
-  @DisplayName("A caller tenant on the thread is left as it is")
-  void given_aCallerTenantOnTheThread_should_leaveItUntouched() {
-    // Arrange
-    TenantContext.setCurrentTenant("caller-tenant");
-    List<String> ambientDuringMirror = new ArrayList<>();
-    doAnswer(
-            inv -> {
-              ambientDuringMirror.add(TenantContext.getCurrentTenant());
-              return null;
-            })
-        .when(workflowService)
-        .writeAllowlistScopeIsolated(
-            any(TxCtx.class), anyString(), anyString(), anyList(), anyBoolean());
-
-    // Act
-    runService.setRunScope(RUN_ID, List.of(new AutonomousScopeTarget("TEAMS", "team-1")));
-
-    // Assert
-    assertThat(ambientDuringMirror).containsExactly("caller-tenant");
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo("caller-tenant");
   }
 
   @Test
@@ -327,62 +283,42 @@ class AutonomousRunServiceScopeTest {
   }
 
   @Test
-  @DisplayName("The primary step author sets no tenant on the thread")
-  void given_aThreadWithNoTenant_should_authorThePrimaryStepWithoutSettingOne() throws Exception {
+  @DisplayName("The primary step is authored onto the run's simulation")
+  void given_aRun_should_authorThePrimaryStepOntoTheSimulation() throws Exception {
     // Arrange
-    TenantContext.clearCurrentTenant();
-    List<Boolean> ambientSet = new ArrayList<>();
     when(workflowService.appendChainedStep(anyString(), any(), any(), anyList(), anyList()))
-        .thenAnswer(
-            inv -> {
-              ambientSet.add(TenantContext.hasCurrentTenant());
-              return "sim-step-1";
-            });
-
-    // Act
-    runService.appendAttackPathStep(RUN_ID, new InjectInput(), null);
-
-    // Assert: the step resolves its references in the tenant of its workflow
-    assertThat(ambientSet).containsExactly(false);
-    assertThat(TenantContext.hasCurrentTenant()).isFalse();
-  }
-
-  @Test
-  @DisplayName("A plan run authors onto the scenario without setting a tenant on the thread")
-  void given_aPlanRun_should_authorOntoTheScenarioWithoutSettingATenant() throws Exception {
-    // Arrange
-    run.setSimulationId(null);
-    TenantContext.clearCurrentTenant();
-    List<Boolean> ambientSet = new ArrayList<>();
-    when(workflowService.appendChainedStepToScenario(
-            anyString(), any(), any(), anyList(), anyList()))
-        .thenAnswer(
-            inv -> {
-              ambientSet.add(TenantContext.hasCurrentTenant());
-              return "scenario-step-1";
-            });
+        .thenReturn("sim-step-1");
 
     // Act
     runService.appendAttackPathStep(RUN_ID, new InjectInput(), null);
 
     // Assert
-    assertThat(ambientSet).containsExactly(false);
-    assertThat(TenantContext.hasCurrentTenant()).isFalse();
+    verify(workflowService).appendChainedStep(anyString(), any(), any(), anyList(), anyList());
   }
 
   @Test
-  @DisplayName("The primary in-place step update sets no tenant on the thread")
-  void given_aThreadWithNoTenant_should_updateThePrimaryStepWithoutSettingOne() throws Exception {
+  @DisplayName("A plan run authors onto the scenario")
+  void given_aPlanRun_should_authorOntoTheScenario() throws Exception {
     // Arrange
-    TenantContext.clearCurrentTenant();
-    List<Boolean> ambientSet = new ArrayList<>();
-    // A null trigger routes through the four-argument updateChainedStep with an empty
+    run.setSimulationId(null);
+    when(workflowService.appendChainedStepToScenario(
+            anyString(), any(), any(), anyList(), anyList()))
+        .thenReturn("scenario-step-1");
+
+    // Act
+    runService.appendAttackPathStep(RUN_ID, new InjectInput(), null);
+
+    // Assert
+    verify(workflowService)
+        .appendChainedStepToScenario(anyString(), any(), any(), anyList(), anyList());
+  }
+
+  @Test
+  @DisplayName("The primary in-place step update goes through the four-argument update")
+  void given_aNullTrigger_should_updateThePrimaryStepInPlace() throws Exception {
+    // Arrange: a null trigger routes through the four-argument updateChainedStep with an empty
     // existing-event id list (data-only: conditions untouched).
-    doAnswer(
-            inv -> {
-              ambientSet.add(TenantContext.hasCurrentTenant());
-              return null;
-            })
+    doAnswer(inv -> null)
         .when(workflowService)
         .updateChainedStep(eq("sim-step-1"), any(), any(), anyList());
 
@@ -390,8 +326,7 @@ class AutonomousRunServiceScopeTest {
     runService.updateAttackPathStep(RUN_ID, "sim-step-1", new InjectInput(), null);
 
     // Assert
-    assertThat(ambientSet).containsExactly(false);
-    assertThat(TenantContext.hasCurrentTenant()).isFalse();
+    verify(workflowService).updateChainedStep(eq("sim-step-1"), any(), any(), anyList());
   }
 
   // ------------------------------------------------------------------------- //

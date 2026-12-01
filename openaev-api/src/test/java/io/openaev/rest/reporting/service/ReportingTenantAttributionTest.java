@@ -3,11 +3,11 @@ package io.openaev.rest.reporting.service;
 import static io.openaev.database.model.Tenant.DEFAULT_TENANT_UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.audit.BaseEvent;
@@ -48,11 +48,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /**
  * The report renderer and the reporting schedule engine read and write each generation in its own
- * tenant with no thread-local tenant. The schedule engine runs on a bare thread, as a Quartz worker
- * does, and the renderer on its own render threads; neither carries a thread-local tenant, so
- * {@link TenantContext} answers the default tenant to anyone who reads it. The generations live in
- * two tenants other than the default one, so a row or an event that falls back to the default
- * tenant shows as a wrong tenant.
+ * tenant. The schedule engine runs on a bare thread, as a Quartz worker does, and the renderer on
+ * its own render threads. The generations live in two tenants other than the default one, so a row
+ * or an event that falls back to the default tenant shows as a wrong tenant.
  *
  * <p>The headless browser is replaced by a stub returning a fixed PDF: what it loads is a page and
  * API calls on the generation's tenant route, answered by request threads of their own.
@@ -86,8 +84,6 @@ class ReportingTenantAttributionTest extends IntegrationTest {
   private String ownerId;
   private String tokenId;
   private final List<BaseEvent> publishedEvents = new CopyOnWriteArrayList<>();
-  private final List<Boolean> threadTenantSeenByTheBrowser = new CopyOnWriteArrayList<>();
-  private final List<Boolean> threadTenantSeenByTheMailer = new CopyOnWriteArrayList<>();
   private final ApplicationListener<PayloadApplicationEvent<?>> eventRecorder =
       event -> {
         String thread = Thread.currentThread().getName();
@@ -112,18 +108,9 @@ class ReportingTenantAttributionTest extends IntegrationTest {
     applicationContext.addApplicationListener(eventRecorder);
     when(browserPoolService.withContext(any(), any(), any()))
         .thenAnswer(
-            invocation -> {
-              threadTenantSeenByTheBrowser.add(TenantContext.hasCurrentTenant());
-              return new PlaywrightReportingRenderer.CapturedOutput(
-                  RENDERED_PDF, "pdf", "application/pdf");
-            });
-    doAnswer(
-            invocation -> {
-              threadTenantSeenByTheMailer.add(TenantContext.hasCurrentTenant());
-              return null;
-            })
-        .when(emailService)
-        .sendEmail(any(), any(), any(), any(), any(), any(), any(), any(), any());
+            invocation ->
+                new PlaywrightReportingRenderer.CapturedOutput(
+                    RENDERED_PDF, "pdf", "application/pdf"));
   }
 
   @AfterEach
@@ -134,8 +121,6 @@ class ReportingTenantAttributionTest extends IntegrationTest {
             ApplicationEventMulticaster.class)
         .removeApplicationListener(eventRecorder);
     publishedEvents.clear();
-    threadTenantSeenByTheBrowser.clear();
-    threadTenantSeenByTheMailer.clear();
     for (String tenantId : List.of(tenantA, tenantB)) {
       jdbcTemplate.update(
           "DELETE FROM reporting_schedules_users WHERE reporting_schedule_id IN"
@@ -175,7 +160,6 @@ class ReportingTenantAttributionTest extends IntegrationTest {
       // Assert
       assertRenderedInItsTenant(generationOfA, tenantA);
       assertRenderedInItsTenant(generationOfB, tenantB);
-      assertThat(threadTenantSeenByTheBrowser).hasSize(2).containsOnly(false);
       assertEventsCarryTheirRowTenant();
     }
 
@@ -235,8 +219,8 @@ class ReportingTenantAttributionTest extends IntegrationTest {
       // Assert
       assertScheduledGenerationInItsTenant(scheduleOfA, tenantA);
       assertScheduledGenerationInItsTenant(scheduleOfB, tenantB);
-      assertThat(threadTenantSeenByTheBrowser).hasSize(2).containsOnly(false);
-      assertThat(threadTenantSeenByTheMailer).hasSize(2).containsOnly(false);
+      verify(emailService, times(2))
+          .sendEmail(any(), any(), any(), any(), any(), any(), any(), any(), any());
       assertEventsCarryTheirRowTenant();
     }
 
@@ -367,16 +351,13 @@ class ReportingTenantAttributionTest extends IntegrationTest {
     void run() throws Exception;
   }
 
-  /** Runs the work on a new thread with no thread-local tenant, transaction or request. */
+  /** Runs the work on a new thread with no transaction or request. */
   private static void onBareThread(Work work) throws InterruptedException {
     AtomicReference<Throwable> failure = new AtomicReference<>();
     Thread thread =
         new Thread(
             () -> {
               try {
-                TenantContext.clearCurrentTenant();
-                assertThat(TenantContext.hasCurrentTenant()).isFalse();
-                assertThat(TenantContext.getCurrentTenant()).isEqualTo(DEFAULT_TENANT_UUID);
                 work.run();
               } catch (Throwable t) {
                 failure.set(t);

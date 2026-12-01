@@ -3,7 +3,6 @@ package io.openaev.service;
 import static io.openaev.collectors.expectations_expiration_manager.service.ExpectationsExpirationManagerService.EXPIRED;
 import static io.openaev.collectors.expectations_vulnerability_manager.ExpectationsVulnerabilityManagerCollector.EXPECTATIONS_VULNERABILITY_COLLECTOR_ID;
 import static io.openaev.database.model.BaseInjectExpectation.EXPECTATION_TYPE.*;
-import static io.openaev.helper.StreamHelper.fromIterable;
 import static io.openaev.utils.ExpectationSignatureUtils.EXPECTATION_SIGNATURE_TYPE_END_DATE;
 import static io.openaev.utils.ExpectationSignatureUtils.EXPECTATION_SIGNATURE_TYPE_START_DATE;
 import static io.openaev.utils.ExpectationSignatureUtils.convertToInjectExpectationSignatures;
@@ -209,7 +208,8 @@ public class InjectExpectationService {
   // -- CRUD --
 
   /**
-   * Finds an inject expectation by its ID.
+   * Finds an inject expectation by its ID, through its inject: an expectation of an inject outside
+   * the scope of the transaction is not found.
    *
    * @param injectExpectationId the ID of the inject expectation to find
    * @return the found inject expectation
@@ -217,7 +217,7 @@ public class InjectExpectationService {
    */
   public BaseInjectExpectation findInjectExpectation(@NotBlank final String injectExpectationId) {
     return this.injectExpectationRepository
-        .findById(injectExpectationId)
+        .findByIdOfInjectInScope(injectExpectationId)
         .orElseThrow(ElementNotFoundException::new);
   }
 
@@ -401,7 +401,12 @@ public class InjectExpectationService {
   public BaseInjectExpectation updateInjectExpectationFromCollector(
       @NotBlank String expectationId,
       @Valid @NotNull InjectExpectationUpdateFromCollectorInput input) {
-    TechnicalInjectExpectation technicalExpectation = findTechnicalExpectation(expectationId);
+    return writeCollectorVerdict(findTechnicalExpectation(expectationId), input);
+  }
+
+  private TechnicalInjectExpectation writeCollectorVerdict(
+      TechnicalInjectExpectation technicalExpectation,
+      InjectExpectationUpdateFromCollectorInput input) {
     Collector collector = this.collectorService.collector(input.getCollectorId());
     updateInjectExpectationsFromExternalSource(
         List.of(technicalExpectation),
@@ -428,7 +433,14 @@ public class InjectExpectationService {
       @NotBlank String expectationId,
       boolean isSuccess,
       @NotNull SecurityPlatform securityPlatform) {
-    TechnicalInjectExpectation technicalExpectation = findTechnicalExpectation(expectationId);
+    return writeSecurityPlatformVerdict(
+        findTechnicalExpectation(expectationId), isSuccess, securityPlatform);
+  }
+
+  private TechnicalInjectExpectation writeSecurityPlatformVerdict(
+      TechnicalInjectExpectation technicalExpectation,
+      boolean isSuccess,
+      SecurityPlatform securityPlatform) {
     updateInjectExpectationsFromExternalSource(
         List.of(technicalExpectation),
         answered -> ExpectationVerdict.fromSecurityPlatform(securityPlatform, isSuccess, answered));
@@ -438,9 +450,11 @@ public class InjectExpectationService {
   /**
    * Performs a bulk update of multiple inject expectations from a collector, using behavior-based
    * logic: see {@link #updateInjectExpectationsFromExternalSource}. Unknown and non-technical
-   * expectations are skipped.
+   * expectations are skipped, and an expectation of an inject outside the scope of the transaction
+   * is unknown.
    *
    * @param inputs a map of expectation IDs to their update inputs
+   * @throws ElementNotFoundException if none of the IDs is found
    */
   @WorkflowUpdateEvent(expectationIds = "#inputs.keySet()")
   public void bulkUpdateInjectExpectation(
@@ -449,8 +463,13 @@ public class InjectExpectationService {
       return;
     }
 
+    List<BaseInjectExpectation> found =
+        this.injectExpectationRepository.findAllByIdOfInjectInScope(inputs.keySet());
+    if (found.isEmpty()) {
+      throw new ElementNotFoundException();
+    }
     List<TechnicalInjectExpectation> injectExpectations =
-        fromIterable(this.injectExpectationRepository.findAllById(inputs.keySet())).stream()
+        found.stream()
             .filter(expectation -> expectation instanceof TechnicalInjectExpectation)
             .map(TechnicalInjectExpectation.class::cast)
             .toList();
@@ -1423,7 +1442,8 @@ public class InjectExpectationService {
    * label is derived from the success flag. No workflow update event is published from here: see
    * {@link #matchesVulnerabilityExpectations}.
    *
-   * @param expectation the vulnerability expectation to conclude
+   * @param expectation the vulnerability expectation to conclude, taken from the inject the caller
+   *     resolved in its scope
    * @param vulnerable whether the target of this expectation was found vulnerable
    * @param securityPlatform the injector's security platform, when one is declared
    */
@@ -1432,11 +1452,10 @@ public class InjectExpectationService {
       boolean vulnerable,
       Optional<SecurityPlatform> securityPlatform) {
     if (securityPlatform.isPresent()) {
-      updateInjectExpectationFromSecurityPlatform(
-          expectation.getId(), !vulnerable, securityPlatform.get());
+      writeSecurityPlatformVerdict(expectation, !vulnerable, securityPlatform.get());
     } else {
-      updateInjectExpectationFromCollector(
-          expectation.getId(),
+      writeCollectorVerdict(
+          expectation,
           InjectExpectationUpdateFromCollectorInput.builder()
               .collectorId(EXPECTATIONS_VULNERABILITY_COLLECTOR_ID)
               .isSuccess(!vulnerable)

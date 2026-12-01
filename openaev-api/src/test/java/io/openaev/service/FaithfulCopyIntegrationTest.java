@@ -15,13 +15,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Document;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Inject;
+import io.openaev.database.model.Injector;
 import io.openaev.database.model.MarkingDefinition;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.Tag;
@@ -147,7 +147,6 @@ class FaithfulCopyIntegrationTest extends IntegrationTest {
         tenantId);
     tenantHelper.deleteCommittedTenants(tenantId);
     clearanceCache.evictForUser(userId);
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -258,6 +257,7 @@ class FaithfulCopyIntegrationTest extends IntegrationTest {
             ids.add(
                 scenarioComposer
                     .forScenario(ScenarioFixture.createDefaultIncidentResponseScenario())
+                    .withTenant(owner())
                     .withInject(inject)
                     .persist()
                     .get()
@@ -330,6 +330,7 @@ class FaithfulCopyIntegrationTest extends IntegrationTest {
             ids.add(
                 exerciseComposer
                     .forExercise(ExerciseFixture.createDefaultExercise())
+                    .withTenant(owner())
                     .withInject(inject)
                     .persist()
                     .get()
@@ -398,6 +399,7 @@ class FaithfulCopyIntegrationTest extends IntegrationTest {
     return endpointComposer
         .forEndpoint(
             EndpointFixture.createEndpoint("faithful-copy-" + name + "-" + UUID.randomUUID()))
+        .withTenant(owner())
         .persist()
         .get();
   }
@@ -427,11 +429,12 @@ class FaithfulCopyIntegrationTest extends IntegrationTest {
   private InjectComposer.Composer injectWithContract() {
     return injectComposer
         .forInject(injectTargetingGreenAndRed())
+        .withTenant(owner())
         .withInjectorContract(
             injectorContractComposer
                 .forInjectorContract(InjectorContractFixture.createDefaultInjectorContract())
-                .withInjector(
-                    InjectorFixture.createDefaultInjector("faithful-copy-" + UUID.randomUUID())));
+                .withTenant(owner())
+                .withInjector(injectorOfTheTenant()));
   }
 
   private Inject atomicTesting() {
@@ -441,6 +444,7 @@ class FaithfulCopyIntegrationTest extends IntegrationTest {
   private ScenarioComposer.Composer scenario() {
     return scenarioComposer
         .forScenario(ScenarioFixture.createDefaultIncidentResponseScenario())
+        .withTenant(owner())
         .withInject(injectWithContract())
         .persist();
   }
@@ -450,6 +454,7 @@ class FaithfulCopyIntegrationTest extends IntegrationTest {
     ScenarioComposer.Composer composer =
         scenarioComposer
             .forScenario(ScenarioFixture.createDefaultIncidentResponseScenario())
+            .withTenant(owner())
             .withInject(injectWithContract());
     composer.get().setTags(new HashSet<>(Set.of(tagInTenant().get())));
     composer.get().setDocuments(new ArrayList<>(List.of(documentInTenant())));
@@ -459,6 +464,7 @@ class FaithfulCopyIntegrationTest extends IntegrationTest {
   private ExerciseComposer.Composer simulation() {
     return exerciseComposer
         .forExercise(ExerciseFixture.createDefaultExercise())
+        .withTenant(owner())
         .withInject(injectWithContract())
         .persist();
   }
@@ -480,11 +486,16 @@ class FaithfulCopyIntegrationTest extends IntegrationTest {
   }
 
   private <T> T inTenant(Supplier<T> work) {
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      return tenantTx.execute(TxCtx.forTenant(tenantId), work);
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    return tenantTx.execute(TxCtx.forTenant(tenantId), work);
+  }
+
+  private Tenant owner() {
+    return new Tenant(tenantId);
+  }
+
+  private Injector injectorOfTheTenant() {
+    Injector injector = InjectorFixture.createDefaultInjector("faithful-copy-" + UUID.randomUUID());
+    injector.setTenantId(tenantId);
+    return injector;
   }
 }

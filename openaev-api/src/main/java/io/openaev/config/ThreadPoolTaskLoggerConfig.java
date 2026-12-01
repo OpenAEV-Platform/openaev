@@ -1,5 +1,6 @@
 package io.openaev.config;
 
+import io.openaev.context.TransactionTenantScope;
 import io.openaev.utils.HttpReqRespUtils;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.HashMap;
@@ -120,18 +121,31 @@ public class ThreadPoolTaskLoggerConfig {
     }
 
     return new ThreadRequestContextHolder.RequestContextData(
-        headers, remoteAddress, method, url, sessionId, authentication);
+        headers,
+        remoteAddress,
+        method,
+        url,
+        sessionId,
+        authentication,
+        TransactionTenantScope.pinnedTenant().orElse(null));
   }
 
   public static class ThreadRequestContextHolder {
 
+    /**
+     * What the audit of a request needs from the request thread.
+     *
+     * @param tenantId the one tenant the transaction of the request pins when the context is built,
+     *     or null when it pins none: no transaction, or a scope of several tenants or of none
+     */
     public record RequestContextData(
         Map<String, String> headers,
         String remoteAddress,
         String method,
         String url,
         String sessionId,
-        Authentication authentication) {}
+        Authentication authentication,
+        String tenantId) {}
 
     private static final ThreadLocal<Map<String, Object>> CONTEXT = new ThreadLocal<>();
 

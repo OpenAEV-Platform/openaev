@@ -13,7 +13,6 @@ import io.openaev.IntegrationTest;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
 import io.openaev.config.cache.TenantMembershipCacheManager;
 import io.openaev.context.MarkingCtx;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Group;
@@ -111,7 +110,6 @@ class UserLoadUnscopedMarkingsTest extends IntegrationTest {
       tenantB = tenantHelper.createTenant("user-load-markings-other").getId();
     } finally {
       SecurityContextHolder.clearContext();
-      TenantContext.clearCurrentTenant();
     }
     markingId =
         tenantTx.execute(
@@ -151,7 +149,6 @@ class UserLoadUnscopedMarkingsTest extends IntegrationTest {
     Token token = TokenFixture.getTokenWithValue("token-" + UUID.randomUUID());
     token.setUser(member);
     tokenValue = tokenRepository.save(token).getValue();
-    TenantContext.clearCurrentTenant();
   }
 
   @AfterAll
@@ -163,7 +160,6 @@ class UserLoadUnscopedMarkingsTest extends IntegrationTest {
     jdbc.update("DELETE FROM users_tenants WHERE user_id = ?", member.getId());
     jdbc.update("DELETE FROM users WHERE user_id = ?", member.getId());
     tenantHelper.deleteCommittedTenants(tenantA, tenantB);
-    TenantContext.clearCurrentTenant();
   }
 
   private int storedMarkingLinks() {
@@ -402,7 +398,6 @@ class UserLoadUnscopedMarkingsTest extends IntegrationTest {
             () -> tenantRepository.addUserToTenant(leaver.getId(), tenant));
         membershipCache.evict(leaver.getId(), tenant);
       }
-      TenantContext.clearCurrentTenant();
     }
 
     private String saveTenantGroup(String tenantId) {
@@ -433,7 +428,6 @@ class UserLoadUnscopedMarkingsTest extends IntegrationTest {
       jdbc.update(
           "DELETE FROM marking_definitions WHERE marking_definition_id = ?", markingOfGroupOfA);
       clearanceCache.evict(leaver.getId(), tenantA);
-      TenantContext.clearCurrentTenant();
     }
 
     private List<String> groupsOf(String userId) {

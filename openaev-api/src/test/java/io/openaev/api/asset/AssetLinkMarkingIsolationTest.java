@@ -14,12 +14,12 @@ import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.api.asset.dto.AssetLinkInput;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.AssetLinkType;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Group;
 import io.openaev.database.model.MarkingDefinition;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.GroupRepository;
 import io.openaev.utils.fixtures.EndpointFixture;
@@ -92,7 +92,7 @@ class AssetLinkMarkingIsolationTest extends IntegrationTest {
     endpointComposer.reset();
     markingDefinitionComposer.reset();
 
-    tenantId = TenantContext.getCurrentTenant();
+    tenantId = Tenant.DEFAULT_TENANT_UUID;
     User user = testUserHolder.get();
     userId = user.getId();
     tenantRepository.addUserToTenant(userId, tenantId);
