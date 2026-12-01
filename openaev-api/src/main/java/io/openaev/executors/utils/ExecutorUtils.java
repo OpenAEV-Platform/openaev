@@ -11,11 +11,15 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.apache.hc.core5.util.Timeout;
 import org.springframework.stereotype.Component;
 
 @Component
 @RequiredArgsConstructor
 public class ExecutorUtils {
+
+  // A stuck EDR call would hold up the sends to every other device of the batch.
+  public static final Timeout EDR_API_TIMEOUT = Timeout.ofSeconds(60);
 
   private final AssetAgentJobRepository assetAgentJobRepository;
   private final RuntimeSettingsService runtimeSettingsService;

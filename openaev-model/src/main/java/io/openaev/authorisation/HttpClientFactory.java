@@ -70,6 +70,11 @@ public class HttpClientFactory {
     return httpClientBuilder(false, null);
   }
 
+  /** {@link #httpClientCustom()} whose connect, TLS handshake and reads stop after a timeout. */
+  public CloseableHttpClient httpClientCustom(Timeout connectionTimeout) {
+    return httpClientBuilder(false, connectionTimeout);
+  }
+
   /**
    * Disable automatic retries so the client does not honor server-provided Retry-After (e.g. on
    * HTTP 429) by sleeping for the full delay before retrying, which would otherwise make

@@ -1,5 +1,6 @@
 package io.openaev.executors.tanium.client;
 
+import static io.openaev.executors.utils.ExecutorUtils.EDR_API_TIMEOUT;
 import static io.openaev.integration.impl.executors.tanium.TaniumExecutorIntegration.TANIUM_EXECUTOR_NAME;
 import static org.apache.hc.core5.http.HttpHeaders.CONTENT_TYPE;
 import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
@@ -9,6 +10,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.executors.exception.ExecutorException;
+import io.openaev.executors.exception.ExecutorRefusedException;
 import io.openaev.executors.tanium.config.TaniumExecutorConfig;
 import io.openaev.executors.tanium.model.DataComputerGroup;
 import io.openaev.executors.tanium.model.DataEndpoints;
@@ -230,7 +232,7 @@ public class TaniumExecutorClient {
 
   // -- PRIVATE --
   private String post(@NotNull final Map<String, Object> body) throws IOException {
-    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom()) {
+    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom(EDR_API_TIMEOUT)) {
       HttpPost httpPost = new HttpPost(this.config.getGatewayUrl());
       // Headers
       httpPost.addHeader(KEY_HEADER, this.config.getApiKey());
@@ -268,13 +270,18 @@ public class TaniumExecutorClient {
                     }
                   }
                 }
-                throw new ExecutorException(errorMessage.toString(), TANIUM_EXECUTOR_NAME);
+                throw new ExecutorRefusedException(
+                    "refused the action (GraphQL errors)",
+                    errorMessage.toString(),
+                    TANIUM_EXECUTOR_NAME);
               }
 
               return result;
-            } else if (status == 401) {
-              throw new TokenExpiredException(
-                  "Tanium token expired or invalid : " + +status + "\nBody: " + result);
+            } else if (status < 500) {
+              throw new ExecutorRefusedException(
+                  "refused the call (HTTP " + status + ")",
+                  "Body: " + result,
+                  TANIUM_EXECUTOR_NAME);
             } else {
               throw new ClientProtocolException(
                   "Unexpected response for Tanium API, status: " + status + "\nBody: " + result);

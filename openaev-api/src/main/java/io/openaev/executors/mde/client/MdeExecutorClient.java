@@ -1,5 +1,6 @@
 package io.openaev.executors.mde.client;
 
+import static io.openaev.executors.utils.ExecutorUtils.EDR_API_TIMEOUT;
 import static io.openaev.integration.impl.executors.mde.MdeExecutorIntegration.MDE_EXECUTOR_NAME;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -9,6 +10,7 @@ import com.google.common.annotations.VisibleForTesting;
 import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.executors.exception.ExecutorBusyException;
 import io.openaev.executors.exception.ExecutorException;
+import io.openaev.executors.exception.ExecutorRefusedException;
 import io.openaev.executors.mde.config.MdeExecutorConfig;
 import io.openaev.executors.mde.model.MdeAdvancedQueryResponse;
 import io.openaev.executors.mde.model.MdeAuthentication;
@@ -308,7 +310,7 @@ public class MdeExecutorClient {
 
   private String get(@NotBlank final String uri) throws IOException {
     ensureValidToken();
-    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom()) {
+    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom(EDR_API_TIMEOUT)) {
       HttpGet httpGet = new HttpGet(config.getApiUrl() + uri);
       httpGet.addHeader("Authorization", "Bearer " + token);
       httpGet.addHeader("Accept", "application/json");
@@ -337,7 +339,7 @@ public class MdeExecutorClient {
   private String post(@NotBlank final String uri, @NotNull final Map<String, Object> body)
       throws IOException {
     ensureValidToken();
-    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom()) {
+    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom(EDR_API_TIMEOUT)) {
       HttpPost httpPost = new HttpPost(config.getApiUrl() + uri);
       httpPost.addHeader("Authorization", "Bearer " + token);
       httpPost.addHeader("Content-Type", "application/json");
@@ -366,7 +368,12 @@ public class MdeExecutorClient {
               if (isBusy(code, respBody)) {
                 throw new ExecutorBusyException(failure, MDE_EXECUTOR_NAME);
               }
-              log.error(failure);
+              if (code < 500) {
+                throw new ExecutorRefusedException(
+                    "refused the call (HTTP " + (code + " " + errorCode(respBody)).trim() + ")",
+                    failure,
+                    MDE_EXECUTOR_NAME);
+              }
               throw new ExecutorException(failure, MDE_EXECUTOR_NAME);
             }
             return respBody;
@@ -378,14 +385,15 @@ public class MdeExecutorClient {
 
   // MDE runs one Live Response session per device and allows 10 calls per minute.
   private boolean isBusy(int code, String body) {
-    if (code == TOO_MANY_REQUESTS) {
-      return true;
-    }
+    return code == TOO_MANY_REQUESTS || ACTIVE_REQUEST_ALREADY_EXISTS.equals(errorCode(body));
+  }
+
+  // The short code of an MDE error, such as DisallowedOperation; empty when the body has none.
+  private String errorCode(String body) {
     try {
-      return ACTIVE_REQUEST_ALREADY_EXISTS.equals(
-          objectMapper.readTree(body).path("error").path("code").asText());
+      return objectMapper.readTree(body).path("error").path("code").asText();
     } catch (JsonProcessingException e) {
-      return false;
+      return "";
     }
   }
 
@@ -402,7 +410,7 @@ public class MdeExecutorClient {
 
   private void authenticate() throws IOException {
     String tokenUrl = config.getAuthUrl() + "/" + config.getAzureTenantId() + "/oauth2/v2.0/token";
-    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom()) {
+    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom(EDR_API_TIMEOUT)) {
       HttpPost httpPost = new HttpPost(tokenUrl);
       httpPost.addHeader("Content-Type", "application/x-www-form-urlencoded");
       List<NameValuePair> params = new ArrayList<>();
@@ -416,13 +424,16 @@ public class MdeExecutorClient {
           httpClient.execute(httpPost, response -> EntityUtils.toString(response.getEntity()));
       MdeAuthentication auth = objectMapper.readValue(jsonResponse, new TypeReference<>() {});
       if (auth.getAccess_token() == null || auth.getAccess_token().isBlank()) {
-        throw new ClientProtocolException(
-            "MDE authentication failed: empty access_token. "
-                + "Check client_id, client_secret and azure_tenant_id configuration.");
+        throw new ExecutorRefusedException(
+            "authentication failed",
+            "empty access_token. Check client_id, client_secret and azure_tenant_id configuration.",
+            MDE_EXECUTOR_NAME);
       }
       if (auth.getExpires_in() <= 0) {
-        throw new ClientProtocolException(
-            "MDE authentication failed: invalid expires_in=" + auth.getExpires_in());
+        throw new ExecutorRefusedException(
+            "authentication failed",
+            "invalid expires_in=" + auth.getExpires_in(),
+            MDE_EXECUTOR_NAME);
       }
       token = auth.getAccess_token();
       tokenExpiresAt = Instant.now().plusSeconds(auth.getExpires_in());

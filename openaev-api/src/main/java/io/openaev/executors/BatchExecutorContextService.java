@@ -4,23 +4,26 @@ import com.google.common.annotations.VisibleForTesting;
 import io.openaev.database.model.Agent;
 import io.openaev.database.model.Inject;
 import io.openaev.executors.exception.ExecutorBusyException;
-import java.net.SocketTimeoutException;
+import io.openaev.executors.exception.ExecutorRefusedException;
+import java.net.ConnectException;
+import java.net.UnknownHostException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import javax.net.ssl.SSLHandshakeException;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.hc.client5.http.ConnectTimeoutException;
-import org.apache.hc.core5.http.NoHttpResponseException;
 
 /**
  * Sends the implant through an EDR API in paced batches. Subclasses only say how to send one
- * action; a busy device ({@link ExecutorBusyException}) is retried, any other failure is reported
- * on the inject without stopping the rest of the batch, unless the request may have reached the
- * device.
+ * action; a busy device ({@link ExecutorBusyException}) is retried, a failure that sent nothing is
+ * reported on the inject without stopping the rest of the batch.
  */
 @Slf4j
 public abstract class BatchExecutorContextService<A> extends ExecutorContextService {
@@ -30,6 +33,14 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
   // 14 retries of 30 s stay under the 10 minutes after which an agent that never started times out.
   static final int MAX_ATTEMPTS = 15;
   static final int DEFAULT_BATCH_SIZE = 100;
+
+  // Failures before the request reaches the EDR API.
+  private static final Map<Class<? extends Exception>, String> UNREACHABLE =
+      Map.of(
+          ConnectException.class, "connection refused",
+          ConnectTimeoutException.class, "connection timed out",
+          UnknownHostException.class, "unknown host",
+          SSLHandshakeException.class, "TLS handshake failed");
 
   private ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
 
@@ -128,29 +139,30 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
       delivery
           .onFailure()
           .accept(
-              "The device stayed busy for "
+              "The device or the EDR API stayed busy for "
                   + retryDelay().multipliedBy(MAX_ATTEMPTS - 1).toMinutes()
-                  + " minutes, the payload was not sent: "
-                  + e.getMessage());
+                  + " minutes, the payload was not sent");
     } catch (RuntimeException e) {
       log.error("Sending to agent {} failed: {}", agentReference(action), e.getMessage(), e);
-      if (!mayHaveReachedDevice(e)) {
-        delivery.onFailure().accept("The payload could not be sent: " + e.getMessage());
-      }
+      notSentReason(e)
+          .ifPresent(
+              reason -> delivery.onFailure().accept("The payload could not be sent: " + reason));
     }
   }
 
-  // The request left but its answer was lost: the payload may run, so the implant's report decides.
-  private static boolean mayHaveReachedDevice(Throwable failure) {
+  // Empty when the failure may come after the EDR got the request: the implant's report decides.
+  private static Optional<String> notSentReason(Throwable failure) {
     for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-      if (cause instanceof ConnectTimeoutException) {
-        return false;
+      if (cause instanceof ExecutorRefusedException refused) {
+        return Optional.of(refused.getReason());
       }
-      if (cause instanceof SocketTimeoutException || cause instanceof NoHttpResponseException) {
-        return true;
+      for (Map.Entry<Class<? extends Exception>, String> unreachable : UNREACHABLE.entrySet()) {
+        if (unreachable.getKey().isInstance(cause)) {
+          return Optional.of("the EDR API cannot be reached (" + unreachable.getValue() + ")");
+        }
       }
     }
-    return false;
+    return Optional.empty();
   }
 
   private void schedule(Runnable task, Duration delay) {
