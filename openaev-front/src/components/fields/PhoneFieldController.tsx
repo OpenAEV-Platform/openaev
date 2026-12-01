@@ -9,7 +9,7 @@ import {
 } from '@filigran/design-system';
 import { useTheme } from '@mui/material/styles';
 import { type FunctionComponent, useEffect, useRef, useState } from 'react';
-import { useController, useFormContext, useFormState, useWatch } from 'react-hook-form';
+import { useController, useFormContext, useWatch } from 'react-hook-form';
 
 import { type DialCodeOption, dialCodeOption, dialCodeOptions, splitPhoneNumber } from '../../utils/Option';
 import { useFormatter } from '../i18n';
@@ -58,9 +58,6 @@ const PhoneFieldController: FunctionComponent<Props> = ({
     disabled: !countryFieldName,
   }) as string | undefined;
 
-  const { dirtyFields } = useFormState({ control });
-  const countryIsDirty = !!countryFieldName && !!dirtyFields[countryFieldName];
-
   const value: string = field.value ?? '';
   const [countryCode, setCountryCode] = useState<string>(() => splitPhoneNumber(value).country?.id ?? '');
   const valueRef = useRef(value);
@@ -77,19 +74,23 @@ const PhoneFieldController: FunctionComponent<Props> = ({
 
   // Prefill the dial code from the selected country.
   // Without a number only the local state changes, so nothing is persisted.
-  // With a number the prefix is rewritten, but only once the user actually changed the country
-  // (dirty), never on initial load or after a reset, to keep the saved number untouched.
+  // With a number the prefix is rewritten only when it is the dial code of the previous country,
+  // so a country change followed by a revert restores the number. Initial load, a reset bringing
+  // its own number, and a prefix picked by hand are left untouched.
+  const previousCountryCodeRef = useRef(selectedCountryCode);
   useEffect(() => {
-    const option = selectedCountryCode ? dialCodeOption(selectedCountryCode) : undefined;
+    const previousOption = dialCodeOption(previousCountryCodeRef.current);
+    previousCountryCodeRef.current = selectedCountryCode;
+    const option = dialCodeOption(selectedCountryCode);
     if (!option) {
       return;
     }
-    const { nationalNumber: currentNationalNumber } = splitPhoneNumber(valueRef.current);
+    const { country: currentCountry, nationalNumber: currentNationalNumber } = splitPhoneNumber(valueRef.current);
     if (!currentNationalNumber) {
       setCountryCode(option.id);
       return;
     }
-    if (!countryIsDirty) {
+    if (!previousOption || currentCountry?.dialCode !== previousOption.dialCode) {
       return;
     }
     setCountryCode(option.id);
@@ -97,7 +98,7 @@ const PhoneFieldController: FunctionComponent<Props> = ({
     if (nextValue !== valueRef.current) {
       field.onChange(nextValue);
     }
-  }, [selectedCountryCode, countryIsDirty]);
+  }, [selectedCountryCode]);
 
   const selectedCountry = dialCodeOption(countryCode) ?? null;
   const dialCode = selectedCountry?.dialCode ?? '';
