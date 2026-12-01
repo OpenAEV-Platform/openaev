@@ -220,7 +220,7 @@ class WalLagPacerTest {
       LagSource failingThreeTimes =
           () -> {
             if (reads.incrementAndGet() <= 3) {
-              throw new SQLException("permission denied for view pg_stat_replication");
+              throw new SQLException("connection reset", "08006");
             }
             return new WalLag(BOUND / 2, 0);
           };
@@ -235,7 +235,7 @@ class WalLagPacerTest {
       assertThat(clock.sleeps).hasSize(3);
       assertThat(logged(Level.WARN)).hasSize(1);
       assertThat(logged(Level.WARN).get(0).getFormattedMessage())
-          .contains("injects_statuses", "permission denied", "holds");
+          .contains("injects_statuses", "connection reset", "holds");
     }
 
     @Test
@@ -247,7 +247,7 @@ class WalLagPacerTest {
       LagSource failing =
           () -> {
             if (reads.incrementAndGet() <= 150) {
-              throw new SQLException("connection reset");
+              throw new SQLException("connection reset", "08006");
             }
             return new WalLag(0, 0);
           };
@@ -273,7 +273,7 @@ class WalLagPacerTest {
           WalLagPacer.runLagSource(
               () -> {
                 if (startFileReads.incrementAndGet() <= 2) {
-                  throw new SQLException("connection reset");
+                  throw new SQLException("connection reset", "08006");
                 }
                 return "0000000100000000000000AA";
               },
@@ -292,6 +292,27 @@ class WalLagPacerTest {
       assertThat(startFileReads).hasValue(3);
       assertThat(filesMeasuredFrom)
           .containsExactly("0000000100000000000000AA", "0000000100000000000000AA");
+    }
+
+    @Test
+    @DisplayName(
+        "A read refused for good (privilege, unknown function) stops the migration at once")
+    void given_permanentReadError_should_stopTheMigration() {
+      // Arrange
+      VirtualClock clock = new VirtualClock();
+      LagSource refused =
+          () -> {
+            throw new SQLException("permission denied for function pg_walfile_name", "42501");
+          };
+      WalLagPacer pacer = pacer(refused, clock, WARN_AFTER);
+
+      // Act + Assert
+      assertThatThrownBy(pacer::await)
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("injects_statuses")
+          .hasMessageContaining("42501")
+          .hasMessageContaining("permission denied");
+      assertThat(clock.sleeps).isEmpty();
     }
   }
 }

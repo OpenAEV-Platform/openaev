@@ -168,7 +168,8 @@ public final class WalLagPacer {
    * Waits until the lag is within the bound; an unreadable lag counts as above it. Call it after a
    * commit.
    *
-   * @throws IllegalStateException when the thread is interrupted while it waits
+   * @throws IllegalStateException when the thread is interrupted while it waits, or when the read
+   *     is refused for good (privilege, unknown function)
    */
   public void await() {
     long waitStartedAt = clock.nanoTime();
@@ -188,6 +189,16 @@ public final class WalLagPacer {
           logWait(Duration.ofNanos(now - waitStartedAt), lag);
         }
       } catch (SQLException e) {
+        if (isPermanent(e)) {
+          throw new IllegalStateException(
+              label
+                  + ": cannot read the WAL lag ("
+                  + e.getSQLState()
+                  + "): "
+                  + e.getMessage()
+                  + ". Grant the role pg_monitor, then restart",
+              e);
+        }
         if (logNow) {
           log.warn(
               "{}: cannot read pg_stat_archiver / pg_stat_replication / pg_replication_slots, the"
@@ -217,6 +228,14 @@ public final class WalLagPacer {
         waited.toSeconds(),
         lag / MEGABYTE,
         boundBytes / MEGABYTE);
+  }
+
+  /**
+   * A refused privilege, an unknown function or an unsupported feature: a retry changes nothing.
+   */
+  private static boolean isPermanent(SQLException e) {
+    String state = e.getSQLState();
+    return state != null && (state.startsWith("42") || state.startsWith("0A"));
   }
 
   private void sleep() {
