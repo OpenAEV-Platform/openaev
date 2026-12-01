@@ -37,9 +37,11 @@ public class FindingAssetGroupFilterResolver {
   private final AssetGroupService assetGroupService;
 
   /**
-   * The same input with each {@code eq} / {@code not_eq} filter on {@code finding_asset_groups}
-   * replaced by a filter on {@code finding_assets}; the input itself is left unchanged. Other
-   * operators ({@code empty}, {@code not_empty}) keep the static path.
+   * The same input with each {@code eq} / {@code not_eq} / {@code contains} filter on {@code
+   * finding_asset_groups} replaced by a filter on {@code finding_assets}; the input itself is left
+   * unchanged. Other operators ({@code empty}, {@code not_empty}) keep the static path.
+   *
+   * <p>{@code contains} is what the asset group detail page sends.
    */
   public SearchPaginationInput resolve(final SearchPaginationInput input) {
     if (input == null || Filters.isEmptyFilterGroup(input.getFilterGroup())) {
@@ -73,7 +75,8 @@ public class FindingAssetGroupFilterResolver {
         && filter.getValues() != null
         && !filter.getValues().isEmpty()
         && (filter.getOperator() == FilterOperator.eq
-            || filter.getOperator() == FilterOperator.not_eq);
+            || filter.getOperator() == FilterOperator.not_eq
+            || filter.getOperator() == FilterOperator.contains);
   }
 
   /**

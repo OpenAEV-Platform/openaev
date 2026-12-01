@@ -335,19 +335,28 @@ public class AssetGroupService implements AssetGroupMembershipResolver {
   }
 
   /**
-   * The asset groups that contain at least one of the given assets, static and dynamic: the asset
-   * groups of a finding are those of its assets (see {@link AssetGroupMembershipResolver}).
+   * The asset groups of each given asset, static and dynamic: the asset groups of a finding are
+   * those of its assets (see {@link AssetGroupMembershipResolver}). One membership resolution and
+   * one group read for all the assets, so a page of findings does not resolve them once per row.
    */
   @Transactional(readOnly = true)
-  public List<AssetGroup> assetGroupsOfAssets(@NotNull final Collection<String> assetIds) {
+  public Map<String, List<AssetGroup>> assetGroupsByAssetId(
+      @NotNull final Collection<String> assetIds) {
+    Map<String, Set<String>> groupIdsByAssetId = membershipsOfAssets(assetIds);
     Set<String> groupIds =
-        membershipsOfAssets(assetIds).values().stream()
-            .flatMap(Set::stream)
-            .collect(Collectors.toSet());
+        groupIdsByAssetId.values().stream().flatMap(Set::stream).collect(Collectors.toSet());
     if (groupIds.isEmpty()) {
-      return List.of();
+      return Map.of();
     }
-    return fromIterable(this.assetGroupRepository.findAllById(groupIds));
+    Map<String, AssetGroup> groupsById =
+        fromIterable(this.assetGroupRepository.findAllById(groupIds)).stream()
+            .collect(Collectors.toMap(AssetGroup::getId, group -> group));
+    Map<String, List<AssetGroup>> groupsByAssetId = new HashMap<>();
+    groupIdsByAssetId.forEach(
+        (assetId, ids) ->
+            groupsByAssetId.put(
+                assetId, ids.stream().map(groupsById::get).filter(Objects::nonNull).toList()));
+    return groupsByAssetId;
   }
 
   /**
