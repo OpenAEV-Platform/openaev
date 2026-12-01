@@ -291,6 +291,7 @@ public class PlayerWriteStreamEventTest extends IntegrationTest {
       // -- EXECUTE --
       mvc.perform(
               post(PLAYER_URI + "/upsert")
+                  .header(TENANT_HEADER, Tenant.DEFAULT_TENANT_UUID)
                   .content(asJsonString(input))
                   .contentType(MediaType.APPLICATION_JSON)
                   .accept(MediaType.APPLICATION_JSON)

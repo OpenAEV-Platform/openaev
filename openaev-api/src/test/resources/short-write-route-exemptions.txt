@@ -276,6 +276,7 @@ io.openaev.rest.exercise.ExerciseApi#deleteExercise | known-gap: cascade or bulk
 io.openaev.rest.exercise.ExerciseApi#deprecatedUpdateExerciseStart | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
 io.openaev.rest.exercise.ExerciseApi#disableExerciseTeamPlayers | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
 io.openaev.rest.exercise.ExerciseApi#dismissExerciseExpectationsDrift | known-gap: cascade or bulk write of rows with no tenant column, whose live updates are attributed by a separate change
+io.openaev.rest.exercise.ExerciseApi#duplicateExercise | names-its-tenant: the handler body resolves one tenant for its write itself
 io.openaev.rest.exercise.ExerciseApi#enableExerciseTeamPlayers | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
 io.openaev.rest.exercise.ExerciseApi#endpointsByIds | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
 io.openaev.rest.exercise.ExerciseApi#exerciseImport | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
@@ -372,6 +373,7 @@ io.openaev.rest.lessons_template.LessonsTemplateApi#lessonsTemplates | not-revie
 io.openaev.rest.lessons_template.LessonsTemplateApi#updateLessonsTemplate | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
 io.openaev.rest.log.LogApi#logDetails | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
 io.openaev.rest.mapper.MapperApi#createImportMapper | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.mapper.MapperApi#duplicateMapper | names-its-tenant: the handler body resolves one tenant for its write itself
 io.openaev.rest.mapper.MapperApi#exportMappers | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
 io.openaev.rest.mapper.MapperApi#exportMappersCsv | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
 io.openaev.rest.mapper.MapperApi#getImportMapper | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
@@ -394,7 +396,7 @@ io.openaev.rest.organization.OrganizationApi#updateOrganization | not-reviewed: 
 io.openaev.rest.payload.PayloadApi#createPayload | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
 io.openaev.rest.payload.PayloadApi#deletePayload | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
 io.openaev.rest.payload.PayloadApi#deprecateNonProcessedPayloadsByCollector | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
-io.openaev.rest.payload.PayloadApi#duplicatePayload | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.payload.PayloadApi#duplicatePayload | names-its-tenant: the handler body resolves one tenant for its write itself
 io.openaev.rest.payload.PayloadApi#payloads | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
 io.openaev.rest.payload.PayloadApi#updatePayload | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
 io.openaev.rest.payload.PayloadApi#upsertPayload | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
@@ -421,6 +423,7 @@ io.openaev.rest.scenario.ScenarioApi#createScenarioWithInjectorContracts | names
 io.openaev.rest.scenario.ScenarioApi#deleteScenario | known-gap: cascade or bulk write of rows with no tenant column, whose live updates are attributed by a separate change
 io.openaev.rest.scenario.ScenarioApi#disableScenarioTeamPlayers | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
 io.openaev.rest.scenario.ScenarioApi#dismissScenarioExpectationsDrift | known-gap: cascade or bulk write of rows with no tenant column, whose live updates are attributed by a separate change
+io.openaev.rest.scenario.ScenarioApi#duplicateScenario | names-its-tenant: the handler body resolves one tenant for its write itself
 io.openaev.rest.scenario.ScenarioApi#enableScenarioTeamPlayers | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
 io.openaev.rest.scenario.ScenarioApi#endpointsByIds | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
 io.openaev.rest.scenario.ScenarioApi#importScenario | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list

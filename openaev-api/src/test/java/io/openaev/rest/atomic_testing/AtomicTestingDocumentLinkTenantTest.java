@@ -180,6 +180,7 @@ class AtomicTestingDocumentLinkTenantTest extends IntegrationTest {
     String response =
         mvc.perform(
                 post(ATOMIC_TESTING_URI)
+                    .header(TENANT_HEADER, Tenant.DEFAULT_TENANT_UUID)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(asJsonString(baseInput()))
                     .with(csrf()))

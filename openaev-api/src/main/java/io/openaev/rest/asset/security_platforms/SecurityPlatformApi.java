@@ -6,7 +6,6 @@ import static io.openaev.helper.StreamHelper.iterableToSet;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
 
 import io.openaev.aop.AccessControl;
-import io.openaev.config.RequireTenantSelector;
 import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
@@ -95,8 +94,8 @@ public class SecurityPlatformApi {
   public SecurityPlatform createSecurityPlatform(
       TxCtx ctx, @Valid @RequestBody final SecurityPlatformInput input) {
     // A security platform is a row of the assets table: resolve the single tenant this write
-    // belongs to and refuse an unscoped or ambiguous request with a 400. Unlike the upsert below,
-    // this route is UI-driven and strict: it carries no @RequireTenantSelector fallback.
+    // belongs to and refuse an unscoped or ambiguous request with a 400. The upsert below does the
+    // same.
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     SecurityPlatform securityPlatform = new SecurityPlatform();
     securityPlatform.setTenant(new Tenant(tenantId));
@@ -113,12 +112,15 @@ public class SecurityPlatformApi {
   @AccessControl(actionPerformed = Action.CREATE, resourceType = ResourceType.SECURITY_PLATFORM)
   @Transactional(rollbackFor = Exception.class)
   public SecurityPlatform upsertSecurityPlatform(
-      @RequireTenantSelector TxCtx ctx, @Valid @RequestBody SecurityPlatformUpsertInput input) {
+      TxCtx ctx, @Valid @RequestBody SecurityPlatformUpsertInput input) {
     // A collector redeployed through the Integration Manager registers with a freshly
     // generated collector id (the external reference), while the platform row created by
     // the previous deployment still exists: fall back to the unique (name, type) pair so
     // the upsert updates that row (adopting the new external reference through
     // setUpdateAttributes) instead of failing on unique_security_platform_name_type_ci_idx.
+    // The write tenant is resolved before the lookups: a scope of several tenants is refused, so
+    // the lookups read the one tenant the request writes to.
+    String writeTenant = writeScopeResolver.tenantForWrite(ctx, null);
     SecurityPlatform securityPlatform =
         securityPlatformRepository
             .findByExternalReference(input.getExternalReference())
@@ -128,10 +130,7 @@ public class SecurityPlatformApi {
                         input.getName(), input.getSecurityPlatformType()))
             .orElseGet(SecurityPlatform::new);
     if (securityPlatform.getId() == null) {
-      // Only a brand-new row needs attribution. A row found above was read through the
-      // tenant-scoped statement inspector, so it already belongs to the caller's scope and
-      // re-stamping it would move an existing platform between tenants.
-      securityPlatform.setTenant(new Tenant(writeScopeResolver.tenantForWrite(ctx, null)));
+      securityPlatform.setTenant(new Tenant(writeTenant));
     }
     securityPlatform.setUpdateAttributes(input);
     securityPlatform.setSecurityPlatformType(input.getSecurityPlatformType());

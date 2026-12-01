@@ -57,9 +57,8 @@ import org.springframework.transaction.annotation.Transactional;
  * request cannot see.
  *
  * <p>The caller belongs to the default tenant and to B, and the player holds a tag and a team in
- * each. With no selector the request is narrowed to the default tenant
- * ({@code @RequireTenantSelector}), and with {@code X-Tenant-Ids: B} to B: either way the links of
- * the other tenant have to survive.
+ * each. With {@code X-Tenant-Ids} naming the default tenant the request works on the default
+ * tenant, and naming B on B: either way the links of the other tenant have to survive.
  *
  * <p>The same holds for the updates of a user and of a player that replace the tags from the
  * request: the tags of the tenant the request works on are replaced, the ones of the other tenant
@@ -157,8 +156,9 @@ public class PlayerUpsertKeepsOtherTenantLinksTest extends IntegrationTest {
 
   @Test
   @WithMockUser(isAdmin = true)
-  @DisplayName("With no selector, an upsert keeps the tags and teams of the other tenant")
-  void given_noSelectorOnDefaultTenant_should_keepTheLinksOfB() throws Exception {
+  @DisplayName(
+      "With X-Tenant-Ids naming the default tenant, an upsert leaves the tags and teams of B in place")
+  void given_headerNamingTheDefaultTenant_should_keepTheLinksOfB() throws Exception {
     // -- PREPARE --
     Tag addedTag = tagIn(Tenant.DEFAULT_TENANT_UUID);
     Team addedTeam = teamIn(Tenant.DEFAULT_TENANT_UUID);
@@ -168,6 +168,7 @@ public class PlayerUpsertKeepsOtherTenantLinksTest extends IntegrationTest {
     // -- EXECUTE --
     mvc.perform(
             post(PLAYER_URI + "/upsert")
+                .header(TENANT_HEADER, Tenant.DEFAULT_TENANT_UUID)
                 .content(asJsonString(changedPlayerAdding(addedTag, addedTeam)))
                 .contentType(MediaType.APPLICATION_JSON)
                 .accept(MediaType.APPLICATION_JSON)
