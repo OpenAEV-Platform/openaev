@@ -4,7 +4,9 @@ import static io.openaev.database.model.DnsResolution.DNS_RESOLUTION_TYPE;
 import static io.openaev.database.model.FileDrop.FILE_DROP_TYPE;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.openaev.database.model.CollectExecutionStatus;
 import io.openaev.database.model.ExecutionStatus;
+import io.openaev.database.model.ExerciseStatus;
 import io.openaev.database.model.Inject;
 import io.openaev.database.raw.RawActionUsageCount;
 import io.openaev.database.raw.RawInject;
@@ -63,6 +65,27 @@ public interface InjectRepository
    */
   @Query("select i.id as id, i.tenant.id as tenantId from Inject i where i.id = :id")
   Optional<InjectTenantRef> findTenantRefById(@Param("id") @NotNull String id);
+
+  /**
+   * The id and tenant of each inject of a running simulation that still collects but has nothing
+   * left to collect: no expectation has a result row without a result text inside its collection
+   * window. Only the two columns are read, so the polling job never loads the inject graph of the
+   * injects that keep collecting.
+   */
+  @Query(
+      "select i.id as id, i.tenant.id as tenantId from Inject i join i.status s"
+          + " where s.name in :executedStatuses"
+          + " and i.collectExecutionStatus = :collecting"
+          + " and i.exercise.status = :running"
+          + " and not exists (select 1 from InjectExpectation e join e.results r"
+          + "   where e.inject.id = i.id"
+          + "   and (r.result is null or trim(r.result) = '')"
+          + "   and (e.expirationTime is null or e.createdAt is null"
+          + "     or e.createdAt + (e.expirationTime) second >= current_timestamp))")
+  List<InjectTenantRef> findTenantRefsOfFinishedCollections(
+      @Param("executedStatuses") Collection<ExecutionStatus> executedStatuses,
+      @Param("collecting") CollectExecutionStatus collecting,
+      @Param("running") ExerciseStatus running);
 
   /**
    * The id of the user whose launch gates this inject's dispatch: the simulation's launcher for a
