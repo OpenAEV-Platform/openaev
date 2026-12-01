@@ -1215,13 +1215,12 @@ class TenantActiveTableAccessArchTest {
               // TxCtx, the ManagerCreator scope for built-in injectors), writes carry an explicit
               // tenant id.
               OrganizationService.class,
-              // TxCtx-carrying entrypoints linking a user/team to an organization through
-              // updateRelation: the inspector scopes the findById, so a foreign organization is
-              // not found.
+              // TxCtx-carrying entrypoints linking a user or a team to an organization of the
+              // tenant written: a foreign organization is not found.
               MeApi.class,
               PlayerApi.class,
               TeamApi.class,
-              // Service behind PlayerApi#createPlayer / #upsertPlayer, same updateRelation lookup.
+              // Service behind PlayerApi#createPlayer / #upsertPlayer, same organization lookup.
               PlayerService.class,
               // Organization search behind the TxCtx-carrying FullTextSearchApi handlers.
               FullTextSearchService.class,

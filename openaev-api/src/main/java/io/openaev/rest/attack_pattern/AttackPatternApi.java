@@ -2,9 +2,9 @@ package io.openaev.rest.attack_pattern;
 
 import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 import static io.openaev.database.specification.AttackPatternSpecification.byName;
-import static io.openaev.helper.DatabaseHelper.updateRelation;
 import static io.openaev.helper.StreamHelper.fromIterable;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
+import static java.util.Optional.ofNullable;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.config.TenantWriteScopeResolver;
@@ -36,6 +36,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Sort;
 import org.springframework.transaction.annotation.Transactional;
@@ -123,8 +124,12 @@ public class AttackPatternApi extends RestBehavior {
     attackPattern.setTenant(new Tenant(tenantId));
     attackPattern.setKillChainPhases(
         killChainPhaseRepository.findAllByIdInTenant(input.getKillChainPhasesIds(), tenantId));
+    // A parent of another tenant is treated like an unknown id: the attack pattern links none.
     attackPattern.setParent(
-        updateRelation(input.getParentId(), attackPattern.getParent(), attackPatternRepository));
+        ofNullable(input.getParentId())
+            .filter(StringUtils::isNotEmpty)
+            .flatMap(parentId -> attackPatternRepository.findByIdAndTenantId(parentId, tenantId))
+            .orElse(null));
     return attackPatternRepository.save(attackPattern);
   }
 
