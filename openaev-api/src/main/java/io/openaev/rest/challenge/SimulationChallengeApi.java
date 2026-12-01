@@ -9,6 +9,7 @@ import static io.openaev.rest.exercise.ExerciseApi.TENANT_EXERCISE_URI;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.UrlAccessControl;
+import io.openaev.config.RequireTenantSelector;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.ChallengeRepository;
@@ -74,7 +75,7 @@ public class SimulationChallengeApi extends RestBehavior {
   @UrlAccessControl(exerciseId = "#exerciseId", userId = "#userId")
   @Transactional(rollbackFor = Exception.class)
   public SimulationChallengesReader validateChallenge(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String exerciseId,
       @PathVariable String challengeId,
       @Valid @RequestBody ChallengeTryInput input,

@@ -46,7 +46,8 @@ import org.springframework.transaction.annotation.Transactional;
  * X-Tenant-Ids} can name several tenants, and these edits carry no tenant selector, so the request
  * scope holds all of them. The tag ids of the body resolve in the tenant of the entity written
  * alone. The links are read through {@code exercises_tags}, {@code logs_tags} and {@code
- * scenarios_tags} on the test connection, which the statement inspector does not rewrite.
+ * scenarios_tags} on the test connection, which the statement inspector does not rewrite. The log
+ * routes select one tenant, so their header names the default tenant alone.
  *
  * <p>The create endpoints ({@code POST /exercises}, {@code POST /scenarios}) resolve their write
  * tenant with {@code TenantWriteScopeResolver#tenantForWrite(ctx, null)}, which refuses any scope
@@ -171,7 +172,7 @@ class SimulationScenarioTagLinkTenantTest extends IntegrationTest {
       String response =
           mvc.perform(
                   post(EXERCISE_URI + "/{exerciseId}/logs", exercise)
-                      .header(TENANT_HEADER, Tenant.DEFAULT_TENANT_UUID + "," + otherTenant)
+                      .header(TENANT_HEADER, Tenant.DEFAULT_TENANT_UUID)
                       .contentType(MediaType.APPLICATION_JSON)
                       .content(asJsonString(input))
                       .with(csrf()))
@@ -200,7 +201,7 @@ class SimulationScenarioTagLinkTenantTest extends IntegrationTest {
       // -- Act --
       mvc.perform(
               put(EXERCISE_URI + "/{exerciseId}/logs/{logId}", exercise, logId)
-                  .header(TENANT_HEADER, Tenant.DEFAULT_TENANT_UUID + "," + otherTenant)
+                  .header(TENANT_HEADER, Tenant.DEFAULT_TENANT_UUID)
                   .contentType(MediaType.APPLICATION_JSON)
                   .content(asJsonString(logInput(List.of(tagInOther, tagInDefault))))
                   .with(csrf()))

@@ -44,10 +44,11 @@ import org.springframework.transaction.annotation.Transactional;
  * The teams of a lessons category are the teams of the category's own tenant, the tenant of its
  * simulation or scenario.
  *
- * <p>On the non-prefixed route {@code X-Tenant-Ids} can name several tenants. The team ids of the
- * body resolve in the tenant of the simulation or scenario alone. The links are read from {@code
- * lessons_categories_teams} through JDBC on the test connection, which the statement inspector does
- * not rewrite.
+ * <p>On the non-prefixed route {@code X-Tenant-Ids} names the tenant of the simulation or scenario,
+ * and a route that writes rows with no tenant column refuses a header naming several tenants. The
+ * team ids of the body resolve in the tenant of the simulation or scenario alone. The links are
+ * read from {@code lessons_categories_teams} through JDBC on the test connection, which the
+ * statement inspector does not rewrite.
  */
 @Transactional
 @WithMockUser(isAdmin = true)
@@ -72,7 +73,8 @@ class LessonsCategoryTeamLinkTenantTest extends IntegrationTest {
 
   @BeforeEach
   void seedBothTenants() throws Exception {
-    // The caller belongs to both tenants, so the header can name both of them.
+    // The caller belongs to both tenants: the foreign team lives in the tenant the header does not
+    // name.
     tenantHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);
     tenantB = tenantHelper.createTenantWithCurrentUser("lessons-team-link-b").getId();
     teamInDefault = saveTeam(Tenant.DEFAULT_TENANT_UUID);
@@ -97,7 +99,7 @@ class LessonsCategoryTeamLinkTenantTest extends IntegrationTest {
       mvc.perform(
               withBody(
                   put(EXERCISE_URL + exercise + "/lessons_categories/" + category + "/teams")
-                      .header(TENANT_HEADER, Tenant.DEFAULT_TENANT_UUID + "," + tenantB),
+                      .header(TENANT_HEADER, Tenant.DEFAULT_TENANT_UUID),
                   teamInDefault,
                   teamInB))
           .andExpect(status().isOk());
@@ -152,7 +154,7 @@ class LessonsCategoryTeamLinkTenantTest extends IntegrationTest {
       mvc.perform(
               withBody(
                   put(SCENARIO_URI + "/" + scenario + "/lessons_categories/" + category + "/teams")
-                      .header(TENANT_HEADER, Tenant.DEFAULT_TENANT_UUID + "," + tenantB),
+                      .header(TENANT_HEADER, Tenant.DEFAULT_TENANT_UUID),
                   teamInDefault,
                   teamInB))
           .andExpect(status().isOk());

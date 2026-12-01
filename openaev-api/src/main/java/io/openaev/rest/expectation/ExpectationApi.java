@@ -49,7 +49,7 @@ public class ExpectationApi extends RestBehavior {
   @AccessControl(actionPerformed = Action.WRITE, resourceType = ResourceType.SIMULATION)
   // TxCtx scopes the transaction so the collectors table (v2-activated) is visible.
   public InjectExpectationOutput updateInjectExpectation(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable @NotBlank final String expectationId,
       @Valid @RequestBody final InjectExpectationUpdateFromUIInput input) {
     log.debug(
@@ -72,7 +72,7 @@ public class ExpectationApi extends RestBehavior {
   public InjectExpectationOutput deleteInjectExpectationResult(
       // Unused by the handler body; TenantScopeTransactionAspect reads it to set the tenant scope
       // for this transaction.
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable @NotBlank final String expectationId,
       @PathVariable @NotBlank final String sourceId) {
     return toOutput(
@@ -306,7 +306,7 @@ public class ExpectationApi extends RestBehavior {
   @Transactional(rollbackFor = Exception.class)
   // TxCtx scopes the transaction so the collectors table (v2-activated) is visible.
   public InjectExpectationOutput updateInjectExpectation(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable @NotBlank final String expectationId,
       @Valid @RequestBody @NotNull InjectExpectationUpdateFromCollectorInput input) {
     return toOutput(
@@ -321,7 +321,8 @@ public class ExpectationApi extends RestBehavior {
   @Transactional(rollbackFor = Exception.class)
   // TxCtx scopes the transaction so the collectors table (v2-activated) is visible.
   public void updateInjectExpectation(
-      TxCtx ctx, @Valid @RequestBody @NotNull InjectExpectationBulkUpdateInput inputs) {
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @Valid @RequestBody @NotNull InjectExpectationBulkUpdateInput inputs) {
     injectExpectationService.bulkUpdateInjectExpectation(inputs.getInputs());
   }
 }

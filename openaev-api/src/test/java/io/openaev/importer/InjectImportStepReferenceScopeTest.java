@@ -81,9 +81,9 @@ import org.springframework.transaction.annotation.Transactional;
  * on the same instance), or the security platform of a detection remediation of its embedded
  * payload, by id or by collector type. The importer resolves them against the database. Those ids
  * and names come from the import file, so the lookups must be confined to the tenant the import
- * writes into, the parent's tenant: the injects import endpoints pass the caller's whole scope, and
- * a caller who is a member of several tenants and sends no selector would otherwise bind a row of
- * one of its other tenants into the imported step.
+ * writes into, the parent's tenant: the injects import endpoints pass the request's scope, and a
+ * caller who is a member of several tenants would otherwise bind a row of one of its other tenants
+ * into the imported step.
  *
  * <p>The stored rows are read back with raw JDBC on the test connection, so the statement inspector
  * never rewrites the ground-truth read. {@code domains} is armed next to {@code documents} and
@@ -122,8 +122,8 @@ class InjectImportStepReferenceScopeTest extends IntegrationTest {
 
   @BeforeEach
   void seedTwoMemberTenants() throws Exception {
-    // The caller is a member of both tenants and sends no selector, so the request scope holds
-    // both while the parent simulation, hence the write tenant, is in A.
+    // The caller is a member of both tenants and names A in the header: the parent simulation,
+    // hence the write tenant, is in A, and B is another tenant of the caller.
     tenantA = tenantHelper.createTenantWithCurrentUser("inj-step-ref-a").getId();
     tenantB = tenantHelper.createTenantWithCurrentUser("inj-step-ref-b").getId();
     // Detection remediations are dropped from a payload create without an enterprise licence.
@@ -132,7 +132,7 @@ class InjectImportStepReferenceScopeTest extends IntegrationTest {
   }
 
   @Nested
-  @DisplayName("Step documents, caller in two tenants, no selector")
+  @DisplayName("Step documents, caller in two tenants, header naming the write tenant")
   class StepDocuments {
 
     @Test
@@ -178,7 +178,7 @@ class InjectImportStepReferenceScopeTest extends IntegrationTest {
 
   @Nested
   @DisplayName(
-      "Security platform of a step payload remediation, caller in two tenants, no selector")
+      "Security platform of a step payload remediation, caller in two tenants, header naming the write tenant")
   class StepPayloadSecurityPlatform {
 
     @BeforeEach
@@ -431,7 +431,7 @@ class InjectImportStepReferenceScopeTest extends IntegrationTest {
   }
 
   @Nested
-  @DisplayName("Domain named by id, caller in two tenants, no selector")
+  @DisplayName("Domain named by id, caller in two tenants, header naming the write tenant")
   class StepDomainById {
 
     @Test
@@ -582,7 +582,7 @@ class InjectImportStepReferenceScopeTest extends IntegrationTest {
   }
 
   @Nested
-  @DisplayName("Entity events of an import, caller in two tenants, no selector")
+  @DisplayName("Entity events of an import, caller in two tenants, header naming the write tenant")
   class ImportEvents {
 
     @Test
@@ -608,7 +608,7 @@ class InjectImportStepReferenceScopeTest extends IntegrationTest {
 
       // Assert
       assertThat(events.stream(BaseEvent.class).map(BaseEvent::getTenantId).toList())
-          .as("a scope of two tenants pins none: the events take the tenant of the parent")
+          .as("the events take the tenant of the parent")
           .isNotEmpty()
           .containsOnly(tenantA);
     }
@@ -675,13 +675,12 @@ class InjectImportStepReferenceScopeTest extends IntegrationTest {
   // -- Helpers --
 
   private ResultActions importZip(String simulationId, byte[] zip) throws Exception {
-    return mvc.perform(
-        multipart(EXERCISE_URI + "/{simulationId}/injects/import", simulationId)
-            .file(new MockMultipartFile("file", zip))
-            .with(csrf()));
+    return importZip(simulationId, zip, tenantA);
   }
 
-  /** The same import on the route that names its tenant in the {@code X-Tenant-Ids} header. */
+  /**
+   * The import on the non-prefixed route, with the tenant named in the {@code X-Tenant-Ids} header.
+   */
   private ResultActions importZip(String simulationId, byte[] zip, String tenantHeader)
       throws Exception {
     return mvc.perform(

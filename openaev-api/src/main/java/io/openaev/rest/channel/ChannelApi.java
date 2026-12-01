@@ -8,6 +8,7 @@ import static io.openaev.rest.scenario.ScenarioApi.TENANT_SCENARIO_URI;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.UrlAccessControl;
+import io.openaev.config.RequireTenantSelector;
 import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
@@ -207,7 +208,9 @@ public class ChannelApi extends RestBehavior {
       resourceType = ResourceType.SIMULATION)
   @Transactional(rollbackFor = Exception.class)
   public Article createArticleForExercise(
-      TxCtx ctx, @PathVariable String exerciseId, @Valid @RequestBody ArticleCreateInput input) {
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable String exerciseId,
+      @Valid @RequestBody ArticleCreateInput input) {
     Exercise exercise =
         exerciseService.findInScope(ctx, exerciseId).orElseThrow(ElementNotFoundException::new);
     String ownerTenantId = exercise.getTenant().getId();
@@ -249,7 +252,7 @@ public class ChannelApi extends RestBehavior {
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.SIMULATION)
   public Article updateArticleForExercise(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String exerciseId,
       @PathVariable String articleId,
       @Valid @RequestBody ArticleUpdateInput input) {
@@ -305,7 +308,10 @@ public class ChannelApi extends RestBehavior {
       resourceType = ResourceType.SIMULATION)
   @Transactional(rollbackFor = Exception.class)
   public void deleteArticleForExercise(
-      TxCtx ctx, @PathVariable String exerciseId, @PathVariable String articleId) {
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable String exerciseId,
+      @PathVariable String articleId) {
+    exerciseService.findInScope(ctx, exerciseId).orElseThrow(ElementNotFoundException::new);
     articleRepository.delete(
         articleRepository
             .findByIdAndExerciseId(articleId, exerciseId)
@@ -324,7 +330,7 @@ public class ChannelApi extends RestBehavior {
       resourceType = ResourceType.SCENARIO)
   @Transactional(rollbackFor = Exception.class)
   public Article createArticleForScenario(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable @NotBlank final String scenarioId,
       @Valid @RequestBody ArticleCreateInput input) {
     Scenario scenario = this.scenarioService.scenario(ctx, scenarioId);
@@ -367,7 +373,7 @@ public class ChannelApi extends RestBehavior {
       resourceType = ResourceType.SCENARIO)
   @Transactional(rollbackFor = Exception.class)
   public Article updateArticleForScenario(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable @NotBlank final String scenarioId,
       @PathVariable @NotBlank final String articleId,
       @Valid @RequestBody ArticleUpdateInput input) {
@@ -422,9 +428,10 @@ public class ChannelApi extends RestBehavior {
       resourceType = ResourceType.SCENARIO)
   @Transactional(rollbackFor = Exception.class)
   public void deleteArticleForScenario(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable @NotBlank final String scenarioId,
       @PathVariable @NotBlank final String articleId) {
+    scenarioService.scenario(ctx, scenarioId);
     articleRepository.delete(
         articleRepository
             .findByIdAndScenarioId(articleId, scenarioId)
