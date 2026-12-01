@@ -13,6 +13,21 @@ import java.util.Base64
 class Implant(private val context: Context, private val api: OpenAevApi) {
 
     fun execute(injectId: String, agentId: String) {
+        try {
+            runPayload(injectId, agentId)
+        } finally {
+            // Always close the job with a COMPLETE trace, like the desktop implant, so the inject
+            // leaves PENDING even when a step above failed and returned early.
+            try {
+                api.reportComplete(agentId, injectId)
+                AgentLog.i("[$injectId] completed")
+            } catch (e: Exception) {
+                AgentLog.e("[$injectId] complete callback failed", e)
+            }
+        }
+    }
+
+    private fun runPayload(injectId: String, agentId: String) {
         val payload = try {
             api.getPayload(injectId, agentId)
         } catch (e: Exception) {

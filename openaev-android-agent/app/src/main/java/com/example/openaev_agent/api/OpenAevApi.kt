@@ -133,6 +133,21 @@ class OpenAevApi(baseUrl: String, private val token: String) {
         execute(request("/api/injects/execution/$agentId/callback/$injectId").post(jsonBody(json)).build())
     }
 
+    /**
+     * Final per-job trace (execution_action = "complete"), as the desktop implant sends at the end
+     * of every payload. Without it the inject stays PENDING: the server counts a COMPLETE per agent
+     * to mark the run finished. The command_execution trace above already carried SUCCESS / ERROR,
+     * so this one is INFO.
+     */
+    fun reportComplete(agentId: String, injectId: String) {
+        val json = JSONObject()
+            .put("execution_message", "Payload completed")
+            .put("execution_status", "INFO")
+            .put("execution_action", "complete")
+            .put("execution_duration", 0)
+        execute(request("/api/injects/execution/$agentId/callback/$injectId").post(jsonBody(json)).build())
+    }
+
     private fun jsonBody(json: JSONObject) = json.toString().toRequestBody("application/json".toMediaType())
 
     private fun JSONObject.nullableString(key: String): String? =
