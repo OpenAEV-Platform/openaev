@@ -147,8 +147,8 @@ class AssetAgentJobDeletionScopeTest extends IntegrationTest {
    * Ground truth via raw JDBC, deliberately not the repository: with the table v2-active, an
    * unscoped {@code findById} outside {@code tenantTx.execute(...)} fails closed to empty
    * regardless of what is actually in the row, which would make an assertion on it prove nothing
-   * (see the activate-tenant-table skill's {@code FindingApiTest} {@code [] == []} trap). Native
-   * SQL never goes through {@code TenantStatementInspector}.
+   * (see the {@code FindingApiTest} {@code [] == []} trap). Native SQL never goes through {@code
+   * TenantStatementInspector}.
    */
   private boolean rowStillExists() {
     Integer count =
