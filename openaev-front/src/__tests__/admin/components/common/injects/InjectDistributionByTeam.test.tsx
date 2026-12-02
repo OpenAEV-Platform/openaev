@@ -5,8 +5,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { type InjectExpectationOutput, type TeamOutput } from '../../../../../utils/api-types';
 
-const { mockChart, mockHelperState } = vi.hoisted(() => ({
+const { mockChart, mockSamplePreview, mockHelperState } = vi.hoisted(() => ({
   mockChart: vi.fn(),
+  mockSamplePreview: vi.fn(),
   mockHelperState: {
     teams: [] as TeamOutput[],
     injectExpectations: [] as InjectExpectationOutput[],
@@ -33,7 +34,15 @@ vi.mock('../../../../../utils/hooks', () => ({ useAppDispatch: () => vi.fn() }))
 
 vi.mock('../../../../../utils/hooks/useDataLoader', () => ({ default: () => {} }));
 
-vi.mock('../../../../../admin/components/workspaces/custom_dashboards/widgets/viz/sample/SamplePreview', () => ({ default: ({ children }: { children: ReactNode }) => <>{children}</> }));
+vi.mock('../../../../../admin/components/workspaces/custom_dashboards/widgets/viz/sample/SamplePreview', () => ({
+  default: ({ active, children }: {
+    active: boolean;
+    children: ReactNode;
+  }) => {
+    mockSamplePreview(active);
+    return <>{children}</>;
+  },
+}));
 
 import InjectDistributionByTeam from '../../../../../admin/components/common/injects/InjectDistributionByTeam';
 
@@ -60,6 +69,7 @@ describe('InjectDistributionByTeam', () => {
   afterEach(() => {
     cleanup();
     mockChart.mockClear();
+    mockSamplePreview.mockClear();
   });
 
   it('given simulation teams without expected score fields, should draw one bar per team with the expected score of its team expectations (#10057)', () => {
@@ -115,5 +125,22 @@ describe('InjectDistributionByTeam', () => {
         y: 100,
       },
     ]);
+    expect(mockSamplePreview).toHaveBeenLastCalledWith(false);
+  });
+
+  it('given simulation teams without any expectation yet, should render the sample preview instead of empty bars', () => {
+    // Arrange: simulation not started, no expectation created
+    mockHelperState.teams = [team('team-1', 'Blue team'), team('team-2', 'SOC')];
+    mockHelperState.injectExpectations = [];
+
+    // Act
+    render(
+      <ThemeProvider theme={createTheme()}>
+        <InjectDistributionByTeam exerciseId="exercise-1" />
+      </ThemeProvider>,
+    );
+
+    // Assert
+    expect(mockSamplePreview).toHaveBeenLastCalledWith(true);
   });
 });

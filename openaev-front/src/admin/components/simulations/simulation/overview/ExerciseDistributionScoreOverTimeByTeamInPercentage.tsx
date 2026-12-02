@@ -11,7 +11,7 @@ import { lineChartOptions } from '../../../../../utils/Charts';
 import { sampleScoreOverTimeSeries } from '../../../../../utils/SampleCharts';
 import { ascendBy } from '../../../../../utils/Sorting';
 import SamplePreview from '../../../workspaces/custom_dashboards/widgets/viz/sample/SamplePreview';
-import { computeTeamsColors, computeTeamsExpectedScores } from './DistributionUtils';
+import { computeTeamsColors, computeTeamsExpectedScores, isTeamExpectation } from './DistributionUtils';
 
 interface Props { exerciseId: Exercise['exercise_id'] }
 
@@ -28,7 +28,7 @@ const ExerciseDistributionScoreOverTimeByTeamInPercentage: FunctionComponent<Pro
   }));
   const teamsColors = computeTeamsColors(teams, theme);
   const scoredTeamExpectations = injectExpectations.filter(
-    (n: InjectExpectationOutput) => n.inject_expectation_score != null && n.inject_expectation_team && n.inject_expectation_user === null,
+    (n: InjectExpectationOutput) => n.inject_expectation_score != null && isTeamExpectation(n),
   );
   const expectationsByTeam = Object.groupBy(scoredTeamExpectations, (item: InjectExpectationOutput) => String(item.inject_expectation_team));
   const expectedScoresByTeam = computeTeamsExpectedScores(injectExpectations);

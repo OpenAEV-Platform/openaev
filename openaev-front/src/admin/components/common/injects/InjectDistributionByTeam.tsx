@@ -28,6 +28,7 @@ const InjectDistributionByTeam: FunctionComponent<Props> = ({ exerciseId }) => {
   // Fetching data
   const { teams, injectExpectations } = useHelper((helper: InjectHelper & TeamsHelper) => ({
     teams: helper.getExerciseTeams(exerciseId),
+    // Loaded by the parent distribution view (ExerciseInjects), not fetched again here
     injectExpectations: helper.getExerciseInjectExpectations(exerciseId),
   }));
   useDataLoader(() => {
@@ -56,7 +57,7 @@ const InjectDistributionByTeam: FunctionComponent<Props> = ({ exerciseId }) => {
 
   // Dashboard convention: charts without real data render a greyed-out sample
   // (with a "Sample" chip) instead of a bare empty message.
-  const isSample = sortedTeamsByExpectedScore.length === 0;
+  const isSample = sortedTeamsByExpectedScore.every((a: Team & { team_expected_score: number }) => a.team_expected_score === 0);
   const sampleLabels = ['Blue team', 'SOC', 'CERT'];
 
   return (
