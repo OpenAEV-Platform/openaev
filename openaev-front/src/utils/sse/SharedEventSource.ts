@@ -30,6 +30,15 @@ const LOCAL_ONLY_TYPES = new Set(['open', 'error']);
 // The server pings every second: a leader that received nothing for this long holds a dead connection.
 const STALE_AFTER_MS = 5000;
 
+/**
+ * How long a joining tab waits for the leader to confirm its stream before opening its own.
+ *
+ * A leader that holds the lock but runs no code (tab frozen by the browser) never answers. Without
+ * this the follower would wait for it forever, and a tab only loads its data once its stream opens.
+ * Kept under the data loader's ping watchdog (5 s), which would otherwise recycle the follower first.
+ */
+export const FOLLOWER_WAIT_MS = 3000;
+
 /** The subset of the EventSource API the data loader uses. */
 export interface StreamConnection {
   onerror: ((event: Event) => void) | null;
@@ -280,6 +289,11 @@ export class SharedEventSource implements StreamConnection {
   // Follower: whether the leader's stream is known to be live, so joining it reloads only once.
   private live = false;
 
+  // Follower whose leader did not answer in time: its own EventSource, dropped once a leader shows up.
+  private ownSource: EventSource | undefined;
+
+  private waitTimer: ReturnType<typeof setTimeout> | undefined;
+
   private closed = false;
 
   constructor(url: string, scope: string) {
@@ -293,6 +307,7 @@ export class SharedEventSource implements StreamConnection {
       kind: 'hello',
       types: [],
     });
+    this.waitTimer = setTimeout(() => this.streamAlone(), FOLLOWER_WAIT_MS);
     this.election.start(lost => this.lead(lost)).catch(() => {
       // AbortError when this tab closes its stream while still queued. Any other failure (document
       // no longer active) is reported like a broken connection, so the data loader retries.
@@ -307,6 +322,7 @@ export class SharedEventSource implements StreamConnection {
     if (this.source !== undefined) {
       this.forward(type);
     } else if (!LOCAL_ONLY_TYPES.has(type)) {
+      this.listenOwn(type);
       this.post({
         kind: 'want',
         types: [type],
@@ -317,6 +333,8 @@ export class SharedEventSource implements StreamConnection {
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    this.stopWaiting();
+    this.dropOwnSource();
     this.election.cancel();
     this.source?.close();
     this.source = undefined;
@@ -338,6 +356,9 @@ export class SharedEventSource implements StreamConnection {
   }
 
   private connect(): boolean {
+    // Leading now: the stream this tab may have opened on its own makes way for the shared one.
+    this.stopWaiting();
+    this.dropOwnSource();
     this.forwardedTypes.clear();
     let source: EventSource;
     try {
@@ -383,6 +404,46 @@ export class SharedEventSource implements StreamConnection {
     });
   }
 
+  private stopWaiting(): void {
+    clearTimeout(this.waitTimer);
+    this.waitTimer = undefined;
+  }
+
+  /**
+   * No leader confirmed its stream in time: open one for this tab only, as before the shared stream,
+   * so the tab never hangs on its loader. It stays queued for the leadership and goes back to
+   * following as soon as a leader announces its stream.
+   */
+  private streamAlone(): void {
+    this.waitTimer = undefined;
+    if (this.closed || this.source !== undefined || this.live || this.ownSource !== undefined) return;
+    let source: EventSource;
+    try {
+      source = new EventSource(this.url, { withCredentials: true });
+    } catch {
+      this.onerror?.(new Event('error'));
+      return;
+    }
+    this.ownSource = source;
+    source.addEventListener('open', () => this.dispatchLocal('open'));
+    source.onerror = event => this.onerror?.(event);
+    this.wantedTypes().forEach(type => this.listenOwn(type));
+  }
+
+  private listenOwn(type: string): void {
+    const source = this.ownSource;
+    if (source === undefined) return;
+    source.addEventListener(type, (event) => {
+      // Ignore a source already dropped: a listener can still be queued when it closes.
+      if (this.ownSource === source) this.dispatchLocal(type, (event as MessageEvent<string>).data);
+    });
+  }
+
+  private dropOwnSource(): void {
+    this.ownSource?.close();
+    this.ownSource = undefined;
+  }
+
   private touch(): void {
     this.lastEventAt = Date.now();
     this.election.renew();
@@ -418,6 +479,25 @@ export class SharedEventSource implements StreamConnection {
     this.post({ kind: 'live' });
   }
 
+  // A leader's stream is live: follow it, dropping this tab's own stream if it had to open one.
+  private follow(): void {
+    this.stopWaiting();
+    const hadOwnSource = this.ownSource !== undefined;
+    this.dropOwnSource();
+    if (hadOwnSource) {
+      // The leader does not know the types this tab listens to yet.
+      const types = this.wantedTypes();
+      if (types.length > 0) {
+        this.post({
+          kind: 'want',
+          types,
+        });
+      }
+    }
+    this.live = true;
+    this.dispatchLocal('open');
+  }
+
   private wantedTypes(): string[] {
     return [...this.listeners.keys()].filter(type => !LOCAL_ONLY_TYPES.has(type));
   }
@@ -426,22 +506,18 @@ export class SharedEventSource implements StreamConnection {
     const leading = this.source !== undefined;
     switch (message.kind) {
       case 'event':
-        if (!leading) this.dispatchLocal(message.type, message.data);
+        // A tab on its own stream already gets every event from it.
+        if (!leading && this.ownSource === undefined) this.dispatchLocal(message.type, message.data);
         break;
       case 'open':
-        if (!leading) {
-          this.live = true;
-          this.dispatchLocal('open');
-        }
+        if (!leading) this.follow();
         break;
       case 'live':
-        if (!leading && !this.live) {
-          this.live = true;
-          this.dispatchLocal('open');
-        }
+        if (!leading && !this.live) this.follow();
         break;
       case 'error':
-        if (!leading) {
+        // A tab on its own stream does not depend on the leader's.
+        if (!leading && this.ownSource === undefined) {
           this.live = false;
           this.onerror?.(new Event('error'));
         }

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { SharedEventSource } from '../../../utils/sse/SharedEventSource';
+import { FOLLOWER_WAIT_MS, SharedEventSource } from '../../../utils/sse/SharedEventSource';
 
 const STREAM_URL = '/api/tenants/t1/stream';
 const USER = 'user-1';
@@ -121,7 +121,11 @@ class FakeLockManager {
 }
 
 describe('SharedEventSource', () => {
+  // Every stream a test opens, closed after it so no pending timer leaks into the next test.
+  let opened: SharedEventSource[] = [];
+
   beforeEach(() => {
+    opened = [];
     FakeEventSource.instances = [];
     FakeBroadcastChannel.open.clear();
     vi.stubGlobal('EventSource', FakeEventSource);
@@ -131,6 +135,7 @@ describe('SharedEventSource', () => {
   });
 
   afterEach(() => {
+    opened.forEach(stream => stream.close());
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
@@ -143,6 +148,7 @@ describe('SharedEventSource', () => {
     const received: Record<string, (string | undefined)[]> = {};
     const errors: Event[] = [];
     const stream = new SharedEventSource(url, scope);
+    opened.push(stream);
     stream.onerror = event => errors.push(event);
     types.forEach((type) => {
       received[type] = [];
@@ -365,6 +371,154 @@ describe('SharedEventSource', () => {
     // Assert
     expect(FakeEventSource.instances).toHaveLength(2);
     expect(otherUser.received.message).toEqual([]);
+  });
+
+  describe('when the leader does not answer (frozen tab)', () => {
+    const tick = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+
+    // A frozen tab keeps its lock but runs no code: it neither answers nor relays anything.
+    const freeze = (stream: SharedEventSource) => {
+      const { channel } = stream as unknown as { channel: FakeBroadcastChannel };
+      FakeBroadcastChannel.open.delete(channel);
+      return () => {
+        FakeBroadcastChannel.open.add(channel);
+      };
+    };
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    });
+
+    it('given a leader that never answers, should open its own EventSource once the wait is over', async () => {
+      // Arrange
+      const leader = openTab(['open']);
+      await tick(0);
+      FakeEventSource.instances[0].emit('open');
+      await tick(0);
+      freeze(leader.stream);
+
+      // Act
+      const follower = openTab(['open', 'message']);
+      await tick(FOLLOWER_WAIT_MS);
+      FakeEventSource.instances[1].emit('open');
+      FakeEventSource.instances[1].emit('message', 'own');
+      await tick(0);
+
+      // Assert
+      expect(FakeEventSource.instances).toHaveLength(2);
+      expect(follower.received.open).toHaveLength(1);
+      expect(follower.received.message).toEqual(['own']);
+    });
+
+    it('given a leader that answers within the wait, should not open a second EventSource', async () => {
+      // Arrange
+      openTab(['open']);
+      await tick(0);
+      FakeEventSource.instances[0].emit('open');
+      await tick(0);
+
+      // Act
+      const follower = openTab(['open']);
+      await tick(FOLLOWER_WAIT_MS * 3);
+
+      // Assert
+      expect(FakeEventSource.instances).toHaveLength(1);
+      expect(follower.received.open).toHaveLength(1);
+    });
+
+    it('given a tab closed before the wait is over, should never open its own EventSource', async () => {
+      // Arrange
+      const leader = openTab(['open']);
+      await tick(0);
+      freeze(leader.stream);
+      const follower = openTab(['open']);
+      await tick(0);
+
+      // Act
+      follower.stream.close();
+      await tick(FOLLOWER_WAIT_MS * 3);
+
+      // Assert
+      expect(FakeEventSource.instances).toHaveLength(1);
+    });
+
+    it('given a tab on its own stream, should drop it and follow once a leader stream opens', async () => {
+      // Arrange
+      const leader = openTab(['open', 'message']);
+      await tick(0);
+      const thaw = freeze(leader.stream);
+      const follower = openTab(['open', 'message']);
+      await tick(FOLLOWER_WAIT_MS);
+      FakeEventSource.instances[1].emit('open');
+      await tick(0);
+
+      // Act
+      thaw();
+      FakeEventSource.instances[0].emit('open');
+      await tick(0);
+      FakeEventSource.instances[0].emit('message', 'shared');
+      FakeEventSource.instances[1].emit('message', 'stale');
+      await tick(0);
+
+      // Assert
+      expect(FakeEventSource.instances[1].closed).toBe(true);
+      expect(follower.received.open).toHaveLength(2);
+      expect(follower.received.message).toEqual(['shared']);
+    });
+
+    it('given a tab on its own stream that gets the leadership, should keep a single EventSource', async () => {
+      // Arrange
+      const leader = openTab(['open']);
+      await tick(0);
+      freeze(leader.stream);
+      const follower = openTab(['open', 'message']);
+      await tick(FOLLOWER_WAIT_MS);
+
+      // Act
+      leader.stream.close();
+      await tick(0);
+      const openSources = FakeEventSource.instances.filter(source => !source.closed);
+      openSources[0].emit('message', 'as-leader');
+      await tick(0);
+
+      // Assert
+      expect(openSources).toHaveLength(1);
+      expect(follower.received.message).toEqual(['as-leader']);
+    });
+
+    it('given a tab on its own stream, should ignore the errors of the leader stream', async () => {
+      // Arrange
+      const leader = openTab(['open']);
+      await tick(0);
+      const thaw = freeze(leader.stream);
+      const follower = openTab(['open']);
+      await tick(FOLLOWER_WAIT_MS);
+      thaw();
+
+      // Act
+      FakeEventSource.instances[0].fail();
+      await tick(0);
+
+      // Assert
+      expect(follower.errors).toHaveLength(0);
+      expect(FakeEventSource.instances[1].closed).toBe(false);
+    });
+
+    it('given a tab on its own stream, should report its errors', async () => {
+      // Arrange
+      const leader = openTab(['open']);
+      await tick(0);
+      freeze(leader.stream);
+      const follower = openTab(['open']);
+      await tick(FOLLOWER_WAIT_MS);
+
+      // Act
+      FakeEventSource.instances[1].fail();
+      await tick(0);
+
+      // Assert
+      expect(follower.errors).toHaveLength(1);
+    });
   });
 
   describe('without Web Locks (insecure context)', () => {
