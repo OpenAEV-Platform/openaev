@@ -59,7 +59,8 @@ public class StreamApi extends RestBehavior {
       propagation = Propagation.NEVER) // Don't start a transaction for the stream, it will be async
   public ResponseEntity<Flux<Object>> streamFlux(
       @PathVariable(name = TENANT_ID_PATH_VARIABLE, required = false) String tenantId) {
-    // A caller of no tenant gets the ping the front waits for, and nothing of any tenant.
+    // On both routes, a caller of no tenant gets the ping the front waits for, and no event of
+    // any tenant, the default one included.
     if (tenantMembershipCacheManager.findTenantIdsByUserId(currentUser().getId()).isEmpty()) {
       return stream(streamService.makePingFlux());
     }
