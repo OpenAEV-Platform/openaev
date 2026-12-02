@@ -2,6 +2,7 @@ import {
   BugReportOutlined,
   CloudOutlined,
   DevicesOtherOutlined,
+  DnsOutlined,
   ForumOutlined,
   GpsFixedOutlined,
   GroupsOutlined,
@@ -10,6 +11,7 @@ import {
   ShieldOutlined,
   SmartToyOutlined,
   StorageOutlined,
+  StorefrontOutlined,
   type SvgIconComponent,
   TravelExploreOutlined,
 } from '@mui/icons-material';
@@ -31,6 +33,8 @@ const USE_CASE_ICONS: Record<string, SvgIconComponent> = {
   'reconnaissance': TravelExploreOutlined,
   'security response': ShieldOutlined,
   'vulnerability scanning': BugReportOutlined,
+  'vm marketplace': StorefrontOutlined,
+  'vm management': DnsOutlined,
 };
 
 const useCaseIcon = (useCase: string): SvgIconComponent => {

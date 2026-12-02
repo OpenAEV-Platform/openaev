@@ -10,7 +10,7 @@ export interface LabVmInstallValues {
   asset_tags: string[];
 }
 
-// Filigran is the platform's own lab: it has no cloud provider of its own.
+// Filigran is the platform's own lab and Lima runs the VM locally: neither has a cloud provider.
 const CLOUD_PROVIDERS: Partial<Record<LabVmProvider, MarkedEndpointInput['asset_cloud_provider']>> = {
   Azure: 'AZURE',
   GCP: 'GCP',
