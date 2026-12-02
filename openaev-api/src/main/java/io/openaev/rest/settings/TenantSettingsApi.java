@@ -17,6 +17,7 @@ import io.openaev.rest.settings.form.TenantSettingsUpdateInput;
 import io.openaev.rest.settings.form.ThemeInput;
 import io.openaev.rest.settings.response.TenantSettingsOutput;
 import io.openaev.service.settings.TenantSettingsService;
+import io.openaev.utils.TxCtxScopeUtils;
 import io.openaev.utils.es.EntitiesPaginationInput;
 import io.openaev.utils.es.WidgetToEntitiesInput;
 import io.openaev.utils.es.WidgetToEntitiesOutput;
@@ -54,7 +55,8 @@ public class TenantSettingsApi extends RestBehavior {
   @Transactional
   @ApiResponses(@ApiResponse(responseCode = "200", description = "The tenant settings"))
   public TenantSettingsOutput findSettings(TxCtx ctx, @PathVariable String tenantId) {
-    return tenantSettingsService.findSettings(tenantId);
+    return tenantSettingsService.findSettings(
+        tenantId, TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx).contains(tenantId));
   }
 
   // -- UPDATE --

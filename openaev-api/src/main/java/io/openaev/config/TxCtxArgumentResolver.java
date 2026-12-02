@@ -1,5 +1,6 @@
 package io.openaev.config;
 
+import io.openaev.aop.AccessControl;
 import io.openaev.config.cache.TenantMembershipCacheManager;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Tenant;
@@ -92,6 +93,9 @@ public class TxCtxArgumentResolver implements HandlerMethodArgumentResolver {
     Set<String> authorized =
         new LinkedHashSet<>(
             membershipCache.findTenantIdsByUserId(SessionHelper.currentUser().getId()));
+    if (authorized.isEmpty() && isOpenRouteOfTenantPrefix(parameter, webRequest)) {
+      return TxCtx.missing();
+    }
     RequireTenantSelector required = parameter.getParameterAnnotation(RequireTenantSelector.class);
     if (selector.isEmpty() && required != null) {
       selector = fallbackSelector(authorized, required.refuseAmbiguousCaller());
@@ -104,6 +108,23 @@ public class TxCtxArgumentResolver implements HandlerMethodArgumentResolver {
       throw new TenantSingleScopeRequiredException();
     }
     return resolved;
+  }
+
+  /**
+   * Whether the handler is open to every user ({@code skipRBAC}) and the request matched a route
+   * under the tenant prefix. A caller of no tenant gets the empty scope there, never the path
+   * tenant.
+   */
+  private boolean isOpenRouteOfTenantPrefix(
+      MethodParameter parameter, NativeWebRequest webRequest) {
+    AccessControl accessControl = parameter.getMethodAnnotation(AccessControl.class);
+    Object pattern =
+        webRequest.getAttribute(
+            HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, RequestAttributes.SCOPE_REQUEST);
+    return accessControl != null
+        && accessControl.skipRBAC()
+        && pattern instanceof String route
+        && route.startsWith(TenantUriUtils.TENANT_BASE_PATH);
   }
 
   /**
