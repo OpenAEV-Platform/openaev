@@ -1,16 +1,21 @@
 package io.openaev.processor.datapack;
 
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.AttackPattern;
 import io.openaev.database.model.KillChainPhase;
 import io.openaev.database.model.Tenant;
-import io.openaev.database.repository.AttackPatternRepository;
-import io.openaev.database.repository.KillChainPhaseRepository;
+import io.openaev.rest.attack_pattern.form.AttackPatternCreateInput;
+import io.openaev.rest.attack_pattern.service.AttackPatternService;
+import io.openaev.rest.attack_pattern.service.AttackPatternUpsertService;
+import io.openaev.rest.kill_chain_phase.service.KillChainPhaseService;
 import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.DataPackService;
 import io.openaev.service.PreviewFeatureService;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -76,18 +81,21 @@ public class V20261202_Mobile_attack_patterns extends DataPack {
               "collection",
               "Access protected user data such as contacts and SMS messages."));
 
-  private final AttackPatternRepository attackPatternRepository;
-  private final KillChainPhaseRepository killChainPhaseRepository;
+  private final AttackPatternService attackPatternService;
+  private final AttackPatternUpsertService attackPatternUpsertService;
+  private final KillChainPhaseService killChainPhaseService;
   private final PreviewFeatureService previewFeatureService;
 
   public V20261202_Mobile_attack_patterns(
       DataPackService dataPackService,
-      AttackPatternRepository attackPatternRepository,
-      KillChainPhaseRepository killChainPhaseRepository,
+      AttackPatternService attackPatternService,
+      AttackPatternUpsertService attackPatternUpsertService,
+      KillChainPhaseService killChainPhaseService,
       PreviewFeatureService previewFeatureService) {
     super(dataPackService);
-    this.attackPatternRepository = attackPatternRepository;
-    this.killChainPhaseRepository = killChainPhaseRepository;
+    this.attackPatternService = attackPatternService;
+    this.attackPatternUpsertService = attackPatternUpsertService;
+    this.killChainPhaseService = killChainPhaseService;
     this.previewFeatureService = previewFeatureService;
   }
 
@@ -98,7 +106,7 @@ public class V20261202_Mobile_attack_patterns extends DataPack {
       return false;
     }
     try {
-      MOBILE_PATTERNS.forEach(seed -> createIfMissing(tenant, seed));
+      createMissing(tenant);
       return true;
     } catch (Exception e) {
       log.error("Failed to seed mobile ATT&CK patterns for tenant {}", tenant.getId(), e);
@@ -106,33 +114,50 @@ public class V20261202_Mobile_attack_patterns extends DataPack {
     }
   }
 
-  private void createIfMissing(Tenant tenant, Seed seed) {
+  /**
+   * Creates the patterns this tenant lacks. An existing one, e.g. imported by the MITRE connector,
+   * is left as it is: the upsert would overwrite it with the short description seeded here.
+   */
+  private void createMissing(Tenant tenant) {
     // The datapack transaction is scoped to this tenant, so the lookup is tenant-local: each tenant
     // gets its own copy, idempotently.
-    if (attackPatternRepository.findByExternalId(seed.externalId()).isPresent()) {
-      return;
+    Set<String> existing =
+        attackPatternService
+            .getAttackPatternsByExternalIds(
+                MOBILE_PATTERNS.stream().map(Seed::externalId).collect(Collectors.toSet()))
+            .stream()
+            .map(AttackPattern::getExternalId)
+            .collect(Collectors.toSet());
+    List<AttackPatternCreateInput> missing =
+        MOBILE_PATTERNS.stream()
+            .filter(seed -> !existing.contains(seed.externalId()))
+            .map(seed -> toInput(tenant, seed))
+            .toList();
+    if (!missing.isEmpty()) {
+      attackPatternUpsertService.upsert(TxCtx.forTenant(tenant.getId()), missing, false);
+      log.info("Seeded {} ATT&CK Mobile patterns for tenant {}", missing.size(), tenant.getId());
     }
-    AttackPattern attackPattern = new AttackPattern();
-    attackPattern.setStixId(
+  }
+
+  private AttackPatternCreateInput toInput(Tenant tenant, Seed seed) {
+    AttackPatternCreateInput input = new AttackPatternCreateInput();
+    input.setStixId(
         "attack-pattern--" + UUID.nameUUIDFromBytes(("mobile-" + seed.externalId()).getBytes()));
-    attackPattern.setName(seed.name());
-    attackPattern.setDescription(seed.description());
-    attackPattern.setExternalId(seed.externalId());
-    attackPattern.setPlatforms(new String[] {"Android"});
-    attackPattern.setKillChainPhases(List.of(ensureTactic(tenant, seed.tactic())));
-    attackPattern.setTenant(tenant); // attack_patterns.tenant_id is NOT NULL
-    attackPatternRepository.save(attackPattern);
-    log.info("Seeded ATT&CK Mobile pattern {} for tenant {}", seed.externalId(), tenant.getId());
+    input.setName(seed.name());
+    input.setDescription(seed.description());
+    input.setExternalId(seed.externalId());
+    input.setPlatforms(new String[] {"Android"});
+    input.setKillChainPhasesIds(List.of(ensureTactic(tenant, seed.tactic()).getId()));
+    return input;
   }
 
-  /** Find the MITRE tactic for this tenant, creating it when the base seed left it out. */
+  /** Find the MITRE tactic for this tenant by its external id, creating it when missing. */
   private KillChainPhase ensureTactic(Tenant tenant, String shortName) {
-    return killChainPhaseRepository
-        .findByKillChainNameAndShortNameAndTenantId(MITRE, shortName, tenant.getId())
-        .orElseGet(() -> createTactic(tenant, shortName));
+    return killChainPhaseService.resolveOrCreateForImport(
+        tenant.getId(), newTactic(tenant, shortName));
   }
 
-  private KillChainPhase createTactic(Tenant tenant, String shortName) {
+  private KillChainPhase newTactic(Tenant tenant, String shortName) {
     Tactic tactic = TACTICS.get(shortName);
     KillChainPhase phase = new KillChainPhase();
     phase.setStixId("x-mitre-tactic--" + UUID.nameUUIDFromBytes(("mitre-" + shortName).getBytes()));
@@ -142,6 +167,6 @@ public class V20261202_Mobile_attack_patterns extends DataPack {
     phase.setExternalId(tactic.externalId());
     phase.setOrder(tactic.order());
     phase.setTenant(tenant);
-    return killChainPhaseRepository.save(phase);
+    return phase;
   }
 }

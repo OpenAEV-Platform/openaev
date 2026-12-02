@@ -10,11 +10,10 @@ import io.openaev.database.model.Payload;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.AssetGroupRepository;
-import io.openaev.database.repository.InjectorContractRepository;
-import io.openaev.database.repository.PayloadRepository;
-import io.openaev.database.repository.ScenarioRepository;
 import io.openaev.rest.inject.form.InjectInput;
 import io.openaev.rest.inject.service.InjectService;
+import io.openaev.rest.injector_contract.InjectorContractService;
+import io.openaev.rest.payload.service.PayloadService;
 import io.openaev.rest.scenario.form.ScenarioInput;
 import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.AssetGroupService;
@@ -55,10 +54,9 @@ public class V20261204_Mobile_scenario extends DataPack {
 
   private final PreviewFeatureService previewFeatureService;
   private final ScenarioService scenarioService;
-  private final ScenarioRepository scenarioRepository;
   private final InjectService injectService;
-  private final PayloadRepository payloadRepository;
-  private final InjectorContractRepository injectorContractRepository;
+  private final PayloadService payloadService;
+  private final InjectorContractService injectorContractService;
   private final AssetGroupService assetGroupService;
   private final AssetGroupRepository assetGroupRepository;
 
@@ -66,19 +64,17 @@ public class V20261204_Mobile_scenario extends DataPack {
       DataPackService dataPackService,
       PreviewFeatureService previewFeatureService,
       ScenarioService scenarioService,
-      ScenarioRepository scenarioRepository,
       InjectService injectService,
-      PayloadRepository payloadRepository,
-      InjectorContractRepository injectorContractRepository,
+      PayloadService payloadService,
+      InjectorContractService injectorContractService,
       AssetGroupService assetGroupService,
       AssetGroupRepository assetGroupRepository) {
     super(dataPackService);
     this.previewFeatureService = previewFeatureService;
     this.scenarioService = scenarioService;
-    this.scenarioRepository = scenarioRepository;
     this.injectService = injectService;
-    this.payloadRepository = payloadRepository;
-    this.injectorContractRepository = injectorContractRepository;
+    this.payloadService = payloadService;
+    this.injectorContractService = injectorContractService;
     this.assetGroupService = assetGroupService;
     this.assetGroupRepository = assetGroupRepository;
   }
@@ -90,9 +86,7 @@ public class V20261204_Mobile_scenario extends DataPack {
     }
     try {
       // Idempotent: the scenario already exists for this tenant.
-      if (!scenarioRepository
-          .findAllByExternalReferenceInOrderByUpdatedAtDesc(List.of(SCENARIO_REF))
-          .isEmpty()) {
+      if (!scenarioService.findAllByExternalReferenceIn(List.of(SCENARIO_REF)).isEmpty()) {
         return true;
       }
       TxCtx ctx = TxCtx.forTenant(tenant.getId());
@@ -101,15 +95,16 @@ public class V20261204_Mobile_scenario extends DataPack {
 
       int step = 1;
       for (Step s : CHAIN) {
-        Optional<Payload> payload =
-            payloadRepository.findByIdentityExternalIdAndIdentityRepositoryIsNull(
-                s.payloadExternalId());
+        Optional<Payload> payload = seededPayload(tenant, s.payloadExternalId());
         if (payload.isEmpty()) {
           log.warn("Mobile scenario: payload {} not seeded, skipping", s.payloadExternalId());
           continue;
         }
         Optional<InjectorContract> contract =
-            injectorContractRepository.findInjectorContractByPayload(payload.get());
+            Optional.ofNullable(
+                injectorContractService
+                    .injectorContractsOfPayloads(tenant.getId(), List.of(payload.get().getId()))
+                    .get(payload.get().getId()));
         if (contract.isEmpty()) {
           log.warn("Mobile scenario: no contract for payload {}", s.payloadExternalId());
           continue;
@@ -126,6 +121,13 @@ public class V20261204_Mobile_scenario extends DataPack {
       log.error("Failed to seed the mobile scenario for tenant {}", tenant.getId(), e);
       return false;
     }
+  }
+
+  /** The payload V20261203 seeded in this tenant: not a catalogue one, which has a repository. */
+  private Optional<Payload> seededPayload(Tenant tenant, String externalId) {
+    return payloadService.versions(tenant.getId(), externalId).stream()
+        .filter(version -> version.getCatalogRepository() == null)
+        .findFirst();
   }
 
   private Scenario createScenario(Tenant tenant) {
