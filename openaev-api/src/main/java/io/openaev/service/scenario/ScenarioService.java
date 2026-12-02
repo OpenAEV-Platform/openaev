@@ -204,15 +204,19 @@ public class ScenarioService {
   }
 
   @Transactional
+  public Scenario createScenario(
+      @NotBlank final String tenantId, @NotNull final ScenarioInput scenarioInput) {
+    return createScenario(prepareScenarioFromScenarioInput(tenantId, scenarioInput));
+  }
+
+  @Transactional
   public ScenarioSimple createScenarioWithInjectorContracts(
       final TxCtx ctx,
       @NotBlank final String tenantId,
       @NotNull final ScenarioInput scenarioInput,
       @NotNull final InjectorContractSearchPaginationInput injectorContractSearchPaginationInput,
       @NotBlank final String locale) {
-    Scenario preparedScenario = prepareScenarioFromScenarioInput(tenantId, scenarioInput);
-    authorService.authorByCurrentUser(preparedScenario);
-    Scenario scenario = computeAndCreateScenario(preparedScenario);
+    Scenario scenario = createScenario(tenantId, scenarioInput);
     this.injectService.createInjectsFromInjectorContractInput(
         ctx,
         null,

@@ -15,6 +15,7 @@ import io.openaev.annotation.Queryable;
 import io.openaev.database.audit.AuditLogIgnore;
 import io.openaev.database.audit.AuditStateIgnore;
 import io.openaev.database.audit.ModelBaseListener;
+import io.openaev.helper.MultiIdListSerializer;
 import io.openaev.helper.MultiIdSetSerializer;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.persistence.*;
@@ -22,12 +23,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
+import java.util.*;
 import lombok.Data;
 import lombok.Getter;
 import lombok.Setter;
@@ -460,6 +456,13 @@ public class Asset implements TenantBase, Marked {
   @Queryable(filterable = true, dynamicValues = true, path = "assetGroups.id")
   @AuditStateIgnore
   private Set<AssetGroup> assetGroups = new HashSet<>();
+
+  // -- ASM
+  @OneToMany(mappedBy = "asset", fetch = FetchType.LAZY, cascade = CascadeType.ALL)
+  @JsonSerialize(using = MultiIdListSerializer.class)
+  @Schema(implementation = String[].class)
+  @JsonProperty("asset_asm_findings")
+  private List<AsmFinding> asmFindings;
 
   // -- AUDIT --
 

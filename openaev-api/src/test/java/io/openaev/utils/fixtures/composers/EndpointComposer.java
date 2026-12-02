@@ -1,9 +1,6 @@
 package io.openaev.utils.fixtures.composers;
 
-import io.openaev.database.model.Agent;
-import io.openaev.database.model.Endpoint;
-import io.openaev.database.model.Tag;
-import io.openaev.database.model.Tenant;
+import io.openaev.database.model.*;
 import io.openaev.database.repository.EndpointRepository;
 import java.util.ArrayList;
 import java.util.List;
@@ -19,6 +16,7 @@ public class EndpointComposer extends ComposerBase<Endpoint> {
     private final Endpoint endpoint;
     private final List<AgentComposer.Composer> agentComposers = new ArrayList<>();
     private final List<TagComposer.Composer> tagComposers = new ArrayList<>();
+    private final List<AsmFindingComposer.Composer> asmFindingComposers = new ArrayList<>();
 
     public Composer(Endpoint endpoint) {
       this.endpoint = endpoint;
@@ -26,6 +24,12 @@ public class EndpointComposer extends ComposerBase<Endpoint> {
 
     public Composer withTenant(Tenant tenant) {
       chooseTenant(tenant);
+      return this;
+    }
+
+    public Composer withAsmFinding(AsmFindingComposer.Composer asmFindingComposer) {
+      asmFindingComposers.add(asmFindingComposer);
+      asmFindingComposer.get().setAsset(endpoint);
       return this;
     }
 
@@ -51,7 +55,9 @@ public class EndpointComposer extends ComposerBase<Endpoint> {
     public Composer persist() {
       Tenant tenant = resolveTenant();
       agentComposers.forEach(composer -> composer.inheritTenant(tenant));
+      asmFindingComposers.forEach(composer -> composer.inheritTenant(tenant));
       endpointRepository.save(endpoint);
+      asmFindingComposers.forEach(AsmFindingComposer.Composer::persist);
       agentComposers.forEach(AgentComposer.Composer::persist);
       tagComposers.forEach(TagComposer.Composer::persist);
       return this;
@@ -61,6 +67,7 @@ public class EndpointComposer extends ComposerBase<Endpoint> {
     public Composer delete() {
       tagComposers.forEach(TagComposer.Composer::delete);
       agentComposers.forEach(AgentComposer.Composer::delete);
+      asmFindingComposers.forEach(AsmFindingComposer.Composer::delete);
       endpointRepository.delete(endpoint);
       return this;
     }
