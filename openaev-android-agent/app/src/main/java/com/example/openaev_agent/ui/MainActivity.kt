@@ -25,9 +25,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var log: TextView
     private lateinit var logScroll: ScrollView
 
-    // If the user denies POST_NOTIFICATIONS the service still runs, just without a visible notification.
-    private val notificationPermission =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { startAgent() }
+    // The agent starts whatever the user grants: a denied permission just means the matching
+    // capability-proof technique reports "not granted".
+    private val permissions =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { startAgent() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -82,13 +83,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startWithPermission() {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else {
-            startAgent()
-        }
+        val wanted = buildList {
+            if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+            add(Manifest.permission.READ_CONTACTS)
+            add(Manifest.permission.READ_SMS)
+        }.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (wanted.isEmpty()) startAgent() else permissions.launch(wanted.toTypedArray())
     }
 
     override fun onStart() {

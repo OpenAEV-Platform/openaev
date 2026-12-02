@@ -24,6 +24,12 @@ object NativeTechniques {
             "discovery/device" -> Discovery.device(context) to 0
             "discovery/network" -> Discovery.network(context) to 0
             "discovery", "discovery/all" -> Discovery.all(context) to 0
+            "discovery/accessibility" -> DefenseSurface.accessibility(context) to 0
+            "discovery/notifications" -> DefenseSurface.notifications(context) to 0
+            "evasion/sandbox" -> Evasion.sandbox(context) to 0
+            "access/contacts" -> Access.contacts(context) to 0
+            "access/sms" -> Access.sms(context) to 0
+            "access/notifications" -> Access.notificationAccess(context) to 0
             else -> "Unknown technique marker: $SCHEME$path" to 2
           }
         } catch (e: Exception) {
