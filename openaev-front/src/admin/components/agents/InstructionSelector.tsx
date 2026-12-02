@@ -470,7 +470,7 @@ nohup ${agentFolder ?? '/opt/openaev-caldera-agent'}/openaev-caldera-agent -serv
     }
     if (platform === ANDROID) {
       // Android enrols with QR codes (download + deep link), not a shell install command.
-      return <AndroidEnrollment baseUrl={settings.platform_base_url ?? ''} token={installerToken} />;
+      return <AndroidEnrollment baseUrl={settings.platform_base_url ?? ''} tenantPrefix={tenantPrefix} token={installerToken} />;
     }
     return (
       <div>

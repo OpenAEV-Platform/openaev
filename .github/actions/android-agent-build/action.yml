@@ -3,7 +3,8 @@ description: >
   Build the Android agent debug APK (openaev-android-agent), run its JVM unit
   tests, and upload the APK as the `openaev-android-agent-apk` artifact, named
   openaev-agent.apk. backend-package and docker-build put it in the backend jar
-  (resources/android-agent/), which serves it from GET /api/agent/android/apk.
+  (resources/android-agent/), which serves it from
+  GET /api/tenants/{tenantId}/agent/android/apk.
 
 inputs:
   no-cache:

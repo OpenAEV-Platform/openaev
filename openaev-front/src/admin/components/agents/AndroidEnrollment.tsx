@@ -7,15 +7,16 @@ import { useFormatter } from '../../../components/i18n';
 
 interface Props {
   baseUrl: string;
+  tenantPrefix: string;
   token: string;
 }
 
 // Enrol an Android phone from the agents page: one QR to download the APK, one to configure and
 // start the agent through the openaev-agent:// deep link. No command to type on the phone.
-const AndroidEnrollment: FunctionComponent<Props> = ({ baseUrl, token }) => {
+const AndroidEnrollment: FunctionComponent<Props> = ({ baseUrl, tenantPrefix, token }) => {
   const { t } = useFormatter();
 
-  const apkUrl = `${baseUrl}/api/agent/android/apk`;
+  const apkUrl = `${baseUrl}${tenantPrefix}/agent/android/apk`;
   const enrollUrl = `openaev-agent://enroll?url=${encodeURIComponent(baseUrl)}&token=${encodeURIComponent(token)}`;
 
   const step = (index: number, title: string, caption: string, qrValue: string) => (
