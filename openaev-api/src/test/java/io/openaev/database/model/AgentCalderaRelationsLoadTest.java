@@ -76,8 +76,12 @@ class AgentCalderaRelationsLoadTest extends IntegrationTest {
       stats.clear();
 
       // Act
-      Endpoint reloaded = entityManager.find(Endpoint.class, endpoint.get().getId());
-      String json = mapper.writeValueAsString(reloaded.getAgents().getFirst());
+      Agent reloadedAgent =
+          entityManager.find(Endpoint.class, endpoint.get().getId()).getAgents().getFirst();
+      // Detached, as in a job running outside a transaction: a load would throw
+      // LazyInitializationException
+      entityManager.clear();
+      String json = mapper.writeValueAsString(reloadedAgent);
 
       // Assert
       assertThat(stats.getEntityStatistics(Inject.class.getName()).getLoadCount())
