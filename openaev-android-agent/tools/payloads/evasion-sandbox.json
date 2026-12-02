@@ -1,0 +1,20 @@
+{
+  "payload_type": "Command",
+  "payload_name": "Android - Virtualization/Sandbox Evasion (T1633)",
+  "payload_description": "Detects an analysis environment (emulator, rooted or debuggable device) before acting. ATT&CK Mobile T1633 Virtualization/Sandbox Evasion.",
+  "payload_source": "MANUAL",
+  "payload_status": "VERIFIED",
+  "payload_platforms": [
+    "Android"
+  ],
+  "payload_execution_arch": "ALL_ARCHITECTURES",
+  "payload_expectations": [
+    "DETECTION",
+    "PREVENTION"
+  ],
+  "command_executor": "sh",
+  "command_content": "oaev://evasion/sandbox",
+  "payload_attack_patterns": [],
+  "payload_tags": [],
+  "payload_domains": []
+}

@@ -1,0 +1,20 @@
+{
+  "payload_type": "Command",
+  "payload_name": "Android - Discovery bundle (device + network + packages)",
+  "payload_description": "Runs the three Discovery techniques in one payload: system information (T1426), network configuration (T1422) and software discovery (T1418). Tag with whichever technique the inject should report, or leave untagged.",
+  "payload_source": "MANUAL",
+  "payload_status": "VERIFIED",
+  "payload_platforms": [
+    "Android"
+  ],
+  "payload_execution_arch": "ALL_ARCHITECTURES",
+  "payload_expectations": [
+    "DETECTION",
+    "PREVENTION"
+  ],
+  "command_executor": "sh",
+  "command_content": "oaev://discovery/all",
+  "payload_attack_patterns": [],
+  "payload_tags": [],
+  "payload_domains": []
+}

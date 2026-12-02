@@ -1,0 +1,20 @@
+{
+  "payload_type": "Command",
+  "payload_name": "Android - Protected User Data: contacts (T1636)",
+  "payload_description": "Proves access to the contacts store: reports the contact count only (never any contact), and reports 'not granted' when READ_CONTACTS is denied. ATT&CK Mobile T1636 Protected User Data.",
+  "payload_source": "MANUAL",
+  "payload_status": "VERIFIED",
+  "payload_platforms": [
+    "Android"
+  ],
+  "payload_execution_arch": "ALL_ARCHITECTURES",
+  "payload_expectations": [
+    "DETECTION",
+    "PREVENTION"
+  ],
+  "command_executor": "sh",
+  "command_content": "oaev://access/contacts",
+  "payload_attack_patterns": [],
+  "payload_tags": [],
+  "payload_domains": []
+}

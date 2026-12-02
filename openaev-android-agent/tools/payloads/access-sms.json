@@ -1,0 +1,20 @@
+{
+  "payload_type": "Command",
+  "payload_name": "Android - Protected User Data: SMS (T1636)",
+  "payload_description": "Proves access to the SMS inbox: reports the message count only (never a message body), and reports 'not granted' when READ_SMS is denied. ATT&CK Mobile T1636 Protected User Data.",
+  "payload_source": "MANUAL",
+  "payload_status": "VERIFIED",
+  "payload_platforms": [
+    "Android"
+  ],
+  "payload_execution_arch": "ALL_ARCHITECTURES",
+  "payload_expectations": [
+    "DETECTION",
+    "PREVENTION"
+  ],
+  "command_executor": "sh",
+  "command_content": "oaev://access/sms",
+  "payload_attack_patterns": [],
+  "payload_tags": [],
+  "payload_domains": []
+}
