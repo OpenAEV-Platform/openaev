@@ -6,11 +6,12 @@ import { type Communication, type Inject, type Team } from '../../../../../utils
  */
 export const computeTeamsCommunications = (teams: Team[], injects: Inject[], communications: Communication[]): Record<string, Communication[]> => {
   const injectsMap = Object.fromEntries(injects.map(i => [i.inject_id, i]));
-  return Object.fromEntries(teams.map(team => [
-    team.team_id,
-    communications.filter((c) => {
-      const inject = c.communication_inject ? injectsMap[c.communication_inject] : undefined;
-      return !!inject && (!!inject.inject_all_teams || !!inject.inject_teams?.includes(team.team_id));
-    }),
-  ]));
+  const teamsCommunications: Record<string, Communication[]> = Object.fromEntries(teams.map(team => [team.team_id, []]));
+  communications.forEach((c) => {
+    const inject = c.communication_inject ? injectsMap[c.communication_inject] : undefined;
+    if (!inject) return;
+    const targetedTeamIds = inject.inject_all_teams ? teams.map(team => team.team_id) : (inject.inject_teams ?? []);
+    targetedTeamIds.forEach(teamId => teamsCommunications[teamId]?.push(c));
+  });
+  return teamsCommunications;
 };

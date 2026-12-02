@@ -1,7 +1,6 @@
 import { useTheme } from '@mui/material/styles';
 import { type FunctionComponent } from 'react';
 
-import { fetchExerciseCommunications } from '../../../../../actions/Communication';
 import { type CommunicationHelper } from '../../../../../actions/communications/communication-helper';
 import { fetchExerciseTeams } from '../../../../../actions/Exercise';
 import { type InjectHelper } from '../../../../../actions/injects/inject-helper';
@@ -30,13 +29,12 @@ const MailDistributionOverTime: FunctionComponent<Props> = ({ exerciseId }) => {
   // Fetching data
   const { teams, injects, communications } = useHelper((helper: CommunicationHelper & InjectHelper & TeamsHelper) => ({
     teams: helper.getExerciseTeams(exerciseId),
-    // Loaded by the parent Mails view, not fetched again here
+    // Loaded by the Mails view (injects) and its sibling charts (communications), not fetched again here
     injects: helper.getExerciseInjects(exerciseId),
     communications: helper.getExerciseCommunications(exerciseId),
   }));
   useDataLoader(() => {
     dispatch(fetchExerciseTeams(exerciseId));
-    dispatch(fetchExerciseCommunications(exerciseId));
   });
 
   const teamsColors = getTeamsColors(teams);
