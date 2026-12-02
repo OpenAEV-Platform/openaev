@@ -53,8 +53,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  *
  * <p>Deliberately not {@code @Transactional}: once the write opens its own scoped transaction it
  * commits independently of any test transaction, so the rows outlive a rollback. Explicit cleanup
- * instead, per the activate-tenant-table runbook, and fresh simulation / inject ids per test so a
- * row a failed test left behind cannot leak into another test's raw count.
+ * instead, per the tenant isolation guide, and fresh simulation / inject ids per test so a row a
+ * failed test left behind cannot leak into another test's raw count.
  *
  * <p>Every tenant table is gated in this context, as in production, so the raw reads below go
  * through JDBC to see a row whatever its tenant.

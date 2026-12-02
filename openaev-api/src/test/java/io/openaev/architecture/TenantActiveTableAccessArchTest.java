@@ -378,7 +378,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
  *   <li>only allowlisted classes may call an association accessor that lazy-loads an active table
  *       (for {@code cwes}: {@code Vulnerability#getCwes}, which bypasses the repository entirely);
  *   <li>every table in the gated set MUST have a guard here: activating a table without extending
- *       this test fails the build (see the activate-tenant-table skill, go-live phase).
+ *       this test fails the build (see the tenant isolation guide).
  * </ul>
  *
  * <p>Floor semantics, stated plainly: this test verifies WHO accesses an active table, not that the
@@ -520,7 +520,7 @@ class TenantActiveTableAccessArchTest {
         "every gated tenant table needs a guard in this test; missing: "
             + active.stream().filter(t -> !GUARDED_TABLES.contains(t)).collect(Collectors.toSet())
             + ". Extend the repository/accessor rules and the allowlists (see the"
-            + " activate-tenant-table skill, go-live phase).");
+            + " tenant isolation guide).");
 
     // Membership in GUARDED_TABLES is bookkeeping: it is satisfied by adding a string. What this
     // class actually promises is an accessor rule per table, and for several tables that rule was
@@ -1428,7 +1428,7 @@ class TenantActiveTableAccessArchTest {
               "injectors is tenant-active: an accessor without a tenant scope silently reads zero"
                   + " rows. New accessors must carry a scope and be allowlisted here");
 
-  // Phase 3b (activate-tenant-table skill) finding: InjectorContract#getInjectors /
+  // Finding: InjectorContract#getInjectors /
   // #getFirstInjector and Inject#getInjector reach the injectors table through an association,
   // not the repository, so the rule above cannot see these callers. Running this scan surfaced a
   // large pre-existing surface; each caller below was traced back to its real HTTP/job entrypoint.
