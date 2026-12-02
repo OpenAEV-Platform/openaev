@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { LAB_VMS } from '../../../../../admin/components/assets/vms/labVmCatalog';
+import { DEFAULT_LAB_VM_PROVIDER, LAB_VMS } from '../../../../../admin/components/assets/vms/labVmCatalog';
 import {
   buildLabVmRegisterInput,
   buildLabVmUpdateInput,
-  DEFAULT_LAB_VM_PROVIDER,
+  labVmHostname,
+  type LabVmInstallValues,
   newLabVmIdentity,
 } from '../../../../../admin/components/assets/vms/labVmEndpoint';
 
@@ -15,6 +16,12 @@ const identity = {
   macAddress: '02:00:00:00:00:01',
   ip: '10.1.2.3',
 };
+const values = (overrides: Partial<LabVmInstallValues> = {}): LabVmInstallValues => ({
+  name: linuxVm.name,
+  provider: DEFAULT_LAB_VM_PROVIDER,
+  asset_tags: [],
+  ...overrides,
+});
 
 describe('newLabVmIdentity', () => {
   it('differs on each install, so a second install never merges into the first one', () => {
@@ -29,14 +36,23 @@ describe('newLabVmIdentity', () => {
   });
 });
 
+describe('labVmHostname', () => {
+  it('turns the name into a hostname, and falls back when nothing usable is left', () => {
+    // Assert
+    expect(labVmHostname('  My DVWA (lab) #2 ', 'dvwa')).toBe('my-dvwa-lab-2');
+    expect(labVmHostname('***', 'dvwa')).toBe('dvwa');
+  });
+});
+
 describe('buildLabVmRegisterInput', () => {
-  it('registers the VM as an active agent of its platform, at the version of the platform', () => {
+  it('registers the VM under the name given, as an active agent of its platform at the platform version', () => {
     // Act
-    const input = buildLabVmRegisterInput(linuxVm, identity, '2.4.0');
+    const input = buildLabVmRegisterInput(linuxVm, values({ name: ' Training DVWA ' }), identity, '2.4.0');
 
     // Assert
     expect(input).toMatchObject({
-      asset_name: linuxVm.name,
+      asset_name: 'Training DVWA',
+      asset_hostname: 'training-dvwa',
       asset_external_reference: identity.externalReference,
       asset_mac_addresses: [identity.macAddress],
       endpoint_platform: 'Linux',
@@ -47,7 +63,7 @@ describe('buildLabVmRegisterInput', () => {
 
   it('leaves the user of a Windows agent to the API default', () => {
     // Act
-    const input = buildLabVmRegisterInput(windowsVm, identity, '2.4.0');
+    const input = buildLabVmRegisterInput(windowsVm, values({ name: windowsVm.name }), identity, '2.4.0');
 
     // Assert
     expect(input.endpoint_platform).toBe('Windows');
@@ -58,10 +74,7 @@ describe('buildLabVmRegisterInput', () => {
 describe('buildLabVmUpdateInput', () => {
   it('keeps the tags of the registration next to the ones picked, once each', () => {
     // Act
-    const input = buildLabVmUpdateInput(linuxVm, {
-      provider: 'Filigran',
-      asset_tags: ['picked', 'source'],
-    }, identity, '2.4.0', ['source']);
+    const input = buildLabVmUpdateInput(linuxVm, values({ asset_tags: ['picked', 'source'] }), identity, '2.4.0', ['source']);
 
     // Assert
     expect(input.asset_tags).toEqual(['source', 'picked']);
@@ -69,10 +82,7 @@ describe('buildLabVmUpdateInput', () => {
 
   it('maps a cloud provider and keeps the template in the metadata', () => {
     // Act
-    const input = buildLabVmUpdateInput(linuxVm, {
-      provider: 'Azure',
-      asset_tags: [],
-    }, identity, '2.4.0');
+    const input = buildLabVmUpdateInput(linuxVm, values({ provider: 'Azure' }), identity, '2.4.0');
 
     // Assert
     expect(input.asset_cloud_provider).toBe('AZURE');
@@ -84,10 +94,7 @@ describe('buildLabVmUpdateInput', () => {
 
   it('has no cloud provider for Filigran, the default', () => {
     // Act
-    const input = buildLabVmUpdateInput(linuxVm, {
-      provider: DEFAULT_LAB_VM_PROVIDER,
-      asset_tags: [],
-    }, identity, '2.4.0');
+    const input = buildLabVmUpdateInput(linuxVm, values(), identity, '2.4.0');
 
     // Assert
     expect(DEFAULT_LAB_VM_PROVIDER).toBe('Filigran');

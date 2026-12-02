@@ -59,6 +59,12 @@ const LabVmCard: FunctionComponent<Props> = ({ vm, installed, left, removing = f
           label: t('Source'),
           value: vm.source,
         },
+        ...(vm.provider
+          ? [{
+              label: t('Provider'),
+              value: vm.provider,
+            }]
+          : []),
       ]}
       footerStart={<MarketplaceCardMeta platforms={vm.platforms} status={installed ? <Chip label={t('Installed')} severity="low" /> : undefined} />}
       action={installed

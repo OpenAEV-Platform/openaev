@@ -15,6 +15,7 @@ const response = (data: unknown) => ({ data }) as AxiosResponse;
 
 const vm = LAB_VMS.find(item => item.id === 'dvwa')!;
 const values = {
+  name: 'DVWA',
   provider: 'Filigran' as const,
   asset_tags: ['picked'],
 };
@@ -50,7 +51,7 @@ describe('installLabVmEndpoint', () => {
     expect(resolved).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     expect(await install).toBe('endpoint-1');
-    expect(simplePostCall).toHaveBeenCalledWith('/api/endpoints/register', expect.objectContaining({ asset_name: vm.name }));
+    expect(simplePostCall).toHaveBeenCalledWith('/api/endpoints/register', expect.objectContaining({ asset_name: values.name }));
     expect(simplePutCall).toHaveBeenCalledWith(
       '/api/endpoints/endpoint-1',
       expect.objectContaining({ asset_tags: ['source', 'picked'] }),

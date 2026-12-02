@@ -1,14 +1,11 @@
 import { type EndpointRegisterInput, type MarkedEndpointInput } from '../../../../utils/api-types';
-import { type LabVm } from './labVmCatalog';
+import { type LabVm, type LabVmProvider } from './labVmCatalog';
 
 // Hackathon mockup (disposable lab): installing a VM registers an endpoint and its agent through the
 // platform's own API. No VM exists behind it, so every network identity below is made up.
 
-export const LAB_VM_PROVIDERS = ['Filigran', 'Azure', 'GCP', 'AWS'] as const;
-export type LabVmProvider = typeof LAB_VM_PROVIDERS[number];
-export const DEFAULT_LAB_VM_PROVIDER: LabVmProvider = 'Filigran';
-
 export interface LabVmInstallValues {
+  name: string;
   provider: LabVmProvider;
   asset_tags: string[];
 }
@@ -18,6 +15,17 @@ const CLOUD_PROVIDERS: Partial<Record<LabVmProvider, MarkedEndpointInput['asset_
   Azure: 'AZURE',
   GCP: 'GCP',
   AWS: 'AWS',
+};
+
+export const LAB_VM_ARCH = 'x86_64';
+
+// The platform the endpoint is registered with: the image's first one (a mixed lab registers its first host).
+export const labVmPlatform = (vm: LabVm): 'Linux' | 'Windows' => (vm.platforms[0] === 'Windows' ? 'Windows' : 'Linux');
+
+// What the endpoint is called on the network: the name the person gave, as a hostname.
+export const labVmHostname = (name: string, fallback: string): string => {
+  const hostname = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  return hostname || fallback;
 };
 
 export interface LabVmIdentity {
@@ -38,24 +46,27 @@ export const newLabVmIdentity = (vm: LabVm): LabVmIdentity => ({
   ip: `10.${randomByte()}.${randomByte()}.${1 + (randomByte() % 254)}`,
 });
 
-const platformOf = (vm: LabVm): 'Linux' | 'Windows' => (vm.platforms[0] === 'Windows' ? 'Windows' : 'Linux');
-
 // Step 1, POST /api/endpoints/register: the endpoint and its active agent, the way the agent installer does.
 // The API ignores tags, description, cloud provider and metadata: the second step sets them.
-export const buildLabVmRegisterInput = (vm: LabVm, identity: LabVmIdentity, agentVersion: string): EndpointRegisterInput => ({
-  asset_name: vm.name,
-  asset_hostname: vm.id,
+export const buildLabVmRegisterInput = (
+  vm: LabVm,
+  values: LabVmInstallValues,
+  identity: LabVmIdentity,
+  agentVersion: string,
+): EndpointRegisterInput => ({
+  asset_name: values.name.trim(),
+  asset_hostname: labVmHostname(values.name, vm.id),
   asset_external_reference: identity.externalReference,
   asset_ips: [identity.ip],
   asset_mac_addresses: [identity.macAddress],
-  endpoint_platform: platformOf(vm),
-  endpoint_arch: 'x86_64',
+  endpoint_platform: labVmPlatform(vm),
+  endpoint_arch: LAB_VM_ARCH,
   // The platform's own version: any other one makes the API queue an upgrade job for the agent.
   endpoint_agent_version: agentVersion,
   agent_is_service: true,
   agent_is_elevated: true,
   // Left to the API's default on Windows (the system account).
-  ...(platformOf(vm) === 'Linux' ? { agent_executed_by_user: 'root' } : {}),
+  ...(labVmPlatform(vm) === 'Linux' ? { agent_executed_by_user: 'root' } : {}),
 });
 
 // Step 2, PUT /api/endpoints/{id}: replaces the tags, so the ones the registration put on the endpoint
@@ -67,9 +78,9 @@ export const buildLabVmUpdateInput = (
   agentVersion: string,
   registeredTagIds: string[] = [],
 ): MarkedEndpointInput => ({
-  asset_name: vm.name,
+  asset_name: values.name.trim(),
   asset_description: vm.description,
-  asset_hostname: vm.id,
+  asset_hostname: labVmHostname(values.name, vm.id),
   asset_ips: [identity.ip],
   asset_mac_addresses: [identity.macAddress],
   asset_category: 'HOST',
@@ -80,7 +91,7 @@ export const buildLabVmUpdateInput = (
     lab_vm_template: vm.id,
   },
   asset_tags: [...new Set([...registeredTagIds, ...values.asset_tags])],
-  endpoint_platform: platformOf(vm),
-  endpoint_arch: 'x86_64',
+  endpoint_platform: labVmPlatform(vm),
+  endpoint_arch: LAB_VM_ARCH,
   endpoint_agent_version: agentVersion,
 });

@@ -1,16 +1,17 @@
-import { Button } from '@filigran/design-system';
+import { Button, Text } from '@filigran/design-system';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Box } from '@mui/material';
 import { type FunctionComponent } from 'react';
-import { FormProvider, type Resolver, useForm } from 'react-hook-form';
+import { FormProvider, type Resolver, useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 
 import Dialog from '../../../../components/common/dialog/Dialog';
 import SelectFieldController, { createItems } from '../../../../components/fields/SelectFieldController';
 import TagFieldController from '../../../../components/fields/TagFieldController';
+import TextFieldController from '../../../../components/fields/TextFieldController';
+import TextFieldFds from '../../../../components/fields/TextFieldFds';
 import { useFormatter } from '../../../../components/i18n';
-import { type LabVm } from './labVmCatalog';
-import { DEFAULT_LAB_VM_PROVIDER, LAB_VM_PROVIDERS, type LabVmInstallValues } from './labVmEndpoint';
+import { DEFAULT_LAB_VM_PROVIDER, LAB_VM_PROVIDERS, type LabVm } from './labVmCatalog';
+import { LAB_VM_ARCH, labVmHostname, type LabVmInstallValues, labVmPlatform } from './labVmEndpoint';
 
 interface Props {
   vm: LabVm;
@@ -19,10 +20,27 @@ interface Props {
   onInstall: (values: LabVmInstallValues) => Promise<void>;
 }
 
+// A value the install will register, taken from the VM image: shown, not editable.
+const ReadOnlyField: FunctionComponent<{
+  label: string;
+  value: string;
+  multiline?: boolean;
+}> = ({ label, value, multiline = false }) => (
+  <TextFieldFds label={label} value={value} readOnly multiline={multiline} rows={multiline ? 3 : undefined} />
+);
+
+// The hostname follows the name the person types.
+const HostnameField: FunctionComponent<{ fallback: string }> = ({ fallback }) => {
+  const { t } = useFormatter();
+  const name = useWatch<LabVmInstallValues, 'name'>({ name: 'name' });
+  return <ReadOnlyField label={t('Hostname')} value={labVmHostname(name ?? '', fallback)} />;
+};
+
 const LabVmInstallDialog: FunctionComponent<Props> = ({ vm, onClose, onInstall }) => {
   const { t } = useFormatter();
 
   const schema = z.object({
+    name: z.string().trim().min(1, t('Should not be empty')),
     provider: z.enum(LAB_VM_PROVIDERS, { error: t('Select a provider') }),
     asset_tags: z.string().array(),
   });
@@ -31,6 +49,7 @@ const LabVmInstallDialog: FunctionComponent<Props> = ({ vm, onClose, onInstall }
     mode: 'onTouched',
     resolver: zodResolver(schema) as Resolver<LabVmInstallValues>,
     defaultValues: {
+      name: vm.name,
       provider: DEFAULT_LAB_VM_PROVIDER,
       asset_tags: [],
     },
@@ -61,13 +80,14 @@ const LabVmInstallDialog: FunctionComponent<Props> = ({ vm, onClose, onInstall }
             submit(e);
           }}
         >
-          <Box sx={{
+          <div style={{
             display: 'flex',
             flexDirection: 'column',
-            gap: 2,
-            mt: 1,
+            gap: 16,
+            marginTop: 8,
           }}
           >
+            <TextFieldController name="name" label={t('Name')} required disabled={isSubmitting} />
             <SelectFieldController
               name="provider"
               label={t('Provider')}
@@ -77,15 +97,38 @@ const LabVmInstallDialog: FunctionComponent<Props> = ({ vm, onClose, onInstall }
               disabled={isSubmitting}
             />
             <TagFieldController name="asset_tags" label={t('Tags')} disabled={isSubmitting} />
-            <Box sx={{ textAlign: 'right' }}>
-              <Button type="button" priority="secondary" onClick={handleClose} disabled={isSubmitting} style={{ marginRight: 16 }}>
+            <Text variant="content-base" className="text-default-secondary">
+              {t('Registered with the VM, as the image defines it.')}
+            </Text>
+            <div style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+              gap: 16,
+            }}
+            >
+              <ReadOnlyField label={t('Operating system')} value={labVmPlatform(vm)} />
+              <ReadOnlyField label={t('Architecture')} value={LAB_VM_ARCH} />
+              <ReadOnlyField label={t('Category')} value={t(vm.category)} />
+              <ReadOnlyField label={t('VMs')} value={String(vm.vms)} />
+              <ReadOnlyField label={t('Source')} value={vm.source} />
+              <HostnameField fallback={vm.id} />
+            </div>
+            {vm.cves.length > 0 && <ReadOnlyField label={t('Vulnerabilities')} value={vm.cves.join(', ')} />}
+            <ReadOnlyField label={t('Description')} value={vm.description} multiline />
+            <div style={{
+              display: 'flex',
+              justifyContent: 'flex-end',
+              gap: 16,
+            }}
+            >
+              <Button type="button" priority="secondary" onClick={handleClose} disabled={isSubmitting}>
                 {t('Close')}
               </Button>
               <Button type="submit" loading={isSubmitting}>
                 {t('Install')}
               </Button>
-            </Box>
-          </Box>
+            </div>
+          </div>
         </form>
       </FormProvider>
     </Dialog>

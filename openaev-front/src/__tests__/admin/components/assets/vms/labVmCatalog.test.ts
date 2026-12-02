@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   LAB_VM_CATEGORY,
   LAB_VM_PLATFORMS,
+  LAB_VM_PROVIDER,
   LAB_VMS,
   labVmFacetCounts,
   searchLabVms,
@@ -53,6 +54,28 @@ describe('labVmCatalog', () => {
       expect(data.content.length).toBeGreaterThan(0);
       expect(data.content.every(vm => vm.platforms.includes('Windows'))).toBe(true);
     });
+
+    it('given a provider filter, should keep only the installed VMs running there', async () => {
+      // Arrange
+      const installed = [
+        {
+          ...LAB_VMS[0],
+          provider: 'Azure' as const,
+        },
+        {
+          ...LAB_VMS[1],
+          provider: 'AWS' as const,
+        },
+        LAB_VMS[2],
+      ];
+      const search = input(filter(LAB_VM_PROVIDER, ['Azure']));
+
+      // Act
+      const { data } = await searchLabVms(installed, search);
+
+      // Assert
+      expect(data.content.map(vm => vm.id)).toEqual([LAB_VMS[0].id]);
+    });
   });
 
   describe('labVmFacetCounts', () => {
@@ -67,6 +90,27 @@ describe('labVmCatalog', () => {
       expect(counts[LAB_VM_CATEGORY]['Web application']).toBe(LAB_VMS.filter(vm => vm.category === 'Web application').length);
       expect(counts[LAB_VM_PLATFORMS].Windows).toBeUndefined();
       expect(counts[LAB_VM_PLATFORMS].Linux).toBe(LAB_VMS.filter(vm => vm.category === 'CVE lab').length);
+    });
+
+    it('given installed VMs, should count them by provider and leave out the ones without', async () => {
+      // Arrange
+      const installed = [
+        {
+          ...LAB_VMS[0],
+          provider: 'Azure' as const,
+        },
+        {
+          ...LAB_VMS[1],
+          provider: 'Azure' as const,
+        },
+        LAB_VMS[2],
+      ];
+
+      // Act
+      const counts = await labVmFacetCounts(installed, input());
+
+      // Assert
+      expect(counts[LAB_VM_PROVIDER]).toEqual({ Azure: 2 });
     });
   });
 });

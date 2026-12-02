@@ -7,6 +7,10 @@ import { type Filter, type SearchPaginationInput } from '../../../../utils/api-t
 
 export type LabVmCategory = 'Active Directory' | 'Web application' | 'CVE lab' | 'Network services';
 
+export const LAB_VM_PROVIDERS = ['Filigran', 'Azure', 'GCP', 'AWS'] as const;
+export type LabVmProvider = typeof LAB_VM_PROVIDERS[number];
+export const DEFAULT_LAB_VM_PROVIDER: LabVmProvider = 'Filigran';
+
 export interface LabVm {
   id: string;
   name: string;
@@ -22,12 +26,15 @@ export interface LabVm {
   tags?: string[];
   // Installed in every tenant (starter pack).
   preinstalled?: boolean;
+  // Only on an installed VM: where it runs, picked when it was installed.
+  provider?: LabVmProvider;
 }
 
 export const LAB_VM_QUOTA = 10;
 export const LAB_VM_NAME = 'lab_vm_name';
 export const LAB_VM_CATEGORY = 'lab_vm_category';
 export const LAB_VM_PLATFORMS = 'lab_vm_platforms';
+export const LAB_VM_PROVIDER = 'lab_vm_provider';
 export const LAB_VM_CATEGORIES: LabVmCategory[] = ['Active Directory', 'Web application', 'CVE lab', 'Network services'];
 
 const VULHUB = 'https://github.com/vulhub/vulhub/tree/master';
@@ -269,9 +276,11 @@ const matchesText = (vm: LabVm, text: string) => {
 const matches = (vm: LabVm, input: SearchPaginationInput, skip?: string) => {
   const categories = skip === LAB_VM_CATEGORY ? [] : valuesOf(input, LAB_VM_CATEGORY);
   const platforms = skip === LAB_VM_PLATFORMS ? [] : valuesOf(input, LAB_VM_PLATFORMS);
+  const providers = skip === LAB_VM_PROVIDER ? [] : valuesOf(input, LAB_VM_PROVIDER);
   return matchesText(vm, input.textSearch ?? '')
     && (categories.length === 0 || categories.includes(vm.category))
-    && (platforms.length === 0 || vm.platforms.some(platform => platforms.includes(platform)));
+    && (platforms.length === 0 || vm.platforms.some(platform => platforms.includes(platform)))
+    && (providers.length === 0 || (vm.provider !== undefined && providers.includes(vm.provider)));
 };
 
 // The page the queryable toolbar expects, with every match at once.
@@ -320,5 +329,6 @@ export const labVmFacetCounts = (vms: LabVm[], input: SearchPaginationInput): Pr
   return Promise.resolve({
     [LAB_VM_CATEGORY]: count(LAB_VM_CATEGORY, vm => [vm.category]),
     [LAB_VM_PLATFORMS]: count(LAB_VM_PLATFORMS, vm => vm.platforms),
+    [LAB_VM_PROVIDER]: count(LAB_VM_PROVIDER, vm => (vm.provider ? [vm.provider] : [])),
   });
 };

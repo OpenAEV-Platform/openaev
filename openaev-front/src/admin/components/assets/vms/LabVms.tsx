@@ -23,6 +23,8 @@ import {
   LAB_VM_CATEGORY,
   LAB_VM_NAME,
   LAB_VM_PLATFORMS,
+  LAB_VM_PROVIDER,
+  LAB_VM_PROVIDERS,
   LAB_VM_QUOTA,
   type LabVm,
   labVmFacetCounts,
@@ -49,6 +51,13 @@ const FACETS: MarketplaceFacet[] = [
   },
 ];
 
+// A VM that is not installed runs nowhere yet: only the installed ones have a provider to filter on.
+const PROVIDER_FACET: MarketplaceFacet = {
+  key: LAB_VM_PROVIDER,
+  label: 'Provider',
+  values: [...LAB_VM_PROVIDERS],
+};
+
 // Assets > VMs (hackathon mockup, disposable lab): the vulnerable VMs the tenant's lab runs (Active) and the
 // catalog it can install from (Available), within its quota of lab VMs. The catalog is hard-coded and
 // searched in the browser; installing registers an endpoint and its agent through the endpoint API (no VM is
@@ -64,7 +73,11 @@ const LabVmsTab = ({ tab }: Props) => {
 
   const install = async (vm: LabVm, values: LabVmInstallValues) => {
     const endpointId = await installLabVmEndpoint(vm, values, settings.platform_version ?? 'unknown');
-    lab.install(vm, endpointId);
+    lab.install(vm, {
+      endpointId,
+      provider: values.provider,
+      name: values.name,
+    });
     setVmToInstall(null);
   };
 
@@ -154,7 +167,7 @@ const LabVmsTab = ({ tab }: Props) => {
         )}
         sidebar={(
           <MarketplaceFacetSidebar
-            facets={FACETS}
+            facets={tab === 'active' ? [...FACETS, PROVIDER_FACET] : FACETS}
             facetCounts={catalog.facetCounts}
             searchPaginationInput={searchPaginationInput}
             filterHelpers={queryableHelpers.filterHelpers}

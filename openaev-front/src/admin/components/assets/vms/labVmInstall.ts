@@ -17,7 +17,7 @@ const deleteEndpoint = (endpointId: string) => simpleDelCall(`${ENDPOINT_URI}/${
 
 const registerEndpoint = async (vm: LabVm, values: LabVmInstallValues, agentVersion: string): Promise<string> => {
   const identity = newLabVmIdentity(vm);
-  const { data: registered } = await simplePostCall(`${ENDPOINT_URI}/register`, buildLabVmRegisterInput(vm, identity, agentVersion)) as { data: Endpoint };
+  const { data: registered } = await simplePostCall(`${ENDPOINT_URI}/register`, buildLabVmRegisterInput(vm, values, identity, agentVersion)) as { data: Endpoint };
   const endpointId = registered.asset_id;
   try {
     await simplePutCall(
