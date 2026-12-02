@@ -113,8 +113,11 @@ public class CatalogConnectorIngestionService {
     connector.setSubscriptionLink(contract.path("subscription_link").asText());
     connector.setSourceCode(contract.path("source_code").asText());
     connector.setManagerSupported(contract.path("manager_supported").asBoolean());
-    connector.setContainerVersion(contract.path("container_version").asText());
-    connector.setContainerImage(contract.path("container_image").asText());
+    ContainerImage containerImage =
+        toContainerImage(
+            contract.path("container_image").asText(), contract.path("container_version").asText());
+    connector.setContainerImage(containerImage.image());
+    connector.setContainerVersion(containerImage.version());
     String containerType = contract.path("container_type").asText(null);
     if (containerType != null && !containerType.isBlank()) {
       try {
@@ -328,5 +331,23 @@ public class CatalogConnectorIngestionService {
       log.error("Error upload image MinIO", e);
       return "img/icon-connector-default.png";
     }
+  }
+
+  record ContainerImage(String image, String version) {}
+
+  /**
+   * A container_image that already names a tag (name:tag) keeps it over container_version, which
+   * the CI build rewrites for every entry of the catalog.
+   */
+  static ContainerImage toContainerImage(String image, String version) {
+    if (image == null || image.contains("@")) {
+      return new ContainerImage(image, version);
+    }
+    // The tag is after the last '/', so a registry port (host:5000/name) is not taken for one
+    int tagSeparator = image.indexOf(':', image.lastIndexOf('/') + 1);
+    if (tagSeparator < 0 || tagSeparator == image.length() - 1) {
+      return new ContainerImage(image, version);
+    }
+    return new ContainerImage(image.substring(0, tagSeparator), image.substring(tagSeparator + 1));
   }
 }
