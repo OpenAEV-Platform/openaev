@@ -1,7 +1,7 @@
 import { Button, IconButton } from '@filigran/design-system';
 import { MoreVert } from '@mui/icons-material';
 import { Dialog, DialogActions, DialogContent, DialogContentText, Menu, MenuItem } from '@mui/material';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useDispatch } from 'react-redux';
 
 import { deleteInjectorContract, updateInjectorContract, updateInjectorContractMapping } from '../../../../../actions/InjectorContracts.ts';
@@ -106,11 +106,11 @@ const InjectorContractPopover = ({
       if (onDelete) {
         onDelete(injectorContract.injector_contract_id);
       }
-    });
+    }).catch(() => {}); // the error toast is already shown by delReferential
     handleCloseDelete();
   };
 
-  const initialValues = {
+  const initialValues = useMemo(() => ({
     injector_contract_attack_patterns: injectorContract.injector_contract_attack_patterns,
     injector_contract_domains: injectorContract.injector_contract_domains,
     injector_contract_tags: injectorContract.injector_contract_tags ?? [],
@@ -129,7 +129,7 @@ const InjectorContractPopover = ({
           injector_contract_domains: domains.filter(d => injectorContract.injector_contract_domains.some(v => (v.domain_id ?? v) === d.domain_id)),
         }
       : {}),
-  };
+  }), [injectorContract, attackPatternsMap, killChainPhasesMap, domains]);
 
   return (
     <>

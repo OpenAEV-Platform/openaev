@@ -112,6 +112,22 @@ describe('InjectorContractPopover', () => {
       await waitFor(() => expect(onDelete).toHaveBeenCalledWith('contract-1'));
     });
 
+    it('given_delete_failure_should_not_notify_the_list', async () => {
+      // Arrange
+      const onDelete = vi.fn();
+      mockDeleteInjectorContract.mockReturnValue(() => Promise.reject(new Error('contract still used')));
+      renderPopover(true, undefined, onDelete);
+
+      // Act
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+
+      // Assert
+      await waitFor(() => expect(mockDeleteInjectorContract).toHaveBeenCalledWith('contract-1'));
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(onDelete).not.toHaveBeenCalled();
+    });
+
     it('given_builtin_contract_should_disable_delete', () => {
       // Arrange + Act
       renderPopover(false);
