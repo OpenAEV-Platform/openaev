@@ -22,12 +22,14 @@ import io.openaev.service.catalog_connectors.CatalogConnectorService;
 import io.openaev.service.connector_instances.ConnectorInstanceService;
 import io.openaev.service.connectors.AbstractConnectorService;
 import io.openaev.service.exception.ConnectorStatusException;
+import io.openaev.service.settings.InjectExecutionThresholdService;
 import io.openaev.utils.mapper.CatalogConnectorMapper;
 import io.openaev.utils.mapper.ExecutorMapper;
 import jakarta.annotation.Resource;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -54,6 +56,8 @@ public class ExecutorService extends AbstractConnectorService<Executor, Executor
   // Lazy: the callback service reaches the execution engine, which reaches the executors.
   private final ObjectProvider<InjectExecutionCallbackService> injectExecutionCallbackService;
 
+  private final InjectExecutionThresholdService injectExecutionThresholdService;
+
   @Autowired
   public ExecutorService(
       ExecutorRepository executorRepository,
@@ -65,7 +69,8 @@ public class ExecutorService extends AbstractConnectorService<Executor, Executor
       ExecutorMapper executorMapper,
       CatalogConnectorMapper catalogConnectorMapper,
       EndpointService endpointService,
-      ObjectProvider<InjectExecutionCallbackService> injectExecutionCallbackService) {
+      ObjectProvider<InjectExecutionCallbackService> injectExecutionCallbackService,
+      InjectExecutionThresholdService injectExecutionThresholdService) {
     super(
         ConnectorType.EXECUTOR,
         connectorInstanceConfigurationRepository,
@@ -78,6 +83,7 @@ public class ExecutorService extends AbstractConnectorService<Executor, Executor
     this.executorMapper = executorMapper;
     this.endpointService = endpointService;
     this.injectExecutionCallbackService = injectExecutionCallbackService;
+    this.injectExecutionThresholdService = injectExecutionThresholdService;
   }
 
   @Override
@@ -317,6 +323,12 @@ public class ExecutorService extends AbstractConnectorService<Executor, Executor
               .toList());
     }
     return agents;
+  }
+
+  /** An EDR stops trying to send once the inject execution threshold has passed. */
+  public Instant getSendDeadline() {
+    return Instant.now()
+        .plus(Duration.ofMinutes(injectExecutionThresholdService.thresholdMinutes()));
   }
 
   /**

@@ -10,6 +10,7 @@ import java.net.ConnectException;
 import java.net.NoRouteToHostException;
 import java.net.UnknownHostException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -24,8 +25,9 @@ import org.springframework.dao.DataAccessException;
 
 /**
  * Sends the implant through an EDR API in paced batches. Subclasses only say how to send one
- * action; a busy device ({@link ExecutorBusyException}) is retried, a failure that sent nothing is
- * reported on the inject without stopping the rest of the batch.
+ * action; a busy device ({@link ExecutorBusyException}) is retried until the inject execution
+ * threshold, a failure that sent nothing is reported on the inject without stopping the rest of the
+ * batch.
  */
 @Slf4j
 public abstract class BatchExecutorContextService<A> extends ExecutorContextService {
@@ -33,7 +35,7 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
   private static final Duration DEFAULT_BATCH_INTERVAL = Duration.ofSeconds(5);
   private static final Duration RETRY_DELAY = Duration.ofSeconds(30);
   private static final String NOT_SENT = "The payload could not be sent: ";
-  // 14 retries of 30 s: a device busy for about 7 minutes is given up.
+  // Of a failure report the inject could not take yet.
   static final int MAX_ATTEMPTS = 15;
   static final int DEFAULT_BATCH_SIZE = 100;
 
@@ -55,7 +57,7 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
   private record Target(String tenantId, String injectId, String agentId) {}
 
   // No target for an action tied to no inject, such as the implant cleanup.
-  private record Delivery<A>(A action, Optional<Target> target) {}
+  private record Delivery<A>(A action, Optional<Target> target, Instant deadline) {}
 
   // -- HOOKS --
 
@@ -93,17 +95,21 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
 
   /** Sends actions tied to no inject, such as the implant cleanup: a failure is only logged. */
   protected final void dispatch(List<A> actions) {
+    Instant deadline = executorService().getSendDeadline();
     sendInBatches(
-        actions.stream().map(action -> new Delivery<>(action, Optional.<Target>empty())).toList());
+        actions.stream()
+            .map(action -> new Delivery<>(action, Optional.<Target>empty(), deadline))
+            .toList());
   }
 
   /** Sends the implant of this inject: a failure ends the agent's execution in error. */
   protected final void dispatch(Inject inject, List<AgentAction<A>> actions) {
     String tenantId = inject.getTenant().getId();
+    Instant deadline = executorService().getSendDeadline();
     List<Delivery<A>> deliveries = new ArrayList<>();
     for (AgentAction<A> agentAction : actions) {
       Target target = new Target(tenantId, inject.getId(), agentAction.agent().getId());
-      deliveries.add(new Delivery<>(agentAction.action(), Optional.of(target)));
+      deliveries.add(new Delivery<>(agentAction.action(), Optional.of(target), deadline));
     }
     sendInBatches(deliveries);
   }
@@ -119,7 +125,7 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
   // When the EDR API itself cannot be reached, the rest of the batch fails the same way at once.
   private void sendBatch(List<Delivery<A>> batch) {
     for (int i = 0; i < batch.size(); i++) {
-      Optional<String> unreachable = trySend(batch.get(i), 1);
+      Optional<String> unreachable = trySend(batch.get(i));
       if (unreachable.isPresent()) {
         List<Delivery<A>> rest = batch.subList(i + 1, batch.size());
         log.error("Not sending to {} more agents: {}", rest.size(), unreachable.get());
@@ -130,28 +136,25 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
   }
 
   // The reason the payload was not sent when the EDR API cannot be reached.
-  private Optional<String> trySend(Delivery<A> delivery, int attempt) {
+  private Optional<String> trySend(Delivery<A> delivery) {
     A action = delivery.action();
     try {
       send(action);
     } catch (ExecutorBusyException e) {
-      if (attempt < MAX_ATTEMPTS) {
+      if (Instant.now().isBefore(delivery.deadline())) {
         log.warn(
-            "{} on agent {}, retry {}/{} in {}s",
+            "{} on agent {}, retry in {}s",
             e.getMessage(),
             agentReference(action),
-            attempt,
-            MAX_ATTEMPTS - 1,
             retryDelay().toSeconds());
-        schedule(() -> trySend(delivery, attempt + 1), retryDelay());
+        schedule(() -> trySend(delivery), retryDelay());
         return Optional.empty();
       }
       log.error("Gave up on agent {}: {}", agentReference(action), e.getMessage(), e);
-      String reason =
-          "The device or the EDR API stayed busy for "
-              + retryDelay().multipliedBy(MAX_ATTEMPTS - 1).toMinutes()
-              + " minutes, the payload was not sent";
-      reportOn(delivery, reason);
+      reportOn(
+          delivery,
+          "The device or the EDR API stayed busy until the inject execution threshold,"
+              + " the payload was not sent");
     } catch (RuntimeException e) {
       log.error("Sending to agent {} failed: {}", agentReference(action), e.getMessage(), e);
       whyNothingWasSent(e).ifPresent(reason -> reportOn(delivery, reason));

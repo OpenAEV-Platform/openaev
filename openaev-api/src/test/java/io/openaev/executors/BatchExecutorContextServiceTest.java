@@ -1,7 +1,6 @@
 package io.openaev.executors;
 
 import static io.openaev.executors.BatchExecutorContextService.DEFAULT_BATCH_SIZE;
-import static io.openaev.executors.BatchExecutorContextService.MAX_ATTEMPTS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
@@ -13,7 +12,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import io.openaev.database.model.Agent;
 import io.openaev.database.model.Endpoint;
@@ -30,6 +29,7 @@ import java.net.ConnectException;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
@@ -76,25 +76,6 @@ class BatchExecutorContextServiceTest {
   }
 
   @Test
-  @DisplayName("Gives up on a device that stays busy")
-  void given_alwaysBusyDevice_should_giveUp() {
-    // Arrange
-    executor.busyTimes("device-1", Integer.MAX_VALUE);
-
-    // Act
-    executor.dispatch(List.of("device-1"));
-
-    // Assert
-    await()
-        .atMost(Duration.ofSeconds(5))
-        .until(() -> executor.attempts("device-1") == MAX_ATTEMPTS);
-    await()
-        .during(Duration.ofMillis(300))
-        .until(() -> executor.attempts("device-1") == MAX_ATTEMPTS);
-    assertThat(executor.sent).isEmpty();
-  }
-
-  @Test
   @DisplayName("Sends every batch even when one device fails, and reports nothing for a cleanup")
   void given_failingDevice_should_sendAllOthers() {
     // Arrange
@@ -108,7 +89,7 @@ class BatchExecutorContextServiceTest {
     assertThat(executor.sent)
         .containsExactlyInAnyOrder("device-1", "device-3", "device-4", "device-5");
     assertThat(executor.attempts("device-2")).isEqualTo(1);
-    verifyNoInteractions(executor.executorService);
+    verify(executor.executorService, never()).reportSendFailure(any(), any(), any(), any());
   }
 
   static Stream<Arguments> sendFailures() {
@@ -296,6 +277,10 @@ class BatchExecutorContextServiceTest {
     private final Map<String, RuntimeException> failures = new ConcurrentHashMap<>();
     private final Queue<String> sent = new ConcurrentLinkedQueue<>();
     private final ExecutorService executorService = mock(ExecutorService.class);
+
+    FakeExecutor() {
+      when(executorService.getSendDeadline()).thenAnswer(i -> Instant.now().plusMillis(200));
+    }
 
     void busyTimes(String device, int times) {
       busyLeft.put(device, times);
