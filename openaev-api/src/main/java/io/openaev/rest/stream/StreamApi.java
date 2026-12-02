@@ -7,7 +7,7 @@ import static io.openaev.service.StreamService.X_ACCEL_BUFFERING;
 
 import io.openaev.annotation.NoTenantScope;
 import io.openaev.aop.AccessControl;
-import io.openaev.config.AnswersCallerOfNoTenantWithNothing;
+import io.openaev.config.OpenToCallerOfNoTenant;
 import io.openaev.config.cache.TenantMembershipCacheManager;
 import io.openaev.database.model.Tenant;
 import io.openaev.rest.helper.RestBehavior;
@@ -54,7 +54,7 @@ public class StreamApi extends RestBehavior {
   // it only merges in-memory event fluxes - so there is nothing here that needs scoping.
   // TenantInterceptor passes a caller of no tenant on this marker only: the method answers it with
   // the ping alone, and the membership of the route bounds every other caller.
-  @AnswersCallerOfNoTenantWithNothing
+  @OpenToCallerOfNoTenant
   @Transactional(
       propagation = Propagation.NEVER) // Don't start a transaction for the stream, it will be async
   public ResponseEntity<Flux<Object>> streamFlux(

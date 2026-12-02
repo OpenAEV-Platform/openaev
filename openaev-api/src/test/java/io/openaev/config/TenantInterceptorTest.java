@@ -62,11 +62,11 @@ class TenantInterceptorTest {
     public void openWithNoScope() {}
 
     @AccessControl(skipRBAC = true)
-    @AnswersCallerOfNoTenantWithNothing
+    @OpenToCallerOfNoTenant
     public void openAndMarked() {}
 
     @AccessControl(resourceType = ResourceType.SCENARIO)
-    @AnswersCallerOfNoTenantWithNothing
+    @OpenToCallerOfNoTenant
     public void guardedAndMarked() {}
   }
 
@@ -163,15 +163,17 @@ class TenantInterceptorTest {
     }
 
     @Test
-    @DisplayName("given_anOpenHandlerWithAScope_should_letTheRequestProceed")
-    void given_anOpenHandlerWithAScope_should_letTheRequestProceed() throws Exception {
-      // Act
-      boolean proceeds =
-          interceptor.preHandle(
-              tenantScopedRequest(), new MockHttpServletResponse(), handler("openWithAScope"));
+    @DisplayName("given_anOpenHandlerWithAScopeAndNoMarker_should_refuseTheRequest")
+    void given_anOpenHandlerWithAScopeAndNoMarker_should_refuseTheRequest() throws Exception {
+      // Arrange
+      HandlerMethod target = handler("openWithAScope");
 
-      // Assert
-      assertThat(proceeds).isTrue();
+      // Act + Assert
+      assertThatThrownBy(
+              () ->
+                  interceptor.preHandle(
+                      tenantScopedRequest(), new MockHttpServletResponse(), target))
+          .isInstanceOf(TenantAccessDeniedException.class);
     }
 
     @Test

@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 /** Proves the rules of {@link OpenTenantRouteTxCtxArchTest} select and flag the right handlers. */
-@DisplayName("Open tenant route rules: an open handler under the tenant prefix takes a TxCtx")
+@DisplayName("Open tenant route rules: only named handlers are open to a caller of no tenant")
 class OpenTenantRouteTxCtxRulesTest {
 
   private static final JavaClasses FIXTURES =
@@ -42,46 +42,12 @@ class OpenTenantRouteTxCtxRulesTest {
         .containsExactly("openOnTwoRoutesWithNoScope", "openWithAScope", "openWithNoScope");
   }
 
-  @Test
-  @DisplayName(
-      "given the fixtures, should flag the selected handlers with no TxCtx and no marker only")
-  void given_fixtures_should_flagTheSelectedHandlersWithNoTxCtxOnly() {
-    // Act
-    EvaluationResult result =
-        methods()
-            .that(OpenTenantRouteTxCtxRules.openHandlersUnderTheTenantPrefix())
-            .should(OpenTenantRouteTxCtxRules.declareATxCtxOrCarryTheMarker())
-            .evaluate(FIXTURES);
-
-    // Assert
-    assertThat(result.getFailureReport().getDetails())
-        .hasSize(2)
-        .anyMatch(detail -> detail.contains("PrefixedByTheClass#openWithNoScope"))
-        .anyMatch(detail -> detail.contains("PrefixedByTheMethod#openOnTwoRoutesWithNoScope"));
-  }
-
   @Nested
   @DisplayName("The marker")
   class TheMarker {
 
     private final JavaClasses markerFixtures =
         new ClassFileImporter().importClasses(OpenTenantRouteFixtures.CarriesTheMarker.class);
-
-    @Test
-    @DisplayName("given the fixtures, should accept a marked handler and flag the unmarked one")
-    void given_fixtures_should_acceptAMarkedHandlerAndFlagTheUnmarkedOne() {
-      // Act
-      EvaluationResult result =
-          methods()
-              .that(OpenTenantRouteTxCtxRules.openHandlersUnderTheTenantPrefix())
-              .should(OpenTenantRouteTxCtxRules.declareATxCtxOrCarryTheMarker())
-              .evaluate(markerFixtures);
-
-      // Assert
-      assertThat(result.getFailureReport().getDetails())
-          .hasSize(1)
-          .anyMatch(detail -> detail.contains("CarriesTheMarker#openUnmarked"));
-    }
 
     @Test
     @DisplayName("given the fixtures, should flag a marked handler that is not named")
@@ -103,8 +69,8 @@ class OpenTenantRouteTxCtxRulesTest {
     }
 
     @Test
-    @DisplayName("given a named handler, should accept it and flag it once it needs no marker")
-    void given_aNamedHandler_should_acceptItAndFlagItOnceItNeedsNoMarker() {
+    @DisplayName("given a named handler, should accept it and flag it once it loses the marker")
+    void given_aNamedHandler_should_acceptItAndFlagItOnceItLosesTheMarker() {
       // Act
       EvaluationResult needed =
           methods()
@@ -136,9 +102,35 @@ class OpenTenantRouteTxCtxRulesTest {
 
       // Assert
       assertThat(needed.hasViolation()).isFalse();
-      assertThat(withAScope.hasViolation()).isTrue();
+      assertThat(withAScope.hasViolation()).isFalse();
       assertThat(guarded.hasViolation()).isTrue();
       assertThat(unmarked.hasViolation()).isTrue();
+    }
+
+    @Test
+    @DisplayName(
+        "given a marked handler with no TxCtx, should flag it unless it is named with none")
+    void given_aMarkedHandlerWithNoTxCtx_should_flagItUnlessItIsNamedWithNone() {
+      // Act
+      EvaluationResult unnamed =
+          methods()
+              .that(OpenTenantRouteTxCtxRules.carryingTheMarker())
+              .should(OpenTenantRouteTxCtxRules.declareATxCtxUnless(Set.of()))
+              .evaluate(markerFixtures);
+      EvaluationResult named =
+          methods()
+              .that(OpenTenantRouteTxCtxRules.carryingTheMarker())
+              .should(
+                  OpenTenantRouteTxCtxRules.declareATxCtxUnless(
+                      Set.of("CarriesTheMarker#openMarked", "CarriesTheMarker#guardedMarked")))
+              .evaluate(markerFixtures);
+
+      // Assert
+      assertThat(unnamed.getFailureReport().getDetails())
+          .hasSize(2)
+          .anyMatch(detail -> detail.contains("CarriesTheMarker#openMarked "))
+          .anyMatch(detail -> detail.contains("CarriesTheMarker#guardedMarked"));
+      assertThat(named.hasViolation()).isFalse();
     }
   }
 
@@ -186,14 +178,14 @@ class OpenTenantRouteTxCtxRulesTest {
               .that(
                   OpenTenantRouteTxCtxRules.namedExceptions(
                       Set.of("ReadsThePathTenant#openThroughTheScope")))
-              .should(OpenTenantRouteTxCtxRules.stillReadThePathTenant())
+              .should(OpenTenantRouteTxCtxRules.beAnOpenHandlerThatReadsThePathTenant())
               .evaluate(pathFixtures);
       EvaluationResult guardedIsStale =
           methods()
               .that(
                   OpenTenantRouteTxCtxRules.namedExceptions(
                       Set.of("ReadsThePathTenant#guardedByTheName")))
-              .should(OpenTenantRouteTxCtxRules.stillReadThePathTenant())
+              .should(OpenTenantRouteTxCtxRules.beAnOpenHandlerThatReadsThePathTenant())
               .evaluate(pathFixtures);
 
       // Assert
@@ -240,7 +232,7 @@ class OpenTenantRouteTxCtxRulesTest {
               .that(
                   OpenTenantRouteTxCtxRules.namedExceptions(
                       Set.of("NamesThePathTenantOtherWays#openThroughAHelper")))
-              .should(OpenTenantRouteTxCtxRules.stillReadThePathTenant())
+              .should(OpenTenantRouteTxCtxRules.beAnOpenHandlerThatReadsThePathTenant())
               .evaluate(namedFixtures);
       EvaluationResult stale =
           methods()
@@ -250,7 +242,7 @@ class OpenTenantRouteTxCtxRulesTest {
                           "NamesThePathTenantOtherWays#openWithARequestItDoesNotRead",
                           "NamesThePathTenantOtherWays#openOnAMapOfNoPathVariable",
                           "NamesThePathTenantOtherWays#guardedByTheRequest")))
-              .should(OpenTenantRouteTxCtxRules.stillReadThePathTenant())
+              .should(OpenTenantRouteTxCtxRules.beAnOpenHandlerThatReadsThePathTenant())
               .evaluate(namedFixtures);
 
       // Assert

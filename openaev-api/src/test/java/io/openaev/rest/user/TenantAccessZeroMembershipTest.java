@@ -26,6 +26,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -33,9 +35,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * A caller who belongs to no tenant loads the routes open to every user ({@code skipRBAC}) of a
- * tenant prefix with an empty scope, and reads nothing a tenant owns. A guarded route, a caller of
- * another tenant and the header route are refused as before.
+ * A caller who belongs to no tenant is admitted on the open routes the app shell calls at startup,
+ * which answer it with nothing a tenant owns. Any other route, a caller of another tenant and the
+ * header route are refused.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Transactional
@@ -191,7 +193,7 @@ public class TenantAccessZeroMembershipTest extends IntegrationTest {
   }
 
   @Nested
-  @DisplayName("Refusals that stay")
+  @DisplayName("Refusals")
   class Refusals {
 
     @Test
@@ -200,6 +202,19 @@ public class TenantAccessZeroMembershipTest extends IntegrationTest {
     void given_noMembership_should_refuseAGuardedRoute() throws Exception {
       // Act
       mvc.perform(get(route("/users")).accept(MediaType.APPLICATION_JSON))
+          // Assert
+          .andExpect(status().isForbidden())
+          .andExpect(content().string(containsString("TENANT_ACCESS_DENIED")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/marking_definitions/assignable", "/autonomous-runs/available-agents"})
+    @WithMockUser
+    @DisplayName(
+        "given no membership, should refuse an open route that is not named for that caller")
+    void given_noMembership_should_refuseAnOpenRouteThatIsNotNamed(String suffix) throws Exception {
+      // Act
+      mvc.perform(get(route(suffix)).accept(MediaType.APPLICATION_JSON))
           // Assert
           .andExpect(status().isForbidden())
           .andExpect(content().string(containsString("TENANT_ACCESS_DENIED")));

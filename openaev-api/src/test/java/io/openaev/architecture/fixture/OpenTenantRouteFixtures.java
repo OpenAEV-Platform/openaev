@@ -4,7 +4,7 @@ import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 
 import io.openaev.annotation.NoTenantScope;
 import io.openaev.aop.AccessControl;
-import io.openaev.config.AnswersCallerOfNoTenantWithNothing;
+import io.openaev.config.OpenToCallerOfNoTenant;
 import io.openaev.config.TenantUriUtils;
 import io.openaev.config.TxCtxArgumentResolver;
 import io.openaev.context.TxCtx;
@@ -108,19 +108,19 @@ public class OpenTenantRouteFixtures {
     @GetMapping("/open")
     @AccessControl(skipRBAC = true)
     @Transactional
-    @AnswersCallerOfNoTenantWithNothing
+    @OpenToCallerOfNoTenant
     @NoTenantScope
     public void openMarked() {}
 
     @GetMapping("/with-scope")
     @AccessControl(skipRBAC = true)
     @Transactional
-    @AnswersCallerOfNoTenantWithNothing
+    @OpenToCallerOfNoTenant
     public void openMarkedWithAScope(TxCtx ctx) {}
 
     @GetMapping("/guarded")
     @Transactional
-    @AnswersCallerOfNoTenantWithNothing
+    @OpenToCallerOfNoTenant
     @NoTenantScope
     public void guardedMarked() {}
 

@@ -9,7 +9,7 @@ import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
 import io.openaev.aop.AccessControl;
-import io.openaev.config.AnswersCallerOfNoTenantWithNothing;
+import io.openaev.config.OpenToCallerOfNoTenant;
 import io.openaev.config.TenantUriUtils;
 import io.openaev.config.TxCtxArgumentResolver;
 import io.openaev.context.TxCtx;
@@ -32,17 +32,16 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 
 /**
- * A handler open to every user ({@code skipRBAC}) and mapped under the tenant prefix takes a {@code
- * TxCtx} or carries {@code @AnswersCallerOfNoTenantWithNothing}. {@code TenantInterceptor} lets a
- * caller of no tenant through only on such a handler: the resolver hands the first an empty scope,
- * the second answers that caller itself; any other open handler refuses it.
+ * {@code TenantInterceptor} lets a caller of no tenant through only on an open handler ({@code
+ * skipRBAC}) under the tenant prefix that carries {@code @OpenToCallerOfNoTenant}. The rules name
+ * each such handler, with what it answers that caller, and fail when a named one loses the marker,
+ * {@code skipRBAC} or its prefixed mapping.
  *
  * <p>Denominator: the methods of production classes that carry a Spring mapping annotation and
  * {@code @AccessControl(skipRBAC = true)} on the method itself, as the interceptor reads it. A
  * route mapped by a constant is read as its value. A call to read the tenant of the URL is searched
  * in the handler and the methods of its class it calls. Not seen: a mapping registered
- * programmatically, a handler inherited or declared by an interface, a call through a lambda or
- * another class, a tenant read from a request header.
+ * programmatically, a call through a lambda or another class, a tenant read from a request header.
  */
 final class OpenTenantRouteTxCtxRules {
 
@@ -182,29 +181,12 @@ final class OpenTenantRouteTxCtxRules {
   }
 
   static boolean carriesTheMarker(JavaMethod method) {
-    return method.isAnnotatedWith(AnswersCallerOfNoTenantWithNothing.class);
-  }
-
-  static ArchCondition<JavaMethod> declareATxCtxOrCarryTheMarker() {
-    return new ArchCondition<>("declare a TxCtx parameter, or carry the marker") {
-      @Override
-      public void check(JavaMethod method, ConditionEvents events) {
-        if (!declaresTxCtx(method) && !carriesTheMarker(method)) {
-          events.add(
-              SimpleConditionEvent.violated(
-                  method,
-                  key(method)
-                      + " is open to every user under the tenant prefix and declares no TxCtx:"
-                      + " a caller of no tenant is refused on it. Add a TxCtx parameter, so that"
-                      + " the caller gets an empty scope."));
-        }
-      }
-    };
+    return method.isAnnotatedWith(OpenToCallerOfNoTenant.class);
   }
 
   static DescribedPredicate<JavaMethod> carryingTheMarker() {
     return DescribedPredicate.describe(
-        "carry @AnswersCallerOfNoTenantWithNothing", OpenTenantRouteTxCtxRules::carriesTheMarker);
+        "carry @OpenToCallerOfNoTenant", OpenTenantRouteTxCtxRules::carriesTheMarker);
   }
 
   /** The marker lets a caller of no tenant through: only the named handlers may carry it. */
@@ -217,7 +199,7 @@ final class OpenTenantRouteTxCtxRules {
               SimpleConditionEvent.violated(
                   method,
                   key(method)
-                      + " carries @AnswersCallerOfNoTenantWithNothing and is not named: the marker"
+                      + " carries @OpenToCallerOfNoTenant and is not named: the marker"
                       + " lets a caller of no tenant through, so each handler is named with what it"
                       + " answers that caller."));
         }
@@ -226,19 +208,35 @@ final class OpenTenantRouteTxCtxRules {
   }
 
   static ArchCondition<JavaMethod> needTheMarker() {
-    return new ArchCondition<>(
-        "be an open handler under the tenant prefix with no TxCtx, carrying the marker") {
+    return new ArchCondition<>("be an open handler under the tenant prefix, carrying the marker") {
       @Override
       public void check(JavaMethod method, ConditionEvents events) {
-        if (!carriesTheMarker(method)
-            || declaresTxCtx(method)
-            || !isOpenHandlerUnderTheTenantPrefix(method)) {
+        if (!carriesTheMarker(method) || !isOpenHandlerUnderTheTenantPrefix(method)) {
           events.add(
               SimpleConditionEvent.violated(
                   method,
                   key(method)
-                      + " is not an open handler that needs the marker: remove it from the list of"
-                      + " named handlers"));
+                      + " is named as open to a caller of no tenant and is not an open handler under"
+                      + " the tenant prefix that carries the marker: restore it, or remove it from"
+                      + " the list of named handlers"));
+        }
+      }
+    };
+  }
+
+  /** A handler the interceptor admits reads through its {@code TxCtx}, bar the ones named. */
+  static ArchCondition<JavaMethod> declareATxCtxUnless(Set<String> namedWithNone) {
+    return new ArchCondition<>("declare a TxCtx parameter, or be named as a handler with none") {
+      @Override
+      public void check(JavaMethod method, ConditionEvents events) {
+        if (!declaresTxCtx(method) && !namedWithNone.contains(key(method))) {
+          events.add(
+              SimpleConditionEvent.violated(
+                  method,
+                  key(method)
+                      + " is open to a caller of no tenant and declares no TxCtx: it must read"
+                      + " through the empty scope the resolver gives that caller, or be named as a"
+                      + " handler that answers it with nothing."));
         }
       }
     };
@@ -268,7 +266,7 @@ final class OpenTenantRouteTxCtxRules {
     };
   }
 
-  static ArchCondition<JavaMethod> stillReadThePathTenant() {
+  static ArchCondition<JavaMethod> beAnOpenHandlerThatReadsThePathTenant() {
     return new ArchCondition<>(
         "be an open handler under the tenant prefix that names the tenant of the URL") {
       @Override

@@ -5,6 +5,7 @@ import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.LogExecutionTime;
 import io.openaev.aop.UserRoleDescription;
+import io.openaev.config.OpenToCallerOfNoTenant;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.CustomDashboard;
@@ -48,6 +49,7 @@ public class TenantSettingsApi extends RestBehavior {
 
   @GetMapping
   @AccessControl(skipRBAC = true)
+  @OpenToCallerOfNoTenant
   @LogExecutionTime
   @Operation(
       summary = "Get tenant settings",

@@ -10,6 +10,7 @@ import io.openaev.aop.AccessControl;
 import io.openaev.api.tenants.TenantMapper;
 import io.openaev.api.tenants.TenantOutput;
 import io.openaev.config.OpenAEVConfig;
+import io.openaev.config.OpenToCallerOfNoTenant;
 import io.openaev.config.SessionManager;
 import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.config.TxCtxArgumentResolver;
@@ -68,6 +69,7 @@ public class MeApi extends RestBehavior {
   @GetMapping({ME_URI, TENANT_ME_URI})
   @Transactional
   @AccessControl(skipRBAC = true)
+  @OpenToCallerOfNoTenant
   public User me(TxCtx ctx, HttpServletRequest request) {
     User user =
         userRepository
