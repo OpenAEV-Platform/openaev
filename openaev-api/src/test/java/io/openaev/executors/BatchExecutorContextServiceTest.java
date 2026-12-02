@@ -15,9 +15,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.openaev.database.model.Agent;
-import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectStatus;
+import io.openaev.database.model.Injector;
 import io.openaev.database.model.Tenant;
 import io.openaev.executors.exception.ExecutorBusyException;
 import io.openaev.executors.exception.ExecutorException;
@@ -434,13 +434,11 @@ class BatchExecutorContextServiceTest {
     }
 
     @Override
-    public void launchExecutorSubprocess(
-        Inject inject, Endpoint assetEndpoint, Agent agent, String token) {}
+    protected void checkLicense(InjectStatus injectStatus) {}
 
     @Override
-    public List<Agent> launchBatchExecutorSubprocess(
-        Inject inject, Set<Agent> agents, InjectStatus injectStatus, String token) {
-      return List.of();
+    protected String newAction(Inject inject, Injector injector, Agent agent, String token) {
+      return agent.getExternalReference();
     }
   }
 }

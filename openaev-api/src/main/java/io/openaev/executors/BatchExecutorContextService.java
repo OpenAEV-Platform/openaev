@@ -1,8 +1,14 @@
 package io.openaev.executors;
 
+import static io.openaev.utils.InjectUtils.injectorOf;
+
 import com.google.common.annotations.VisibleForTesting;
 import io.openaev.database.model.Agent;
+import io.openaev.database.model.Asset;
+import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Inject;
+import io.openaev.database.model.InjectStatus;
+import io.openaev.database.model.Injector;
 import io.openaev.executors.exception.ExecutorBusyException;
 import io.openaev.executors.exception.ExecutorRefusedException;
 import java.io.UncheckedIOException;
@@ -18,12 +24,14 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import javax.net.ssl.SSLHandshakeException;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.hc.client5.http.ConnectTimeoutException;
+import org.hibernate.Hibernate;
 import org.springframework.dao.DataAccessException;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -44,6 +52,11 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
   // Of a failure report the database or the queue could not take.
   static final int MAX_ATTEMPTS = 15;
   static final int DEFAULT_BATCH_SIZE = 100;
+  private static final Set<Endpoint.PLATFORM_TYPE> IMPLANT_PLATFORMS =
+      Set.of(
+          Endpoint.PLATFORM_TYPE.Windows,
+          Endpoint.PLATFORM_TYPE.Linux,
+          Endpoint.PLATFORM_TYPE.MacOS);
 
   // Failures before the request reaches the EDR API.
   private static final Map<Class<? extends Exception>, String> UNREACHABLE =
@@ -70,6 +83,12 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
   private record Delivery<A>(A action, Optional<Target> target, Instant deadline) {}
 
   // -- HOOKS --
+
+  /** Throws when the license does not allow this executor. */
+  protected abstract void checkLicense(InjectStatus injectStatus);
+
+  /** The action that sends the implant of this inject to one agent. */
+  protected abstract A newAction(Inject inject, Injector injector, Agent agent, String token);
 
   /** The EDR's id of the action when the device must end it before taking the next one. */
   protected abstract Optional<String> send(A action);
@@ -105,6 +124,32 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
   final int effectiveBatchSize() {
     Integer configured = batchSize();
     return configured != null && configured > 0 ? configured : defaultBatchSize();
+  }
+
+  // -- LAUNCH --
+
+  // Every agent is launched with the batch.
+  @Override
+  public final void launchExecutorSubprocess(
+      Inject inject, Endpoint assetEndpoint, Agent agent, String token) {}
+
+  @Override
+  public final List<Agent> launchBatchExecutorSubprocess(
+      Inject inject, Set<Agent> agents, InjectStatus injectStatus, String token) {
+    checkLicense(injectStatus);
+    List<Agent> targets = new ArrayList<>(agents);
+    // Sometimes assets from agents aren't fetched even with the EAGER property from Hibernate
+    targets.forEach(agent -> agent.setAsset((Asset) Hibernate.unproxy(agent.getAsset())));
+    targets = executorService().manageWithoutPlatformAgents(targets, injectStatus);
+    Injector injector = injectorOf(inject);
+    List<AgentAction<A>> actions = new ArrayList<>();
+    for (Agent agent : targets) {
+      if (IMPLANT_PLATFORMS.contains(((Endpoint) agent.getAsset()).getPlatform())) {
+        actions.add(new AgentAction<>(agent, newAction(inject, injector, agent, token)));
+      }
+    }
+    dispatch(inject, actions);
+    return targets;
   }
 
   // -- DISPATCH --

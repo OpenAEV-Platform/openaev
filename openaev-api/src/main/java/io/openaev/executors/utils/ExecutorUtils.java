@@ -93,25 +93,6 @@ public class ExecutorUtils {
   }
 
   /**
-   * Find all agents from the given OS and arch
-   *
-   * @param agents to filter
-   * @param platform to filter
-   * @param arch to filter
-   * @return agents matching the given OS and arch
-   */
-  public static List<Agent> getAgentsFromOSAndArch(
-      List<Agent> agents, Endpoint.PLATFORM_TYPE platform, Endpoint.PLATFORM_ARCH arch) {
-    return agents.stream()
-        .filter(
-            agent -> {
-              Endpoint endpoint = (Endpoint) agent.getAsset();
-              return endpoint.getPlatform().equals(platform) && endpoint.getArch().equals(arch);
-            })
-        .toList();
-  }
-
-  /**
    * Find all overloaded agents from a list of agents. An agent is overloaded when its pending job
    * count reaches the queue threshold (a runtime setting: OPENAEV_AGENT_QUEUE_THRESHOLD, else the
    * value set in Settings > Parameters, else openaev.agent.queue-threshold). If the threshold is 0

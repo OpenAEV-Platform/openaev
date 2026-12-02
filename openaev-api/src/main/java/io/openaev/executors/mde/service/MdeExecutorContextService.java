@@ -2,9 +2,7 @@ package io.openaev.executors.mde.service;
 
 import static io.openaev.executors.ExecutorHelper.UNIX_CLEAN_PAYLOADS_COMMAND;
 import static io.openaev.executors.ExecutorHelper.WINDOWS_CLEAN_PAYLOADS_COMMAND;
-import static io.openaev.executors.utils.ExecutorUtils.getAgentsFromOS;
 import static io.openaev.integration.impl.executors.mde.MdeExecutorIntegration.MDE_EXECUTOR_NAME;
-import static io.openaev.utils.InjectUtils.injectorOf;
 
 import io.openaev.config.OpenAEVConfig;
 import io.openaev.config.cache.LicenseCacheManager;
@@ -18,12 +16,10 @@ import io.openaev.executors.exception.ExecutorRefusedException;
 import io.openaev.executors.mde.client.MdeExecutorClient;
 import io.openaev.executors.mde.config.MdeExecutorConfig;
 import io.openaev.executors.mde.model.MdeAction;
-import jakarta.validation.constraints.NotNull;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.*;
 import lombok.RequiredArgsConstructor;
-import org.hibernate.Hibernate;
 import org.springframework.stereotype.Service;
 
 /**
@@ -55,40 +51,29 @@ public class MdeExecutorContextService extends BatchExecutorContextService<MdeAc
   private final OpenAEVConfig openAEVConfig;
 
   @Override
-  public void launchExecutorSubprocess(
-      @NotNull final Inject inject,
-      @NotNull final Endpoint assetEndpoint,
-      @NotNull final Agent agent,
-      @NotNull final String token) {}
-
-  @Override
-  public List<Agent> launchBatchExecutorSubprocess(
-      Inject inject, Set<Agent> agents, InjectStatus injectStatus, String token) {
-
+  protected void checkLicense(InjectStatus injectStatus) {
     enterpriseEditionService.throwEEExecutorService(
         licenseCacheManager.getEnterpriseEditionInfo(), SERVICE_NAME, injectStatus);
+  }
 
-    List<Agent> mdeAgents = new ArrayList<>(agents);
-
-    // Sometimes assets from agents aren't fetched even with the EAGER property from Hibernate
-    mdeAgents.forEach(agent -> agent.setAsset((Asset) Hibernate.unproxy(agent.getAsset())));
-
-    mdeAgents = executorService.manageWithoutPlatformAgents(mdeAgents, injectStatus);
-
-    Injector injector = injectorOf(inject);
-
-    List<AgentAction<MdeAction>> actions = new ArrayList<>();
-    actions.addAll(
-        getWindowsActions(
-            getAgentsFromOS(mdeAgents, Endpoint.PLATFORM_TYPE.Windows), injector, inject, token));
-    actions.addAll(
-        getLinuxActions(
-            getAgentsFromOS(mdeAgents, Endpoint.PLATFORM_TYPE.Linux), injector, inject, token));
-    actions.addAll(
-        getMacOSActions(
-            getAgentsFromOS(mdeAgents, Endpoint.PLATFORM_TYPE.MacOS), injector, inject, token));
-    dispatch(inject, actions);
-    return mdeAgents;
+  // The OpenAEV agent id goes to --agent-id for the callback; MDE targets the device id in send.
+  @Override
+  protected MdeAction newAction(Inject inject, Injector injector, Agent agent, String token) {
+    Endpoint.PLATFORM_TYPE platform = ((Endpoint) agent.getAsset()).getPlatform();
+    boolean windows = platform == Endpoint.PLATFORM_TYPE.Windows;
+    // Self-clean stale implant/payload dirs (>24h) in the inject's own Live Response session.
+    String command =
+        (windows ? WINDOWS_CLEAN_PAYLOADS_COMMAND : UNIX_CLEAN_PAYLOADS_COMMAND)
+            + ";"
+            + IMPLANT_COMMAND.build(openAEVConfig, injector, inject, agent, platform, token);
+    MdeAction action = new MdeAction();
+    action.setAgent(agent);
+    action.setScriptName(
+        windows ? mdeExecutorConfig.getWindowsScriptName() : mdeExecutorConfig.getUnixScriptName());
+    // Live Response runs it with Invoke-Expression, not -EncodedCommand: UTF-8, not UTF-16LE.
+    action.setCommandEncoded(
+        Base64.getEncoder().encodeToString(command.getBytes(StandardCharsets.UTF_8)));
+    return action;
   }
 
   @Override
@@ -133,74 +118,5 @@ public class MdeExecutorContextService extends BatchExecutorContextService<MdeAc
   @Override
   protected Duration batchInterval() {
     return BATCH_INTERVAL;
-  }
-
-  private List<AgentAction<MdeAction>> getWindowsActions(
-      List<Agent> agents, Injector injector, Inject inject, String token) {
-    List<AgentAction<MdeAction>> actions = new ArrayList<>();
-    Endpoint.PLATFORM_TYPE platform = Endpoint.PLATFORM_TYPE.Windows;
-    // One action per agent, mirroring CrowdStrike/SentinelOne: the implant is launched with the
-    // OpenAEV agent id (its UUID primary key) as --agent-id so the execution callback resolves the
-    // agent via findById, while MDE is targeted by the device id (external reference) in
-    // send. Reading the device id from the endpoint registry at runtime is unreliable (it
-    // is empty on some machines), and the agent primary key must not equal the external reference
-    // (see migration Reassign_agent_ids_for_external_executors).
-    for (Agent agent : agents) {
-      MdeAction action = new MdeAction();
-      action.setScriptName(mdeExecutorConfig.getWindowsScriptName());
-      String command =
-          IMPLANT_COMMAND.build(openAEVConfig, injector, inject, agent, platform, token);
-      // Self-clean stale implant/payload dirs (>24h) at the start of every inject. This piggybacks
-      // on the inject's own Live Response session, so cleanup happens only on agents that actually
-      // run injects — replacing the periodic all-agents garbage collector that flooded the MDE API
-      // and starved inject dispatch.
-      command = WINDOWS_CLEAN_PAYLOADS_COMMAND + ";" + command;
-      // MDE Live Response uses Invoke-Expression, not -EncodedCommand, so UTF-8 encoding is correct
-      // (CrowdStrike RTR uses UTF-16LE for -encodedCommand, but that's not applicable here).
-      action.setCommandEncoded(
-          Base64.getEncoder().encodeToString(command.getBytes(StandardCharsets.UTF_8)));
-      action.setAgent(agent);
-      actions.add(new AgentAction<>(agent, action));
-    }
-    return actions;
-  }
-
-  private List<AgentAction<MdeAction>> getLinuxActions(
-      List<Agent> agents, Injector injector, Inject inject, String token) {
-    return getUnixActions(agents, injector, inject, Endpoint.PLATFORM_TYPE.Linux, token);
-  }
-
-  private List<AgentAction<MdeAction>> getMacOSActions(
-      List<Agent> agents, Injector injector, Inject inject, String token) {
-    return getUnixActions(agents, injector, inject, Endpoint.PLATFORM_TYPE.MacOS, token);
-  }
-
-  private List<AgentAction<MdeAction>> getUnixActions(
-      List<Agent> agents,
-      Injector injector,
-      Inject inject,
-      Endpoint.PLATFORM_TYPE platform,
-      String token) {
-    List<AgentAction<MdeAction>> actions = new ArrayList<>();
-    for (Agent agent : agents) {
-      MdeAction action = new MdeAction();
-      action.setScriptName(mdeExecutorConfig.getUnixScriptName());
-      action.setCommandEncoded(getUnixCommand(platform, injector, inject, agent, token));
-      action.setAgent(agent);
-      actions.add(new AgentAction<>(agent, action));
-    }
-    return actions;
-  }
-
-  private String getUnixCommand(
-      Endpoint.PLATFORM_TYPE platform,
-      Injector injector,
-      Inject inject,
-      Agent agent,
-      String token) {
-    String command = IMPLANT_COMMAND.build(openAEVConfig, injector, inject, agent, platform, token);
-    // Self-clean stale implant/payload dirs (>24h) at the start of every inject (see Windows note).
-    command = UNIX_CLEAN_PAYLOADS_COMMAND + ";" + command;
-    return Base64.getEncoder().encodeToString(command.getBytes(StandardCharsets.UTF_8));
   }
 }
