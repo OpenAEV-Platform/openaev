@@ -28,6 +28,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.quartz.DisallowConcurrentExecution;
@@ -80,9 +81,17 @@ public class InjectsFinalizationJob implements Job {
     // inject's
     // injector contract: once that table is tenant-isolated, an unscoped merge cannot load it and
     // throws, which stops execute() before the phases below, for every tenant.
+    //
+    // The sweep selects in SQL only the injects with nothing left to collect, as ids: the injects
+    // that keep collecting, most of them on every run, are never loaded. The ones it returns are
+    // checked again below on the loaded entities before they are completed.
     Map<String, List<String>> collectingIdsByTenant =
         tenantScopedJobRunner.supplyAcrossTenants(
-            () -> idsByTenant(injectService.getExecutedAndNotFinished()));
+            () ->
+                idsByTenant(
+                    injectService.findFinishedCollections(),
+                    InjectRepository.InjectTenantRef::getTenantId,
+                    InjectRepository.InjectTenantRef::getId));
     collectingIdsByTenant.forEach(
         (tenantId, injectIds) ->
             tenantScopedJobRunner.runInTenant(
@@ -215,11 +224,14 @@ public class InjectsFinalizationJob implements Job {
   }
 
   private static Map<String, List<String>> idsByTenant(List<? extends TenantBase> rows) {
+    return idsByTenant(rows, row -> row.getTenant().getId(), TenantBase::getId);
+  }
+
+  private static <T> Map<String, List<String>> idsByTenant(
+      List<T> rows, Function<T, String> tenantId, Function<T, String> id) {
     Map<String, List<String>> idsByTenant = new LinkedHashMap<>();
-    for (TenantBase row : rows) {
-      idsByTenant
-          .computeIfAbsent(row.getTenant().getId(), key -> new ArrayList<>())
-          .add(row.getId());
+    for (T row : rows) {
+      idsByTenant.computeIfAbsent(tenantId.apply(row), key -> new ArrayList<>()).add(id.apply(row));
     }
     return idsByTenant;
   }
