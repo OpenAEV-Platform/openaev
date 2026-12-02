@@ -518,6 +518,8 @@
   "asset_tags": "タグ",
   "asset_type": "タイプ",
   "asset_url": "URL",
+  "asset-plural": "アセット",
+  "asset-singular": "アセット",
   "AssetGroup": "AssetGroup",
   "AssetGroups": "AssetGroups",
   "Assets": "アセット",
