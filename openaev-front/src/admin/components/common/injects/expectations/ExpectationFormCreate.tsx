@@ -14,7 +14,7 @@ import { type PlatformSettings } from '../../../../../utils/api-types';
 import { splitDuration } from '../../../../../utils/Time';
 import { type ExpectationInput, type ExpectationInputForm, SECURITY_PLATFORM_TYPES } from './Expectation';
 import { formProps, infoMessage } from './ExpectationFormUtils';
-import { isTechnicalExpectation } from './ExpectationUtils';
+import { hasSeveralDefinitions, isTechnicalExpectation } from './ExpectationUtils';
 import ExpectationGroupField from './field/ExpectationGroupField';
 import useExpectationExpirationTime from './useExpectationExpirationTime';
 
@@ -58,9 +58,15 @@ const ExpectationFormCreate: FunctionComponent<Props> = ({
   const { classes } = useStyles();
 
   const { settings }: { settings: PlatformSettings } = useHelper((helper: LoggedHelper) => ({ settings: helper.getPlatformSettings() }));
-  const availableTypes = Array.from(new Set(availableExpectations.map(e => e.expectation_type)));
-  const initialType = availableTypes[0] ?? 'MANUAL';
-  const [expectationType, setExpectationType] = useState<ExpectationInput['expectation_type']>(initialType);
+  // One choice per type, pre-filled from its definition, or one per definition when the contract declares
+  // several of a type (e.g. the phishing steps), so the exact one is re-added.
+  const choices = availableExpectations.filter((e, idx) => hasSeveralDefinitions(availableExpectations, e.expectation_type)
+    || availableExpectations.findIndex(other => other.expectation_type === e.expectation_type) === idx);
+  const choiceLabel = (choice: ExpectationInput) => (hasSeveralDefinitions(availableExpectations, choice.expectation_type)
+    ? `${t(choice.expectation_type)} - ${choice.expectation_name}`
+    : t(choice.expectation_type));
+  const initialType = choices[0]?.expectation_type ?? 'MANUAL';
+  const [choiceIndex, setChoiceIndex] = useState(0);
 
   const expectationExpirationTime = useExpectationExpirationTime(initialType);
 
@@ -72,8 +78,7 @@ const ExpectationFormCreate: FunctionComponent<Props> = ({
     }
   };
 
-  const computeValuesFromType = (type: string): ExpectationInputForm => {
-    const expectationDefinition = availableExpectations.find(pe => pe.expectation_type === type);
+  const computeValues = (expectationDefinition?: ExpectationInput): ExpectationInputForm => {
     if (expectationDefinition) {
       const expirationTime = splitDuration(expectationDefinition.expectation_expiration_time || 0);
       return {
@@ -94,10 +99,10 @@ const ExpectationFormCreate: FunctionComponent<Props> = ({
     }
     const expirationTime = splitDuration(expectationExpirationTime || 0);
     return {
-      expectation_type: expectationType,
+      expectation_type: initialType,
       expectation_name: '',
       expectation_description: '',
-      expectation_score: getExpectationDefaultScoreByType(expectationType),
+      expectation_score: getExpectationDefaultScoreByType(initialType),
       expectation_expectation_group: false,
       expectation_expected_security_platform_types: [],
       expiration_time_days: Number.parseInt(expirationTime.days, 10),
@@ -107,7 +112,7 @@ const ExpectationFormCreate: FunctionComponent<Props> = ({
     };
   };
 
-  const initialValues: ExpectationInputForm = computeValuesFromType(initialType);
+  const initialValues: ExpectationInputForm = computeValues(choices[0]);
 
   const {
     control,
@@ -129,9 +134,9 @@ const ExpectationFormCreate: FunctionComponent<Props> = ({
 
   useEffect(() => {
     if (watchType) {
-      reset(computeValuesFromType(watchType));
+      reset(computeValues(choices[choiceIndex]));
     }
-  }, [watchType, reset, availableExpectations]);
+  }, [watchType, choiceIndex, reset, availableExpectations]);
 
   useEffect(() => {
     if (!watchType && initialType) {
@@ -143,12 +148,12 @@ const ExpectationFormCreate: FunctionComponent<Props> = ({
     <form noValidate id="expectationForm" onSubmit={handleSubmitWithoutPropagation}>
       <div>
         <Select
-          value={expectationType}
+          value={String(choiceIndex)}
           onValueChange={(next) => {
-            // The options are built from availableTypes, so the value is always an expectation type.
-            const selectedType = next as ExpectationInput['expectation_type'];
-            setExpectationType(selectedType);
-            setValue('expectation_type', selectedType, { shouldValidate: true });
+            // The options are built from choices, so the value is always one of their indexes.
+            const nextIndex = Number(next);
+            setChoiceIndex(nextIndex);
+            setValue('expectation_type', choices[nextIndex].expectation_type, { shouldValidate: true });
           }}
           error={!!errors.expectation_type}
         >
@@ -157,7 +162,7 @@ const ExpectationFormCreate: FunctionComponent<Props> = ({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {availableTypes.map(type => (<SelectItem key={type} value={type}>{t(type)}</SelectItem>))}
+            {choices.map((choice, idx) => (<SelectItem key={`${choice.expectation_type}-${choice.expectation_name}`} value={String(idx)}>{choiceLabel(choice)}</SelectItem>))}
           </SelectContent>
         </Select>
       </div>
