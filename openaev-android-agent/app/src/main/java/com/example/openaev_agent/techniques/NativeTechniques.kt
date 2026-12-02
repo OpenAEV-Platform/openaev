@@ -28,7 +28,9 @@ object NativeTechniques {
             "discovery/notifications" -> DefenseSurface.notifications(context) to 0
             "evasion/sandbox" -> Evasion.sandbox(context) to 0
             "access/contacts" -> Access.contacts(context) to 0
+            "access/first-contact" -> Access.firstContactReport(context) to 0
             "access/sms" -> Access.sms(context) to 0
+            "access/last-sms" -> Access.lastSmsReport(context) to 0
             "access/notifications" -> Access.notificationAccess(context) to 0
             "detection/eicar" -> MalwareTest.dropEicar(context, injectId, agentId)
             else -> "Unknown technique marker: $SCHEME$path" to 2

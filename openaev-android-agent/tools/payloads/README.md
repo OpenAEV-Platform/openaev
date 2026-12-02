@@ -1,8 +1,9 @@
 # Android agent payloads
 
 Ready-to-create OpenAEV **Command** payloads for the Android agent, one per `oaev://` marker the
-agent implements. The repo keeps the request bodies here so they are reusable and versioned;
-nothing seeds them automatically (there is no payload datapack).
+agent implements. The `V20261203_Mobile_payloads` datapack seeds these payloads per tenant behind
+the `ANDROID_AGENT` flag; the request bodies are kept here too, reusable and versioned, for creating
+one by hand against a server where the datapack has not run.
 
 ## How a marker becomes a payload
 
@@ -32,13 +33,18 @@ ATT&CK Mobile techniques need.
 | `discovery-notifications.json` | `oaev://discovery/notifications` | Enabled notification listeners (surface) | T1517 Access Notifications |
 | `evasion-sandbox.json` | `oaev://evasion/sandbox` | Emulator / rooted / debuggable detection | T1633 Virtualization/Sandbox Evasion |
 | `access-contacts.json` | `oaev://access/contacts` | Contacts access — count only | T1636 Protected User Data |
+| `access-first-contact.json` | `oaev://access/first-contact` | First contact read in full (id, display name) | T1636 Protected User Data |
 | `access-sms.json` | `oaev://access/sms` | SMS inbox access — count only | T1636 Protected User Data |
+| `access-last-sms.json` | `oaev://access/last-sms` | Newest inbox SMS read in full (sender, body) | T1636 Protected User Data |
 | `access-notifications.json` | `oaev://access/notifications` | This app's notification-listener access | T1517 Access Notifications |
 | `eicar-detection.json` | `oaev://detection/eicar` | Drops the benign EICAR file for an MTD to detect | — (scanner test, see below) |
 
-The `access/*` techniques report a **count only** (never a contact, a message body or notification
-content) and say `not granted` when the permission is denied, so they prove capability without
-exfiltrating anything.
+The count-only techniques (`access/contacts`, `access/sms`, `access/notifications`) report a **count
+or an access status only** (never a contact, a message body or notification content) and say
+`not granted` when the permission is denied, so they prove capability without exfiltrating anything.
+`access/first-contact` and `access/last-sms` go further and **read the record in full** (contact id
+and name; SMS sender, timestamp and body) to demonstrate actual exfiltration — use them against test
+data only.
 
 The ATT&CK Mobile patterns above (T1418, T1422, T1426, T1633, T1417, T1517, T1636) are seeded per
 tenant by the `V20261202_Mobile_attack_patterns` datapack behind the `ANDROID_AGENT` flag.

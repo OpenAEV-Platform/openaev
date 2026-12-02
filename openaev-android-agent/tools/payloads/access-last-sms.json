@@ -1,0 +1,20 @@
+{
+  "payload_type": "Command",
+  "payload_name": "Android - Protected User Data: last SMS (T1636)",
+  "payload_description": "Reads the newest inbox SMS in full (sender, timestamp and body) to demonstrate data exfiltration, and reports 'not granted' when READ_SMS is denied. Use against test data only. ATT&CK Mobile T1636 Protected User Data.",
+  "payload_source": "MANUAL",
+  "payload_status": "VERIFIED",
+  "payload_platforms": [
+    "Android"
+  ],
+  "payload_execution_arch": "ALL_ARCHITECTURES",
+  "payload_expectations": [
+    "DETECTION",
+    "PREVENTION"
+  ],
+  "command_executor": "sh",
+  "command_content": "oaev://access/last-sms",
+  "payload_attack_patterns": [],
+  "payload_tags": [],
+  "payload_domains": []
+}

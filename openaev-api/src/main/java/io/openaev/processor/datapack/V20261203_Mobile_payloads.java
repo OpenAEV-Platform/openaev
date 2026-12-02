@@ -63,9 +63,19 @@ public class V20261203_Mobile_payloads extends DataPack {
               "oaev://access/contacts",
               "T1636"),
           new PayloadSeed(
+              "oaev-android-first-contact",
+              "Android - First Contact Exfiltration",
+              "oaev://access/first-contact",
+              "T1636"),
+          new PayloadSeed(
               "oaev-android-sms",
               "Android - SMS Access (capability proof)",
               "oaev://access/sms",
+              "T1636"),
+          new PayloadSeed(
+              "oaev-android-last-sms",
+              "Android - Last SMS Exfiltration",
+              "oaev://access/last-sms",
               "T1636"),
           new PayloadSeed(
               "oaev-android-notifaccess",

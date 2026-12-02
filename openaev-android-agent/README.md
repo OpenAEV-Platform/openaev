@@ -82,13 +82,18 @@ tagged with its ATT&CK Mobile technique.
 | `oaev://discovery/notifications` | Enabled notification listeners (surface) | T1517 Access Notifications |
 | `oaev://evasion/sandbox` | Emulator / rooted / debuggable detection | T1633 Virtualization/Sandbox Evasion |
 | `oaev://access/contacts` | Contacts access — **count only** | T1636 Protected User Data |
+| `oaev://access/first-contact` | First contact read in full (id, display name) | T1636 Protected User Data |
 | `oaev://access/sms` | SMS inbox access — **count only** | T1636 Protected User Data |
+| `oaev://access/last-sms` | Newest inbox SMS read in full (sender, body) | T1636 Protected User Data |
 | `oaev://access/notifications` | This app's notification-listener access | T1517 Access Notifications |
 | `oaev://detection/eicar` | Drops the benign EICAR test file for an MTD to detect | — (scanner test) |
 
-The `access/*` techniques report a **count only** (never a contact, a message body or notification
-content) and say `not granted` when the permission is denied, so they prove capability without
-exfiltrating anything.
+The count-only techniques (`access/contacts`, `access/sms`, `access/notifications`) report a **count
+or an access status only** (never a contact, a message body or notification content) and say
+`not granted` when the permission is denied, so they prove capability without exfiltrating anything.
+The `access/first-contact` and `access/last-sms` techniques go further and **read the record in
+full** (contact id and name; SMS sender, timestamp and body) to demonstrate actual data exfiltration
+— use them against test data only.
 
 `oaev://detection/eicar` drops the industry-standard EICAR anti-malware test file (benign) into
 Downloads, named after the implant signature `oaev-implant-<injectId>-agent-<agentId>` so an MTD's

@@ -1,0 +1,20 @@
+{
+  "payload_type": "Command",
+  "payload_name": "Android - Protected User Data: first contact (T1636)",
+  "payload_description": "Reads the first contact in full (id and display name) to demonstrate data exfiltration, and reports 'not granted' when READ_CONTACTS is denied. Use against test data only. ATT&CK Mobile T1636 Protected User Data.",
+  "payload_source": "MANUAL",
+  "payload_status": "VERIFIED",
+  "payload_platforms": [
+    "Android"
+  ],
+  "payload_execution_arch": "ALL_ARCHITECTURES",
+  "payload_expectations": [
+    "DETECTION",
+    "PREVENTION"
+  ],
+  "command_executor": "sh",
+  "command_content": "oaev://access/first-contact",
+  "payload_attack_patterns": [],
+  "payload_tags": [],
+  "payload_domains": []
+}
