@@ -44,11 +44,6 @@ class PrivilegeEscalationValidatorTest {
     return user;
   }
 
-  /**
-   * Backs both {@code TenantGroupService.addGrant} and {@code .removeGrant}: both resolve to this
-   * one static check, under the same {@code permissionService.inTenant(tenantId, ...)} wrapper, so
-   * exercising the guard here covers granting and revoking alike.
-   */
   @Nested
   @DisplayName("assertCanAssignGrant")
   class AssertCanAssignGrant {
@@ -114,6 +109,25 @@ class PrivilegeEscalationValidatorTest {
                   PrivilegeEscalationValidator.assertCanAssignGrant(
                       user, GRANT_TYPE.OBSERVER, RESOURCE_ID))
           .isInstanceOf(PrivilegeGrantException.class);
+    }
+
+    @Test
+    @DisplayName(
+        "given_userHoldingAnEqualOrHigherPriorityGrant_should_notThrow_whenAssigningALowerGrant")
+    void given_userHoldingAnEqualOrHigherPriorityGrant_should_notThrow_whenAssigningALowerGrant() {
+      // Arrange: a normal user's only way through is holding a grant of at least the one assigned
+      TenantContext.setCurrentTenant(TENANT_ID);
+      Grant ownGrant = new Grant();
+      ownGrant.setName(GRANT_TYPE.LAUNCHER);
+      ownGrant.setResourceId(RESOURCE_ID);
+      User user = userInGroup(TENANT_ID, Set.of(), List.of(ownGrant));
+
+      // Act / Assert
+      assertThatCode(
+              () ->
+                  PrivilegeEscalationValidator.assertCanAssignGrant(
+                      user, GRANT_TYPE.OBSERVER, RESOURCE_ID))
+          .doesNotThrowAnyException();
     }
 
     @Test
