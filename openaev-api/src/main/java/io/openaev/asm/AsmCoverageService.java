@@ -9,6 +9,7 @@ import io.openaev.rest.inject.service.InjectAssistantService;
 import io.openaev.rest.injector_contract.InjectorContractService;
 import io.openaev.rest.scenario.form.ScenarioInput;
 import io.openaev.rest.vulnerability.service.VulnerabilityService;
+import io.openaev.service.AssetService;
 import io.openaev.service.scenario.ScenarioService;
 import jakarta.validation.constraints.NotBlank;
 import java.util.*;
@@ -21,15 +22,26 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class AsmCoverageService {
   private static final List<AsmFindingType> supportedTypes = List.of(AsmFindingType.CVE);
+  private final AssetService assetService;
   private final VulnerabilityService vulnerabilityService;
   private final ScenarioService scenarioService;
   private final InjectAssistantService injectAssistantService;
-  private final InjectorContractService injectorContractService;
 
   @Transactional
-  public List<Inject> coverAsmFindingsForTarget(
-      @NotBlank String tenantId, Endpoint target, List<AsmFinding> asmFindings) {
-    List<Inject> injects = new ArrayList<>();
+  public Scenario coverAsmFindingsForTarget(@NotBlank String tenantId, String assetId) {
+    Asset asset = assetService.asset(assetId);
+    return coverAsmFindingsForTarget(tenantId, asset);
+  }
+
+  @Transactional
+  public Scenario coverAsmFindingsForTarget(@NotBlank String tenantId, Asset target) {
+    return coverAsmFindingsForTarget(tenantId, target, target.getAsmFindings());
+  }
+
+  @Transactional
+  public Scenario coverAsmFindingsForTarget(
+      @NotBlank String tenantId, Asset target, List<AsmFinding> asmFindings) {
+    Set<Inject> injects = new HashSet<>();
     Scenario scenario = scenarioService.createScenario(tenantId, initialiseScenarioInput(target));
     for (AsmFindingType type : supportedTypes) {
       switch (type) {
@@ -43,10 +55,14 @@ public class AsmCoverageService {
                     getPlaceholderContract(tenantId)));
       }
     }
-    return injects;
+    scenario.setInjects(injects);
+    return scenarioService.createScenario(scenario);
   }
 
   private Set<Vulnerability> resolveVulnerabilities(List<AsmFinding> findings) {
+    if (findings == null) {
+      return Set.of();
+    }
     return vulnerabilityService.getVulnerabilitiesByExternalIds(
         findings.stream().map(AsmFinding::getExternalId).collect(Collectors.toSet()));
   }
@@ -56,6 +72,8 @@ public class AsmCoverageService {
         .injectorContractByIdInTenant(ManualContract.MANUAL_DEFAULT, tenantId)
         .orElseThrow(() -> new ElementNotFoundException("Threat arsenal item not found"));
   }
+
+  private final InjectorContractService injectorContractService;
 
   private ScenarioInput initialiseScenarioInput(Asset target) {
     return ScenarioInput.builder()

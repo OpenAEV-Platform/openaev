@@ -44,8 +44,8 @@ public class AsmCoverageServiceTest extends IntegrationTest {
             .withAsmFinding(asmFindingWrapper)
             .persist();
     VulnerabilityComposer.Composer vulnWrapper =
-        vulnerabilityComposer
-            .forVulnerability(VulnerabilityFixture.createVulnerabilityInput(vulnId));
+        vulnerabilityComposer.forVulnerability(
+            VulnerabilityFixture.createVulnerabilityInput(vulnId));
 
     // ensure there is a contract for vuln
     injectorContractComposer
@@ -57,10 +57,10 @@ public class AsmCoverageServiceTest extends IntegrationTest {
     entityManager.flush();
     entityManager.clear();
 
-    List<Inject> injects =
+    Scenario scenario =
         asmCoverageService.coverAsmFindingsForTarget(
             Tenant.DEFAULT_TENANT_UUID, endpointWrapper.get(), List.of(asmFindingWrapper.get()));
 
-    assertThat(injects).isNotEmpty();
+    assertThat(scenario.getInjects()).isNotEmpty();
   }
 }
