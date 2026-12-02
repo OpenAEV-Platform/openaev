@@ -13,6 +13,7 @@ import io.openaev.rest.helper.RestBehavior;
 import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.PermissionService;
 import io.openaev.service.UserService;
+import io.openaev.utils.TxCtxScopeUtils;
 import io.openaev.xtm.counterpart.form.CounterpartLookupInput;
 import io.openaev.xtm.counterpart.form.CounterpartOutput;
 import io.openaev.xtm.counterpart.form.LocalObjectOutput;
@@ -60,6 +61,11 @@ public class CounterpartApi extends RestBehavior {
   @AccessControl(skipRBAC = true)
   @Operation(summary = "List the XTM products this tenant is connected to")
   public List<XtmConnectionOutput> connections(TxCtx ctx, @PathVariable String tenantId) {
+    // The connections come from configuration, not from a scoped table: a caller whose scope does
+    // not hold the tenant, such as a caller of no tenant, gets none.
+    if (!TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx).contains(tenantId)) {
+      return List.of();
+    }
     return counterpartService.connections(tenantId).stream()
         .map(XtmConnectionOutput::from)
         .toList();

@@ -5,6 +5,7 @@ import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.LogExecutionTime;
+import io.openaev.config.OpenToCallerOfNoTenant;
 import io.openaev.context.TxCtx;
 import io.openaev.service.utils.BulkOperationMonitor;
 import io.openaev.service.utils.BulkOperationMonitor.BulkOperation;
@@ -44,6 +45,7 @@ public class BulkOperationApi {
   // Scoped to the caller's own operations and exposes only aggregate counts and entity labels,
   // never entity data: no per-resource RBAC applies.
   @AccessControl(skipRBAC = true)
+  @OpenToCallerOfNoTenant
   public List<BulkOperation> bulkOperations(TxCtx ctx) {
     Set<String> tenantIds = TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
     // Fail-closed: no resolved tenant scope means no access, same convention as every other

@@ -21,6 +21,10 @@ import org.springframework.web.servlet.HandlerInterceptor;
  * sets no tenant on the thread: a handler takes the tenant of its request from the {@code TxCtx}
  * argument the resolver builds.
  *
+ * <p>A caller of no tenant passes only on an open handler ({@code skipRBAC}) that carries {@link
+ * OpenToCallerOfNoTenant} itself. Every other handler needs a caller who belongs to the tenant of
+ * the path.
+ *
  * <p>The membership check is skipped for endpoints operating on the tenant resource itself (i.e.
  * annotated with {@code @AccessControl(resourceType = TENANT)}, such as tenant
  * update/delete/reactivate). For those, the {@code tenantId} is the managed target rather than a
@@ -51,12 +55,24 @@ public class TenantInterceptor implements HandlerInterceptor {
                   && !ANONYMOUS_USER.equals(authentication.getPrincipal())) {
                 OpenAEVPrincipal principal = (OpenAEVPrincipal) authentication.getPrincipal();
                 if (!tenantMembershipCacheManager.existsByUserIdAndTenantId(
-                    principal.getId(), tenantId)) {
+                        principal.getId(), tenantId)
+                    && !isOpenRouteOfCallerWithoutTenant(handler, principal)) {
                   throw new TenantAccessDeniedException(tenantId);
                 }
               }
             });
     return true;
+  }
+
+  private boolean isOpenRouteOfCallerWithoutTenant(Object handler, OpenAEVPrincipal principal) {
+    if (!(handler instanceof HandlerMethod handlerMethod)) {
+      return false;
+    }
+    AccessControl accessControl = handlerMethod.getMethodAnnotation(AccessControl.class);
+    return accessControl != null
+        && accessControl.skipRBAC()
+        && handlerMethod.getMethod().isAnnotationPresent(OpenToCallerOfNoTenant.class)
+        && tenantMembershipCacheManager.findTenantIdsByUserId(principal.getId()).isEmpty();
   }
 
   /**
