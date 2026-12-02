@@ -51,7 +51,8 @@ const AtomicTestingHeaderActions = ({ injectResultOverview, setInjectResultOverv
   // LAB preview feature: the launch and relaunch dialog offers to run on lab or
   // disposable VMs; without the flag, the dialog is the one of today.
   const isLabEnabled = isFeatureEnabled('LAB');
-  const labRunChoice = useLabRunChoice(injectResultOverview.inject_id);
+  const payloadPlatforms = injectResultOverview.inject_injector_contract?.injector_contract_platforms ?? [];
+  const labRunChoice = useLabRunChoice(injectResultOverview.inject_id, payloadPlatforms);
 
   const [edition, setEdition] = useState(false);
   const [openDialog, setOpenDialog] = useState(false);
@@ -291,7 +292,7 @@ const AtomicTestingHeaderActions = ({ injectResultOverview, setInjectResultOverv
           {isLabEnabled && (
             <AtomicTestingRunOnChoice
               choice={labRunChoice}
-              payloadPlatforms={injectResultOverviewOutput.inject_injector_contract?.injector_contract_platforms ?? []}
+              payloadPlatforms={payloadPlatforms}
             />
           )}
         </DialogContent>

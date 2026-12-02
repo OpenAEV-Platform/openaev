@@ -8653,6 +8653,8 @@ export interface LabDisposableOutput {
   )[];
   /** @format int32 */
   lab_disposable_running_vms?: number;
+  /** Why the platform's machine cannot create VMs; null when it can */
+  lab_disposable_unavailable_reason?: string;
 }
 
 export interface LabRunCreateInput {
@@ -8683,6 +8685,53 @@ export interface LabRunOutput {
     | "DONE"
     | "FAILED";
   lab_run_vms: string[];
+}
+
+export interface LabVmInstallInput {
+  /**
+   * The description of the endpoint
+   * @minLength 0
+   * @maxLength 2000
+   */
+  lab_vm_description?: string;
+  /**
+   * What the endpoint of the VM is called
+   * @minLength 0
+   * @maxLength 255
+   */
+  lab_vm_name: string;
+  /**
+   * The provider the person picked, a label: the VM always runs on the lab provider
+   * @minLength 0
+   * @maxLength 50
+   */
+  lab_vm_provider: string;
+  /** Tags of the endpoint, next to lab */
+  lab_vm_tag_ids: string[];
+  /**
+   * The image of the VM marketplace the VM stands for
+   * @minLength 0
+   * @maxLength 255
+   */
+  lab_vm_template: string;
+}
+
+export interface LabVmInstallOutput {
+  /** The endpoint of the VM, once its agent has registered */
+  lab_vm_install_endpoint_id?: string;
+  /** Why the installation failed */
+  lab_vm_install_error?: string;
+  /**
+   * The VM name, its hostname once the agent has registered
+   * @minLength 1
+   */
+  lab_vm_install_name: string;
+  lab_vm_install_status:
+    | "CREATING"
+    | "INSTALLING"
+    | "WAITING_AGENT"
+    | "READY"
+    | "FAILED";
 }
 
 export interface LabVmOutput {

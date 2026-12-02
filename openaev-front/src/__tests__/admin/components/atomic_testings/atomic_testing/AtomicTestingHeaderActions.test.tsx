@@ -23,9 +23,27 @@ const actions = vi.hoisted(() => ({
 }));
 const navigate = vi.hoisted(() => vi.fn());
 const featureEnabled = vi.hoisted(() => vi.fn((_feature: string) => false));
+const JUICE_SHOP = {
+  id: 'owasp-juice-shop',
+  name: 'OWASP Juice Shop',
+  category: 'Web application',
+  platforms: ['Linux'],
+};
+const GOAD = {
+  id: 'goad',
+  name: 'GOAD (Game of Active Directory)',
+  category: 'Active Directory',
+  platforms: ['Windows'],
+};
+const availableLabVms = vi.hoisted(() => vi.fn((): object[] => []));
 
 vi.mock('../../../../../actions/atomic_testings/atomic-testing-actions', () => actions);
 vi.mock('../../../../../actions/Application', () => ({ fetchMe: () => 'fetchMe' }));
+vi.mock('../../../../../admin/components/assets/vms/labVmCatalog', () => ({
+  get LAB_VMS() {
+    return availableLabVms();
+  },
+}));
 vi.mock('../../../../../utils/hooks', () => ({ useAppDispatch: () => () => Promise.resolve() }));
 vi.mock('../../../../../utils/hooks/useEnterpriseEdition', () => ({ default: () => ({ setEEFeatureDetectedInfo: vi.fn() }) }));
 vi.mock('../../../../../utils/utils', () => ({ isFeatureEnabled: (feature: string) => featureEnabled(feature) }));
@@ -96,10 +114,18 @@ const renderActions = (launched = false) => render(
 
 const confirmButton = () => screen.getByRole('button', { name: 'Confirm' });
 
+const pickCatalogVm = async (name: string) => {
+  fireEvent.keyDown(screen.getByRole('combobox', { name: 'VM of the catalog' }), { key: 'ArrowDown' });
+  await screen.findByRole('listbox');
+  fireEvent.click(screen.getByRole('option', { name }));
+  await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+};
+
 describe('AtomicTestingHeaderActions launch dialog', () => {
   beforeEach(() => {
     actions.fetchAtomicTestingExpectationsDrift.mockResolvedValue({ data: { drift_detected: false } });
     actions.fetchAtomicTestingLabVms.mockResolvedValue({ data: labVms() });
+    availableLabVms.mockReturnValue([JUICE_SHOP, GOAD]);
     actions.launchAtomicTesting.mockResolvedValue({ data: atomicTesting(true) });
     actions.createAtomicTestingLabRun.mockResolvedValue({
       data: {
@@ -168,8 +194,28 @@ describe('AtomicTestingHeaderActions launch dialog', () => {
       expect(actions.createAtomicTestingLabRun).not.toHaveBeenCalled();
     });
 
-    it('given_disposableVms_should_showTheWarningAndTheQuota', async () => {
+    it('given_disposableVms_should_showTheQuotaAndAskForAVmOfTheCatalogOfThePayloadPlatforms', async () => {
       // Arrange
+      renderActions();
+      fireEvent.click(screen.getByRole('button', { name: 'Launch now' }));
+      fireEvent.click(screen.getByRole('radio', { name: 'Disposable dry-run VM' }));
+      expect(screen.getByText('This option creates the VMs on the spot and deletes them at the end of the run, keeping their endpoint traces.')).toBeInTheDocument();
+      expect(await screen.findByText('1 VM (Linux). 0 of 3 lab VMs running.')).toBeInTheDocument();
+      expect(confirmButton()).toBeDisabled();
+
+      // Act
+      fireEvent.keyDown(screen.getByRole('combobox', { name: 'VM of the catalog' }), { key: 'ArrowDown' });
+      const options = (await screen.findAllByRole('option')).map(option => option.textContent);
+      fireEvent.click(screen.getByRole('option', { name: JUICE_SHOP.name }));
+
+      // Assert
+      expect(options).toEqual([JUICE_SHOP.name]);
+      await waitFor(() => expect(confirmButton()).toBeEnabled());
+    });
+
+    it('given_noVmOfTheCatalogForThePayloadPlatforms_should_sayItAndStillOfferTheDryRun', async () => {
+      // Arrange
+      availableLabVms.mockReturnValue([GOAD]);
       renderActions();
       fireEvent.click(screen.getByRole('button', { name: 'Launch now' }));
 
@@ -177,9 +223,9 @@ describe('AtomicTestingHeaderActions launch dialog', () => {
       fireEvent.click(screen.getByRole('radio', { name: 'Disposable dry-run VM' }));
 
       // Assert
-      expect(screen.getByText('This option creates the VMs on the spot and deletes them at the end of the run, keeping their endpoint traces.')).toBeInTheDocument();
-      expect(await screen.findByText('1 VM (Linux). 0 of 3 lab VMs running.')).toBeInTheDocument();
-      expect(confirmButton()).toBeEnabled();
+      expect(screen.getByText('No available VM of the catalog matches the platforms of this payload.')).toBeInTheDocument();
+      expect(screen.queryByRole('combobox', { name: 'VM of the catalog' })).not.toBeInTheDocument();
+      await waitFor(() => expect(confirmButton()).toBeEnabled());
     });
 
     it.each([
@@ -283,6 +329,7 @@ describe('AtomicTestingHeaderActions launch dialog', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Launch now' }));
       fireEvent.click(screen.getByRole('radio', { name: 'Disposable dry-run VM' }));
       await screen.findByText('1 VM (Linux). 0 of 3 lab VMs running.');
+      await pickCatalogVm(JUICE_SHOP.name);
 
       // Act
       fireEvent.click(confirmButton());

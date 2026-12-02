@@ -141,8 +141,8 @@ const LabVmsTab = ({ tab }: Props) => {
                 to: VMS_BASE_URL,
               },
               {
-                id: 'not-installed',
-                label: t('Not installed'),
+                id: 'available',
+                label: t('Available'),
                 value: lab.available.length,
                 icon: 'download',
                 to: `${VMS_BASE_URL}/available`,

@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import { fetchAtomicTestingLabVms } from '../../../../actions/atomic_testings/atomic-testing-actions';
 import type { LabRunCreateInput, LabVmsOutput } from '../../../../utils/api-types';
+import { LAB_VMS } from '../../assets/vms/labVmCatalog';
 
 export type RunOn = 'REAL_ASSETS' | NonNullable<LabRunCreateInput['lab_run_mode']>;
 
@@ -10,11 +11,14 @@ export const RUN_ON_VALUES: RunOn[] = ['REAL_ASSETS', 'LAB_VMS', 'DISPOSABLE_VMS
 // The "Run on" choice of the launch and relaunch dialog (LAB preview feature):
 // the real assets (today's launch), lab VMs picked by the user, or disposable VMs
 // created for the run. The lab VMs and the quota are fetched on the first lab choice.
-const useLabRunChoice = (atomicTestingId: string) => {
+// Hackathon mockup: a dry run also picks a VM of the catalog (Assets > VMs, Available tab) of the payload's
+// platforms. The pick is front-only: it is not sent, and the VM stays a blank Ubuntu.
+const useLabRunChoice = (atomicTestingId: string, payloadPlatforms: string[]) => {
   const [runOn, setRunOn] = useState<RunOn>('REAL_ASSETS');
   const [labVms, setLabVms] = useState<LabVmsOutput | null>(null);
   const [loading, setLoading] = useState(false);
   const [pickedVmIds, setPickedVmIds] = useState<string[]>([]);
+  const [catalogVmId, setCatalogVmId] = useState<string | null>(null);
 
   const loadLabVms = () => {
     setLoading(true);
@@ -41,8 +45,10 @@ const useLabRunChoice = (atomicTestingId: string) => {
     setRunOn('REAL_ASSETS');
     setLabVms(null);
     setPickedVmIds([]);
+    setCatalogVmId(null);
   };
 
+  const catalogVms = LAB_VMS.filter(vm => vm.platforms.some(platform => payloadPlatforms.includes(platform)));
   const disposablePlatforms = labVms?.lab_disposable?.lab_disposable_platforms ?? [];
   const runningVms = labVms?.lab_disposable?.lab_disposable_running_vms ?? 0;
   const maxVms = labVms?.lab_disposable?.lab_disposable_max_vms ?? 0;
@@ -54,7 +60,8 @@ const useLabRunChoice = (atomicTestingId: string) => {
   if (runOn === 'LAB_VMS') {
     ready = pickedVmIds.length > 0;
   } else if (runOn === 'DISPOSABLE_VMS') {
-    ready = labVms !== null && !unavailableReason && disposablePlatforms.length > 0 && !quotaExceeded;
+    ready = labVms !== null && !unavailableReason && disposablePlatforms.length > 0 && !quotaExceeded
+      && (catalogVms.length === 0 || catalogVmId !== null);
   }
 
   const toInput = (relaunch: boolean): LabRunCreateInput => ({
@@ -75,6 +82,9 @@ const useLabRunChoice = (atomicTestingId: string) => {
     maxVms,
     quotaExceeded,
     unavailableReason,
+    catalogVms,
+    catalogVmId,
+    setCatalogVmId,
     ready,
     reset,
     toInput,

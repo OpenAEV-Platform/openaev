@@ -1,4 +1,17 @@
-import { Checkbox, Radio, RadioGroup, Spinner, Text } from '@filigran/design-system';
+import {
+  Checkbox,
+  Combobox,
+  ComboboxContent,
+  ComboboxControls,
+  ComboboxField,
+  ComboboxInput,
+  ComboboxLabel,
+  ComboboxTrigger,
+  Radio,
+  RadioGroup,
+  Spinner,
+  Text,
+} from '@filigran/design-system';
 import { Alert } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { type CSSProperties } from 'react';
@@ -150,6 +163,36 @@ const AtomicTestingRunOnChoice = ({ choice, payloadPlatforms }: Props) => {
     );
   };
 
+  const renderCatalogVm = () => {
+    if (choice.catalogVms.length === 0) {
+      return (
+        <Text variant="content-compact" className="text-default-secondary">
+          {t('No available VM of the catalog matches the platforms of this payload.')}
+        </Text>
+      );
+    }
+    return (
+      <Combobox
+        options={choice.catalogVms}
+        groupBy={vm => vm.category}
+        value={choice.catalogVms.find(vm => vm.id === choice.catalogVmId) ?? null}
+        onValueChange={value => choice.setCatalogVmId((value as { id: string } | null)?.id ?? null)}
+        getOptionLabel={vm => vm.name}
+        isOptionEqualToValue={(vm, value) => vm.id === value.id}
+        required
+      >
+        <ComboboxLabel>{t('VM of the catalog')}</ComboboxLabel>
+        <ComboboxField>
+          <ComboboxInput />
+          <ComboboxControls>
+            <ComboboxTrigger />
+          </ComboboxControls>
+        </ComboboxField>
+        <ComboboxContent />
+      </Combobox>
+    );
+  };
+
   return (
     <RadioGroup
       aria-label={t('Run on')}
@@ -172,6 +215,7 @@ const AtomicTestingRunOnChoice = ({ choice, payloadPlatforms }: Props) => {
             <Alert severity="warning">
               {t('This option creates the VMs on the spot and deletes them at the end of the run, keeping their endpoint traces.')}
             </Alert>
+            {renderCatalogVm()}
             {renderDisposable()}
           </div>
         )}
