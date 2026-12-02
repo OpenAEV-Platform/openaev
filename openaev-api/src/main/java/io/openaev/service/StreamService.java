@@ -27,13 +27,14 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.hibernate.Hibernate;
@@ -55,9 +56,19 @@ public class StreamService {
   public static final String EVENT_TYPE_ATTACK_PATH_VERSION = "attack-path-version";
   public static final String X_ACCEL_BUFFERING = "X-Accel-Buffering";
 
+  /**
+   * Most streams one session keeps open. A browser shares one stream per tenant across its tabs, so
+   * a session needs only a few; the cap bounds the streams whose client left without the server
+   * seeing it (half-open connection), which would otherwise go through every event's checks.
+   */
+  public static final int MAX_STREAMS_PER_SESSION = 10;
+
   // Mutated from several threads: SSE connect (request thread), disconnect (reactor
   // onDispose) and iteration in the @Async broadcast path, so it must be concurrent.
   private final Map<String, StreamConsumer> consumers = new ConcurrentHashMap<>();
+
+  // Orders the streams of a session, so the cap closes the oldest first.
+  private final AtomicLong streamSequence = new AtomicLong();
 
   // Short-lived per-principal user cache for the broadcast path. listenDatabaseUpdate
   // runs for EVERY database mutation and fans out to EVERY connected consumer; reloading
@@ -723,12 +734,38 @@ public class StreamService {
           StreamConsumer consumer = new StreamConsumer(currentUser(), tenantId, fluxSinkConsumer);
           // One key per stream, not per session: the tabs of a browser share one session cookie,
           // and a stream keyed by session alone would replace the one another tab still reads.
-          String key = sessionId + "/" + UUID.randomUUID();
-          consumers.put(key, consumer);
+          String key = sessionId + "/" + streamSequence.incrementAndGet();
           // The stream never ends on its own: a client leaving cancels it instead of terminating
           // it, so the cleanup must run on dispose (cancel, complete or error).
           fluxSinkConsumer.onDispose(() -> removeConsumer(key, consumer));
+          consumers.put(key, consumer);
+          closeOldestStreamsBeyondCap(sessionId);
         });
+  }
+
+  /**
+   * Completes the oldest streams of a session beyond {@link #MAX_STREAMS_PER_SESSION}. Completing
+   * runs their cleanup; a client still reading one reconnects on its own.
+   */
+  private void closeOldestStreamsBeyondCap(String sessionId) {
+    List<Map.Entry<String, StreamConsumer>> streams =
+        consumers.entrySet().stream()
+            .filter(entry -> sessionId.equals(sessionOf(entry.getKey())))
+            .sorted(Comparator.comparingLong(entry -> sequenceOf(entry.getKey())))
+            .toList();
+    for (int i = 0; i < streams.size() - MAX_STREAMS_PER_SESSION; i++) {
+      streams.get(i).getValue().fluxSink().complete();
+    }
+  }
+
+  // Null for a key not made by makeDataFlux, so it is never counted against a session.
+  private static String sessionOf(String key) {
+    int separator = key.lastIndexOf('/');
+    return separator < 0 ? null : key.substring(0, separator);
+  }
+
+  private static long sequenceOf(String key) {
+    return Long.parseLong(key.substring(key.lastIndexOf('/') + 1));
   }
 
   private void removeConsumer(String key, StreamConsumer consumer) {

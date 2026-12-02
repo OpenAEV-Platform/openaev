@@ -13,8 +13,10 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -128,6 +130,48 @@ class StreamApiDisconnectTest extends IntegrationTest {
       // Assert
       assertThat(consumersOf(sessionId)).hasSize(1);
       secondTab.dispose();
+      assertThat(consumersOf(sessionId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Closing the newer stream of a session keeps the older one")
+    void given_newerStreamClosed_should_keepTheOlderStream() {
+      // Arrange
+      String sessionId = "tabs-newer-" + System.nanoTime();
+      Disposable olderTab =
+          streamService.makeDataFlux(sessionId, Tenant.DEFAULT_TENANT_UUID).subscribe();
+      Disposable newerTab =
+          streamService.makeDataFlux(sessionId, Tenant.DEFAULT_TENANT_UUID).subscribe();
+
+      // Act
+      newerTab.dispose();
+
+      // Assert
+      assertThat(consumersOf(sessionId)).hasSize(1);
+      olderTab.dispose();
+      assertThat(consumersOf(sessionId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Opening more streams than the cap closes the oldest ones of the session")
+    void given_moreStreamsThanTheCap_should_closeTheOldest() {
+      // Arrange
+      String sessionId = "tabs-cap-" + System.nanoTime();
+      AtomicBoolean oldestClosed = new AtomicBoolean();
+      streamService
+          .makeDataFlux(sessionId, Tenant.DEFAULT_TENANT_UUID)
+          .subscribe(event -> {}, error -> {}, () -> oldestClosed.set(true));
+      List<Disposable> newer = new ArrayList<>();
+
+      // Act
+      for (int i = 0; i < StreamService.MAX_STREAMS_PER_SESSION; i++) {
+        newer.add(streamService.makeDataFlux(sessionId, Tenant.DEFAULT_TENANT_UUID).subscribe());
+      }
+
+      // Assert
+      assertThat(oldestClosed).isTrue();
+      assertThat(consumersOf(sessionId)).hasSize(StreamService.MAX_STREAMS_PER_SESSION);
+      newer.forEach(Disposable::dispose);
       assertThat(consumersOf(sessionId)).isEmpty();
     }
   }
