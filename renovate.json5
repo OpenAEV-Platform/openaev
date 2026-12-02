@@ -454,9 +454,12 @@
             groupName: null,
         },
         {
-            description: '@uiw/react-md-editor keeps its own PR: 4.2.x fails to load in the front tests, so it would hold the front batch',
+            description: 'Front dependencies whose last update broke the front tests keep their own PR, so they do not hold the front batch',
             matchDepNames: [
+                // 4.2.x fails to load in the front unit tests
                 '@uiw/react-md-editor',
+                // 7.92.0: the second Threat Arsenal argument never shows up in the E2E tests
+                'react-hook-form',
             ],
             groupName: null,
         },
