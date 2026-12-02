@@ -1031,10 +1031,16 @@ public class InjectService {
 
   public void setInjectAssets(final Inject inject, List<Asset> assets) {
     if (this.canApplyTargetType(inject, TargetType.ASSETS)) {
+      inject.setContent(setTargetSelector(inject.getContent(), "assets"));
       inject.setAssets(assets);
     } else {
       log.warn("Injector contract does not support assigning of Assets.");
     }
+  }
+
+  private ObjectNode setTargetSelector(ObjectNode original, String selectorValue) {
+    original.put("target_selector", selectorValue);
+    return original;
   }
 
   /**

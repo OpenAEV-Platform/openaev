@@ -426,7 +426,7 @@ public class InjectAssistantService {
       Vulnerability vulnerability,
       Map<AssetGroup, List<Endpoint>> assetGroupListMap,
       String tenantId) {
-    List<VulnerabilityAffectedProduct> products = vulnerability.getAffectedProducts();
+    List<VulnerabilityAffectedProduct> products = null;
     if (products == null || products.isEmpty()) {
       return Set.of();
     }
