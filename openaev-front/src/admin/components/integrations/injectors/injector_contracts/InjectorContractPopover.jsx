@@ -8,24 +8,27 @@ import { deleteInjectorContract, updateInjectorContract, updateInjectorContractM
 import Drawer from '../../../../../components/common/Drawer';
 import Transition from '../../../../../components/common/Transition';
 import { useFormatter } from '../../../../../components/i18n';
-import { useHelper } from '../../../../../store';
 import { attackPatternOptions } from '../../../../../utils/Option';
 import { Can } from '../../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../../utils/permissions/types';
 import InjectorContractCustomForm from './InjectorContractCustomForm';
 import InjectorContractForm from './InjectorContractForm';
 
-const InjectorContractPopover = ({ injectorContract, onUpdate, onDelete, canDelete = true, canEditCustomForm = true }) => {
+const InjectorContractPopover = ({
+  injectorContract,
+  onUpdate,
+  onDelete,
+  attackPatternsMap,
+  killChainPhasesMap,
+  domains,
+  canDelete = true,
+  canEditCustomForm = true,
+}) => {
   const [openDelete, setOpenDelete] = useState(false);
   const [openEdit, setOpenEdit] = useState(false);
   const [anchorEl, setAnchorEl] = useState(null);
   const dispatch = useDispatch();
   const { t } = useFormatter();
-  const { domains, attackPatternsMap, killChainPhasesMap } = useHelper(helper => ({
-    domains: helper.getDomains(),
-    attackPatternsMap: helper.getAttackPatternsMap(),
-    killChainPhasesMap: helper.getKillChainPhasesMap(),
-  }));
   const handlePopoverOpen = (event) => {
     event.stopPropagation();
     setAnchorEl(event.currentTarget);
@@ -118,8 +121,13 @@ const InjectorContractPopover = ({ injectorContract, onUpdate, onDelete, canDele
           ...injectorContract,
           injector_contract_name: injectorContract.injector_contract_labels.en,
           // The custom form fields hold attack pattern options and domain objects, while the contracts search
-          // returns ids (and an updated contract returns domain objects).
-          injector_contract_attack_patterns: attackPatternOptions(injectorContract.injector_contract_attack_patterns, attackPatternsMap, killChainPhasesMap),
+          // returns ids (and an updated contract returns domain objects). An id not resolved yet stays an option,
+          // so that saving before the attack patterns are loaded does not drop it.
+          injector_contract_attack_patterns: (injectorContract.injector_contract_attack_patterns ?? [])
+            .map(id => attackPatternOptions([id], attackPatternsMap, killChainPhasesMap)[0] ?? {
+              id,
+              label: id,
+            }),
           injector_contract_domains: domains.filter(d => injectorContract.injector_contract_domains.some(v => (v.domain_id ?? v) === d.domain_id)),
         }
       : {}),

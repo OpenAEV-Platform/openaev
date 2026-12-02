@@ -29,14 +29,6 @@ vi.mock('../../../../../../actions/InjectorContracts.ts', () => ({
   updateInjectorContractMapping: vi.fn(),
 }));
 
-vi.mock('../../../../../../store', () => ({
-  useHelper: (selector: (helper: object) => unknown) => selector({
-    getDomains: () => [DOMAIN],
-    getAttackPatternsMap: () => ({ [ATTACK_PATTERN.attack_pattern_id]: ATTACK_PATTERN }),
-    getKillChainPhasesMap: () => ({}),
-  }),
-}));
-
 vi.mock('../../../../../../components/i18n', () => ({ useFormatter: () => ({ t: (value: string) => value }) }));
 
 vi.mock('../../../../../../utils/permissions/permissionsContext', () => ({ Can: ({ children }: { children: ReactNode }) => children }));
@@ -70,11 +62,23 @@ const buildContract = (custom: boolean, domains: unknown[] = [DOMAIN.domain_id])
   injector_contract_custom: custom,
 });
 
-const renderPopover = (custom: boolean, domains?: unknown[], onDelete = vi.fn()) => {
+const renderPopover = (
+  custom: boolean,
+  domains?: unknown[],
+  onDelete = vi.fn(),
+  attackPatternsMap: object = { [ATTACK_PATTERN.attack_pattern_id]: ATTACK_PATTERN },
+) => {
   const store = createStore((state: object = {}) => state, applyMiddleware(thunk));
   render(
     <Provider store={store}>
-      <InjectorContractPopover injectorContract={buildContract(custom, domains)} onUpdate={vi.fn()} onDelete={onDelete} />
+      <InjectorContractPopover
+        injectorContract={buildContract(custom, domains)}
+        onUpdate={vi.fn()}
+        onDelete={onDelete}
+        attackPatternsMap={attackPatternsMap}
+        killChainPhasesMap={{}}
+        domains={[DOMAIN]}
+      />
     </Provider>,
   );
   fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
@@ -147,6 +151,18 @@ describe('InjectorContractPopover', () => {
         contract_attack_patterns_ids: [ATTACK_PATTERN.attack_pattern_id],
         contract_domains: [DOMAIN],
       })));
+    });
+
+    it('given_custom_contract_and_attack_patterns_not_loaded_yet_should_keep_its_attack_patterns', async () => {
+      // Arrange
+      renderPopover(true, undefined, vi.fn(), {});
+
+      // Act
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Update' }));
+      fireEvent.click(screen.getByRole('button', { name: 'submit custom form' }));
+
+      // Assert
+      await waitFor(() => expect(mockUpdateInjectorContract).toHaveBeenCalledWith('contract-1', expect.objectContaining({ contract_attack_patterns_ids: [ATTACK_PATTERN.attack_pattern_id] })));
     });
   });
 });
