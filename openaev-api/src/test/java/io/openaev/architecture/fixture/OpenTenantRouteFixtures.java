@@ -4,6 +4,7 @@ import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 
 import io.openaev.annotation.NoTenantScope;
 import io.openaev.aop.AccessControl;
+import io.openaev.config.AnswersCallerOfNoTenantWithNothing;
 import io.openaev.context.TxCtx;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -94,5 +95,35 @@ public class OpenTenantRouteFixtures {
     @GetMapping("/guarded")
     @Transactional
     public void guardedByTheName(TxCtx ctx, @PathVariable String tenantId) {}
+  }
+
+  @RestController
+  @RequestMapping(TENANT_PREFIX + "/marked")
+  public abstract static class CarriesTheMarker {
+
+    @GetMapping("/open")
+    @AccessControl(skipRBAC = true)
+    @Transactional
+    @AnswersCallerOfNoTenantWithNothing
+    @NoTenantScope
+    public void openMarked() {}
+
+    @GetMapping("/with-scope")
+    @AccessControl(skipRBAC = true)
+    @Transactional
+    @AnswersCallerOfNoTenantWithNothing
+    public void openMarkedWithAScope(TxCtx ctx) {}
+
+    @GetMapping("/guarded")
+    @Transactional
+    @AnswersCallerOfNoTenantWithNothing
+    @NoTenantScope
+    public void guardedMarked() {}
+
+    @GetMapping("/unmarked")
+    @AccessControl(skipRBAC = true)
+    @Transactional
+    @NoTenantScope
+    public void openUnmarked() {}
   }
 }

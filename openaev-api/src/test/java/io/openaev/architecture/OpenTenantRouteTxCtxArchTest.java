@@ -9,37 +9,47 @@ import com.tngtech.archunit.lang.ArchRule;
 import java.util.Set;
 
 /**
- * Every open handler under the tenant prefix takes a {@code TxCtx} and none takes the path tenant
- * as a parameter, bar the named exceptions. See {@link OpenTenantRouteTxCtxRules} for what counts;
- * {@link OpenTenantRouteTxCtxRulesTest} proves the rules fire on fixtures.
+ * Every open handler under the tenant prefix takes a {@code TxCtx} or carries the marker, and none
+ * takes the path tenant as a parameter, bar the named exceptions. See {@link
+ * OpenTenantRouteTxCtxRules} for what counts; {@link OpenTenantRouteTxCtxRulesTest} proves the
+ * rules fire on fixtures.
  */
 @AnalyzeClasses(packages = "io.openaev", importOptions = ImportOption.DoNotIncludeTests.class)
 class OpenTenantRouteTxCtxArchTest {
 
   /**
    * The stream has no scope of its own and runs outside a transaction, so it declares no {@code
-   * TxCtx}: a caller of no tenant is refused on it, and the front retries its connection with a
-   * growing delay without raising an alert.
+   * TxCtx}: it carries the marker and answers a caller of no tenant with the ping alone, which
+   * {@code StreamApiZeroMembershipTest} pins.
    */
-  static final Set<String> NAMED_EXCEPTIONS = Set.of("StreamApi#streamFlux");
+  static final Set<String> HANDLERS_ANSWERING_A_CALLER_OF_NO_TENANT =
+      Set.of("StreamApi#streamFlux");
 
   @ArchTest
-  static final ArchRule an_open_handler_under_the_tenant_prefix_declares_a_tx_ctx =
+  static final ArchRule an_open_handler_under_the_tenant_prefix_declares_a_tx_ctx_or_the_marker =
       methods()
           .that(OpenTenantRouteTxCtxRules.openHandlersUnderTheTenantPrefix())
-          .should(OpenTenantRouteTxCtxRules.declareATxCtx(NAMED_EXCEPTIONS));
+          .should(OpenTenantRouteTxCtxRules.declareATxCtxOrCarryTheMarker());
 
   @ArchTest
-  static final ArchRule a_named_exception_is_still_an_open_handler_with_no_tx_ctx =
+  static final ArchRule only_the_named_handlers_carry_the_marker =
       methods()
-          .that(OpenTenantRouteTxCtxRules.namedExceptions(NAMED_EXCEPTIONS))
-          .should(OpenTenantRouteTxCtxRules.stillNeedTheException());
+          .that(OpenTenantRouteTxCtxRules.carryingTheMarker())
+          .should(
+              OpenTenantRouteTxCtxRules.beNamedToCarryTheMarker(
+                  HANDLERS_ANSWERING_A_CALLER_OF_NO_TENANT));
+
+  @ArchTest
+  static final ArchRule a_named_handler_needs_the_marker =
+      methods()
+          .that(OpenTenantRouteTxCtxRules.namedExceptions(HANDLERS_ANSWERING_A_CALLER_OF_NO_TENANT))
+          .should(OpenTenantRouteTxCtxRules.needTheMarker());
 
   /**
    * The first two take the path tenant and check that the scope of the caller holds it before
    * reading configuration, which no scoped table bounds; each is pinned by a test. The stream has
-   * no scope: {@code TenantInterceptor} checks the membership of the route and refuses a caller of
-   * no tenant, which {@code StreamApiZeroMembershipTest} pins.
+   * no scope: {@code TenantInterceptor} checks the membership of the route, and the handler sends a
+   * caller of no tenant the ping alone, which {@code StreamApiZeroMembershipTest} pins.
    */
   static final Set<String> PATH_TENANT_EXCEPTIONS =
       Set.of(

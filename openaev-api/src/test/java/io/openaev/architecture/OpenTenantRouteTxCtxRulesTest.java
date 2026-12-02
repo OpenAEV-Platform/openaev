@@ -43,13 +43,14 @@ class OpenTenantRouteTxCtxRulesTest {
   }
 
   @Test
-  @DisplayName("given the fixtures, should flag the selected handlers with no TxCtx only")
+  @DisplayName(
+      "given the fixtures, should flag the selected handlers with no TxCtx and no marker only")
   void given_fixtures_should_flagTheSelectedHandlersWithNoTxCtxOnly() {
     // Act
     EvaluationResult result =
         methods()
             .that(OpenTenantRouteTxCtxRules.openHandlersUnderTheTenantPrefix())
-            .should(OpenTenantRouteTxCtxRules.declareATxCtx(Set.of()))
+            .should(OpenTenantRouteTxCtxRules.declareATxCtxOrCarryTheMarker())
             .evaluate(FIXTURES);
 
     // Assert
@@ -59,30 +60,86 @@ class OpenTenantRouteTxCtxRulesTest {
         .anyMatch(detail -> detail.contains("PrefixedByTheMethod#openOnTwoRoutesWithNoScope"));
   }
 
-  @Test
-  @DisplayName("given a named exception, should accept it and flag it once it declares a TxCtx")
-  void given_aNamedException_should_acceptItAndFlagItOnceItDeclaresATxCtx() {
-    // Act
-    EvaluationResult accepted =
-        methods()
-            .that(OpenTenantRouteTxCtxRules.openHandlersUnderTheTenantPrefix())
-            .should(
-                OpenTenantRouteTxCtxRules.declareATxCtx(
-                    Set.of(
-                        "PrefixedByTheClass#openWithNoScope",
-                        "PrefixedByTheMethod#openOnTwoRoutesWithNoScope")))
-            .evaluate(FIXTURES);
-    EvaluationResult stale =
-        methods()
-            .that(
-                OpenTenantRouteTxCtxRules.namedExceptions(
-                    Set.of("PrefixedByTheClass#openWithAScope")))
-            .should(OpenTenantRouteTxCtxRules.stillNeedTheException())
-            .evaluate(FIXTURES);
+  @Nested
+  @DisplayName("The marker")
+  class TheMarker {
 
-    // Assert
-    assertThat(accepted.hasViolation()).isFalse();
-    assertThat(stale.hasViolation()).isTrue();
+    private final JavaClasses markerFixtures =
+        new ClassFileImporter().importClasses(OpenTenantRouteFixtures.CarriesTheMarker.class);
+
+    @Test
+    @DisplayName("given the fixtures, should accept a marked handler and flag the unmarked one")
+    void given_fixtures_should_acceptAMarkedHandlerAndFlagTheUnmarkedOne() {
+      // Act
+      EvaluationResult result =
+          methods()
+              .that(OpenTenantRouteTxCtxRules.openHandlersUnderTheTenantPrefix())
+              .should(OpenTenantRouteTxCtxRules.declareATxCtxOrCarryTheMarker())
+              .evaluate(markerFixtures);
+
+      // Assert
+      assertThat(result.getFailureReport().getDetails())
+          .hasSize(1)
+          .anyMatch(detail -> detail.contains("CarriesTheMarker#openUnmarked"));
+    }
+
+    @Test
+    @DisplayName("given the fixtures, should flag a marked handler that is not named")
+    void given_fixtures_should_flagAMarkedHandlerThatIsNotNamed() {
+      // Act
+      EvaluationResult result =
+          methods()
+              .that(OpenTenantRouteTxCtxRules.carryingTheMarker())
+              .should(
+                  OpenTenantRouteTxCtxRules.beNamedToCarryTheMarker(
+                      Set.of("CarriesTheMarker#openMarked")))
+              .evaluate(markerFixtures);
+
+      // Assert
+      assertThat(result.getFailureReport().getDetails())
+          .hasSize(2)
+          .anyMatch(detail -> detail.contains("CarriesTheMarker#openMarkedWithAScope"))
+          .anyMatch(detail -> detail.contains("CarriesTheMarker#guardedMarked"));
+    }
+
+    @Test
+    @DisplayName("given a named handler, should accept it and flag it once it needs no marker")
+    void given_aNamedHandler_should_acceptItAndFlagItOnceItNeedsNoMarker() {
+      // Act
+      EvaluationResult needed =
+          methods()
+              .that(
+                  OpenTenantRouteTxCtxRules.namedExceptions(Set.of("CarriesTheMarker#openMarked")))
+              .should(OpenTenantRouteTxCtxRules.needTheMarker())
+              .evaluate(markerFixtures);
+      EvaluationResult withAScope =
+          methods()
+              .that(
+                  OpenTenantRouteTxCtxRules.namedExceptions(
+                      Set.of("CarriesTheMarker#openMarkedWithAScope")))
+              .should(OpenTenantRouteTxCtxRules.needTheMarker())
+              .evaluate(markerFixtures);
+      EvaluationResult guarded =
+          methods()
+              .that(
+                  OpenTenantRouteTxCtxRules.namedExceptions(
+                      Set.of("CarriesTheMarker#guardedMarked")))
+              .should(OpenTenantRouteTxCtxRules.needTheMarker())
+              .evaluate(markerFixtures);
+      EvaluationResult unmarked =
+          methods()
+              .that(
+                  OpenTenantRouteTxCtxRules.namedExceptions(
+                      Set.of("CarriesTheMarker#openUnmarked")))
+              .should(OpenTenantRouteTxCtxRules.needTheMarker())
+              .evaluate(markerFixtures);
+
+      // Assert
+      assertThat(needed.hasViolation()).isFalse();
+      assertThat(withAScope.hasViolation()).isTrue();
+      assertThat(guarded.hasViolation()).isTrue();
+      assertThat(unmarked.hasViolation()).isTrue();
+    }
   }
 
   @Nested

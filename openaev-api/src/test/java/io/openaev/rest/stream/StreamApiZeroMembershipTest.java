@@ -3,6 +3,7 @@ package io.openaev.rest.stream;
 import static io.openaev.database.audit.ModelBaseListener.DATA_UPDATE;
 import static io.openaev.rest.stream.StreamApi.TENANT_STREAM_URI;
 import static io.openaev.rest.user.MeApi.ME_URI;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
@@ -34,18 +35,20 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * A platform admin who belongs to no tenant reads nothing of the tenant its stream route names: the
- * stream has no scope of its own, so the membership of the route is what bounds it.
+ * A platform admin who belongs to no tenant gets the ping of the stream route of a tenant and no
+ * event of that tenant; an admin of another tenant is refused.
  *
  * <p>Not {@code @Transactional}: the server threads read the committed memberships. The memberships
- * of the admin are saved, removed for the test and put back in {@code @AfterEach}.
+ * of the admin are saved, and put back in {@code @AfterEach} where a test removed them.
  */
 @WithMockUser(isAdmin = true)
 @DisplayName("A caller of no tenant on the stream route of a tenant")
 class StreamApiZeroMembershipTest extends IntegrationTest {
 
   private static final int STATUS_TIMEOUT_MILLIS = 30_000;
-  private static final int TAIL_TIMEOUT_MILLIS = 3_000;
+  private static final int READ_SLICE_MILLIS = 500;
+  private static final int PING_TIMEOUT_MILLIS = 15_000;
+  private static final int TAIL_MILLIS = 3_000;
   // The refusal is the TenantAccessDeniedException of the interceptor. The event-stream response
   // has no handler for it, so it answers 500 where a JSON route answers 403: a follow-up changes
   // this value to 403.
@@ -71,6 +74,9 @@ class StreamApiZeroMembershipTest extends IntegrationTest {
     adminTenants =
         jdbc.queryForList(
             "SELECT tenant_id FROM users_tenants WHERE user_id = ?", String.class, User.ADMIN_UUID);
+  }
+
+  private void theAdminBelongsToNoTenant() {
     jdbc.update("DELETE FROM users_tenants WHERE user_id = ?", User.ADMIN_UUID);
     tenantMembershipCacheManager.evictForUser(User.ADMIN_UUID, adminTenants);
     tenantMembershipCacheManager.evict(User.ADMIN_UUID, tenantId);
@@ -90,9 +96,11 @@ class StreamApiZeroMembershipTest extends IntegrationTest {
   }
 
   @Test
-  @DisplayName("given an event of the path tenant, should refuse the route and deliver nothing")
-  void given_anEventOfThePathTenant_should_deliverNothingOfIt() throws Exception {
+  @DisplayName(
+      "given an event of the path tenant, should answer the ping and deliver nothing of it")
+  void given_anEventOfThePathTenant_should_answerThePingAndDeliverNothingOfIt() throws Exception {
     // Arrange
+    theAdminBelongsToNoTenant();
     String tagOfTheTenant = UUID.randomUUID().toString();
     try (Socket socket = new Socket("localhost", port)) {
       socket.setSoTimeout(STATUS_TIMEOUT_MILLIS);
@@ -100,11 +108,12 @@ class StreamApiZeroMembershipTest extends IntegrationTest {
           send(socket, TENANT_STREAM_URI.replace("{tenantId}", tenantId), "text/event-stream");
       String statusLine = in.readLine();
       String authenticatedStatusLine = statusLineOf(ME_URI);
-      socket.setSoTimeout(TAIL_TIMEOUT_MILLIS);
+      socket.setSoTimeout(READ_SLICE_MILLIS);
+      String beforeTheEvent = readFor(in, PING_TIMEOUT_MILLIS, "event:ping");
 
       // Act: delivered on the stream executor, as after a commit
       streamService.listenDatabaseUpdate(eventOfTag(tagOfTheTenant, tenantId));
-      String received = readUntilTimeoutOrClose(in);
+      String received = beforeTheEvent + readFor(in, TAIL_MILLIS, null);
 
       // Assert
       SoftAssertions.assertSoftly(
@@ -116,11 +125,40 @@ class StreamApiZeroMembershipTest extends IntegrationTest {
             softly
                 .assertThat(statusLine)
                 .as("the response to the stream route")
-                .startsWith(REFUSED_STATUS);
+                .startsWith("HTTP/1.1 200");
             softly
-                .assertThat(received)
-                .as("what the stream carried")
-                .doesNotContain(tagOfTheTenant);
+                .assertThat(beforeTheEvent)
+                .as("the ping the front waits for")
+                .contains("event:ping");
+            softly.assertThat(received).as("no event of the tenant").doesNotContain(tagOfTheTenant);
+          });
+    }
+  }
+
+  @Test
+  @DisplayName("given a member of another tenant, should refuse the route and deliver nothing")
+  void given_aMemberOfAnotherTenant_should_refuseTheRouteAndDeliverNothing() throws Exception {
+    // Arrange
+    assertThat(adminTenants)
+        .as("the admin belongs to a tenant other than the path one")
+        .isNotEmpty();
+    String tagOfTheTenant = UUID.randomUUID().toString();
+    try (Socket socket = new Socket("localhost", port)) {
+      socket.setSoTimeout(STATUS_TIMEOUT_MILLIS);
+      BufferedReader in =
+          send(socket, TENANT_STREAM_URI.replace("{tenantId}", tenantId), "text/event-stream");
+      String statusLine = in.readLine();
+      socket.setSoTimeout(READ_SLICE_MILLIS);
+
+      // Act
+      streamService.listenDatabaseUpdate(eventOfTag(tagOfTheTenant, tenantId));
+      String received = readFor(in, TAIL_MILLIS, null);
+
+      // Assert
+      SoftAssertions.assertSoftly(
+          softly -> {
+            softly.assertThat(statusLine).as("the response").startsWith(REFUSED_STATUS);
+            softly.assertThat(received).as("no event of the tenant").doesNotContain(tagOfTheTenant);
           });
     }
   }
@@ -159,16 +197,26 @@ class StreamApiZeroMembershipTest extends IntegrationTest {
     return new BaseEvent(DATA_UPDATE, tag, mapper);
   }
 
-  private static String readUntilTimeoutOrClose(BufferedReader in) throws IOException {
+  /**
+   * Reads for {@code millis}, or until a line starts with {@code stopAt} when given. The stream
+   * sends a ping every second, so a read never ends on its own.
+   */
+  private static String readFor(BufferedReader in, int millis, String stopAt) throws IOException {
     StringBuilder received = new StringBuilder();
-    try {
-      String line;
-      int lines = 0;
-      while (lines++ < 200 && (line = in.readLine()) != null) {
+    long deadline = System.currentTimeMillis() + millis;
+    while (System.currentTimeMillis() < deadline) {
+      try {
+        String line = in.readLine();
+        if (line == null) {
+          break;
+        }
         received.append(line).append('\n');
+        if (stopAt != null && line.startsWith(stopAt)) {
+          break;
+        }
+      } catch (SocketTimeoutException slice) {
+        // nothing sent in this slice: look at the clock again
       }
-    } catch (SocketTimeoutException timeout) {
-      // an open stream sends no more: what came up to now is what the caller gets
     }
     return received.toString();
   }

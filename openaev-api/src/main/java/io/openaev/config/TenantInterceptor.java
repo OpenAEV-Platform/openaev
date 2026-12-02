@@ -24,9 +24,10 @@ import org.springframework.web.servlet.HandlerInterceptor;
  * argument the resolver builds.
  *
  * <p>A caller of no tenant passes on an open route ({@code skipRBAC}) whose handler declares a
- * {@code TxCtx}: the resolver gives it an empty scope, so the route reads nothing a tenant owns. An
- * open handler with no {@code TxCtx} has no scope to bound it, so its caller must belong to the
- * tenant of the path.
+ * {@code TxCtx}: the resolver gives it an empty scope, so the route reads nothing a tenant owns. It
+ * also passes on a handler marked {@link AnswersCallerOfNoTenantWithNothing}, which answers it
+ * itself. Any other open handler has no scope to bound it, so its caller must belong to the tenant
+ * of the path.
  *
  * <p>The membership check is skipped for endpoints operating on the tenant resource itself (i.e.
  * annotated with {@code @AccessControl(resourceType = TENANT)}, such as tenant
@@ -74,7 +75,8 @@ public class TenantInterceptor implements HandlerInterceptor {
     AccessControl accessControl = handlerMethod.getMethodAnnotation(AccessControl.class);
     return accessControl != null
         && accessControl.skipRBAC()
-        && declaresTxCtx(handlerMethod)
+        && (declaresTxCtx(handlerMethod)
+            || handlerMethod.hasMethodAnnotation(AnswersCallerOfNoTenantWithNothing.class))
         && tenantMembershipCacheManager.findTenantIdsByUserId(principal.getId()).isEmpty();
   }
 

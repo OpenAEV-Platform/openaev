@@ -60,6 +60,14 @@ class TenantInterceptorTest {
 
     @AccessControl(skipRBAC = true)
     public void openWithNoScope() {}
+
+    @AccessControl(skipRBAC = true)
+    @AnswersCallerOfNoTenantWithNothing
+    public void openAndMarked() {}
+
+    @AccessControl(resourceType = ResourceType.SCENARIO)
+    @AnswersCallerOfNoTenantWithNothing
+    public void guardedAndMarked() {}
   }
 
   private static HandlerMethod handler(String method) throws NoSuchMethodException {
@@ -171,6 +179,49 @@ class TenantInterceptorTest {
     void given_anOpenHandlerWithNoScope_should_refuseTheRequest() throws Exception {
       // Arrange
       HandlerMethod target = handler("openWithNoScope");
+
+      // Act + Assert
+      assertThatThrownBy(
+              () ->
+                  interceptor.preHandle(
+                      tenantScopedRequest(), new MockHttpServletResponse(), target))
+          .isInstanceOf(TenantAccessDeniedException.class);
+    }
+
+    @Test
+    @DisplayName("given_anOpenMarkedHandler_should_letTheRequestProceed")
+    void given_anOpenMarkedHandler_should_letTheRequestProceed() throws Exception {
+      // Act
+      boolean proceeds =
+          interceptor.preHandle(
+              tenantScopedRequest(), new MockHttpServletResponse(), handler("openAndMarked"));
+
+      // Assert
+      assertThat(proceeds).isTrue();
+    }
+
+    @Test
+    @DisplayName("given_aGuardedMarkedHandler_should_refuseTheRequest")
+    void given_aGuardedMarkedHandler_should_refuseTheRequest() throws Exception {
+      // Arrange
+      HandlerMethod target = handler("guardedAndMarked");
+
+      // Act + Assert
+      assertThatThrownBy(
+              () ->
+                  interceptor.preHandle(
+                      tenantScopedRequest(), new MockHttpServletResponse(), target))
+          .isInstanceOf(TenantAccessDeniedException.class);
+    }
+
+    @Test
+    @DisplayName("given_aMemberOfAnotherTenantOnAnOpenMarkedHandler_should_refuseTheRequest")
+    void given_aMemberOfAnotherTenantOnAnOpenMarkedHandler_should_refuseTheRequest()
+        throws Exception {
+      // Arrange
+      when(tenantMembershipCacheManager.findTenantIdsByUserId(USER_ID))
+          .thenReturn(List.of("another-tenant"));
+      HandlerMethod target = handler("openAndMarked");
 
       // Act + Assert
       assertThatThrownBy(

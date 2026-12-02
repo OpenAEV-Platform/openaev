@@ -7,6 +7,7 @@ import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
 import io.openaev.aop.AccessControl;
+import io.openaev.config.AnswersCallerOfNoTenantWithNothing;
 import io.openaev.config.TenantUriUtils;
 import io.openaev.context.TxCtx;
 import java.lang.annotation.Annotation;
@@ -25,9 +26,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 
 /**
  * A handler open to every user ({@code skipRBAC}) and mapped under the tenant prefix takes a {@code
- * TxCtx}. {@code TenantInterceptor} lets a caller of no tenant through only on such a handler,
- * because the resolver then hands it an empty scope; a handler without one answers that caller with
- * a refusal, and an exception to the rule is a route that caller can never use.
+ * TxCtx} or carries {@code @AnswersCallerOfNoTenantWithNothing}. {@code TenantInterceptor} lets a
+ * caller of no tenant through only on such a handler: the resolver hands the first an empty scope,
+ * the second answers that caller itself; any other open handler refuses it.
  *
  * <p>Denominator: the methods of production classes that carry a Spring mapping annotation and
  * {@code @AccessControl(skipRBAC = true)} on the method itself, as the interceptor reads it. A
@@ -133,11 +134,15 @@ final class OpenTenantRouteTxCtxRules {
     return paths;
   }
 
-  static ArchCondition<JavaMethod> declareATxCtx(Set<String> exceptions) {
-    return new ArchCondition<>("declare a TxCtx parameter, or be a named exception") {
+  static boolean carriesTheMarker(JavaMethod method) {
+    return method.isAnnotatedWith(AnswersCallerOfNoTenantWithNothing.class);
+  }
+
+  static ArchCondition<JavaMethod> declareATxCtxOrCarryTheMarker() {
+    return new ArchCondition<>("declare a TxCtx parameter, or carry the marker") {
       @Override
       public void check(JavaMethod method, ConditionEvents events) {
-        if (!declaresTxCtx(method) && !exceptions.contains(key(method))) {
+        if (!declaresTxCtx(method) && !carriesTheMarker(method)) {
           events.add(
               SimpleConditionEvent.violated(
                   method,
@@ -150,17 +155,43 @@ final class OpenTenantRouteTxCtxRules {
     };
   }
 
-  static ArchCondition<JavaMethod> stillNeedTheException() {
-    return new ArchCondition<>("be an open handler under the tenant prefix with no TxCtx") {
+  static DescribedPredicate<JavaMethod> carryingTheMarker() {
+    return DescribedPredicate.describe(
+        "carry @AnswersCallerOfNoTenantWithNothing", OpenTenantRouteTxCtxRules::carriesTheMarker);
+  }
+
+  /** The marker lets a caller of no tenant through: only the named handlers may carry it. */
+  static ArchCondition<JavaMethod> beNamedToCarryTheMarker(Set<String> named) {
+    return new ArchCondition<>("be named as a handler that answers a caller of no tenant") {
       @Override
       public void check(JavaMethod method, ConditionEvents events) {
-        if (declaresTxCtx(method) || !isOpenHandlerUnderTheTenantPrefix(method)) {
+        if (!named.contains(key(method))) {
           events.add(
               SimpleConditionEvent.violated(
                   method,
                   key(method)
-                      + " is not an open handler without a TxCtx: remove it from the list of named"
-                      + " exceptions"));
+                      + " carries @AnswersCallerOfNoTenantWithNothing and is not named: the marker"
+                      + " lets a caller of no tenant through, so each handler is named with what it"
+                      + " answers that caller."));
+        }
+      }
+    };
+  }
+
+  static ArchCondition<JavaMethod> needTheMarker() {
+    return new ArchCondition<>(
+        "be an open handler under the tenant prefix with no TxCtx, carrying the marker") {
+      @Override
+      public void check(JavaMethod method, ConditionEvents events) {
+        if (!carriesTheMarker(method)
+            || declaresTxCtx(method)
+            || !isOpenHandlerUnderTheTenantPrefix(method)) {
+          events.add(
+              SimpleConditionEvent.violated(
+                  method,
+                  key(method)
+                      + " is not an open handler that needs the marker: remove it from the list of"
+                      + " named handlers"));
         }
       }
     };
