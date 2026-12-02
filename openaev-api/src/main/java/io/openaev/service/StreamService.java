@@ -739,10 +739,11 @@ public class StreamService {
           // One key per stream, not per session: the tabs of a browser share one session cookie,
           // and a stream keyed by session alone would replace the one another tab still reads.
           String key = sessionId + "/" + streamSequence.incrementAndGet();
-          // The stream never ends on its own: a client leaving cancels it instead of terminating
-          // it, so the cleanup must run on dispose (cancel, complete or error).
-          fluxSinkConsumer.onDispose(() -> removeConsumer(key, consumer));
           consumers.put(key, consumer);
+          // Registered after the put: a client already gone runs it at once, and it must find the
+          // entry to remove. The stream never ends on its own: a client leaving cancels it
+          // instead of terminating it, so the cleanup must run on dispose.
+          fluxSinkConsumer.onDispose(() -> removeConsumer(key, consumer));
           closeOldestStreamsBeyondCap(sessionId, tenantId);
         });
   }
@@ -762,7 +763,11 @@ public class StreamService {
             .sorted(Comparator.comparingLong(entry -> sequenceOf(entry.getKey())))
             .toList();
     for (int i = 0; i < streams.size() - MAX_STREAMS_PER_SESSION; i++) {
-      streams.get(i).getValue().fluxSink().complete();
+      Map.Entry<String, StreamConsumer> oldest = streams.get(i);
+      // Out of the fan-out and of the count at once: a client that stopped reading would only
+      // complete once its buffer drains, which may never happen.
+      consumers.remove(oldest.getKey(), oldest.getValue());
+      oldest.getValue().fluxSink().complete();
     }
   }
 

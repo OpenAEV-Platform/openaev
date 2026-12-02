@@ -22,11 +22,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.reactivestreams.Subscription;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.util.ReflectionTestUtils;
 import reactor.core.Disposable;
+import reactor.core.publisher.BaseSubscriber;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.FluxSink;
 
@@ -197,6 +199,59 @@ class StreamApiDisconnectTest extends IntegrationTest {
       assertThat(oldestClosed).isFalse();
       assertThat(consumersOf(sessionId)).hasSize(StreamService.MAX_STREAMS_PER_SESSION + 1);
       streams.forEach(Disposable::dispose);
+      assertThat(consumersOf(sessionId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A client gone before its stream registers leaves no consumer")
+    void given_clientGoneBeforeRegistration_should_notKeepItsConsumer() {
+      // Arrange
+      String sessionId = "gone-" + System.nanoTime();
+
+      // Act
+      streamService
+          .makeDataFlux(sessionId, Tenant.DEFAULT_TENANT_UUID)
+          .subscribe(
+              new BaseSubscriber<>() {
+                @Override
+                protected void hookOnSubscribe(Subscription subscription) {
+                  cancel();
+                }
+              });
+
+      // Assert
+      assertThat(consumersOf(sessionId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Evicting a stream whose client stopped reading drops it at once")
+    @SuppressWarnings("unchecked")
+    void given_stalledStreamEvicted_should_dropItAtOnce() {
+      // Arrange
+      String sessionId = "stalled-" + System.nanoTime();
+      streamService
+          .makeDataFlux(sessionId, Tenant.DEFAULT_TENANT_UUID)
+          .subscribe(
+              new BaseSubscriber<>() {
+                @Override
+                protected void hookOnSubscribe(Subscription subscription) {
+                  // Requests nothing: a client that stopped reading.
+                }
+              });
+      FluxSink<Object> stalled =
+          (FluxSink<Object>)
+              ReflectionTestUtils.invokeMethod(consumersOf(sessionId).getFirst(), "fluxSink");
+      stalled.next("queued");
+      List<Disposable> newer = new ArrayList<>();
+
+      // Act
+      for (int i = 0; i < StreamService.MAX_STREAMS_PER_SESSION; i++) {
+        newer.add(streamService.makeDataFlux(sessionId, Tenant.DEFAULT_TENANT_UUID).subscribe());
+      }
+
+      // Assert
+      assertThat(consumersOf(sessionId)).hasSize(StreamService.MAX_STREAMS_PER_SESSION);
+      newer.forEach(Disposable::dispose);
       assertThat(consumersOf(sessionId)).isEmpty();
     }
   }
