@@ -2,6 +2,7 @@ package io.openaev.database.model.lab;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import io.hypersistence.utils.hibernate.type.array.StringArrayType;
 import io.openaev.database.audit.Auditable;
 import io.openaev.database.audit.AuditableListener;
@@ -10,6 +11,8 @@ import io.openaev.database.model.Asset;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.TenantBase;
+import io.openaev.helper.MonoIdSerializer;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -25,7 +28,8 @@ import org.hibernate.annotations.UuidGenerator;
 
 /**
  * A run of an atomic testing on lab VMs: the copy of the atomic testing that runs, the VMs created
- * for it, the lab endpoints it targets, and the step it is at.
+ * for it, the lab endpoints it targets, and the step it is at. Streamed: the page of the copy
+ * follows its steps.
  */
 @Getter
 @Setter
@@ -60,7 +64,9 @@ public class LabRun implements TenantBase, Auditable {
   /** The copy of the atomic testing that runs on the lab VMs; the original is never retargeted. */
   @ManyToOne(fetch = FetchType.LAZY)
   @JoinColumn(name = "lab_run_inject")
-  @JsonIgnore
+  @JsonProperty("lab_run_inject")
+  @JsonSerialize(using = MonoIdSerializer.class)
+  @Schema(implementation = String.class)
   private Inject inject;
 
   /** The provider that created the VMs ({@code lima}); none for {@link LabRunMode#LAB_VMS}. */
@@ -112,9 +118,4 @@ public class LabRun implements TenantBase, Auditable {
   @JoinColumn(name = "tenant_id", updatable = false, nullable = false)
   @JsonIgnore
   private Tenant tenant;
-
-  @Override
-  public boolean isListened() {
-    return false;
-  }
 }

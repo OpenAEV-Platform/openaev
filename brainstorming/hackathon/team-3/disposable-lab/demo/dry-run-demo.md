@@ -8,7 +8,7 @@ Same loop as [`lab.sh`](./lab.sh), which stays the fallback (Chunk 8 of the plan
 
 ## Setup
 
-- Backend in dev mode on a Mac with `openaev.enabled-dev-features=LAB`, `openaev.lab.provider=lima`,
+- Backend in dev mode on a Mac with `openaev.enabled-dev-features=LAB`,
   `openaev.lab.max-vms=1` (3 by default: 1 so that step 6 hits the quota),
   `openaev.agent-url=http://host.lima.internal:8080`.
 - Ubuntu image cached (one `lab.sh create warmup 1`, then `destroy warmup`).
@@ -26,7 +26,7 @@ Same loop as [`lab.sh`](./lab.sh), which stays the fallback (Chunk 8 of the plan
 | 2 | The dialog (30 s) | ECHO HOSTNAME > **Launch now** | The three choices of the mockup, **Run on my real assets** selected | US1 | 5, 6 |
 | 3 | Run on lab VMs (1 min) | **Run on lab VMs**, `lab-starter-1` ticked, Launch | The table lists the endpoints tagged `lab` for the payload's platforms (Linux). A copy runs on `lab-starter-1` only, marked as a lab run; the original is untouched | US1, US2 | 1, 5, 6, 7 |
 | 4 | One run per lab VM (15 s) | Launch again on `lab-starter-1` while step 3 runs | Refused: the VM is used by the run of step 3, with a link to it | US3 | 5, 6 |
-| 5 | Dry run (2 min) | Launch now > **Run on disposable on-the-fly VMs**, Launch | The copy, marked **dry run**, shows "preparing the lab" (creating, installing, waiting for agents). One VM per platform of the payload: ECHO HOSTNAME runs on Linux, so `lab-<run>-1` appears in Assets > Endpoints with the `lab` chip, and in `limactl list`. Then the copy runs on it | US1, US2 | 1–7 |
+| 5 | Dry run (2 min) | Launch now > **Run on disposable on-the-fly VMs**, Launch | The copy shows "Dry run" with a spinner under its title until it has executed. One VM per platform of the payload: ECHO HOSTNAME runs on Linux, so `vm-echo-hostname-1` appears in Assets > Endpoints with the `lab` chip, and in `limactl list`. Then the copy runs on it | US1, US2 | 1–7 |
 | 6 | Quota (30 s) | During step 5, launch a second dry run | Refused: 1 VM running + 1 asked > 1, with the run that holds it | US3 | 4, 5, 6 |
 | 7 | The end of a dry run (30 s) | Wait for step 5 to end | The VMs are gone (`limactl list`); the results stay; the endpoints stay, tagged `lab-destroyed`, agents **inactive** | US1 | 4 |
 | 8 | Close (30 s) | — | What is out (below), iterations 2 and 3 | — | — |
@@ -54,50 +54,50 @@ To agree at the kickoff, then frozen for the iteration: chunks 5 and 6 build on 
 `REAL_ASSETS` (default), `LAB_VMS`, `DISPOSABLE_VMS` (the dry run). Stored on the atomic testing that runs,
 exposed as `inject_run_mode` in `InjectResultOverviewOutput` and the Atomic testings list.
 
-### Launch and relaunch
+### Lab runs (as built, Chunk 5)
+
+A new controller, `LabRunApi` (`io.openaev.api.lab`), behind `@RequirePreviewFeature(LAB)`: both routes
+answer 404 while `LAB` is off. The `launch` and `relaunch` routes of `AtomicTestingApi` are unchanged: "Run
+on my real assets" still calls them.
 
 ```
-POST /api/tenants/{tenantId}/atomic-testings/{atomicTestingId}/launch
-POST /api/tenants/{tenantId}/atomic-testings/{atomicTestingId}/relaunch
+GET  /api/tenants/{tenantId}/atomic-testings/{atomicTestingId}/lab-vms
+POST /api/tenants/{tenantId}/atomic-testings/{atomicTestingId}/lab-runs
 ```
 
-Optional body; no body is `REAL_ASSETS`, today's behavior:
-
-```json
-{ "run_mode": "LAB_VMS", "lab_asset_ids": ["<endpoint id>"] }
-{ "run_mode": "DISPOSABLE_VMS" }
-```
-
-- `REAL_ASSETS`: unchanged response.
-- `LAB_VMS` and `DISPOSABLE_VMS`: the response is the **copy** that runs, with `inject_run_mode` and
-  `inject_lab_run` (`{lab_run_id, lab_run_status, lab_run_error}`). The front opens the copy.
-- Errors, `409` with a code and the runs in the way:
-  - `LAB_QUOTA_EXCEEDED`: `{running_vms, requested_vms, max_vms, lab_runs: [{lab_run_id, inject_id, inject_title}]}`
-  - `LAB_VM_BUSY`: `{asset_id, lab_runs: [...]}`
-- `400` when a `lab_asset_ids` entry is not tagged `lab` or does not match the payload's platforms, and
-  `LAB_PLATFORM_UNSUPPORTED` when the provider can create none of the payload's platforms (Windows, macOS
-  in iteration 1), or not in its architecture.
-
-### Lab VMs for an atomic testing
-
-```
-GET /api/tenants/{tenantId}/atomic-testings/{atomicTestingId}/lab-vms
-```
+`GET …/lab-vms` (`LabVmsOutput`): the endpoints tagged `lab`, not `lab-destroyed`, of one of the payload's
+platforms, with an active agent; busy when an open run holds them. And what a dry run would create.
 
 ```json
 {
   "lab_vms": [
-    { "asset_id": "…", "asset_name": "lab-starter-1", "platform": "Linux", "arch": "arm64",
-      "agent_active": true, "busy_lab_run_id": null }
+    { "lab_vm_asset_id": "…", "lab_vm_name": "lab-starter-1", "lab_vm_platform": "Linux",
+      "lab_vm_arch": "arm64", "lab_vm_busy": false }
   ],
-  "disposable": {
-    "vms": [{ "platform": "Linux", "arch": "arm64" }],
-    "running_vms": 0, "max_vms": 3, "provider": "lima"
+  "lab_disposable": {
+    "lab_disposable_platforms": ["Linux"], "lab_disposable_running_vms": 0, "lab_disposable_max_vms": 3
   }
 }
 ```
 
-Endpoints tagged `lab`, not tagged `lab-destroyed`, matching the payload's platforms and architecture.
+`POST …/lab-runs` (`LabRunCreateInput` → 201 `LabRunOutput`):
+
+```json
+{ "lab_run_mode": "LAB_VMS", "lab_asset_ids": ["<endpoint id>"], "lab_run_relaunch": false }
+{ "lab_run_mode": "DISPOSABLE_VMS", "lab_asset_ids": [], "lab_run_relaunch": true }
+```
+
+```json
+{ "lab_run_id": "…", "lab_run_mode": "DISPOSABLE_VMS", "lab_run_status": "CREATING",
+  "lab_run_inject": "<the copy's id>", "lab_run_vms": [] }
+```
+
+- The run executes a **copy**, titled `[dry-run] …` (`DISPOSABLE_VMS`) or `[lab] …` (`LAB_VMS`), launched
+  by the user. `LAB_VMS` queues it on the picked VMs at once (`RUNNING`); `DISPOSABLE_VMS` starts
+  `CREATING` and `LabRunJob` takes over. With `lab_run_relaunch`, the original is deleted as a relaunch
+  does (decision 2). The front opens the copy.
+- `400`: a picked asset is not a lab VM of a payload platform, or the provider runs none of the payload's
+  platforms. `409`: a picked lab VM is used by an open run, or the quota is reached. The message says why.
 
 ### Lab run status
 
@@ -109,18 +109,21 @@ Endpoints tagged `lab`, not tagged `lab-destroyed`, matching the payload's platf
 
 ```java
 public interface LabProvider {
+  /** Stored on the lab run: {@code lima}. */
+  String name();
   /** Creates the VMs in parallel, from the cloud image, never cloned; hostname = name. */
   void create(List<String> names);
-  /** Runs a shell script as root in the VM, returns its output; throws on a non-zero exit. */
-  String run(String name, String script);
+  /** Installs the OpenAEV agent with the installer the platform generates; nothing else runs as root. */
+  void installAgent(String name, String installer);
   void delete(String name);
   /** Names of the VMs that start with the prefix. */
   List<String> list(String prefix);
 }
 ```
 
-VM names: `lab-<first 8 characters of the lab run id>-<n>`, so the endpoints of a run are found by
-hostname and orphan VMs at startup by `list("lab-")`.
+VM names: `vm-<atomic testing name>-<n>` (`vm-echo-hostname-1`), the next free number when an open run uses
+one. The endpoints of a run are found by hostname; leftover VMs are those a lab run recorded and no open run
+owns.
 
 ## Settled at the kickoff
 

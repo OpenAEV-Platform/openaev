@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router';
 
 import { fetchMe } from '../../../../actions/Application';
 import {
+  createAtomicTestingLabRun,
   dismissAtomicTestingExpectationsDrift,
   fetchAtomicTestingExpectationsDrift,
   fetchInjectResultOverviewOutput,
@@ -17,24 +18,28 @@ import {
   updateAtomicTestingRecurrence,
 } from '../../../../actions/atomic_testings/atomic-testing-actions';
 import { useFormatter } from '../../../../components/i18n';
-import type { ExpectationsDriftOutput, InjectResultOverviewOutput } from '../../../../utils/api-types';
+import type { ExpectationsDriftOutput, InjectResultOverviewOutput, LabRunOutput } from '../../../../utils/api-types';
 import { useAppDispatch } from '../../../../utils/hooks';
 import useEnterpriseEdition from '../../../../utils/hooks/useEnterpriseEdition';
 import { type Cron } from '../../../../utils/period/Cron';
 import { useAbility } from '../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../utils/permissions/types';
+import { isFeatureEnabled } from '../../../../utils/utils';
 import ExpectationsDriftIndicator from '../../common/injects/expectations/ExpectationsDriftIndicator';
 import SchedulingDialog from '../../common/scheduling/SchedulingDialog';
 import EntityReportsPanel from '../../reporting/EntityReportsPanel';
 import AtomicTestingPopover from './AtomicTestingPopover';
+import AtomicTestingRunOnChoice from './AtomicTestingRunOnChoice';
 import AtomicTestingUpdate from './AtomicTestingUpdate';
+import useLabRunChoice from './useLabRunChoice';
 
 interface Props {
   injectResultOverview: InjectResultOverviewOutput;
   setInjectResultOverview: (injectResultOverviewOutput: InjectResultOverviewOutput) => void;
+  // A lab run is preparing the VMs this copy will target: nothing to configure or launch meanwhile.
+  labPreparing: boolean;
 }
-
-const AtomicTestingHeaderActions = ({ injectResultOverview, setInjectResultOverview }: Props) => {
+const AtomicTestingHeaderActions = ({ injectResultOverview, setInjectResultOverview, labPreparing }: Props) => {
   const { t } = useFormatter();
   const theme = useTheme();
   const navigate = useNavigate();
@@ -43,6 +48,10 @@ const AtomicTestingHeaderActions = ({ injectResultOverview, setInjectResultOverv
   const dispatch = useAppDispatch();
   const hasAbility = ability.can(ACTIONS.ACCESS, SUBJECTS.ASSESSMENT) || ability.can(ACTIONS.ACCESS, SUBJECTS.RESOURCE, injectResultOverview.inject_id);
   const canManage = ability.can(ACTIONS.MANAGE, SUBJECTS.ASSESSMENT) || ability.can(ACTIONS.MANAGE, SUBJECTS.RESOURCE, injectResultOverview.inject_id);
+  // LAB preview feature: the launch and relaunch dialog offers to run on lab or
+  // disposable VMs; without the flag, the dialog is the one of today.
+  const isLabEnabled = isFeatureEnabled('LAB');
+  const labRunChoice = useLabRunChoice(injectResultOverview.inject_id);
 
   const [edition, setEdition] = useState(false);
   const [openDialog, setOpenDialog] = useState(false);
@@ -117,6 +126,7 @@ const AtomicTestingHeaderActions = ({ injectResultOverview, setInjectResultOverv
   const handleCannotLaunch = () => setCanLaunch(false);
   const handleOpenDialog = () => {
     setRealignOnRelaunch(true);
+    labRunChoice.reset();
     setOpenDialog(true);
   };
   const handleOpenEdit = () => setEdition(true);
@@ -175,6 +185,27 @@ const AtomicTestingHeaderActions = ({ injectResultOverview, setInjectResultOverv
     }
   };
 
+  // Lab run (LAB preview feature): the backend runs a copy of the atomic testing
+  // on the lab VMs (relaunch also deletes the previous results, like relaunch
+  // today), then the user lands on the copy.
+  const submitLabRun = async (relaunch: boolean) => {
+    handleCloseDialog();
+    handleCannotLaunch();
+    try {
+      if (relaunch && canManage && expectationsDrift?.drift_detected && realignOnRelaunch) {
+        await realignAtomicTestingExpectations(injectResultOverview.inject_id);
+      }
+      const result: { data: LabRunOutput } = await createAtomicTestingLabRun(injectResultOverview.inject_id, labRunChoice.toInput(relaunch));
+      await dispatch(fetchMe());
+      navigate(`/admin/atomic_testings/${result.data.lab_run_inject}`);
+    } catch {
+      // The API layer already notified the user with the backend message
+      // (quota full, lab VM busy or not matching the payload).
+    } finally {
+      handleCanLaunch();
+    }
+  };
+
   // A queued, executing or pending atomic testing can be stopped by whoever may
   // launch it: the backend withdraws the agent jobs and ends it in error.
   const isRunning = ['QUEUING', 'EXECUTING', 'PENDING'].includes(injectResultOverview.inject_status?.status_name ?? '');
@@ -195,7 +226,7 @@ const AtomicTestingHeaderActions = ({ injectResultOverview, setInjectResultOverv
   };
 
   function getActionButton(injectResultOverviewOutput: InjectResultOverviewOutput) {
-    if (!injectResultOverviewOutput.inject_injector_contract) return null;
+    if (!injectResultOverviewOutput.inject_injector_contract || labPreparing) return null;
 
     const hasManageAbility = ability.can(ACTIONS.MANAGE, SUBJECTS.ASSESSMENT) || ability.can(ACTIONS.MANAGE, SUBJECTS.RESOURCE, injectResultOverview.inject_id);
     const hasLaunchAbility = ability.can(ACTIONS.LAUNCH, SUBJECTS.ASSESSMENT) || ability.can(ACTIONS.LAUNCH, SUBJECTS.RESOURCE, injectResultOverview.inject_id);
@@ -221,8 +252,14 @@ const AtomicTestingHeaderActions = ({ injectResultOverview, setInjectResultOverv
   }
 
   function getDialog(injectResultOverviewOutput: InjectResultOverviewOutput) {
+    const isLaunch = injectResultOverviewOutput.inject_ready && !injectResultOverviewOutput.inject_status?.status_id;
+    const isLabRun = isLabEnabled && labRunChoice.runOn !== 'REAL_ASSETS';
+    let onConfirm = isLaunch ? submitLaunch : submitRelaunch;
+    if (isLabRun) {
+      onConfirm = () => submitLabRun(!isLaunch);
+    }
     return (
-      <Dialog open={openDialog} onClose={handleCloseDialog} slotProps={{ paper: { elevation: 1 } }}>
+      <Dialog open={openDialog} onClose={handleCloseDialog} fullWidth={isLabEnabled} slotProps={{ paper: { elevation: 1 } }}>
         <DialogContent>
           <DialogContentText>
             {injectResultOverviewOutput.inject_ready && !injectResultOverviewOutput.inject_status?.status_id
@@ -251,16 +288,19 @@ const AtomicTestingHeaderActions = ({ injectResultOverview, setInjectResultOverv
               </div>
             </Alert>
           )}
+          {isLabEnabled && (
+            <AtomicTestingRunOnChoice
+              choice={labRunChoice}
+              payloadPlatforms={injectResultOverviewOutput.inject_injector_contract?.injector_contract_platforms ?? []}
+            />
+          )}
         </DialogContent>
         <DialogActions>
           <Button type="button" priority="secondary" onClick={handleCloseDialog}>{t('Cancel')}</Button>
           <Button
             type="button"
-            onClick={
-              injectResultOverviewOutput.inject_ready && !injectResultOverviewOutput.inject_status?.status_id
-                ? submitLaunch
-                : submitRelaunch
-            }
+            disabled={isLabEnabled && !labRunChoice.ready}
+            onClick={onConfirm}
           >
             {t('Confirm')}
           </Button>

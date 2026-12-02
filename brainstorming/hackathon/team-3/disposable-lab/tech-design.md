@@ -237,7 +237,7 @@ classDiagram
 | `mode` | `LAB_VMS` or `DISPOSABLE_VMS` (the dry run). `REAL_ASSETS` is never stored: it is the absence of a lab run |
 | `status` | `CREATING` to `DESTROYING` are the open steps (`LabRunStatus.OPEN`): an open run counts in the quota and holds its lab endpoints, one run per lab VM. A `LAB_VMS` run goes from `RUNNING` to `DONE` |
 | `inject` | The copy of the atomic testing that runs; the original is never retargeted. Who launched it is the copy's `inject_launched_by`. `ON DELETE SET NULL` |
-| `vms` | The VMs the provider created, one per platform of the payload; their names are their hostnames, `lab-<run>-<n>` |
+| `vms` | The VMs the provider created, one per platform of the payload; their names are their hostnames, `vm-<atomic testing name>-<n>` |
 | `assets` | The lab endpoints the copy targets. Never deleted (§5.6): tagged `lab`, then `lab-destroyed`, their agents set `INACTIVE` |
 | `tenant` | Reads are gated by the statement inspector (`TxCtx`); `lab_runs_assets` has no `tenant_id`, as `injects_assets` |
 
@@ -452,7 +452,7 @@ SKUs, NAT gateway, RSA SSH keys: see the Agent Lab page).
 | Operation | Azure |
 |---|---|
 | create | One **resource group and VNet per lab**; VMs from marketplace images (Ubuntu, Windows Server); no public IP, outbound through a NAT gateway; never peered with another network |
-| run | The agent installer at first boot: cloud-init on Linux, Custom Script Extension (PowerShell installer) on Windows |
+| install agent | The agent installer at first boot: cloud-init on Linux, Custom Script Extension (PowerShell installer) on Windows |
 | delete | Delete the resource group: one call removes every VM, disk, NIC and IP of the lab |
 | list | Resource groups tagged `openaev-lab=<name>` |
 

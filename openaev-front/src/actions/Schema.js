@@ -24,6 +24,14 @@ export const injectorContract = new schema.Entity(
 );
 export const arrayOfInjectorContracts = new schema.Array(injectorContract);
 
+// The streamed schema of a lab run (disposable lab): a run reaches the store from its first read and
+// from the stream, which keys it on the entity name.
+export const labRun = new schema.Entity(
+  'labruns',
+  {},
+  { idAttribute: 'lab_run_id' },
+);
+
 export const injectStatus = new schema.Entity(
   'inject_statuses',
   {},
@@ -450,6 +458,8 @@ export const storeHelper = state => ({
     return i.merge(fromJS(JSON.parse(i.get('injector_contract_content'))));
   },
   getInjectorContracts: () => entities('injector_contracts', state),
+  // lab runs
+  getLabRunOfInject: injectId => entities('labruns', state).find(run => run.get('lab_run_inject') === injectId),
   // collectors
   getCollector: id => entity(id, 'collectors', state),
   getExistingCollectors: () => entities('collectors', state).filter(c => c.get('existing_collector') === true),

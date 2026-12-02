@@ -510,6 +510,7 @@ class TenantActiveTableAccessArchTest {
           "execution_traces",
           "roles",
           "scenario_revisions",
+          "lab_runs",
           "groups");
 
   @ArchTest
@@ -4912,4 +4913,18 @@ class TenantActiveTableAccessArchTest {
           .because(
               "scenario_revisions is tenant-active: an accessor without a tenant scope silently"
                   + " reads zero rows. New accessors must carry a scope and be allowlisted here");
+
+  @ArchTest
+  static final ArchRule lab_runs_repository_access_is_reviewed =
+      noClasses()
+          .that()
+          .doNotBelongToAnyOf(
+              // Keyed by tenant, inside the tenant-scoped transactions LabRunJob opens:
+              io.openaev.lab.LabRunService.class)
+          .should()
+          .dependOnClassesThat()
+          .areAssignableTo(io.openaev.database.repository.LabRunRepository.class)
+          .because(
+              "lab_runs is tenant-active: an accessor without a tenant scope silently reads zero"
+                  + " rows. New accessors must carry a scope and be allowlisted here");
 }

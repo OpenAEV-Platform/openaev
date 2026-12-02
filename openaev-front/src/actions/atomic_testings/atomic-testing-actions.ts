@@ -1,7 +1,9 @@
+import { normalize } from 'normalizr';
 import { type Dispatch } from 'redux';
 
+import { DATA_FETCH_SUCCESS } from '../../constants/ActionTypes';
 import { getReferential, simpleCall, simpleDelCall, simplePostCall, simplePutCall } from '../../utils/Action';
-import { type AtomicTestingInput, type InjectBulkProcessingInput, type InjectRecurrenceInput, type SearchPaginationInput } from '../../utils/api-types';
+import { type AtomicTestingInput, type InjectBulkProcessingInput, type InjectRecurrenceInput, type LabRunCreateInput, type LabRunOutput, type SearchPaginationInput } from '../../utils/api-types';
 import { MESSAGING$ } from '../../utils/Environment';
 import { arrayOfSecurityPlatforms } from '../assets/asset-schema';
 import * as schema from '../Schema';
@@ -64,6 +66,34 @@ export const stopAtomicTesting = (injectId: string) => {
 export const updateAtomicTestingRecurrence = (injectId: string, data: InjectRecurrenceInput) => {
   const uri = `${ATOMIC_TESTING_URI}/${injectId}/recurrence`;
   return simplePutCall(uri, data);
+};
+
+// -- LAB RUNS (LAB preview feature) --
+
+// Lab VMs matching the payload's platforms, and the quota of disposable VMs.
+export const fetchAtomicTestingLabVms = (injectId: string) => {
+  const uri = `${ATOMIC_TESTING_URI}/${injectId}/lab-vms`;
+  return simpleCall(uri);
+};
+
+// The lab run whose copy is this atomic testing, put in the store: the stream then keeps it up to
+// date. Silent on purpose: an atomic testing on real assets has no run (404).
+export const fetchAtomicTestingLabRun = (injectId: string) => (dispatch: Dispatch) => {
+  const uri = `${ATOMIC_TESTING_URI}/${injectId}/lab-run`;
+  return simpleCall(uri, undefined, false)
+    .then((response: { data: LabRunOutput }) => dispatch({
+      type: DATA_FETCH_SUCCESS,
+      payload: normalize(response.data, schema.labRun),
+    }))
+    .catch(() => {});
+};
+
+// Runs a copy of the atomic testing on lab VMs or on disposable VMs; the
+// response names the copy (lab_run_inject). A refusal (quota full, busy or
+// unmatched lab VM) is notified with the backend message.
+export const createAtomicTestingLabRun = (injectId: string, input: LabRunCreateInput) => {
+  const uri = `${ATOMIC_TESTING_URI}/${injectId}/lab-runs`;
+  return simplePostCall(uri, input);
 };
 
 // -- EXPECTATIONS DRIFT --

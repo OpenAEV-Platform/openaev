@@ -30,9 +30,9 @@ but it is not called a dry run.
 
 | `lab.sh` step | In the backend | Chunk |
 |---|---|---|
-| `check`: tools, platform URL the VMs use | Startup check: the `LAB` feature flag and an `openaev.agent-url` that is not `localhost` | Chunk 2 |
-| `create`: quota, N VMs in parallel, hostname `lab-<run>-<n>` | `LabProvider.create`, Lima implementation, quota on `openaev.lab.max-vms` | Chunk 2 |
-| `install`: the platform's Linux installer, run as root | The installer the platform already generates (it uses `openaev.agent-url`), passed to `LabProvider.run` | Chunk 3 |
+| `check`: tools, platform URL the VMs use | Startup check: the `LAB` feature flag and an `openaev.agent-url` that is not `localhost` | Chunk 4 |
+| `create`: quota, N VMs in parallel, hostname `vm-<atomic testing name>-<n>` | `LabProvider.create`, Lima implementation, quota on `openaev.lab.max-vms` | Chunk 2 |
+| `install`: the platform's Linux installer, run as root | The installer the platform already generates (it uses `openaev.agent-url`), passed to `LabProvider.installAgent` | Chunk 3 |
 | `wait`: one endpoint with an active agent per VM, tag `lab` | Lab run job: polls the endpoints registered with the lab's hostnames | Chunk 3 |
 | `group`: dynamic asset group on the hostname | **Dropped**: the run knows its endpoints, the copy targets them directly | — |
 | `run`: copy the atomic testing, retarget, tag `dry-run`, launch | Copy as relaunch does, targets = lab endpoints, run mode stored on the copy, launch | Chunk 4, Chunk 5 |
@@ -48,12 +48,12 @@ but it is not called a dry run.
 | **Chunk 0** | **Demo script of the dry-run feature** | US1, US2, US3 | [`demo/dry-run-demo.md`](./demo/dry-run-demo.md): the demo of the Java feature, step by step in the UI, and the shared contracts: it fixes the scope of the iteration | D2 | IN PROGRESS (kickoff questions open) |
 | Chunk 1 | Model | US1, US2, US3 | `LabRun`: mode, status, VMs, lab endpoints, the copy it runs (tech design §5.2); migration; repository and its test (6 tests pass) | Chunk 0 | DONE (to commit) |
 | **Chunk 1b** | **Feature flag `LAB`** | all | `PreviewFeature.LAB`, off by default: every chunk puts its code behind it | — | DONE (to commit) |
-| Chunk 2 | Lab provider | US1 | `LabProvider` (create, run, delete, list), Lima implementation, configuration and startup check | Chunk 0 | TODO |
-| Chunk 3 | Agent install and wait | US1 | Installer run in each VM; lab endpoints found, tagged `lab`, timeout | Chunk 2 (interface only) | TODO |
-| Chunk 4 | Lab run job | US1, US3 | The state machine of a disposable run: quota, create, install, wait, launch the copy, watch it, destroy; orphan VMs deleted at startup | Chunk 1, Chunk 2, Chunk 3 | TODO |
-| Chunk 5 | Launch API | US1 | Launch and relaunch take a run mode (and lab VMs for `LAB_VMS`); the list of lab VMs matching the payload; quota error | Chunk 1 | TODO |
-| Chunk 6 | Launch dialog | US1, US3 | The three choices in Atomic testing (Launch now, Relaunch now) and Threat Arsenal (Run atomic test); lab VM table; quota message | Chunk 5 (API contract) | TODO |
-| Chunk 7 | Lab and dry-run marks | US2 | `lab` chip on lab endpoints in Assets; dry-run mark on the copy (header, Atomic testings list) | Chunk 1 | TODO |
+| Chunk 2 | Lab provider | US1 | `LabProvider` (name, create, run, delete, list), `LimaLabProvider`, `CommandRunner`; 14 unit tests, checked on real Lima | Chunk 0 | DONE (to commit) |
+| Chunk 3 | Agent install and wait | US1 | `LabAgentService`: installer run in each VM, registered lab endpoints found, tagged `lab`; `lab_runs` guard and isolation test (Chunk 1 follow-up) | Chunk 2 (interface only) | DONE (to commit) |
+| Chunk 4 | Lab run job | US1, US3 | The state machine of a disposable run: quota, create, install, wait, launch the copy, watch it, destroy; orphan VMs deleted at startup | Chunk 1, Chunk 2, Chunk 3 | DONE (to commit) |
+| Chunk 5 | Launch API | US1 | Launch and relaunch take a run mode (and lab VMs for `LAB_VMS`); the list of lab VMs matching the payload; quota error | Chunk 1 | DONE (to commit) |
+| Chunk 6 | Launch dialog | US1, US3 | The three choices in Atomic testing (Launch now, Relaunch now) and Threat Arsenal (Run atomic test); lab VM table; quota message | Chunk 5 (API contract) | DONE (to commit) |
+| Chunk 7 | Lab and dry-run marks | US2 | `lab` chip on lab endpoints in Assets; dry-run mark on the copy (header, Atomic testings list) | Chunk 1 | IN PROGRESS (copy page follows its lab run) |
 | Chunk 8 | End-to-end rehearsal | all | Chunk 0's demo played on the Java feature; `lab.sh` as fallback; video | Chunk 4, Chunk 6, Chunk 7 | TODO |
 
 ### Chunk 0: demo script of the dry-run feature (first)
@@ -103,24 +103,43 @@ are. It is also the only switch: no separate `openaev.lab.enable`.
 
 ### Chunk 2: lab provider
 
-- `LabProvider`: `create(names)`, `run(name, script)` as root, `delete(name)`, `list(prefix)`.
-- Lima implementation through the `limactl` command, VMs created in parallel, from the cloud image, never
-  cloned (tech design §4.1).
-- Switched on by the `LAB` feature flag (Chunk 1b), `openaev.lab.provider=lima`, `openaev.lab.max-vms=3`; refuses to start when `openaev.agent-url` is empty or `localhost` (found with `lab.sh`: the implant downloads from it).
-- Unit tests on a fake process runner.
+- `LabProvider` (`io.openaev.lab.provider`): `name()` (stored on the lab run), `create(names)`,
+  `installAgent(name, installer)`, `delete(name)`, `list(prefix)`; failures throw `LabProviderException`. No generic
+  "run a script": the provider only runs the platform's agent installer, and its own hostname step after `create`.
+- `LimaLabProvider`: the `limactl` commands of `lab.sh`. VMs created in parallel (virtual threads), from the
+  cloud image, never cloned (tech design §4.1), hostname set to the VM name. Names reach a root shell, so only
+  lowercase letters, digits and dashes are accepted.
+- `CommandRunner`: runs a command with its input and a timeout, kills it past the timeout.
+- Tests: 14 unit tests (`LimaLabProviderTest` on a mocked runner, `CommandRunnerTest` on real `sh`), and one
+  run on real Lima: a VM created in 38 s, a script run as root with its hostname set, listed, deleted.
+- Moved to Chunk 4, where a lab starts: `openaev.lab.max-vms` and the `openaev.agent-url` check. No
+  `openaev.lab.provider` while Lima is the only provider: Multipass adds it.
 
 ### Chunk 3: agent install and wait
 
 - The platform's own Linux installer (`EndpointService.generateInstallCommand`), with the token of the
   tenant's **agent service account** (`AgentServiceAccountPrivilegeService.getTokenUserServiceAccountByTenant`,
-  "Service integration"), piped to `LabProvider.run`. The install page already does this: it is the token
+  "Service integration"), passed to `LabProvider.installAgent`. The install page already does this: it is the token
   every agent of the tenant uses, whoever launches the run (decision 4).
 - Lab endpoints: the endpoints whose hostname is one of the run's VM names, with an active agent; tagged
-  `lab`. A timeout fails the run.
+  `lab`. `LabAgentService` (`io.openaev.lab`): `installAgent(provider, vm, tenantId)` outside any transaction,
+  `findRegisteredEndpoints(tenantId, vms)`, `tagLab(tenantId, endpointIds)`; `EndpointService.endpointsByHostnames`
+  added. The `lab` tag (green, as in the mockups) is created on first use, never as a well-known tag: those exist
+  in every tenant, even with `LAB` off.
+- The wait itself, and its timeout, are a step of the lab run job (Chunk 4).
+- Tests: `LabAgentServiceTest` (real installer template, active and inactive agents, the tag set once).
+- Chunk 1 follow-up, found by the architecture tests: `lab_runs` is guarded in `TenantActiveTableAccessArchTest`
+  (no class may use `LabRunRepository` until Chunk 4 allowlists its service), and `LabRunIsolationTest`
+  (`@CoversTenantIsolation`) proves a tenant cannot read another tenant's run. `CommandRunner` and
+  `LimaLabProvider` are classified in `background-guard-baseline.txt` (their threads touch no table).
+- Run the architecture tests (`-Dtest='io.openaev.architecture.**'`) with every chunk: they found what the
+  chunk's own tests did not.
 
 ### Chunk 4: lab run job
 
 - A scheduled job, tenant-scoped like `AgentInactivityMonitorJob`, moves each lab run one step forward.
+- Before creating a lab: the `LAB` flag on, and `openaev.agent-url` neither empty nor `localhost` (found with
+  `lab.sh`: the implant downloads from it), or the run fails with that reason. Quota: `openaev.lab.max-vms=3`.
 - Create: **one VM per platform of the payload** the provider supports (Linux in iteration 1), in the
   host's architecture (decision 5).
 - Launch: the copy of the atomic testing, as relaunch builds it, targets the lab endpoints only, carries the
@@ -131,8 +150,14 @@ are. It is also the only switch: no separate `openaev.lab.enable`.
 
 ### Chunk 5: launch API
 
-- `POST /atomic-testings/{id}/launch` and `/relaunch`: optional body `{run_mode, lab_asset_ids}`. No body =
-  `REAL_ASSETS`, today's behavior.
+- As built: a new controller, `LabRunApi` (`io.openaev.api.lab`), behind `@RequirePreviewFeature(LAB)`:
+  `GET …/atomic-testings/{id}/lab-vms` and `POST …/atomic-testings/{id}/lab-runs` (contract in
+  `demo/dry-run-demo.md`). `launch` and `relaunch` stay unchanged for real assets: no new code in the legacy
+  `io.openaev.rest`.
+- The run executes a copy (`InjectService.createLabCopy`), titled `[dry-run] …` or `[lab] …`, launched by the
+  user, with no target until the run picks them.
+- Tests: `LabRunApiTest` (8: lab VMs listed, busy and destroyed ones, both modes, relaunch, refusals),
+  `LabRunApiFeatureOffTest` (404 while `LAB` is off).
 - `LAB_VMS`: the copy targets the picked endpoints; each must carry the `lab` tag and match the payload's
   platform, and **no other run in progress may use it**: a lab VM runs one test at a time (refused with the
   run that holds it).
@@ -147,13 +172,25 @@ are. It is also the only switch: no separate `openaev.lab.enable`.
 
 ### Chunk 6: launch dialog
 
-- Atomic testing header (Launch now, Relaunch now) and Threat Arsenal (Run atomic test): one dialog, the
-  three choices of the mockup, `REAL_ASSETS` selected by default.
+- Atomic testing header (Launch now, Relaunch now): the three choices of the mockup, `REAL_ASSETS` selected
+  by default; today's dialog unchanged while `LAB` is off (`AtomicTestingRunOnChoice`, `useLabRunChoice`).
+- Threat Arsenal (Run atomic test) unchanged: it only creates an atomic testing, which is then launched from
+  its header with the three choices.
+- A busy lab VM cannot be ticked (demo step 4 shows it disabled; the 409 is still handled).
+- Tests: `AtomicTestingHeaderActions.test.tsx` (11). API types generated from the backend with Chunk 5;
+  `yarn check-ts` and ESLint pass.
 - `LAB_VMS`: the table of lab VMs from Chunk 5. `DISPOSABLE_VMS`: the warning of the mockup, and the quota.
 - English keys in `en.json`, other languages through the translation script.
 
 ### Chunk 7: lab and dry-run marks
 
+- Done: under the title of a lab run's copy, "Dry run" (or "Lab run") with a spinner until the copy has
+  executed; Configure and Launch hidden while its lab is prepared. `LabRun` is streamed and
+  `GET …/atomic-testings/{id}/lab-run` gives its first state; the page reloads the copy when the run moves.
+- VM names: `vm-<atomic testing>-<n>` (`vm-echo-hostname-1`), the next free number when an open run of the
+  tenant uses one. The leftover sweep only deletes VMs a lab run recorded, never one made by hand.
+- Known exposure: the stream filters by tenant and markings only, so every user of the tenant receives the
+  lab run events (status, VM names, error). The run could later inherit the markings of its copy.
 - Assets > Endpoints: the `lab` tag as a chip (mockup `atomic-running.html`).
 - Atomic testing header and list: the run mode of a dry run, visible at a glance.
 
@@ -270,8 +307,9 @@ The design question of the iteration, settled before Chunks 12 and 13 start (dec
 #### Chunk 16: template provisioning
 
 Linux templates only, on the Ubuntu image of iteration 1: install Docker, then `docker compose up` of the
-template (a Vulhub CVE environment, Juice Shop, DVWA, WebGoat). One script per template, run as root through
-`LabProvider.run` after the agent.
+template (a Vulhub CVE environment, Juice Shop, DVWA, WebGoat). One script per template, run by a
+`LabProvider.provision(name, template)` operation added in this chunk, after the agent: no generic "run a
+script" in the provider.
 
 ### Parallel work (iteration 2)
 

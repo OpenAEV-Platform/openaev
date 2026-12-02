@@ -240,6 +240,15 @@ public class EndpointService implements AuditLoggedService {
     return this.endpointRepository.findAllByIdInTenant(endpointIds, tenantId);
   }
 
+  public List<Endpoint> endpointsByHostnames(
+      @NotBlank final String tenantId, @NotNull final Collection<String> hostnames) {
+    return this.endpointRepository.findByTenantIdAndHostnameIn(tenantId, hostnames);
+  }
+
+  public List<Endpoint> endpointsByTag(@NotBlank final String tenantId, final String tagName) {
+    return this.endpointRepository.findByTenantIdAndTagsName(tenantId, tagName);
+  }
+
   public List<Endpoint> endpoints(@NotNull final Specification<Endpoint> specification) {
     return fromIterable(this.endpointRepository.findAll(specification));
   }
