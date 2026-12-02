@@ -76,8 +76,8 @@ public class MdeExecutorServiceTest {
     mdeExecutor.setName(MDE_EXECUTOR_NAME);
     mdeExecutor.setType(MDE_EXECUTOR_TYPE);
     mdeExecutor.setTenantId(TENANT_ID);
-    // The service wraps run() in tenantTx.execute(...): make the mock actually invoke the
-    // supplied work, otherwise doRun() never happens and the tests below have nothing to verify.
+    // The sync writes in tenantTx.execute(...): make the mock actually invoke the
+    // supplied work, otherwise the sync never writes and the tests below have nothing to verify.
     lenient()
         .when(tenantTx.execute(any(), any(java.util.function.Supplier.class)))
         .thenAnswer(
@@ -111,17 +111,18 @@ public class MdeExecutorServiceTest {
     assertEquals(1, inputsCaptor.getValue().size());
     assertEquals(0, agentsCaptor.getValue().size());
 
-    ArgumentCaptor<AssetGroup> assetGroupCaptor = ArgumentCaptor.forClass(AssetGroup.class);
     ArgumentCaptor<String> tenantCaptor = ArgumentCaptor.forClass(String.class);
+    ArgumentCaptor<String> referenceCaptor = ArgumentCaptor.forClass(String.class);
+    ArgumentCaptor<String> nameCaptor = ArgumentCaptor.forClass(String.class);
     verify(assetGroupService)
-        .createOrUpdateAssetGroupWithoutDynamicAssets(
-            assetGroupCaptor.capture(), tenantCaptor.capture());
+        .syncExternalAssetGroup(
+            tenantCaptor.capture(), referenceCaptor.capture(), nameCaptor.capture(), any(), any());
     assertEquals(
         mdeExecutor.getTenantId(),
         tenantCaptor.getValue(),
         "the asset group must be attributed to the executor's own tenant");
-    assertEquals(DEVICE_GROUP_ID, assetGroupCaptor.getValue().getExternalReference());
-    assertEquals("Test Device Group", assetGroupCaptor.getValue().getName());
+    assertEquals(DEVICE_GROUP_ID, referenceCaptor.getValue());
+    assertEquals("Test Device Group", nameCaptor.getValue());
   }
 
   @Test

@@ -20,8 +20,10 @@ import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 /** Writes the devices an EDR reports as the agents, endpoints and asset groups of its executor. */
+@Slf4j
 @RequiredArgsConstructor
 public class DeviceSync {
 
@@ -32,20 +34,24 @@ public class DeviceSync {
   private final TenantScopedTransaction tenantTx;
 
   /**
-   * Reads the devices outside any transaction, then writes them in the executor's tenant. A read
-   * that throws leaves the heartbeat stale.
+   * Reads the devices outside any transaction, then writes them in the executor's tenant. A failing
+   * pass is logged and leaves the heartbeat stale.
    */
   public void sync(Executor executor, Supplier<List<RemoteDevice>> devices) {
-    List<RemoteDevice> remoteDevices = devices.get();
-    tenantTx.execute(
-        TxCtx.forTenant(executor.getTenantId()),
-        () -> {
-          if (!remoteDevices.isEmpty()) {
-            write(executor, remoteDevices);
-          }
-          executorService.heartbeat(executor);
-          return null;
-        });
+    try {
+      List<RemoteDevice> remoteDevices = devices.get();
+      tenantTx.execute(
+          TxCtx.forTenant(executor.getTenantId()),
+          () -> {
+            if (!remoteDevices.isEmpty()) {
+              write(executor, remoteDevices);
+            }
+            executorService.heartbeat(executor);
+            return null;
+          });
+    } catch (RuntimeException e) {
+      log.error("Device sync of executor {} failed: {}", executor.getId(), e.getMessage(), e);
+    }
   }
 
   private void write(Executor executor, List<RemoteDevice> remoteDevices) {
