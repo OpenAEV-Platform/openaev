@@ -17,14 +17,14 @@ import org.springframework.stereotype.Component;
 
 /**
  * Lab VMs on the backend's own machine, with Lima: Ubuntu 24.04 from its cloud image. Dev mode
- * only: the backend runs {@code limactl}, so it needs the machine Lima runs on.
+ * only: the backend runs {@code limactl} through {@link LimaScript}, so it needs the machine Lima
+ * runs on.
  */
 @Component
 @RequiredArgsConstructor
 public class LimaLabProvider implements LabProvider {
 
   static final String NAME = "lima";
-  static final String TEMPLATE = "template:ubuntu-24.04";
   // The first start downloads the cloud image (about 600 MB).
   static final Duration CREATE_TIMEOUT = Duration.ofMinutes(15);
   static final Duration RUN_TIMEOUT = Duration.ofMinutes(10);
@@ -36,14 +36,12 @@ public class LimaLabProvider implements LabProvider {
   static final Duration AVAILABILITY_TIMEOUT = Duration.ofSeconds(10);
   // A missing Lima is checked again soon: installing it needs no restart of the platform.
   private static final Duration RECHECK_UNAVAILABLE_AFTER = Duration.ofMinutes(1);
-  static final String UNSUPPORTED_SYSTEM =
-      "Disposable labs need a macOS or Linux machine: Lima support on Windows is experimental, and"
-          + " Windows hosts are planned with Multipass";
   static final String NOT_INSTALLED =
       "Lima is not installed on the platform's machine: install it (brew install lima on macOS), see"
           + " Disposable labs in the development guide";
 
   private final CommandRunner commandRunner;
+  private final LimaScript limaScript;
   private volatile Optional<String> unavailableReason;
   private volatile Instant checkedAt;
 
@@ -66,12 +64,9 @@ public class LimaLabProvider implements LabProvider {
   }
 
   private Optional<String> checkAvailability() {
-    if (System.getProperty("os.name", "").startsWith("Windows")) {
-      return Optional.of(UNSUPPORTED_SYSTEM);
-    }
     try {
       int exitCode =
-          commandRunner.run(List.of("limactl", "--version"), "", AVAILABILITY_TIMEOUT).exitCode();
+          commandRunner.run(limaScript.command("version"), "", AVAILABILITY_TIMEOUT).exitCode();
       return exitCode == 0 ? Optional.empty() : Optional.of(NOT_INSTALLED);
     } catch (LabProviderException e) {
       return Optional.of(NOT_INSTALLED);
@@ -118,36 +113,21 @@ public class LimaLabProvider implements LabProvider {
   public void delete(String name) {
     requireValidName(name);
     succeeded(
-        commandRunner.run(List.of("limactl", "delete", "--force", name), "", DELETE_TIMEOUT),
+        commandRunner.run(limaScript.command("delete", name), "", DELETE_TIMEOUT),
         "delete " + name);
   }
 
   @Override
   public List<String> list(String prefix) {
     String output =
-        succeeded(
-            commandRunner.run(
-                List.of("limactl", "list", "--format", "{{.Name}}"), "", LIST_TIMEOUT),
-            "list its VMs");
+        succeeded(commandRunner.run(limaScript.command("list"), "", LIST_TIMEOUT), "list its VMs");
     // With no VM at all, Lima writes a warning instead of names.
     return output.lines().map(String::trim).filter(line -> line.startsWith(prefix)).toList();
   }
 
   private void start(String name) {
     succeeded(
-        commandRunner.run(
-            List.of(
-                "limactl",
-                "start",
-                "--name=" + name,
-                "--cpus=2",
-                "--memory=2",
-                "--disk=20",
-                "--tty=false",
-                TEMPLATE),
-            "",
-            CREATE_TIMEOUT),
-        "start " + name);
+        commandRunner.run(limaScript.command("start", name), "", CREATE_TIMEOUT), "start " + name);
     // Lima names the host lima-<name>; the lab endpoints are found by the VM name.
     runAsRoot(
         name,
@@ -160,10 +140,7 @@ public class LimaLabProvider implements LabProvider {
   }
 
   private void runAsRoot(String name, String script, String action) {
-    succeeded(
-        commandRunner.run(
-            List.of("limactl", "shell", "--workdir", "/", name, "sudo", "sh"), script, RUN_TIMEOUT),
-        action);
+    succeeded(commandRunner.run(limaScript.command("shell", name), script, RUN_TIMEOUT), action);
   }
 
   private static String succeeded(CommandRunner.Result result, String action) {

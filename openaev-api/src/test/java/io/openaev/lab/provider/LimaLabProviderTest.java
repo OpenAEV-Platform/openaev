@@ -4,7 +4,6 @@ import static io.openaev.lab.provider.LimaLabProvider.AVAILABILITY_TIMEOUT;
 import static io.openaev.lab.provider.LimaLabProvider.CREATE_TIMEOUT;
 import static io.openaev.lab.provider.LimaLabProvider.NOT_INSTALLED;
 import static io.openaev.lab.provider.LimaLabProvider.RUN_TIMEOUT;
-import static io.openaev.lab.provider.LimaLabProvider.TEMPLATE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -24,6 +23,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
@@ -31,22 +31,18 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class LimaLabProviderTest {
 
   private static final CommandRunner.Result OK = new CommandRunner.Result(0, "");
-  private static final List<String> SHELL =
-      List.of("limactl", "shell", "--workdir", "/", "lab-a1-1", "sudo", "sh");
 
   @Mock private CommandRunner commandRunner;
+  // The Linux script: the Windows one takes the same operations.
+  @Spy private LimaScript limaScript = new LimaScript(false);
   @InjectMocks private LimaLabProvider provider;
 
-  private static List<String> startCommand(String name) {
-    return List.of(
-        "limactl",
-        "start",
-        "--name=" + name,
-        "--cpus=2",
-        "--memory=2",
-        "--disk=20",
-        "--tty=false",
-        TEMPLATE);
+  private List<String> startCommand(String name) {
+    return limaScript.command("start", name);
+  }
+
+  private List<String> shellCommand(String name) {
+    return limaScript.command("shell", name);
   }
 
   @Nested
@@ -67,7 +63,7 @@ class LimaLabProviderTest {
         verify(commandRunner).run(startCommand(name), "", CREATE_TIMEOUT);
         verify(commandRunner)
             .run(
-                eq(List.of("limactl", "shell", "--workdir", "/", name, "sudo", "sh")),
+                eq(shellCommand(name)),
                 contains("hostnamectl set-hostname " + name),
                 eq(RUN_TIMEOUT));
       }
@@ -99,20 +95,20 @@ class LimaLabProviderTest {
     @DisplayName("Runs the installer as root in the VM")
     void given_anInstaller_should_runItAsRootInTheVm() {
       // Arrange
-      when(commandRunner.run(SHELL, "installer", RUN_TIMEOUT)).thenReturn(OK);
+      when(commandRunner.run(shellCommand("lab-a1-1"), "installer", RUN_TIMEOUT)).thenReturn(OK);
 
       // Act
       provider.installAgent("lab-a1-1", "installer");
 
       // Assert
-      verify(commandRunner).run(SHELL, "installer", RUN_TIMEOUT);
+      verify(commandRunner).run(shellCommand("lab-a1-1"), "installer", RUN_TIMEOUT);
     }
 
     @Test
     @DisplayName("An installer that fails throws, with the end of its output")
     void given_aFailingInstaller_should_throwWithItsOutput() {
       // Arrange
-      when(commandRunner.run(SHELL, "installer", RUN_TIMEOUT))
+      when(commandRunner.run(shellCommand("lab-a1-1"), "installer", RUN_TIMEOUT))
           .thenReturn(new CommandRunner.Result(7, "installer: cannot reach the platform"));
 
       // Act & Assert
@@ -144,13 +140,15 @@ class LimaLabProviderTest {
   @DisplayName("Availability")
   class Availability {
 
-    private static final List<String> VERSION = List.of("limactl", "--version");
+    private List<String> versionCommand() {
+      return limaScript.command("version");
+    }
 
     @Test
     @DisplayName("Lima found: available, and not checked again")
     void given_limaInstalled_should_beAvailableAndCached() {
       // Arrange
-      when(commandRunner.run(VERSION, "", AVAILABILITY_TIMEOUT))
+      when(commandRunner.run(versionCommand(), "", AVAILABILITY_TIMEOUT))
           .thenReturn(new CommandRunner.Result(0, "limactl version 2.3.0"));
 
       // Act
@@ -158,14 +156,14 @@ class LimaLabProviderTest {
 
       // Assert
       assertThat(provider.unavailableReason()).isEmpty();
-      verify(commandRunner, times(1)).run(VERSION, "", AVAILABILITY_TIMEOUT);
+      verify(commandRunner, times(1)).run(versionCommand(), "", AVAILABILITY_TIMEOUT);
     }
 
     @Test
     @DisplayName("Lima missing: says how to install it")
     void given_noLima_should_explainHowToInstallIt() {
       // Arrange
-      when(commandRunner.run(VERSION, "", AVAILABILITY_TIMEOUT))
+      when(commandRunner.run(versionCommand(), "", AVAILABILITY_TIMEOUT))
           .thenThrow(new LabProviderException("Cannot run limactl"));
 
       // Act & Assert

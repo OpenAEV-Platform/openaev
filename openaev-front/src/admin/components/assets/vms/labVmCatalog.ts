@@ -28,6 +28,9 @@ export interface LabVm {
   preinstalled?: boolean;
   // Only on an installed VM: where it runs, picked when it was installed.
   provider?: LabVmProvider;
+  // Only on an installed VM that is not running (yet): the VM is being created, or its install failed.
+  installStatus?: 'installing' | 'failed';
+  installError?: string;
 }
 
 export const LAB_VM_QUOTA = 10;

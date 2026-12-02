@@ -11,7 +11,7 @@ import TextFieldController from '../../../../components/fields/TextFieldControll
 import TextFieldFds from '../../../../components/fields/TextFieldFds';
 import { useFormatter } from '../../../../components/i18n';
 import { DEFAULT_LAB_VM_PROVIDER, LAB_VM_PROVIDERS, type LabVm } from './labVmCatalog';
-import { LAB_VM_ARCH, labVmHostname, type LabVmInstallValues, labVmPlatform } from './labVmEndpoint';
+import { LAB_VM_OS, labVmHostnamePreview, type LabVmInstallValues } from './labVmEndpoint';
 import useLabTag from './useLabTag';
 
 interface Props {
@@ -32,10 +32,10 @@ const ReadOnlyField: FunctionComponent<{
 );
 
 // The hostname follows the name the person types.
-const HostnameField: FunctionComponent<{ fallback: string }> = ({ fallback }) => {
+const HostnameField: FunctionComponent = () => {
   const { t } = useFormatter();
   const name = useWatch<LabVmInstallValues, 'name'>({ name: 'name' });
-  return <ReadOnlyField label={t('Hostname')} value={labVmHostname(name ?? '', fallback)} />;
+  return <ReadOnlyField label={t('Hostname')} value={labVmHostnamePreview(name ?? '')} />;
 };
 
 const LabVmInstallDialog: FunctionComponent<Props> = ({ vm, onClose, onInstall }) => {
@@ -127,12 +127,12 @@ const LabVmInstallDialog: FunctionComponent<Props> = ({ vm, onClose, onInstall }
               gap: 16,
             }}
             >
-              <ReadOnlyField label={t('Operating system')} value={labVmPlatform(vm)} disabled />
-              <ReadOnlyField label={t('Architecture')} value={LAB_VM_ARCH} disabled />
+              <ReadOnlyField label={t('Operating system')} value={LAB_VM_OS} disabled />
+              <ReadOnlyField label={t('Architecture')} value={t('Same as the lab host')} disabled />
               <ReadOnlyField label={t('Category')} value={t(vm.category)} disabled />
               <ReadOnlyField label={t('VMs')} value={String(vm.vms)} />
               <ReadOnlyField label={t('Source')} value={vm.source} disabled />
-              <HostnameField fallback={vm.id} />
+              <HostnameField />
             </div>
             {vm.cves.length > 0 && <ReadOnlyField label={t('Vulnerabilities')} value={vm.cves.join(', ')} />}
             <ReadOnlyField label={t('Description')} value={vm.description} multiline />

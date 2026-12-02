@@ -23,6 +23,22 @@ const LabVmCard: FunctionComponent<Props> = ({ vm, installed, left, removing = f
   const fits = vm.vms <= left;
   const chips = [...vm.cves, ...(vm.tags ?? [])];
 
+  // An installed VM is being created (its agent has not registered yet), has failed, or runs.
+  const installedStatus = () => {
+    if (vm.installStatus === 'installing') return <Chip label={t('Installing…')} severity="neutral" />;
+    if (vm.installStatus === 'failed') {
+      return (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span><Chip label={t('Failed')} severity="high" /></span>
+          </TooltipTrigger>
+          <TooltipContent>{vm.installError ?? t('Failed')}</TooltipContent>
+        </Tooltip>
+      );
+    }
+    return <Chip label={t('Installed')} severity="low" />;
+  };
+
   const install = fits
     ? <Button size="sm" onClick={onInstall}>{t('Install')}</Button>
     : (
@@ -66,9 +82,9 @@ const LabVmCard: FunctionComponent<Props> = ({ vm, installed, left, removing = f
             }]
           : []),
       ]}
-      footerStart={<MarketplaceCardMeta platforms={vm.platforms} status={installed ? <Chip label={t('Installed')} severity="low" /> : undefined} />}
+      footerStart={<MarketplaceCardMeta platforms={vm.platforms} status={installed ? installedStatus() : undefined} />}
       action={installed
-        ? <Button size="sm" priority="secondary" loading={removing} onClick={onRemove}>{t('Remove')}</Button>
+        ? <Button size="sm" priority="secondary" loading={removing} disabled={vm.installStatus === 'installing'} onClick={onRemove}>{t('Remove')}</Button>
         : install}
     />
   );

@@ -3,7 +3,6 @@ import { ComputerOutlined } from '@mui/icons-material';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 
-import { type LoggedHelper } from '../../../../actions/helper';
 import EmptyPlaceholder from '../../../../components/common/EmptyPlaceholder';
 import { platformFacetIcon } from '../../../../components/common/facets/facetPlatforms';
 import MarketplaceFacetSidebar, { type MarketplaceFacet } from '../../../../components/common/marketplace/filter/MarketplaceFacetSidebar';
@@ -15,8 +14,7 @@ import MarketplaceSections from '../../../../components/common/marketplace/resul
 import PaginationComponentV2 from '../../../../components/common/queryable/pagination/PaginationComponentV2';
 import { useFormatter } from '../../../../components/i18n';
 import { VMS_BASE_URL } from '../../../../constants/BaseUrls';
-import { useHelper } from '../../../../store';
-import { type PlatformSettings, type SearchPaginationInput } from '../../../../utils/api-types';
+import { type SearchPaginationInput } from '../../../../utils/api-types';
 import LabVmCard from './LabVmCard';
 import {
   LAB_VM_CATEGORIES,
@@ -32,7 +30,7 @@ import {
 } from './labVmCatalog';
 import LabVmCategoryIcon from './LabVmCategoryIcon';
 import { type LabVmInstallValues } from './labVmEndpoint';
-import { installLabVmEndpoint, removeLabVmEndpoint } from './labVmInstall';
+import { removeLabVm, startLabVmInstall } from './labVmInstall';
 import LabVmInstallDialog from './LabVmInstallDialog';
 import useInstalledLabVms from './useInstalledLabVms';
 
@@ -60,36 +58,40 @@ const PROVIDER_FACET: MarketplaceFacet = {
 
 // Assets > VMs (hackathon mockup, disposable lab): the vulnerable VMs the tenant's lab runs (Active) and the
 // catalog it can install from (Available), within its quota of lab VMs. The catalog is hard-coded and
-// searched in the browser; installing registers an endpoint and its agent through the endpoint API (no VM is
-// provisioned), then moves the entry to Active.
+// searched in the browser; installing asks the backend for a VM with Lima (whatever the provider picked, which
+// stays a label) and the platform's agent, then moves the entry to Active, as Installing until the agent registers.
 interface Props { tab: 'active' | 'available' }
+
+const NOT_FOUND = 404;
 
 const LabVmsTab = ({ tab }: Props) => {
   const { t } = useFormatter();
-  const { settings }: { settings: PlatformSettings } = useHelper((helper: LoggedHelper) => ({ settings: helper.getPlatformSettings() }));
   const lab = useInstalledLabVms();
   const [vmToInstall, setVmToInstall] = useState<LabVm | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
 
+  // The VM is created in the background: the card moves to Active as Installing, and is followed from there.
   const install = async (vm: LabVm, values: LabVmInstallValues) => {
-    const endpointId = await installLabVmEndpoint(vm, values, settings.platform_version ?? 'unknown');
+    const started = await startLabVmInstall(vm, values);
     lab.install(vm, {
-      endpointId,
       provider: values.provider,
       name: values.name,
+      vmName: started.lab_vm_install_name,
+      state: 'installing',
     });
     setVmToInstall(null);
   };
 
   const remove = async (vm: LabVm) => {
-    const endpointId = lab.endpointIdOf(vm);
+    const vmName = lab.vmNameOf(vm);
     setRemovingId(vm.id);
     try {
-      if (endpointId) await removeLabVmEndpoint(endpointId);
-    } catch {
-      // The error is already shown. The mockup's own list stays the reference: the VM leaves it anyway.
-    } finally {
+      if (vmName) await removeLabVm(vmName);
       lab.remove(vm);
+    } catch (error) {
+      // The error is already shown. A VM the platform does not know any more (it restarted) leaves the list too.
+      if ((error as { response?: { status?: number } }).response?.status === NOT_FOUND) lab.remove(vm);
+    } finally {
       setRemovingId(null);
     }
   };

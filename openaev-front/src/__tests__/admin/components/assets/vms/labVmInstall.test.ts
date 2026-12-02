@@ -2,12 +2,12 @@ import { type AxiosResponse } from 'axios';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LAB_VMS } from '../../../../../admin/components/assets/vms/labVmCatalog';
-import { installLabVmEndpoint, LAB_VM_INSTALL_DELAY } from '../../../../../admin/components/assets/vms/labVmInstall';
-import { simpleDelCall, simplePostCall, simplePutCall } from '../../../../../utils/Action';
+import { fetchLabVmInstall, LAB_VM_INSTALL_DELAY, removeLabVm, startLabVmInstall } from '../../../../../admin/components/assets/vms/labVmInstall';
+import { simpleCall, simpleDelCall, simplePostCall } from '../../../../../utils/Action';
 
 vi.mock('../../../../../utils/Action', () => ({
+  simpleCall: vi.fn(),
   simplePostCall: vi.fn(),
-  simplePutCall: vi.fn(),
   simpleDelCall: vi.fn(),
 }));
 
@@ -16,18 +16,22 @@ const response = (data: unknown) => ({ data }) as AxiosResponse;
 const vm = LAB_VMS.find(item => item.id === 'dvwa')!;
 const values = {
   name: 'DVWA',
-  provider: 'Filigran' as const,
+  provider: 'Azure' as const,
   asset_tags: ['picked'],
 };
+const started = {
+  lab_vm_install_name: 'lab-dvwa-ab12',
+  lab_vm_install_status: 'CREATING',
+};
 
-describe('installLabVmEndpoint', () => {
+describe('lab VM install', () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    vi.mocked(simplePostCall).mockResolvedValue(response({
-      asset_id: 'endpoint-1',
-      asset_tags: ['source'],
+    vi.mocked(simplePostCall).mockResolvedValue(response(started));
+    vi.mocked(simpleCall).mockResolvedValue(response({
+      ...started,
+      lab_vm_install_status: 'READY',
     }));
-    vi.mocked(simplePutCall).mockResolvedValue(response({}));
     vi.mocked(simpleDelCall).mockResolvedValue(response({}));
   });
 
@@ -36,41 +40,36 @@ describe('installLabVmEndpoint', () => {
     vi.resetAllMocks();
   });
 
-  it('registers the endpoint, completes it, and resolves with its id no sooner than the delay', async () => {
+  it('starts the install on the backend, and resolves with it no sooner than the delay', async () => {
     // Arrange
     let resolved = false;
 
     // Act
-    const install = installLabVmEndpoint(vm, values, '2.4.0').then((id) => {
+    const install = startLabVmInstall(vm, values).then((output) => {
       resolved = true;
-      return id;
+      return output;
     });
     await vi.advanceTimersByTimeAsync(LAB_VM_INSTALL_DELAY - 1);
 
     // Assert
     expect(resolved).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
-    expect(await install).toBe('endpoint-1');
-    expect(simplePostCall).toHaveBeenCalledWith('/api/endpoints/register', expect.objectContaining({ asset_name: values.name }));
-    expect(simplePutCall).toHaveBeenCalledWith(
-      '/api/endpoints/endpoint-1',
-      expect.objectContaining({ asset_tags: ['source', 'picked'] }),
-      undefined,
-      true,
-      false,
-    );
+    expect(await install).toEqual(started);
+    expect(simplePostCall).toHaveBeenCalledWith('/api/lab-vm-installs', expect.objectContaining({
+      lab_vm_name: values.name,
+      lab_vm_provider: 'Azure',
+      lab_vm_tag_ids: ['picked'],
+    }));
   });
 
-  it('removes the endpoint when its completion fails, so no half-installed VM stays', async () => {
-    // Arrange
-    vi.mocked(simplePutCall).mockRejectedValue(new Error('refused'));
-
+  it('follows an install quietly, and deletes the VM by its name', async () => {
     // Act
-    const failure = installLabVmEndpoint(vm, values, '2.4.0').then(() => undefined, (error: unknown) => error);
-    await vi.advanceTimersByTimeAsync(LAB_VM_INSTALL_DELAY);
+    const install = await fetchLabVmInstall('lab-dvwa-ab12');
+    await removeLabVm('lab-dvwa-ab12');
 
     // Assert
-    expect(await failure).toEqual(new Error('refused'));
-    expect(simpleDelCall).toHaveBeenCalledWith('/api/endpoints/endpoint-1', undefined, false, false);
+    expect(install.lab_vm_install_status).toBe('READY');
+    expect(simpleCall).toHaveBeenCalledWith('/api/lab-vm-installs/lab-dvwa-ab12', undefined, false);
+    expect(simpleDelCall).toHaveBeenCalledWith('/api/lab-vm-installs/lab-dvwa-ab12', undefined, true, false);
   });
 });

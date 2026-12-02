@@ -2,17 +2,24 @@ package io.openaev.lab;
 
 import static io.openaev.service.EndpointService.SERVICE;
 
+import io.openaev.config.OpenAEVConfig;
 import io.openaev.database.model.Agent;
+import io.openaev.database.model.AssetCategory;
+import io.openaev.database.model.AssetSubCategory;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Tag;
 import io.openaev.rest.tag.TagService;
 import io.openaev.rest.tag.form.TagCreateInput;
+import io.openaev.service.AgentService;
 import io.openaev.service.EndpointService;
 import io.openaev.service.account.AgentServiceAccountPrivilegeService;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.URI;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,9 +36,29 @@ public class LabAgentService {
   static final String LAB_DESTROYED_TAG_COLOR = "#9e9e9e";
   private static final String LINUX = Endpoint.PLATFORM_TYPE.Linux.name().toLowerCase(Locale.ROOT);
 
+  private static final Set<String> LOCAL_HOSTS =
+      Set.of("localhost", "127.0.0.1", "[::1]", "0.0.0.0");
+
   private final EndpointService endpointService;
+  private final AgentService agentService;
   private final AgentServiceAccountPrivilegeService agentServiceAccountPrivilegeService;
   private final TagService tagService;
+  private final OpenAEVConfig openAEVConfig;
+
+  /**
+   * @throws IllegalStateException when the VMs cannot reach the platform at the URL agents use
+   */
+  public void requireAgentUrlReachableFromVms() {
+    String url = openAEVConfig.getBaseUrlForAgent();
+    String host = url == null ? null : URI.create(url).getHost();
+    if (host == null || LOCAL_HOSTS.contains(host.toLowerCase(Locale.ROOT))) {
+      throw new IllegalStateException(
+          "Lab VMs cannot reach the platform at "
+              + url
+              + ": set openaev.agent-url to an address they reach (http://host.lima.internal:8080"
+              + " with Lima)");
+    }
+  }
 
   /**
    * The installer of the platform's install page, for a Linux system service: the token of the
@@ -68,6 +95,55 @@ public class LabAgentService {
   @Transactional(rollbackFor = Exception.class)
   public void tagLabDestroyed(String tenantId, List<String> endpointIds) {
     addTag(tenantId, endpointIds, LAB_DESTROYED_TAG, LAB_DESTROYED_TAG_COLOR);
+  }
+
+  /**
+   * Gives the endpoint of a lab VM, once its agent has registered, what the person described: its
+   * name, description, cloud provider and tags, next to the {@code lab} tag. The agent registered
+   * the network identity: it is left as it is.
+   */
+  @Transactional(rollbackFor = Exception.class)
+  public void describeLabVm(String tenantId, String endpointId, LabVmDetails details) {
+    TagCreateInput labTag = new TagCreateInput();
+    labTag.setName(LAB_TAG);
+    labTag.setColor(LAB_TAG_COLOR);
+    Set<Tag> tags = new HashSet<>(tagService.tagSet(List.copyOf(details.tagIds()), tenantId));
+    tags.add(tagService.upsertTag(labTag, tenantId));
+    for (Endpoint endpoint : endpointService.endpoints(List.of(endpointId), tenantId)) {
+      endpoint.setName(details.name());
+      endpoint.setDescription(details.description());
+      endpoint.setCategory(AssetCategory.HOST);
+      endpoint.setSubcategory(AssetSubCategory.VIRTUAL_MACHINE);
+      endpoint.setCloudProvider(details.cloudProvider());
+      endpoint.getMetadata().put("lab_provider", details.provider());
+      endpoint.getMetadata().put("lab_vm_template", details.template());
+      endpoint.getTags().addAll(tags);
+      endpointService.updateEndpoint(endpoint);
+    }
+  }
+
+  /**
+   * The VM is about to be deleted: its endpoint is tagged {@code lab-destroyed} and its agent set
+   * {@code INACTIVE}, as no heartbeat will come. Found by hostname, which is the VM name, among the
+   * endpoints tagged {@code lab}: any other endpoint is left alone.
+   *
+   * @return whether a lab endpoint was released
+   */
+  @Transactional(rollbackFor = Exception.class)
+  public boolean releaseLabVm(String tenantId, String vm) {
+    List<String> endpointIds =
+        endpointService.endpointsByHostnames(tenantId, List.of(vm)).stream()
+            .filter(
+                endpoint ->
+                    endpoint.getTags().stream().anyMatch(tag -> LAB_TAG.equals(tag.getName())))
+            .map(Endpoint::getId)
+            .toList();
+    if (endpointIds.isEmpty()) {
+      return false;
+    }
+    tagLabDestroyed(tenantId, endpointIds);
+    agentService.deactivateAgentsOfAssets(tenantId, endpointIds);
+    return true;
   }
 
   private void addTag(String tenantId, List<String> endpointIds, String name, String color) {

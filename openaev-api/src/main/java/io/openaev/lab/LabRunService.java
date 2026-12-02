@@ -5,7 +5,6 @@ import static io.openaev.database.model.lab.LabRunStatus.DONE;
 import static io.openaev.database.model.lab.LabRunStatus.FAILED;
 import static io.openaev.database.model.lab.LabRunStatus.RUNNING;
 
-import io.openaev.config.OpenAEVConfig;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Agent;
 import io.openaev.database.model.Endpoint;
@@ -24,7 +23,6 @@ import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.inject.service.InjectService;
 import io.openaev.service.AgentService;
 import io.openaev.service.EndpointService;
-import java.net.URI;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -55,8 +53,6 @@ public class LabRunService {
   private static final Pattern NOT_IN_A_NAME = Pattern.compile("[^a-z0-9]+");
   // Lima keeps sockets under ~/.lima/<name>/, and macOS caps a socket path near 104 characters.
   private static final int NAME_MAX_LENGTH = 20;
-  private static final Set<String> LOCAL_HOSTS =
-      Set.of("localhost", "127.0.0.1", "[::1]", "0.0.0.0");
   private static final Set<ExecutionStatus> IN_PROGRESS =
       EnumSet.of(
           ExecutionStatus.DRAFT,
@@ -70,7 +66,6 @@ public class LabRunService {
   private final AgentService agentService;
   private final EndpointService endpointService;
   private final LabProvider labProvider;
-  private final OpenAEVConfig openAEVConfig;
 
   @Value("${openaev.lab.max-vms:3}")
   private int maxVms;
@@ -243,7 +238,7 @@ public class LabRunService {
   public List<String> nameVms(
       String tenantId, String runId, Set<Endpoint.PLATFORM_TYPE> providerPlatforms) {
     LabRun run = findRun(tenantId, runId);
-    requireAgentUrlReachableFromVms();
+    labAgentService.requireAgentUrlReachableFromVms();
     int vmCount = creatablePlatforms(requireCopy(run), providerPlatforms).size();
     if (vmCount == 0) {
       throw new IllegalStateException(noCreatablePlatform(providerPlatforms));
@@ -428,17 +423,5 @@ public class LabRunService {
         + requestedVms
         + " requested > openaev.lab.max-vms="
         + maxVms;
-  }
-
-  private void requireAgentUrlReachableFromVms() {
-    String url = openAEVConfig.getBaseUrlForAgent();
-    String host = url == null ? null : URI.create(url).getHost();
-    if (host == null || LOCAL_HOSTS.contains(host.toLowerCase(Locale.ROOT))) {
-      throw new IllegalStateException(
-          "Lab VMs cannot reach the platform at "
-              + url
-              + ": set openaev.agent-url to an address they reach (http://host.lima.internal:8080"
-              + " with Lima)");
-    }
   }
 }
