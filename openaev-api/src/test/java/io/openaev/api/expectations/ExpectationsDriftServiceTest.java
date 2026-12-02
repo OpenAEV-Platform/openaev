@@ -496,8 +496,10 @@ class ExpectationsDriftServiceTest {
   }
 
   @Test
-  @DisplayName("Realign of an atomic testing clears the dismissal before writing the content")
-  void realignInjectClearsDismissalBeforeWritingContent() {
+  @DisplayName(
+      "Realign of an atomic testing saves the inject with its realigned content and no dismissal")
+  void given_dismissedDriftedInject_should_saveItRealignedAndNoLongerDismissed() {
+    // Arrange
     InjectorContract contract =
         contractWithExpectations(
             expectationNode("PREVENTION", false, 100, true),
@@ -510,13 +512,18 @@ class ExpectationsDriftServiceTest {
     when(bulkOperationMonitor.start(any(), anyString(), anyString(), anyInt())).thenReturn("op-1");
     when(injectRepository.updateContent(anyString(), any(), any())).thenReturn(1);
 
+    // Act
     ExpectationsRealignOutput output = service.realignInject(TxCtx.missing(), drifted.getId());
 
+    // Assert
     assertThat(output.realignedInjectCount()).isEqualTo(1);
-    assertThat(drifted.isExpectationsDriftDismissed()).isFalse();
+    ArgumentCaptor<ObjectNode> written = ArgumentCaptor.forClass(ObjectNode.class);
     InOrder order = inOrder(injectRepository);
+    order.verify(injectRepository).updateContent(eq(drifted.getId()), written.capture(), any());
     order.verify(injectRepository).save(drifted);
-    order.verify(injectRepository).updateContent(eq(drifted.getId()), any(), any());
+    assertThat(drifted.getContent()).isEqualTo(written.getValue());
+    assertThat(drifted.isExpectationsDriftDismissed()).isFalse();
+    assertThat(service.hasDrift(drifted)).isFalse();
   }
 
   @Test
