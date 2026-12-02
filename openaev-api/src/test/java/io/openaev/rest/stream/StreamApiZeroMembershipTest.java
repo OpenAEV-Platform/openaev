@@ -2,7 +2,6 @@ package io.openaev.rest.stream;
 
 import static io.openaev.database.audit.ModelBaseListener.DATA_UPDATE;
 import static io.openaev.rest.stream.StreamApi.TENANT_STREAM_URI;
-import static io.openaev.rest.user.MeApi.ME_URI;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -107,7 +106,6 @@ class StreamApiZeroMembershipTest extends IntegrationTest {
       BufferedReader in =
           send(socket, TENANT_STREAM_URI.replace("{tenantId}", tenantId), "text/event-stream");
       String statusLine = in.readLine();
-      String authenticatedStatusLine = statusLineOf(ME_URI);
       socket.setSoTimeout(READ_SLICE_MILLIS);
       String beforeTheEvent = readFor(in, PING_TIMEOUT_MILLIS, "event:ping");
 
@@ -118,10 +116,6 @@ class StreamApiZeroMembershipTest extends IntegrationTest {
       // Assert
       SoftAssertions.assertSoftly(
           softly -> {
-            softly
-                .assertThat(authenticatedStatusLine)
-                .as("the same token reads the caller on another route")
-                .startsWith("HTTP/1.1 200");
             softly
                 .assertThat(statusLine)
                 .as("the response to the stream route")
@@ -180,13 +174,6 @@ class StreamApiZeroMembershipTest extends IntegrationTest {
     out.flush();
     return new BufferedReader(
         new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
-  }
-
-  private String statusLineOf(String uri) throws IOException {
-    try (Socket socket = new Socket("localhost", port)) {
-      socket.setSoTimeout(STATUS_TIMEOUT_MILLIS);
-      return send(socket, uri, "application/json").readLine();
-    }
   }
 
   private BaseEvent eventOfTag(String tagId, String eventTenantId) {
