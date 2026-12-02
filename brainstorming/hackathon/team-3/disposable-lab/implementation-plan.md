@@ -47,7 +47,7 @@ but it is not called a dry run.
 | D2 | Demo script `lab.sh` | US1 | The whole loop through today's API, verified on Lima (2 VMs, agents, dry-run copy, destroy) | — | DONE |
 | **Chunk 0** | **Demo script of the dry-run feature** | US1, US2, US3 | [`demo/dry-run-demo.md`](./demo/dry-run-demo.md): the demo of the Java feature, step by step in the UI, and the shared contracts: it fixes the scope of the iteration | D2 | IN PROGRESS (kickoff questions open) |
 | Chunk 1 | Model | US1, US2, US3 | `LabRun`: mode, status, VMs, lab endpoints, the copy it runs (tech design §5.2); migration; repository and its test (6 tests pass) | Chunk 0 | DONE (to commit) |
-| **Chunk 1b** | **Feature flag `LAB`** | all | `PreviewFeature.LAB`, off by default: every chunk puts its code behind it | — | TODO |
+| **Chunk 1b** | **Feature flag `LAB`** | all | `PreviewFeature.LAB`, off by default: every chunk puts its code behind it | — | DONE (to commit) |
 | Chunk 2 | Lab provider | US1 | `LabProvider` (create, run, delete, list), Lima implementation, configuration and startup check | Chunk 0 | TODO |
 | Chunk 3 | Agent install and wait | US1 | Installer run in each VM; lab endpoints found, tagged `lab`, timeout | Chunk 2 (interface only) | TODO |
 | Chunk 4 | Lab run job | US1, US3 | The state machine of a disposable run: quota, create, install, wait, launch the copy, watch it, destroy; orphan VMs deleted at startup | Chunk 1, Chunk 2, Chunk 3 | TODO |
