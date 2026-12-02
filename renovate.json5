@@ -453,6 +453,13 @@
             ],
             groupName: null,
         },
+        {
+            description: '@uiw/react-md-editor keeps its own PR: 4.2.x fails to load in the front tests, so it would hold the front batch',
+            matchDepNames: [
+                '@uiw/react-md-editor',
+            ],
+            groupName: null,
+        },
         // The React version pinned in eslint.config.js (customManagers above) must move in the same
         // PR as react itself. Majors already share the react monorepo group; minors go to the front
         // batch, which only matches the npm manager.
