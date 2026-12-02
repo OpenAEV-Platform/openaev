@@ -155,6 +155,8 @@ public class CrowdStrikeExecutorClient {
     }
   }
 
+  // -- ACTIONS --
+
   public void executeAction(String deviceId, String scriptName, String command) {
     CrowdStrikeSession session = openSession(deviceId);
     try {
@@ -173,6 +175,8 @@ public class CrowdStrikeExecutorClient {
       throw new ExecutorException(e, e.getMessage(), CROWDSTRIKE_EXECUTOR_NAME);
     }
   }
+
+  // -- SESSIONS --
 
   // The command has not left yet: whatever fails here, nothing runs on the device.
   private CrowdStrikeSession openSession(String deviceId) {
