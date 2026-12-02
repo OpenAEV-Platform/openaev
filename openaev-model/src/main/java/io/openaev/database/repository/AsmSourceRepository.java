@@ -11,5 +11,4 @@ public interface AsmSourceRepository
     extends CrudRepository<AsmSource, String>, JpaSpecificationExecutor<AsmSource> {
 
   Optional<AsmSource> findById(String id);
-
 }
