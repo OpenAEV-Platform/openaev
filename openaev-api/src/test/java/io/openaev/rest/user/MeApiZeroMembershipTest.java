@@ -145,7 +145,7 @@ class MeApiZeroMembershipTest extends IntegrationTest {
 
   @Nested
   @ExpectsEmptyScopeReads("a caller of no tenant reads nothing of the tenant on an open route")
-  @DisplayName("a caller of no tenant who keeps a group link of the tenant")
+  @DisplayName("a caller of no tenant who holds a group link of the tenant")
   class CallerOfNoTenant {
 
     @Test
