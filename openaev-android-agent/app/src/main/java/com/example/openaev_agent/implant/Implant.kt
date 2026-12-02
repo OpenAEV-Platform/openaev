@@ -18,12 +18,22 @@ class Implant(private val context: Context, private val api: OpenAevApi) {
         } finally {
             // Always close the job with a COMPLETE trace, like the desktop implant, so the inject
             // leaves PENDING even when a step above failed and returned early.
-            try {
-                api.reportComplete(agentId, injectId)
-                AgentLog.i("[$injectId] completed")
-            } catch (e: Exception) {
-                AgentLog.e("[$injectId] complete callback failed", e)
-            }
+            complete(agentId, injectId)
+        }
+    }
+
+    /** Close a job without running it (it keeps killing the agent): report why, then COMPLETE. */
+    fun abandon(injectId: String, agentId: String, reason: String) {
+        reportError(agentId, injectId, reason)
+        complete(agentId, injectId)
+    }
+
+    private fun complete(agentId: String, injectId: String) {
+        try {
+            api.reportComplete(agentId, injectId)
+            AgentLog.i("[$injectId] completed")
+        } catch (e: Exception) {
+            AgentLog.e("[$injectId] complete callback failed", e)
         }
     }
 

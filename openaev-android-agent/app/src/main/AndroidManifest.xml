@@ -8,6 +8,13 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Keep the CPU awake so the 30 s poll keeps ticking with the screen off. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Ask the user to exempt the agent from battery optimization (Doze, app standby, and the
+         background foreground-service-start restriction). Restricted on Google Play; fine for a
+         sideloaded BAS test agent. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
+        tools:ignore="BatteryLife" />
     <!-- Software Discovery (ATT&CK T1418): list every installed package. Restricted on Google Play;
          fine for a sideloaded BAS test agent, and itself a signal an MDM should flag. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
@@ -47,6 +54,11 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+
+        <!-- Fired by AlarmManager (survives a process kill, not a force stop) to restart the agent. -->
+        <receiver
+            android:name=".agent.WatchdogReceiver"
+            android:exported="false" />
 
         <service
             android:name=".agent.AgentService"

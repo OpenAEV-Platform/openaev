@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import com.example.openaev_agent.R
 import kotlinx.coroutines.CoroutineScope
@@ -22,6 +23,7 @@ import kotlinx.coroutines.launch
 class AgentService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var loop: Job? = null
+    private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -34,16 +36,40 @@ class AgentService : Service() {
                 stopSelf()
                 return START_NOT_STICKY
             }
-            loop = scope.launch { AgentLoop(applicationContext, config).run() }
+            loop = scope.launch {
+                AgentLoop(applicationContext, config, keepAwake = ::keepAwake).run()
+            }
         }
+        AgentWatchdog.schedule(this)
         return START_STICKY
+    }
+
+    // The task was swiped away: some OEMs kill the process with it. Re-arm the watchdog to fire
+    // soon, so the agent comes back even when START_STICKY does not.
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        AgentWatchdog.schedule(this, delayMs = 1_000L)
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
         scope.cancel()
+        if (wakeLock?.isHeld == true) wakeLock?.release()
         running = false
         AgentLog.i("Agent stopped")
         super.onDestroy()
+    }
+
+    /**
+     * Partial wake lock, renewed by the loop at every tick. Without it the CPU sleeps with the
+     * screen off and the 30 s delay between polls stalls. It has a timeout so a hung loop cannot
+     * leak it. It only works in Doze once the app is exempt from battery optimization.
+     */
+    private fun keepAwake() {
+        val lock = wakeLock ?: getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "openaev:agent")
+            .apply { setReferenceCounted(false) }
+            .also { wakeLock = it }
+        lock.acquire(WAKE_LOCK_TIMEOUT_MS)
     }
 
     private fun startInForeground() {
@@ -72,16 +98,21 @@ class AgentService : Service() {
     companion object {
         private const val CHANNEL_ID = "openaev_agent"
         private const val NOTIFICATION_ID = 1
+        private const val WAKE_LOCK_TIMEOUT_MS = 10 * 60_000L
 
         @Volatile
         var running = false
             private set
 
         fun start(context: Context) {
+            AgentConfig(context).desiredRunning = true
             context.startForegroundService(Intent(context, AgentService::class.java))
         }
 
+        /** The user's Stop: also disarms the watchdog and the boot start. A system kill does not come here. */
         fun stop(context: Context) {
+            AgentConfig(context).desiredRunning = false
+            AgentWatchdog.cancel(context)
             context.stopService(Intent(context, AgentService::class.java))
         }
     }

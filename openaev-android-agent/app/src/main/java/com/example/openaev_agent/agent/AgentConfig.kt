@@ -15,6 +15,14 @@ class AgentConfig(private val context: Context) {
         get() = prefs.getString("token", "")!!.trim()
         set(value) = prefs.edit().putString("token", value.trim()).apply()
 
+    /**
+     * False once the user pressed Stop: the boot receiver and the watchdog then leave the agent
+     * alone. Defaults to true so an already-enrolled install keeps restarting at boot.
+     */
+    var desiredRunning: Boolean
+        get() = prefs.getBoolean("desired_running", true)
+        set(value) = prefs.edit().putBoolean("desired_running", value).apply()
+
     /** asset_external_reference: stable per device + app-signing key. */
     val deviceId: String
         get() = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) ?: "unknown-android-id"

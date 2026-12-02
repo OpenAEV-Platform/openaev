@@ -15,6 +15,7 @@ import com.example.openaev_agent.R
 import com.example.openaev_agent.agent.AgentConfig
 import com.example.openaev_agent.agent.AgentLog
 import com.example.openaev_agent.agent.AgentService
+import com.example.openaev_agent.agent.BatteryExemption
 
 /** Tiny config screen: server URL + token, start/stop, live log. */
 class MainActivity : AppCompatActivity() {
@@ -101,7 +102,10 @@ class MainActivity : AppCompatActivity() {
         super.onStop()
     }
 
-    private fun startAgent() = AgentService.start(this)
+    private fun startAgent() {
+        AgentService.start(this)
+        BatteryExemption.request(this)
+    }
 
     private fun render(text: String) {
         log.text = text
