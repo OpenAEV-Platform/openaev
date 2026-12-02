@@ -12,11 +12,10 @@ import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import io.openaev.config.OpenAEVConfig;
-import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.database.model.*;
-import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.executors.ExecutorService;
+import io.openaev.executors.edr.EdrAssetSync;
 import io.openaev.executors.mde.client.MdeExecutorClient;
 import io.openaev.executors.mde.config.MdeExecutorConfig;
 import io.openaev.executors.mde.model.MdeDevice;
@@ -44,14 +43,11 @@ public class MdeExecutorServiceTest {
   private static final String TENANT_ID = "test-tenant-id";
   private static final String EXECUTOR_ID = "test-mde-executor-id";
   // Tolerance with the default 1200 s register interval (the mocked config returns null for it).
-  private static final int DEFAULT_TOLERANCE_MINUTES =
-      MdeExecutorService.activityToleranceMinutes(null);
+  private static final int DEFAULT_TOLERANCE_MINUTES = MdeRecentActivity.toleranceMinutes(null);
 
   @Mock private MdeExecutorClient client;
   @Mock private MdeExecutorConfig config;
-  @Mock private LicenseCacheManager licenseCacheManager;
   @Mock private AssetGroupService assetGroupService;
-  @Mock private EnterpriseEditionService enterpriseEditionService;
   @Mock private EndpointService endpointService;
   @Mock private AgentService agentService;
   @Mock private ExecutorService executorService;
@@ -59,7 +55,7 @@ public class MdeExecutorServiceTest {
 
   @Mock private TenantScopedTransaction tenantTx;
 
-  @InjectMocks private MdeExecutorService mdeExecutorService;
+  private MdeExecutorService mdeExecutorService;
 
   @InjectMocks private MdeExecutorContextService mdeExecutorContextService;
 
@@ -75,6 +71,13 @@ public class MdeExecutorServiceTest {
     mdeExecutor.setName(MDE_EXECUTOR_NAME);
     mdeExecutor.setType(MDE_EXECUTOR_TYPE);
     mdeExecutor.setTenantId(TENANT_ID);
+    mdeExecutorService =
+        new MdeExecutorService(
+            mdeExecutor,
+            client,
+            config,
+            new EdrAssetSync(
+                endpointService, agentService, assetGroupService, executorService, tenantTx));
     // The sync writes in tenantTx.execute(...): make the mock actually invoke the
     // supplied work, otherwise the sync never writes and the tests below have nothing to verify.
     lenient()
@@ -92,7 +95,6 @@ public class MdeExecutorServiceTest {
     // Arrange
     when(config.getDeviceGroup()).thenReturn(DEVICE_GROUP_ID);
     when(client.devices(DEVICE_GROUP_ID)).thenReturn(List.of(mdeDevice));
-    mdeExecutorService.setExecutor(mdeExecutor);
 
     // Act
     mdeExecutorService.run();
@@ -130,8 +132,6 @@ public class MdeExecutorServiceTest {
           + " command")
   void test_launchBatchExecutorSubprocess_mde_windows() throws JsonProcessingException {
     // Arrange
-    when(licenseCacheManager.getEnterpriseEditionInfo()).thenReturn(null);
-    doNothing().when(enterpriseEditionService).throwEEExecutorService(any(), any(), any());
     when(config.getApiBatchExecutionActionPagination()).thenReturn(1);
     when(config.getWindowsScriptName()).thenReturn("openaev-subprocessor.ps1");
     when(openAEVConfig.getBaseUrlForAgent()).thenReturn("http://localhost:8080");
@@ -161,7 +161,7 @@ public class MdeExecutorServiceTest {
 
     // Act
     mdeExecutorContextService.launchBatchExecutorSubprocess(
-        inject, new HashSet<>(agents), injectStatus, "token");
+        inject, injectStatus, new HashSet<>(agents), "token");
 
     // Assert — the Live Response dispatch is scheduled asynchronously
     verify(client, timeout(2000)).executeAction(any(), eq("openaev-subprocessor.ps1"), any());
@@ -173,8 +173,6 @@ public class MdeExecutorServiceTest {
   void given_legacyInjectWithoutInjector_should_fallbackToContractAndExecuteAction()
       throws JsonProcessingException {
     // Arrange
-    when(licenseCacheManager.getEnterpriseEditionInfo()).thenReturn(null);
-    doNothing().when(enterpriseEditionService).throwEEExecutorService(any(), any(), any());
     when(config.getApiBatchExecutionActionPagination()).thenReturn(1);
     when(config.getWindowsScriptName()).thenReturn("openaev-subprocessor.ps1");
     when(openAEVConfig.getBaseUrlForAgent()).thenReturn("http://localhost:8080");
@@ -203,14 +201,14 @@ public class MdeExecutorServiceTest {
 
     // Act
     mdeExecutorContextService.launchBatchExecutorSubprocess(
-        inject, new HashSet<>(agents), injectStatus, "token");
+        inject, injectStatus, new HashSet<>(agents), "token");
 
     // Assert — the Live Response dispatch is scheduled asynchronously
     verify(client, timeout(2000)).executeAction(any(), any(), any());
   }
 
   // ---------------------------------------------------------------------------
-  // Regression: null-guard on batch pagination (MdeExecutorContextService#executeActions)
+  // Regression: null-guard on batch pagination (BatchExecutorContextService#effectiveBatchSize)
   // ---------------------------------------------------------------------------
 
   @Test
@@ -219,8 +217,6 @@ public class MdeExecutorServiceTest {
   void given_nullBatchPaginationConfig_should_stillDispatchExecuteAction()
       throws JsonProcessingException {
     // Arrange
-    when(licenseCacheManager.getEnterpriseEditionInfo()).thenReturn(null);
-    doNothing().when(enterpriseEditionService).throwEEExecutorService(any(), any(), any());
     // Real deployments deserialize an absent @IntegrationConfigKey as null, overriding the field
     // default — this previously NPE'd in the batching math and aborted the whole dispatch.
     when(config.getApiBatchExecutionActionPagination()).thenReturn(null);
@@ -252,7 +248,7 @@ public class MdeExecutorServiceTest {
 
     // Act
     mdeExecutorContextService.launchBatchExecutorSubprocess(
-        inject, new HashSet<>(agents), injectStatus, "token");
+        inject, injectStatus, new HashSet<>(agents), "token");
 
     // Assert — dispatch must still happen (falling back to the default pagination)
     verify(client, timeout(2000)).executeAction(any(), eq("openaev-subprocessor.ps1"), any());
@@ -274,7 +270,6 @@ public class MdeExecutorServiceTest {
     when(client.getRecentDeviceActivity(anyInt()))
         .thenReturn(Map.of(device.getId(), freshActivity));
     when(client.devicesAll()).thenReturn(List.of(device));
-    mdeExecutorService.setExecutor(mdeExecutor);
     Instant beforeRun = Instant.now();
 
     // Act
@@ -297,7 +292,6 @@ public class MdeExecutorServiceTest {
         MdeDeviceFixture.createMdeDevice("Active", Instant.now().minus(2, ChronoUnit.DAYS));
     when(client.getRecentDeviceActivity(anyInt())).thenReturn(Map.of(device.getId(), activity));
     when(client.devicesAll()).thenReturn(List.of(device));
-    mdeExecutorService.setExecutor(mdeExecutor);
     Instant beforeRun = Instant.now();
 
     // Act
@@ -318,7 +312,6 @@ public class MdeExecutorServiceTest {
         MdeDeviceFixture.createMdeDevice("Active", Instant.now().minus(2, ChronoUnit.DAYS));
     when(client.getRecentDeviceActivity(anyInt())).thenReturn(Map.of(device.getId(), activity));
     when(client.devicesAll()).thenReturn(List.of(device));
-    mdeExecutorService.setExecutor(mdeExecutor);
 
     // Act
     mdeExecutorService.run();
@@ -338,7 +331,6 @@ public class MdeExecutorServiceTest {
     MdeDevice device = MdeDeviceFixture.createMdeDevice("Active", staleInventory);
     when(client.getRecentDeviceActivity(anyInt())).thenReturn(new HashMap<>());
     when(client.devicesAll()).thenReturn(List.of(device));
-    mdeExecutorService.setExecutor(mdeExecutor);
 
     // Act
     mdeExecutorService.run();
@@ -359,7 +351,6 @@ public class MdeExecutorServiceTest {
         MdeDeviceFixture.createMdeDevice("Active", Instant.now().minus(2, ChronoUnit.DAYS));
     when(client.getRecentDeviceActivity(anyInt())).thenReturn(null);
     when(client.devicesAll()).thenReturn(List.of(device));
-    mdeExecutorService.setExecutor(mdeExecutor);
     Instant beforeRun = Instant.now();
 
     // Act
@@ -381,7 +372,6 @@ public class MdeExecutorServiceTest {
     MdeDevice device = MdeDeviceFixture.createMdeDevice("Inactive", staleInventory);
     when(client.getRecentDeviceActivity(anyInt())).thenReturn(null);
     when(client.devicesAll()).thenReturn(List.of(device));
-    mdeExecutorService.setExecutor(mdeExecutor);
 
     // Act
     mdeExecutorService.run();
@@ -398,11 +388,11 @@ public class MdeExecutorServiceTest {
   void given_registerInterval_should_deriveActivityTolerance() {
     // Act & Assert — default and explicit 1200 s give the measured 90 min; a longer interval widens
     // it so a healthy device still cannot flap between two syncs.
-    assertEquals(90, MdeExecutorService.activityToleranceMinutes(null));
-    assertEquals(90, MdeExecutorService.activityToleranceMinutes(0));
-    assertEquals(90, MdeExecutorService.activityToleranceMinutes(1200));
-    assertEquals(130, MdeExecutorService.activityToleranceMinutes(3600));
-    assertEquals(72, MdeExecutorService.activityToleranceMinutes(90));
+    assertEquals(90, MdeRecentActivity.toleranceMinutes(null));
+    assertEquals(90, MdeRecentActivity.toleranceMinutes(0));
+    assertEquals(90, MdeRecentActivity.toleranceMinutes(1200));
+    assertEquals(130, MdeRecentActivity.toleranceMinutes(3600));
+    assertEquals(72, MdeRecentActivity.toleranceMinutes(90));
   }
 
   @Test
@@ -417,7 +407,6 @@ public class MdeExecutorServiceTest {
         MdeDeviceFixture.createMdeDevice("Active", Instant.now().minus(2, ChronoUnit.DAYS));
     when(client.getRecentDeviceActivity(anyInt())).thenReturn(Map.of(device.getId(), activity));
     when(client.devicesAll()).thenReturn(List.of(device));
-    mdeExecutorService.setExecutor(mdeExecutor);
     Instant beforeRun = Instant.now();
 
     // Act
@@ -436,7 +425,6 @@ public class MdeExecutorServiceTest {
     // Arrange
     when(config.getDeviceGroup()).thenReturn(DEVICE_GROUP_ID);
     when(client.devices(DEVICE_GROUP_ID)).thenReturn(List.of(mdeDevice));
-    mdeExecutorService.setExecutor(mdeExecutor);
 
     // Act
     mdeExecutorService.run();
@@ -450,7 +438,6 @@ public class MdeExecutorServiceTest {
   void given_noDevice_should_recordHeartbeat() {
     // Arrange
     when(client.devicesAll()).thenReturn(List.of());
-    mdeExecutorService.setExecutor(mdeExecutor);
 
     // Act
     mdeExecutorService.run();
@@ -465,7 +452,6 @@ public class MdeExecutorServiceTest {
     // Arrange
     when(config.getDeviceGroup()).thenReturn(DEVICE_GROUP_ID);
     when(client.devices(DEVICE_GROUP_ID)).thenThrow(new IllegalStateException("MDE unreachable"));
-    mdeExecutorService.setExecutor(mdeExecutor);
 
     // Act
     mdeExecutorService.run();

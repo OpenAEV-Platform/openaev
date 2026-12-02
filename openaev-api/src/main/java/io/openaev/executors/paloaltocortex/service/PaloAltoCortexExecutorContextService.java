@@ -4,9 +4,7 @@ import static io.openaev.executors.ExecutorHelper.*;
 import static io.openaev.integration.impl.executors.paloaltocortex.PaloAltoCortexExecutorIntegration.PALOALTOCORTEX_EXECUTOR_NAME;
 
 import io.openaev.config.OpenAEVConfig;
-import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.database.model.*;
-import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.executors.BatchExecutorContextService;
 import io.openaev.executors.ExecutorHelper;
 import io.openaev.executors.ExecutorService;
@@ -29,20 +27,14 @@ public class PaloAltoCortexExecutorContextService
 
   private final PaloAltoCortexExecutorConfig config;
   private final PaloAltoCortexExecutorClient client;
-  private final EnterpriseEditionService enterpriseEditionService;
-  private final LicenseCacheManager licenseCacheManager;
   private final ExecutorService executorService;
   private final OpenAEVConfig openAEVConfig;
 
-  @Override
-  protected void checkLicense(InjectStatus injectStatus) {
-    enterpriseEditionService.throwEEExecutorService(
-        licenseCacheManager.getEnterpriseEditionInfo(), SERVICE_NAME, injectStatus);
-  }
+  // -- ACTION --
 
   @Override
   protected PaloAltoCortexAction newAction(
-      Inject inject, Injector injector, Agent agent, String token) {
+      Injector injector, Inject inject, Agent agent, String token) {
     Endpoint.PLATFORM_TYPE platform = ((Endpoint) agent.getAsset()).getPlatform();
     PaloAltoCortexAction action = new PaloAltoCortexAction();
     action.setAgentExternalReference(agent.getExternalReference());
@@ -56,11 +48,6 @@ public class PaloAltoCortexExecutorContextService
     return action;
   }
 
-  // Implant cleanup, tied to no inject: a send failure is only logged.
-  public void executeActions(List<PaloAltoCortexAction> actions) {
-    dispatch(actions);
-  }
-
   @Override
   protected Optional<String> send(PaloAltoCortexAction action) {
     this.client.executeScript(
@@ -71,8 +58,15 @@ public class PaloAltoCortexExecutorContextService
   }
 
   @Override
-  protected String agentReference(PaloAltoCortexAction action) {
+  protected String deviceId(PaloAltoCortexAction action) {
     return action.getAgentExternalReference();
+  }
+
+  // -- SETTINGS --
+
+  @Override
+  protected String executorName() {
+    return SERVICE_NAME;
   }
 
   @Override
@@ -85,6 +79,8 @@ public class PaloAltoCortexExecutorContextService
     return this.config.getApiBatchExecutionActionPagination();
   }
 
+  // -- COMMAND --
+
   private PaloAltoCortexCommandList getWindowsCommand(
       Injector injector, Inject inject, Agent agent, String token) {
     String implantLocation =
@@ -93,8 +89,6 @@ public class PaloAltoCortexExecutorContextService
             + ExecutorHelper.IMPLANT_BASE_NAME
             + UUID.randomUUID()
             + "\";md $location -ea 0;[Environment]::CurrentDirectory";
-    // x86_64 by default in the register because CS API doesn't provide the platform architecture
-    // (we update this when the download implant script is launched on the endpoint)
     String executorCommandKey =
         PALOALTOCORTEX_EXECUTOR_NAME
             + "."
@@ -102,15 +96,13 @@ public class PaloAltoCortexExecutorContextService
             + "."
             + Endpoint.PLATFORM_ARCH.x86_64.name();
     String command = injector.getExecutorCommands().get(executorCommandKey);
-    // The default command to download the openaev implant and execute the attack is modified for
-    // Cortex
-    // - WINDOWS_ARCH: Cortex doesn't know the endpoint architecture so we include it to get the
-    // architecture before downloading the implant and we replace the default x86_64 put before
+    // Cortex does not give the architecture: the command finds it on the device first.
     command =
         WINDOWS_ARCH
             + command.replace(
                 Endpoint.PLATFORM_ARCH.x86_64.name(),
-                ARCH_VARIABLE + "`"); // Specific for Windows to escape the ? right after in the URL
+                // The backtick stops PowerShell from reading "?" as part of the variable name
+                ARCH_VARIABLE + "`");
     command =
         replaceArgs(
             Endpoint.PLATFORM_TYPE.Windows,
@@ -147,14 +139,9 @@ public class PaloAltoCortexExecutorContextService
             + ExecutorHelper.IMPLANT_BASE_NAME
             + UUID.randomUUID()
             + ";mkdir -p $location;filename=";
-    // x86_64 by default in the register because CS API doesn't provide the platform architecture
-    // (we update this when the download implant script is launched on the endpoint)
     String executorCommandKey = platform.name() + "." + Endpoint.PLATFORM_ARCH.x86_64.name();
     String command = injector.getExecutorCommands().get(executorCommandKey);
-    // The default command to download the openaev implant and execute the attack is modified for
-    // Cortex
-    // - UNIX_ARCH: Cortex doesn't know the endpoint architecture so we include it to get the
-    // architecture before downloading the implant and we replace the default x86_64 put before
+    // Cortex does not give the architecture: the command finds it on the device first.
     command = UNIX_ARCH + command.replace(Endpoint.PLATFORM_ARCH.x86_64.name(), ARCH_VARIABLE);
     command =
         replaceArgs(

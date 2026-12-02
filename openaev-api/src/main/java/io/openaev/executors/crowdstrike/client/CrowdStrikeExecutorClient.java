@@ -1,14 +1,13 @@
 package io.openaev.executors.crowdstrike.client;
 
-import static io.openaev.executors.utils.EdrHttpUtils.EDR_LOGGED_BODY_LIMIT;
 import static io.openaev.executors.utils.EdrHttpUtils.EDR_QUERY_TIMEOUT;
 import static io.openaev.executors.utils.EdrHttpUtils.EDR_SEND_TIMEOUT;
 import static io.openaev.executors.utils.EdrHttpUtils.edrHttpClient;
 import static io.openaev.executors.utils.EdrHttpUtils.errorCodes;
 import static io.openaev.executors.utils.EdrHttpUtils.failOnErrorStatus;
 import static io.openaev.executors.utils.EdrHttpUtils.failOnLoginError;
+import static io.openaev.executors.utils.EdrHttpUtils.loggable;
 import static io.openaev.integration.impl.executors.crowdstrike.CrowdStrikeExecutorIntegration.CROWDSTRIKE_EXECUTOR_NAME;
-import static org.apache.commons.lang3.StringUtils.abbreviate;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -241,12 +240,7 @@ public class CrowdStrikeExecutorClient {
                 String responseBody = EntityUtils.toString(response.getEntity());
                 failOnErrorStatus(
                     response.getCode(),
-                    "POST "
-                        + uri
-                        + " (deviceId="
-                        + deviceId
-                        + "): "
-                        + abbreviate(responseBody, EDR_LOGGED_BODY_LIMIT),
+                    "POST " + uri + " (deviceId=" + deviceId + "): " + loggable(responseBody),
                     CROWDSTRIKE_EXECUTOR_NAME);
                 return responseBody;
               });

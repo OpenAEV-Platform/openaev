@@ -4,9 +4,7 @@ import static io.openaev.executors.ExecutorHelper.*;
 import static io.openaev.integration.impl.executors.crowdstrike.CrowdStrikeExecutorIntegration.CROWDSTRIKE_EXECUTOR_NAME;
 
 import io.openaev.config.OpenAEVConfig;
-import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.database.model.*;
-import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.executors.BatchExecutorContextService;
 import io.openaev.executors.ExecutorHelper;
 import io.openaev.executors.ExecutorService;
@@ -25,50 +23,46 @@ public class CrowdStrikeExecutorContextService
     extends BatchExecutorContextService<CrowdStrikeAction> {
   public static final String SERVICE_NAME = CROWDSTRIKE_EXECUTOR_NAME;
 
-  private final CrowdStrikeExecutorConfig crowdStrikeExecutorConfig;
-  private final CrowdStrikeExecutorClient crowdStrikeExecutorClient;
-  private final EnterpriseEditionService enterpriseEditionService;
-  private final LicenseCacheManager licenseCacheManager;
+  private final CrowdStrikeExecutorConfig config;
+  private final CrowdStrikeExecutorClient client;
   private final ExecutorService executorService;
   private final OpenAEVConfig openAEVConfig;
 
-  @Override
-  protected void checkLicense(InjectStatus injectStatus) {
-    enterpriseEditionService.throwEEExecutorService(
-        licenseCacheManager.getEnterpriseEditionInfo(), SERVICE_NAME, injectStatus);
-  }
+  // -- ACTION --
 
   @Override
   protected CrowdStrikeAction newAction(
-      Inject inject, Injector injector, Agent agent, String token) {
+      Injector injector, Inject inject, Agent agent, String token) {
     Endpoint.PLATFORM_TYPE platform = ((Endpoint) agent.getAsset()).getPlatform();
     CrowdStrikeAction action = new CrowdStrikeAction();
     action.setAgentExternalReference(agent.getExternalReference());
     if (platform == Endpoint.PLATFORM_TYPE.Windows) {
-      action.setScriptName(this.crowdStrikeExecutorConfig.getWindowsScriptName());
+      action.setScriptName(this.config.getWindowsScriptName());
       action.setCommandEncoded(getWindowsCommand(injector, inject, agent, token));
     } else {
-      action.setScriptName(this.crowdStrikeExecutorConfig.getUnixScriptName());
+      action.setScriptName(this.config.getUnixScriptName());
       action.setCommandEncoded(getUnixCommand(platform, injector, inject, agent, token));
     }
     return action;
   }
 
-  // Implant cleanup, tied to no inject: a send failure is only logged.
-  public void executeActions(List<CrowdStrikeAction> actions) {
-    dispatch(actions);
-  }
-
   @Override
   protected Optional<String> send(CrowdStrikeAction action) {
-    this.crowdStrikeExecutorClient.executeAction(
+    this.client.executeAction(
         action.getAgentExternalReference(), action.getScriptName(), action.getCommandEncoded());
     return Optional.empty();
   }
 
   @Override
-  protected String agentReference(CrowdStrikeAction action) {
+  protected String deviceId(CrowdStrikeAction action) {
     return action.getAgentExternalReference();
+  }
+
+  // -- SETTINGS --
+
+  @Override
+  protected String executorName() {
+    return SERVICE_NAME;
   }
 
   @Override
@@ -78,8 +72,10 @@ public class CrowdStrikeExecutorContextService
 
   @Override
   protected Integer batchSize() {
-    return this.crowdStrikeExecutorConfig.getApiBatchExecutionActionPagination();
+    return this.config.getApiBatchExecutionActionPagination();
   }
+
+  // -- COMMAND --
 
   private String getWindowsCommand(Injector injector, Inject inject, Agent agent, String token) {
     String implantLocation =
@@ -89,19 +85,15 @@ public class CrowdStrikeExecutorContextService
             + UUID.randomUUID()
             + "\";md $location -ea 0;[Environment]::CurrentDirectory";
     Endpoint.PLATFORM_TYPE platform = Endpoint.PLATFORM_TYPE.Windows;
-    // x86_64 by default in the register because CS API doesn't provide the platform architecture
-    // (we update this when the download implant script is launched on the endpoint)
     String executorCommandKey = platform.name() + "." + Endpoint.PLATFORM_ARCH.x86_64.name();
     String command = injector.getExecutorCommands().get(executorCommandKey);
-    // The default command to download the openaev implant and execute the attack is modified for
-    // CS
-    // - WINDOWS_ARCH: CS doesn't know the endpoint architecture so we include it to get the
-    // architecture before downloading the implant and we replace the default x86_64 put before
+    // CrowdStrike does not give the architecture: the command finds it on the device first.
     command =
         WINDOWS_ARCH
             + command.replace(
                 Endpoint.PLATFORM_ARCH.x86_64.name(),
-                ARCH_VARIABLE + "`"); // Specific for Windows to escape the ? right after in the URL
+                // The backtick stops PowerShell from reading "?" as part of the variable name
+                ARCH_VARIABLE + "`");
     command =
         replaceArgs(
             platform,
@@ -133,13 +125,9 @@ public class CrowdStrikeExecutorContextService
             + ExecutorHelper.IMPLANT_BASE_NAME
             + UUID.randomUUID()
             + ";mkdir -p $location;filename=";
-    // x86_64 by default in the register because CS API doesn't provide the platform architecture
-    // (we update this when the download implant script is launched on the endpoint)
     String executorCommandKey = platform.name() + "." + Endpoint.PLATFORM_ARCH.x86_64.name();
     String command = injector.getExecutorCommands().get(executorCommandKey);
-    // The default command to download the openaev implant and execute the attack is modified for CS
-    // - UNIX_ARCH: CS doesn't know the endpoint architecture so we include it to get the
-    // architecture before downloading the implant and we replace the default x86_64 put before
+    // CrowdStrike does not give the architecture: the command finds it on the device first.
     command = UNIX_ARCH + command.replace(Endpoint.PLATFORM_ARCH.x86_64.name(), ARCH_VARIABLE);
     command =
         replaceArgs(

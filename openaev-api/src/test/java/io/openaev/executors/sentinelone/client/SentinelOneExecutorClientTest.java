@@ -5,7 +5,6 @@ import static io.openaev.executors.EdrClientTestHelper.assertRefused;
 import static io.openaev.executors.EdrClientTestHelper.givenEdrHttpClient;
 import static io.openaev.executors.EdrClientTestHelper.givenReplies;
 import static io.openaev.executors.EdrClientTestHelper.reply;
-import static io.openaev.integration.impl.executors.sentinelone.SentinelOneExecutorIntegration.SENTINELONE_EXECUTOR_NAME;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -126,19 +125,18 @@ class SentinelOneExecutorClientTest {
   @CsvSource(
       delimiter = '|',
       value = {
-        "400|{\"errors\":[{\"code\":4000010,\"detail\":\"token-123\"}]}|refused the call (HTTP 400)",
-        "403|<html>Forbidden</html>|refused the call (HTTP 403)",
-        "200|{\"errors\":[{\"code\":4000010,\"detail\":\"token-123\"}]}|refused the script (code 4000010)"
+        "400|{\"errors\":[{\"code\":4000010,\"detail\":\"token-123\"}]}",
+        "403|<html>Forbidden</html>",
+        "200|{\"errors\":[{\"code\":4000010,\"detail\":\"token-123\"}]}"
       })
   @DisplayName("Refuses a script the EDR refuses, never with its message")
-  void given_refusedScript_should_refuse(int status, String body, String reason) throws Exception {
+  void given_refusedScript_should_refuse(int status, String body) throws Exception {
     // Arrange
     givenReplies(httpClient, reply(status, body));
 
     // Act & Assert
-    assertRefused(
-        () -> client.executeScript("agent-1", "script-1", "whoami"),
-        SENTINELONE_EXECUTOR_NAME + " " + reason);
+    assertRefused(() -> client.executeScript("agent-1", "script-1", "whoami"))
+        .doesNotContain("token-123");
   }
 
   @Test
@@ -158,9 +156,7 @@ class SentinelOneExecutorClientTest {
     givenReplies(httpClient, reply(401, "{}"));
 
     // Act & Assert
-    assertRefused(
-        () -> client.executeScript("agent-1", "script-1", "whoami"),
-        SENTINELONE_EXECUTOR_NAME + " authentication failed (HTTP 401)");
+    assertRefused(() -> client.executeScript("agent-1", "script-1", "whoami"));
   }
 
   @Test

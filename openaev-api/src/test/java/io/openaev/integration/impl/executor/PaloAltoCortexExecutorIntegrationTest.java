@@ -6,7 +6,6 @@ import static org.assertj.core.api.AssertionsForInterfaceTypes.assertThat;
 
 import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.config.OpenAEVConfig;
-import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.database.model.CatalogConnector;
 import io.openaev.database.model.ConnectorInstance;
@@ -14,7 +13,6 @@ import io.openaev.database.model.ConnectorInstanceInMemory;
 import io.openaev.database.model.ConnectorInstancePersisted;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.CatalogConnectorRepository;
-import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.executors.ExecutorService;
 import io.openaev.executors.exception.ExecutorException;
 import io.openaev.executors.paloaltocortex.client.PaloAltoCortexExecutorClient;
@@ -55,8 +53,6 @@ public class PaloAltoCortexExecutorIntegrationTest {
   @Autowired private AgentService agentService;
   @Autowired private AssetGroupService assetGroupService;
   @Autowired private ExecutorService executorService;
-  @Autowired private EnterpriseEditionService enterpriseEditionService;
-  @Autowired private LicenseCacheManager licenseCacheManager;
   @Autowired private ComponentRequestEngine componentRequestEngine;
   @Autowired private ThreadPoolTaskScheduler taskScheduler;
   @Autowired private CatalogConnectorService catalogConnectorService;
@@ -84,8 +80,6 @@ public class PaloAltoCortexExecutorIntegrationTest {
         agentService,
         endpointService,
         assetGroupService,
-        enterpriseEditionService,
-        licenseCacheManager,
         taskScheduler,
         fileService,
         baseIntegrationConfigurationBuilder,
@@ -175,8 +169,6 @@ public class PaloAltoCortexExecutorIntegrationTest {
                     endpointService,
                     agentService,
                     assetGroupService,
-                    enterpriseEditionService,
-                    licenseCacheManager,
                     componentRequestEngine,
                     executorService,
                     taskScheduler,

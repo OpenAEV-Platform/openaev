@@ -81,21 +81,21 @@ public class InjectExecutionCallbackService {
       injectService.checkAgentMayReportOnInject(injectId, agentId);
     }
     if (isQueued()) {
-      publish(agentId, injectId, input);
+      publish(injectId, agentId, input);
     } else {
       injectExecutionService.handleInjectExecutionCallback(injectId, agentId, input);
     }
   }
 
   /**
-   * Records a result the platform writes itself for an agent it sent the implant to, from a
-   * background thread: no agent check, and the queue publish holds no database transaction.
+   * Saves a result the platform writes itself for an agent, from a background thread: no agent
+   * check, and no database transaction stays open while the queue is called.
    */
   public void recordPlatformCallback(
-      String tenantId, String agentId, String injectId, InjectExecutionInput input)
+      String tenantId, String injectId, String agentId, InjectExecutionInput input)
       throws IOException {
     if (isQueued()) {
-      publish(agentId, injectId, input);
+      publish(injectId, agentId, input);
     } else {
       tenantScopedJobRunner.runInTenant(
           tenantId,
@@ -108,7 +108,7 @@ public class InjectExecutionCallbackService {
         && injectTraceQueueService != null;
   }
 
-  private void publish(@Nullable String agentId, String injectId, InjectExecutionInput input)
+  private void publish(String injectId, @Nullable String agentId, InjectExecutionInput input)
       throws IOException {
     injectTraceQueueService.publish(
         InjectExecutionCallback.builder()

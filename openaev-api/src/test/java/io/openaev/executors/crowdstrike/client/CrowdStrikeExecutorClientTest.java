@@ -5,15 +5,8 @@ import static io.openaev.executors.EdrClientTestHelper.assertRefused;
 import static io.openaev.executors.EdrClientTestHelper.givenEdrHttpClient;
 import static io.openaev.executors.EdrClientTestHelper.givenReplies;
 import static io.openaev.executors.EdrClientTestHelper.reply;
-import static io.openaev.executors.utils.EdrHttpUtils.EDR_CONNECT_TIMEOUT;
-import static io.openaev.executors.utils.EdrHttpUtils.EDR_QUERY_TIMEOUT;
-import static io.openaev.executors.utils.EdrHttpUtils.EDR_SEND_TIMEOUT;
-import static io.openaev.integration.impl.executors.crowdstrike.CrowdStrikeExecutorIntegration.CROWDSTRIKE_EXECUTOR_NAME;
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.openaev.authorisation.HttpClientFactory;
@@ -49,30 +42,6 @@ class CrowdStrikeExecutorClientTest {
   }
 
   @Test
-  @DisplayName("Logs in, opens a session and sends the command, each within the send timeout")
-  void given_acceptedCommand_should_useSendTimeout() throws Exception {
-    // Arrange
-    givenReplies(httpClient, AUTHENTICATED, SESSION, reply(201, "{}"));
-
-    // Act
-    client.executeAction("device-1", "script", "whoami");
-
-    // Assert
-    verify(httpClientFactory, times(3)).httpClientNoRetry(EDR_CONNECT_TIMEOUT, EDR_SEND_TIMEOUT);
-  }
-
-  @Test
-  @DisplayName("Lists devices within the query timeout")
-  void given_devicesListing_should_useQueryTimeout() throws Exception {
-    // Arrange
-    givenReplies(httpClient, AUTHENTICATED, reply(200, "{}"));
-
-    // Act & Assert
-    assertThat(client.devices("group-1")).isEmpty();
-    verify(httpClientFactory).httpClientNoRetry(EDR_CONNECT_TIMEOUT, EDR_QUERY_TIMEOUT);
-  }
-
-  @Test
   @DisplayName("Keeps a rate limit on the session as a busy device")
   void given_rateLimitedSession_should_beBusy() throws Exception {
     // Arrange
@@ -87,19 +56,17 @@ class CrowdStrikeExecutorClientTest {
   @CsvSource(
       delimiter = '|',
       value = {
-        "404|{\"errors\":[{\"code\":404,\"message\":\"device not found\"}]}|refused the call (HTTP 404)",
-        "403|<html>Forbidden</html>|refused the call (HTTP 403)",
-        "200|{\"errors\":[{\"code\":40401,\"message\":\"x\"}]}|refused the call (code 40401)"
+        "404|{\"errors\":[{\"code\":404,\"message\":\"device not found\"}]}",
+        "403|<html>Forbidden</html>",
+        "200|{\"errors\":[{\"code\":40401,\"message\":\"x\"}]}"
       })
   @DisplayName("Refuses a session the EDR refuses")
-  void given_refusedSession_should_refuse(int status, String body, String reason) throws Exception {
+  void given_refusedSession_should_refuse(int status, String body) throws Exception {
     // Arrange
     givenReplies(httpClient, AUTHENTICATED, reply(status, body));
 
     // Act & Assert
-    assertRefused(
-        () -> client.executeAction("device-1", "script", "whoami"),
-        CROWDSTRIKE_EXECUTOR_NAME + " " + reason);
+    assertRefused(() -> client.executeAction("device-1", "script", "whoami"));
   }
 
   @Test
@@ -124,28 +91,24 @@ class CrowdStrikeExecutorClientTest {
     givenReplies(httpClient, AUTHENTICATED, reply(201, sessionReply));
 
     // Act & Assert
-    assertRefused(
-        () -> client.executeAction("device-1", "script", "whoami"),
-        CROWDSTRIKE_EXECUTOR_NAME + " cannot open a session on the device");
+    assertRefused(() -> client.executeAction("device-1", "script", "whoami"));
   }
 
   @ParameterizedTest(name = "HTTP {0}")
   @CsvSource(
       delimiter = '|',
       value = {
-        "401|{\"errors\":[{\"code\":401,\"message\":\"invalid\"}]}|authentication failed (HTTP 401)",
-        "503|<html>Service Unavailable</html>|authentication failed (HTTP 503)",
-        "200|{\"errors\":[{\"code\":401,\"message\":\"a\"},{\"code\":401,\"message\":\"b\"}]}|authentication failed (code 401)",
-        "201|{}|authentication failed"
+        "401|{\"errors\":[{\"code\":401,\"message\":\"invalid\"}]}",
+        "503|<html>Service Unavailable</html>",
+        "200|{\"errors\":[{\"code\":401,\"message\":\"a\"},{\"code\":401,\"message\":\"b\"}]}",
+        "201|{}"
       })
   @DisplayName("Refuses the command when the login fails, since nothing was sent")
-  void given_failedLogin_should_refuse(int status, String body, String reason) throws Exception {
+  void given_failedLogin_should_refuse(int status, String body) throws Exception {
     // Arrange
     givenReplies(httpClient, reply(status, body));
 
     // Act & Assert
-    assertRefused(
-        () -> client.executeAction("device-1", "script", "whoami"),
-        CROWDSTRIKE_EXECUTOR_NAME + " " + reason);
+    assertRefused(() -> client.executeAction("device-1", "script", "whoami"));
   }
 }

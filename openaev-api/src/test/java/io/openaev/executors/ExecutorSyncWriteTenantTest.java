@@ -236,7 +236,7 @@ class ExecutorSyncWriteTenantTest extends IntegrationTest {
 
       // Assert
       ArgumentCaptor<List<CrowdStrikeAction>> actions = ArgumentCaptor.forClass(List.class);
-      verify(contextService).executeActions(actions.capture());
+      verify(contextService).dispatchCleanup(actions.capture());
       assertThat(actions.getValue())
           .extracting(CrowdStrikeAction::getAgentExternalReference)
           .containsExactly(device.getDevice_id());

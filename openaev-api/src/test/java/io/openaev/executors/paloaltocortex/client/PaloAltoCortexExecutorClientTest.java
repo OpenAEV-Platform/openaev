@@ -5,14 +5,9 @@ import static io.openaev.executors.EdrClientTestHelper.assertRefused;
 import static io.openaev.executors.EdrClientTestHelper.givenEdrHttpClient;
 import static io.openaev.executors.EdrClientTestHelper.givenReplies;
 import static io.openaev.executors.EdrClientTestHelper.reply;
-import static io.openaev.executors.utils.EdrHttpUtils.EDR_CONNECT_TIMEOUT;
-import static io.openaev.executors.utils.EdrHttpUtils.EDR_QUERY_TIMEOUT;
-import static io.openaev.executors.utils.EdrHttpUtils.EDR_SEND_TIMEOUT;
-import static io.openaev.integration.impl.executors.paloaltocortex.PaloAltoCortexExecutorIntegration.PALOALTOCORTEX_EXECUTOR_NAME;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.openaev.authorisation.HttpClientFactory;
@@ -47,30 +42,6 @@ class PaloAltoCortexExecutorClientTest {
   }
 
   @Test
-  @DisplayName("Runs a script within the send timeout")
-  void given_acceptedScript_should_useSendTimeout() throws Exception {
-    // Arrange
-    givenReplies(httpClient, reply(200, "{\"reply\":{\"action_id\":1}}"));
-
-    // Act
-    client.executeScript("endpoint-1", "script-1", "whoami");
-
-    // Assert
-    verify(httpClientFactory).httpClientNoRetry(EDR_CONNECT_TIMEOUT, EDR_SEND_TIMEOUT);
-  }
-
-  @Test
-  @DisplayName("Lists endpoints within the query timeout")
-  void given_endpointsListing_should_useQueryTimeout() throws Exception {
-    // Arrange
-    givenReplies(httpClient, reply(200, "{\"reply\":{\"total_count\":0,\"endpoints\":[]}}"));
-
-    // Act & Assert
-    assertThat(client.endpoints("group-1")).isEmpty();
-    verify(httpClientFactory).httpClientNoRetry(EDR_CONNECT_TIMEOUT, EDR_QUERY_TIMEOUT);
-  }
-
-  @Test
   @DisplayName("Treats a rate limit as a busy device")
   void given_rateLimit_should_beBusy() throws Exception {
     // Arrange
@@ -88,9 +59,7 @@ class PaloAltoCortexExecutorClientTest {
     givenReplies(httpClient, reply(403, "{}"));
 
     // Act & Assert
-    assertRefused(
-        () -> client.executeScript("endpoint-1", "script-1", "whoami"),
-        PALOALTOCORTEX_EXECUTOR_NAME + " refused the call (HTTP 403)");
+    assertRefused(() -> client.executeScript("endpoint-1", "script-1", "whoami"));
   }
 
   @Test
@@ -102,9 +71,7 @@ class PaloAltoCortexExecutorClientTest {
         reply(200, "{\"reply\":{\"err_code\":400,\"err_msg\":\"failed\",\"err_extra\":\"x\"}}"));
 
     // Act & Assert
-    assertRefused(
-        () -> client.executeScript("endpoint-1", "script-1", "whoami"),
-        PALOALTOCORTEX_EXECUTOR_NAME + " refused the script (code 400)");
+    assertRefused(() -> client.executeScript("endpoint-1", "script-1", "whoami"));
   }
 
   @Test

@@ -9,10 +9,8 @@ import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import io.openaev.config.OpenAEVConfig;
-import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.database.model.*;
-import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.executors.ExecutorService;
 import io.openaev.executors.model.AgentRegisterInput;
 import io.openaev.executors.tanium.client.TaniumExecutorClient;
@@ -51,9 +49,7 @@ public class TaniumExecutorServiceTest {
 
   @Mock private TaniumExecutorClient client;
   @Mock private TaniumExecutorConfig config;
-  @Mock private LicenseCacheManager licenseCacheManager;
   @Mock private AssetGroupService assetGroupService;
-  @Mock private EnterpriseEditionService enterpriseEditionService;
   @Mock private EndpointService endpointService;
   @Mock private AgentService agentService;
   @Mock private ExecutorService executorService;
@@ -130,8 +126,6 @@ public class TaniumExecutorServiceTest {
   void test_launchBatchExecutorSubprocess_tanium()
       throws JsonProcessingException, InterruptedException {
     // Init datas
-    when(licenseCacheManager.getEnterpriseEditionInfo()).thenReturn(null);
-    doNothing().when(enterpriseEditionService).throwEEExecutorService(any(), any(), any());
     when(config.getApiBatchExecutionActionPagination()).thenReturn(1);
     when(config.getWindowsPackageId()).thenReturn(112200);
     Command payloadCommand = PayloadFixture.createCommand("cmd", "whoami", List.of(), "whoami");
@@ -155,7 +149,7 @@ public class TaniumExecutorServiceTest {
     when(openAEVConfig.getBaseUrlForAgent()).thenReturn("http://localhost:8080");
     // Run method to test
     taniumExecutorContextService.launchBatchExecutorSubprocess(
-        inject, new HashSet<>(agents), injectStatus, "token");
+        inject, injectStatus, new HashSet<>(agents), "token");
     // Executor scheduled so we have to wait before the execution
     Thread.sleep(1000);
     // Asserts
@@ -174,8 +168,6 @@ public class TaniumExecutorServiceTest {
   void given_legacyInjectWithoutInjector_should_fallbackToContractAndExecuteAction()
       throws InterruptedException, com.fasterxml.jackson.core.JsonProcessingException {
     // Arrange
-    when(licenseCacheManager.getEnterpriseEditionInfo()).thenReturn(null);
-    doNothing().when(enterpriseEditionService).throwEEExecutorService(any(), any(), any());
     when(config.getApiBatchExecutionActionPagination()).thenReturn(1);
     when(config.getWindowsPackageId()).thenReturn(112200);
     Command payloadCommand = PayloadFixture.createCommand("cmd", "whoami", List.of(), "whoami");
@@ -199,7 +191,7 @@ public class TaniumExecutorServiceTest {
 
     // Act
     taniumExecutorContextService.launchBatchExecutorSubprocess(
-        inject, new HashSet<>(agents), injectStatus, "token");
+        inject, injectStatus, new HashSet<>(agents), "token");
     Thread.sleep(1000);
 
     // Assert
@@ -207,7 +199,7 @@ public class TaniumExecutorServiceTest {
   }
 
   @Test
-  @DisplayName("executeActions should dispatch the rest of the batch when one agent fails")
+  @DisplayName("dispatchCleanup should dispatch the rest of the batch when one agent fails")
   void given_failureOnOneAgent_should_stillDispatchTheFollowingAgents() {
     // Arrange: one batch of 3 actions, the second agent fails
     taniumExecutorContextService.setScheduler(immediateScheduler());
@@ -226,7 +218,7 @@ public class TaniumExecutorServiceTest {
         .executeAction(eq("agent-2"), any(), any());
 
     // Act
-    assertDoesNotThrow(() -> taniumExecutorContextService.executeActions(actions));
+    assertDoesNotThrow(() -> taniumExecutorContextService.dispatchCleanup(actions));
 
     // Assert: agent 3 is still dispatched after the failure on agent 2
     for (int i = 1; i <= 3; i++) {

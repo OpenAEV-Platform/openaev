@@ -1,12 +1,11 @@
 package io.openaev.executors.tanium.client;
 
-import static io.openaev.executors.utils.EdrHttpUtils.EDR_LOGGED_BODY_LIMIT;
 import static io.openaev.executors.utils.EdrHttpUtils.EDR_QUERY_TIMEOUT;
 import static io.openaev.executors.utils.EdrHttpUtils.EDR_SEND_TIMEOUT;
 import static io.openaev.executors.utils.EdrHttpUtils.edrHttpClient;
 import static io.openaev.executors.utils.EdrHttpUtils.failOnErrorStatus;
+import static io.openaev.executors.utils.EdrHttpUtils.loggable;
 import static io.openaev.integration.impl.executors.tanium.TaniumExecutorIntegration.TANIUM_EXECUTOR_NAME;
-import static org.apache.commons.lang3.StringUtils.abbreviate;
 import static org.apache.hc.core5.http.HttpHeaders.CONTENT_TYPE;
 import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 
@@ -227,8 +226,9 @@ public class TaniumExecutorClient {
   }
 
   // -- PRIVATE --
-  private String post(@NotNull final Map<String, Object> body, Timeout timeout) throws IOException {
-    try (CloseableHttpClient httpClient = edrHttpClient(httpClientFactory, timeout)) {
+  private String post(@NotNull final Map<String, Object> body, Timeout readTimeout)
+      throws IOException {
+    try (CloseableHttpClient httpClient = edrHttpClient(httpClientFactory, readTimeout)) {
       HttpPost httpPost = new HttpPost(this.config.getGatewayUrl());
       // Headers
       httpPost.addHeader(KEY_HEADER, this.config.getApiKey());
@@ -242,9 +242,7 @@ public class TaniumExecutorClient {
           (ClassicHttpResponse response) -> {
             String result = EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8);
             failOnErrorStatus(
-                response.getCode(),
-                "Body: " + abbreviate(result, EDR_LOGGED_BODY_LIMIT),
-                TANIUM_EXECUTOR_NAME);
+                response.getCode(), "Body: " + loggable(result), TANIUM_EXECUTOR_NAME);
             return result;
           });
 
@@ -281,7 +279,7 @@ public class TaniumExecutorClient {
     if (!errors.isArray() || errors.isEmpty()) {
       return Optional.empty();
     }
-    return Optional.of(abbreviate("GraphQL errors: " + errors, EDR_LOGGED_BODY_LIMIT));
+    return Optional.of(loggable("GraphQL errors: " + errors));
   }
 
   private static class GraphQLResponse<T> {

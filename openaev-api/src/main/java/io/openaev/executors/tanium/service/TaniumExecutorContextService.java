@@ -4,9 +4,7 @@ import static io.openaev.executors.ExecutorHelper.replaceArgs;
 import static io.openaev.integration.impl.executors.tanium.TaniumExecutorIntegration.TANIUM_EXECUTOR_NAME;
 
 import io.openaev.config.OpenAEVConfig;
-import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.database.model.*;
-import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.executors.BatchExecutorContextService;
 import io.openaev.executors.ExecutorHelper;
 import io.openaev.executors.ExecutorService;
@@ -22,31 +20,26 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class TaniumExecutorContextService extends BatchExecutorContextService<TaniumAction> {
 
-  private final EnterpriseEditionService enterpriseEditionService;
-  private final LicenseCacheManager licenseCacheManager;
-  private final TaniumExecutorConfig taniumExecutorConfig;
-  private final TaniumExecutorClient taniumExecutorClient;
-  private final ExecutorService executorService;
-  private final OpenAEVConfig openAEVConfig;
   public static final String SERVICE_NAME = TANIUM_EXECUTOR_NAME;
 
-  @Override
-  protected void checkLicense(InjectStatus injectStatus) {
-    enterpriseEditionService.throwEEExecutorService(
-        licenseCacheManager.getEnterpriseEditionInfo(), SERVICE_NAME, injectStatus);
-  }
+  private final TaniumExecutorConfig config;
+  private final TaniumExecutorClient client;
+  private final ExecutorService executorService;
+  private final OpenAEVConfig openAEVConfig;
+
+  // -- ACTION --
 
   @Override
-  protected TaniumAction newAction(Inject inject, Injector injector, Agent agent, String token) {
+  protected TaniumAction newAction(Injector injector, Inject inject, Agent agent, String token) {
     Endpoint endpoint = (Endpoint) agent.getAsset();
     TaniumAction action = new TaniumAction();
     action.setAgentExternalReference(agent.getExternalReference());
     if (endpoint.getPlatform() == Endpoint.PLATFORM_TYPE.Windows) {
-      action.setScriptId(this.taniumExecutorConfig.getWindowsPackageId());
+      action.setScriptId(this.config.getWindowsPackageId());
       action.setCommandEncoded(
           getWindowsCommand(injector, inject, agent, endpoint.getArch(), token));
     } else {
-      action.setScriptId(this.taniumExecutorConfig.getUnixPackageId());
+      action.setScriptId(this.config.getUnixPackageId());
       action.setCommandEncoded(
           getUnixCommand(
               injector, inject, agent, endpoint.getPlatform(), endpoint.getArch(), token));
@@ -54,21 +47,23 @@ public class TaniumExecutorContextService extends BatchExecutorContextService<Ta
     return action;
   }
 
-  // Implant cleanup, tied to no inject: a send failure is only logged.
-  public void executeActions(List<TaniumAction> actions) {
-    dispatch(actions);
-  }
-
   @Override
   protected Optional<String> send(TaniumAction action) {
-    this.taniumExecutorClient.executeAction(
+    this.client.executeAction(
         action.getAgentExternalReference(), action.getScriptId(), action.getCommandEncoded());
     return Optional.empty();
   }
 
   @Override
-  protected String agentReference(TaniumAction action) {
+  protected String deviceId(TaniumAction action) {
     return action.getAgentExternalReference();
+  }
+
+  // -- SETTINGS --
+
+  @Override
+  protected String executorName() {
+    return SERVICE_NAME;
   }
 
   @Override
@@ -78,8 +73,10 @@ public class TaniumExecutorContextService extends BatchExecutorContextService<Ta
 
   @Override
   protected Integer batchSize() {
-    return this.taniumExecutorConfig.getApiBatchExecutionActionPagination();
+    return this.config.getApiBatchExecutionActionPagination();
   }
+
+  // -- COMMAND --
 
   private String getWindowsCommand(
       Injector injector, Inject inject, Agent agent, Endpoint.PLATFORM_ARCH arch, String token) {

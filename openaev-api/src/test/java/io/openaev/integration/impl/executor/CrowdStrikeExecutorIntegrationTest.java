@@ -7,11 +7,9 @@ import static org.assertj.core.api.AssertionsForInterfaceTypes.assertThat;
 
 import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.config.OpenAEVConfig;
-import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.CatalogConnectorRepository;
-import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.executors.ExecutorContextService;
 import io.openaev.executors.ExecutorService;
 import io.openaev.executors.crowdstrike.client.CrowdStrikeExecutorClient;
@@ -70,8 +68,6 @@ public class CrowdStrikeExecutorIntegrationTest {
   @Autowired private AgentService agentService;
   @Autowired private AssetGroupService assetGroupService;
   @Autowired private ExecutorService executorService;
-  @Autowired private EnterpriseEditionService enterpriseEditionService;
-  @Autowired private LicenseCacheManager licenseCacheManager;
   @Autowired private ComponentRequestEngine componentRequestEngine;
   @Autowired private ThreadPoolTaskScheduler taskScheduler;
   @Autowired private CatalogConnectorService catalogConnectorService;
@@ -97,8 +93,6 @@ public class CrowdStrikeExecutorIntegrationTest {
         agentService,
         assetGroupService,
         executorService,
-        enterpriseEditionService,
-        licenseCacheManager,
         componentRequestEngine,
         taskScheduler,
         crowdStrikeExecutorConfigurationMigration,
@@ -248,8 +242,6 @@ public class CrowdStrikeExecutorIntegrationTest {
                     agentService,
                     assetGroupService,
                     executorService,
-                    enterpriseEditionService,
-                    licenseCacheManager,
                     componentRequestEngine,
                     taskScheduler,
                     null,

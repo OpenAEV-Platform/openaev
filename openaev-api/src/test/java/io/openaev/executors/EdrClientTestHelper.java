@@ -2,6 +2,7 @@ package io.openaev.executors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
@@ -17,6 +18,7 @@ import org.apache.hc.core5.http.io.HttpClientResponseHandler;
 import org.apache.hc.core5.http.io.entity.StringEntity;
 import org.apache.hc.core5.http.message.BasicClassicHttpResponse;
 import org.apache.hc.core5.util.Timeout;
+import org.assertj.core.api.AbstractStringAssert;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.mockito.stubbing.Answer;
 import org.mockito.stubbing.OngoingStubbing;
@@ -61,9 +63,10 @@ public final class EdrClientTestHelper {
         .isNotInstanceOf(ExecutorRefusedException.class);
   }
 
-  public static void assertRefused(ThrowingCallable call, String reason) {
-    assertThatThrownBy(call)
-        .isInstanceOfSatisfying(
-            ExecutorRefusedException.class, e -> assertThat(e.getReason()).isEqualTo(reason));
+  // Returns the reason shown on the agent, to check what it must not show.
+  public static AbstractStringAssert<?> assertRefused(ThrowingCallable call) {
+    Throwable refusal = catchThrowable(call);
+    assertThat(refusal).isInstanceOf(ExecutorRefusedException.class);
+    return assertThat(((ExecutorRefusedException) refusal).getReason());
   }
 }

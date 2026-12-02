@@ -4,12 +4,14 @@ import static io.openaev.helper.StreamHelper.fromIterable;
 import static io.openaev.service.FileService.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.model.Executor;
 import io.openaev.database.repository.ConnectorInstanceConfigurationRepository;
 import io.openaev.database.repository.ExecutionTraceRepository;
 import io.openaev.database.repository.ExecutorRepository;
+import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.rest.catalog_connector.dto.ConnectorIds;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.executor.form.ExecutorOutput;
@@ -42,6 +44,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class ExecutorService extends AbstractConnectorService<Executor, ExecutorOutput> {
 
   public static final String EXT_PNG = ".png";
+  // The last send leaves before the inject times out, so its payload has time to run.
+  private static final Duration SEND_MARGIN = Duration.ofMinutes(1);
   @Resource protected ObjectMapper mapper;
 
   private final ExecutorRepository executorRepository;
@@ -53,10 +57,14 @@ public class ExecutorService extends AbstractConnectorService<Executor, Executor
 
   private final EndpointService endpointService;
 
-  // Lazy: the callback service reaches the execution engine, which reaches the executors.
+  // Lazy: the callback service needs the executors, which need this service.
   private final ObjectProvider<InjectExecutionCallbackService> injectExecutionCallbackService;
 
   private final InjectExecutionThresholdService injectExecutionThresholdService;
+
+  private final EnterpriseEditionService enterpriseEditionService;
+
+  private final LicenseCacheManager licenseCacheManager;
 
   @Autowired
   public ExecutorService(
@@ -70,7 +78,9 @@ public class ExecutorService extends AbstractConnectorService<Executor, Executor
       CatalogConnectorMapper catalogConnectorMapper,
       EndpointService endpointService,
       ObjectProvider<InjectExecutionCallbackService> injectExecutionCallbackService,
-      InjectExecutionThresholdService injectExecutionThresholdService) {
+      InjectExecutionThresholdService injectExecutionThresholdService,
+      EnterpriseEditionService enterpriseEditionService,
+      LicenseCacheManager licenseCacheManager) {
     super(
         ConnectorType.EXECUTOR,
         connectorInstanceConfigurationRepository,
@@ -84,6 +94,8 @@ public class ExecutorService extends AbstractConnectorService<Executor, Executor
     this.endpointService = endpointService;
     this.injectExecutionCallbackService = injectExecutionCallbackService;
     this.injectExecutionThresholdService = injectExecutionThresholdService;
+    this.enterpriseEditionService = enterpriseEditionService;
+    this.licenseCacheManager = licenseCacheManager;
   }
 
   @Override
@@ -325,26 +337,30 @@ public class ExecutorService extends AbstractConnectorService<Executor, Executor
     return agents;
   }
 
-  /** An EDR stops trying to send once the inject execution threshold has passed. */
-  public Instant getSendDeadline() {
-    return Instant.now()
-        .plus(Duration.ofMinutes(injectExecutionThresholdService.thresholdMinutes()));
+  /** Throws when the license does not allow this executor, and says why on the inject. */
+  public void checkLicense(String executorName, InjectStatus injectStatus) {
+    enterpriseEditionService.throwEEExecutorService(
+        licenseCacheManager.getEnterpriseEditionInfo(), executorName, injectStatus);
   }
 
-  /**
-   * Ends the agent's execution in error with the reason its executor could not send the payload.
-   *
-   * @throws RuntimeException when the result cannot be recorded, so the caller can try again
-   */
-  public void reportSendFailure(String tenantId, String injectId, String agentId, String reason) {
+  /** The time after which an EDR stops trying to send: a minute before the inject times out. */
+  public Instant getSendDeadline() {
+    Duration threshold = Duration.ofMinutes(injectExecutionThresholdService.thresholdMinutes());
+    Duration half = threshold.dividedBy(2);
+    Duration margin = half.compareTo(SEND_MARGIN) < 0 ? half : SEND_MARGIN;
+    return Instant.now().plus(threshold.minus(margin));
+  }
+
+  /** Ends the agent in error on the inject. Throws when it cannot be saved: try again later. */
+  public void saveErrorTrace(String tenantId, String injectId, String agentId, String message) {
     InjectExecutionInput input = new InjectExecutionInput();
     input.setStatus(ExecutionTraceStatus.ERROR.name());
     input.setAction(InjectExecutionAction.complete);
-    input.setMessage(reason);
+    input.setMessage(message);
     try {
       injectExecutionCallbackService
           .getObject()
-          .recordPlatformCallback(tenantId, agentId, injectId, input);
+          .recordPlatformCallback(tenantId, injectId, agentId, input);
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }

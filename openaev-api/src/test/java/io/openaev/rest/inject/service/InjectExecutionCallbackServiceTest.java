@@ -67,7 +67,7 @@ class InjectExecutionCallbackServiceTest {
         .thenReturn(false);
 
     // Act
-    service.recordPlatformCallback("tenant-1", "agent-1", "inject-1", input);
+    service.recordPlatformCallback("tenant-1", "inject-1", "agent-1", input);
 
     // Assert
     verify(injectTraceQueue)
@@ -95,7 +95,7 @@ class InjectExecutionCallbackServiceTest {
         .runInTenant(eq("tenant-1"), any());
 
     // Act
-    service.recordPlatformCallback("tenant-1", "agent-1", "inject-1", input);
+    service.recordPlatformCallback("tenant-1", "inject-1", "agent-1", input);
 
     // Assert
     verify(injectExecutionService).handleInjectExecutionCallback("inject-1", "agent-1", input);

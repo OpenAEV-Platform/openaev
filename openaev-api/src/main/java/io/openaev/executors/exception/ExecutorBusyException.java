@@ -1,6 +1,6 @@
 package io.openaev.executors.exception;
 
-/** The EDR refuses the call for now (device busy, rate limit): the dispatch retries it later. */
+/** The device or the EDR API is busy for now: the send is tried again later. */
 public class ExecutorBusyException extends ExecutorException {
 
   public ExecutorBusyException(String message, String executorName) {

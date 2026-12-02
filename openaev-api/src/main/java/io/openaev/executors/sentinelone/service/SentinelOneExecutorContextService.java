@@ -4,9 +4,7 @@ import static io.openaev.executors.ExecutorHelper.replaceArgs;
 import static io.openaev.integration.impl.executors.sentinelone.SentinelOneExecutorIntegration.SENTINELONE_EXECUTOR_NAME;
 
 import io.openaev.config.OpenAEVConfig;
-import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.database.model.*;
-import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.executors.BatchExecutorContextService;
 import io.openaev.executors.ExecutorHelper;
 import io.openaev.executors.ExecutorService;
@@ -27,20 +25,14 @@ public class SentinelOneExecutorContextService
 
   private final SentinelOneExecutorConfig config;
   private final SentinelOneExecutorClient client;
-  private final EnterpriseEditionService enterpriseEditionService;
-  private final LicenseCacheManager licenseCacheManager;
   private final ExecutorService executorService;
   private final OpenAEVConfig openAEVConfig;
 
-  @Override
-  protected void checkLicense(InjectStatus injectStatus) {
-    enterpriseEditionService.throwEEExecutorService(
-        licenseCacheManager.getEnterpriseEditionInfo(), SERVICE_NAME, injectStatus);
-  }
+  // -- ACTION --
 
   @Override
   protected SentinelOneAction newAction(
-      Inject inject, Injector injector, Agent agent, String token) {
+      Injector injector, Inject inject, Agent agent, String token) {
     Endpoint endpoint = (Endpoint) agent.getAsset();
     String arch = endpoint.getArch().name();
     SentinelOneAction action = new SentinelOneAction();
@@ -56,11 +48,6 @@ public class SentinelOneExecutorContextService
     return action;
   }
 
-  // Implant cleanup, tied to no inject: a send failure is only logged.
-  public void executeActions(List<SentinelOneAction> actions) {
-    dispatch(actions);
-  }
-
   @Override
   protected Optional<String> send(SentinelOneAction action) {
     this.client.executeScript(
@@ -69,8 +56,15 @@ public class SentinelOneExecutorContextService
   }
 
   @Override
-  protected String agentReference(SentinelOneAction action) {
+  protected String deviceId(SentinelOneAction action) {
     return action.getAgentExternalReference();
+  }
+
+  // -- SETTINGS --
+
+  @Override
+  protected String executorName() {
+    return SERVICE_NAME;
   }
 
   @Override
@@ -82,6 +76,8 @@ public class SentinelOneExecutorContextService
   protected Integer batchSize() {
     return this.config.getApiBatchExecutionActionPagination();
   }
+
+  // -- COMMAND --
 
   private String getWindowsCommand(
       Injector injector, Inject inject, Agent agent, String arch, String token) {

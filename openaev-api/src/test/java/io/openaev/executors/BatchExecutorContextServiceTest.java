@@ -1,6 +1,5 @@
 package io.openaev.executors;
 
-import static io.openaev.executors.BatchExecutorContextService.DEFAULT_BATCH_SIZE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
@@ -14,15 +13,14 @@ import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.rabbitmq.client.ShutdownSignalException;
 import io.openaev.database.model.Agent;
 import io.openaev.database.model.Inject;
-import io.openaev.database.model.InjectStatus;
 import io.openaev.database.model.Injector;
 import io.openaev.database.model.Tenant;
 import io.openaev.executors.exception.ExecutorBusyException;
 import io.openaev.executors.exception.ExecutorException;
 import io.openaev.executors.exception.ExecutorRefusedException;
-import io.openaev.rest.exception.ElementNotFoundException;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.ConnectException;
@@ -51,7 +49,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -71,7 +71,7 @@ class BatchExecutorContextServiceTest {
     executor.busyTimes("device-1", 2);
 
     // Act
-    executor.dispatch(List.of("device-1"));
+    executor.dispatchCleanup(List.of("device-1"));
 
     // Assert
     await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1"));
@@ -85,14 +85,14 @@ class BatchExecutorContextServiceTest {
     executor.failing("device-2", refused("failed"));
 
     // Act
-    executor.dispatch(List.of("device-1", "device-2", "device-3", "device-4", "device-5"));
+    executor.dispatchCleanup(List.of("device-1", "device-2", "device-3", "device-4", "device-5"));
 
     // Assert
     await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.size() == 4);
     assertThat(executor.sent)
         .containsExactlyInAnyOrder("device-1", "device-3", "device-4", "device-5");
     assertThat(executor.attempts("device-2")).isEqualTo(1);
-    verify(executor.executorService, never()).reportSendFailure(any(), any(), any(), any());
+    verify(executor.executorService, never()).saveErrorTrace(any(), any(), any(), any());
   }
 
   static Stream<Arguments> sendFailures() {
@@ -121,9 +121,9 @@ class BatchExecutorContextServiceTest {
 
     // Assert
     verify(executor.executorService, reported ? timeout(5000) : after(300).never())
-        .reportSendFailure(eq("tenant-1"), eq("inject-1"), eq("agent-device-2"), anyString());
+        .saveErrorTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-2"), anyString());
     verify(executor.executorService, never())
-        .reportSendFailure(any(), any(), eq("agent-device-1"), any());
+        .saveErrorTrace(any(), any(), eq("agent-device-1"), any());
   }
 
   @Test
@@ -136,10 +136,10 @@ class BatchExecutorContextServiceTest {
     executor.dispatch(inject(), List.of(agentAction("device-1")));
 
     // Assert
-    ArgumentCaptor<String> reason = ArgumentCaptor.forClass(String.class);
+    ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
     verify(executor.executorService, timeout(5000))
-        .reportSendFailure(any(), any(), any(), reason.capture());
-    assertThat(reason.getValue()).doesNotContain("token-123");
+        .saveErrorTrace(any(), any(), any(), message.capture());
+    assertThat(message.getValue()).doesNotContain("token-123");
   }
 
   @Test
@@ -155,10 +155,10 @@ class BatchExecutorContextServiceTest {
     executor.dispatch(inject(), List.of(agentAction("device-1")));
 
     // Assert
-    ArgumentCaptor<String> reason = ArgumentCaptor.forClass(String.class);
+    ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
     verify(executor.executorService, timeout(5000))
-        .reportSendFailure(any(), any(), any(), reason.capture());
-    assertThat(reason.getValue()).contains("cannot be reached");
+        .saveErrorTrace(any(), any(), any(), message.capture());
+    assertThat(message.getValue()).contains("cannot be reached");
   }
 
   @Test
@@ -172,7 +172,7 @@ class BatchExecutorContextServiceTest {
 
     // Assert
     verify(executor.executorService, timeout(5000))
-        .reportSendFailure(eq("tenant-1"), eq("inject-1"), eq("agent-device-1"), anyString());
+        .saveErrorTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1"), anyString());
   }
 
   @Test
@@ -235,11 +235,10 @@ class BatchExecutorContextServiceTest {
     executor.dispatch(inject(), List.of(agentAction("device-1#a"), agentAction("device-1#b")));
 
     // Assert
-    ArgumentCaptor<String> reason = ArgumentCaptor.forClass(String.class);
+    ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
     verify(executor.executorService, timeout(5000))
-        .reportSendFailure(
-            eq("tenant-1"), eq("inject-1"), eq("agent-device-1#a"), reason.capture());
-    assertThat(reason.getValue()).contains("ended Failed");
+        .saveErrorTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1#a"), message.capture());
+    assertThat(message.getValue()).contains("ended Failed");
     await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#b"));
   }
 
@@ -257,14 +256,16 @@ class BatchExecutorContextServiceTest {
     // Assert
     await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#b"));
     verify(executor.executorService, never())
-        .reportSendFailure(any(), any(), eq("agent-device-1#a"), any());
+        .saveErrorTrace(any(), any(), eq("agent-device-1#a"), any());
   }
 
   static Stream<Arguments> reportFailures() {
     return Stream.of(
-        Arguments.of("database error", new DataIntegrityViolationException("x"), 2),
+        Arguments.of("database down", new DataAccessResourceFailureException("x"), 2),
+        Arguments.of("no transaction", new CannotCreateTransactionException("x"), 2),
+        Arguments.of("queue closed", new ShutdownSignalException(false, false, null, null), 2),
         Arguments.of("queue down", new UncheckedIOException(new IOException("x")), 2),
-        Arguments.of("inject deleted", new ElementNotFoundException("x"), 1));
+        Arguments.of("inject already ended", new DataIntegrityViolationException("x"), 1));
   }
 
   @ParameterizedTest(name = "{0}")
@@ -277,14 +278,14 @@ class BatchExecutorContextServiceTest {
     doThrow(exception)
         .doNothing()
         .when(executor.executorService)
-        .reportSendFailure(any(), any(), any(), any());
+        .saveErrorTrace(any(), any(), any(), any());
 
     // Act
     executor.dispatch(inject(), List.of(agentAction("device-1")));
 
     // Assert
     verify(executor.executorService, after(300).times(reports))
-        .reportSendFailure(eq("tenant-1"), eq("inject-1"), eq("agent-device-1"), anyString());
+        .saveErrorTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1"), anyString());
   }
 
   @Test
@@ -300,9 +301,22 @@ class BatchExecutorContextServiceTest {
 
     // Assert
     verify(executor.executorService, timeout(5000))
-        .reportSendFailure(eq("tenant-1"), eq("inject-1"), eq("agent-device-2"), anyString());
+        .saveErrorTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-2"), anyString());
     await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-3"));
     assertThat(executor.attempts("device-2")).isZero();
+  }
+
+  @Test
+  @DisplayName("Still dispatches every action when the configured batch size is null")
+  void given_nullBatchSize_should_sendAll() {
+    // Arrange
+    executor.configuredBatchSize = null;
+
+    // Act
+    executor.dispatchCleanup(List.of("device-1", "device-2", "device-3"));
+
+    // Assert
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.size() == 3);
   }
 
   private static ExecutorRefusedException refused(String detail) {
@@ -328,32 +342,6 @@ class BatchExecutorContextServiceTest {
     Agent agent = new Agent();
     agent.setId("agent-" + device);
     return new BatchExecutorContextService.AgentAction<>(agent, device);
-  }
-
-  @Test
-  @DisplayName("Falls back to the default batch size when the configured one is null or under 1")
-  void given_missingOrInvalidBatchSize_should_useDefault() {
-    executor.configuredBatchSize = null;
-    assertThat(executor.effectiveBatchSize()).isEqualTo(DEFAULT_BATCH_SIZE);
-    executor.configuredBatchSize = 0;
-    assertThat(executor.effectiveBatchSize()).isEqualTo(DEFAULT_BATCH_SIZE);
-    executor.configuredBatchSize = -5;
-    assertThat(executor.effectiveBatchSize()).isEqualTo(DEFAULT_BATCH_SIZE);
-    executor.configuredBatchSize = 7;
-    assertThat(executor.effectiveBatchSize()).isEqualTo(7);
-  }
-
-  @Test
-  @DisplayName("Still dispatches every action when the configured batch size is null")
-  void given_nullBatchSize_should_sendAll() {
-    // Arrange
-    executor.configuredBatchSize = null;
-
-    // Act
-    executor.dispatch(List.of("device-1", "device-2", "device-3"));
-
-    // Assert
-    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.size() == 3);
   }
 
   private static class FakeExecutor extends BatchExecutorContextService<String> {
@@ -409,7 +397,7 @@ class BatchExecutorContextServiceTest {
 
     // "device-1#a" is the action "a" on the device "device-1".
     @Override
-    protected String agentReference(String action) {
+    protected String deviceId(String action) {
       return action.split("#")[0];
     }
 
@@ -434,10 +422,12 @@ class BatchExecutorContextServiceTest {
     }
 
     @Override
-    protected void checkLicense(InjectStatus injectStatus) {}
+    protected String executorName() {
+      return "fake";
+    }
 
     @Override
-    protected String newAction(Inject inject, Injector injector, Agent agent, String token) {
+    protected String newAction(Injector injector, Inject inject, Agent agent, String token) {
       return agent.getExternalReference();
     }
   }

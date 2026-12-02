@@ -297,7 +297,7 @@ public class InjectUtils {
         .collect(Collectors.toList());
   }
 
-  /** Falls back to the contract's first injector for legacy injects without inject_injector. */
+  /** The injector of the inject, or the first one of its contract for old injects without one. */
   public static Injector injectorOf(Inject inject) {
     if (inject.getInjector() != null) {
       return inject.getInjector();

@@ -277,7 +277,7 @@ public class AssetGroupService implements AssetGroupMembershipResolver {
   }
 
   /**
-   * Finds or creates the group with this external reference; a null description keeps the current
+   * Finds or creates the group with this external reference. A null description keeps the current
    * one.
    */
   public AssetGroup syncExternalAssetGroup(

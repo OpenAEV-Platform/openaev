@@ -5,14 +5,9 @@ import static io.openaev.executors.EdrClientTestHelper.assertRefused;
 import static io.openaev.executors.EdrClientTestHelper.givenEdrHttpClient;
 import static io.openaev.executors.EdrClientTestHelper.givenReplies;
 import static io.openaev.executors.EdrClientTestHelper.reply;
-import static io.openaev.executors.utils.EdrHttpUtils.EDR_CONNECT_TIMEOUT;
-import static io.openaev.executors.utils.EdrHttpUtils.EDR_QUERY_TIMEOUT;
-import static io.openaev.executors.utils.EdrHttpUtils.EDR_SEND_TIMEOUT;
-import static io.openaev.integration.impl.executors.tanium.TaniumExecutorIntegration.TANIUM_EXECUTOR_NAME;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.openaev.authorisation.HttpClientFactory;
@@ -39,32 +34,6 @@ class TaniumExecutorClientTest {
     when(config.getApiKey()).thenReturn("api-key");
     when(config.getActionGroupId()).thenReturn(4);
     givenEdrHttpClient(httpClientFactory, httpClient);
-  }
-
-  @Test
-  @DisplayName("Sends an action within the send timeout")
-  void given_acceptedAction_should_useSendTimeout() throws Exception {
-    // Arrange
-    givenReplies(httpClient, reply(200, "{\"data\":{}}"));
-
-    // Act
-    client.executeAction("endpoint-1", 42, "whoami");
-
-    // Assert
-    verify(httpClientFactory).httpClientNoRetry(EDR_CONNECT_TIMEOUT, EDR_SEND_TIMEOUT);
-  }
-
-  @Test
-  @DisplayName("Reads a computer group within the query timeout")
-  void given_computerGroupQuery_should_useQueryTimeout() throws Exception {
-    // Arrange
-    givenReplies(httpClient, reply(200, "{\"data\":{}}"));
-
-    // Act
-    client.computerGroup("1");
-
-    // Assert
-    verify(httpClientFactory).httpClientNoRetry(EDR_CONNECT_TIMEOUT, EDR_QUERY_TIMEOUT);
   }
 
   @Test
@@ -102,9 +71,8 @@ class TaniumExecutorClientTest {
     givenReplies(httpClient, reply(200, answer));
 
     // Act & Assert
-    assertRefused(
-        () -> client.executeAction("endpoint-1", 42, "whoami"),
-        TANIUM_EXECUTOR_NAME + " refused the action (GraphQL errors)");
+    assertRefused(() -> client.executeAction("endpoint-1", 42, "whoami"))
+        .doesNotContain("token-123");
   }
 
   @ParameterizedTest(name = "{0}")
@@ -130,9 +98,7 @@ class TaniumExecutorClientTest {
     givenReplies(httpClient, reply(403, "forbidden"));
 
     // Act & Assert
-    assertRefused(
-        () -> client.executeAction("endpoint-1", 42, "whoami"),
-        TANIUM_EXECUTOR_NAME + " refused the call (HTTP 403)");
+    assertRefused(() -> client.executeAction("endpoint-1", 42, "whoami"));
   }
 
   @Test

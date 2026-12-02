@@ -1,13 +1,12 @@
 package io.openaev.executors.sentinelone.client;
 
-import static io.openaev.executors.utils.EdrHttpUtils.EDR_LOGGED_BODY_LIMIT;
 import static io.openaev.executors.utils.EdrHttpUtils.EDR_QUERY_TIMEOUT;
 import static io.openaev.executors.utils.EdrHttpUtils.EDR_SEND_TIMEOUT;
 import static io.openaev.executors.utils.EdrHttpUtils.edrHttpClient;
 import static io.openaev.executors.utils.EdrHttpUtils.errorCodes;
 import static io.openaev.executors.utils.EdrHttpUtils.failOnErrorStatus;
+import static io.openaev.executors.utils.EdrHttpUtils.loggable;
 import static io.openaev.integration.impl.executors.sentinelone.SentinelOneExecutorIntegration.SENTINELONE_EXECUTOR_NAME;
-import static org.apache.commons.lang3.StringUtils.abbreviate;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -77,7 +76,8 @@ public class SentinelOneExecutorClient {
     String pageFilter = cursor == null ? filter : filter + CURSOR_PARAM + cursor;
     ResponseAgent responseAgent = getSentinelOneAgents(pageFilter);
     if (responseAgent.getErrors() != null && !responseAgent.getErrors().isEmpty()) {
-      log.error(describeErrors(responseAgent.getErrors(), "uri: " + AGENTS_URI + pageFilter));
+      log.error(
+          loggable(describeErrors(responseAgent.getErrors(), "uri: " + AGENTS_URI + pageFilter)));
     } else {
       if (responseAgent.getData() != null) {
         agents.addAll(responseAgent.getData());
@@ -166,9 +166,7 @@ public class SentinelOneExecutorClient {
     }
     String body = EntityUtils.toString(response.getEntity());
     failOnErrorStatus(
-        response.getCode(),
-        "on " + target + ": " + abbreviate(body, EDR_LOGGED_BODY_LIMIT),
-        SENTINELONE_EXECUTOR_NAME);
+        response.getCode(), "on " + target + ": " + loggable(body), SENTINELONE_EXECUTOR_NAME);
     return body;
   }
 

@@ -91,8 +91,8 @@ public class HttpClientFactory {
   }
 
   /**
-   * {@link #httpClientNoRetry(Timeout)} that gives up sooner on the TCP connect and the TLS
-   * handshake than on the reads, so a host that does not answer fails fast.
+   * Like {@link #httpClientNoRetry(Timeout)}, but gives up sooner on connecting than on reading: a
+   * host that does not answer fails fast.
    */
   public CloseableHttpClient httpClientNoRetry(Timeout connectTimeout, Timeout readTimeout) {
     return httpClientBuilder(true, connectTimeout, readTimeout);

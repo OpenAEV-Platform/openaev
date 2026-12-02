@@ -242,8 +242,8 @@ class ExecutorServiceTest {
   }
 
   @Nested
-  @DisplayName("reportSendFailure - the agent's execution ends in error")
-  class ReportSendFailure {
+  @DisplayName("saveErrorTrace - the agent's execution ends in error")
+  class SaveErrorTrace {
 
     @BeforeEach
     void provideTheCallbackService() {
@@ -255,13 +255,13 @@ class ExecutorServiceTest {
     @DisplayName("Given a send failure, the agent's execution completes in error with the reason")
     void given_sendFailure_should_completeAgentExecutionInError() throws Exception {
       // Act
-      executorService.reportSendFailure("tenant-001", "inject-1", "agent-1", "Device offline");
+      executorService.saveErrorTrace("tenant-001", "inject-1", "agent-1", "Device offline");
 
       // Assert
       ArgumentCaptor<InjectExecutionInput> input =
           ArgumentCaptor.forClass(InjectExecutionInput.class);
       verify(injectExecutionCallbackService)
-          .recordPlatformCallback(eq("tenant-001"), eq("agent-1"), eq("inject-1"), input.capture());
+          .recordPlatformCallback(eq("tenant-001"), eq("inject-1"), eq("agent-1"), input.capture());
       assertThat(input.getValue().getStatus()).isEqualTo("ERROR");
       assertThat(input.getValue().getAction()).isEqualTo(InjectExecutionAction.complete);
       assertThat(input.getValue().getMessage()).isEqualTo("Device offline");
@@ -278,7 +278,7 @@ class ExecutorServiceTest {
       // Act & Assert
       assertThatThrownBy(
               () ->
-                  executorService.reportSendFailure(
+                  executorService.saveErrorTrace(
                       "tenant-001", "inject-1", "agent-1", "Device offline"))
           .isInstanceOf(UncheckedIOException.class);
     }

@@ -5,12 +5,9 @@ import static io.openaev.executors.ExecutorHelper.WINDOWS_CLEAN_PAYLOADS_COMMAND
 import static io.openaev.integration.impl.executors.mde.MdeExecutorIntegration.MDE_EXECUTOR_NAME;
 
 import io.openaev.config.OpenAEVConfig;
-import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.database.model.*;
-import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.executors.BatchExecutorContextService;
 import io.openaev.executors.ExecutorService;
-import io.openaev.executors.edr.ArchSource;
 import io.openaev.executors.edr.ImplantCommand;
 import io.openaev.executors.exception.ExecutorRefusedException;
 import io.openaev.executors.mde.client.MdeExecutorClient;
@@ -23,54 +20,46 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 /**
- * Sends the implant through MDE Live Response. MDE runs one Live Response session per machine, so
- * the next action of a machine leaves only once MDE ended the previous one.
+ * Sends the implant with MDE Live Response. MDE allows one session per machine, so a machine gets
+ * its next action only once MDE finished the previous one.
  */
 @Service(MdeExecutorContextService.SERVICE_NAME)
 @RequiredArgsConstructor
 public class MdeExecutorContextService extends BatchExecutorContextService<MdeAction> {
 
   public static final String SERVICE_NAME = MDE_EXECUTOR_NAME;
-  // Windows uses the scheduled-task launch: MDE Live Response terminates the session process tree
-  // on teardown, so the implant must run from a detached SYSTEM task to report its traces.
-  private static final ImplantCommand IMPLANT_COMMAND =
-      new ImplantCommand(ArchSource.ENDPOINT, MDE_EXECUTOR_NAME);
+  // The device finds its own architecture before the download. On Windows, MDE has its own
+  // template, which starts the implant from a separate SYSTEM task: MDE kills every process of
+  // its session when the session closes, and the implant would stop before its report.
+  private static final ImplantCommand IMPLANT_COMMAND = new ImplantCommand(MDE_EXECUTOR_NAME);
 
-  // MDE allows 10 Live Response calls per minute.
+  // MDE allows 10 Live Response calls per minute: one batch of 10 (the default size) per minute.
   private static final Duration BATCH_INTERVAL = Duration.ofMinutes(1);
 
-  private static final Set<String> TERMINAL_STATUSES =
-      Set.of("Succeeded", "Failed", "Cancelled", "TimeOut");
+  private static final String SUCCEEDED = "Succeeded";
   private static final Set<String> FAILED_STATUSES = Set.of("Failed", "Cancelled", "TimeOut");
 
-  private final MdeExecutorConfig mdeExecutorConfig;
-  private final MdeExecutorClient mdeExecutorClient;
-  private final EnterpriseEditionService enterpriseEditionService;
-  private final LicenseCacheManager licenseCacheManager;
+  private final MdeExecutorConfig config;
+  private final MdeExecutorClient client;
   private final ExecutorService executorService;
   private final OpenAEVConfig openAEVConfig;
 
-  @Override
-  protected void checkLicense(InjectStatus injectStatus) {
-    enterpriseEditionService.throwEEExecutorService(
-        licenseCacheManager.getEnterpriseEditionInfo(), SERVICE_NAME, injectStatus);
-  }
+  // -- ACTION --
 
-  // The OpenAEV agent id goes to --agent-id for the callback; MDE targets the device id in send.
+  // The implant gets the OpenAEV agent id; MDE reaches the device by its own id in send.
   @Override
-  protected MdeAction newAction(Inject inject, Injector injector, Agent agent, String token) {
+  protected MdeAction newAction(Injector injector, Inject inject, Agent agent, String token) {
     Endpoint.PLATFORM_TYPE platform = ((Endpoint) agent.getAsset()).getPlatform();
-    boolean windows = platform == Endpoint.PLATFORM_TYPE.Windows;
-    // Self-clean stale implant/payload dirs (>24h) in the inject's own Live Response session.
+    boolean isWindows = platform == Endpoint.PLATFORM_TYPE.Windows;
+    // First removes the implant folders older than a day.
     String command =
-        (windows ? WINDOWS_CLEAN_PAYLOADS_COMMAND : UNIX_CLEAN_PAYLOADS_COMMAND)
+        (isWindows ? WINDOWS_CLEAN_PAYLOADS_COMMAND : UNIX_CLEAN_PAYLOADS_COMMAND)
             + ";"
             + IMPLANT_COMMAND.build(openAEVConfig, injector, inject, agent, platform, token);
     MdeAction action = new MdeAction();
     action.setAgent(agent);
-    action.setScriptName(
-        windows ? mdeExecutorConfig.getWindowsScriptName() : mdeExecutorConfig.getUnixScriptName());
-    // Live Response runs it with Invoke-Expression, not -EncodedCommand: UTF-8, not UTF-16LE.
+    action.setScriptName(isWindows ? config.getWindowsScriptName() : config.getUnixScriptName());
+    // Live Response runs the command as it is, so it is encoded in UTF-8.
     action.setCommandEncoded(
         Base64.getEncoder().encodeToString(command.getBytes(StandardCharsets.UTF_8)));
     return action;
@@ -79,25 +68,31 @@ public class MdeExecutorContextService extends BatchExecutorContextService<MdeAc
   @Override
   protected Optional<String> send(MdeAction action) {
     return Optional.ofNullable(
-        mdeExecutorClient.executeAction(
-            agentReference(action), action.getScriptName(), action.getCommandEncoded()));
+        client.executeAction(deviceId(action), action.getScriptName(), action.getCommandEncoded()));
   }
 
   @Override
-  protected boolean isFinished(String machineActionId) {
-    String status = mdeExecutorClient.getMachineActionStatus(machineActionId);
+  protected boolean isFinished(String actionId) {
+    String status = client.getMachineActionStatus(actionId);
     if (FAILED_STATUSES.contains(status)) {
       throw new ExecutorRefusedException(
           "Live Response action ended " + status + ", the payload did not run",
-          machineActionId,
+          actionId,
           SERVICE_NAME);
     }
-    return TERMINAL_STATUSES.contains(status);
+    return SUCCEEDED.equals(status);
   }
 
   @Override
-  protected String agentReference(MdeAction action) {
+  protected String deviceId(MdeAction action) {
     return action.getAgent().getExternalReference();
+  }
+
+  // -- SETTINGS --
+
+  @Override
+  protected String executorName() {
+    return SERVICE_NAME;
   }
 
   @Override
@@ -107,7 +102,7 @@ public class MdeExecutorContextService extends BatchExecutorContextService<MdeAc
 
   @Override
   protected Integer batchSize() {
-    return mdeExecutorConfig.getApiBatchExecutionActionPagination();
+    return config.getApiBatchExecutionActionPagination();
   }
 
   @Override
