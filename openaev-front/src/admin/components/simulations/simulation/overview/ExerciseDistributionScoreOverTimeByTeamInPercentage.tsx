@@ -11,7 +11,7 @@ import { lineChartOptions } from '../../../../../utils/Charts';
 import { sampleScoreOverTimeSeries } from '../../../../../utils/SampleCharts';
 import { ascendBy } from '../../../../../utils/Sorting';
 import SamplePreview from '../../../workspaces/custom_dashboards/widgets/viz/sample/SamplePreview';
-import { computeTeamsColors } from './DistributionUtils';
+import { computeTeamsColors, computeTeamsExpectedScores } from './DistributionUtils';
 
 interface Props { exerciseId: Exercise['exercise_id'] }
 
@@ -31,11 +31,10 @@ const ExerciseDistributionScoreOverTimeByTeamInPercentage: FunctionComponent<Pro
     (n: InjectExpectationOutput) => n.inject_expectation_score != null && n.inject_expectation_team && n.inject_expectation_user === null,
   );
   const expectationsByTeam = Object.groupBy(scoredTeamExpectations, (item: InjectExpectationOutput) => String(item.inject_expectation_team));
+  const expectedScoresByTeam = computeTeamsExpectedScores(injectExpectations);
   const teamsPercentScoresData = Object.entries(expectationsByTeam).map(([teamId, expectations = []]) => {
     const team = teamsMap[teamId];
-    const expectedScore = team?.team_injects_expectations_total_expected_score_by_exercise
-      ? team.team_injects_expectations_total_expected_score_by_exercise[exerciseId]
-      : 1;
+    const expectedScore = expectedScoresByTeam[teamId] || 1;
     let cumulation = 0;
     return {
       name: team?.team_name,
