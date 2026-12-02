@@ -47,12 +47,14 @@ const useLabRunChoice = (atomicTestingId: string) => {
   const runningVms = labVms?.lab_disposable?.lab_disposable_running_vms ?? 0;
   const maxVms = labVms?.lab_disposable?.lab_disposable_max_vms ?? 0;
   const quotaExceeded = runningVms + disposablePlatforms.length > maxVms;
+  // Set when the platform's machine cannot create VMs (Lima missing, Windows): the backend says why.
+  const unavailableReason = labVms?.lab_disposable?.lab_disposable_unavailable_reason;
 
   let ready = true;
   if (runOn === 'LAB_VMS') {
     ready = pickedVmIds.length > 0;
   } else if (runOn === 'DISPOSABLE_VMS') {
-    ready = labVms !== null && disposablePlatforms.length > 0 && !quotaExceeded;
+    ready = labVms !== null && !unavailableReason && disposablePlatforms.length > 0 && !quotaExceeded;
   }
 
   const toInput = (relaunch: boolean): LabRunCreateInput => ({
@@ -72,6 +74,7 @@ const useLabRunChoice = (atomicTestingId: string) => {
     runningVms,
     maxVms,
     quotaExceeded,
+    unavailableReason,
     ready,
     reset,
     toInput,

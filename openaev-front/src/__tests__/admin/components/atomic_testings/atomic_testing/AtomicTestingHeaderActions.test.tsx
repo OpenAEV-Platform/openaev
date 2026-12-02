@@ -197,6 +197,14 @@ describe('AtomicTestingHeaderActions launch dialog', () => {
           lab_disposable_max_vms: 3,
         },
       }), 'The lab provider runs none of the platforms of this payload.'],
+      ['the platform machine cannot create VMs', labVms({
+        lab_disposable: {
+          lab_disposable_platforms: ['Linux'],
+          lab_disposable_running_vms: 0,
+          lab_disposable_max_vms: 3,
+          lab_disposable_unavailable_reason: 'Lima is not installed on the platform\'s machine',
+        },
+      }), 'Lima is not installed on the platform\'s machine'],
     ])('given_%s_should_refuseDisposableVms', async (_, output, message) => {
       // Arrange
       actions.fetchAtomicTestingLabVms.mockResolvedValue({ data: output });

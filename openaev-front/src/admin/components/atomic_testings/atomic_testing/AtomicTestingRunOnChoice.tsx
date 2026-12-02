@@ -123,6 +123,9 @@ const AtomicTestingRunOnChoice = ({ choice, payloadPlatforms }: Props) => {
   const renderDisposable = () => {
     if (choice.loading) return <Spinner size="sm" />;
     if (choice.labVms === null) return null;
+    if (choice.unavailableReason) {
+      return <Alert severity="error">{choice.unavailableReason}</Alert>;
+    }
     if (choice.disposablePlatforms.length === 0) {
       return (
         <Alert severity="error">

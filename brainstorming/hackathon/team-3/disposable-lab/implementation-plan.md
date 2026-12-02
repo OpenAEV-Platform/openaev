@@ -45,10 +45,11 @@ but it is not called a dry run.
 |---|---|---|---|---|---|
 | D1 | Tech design, iterations 1 to 3 | all | `tech-design.md` | — | DONE |
 | D2 | Demo script `lab.sh` | US1 | The whole loop through today's API, verified on Lima (2 VMs, agents, dry-run copy, destroy) | — | DONE |
-| **Chunk 0** | **Demo script of the dry-run feature** | US1, US2, US3 | [`demo/dry-run-demo.md`](./demo/dry-run-demo.md): the demo of the Java feature, step by step in the UI, and the shared contracts: it fixes the scope of the iteration | D2 | IN PROGRESS (kickoff questions open) |
+| **Chunk 0** | **Demo script of the dry-run feature** | US1, US2, US3 | [`demo/dry-run-demo.md`](./demo/dry-run-demo.md): the demo of the Java feature, step by step in the UI, and the shared contracts: it fixes the scope of the iteration | D2 | DONE (contracts as built in `demo/dry-run-demo.md`) |
 | Chunk 1 | Model | US1, US2, US3 | `LabRun`: mode, status, VMs, lab endpoints, the copy it runs (tech design §5.2); migration; repository and its test (6 tests pass) | Chunk 0 | DONE (to commit) |
 | **Chunk 1b** | **Feature flag `LAB`** | all | `PreviewFeature.LAB`, off by default: every chunk puts its code behind it | — | DONE (to commit) |
-| Chunk 2 | Lab provider | US1 | `LabProvider` (name, create, run, delete, list), `LimaLabProvider`, `CommandRunner`; 14 unit tests, checked on real Lima | Chunk 0 | DONE (to commit) |
+| Chunk 2 | Lab provider | US1 | `LabProvider` (name, unavailableReason, platforms, create, installAgent, delete, list), `LimaLabProvider`, `CommandRunner`; unit tests, checked on real Lima | Chunk 0 | DONE (to commit) |
+| **Chunk 2b** | **Lima as a dev prerequisite** | US1 | "Disposable labs" in the macOS, Ubuntu and Windows development guides and `openaev-dev/README.md`; `unavailableReason` checked at launch, in the dialog and by the job | Chunk 2 | DONE (to commit; front type check after the next API type generation) |
 | Chunk 3 | Agent install and wait | US1 | `LabAgentService`: installer run in each VM, registered lab endpoints found, tagged `lab`; `lab_runs` guard and isolation test (Chunk 1 follow-up) | Chunk 2 (interface only) | DONE (to commit) |
 | Chunk 4 | Lab run job | US1, US3 | The state machine of a disposable run: quota, create, install, wait, launch the copy, watch it, destroy; orphan VMs deleted at startup | Chunk 1, Chunk 2, Chunk 3 | DONE (to commit) |
 | Chunk 5 | Launch API | US1 | Launch and relaunch take a run mode (and lab VMs for `LAB_VMS`); the list of lab VMs matching the payload; quota error | Chunk 1 | DONE (to commit) |
@@ -112,6 +113,9 @@ are. It is also the only switch: no separate `openaev.lab.enable`.
 - `CommandRunner`: runs a command with its input and a timeout, kills it past the timeout.
 - Tests: 14 unit tests (`LimaLabProviderTest` on a mocked runner, `CommandRunnerTest` on real `sh`), and one
   run on real Lima: a VM created in 38 s, a script run as root with its hostname set, listed, deleted.
+- `unavailableReason()` (Chunk 2b): `limactl --version`, a success kept, a failure checked again after a minute;
+  Windows not supported. The dialog disables the dry run with the reason, the API refuses it (400), the job
+  fails a run with it before any `limactl` call.
 - Moved to Chunk 4, where a lab starts: `openaev.lab.max-vms` and the `openaev.agent-url` check. No
   `openaev.lab.provider` while Lima is the only provider: Multipass adds it.
 
@@ -225,6 +229,21 @@ are. It is also the only switch: no separate `openaev.lab.enable`.
 | 5 | How many VMs a dry run creates | One per platform of the payload, by default. The user choosing it comes later |
 | 6 | Where the run mode lives | On the lab run only: no column on `injects`, a large table; no lab run = real assets |
 | 7 | Feature flag | Everything behind `LAB` (Chunk 1b), off by default |
+| 8 | VM names | `vm-<atomic testing name>-<n>` (`vm-echo-hostname-1`), the next free number when an open run uses one; the leftover sweep only deletes VMs a lab run recorded |
+| 9 | The copy's page | Just "Dry run" (or "Lab run") with a spinner under the title until the copy has executed; no progress steps |
+| 10 | Lima | A development prerequisite in the docs, checked at runtime: never a Maven dependency. Windows hosts: not supported in iteration 1 |
+
+## Ideas (to discuss)
+
+- **Start faster** (a dry run takes about 2 minutes, a minute of it creating the VM and installing the
+  agent): keep one warm Linux VM, created at backend startup with its agent registered, and hand it to the
+  next dry run, then create the next warm one. Open point: its name and hostname are fixed at creation, so it
+  would not be `vm-<atomic testing>-<n>`.
+- **Containers instead of VMs in dev mode**: Grégoire's [#8674](https://github.com/OpenAEV-Platform/openaev/pull/8674)
+  runs the agent in an `ubuntu:noble` container of `openaev-dev` (`linux-oaev-agent`, `openaev-agent-install.sh`:
+  the agent binary and config downloaded, run in the foreground, a fresh machine-id). A container provider
+  would start in seconds, need no Lima, and work on Windows with Docker Desktop; but a container shares the
+  host's kernel, which a destructive payload can reach.
 
 ## Iteration 2: XTM Composer and the VM catalog
 
