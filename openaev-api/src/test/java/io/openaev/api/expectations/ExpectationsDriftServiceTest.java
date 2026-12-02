@@ -24,6 +24,7 @@ import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.repository.ExerciseRepository;
 import io.openaev.database.repository.InjectRepository;
+import io.openaev.database.repository.InjectRepository.InjectContractContent;
 import io.openaev.database.repository.ScenarioRepository;
 import io.openaev.expectation.ExpectationPropertiesConfig;
 import io.openaev.helper.ObjectMapperHelper;
@@ -145,11 +146,37 @@ class ExpectationsDriftServiceTest {
 
   private void stubScenarioInjects(Inject... injects) {
     Set<Inject> set = new LinkedHashSet<>(List.of(injects));
-    when(injectRepository.findByScenarioId(SCENARIO_ID)).thenReturn(set);
+    lenient().when(injectRepository.findByScenarioId(SCENARIO_ID)).thenReturn(set);
+    lenient()
+        .when(injectRepository.findContractContentsByScenarioId(SCENARIO_ID))
+        .thenReturn(
+            set.stream()
+                .filter(inject -> inject.getInjectorContract().isPresent())
+                .map(ExpectationsDriftServiceTest::contractContent)
+                .toList());
     Scenario scenario = new Scenario();
     scenario.setId(SCENARIO_ID);
     lenient().when(scenarioRepository.findById(SCENARIO_ID)).thenReturn(Optional.of(scenario));
     lenient().when(scenarioRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+  }
+
+  private static InjectContractContent contractContent(Inject inject) {
+    return new InjectContractContent() {
+      @Override
+      public String getId() {
+        return inject.getId();
+      }
+
+      @Override
+      public ObjectNode getContent() {
+        return inject.getContent();
+      }
+
+      @Override
+      public InjectorContract getInjectorContract() {
+        return inject.getInjectorContract().orElseThrow();
+      }
+    };
   }
 
   private void stubChunkRunnerPassthrough() {

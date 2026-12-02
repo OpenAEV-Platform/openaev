@@ -6,6 +6,7 @@ import static io.openaev.database.model.FileDrop.FILE_DROP_TYPE;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.database.model.ExecutionStatus;
 import io.openaev.database.model.Inject;
+import io.openaev.database.model.InjectorContract;
 import io.openaev.database.raw.RawActionUsageCount;
 import io.openaev.database.raw.RawInject;
 import io.openaev.database.raw.RawInjectIndexing;
@@ -86,6 +87,24 @@ public interface InjectRepository
   /** The content of the given injects, without loading their associations. */
   @Query("SELECT i.id AS id, i.content AS content FROM Inject i WHERE i.id IN :ids")
   List<InjectContent> findContentsByIds(@Param("ids") Collection<String> ids);
+
+  interface InjectContractContent extends InjectContent {
+    InjectorContract getInjectorContract();
+  }
+
+  /** The content and contract of a simulation's injects that have a contract, nothing else. */
+  @Query(
+      "SELECT i.id AS id, i.content AS content, ic AS injectorContract"
+          + " FROM Inject i JOIN i.injectorContract ic WHERE i.exercise.id = :exerciseId")
+  List<InjectContractContent> findContractContentsByExerciseId(
+      @Param("exerciseId") String exerciseId);
+
+  /** The content and contract of a scenario's injects that have a contract, nothing else. */
+  @Query(
+      "SELECT i.id AS id, i.content AS content, ic AS injectorContract"
+          + " FROM Inject i JOIN i.injectorContract ic WHERE i.scenario.id = :scenarioId")
+  List<InjectContractContent> findContractContentsByScenarioId(
+      @Param("scenarioId") String scenarioId);
 
   /** Projection of {@link #findTenantRefById(String)}. */
   interface InjectTenantRef {

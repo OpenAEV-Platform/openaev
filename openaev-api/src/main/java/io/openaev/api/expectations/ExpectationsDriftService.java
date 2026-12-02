@@ -17,6 +17,7 @@ import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.repository.ExerciseRepository;
 import io.openaev.database.repository.InjectRepository;
+import io.openaev.database.repository.InjectRepository.InjectContractContent;
 import io.openaev.database.repository.ScenarioRepository;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.service.utils.BulkDeleteChunkRunner;
@@ -81,37 +82,46 @@ public class ExpectationsDriftService {
   /** Computes the expectation drift report for all injects of a scenario. */
   public ExpectationsDriftOutput scenarioDrift(String scenarioId) {
     return computeDrift(
-        injectRepository.findByScenarioId(scenarioId),
+        injectRepository.findContractContentsByScenarioId(scenarioId),
         resolveScenario(scenarioId).isExpectationsDriftDismissed());
   }
 
   /** Computes the expectation drift report for all injects of a simulation. */
   public ExpectationsDriftOutput exerciseDrift(String exerciseId) {
     return computeDrift(
-        injectRepository.findByExerciseId(exerciseId),
+        injectRepository.findContractContentsByExerciseId(exerciseId),
         resolveExercise(exerciseId).isExpectationsDriftDismissed());
   }
 
   /** Computes the expectation drift report for a single inject (atomic testing). */
   public ExpectationsDriftOutput injectDrift(String injectId) {
     Inject inject = resolveInject(injectId);
-    return computeDrift(List.of(inject), inject.isExpectationsDriftDismissed());
+    return computeDrift(inject, inject.isExpectationsDriftDismissed());
   }
 
-  private ExpectationsDriftOutput computeDrift(Collection<Inject> injects, boolean dismissed) {
+  private ExpectationsDriftOutput computeDrift(
+      Collection<InjectContractContent> injects, boolean dismissed) {
     Map<String, List<String>> contractSignatureCache = new HashMap<>();
     int total = 0;
     int drifted = 0;
-    for (Inject inject : injects) {
-      if (!hasExpectationsContract(inject)) {
+    for (InjectContractContent inject : injects) {
+      if (!hasExpectationsField(inject.getInjectorContract())) {
         continue;
       }
       total++;
-      if (hasDrift(inject, contractSignatureCache)) {
+      if (hasDrift(inject.getInjectorContract(), inject.getContent(), contractSignatureCache)) {
         drifted++;
       }
     }
     return new ExpectationsDriftOutput(drifted > 0, drifted, total, dismissed);
+  }
+
+  private ExpectationsDriftOutput computeDrift(Inject inject, boolean dismissed) {
+    if (!hasExpectationsField(inject.getInjectorContract().orElse(null))) {
+      return new ExpectationsDriftOutput(false, 0, 0, dismissed);
+    }
+    boolean drifted = hasDrift(inject);
+    return new ExpectationsDriftOutput(drifted, drifted ? 1 : 0, 1, dismissed);
   }
 
   // -- DISMISSAL --
@@ -126,7 +136,7 @@ public class ExpectationsDriftService {
     Scenario scenario = resolveScenario(scenarioId);
     scenario.setExpectationsDriftDismissed(dismissed);
     scenarioRepository.save(scenario);
-    return computeDrift(injectRepository.findByScenarioId(scenarioId), dismissed);
+    return computeDrift(injectRepository.findContractContentsByScenarioId(scenarioId), dismissed);
   }
 
   /** Dismisses (or restores) the drift warning of a simulation. Callers must be transactional. */
@@ -134,7 +144,7 @@ public class ExpectationsDriftService {
     Exercise exercise = resolveExercise(exerciseId);
     exercise.setExpectationsDriftDismissed(dismissed);
     exerciseRepository.save(exercise);
-    return computeDrift(injectRepository.findByExerciseId(exerciseId), dismissed);
+    return computeDrift(injectRepository.findContractContentsByExerciseId(exerciseId), dismissed);
   }
 
   /**
@@ -144,7 +154,7 @@ public class ExpectationsDriftService {
     Inject inject = resolveInject(injectId);
     inject.setExpectationsDriftDismissed(dismissed);
     injectRepository.save(inject);
-    return computeDrift(List.of(inject), dismissed);
+    return computeDrift(inject, dismissed);
   }
 
   /**
@@ -162,13 +172,18 @@ public class ExpectationsDriftService {
    * contract content cannot change mid-walk.
    */
   private boolean hasDrift(Inject inject, Map<String, List<String>> contractSignatureCache) {
-    InjectorContract contract = inject.getInjectorContract().orElse(null);
-    if (contract == null
-        || !injectorContractContentUtils.hasField(
-            contract, CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS)) {
+    return hasDrift(
+        inject.getInjectorContract().orElse(null), inject.getContent(), contractSignatureCache);
+  }
+
+  private boolean hasDrift(
+      InjectorContract contract,
+      ObjectNode content,
+      Map<String, List<String>> contractSignatureCache) {
+    if (!hasExpectationsField(contract)) {
       return false;
     }
-    List<String> injectSignatures = injectExpectationSignatures(inject);
+    List<String> injectSignatures = injectExpectationSignatures(content);
     if (injectSignatures == null) {
       // No stored expectations field: the inject inherits the contract's predefined expectations
       // dynamically at execution time, so it always follows the current template.
@@ -180,14 +195,10 @@ public class ExpectationsDriftService {
     return !contractSignatures.equals(injectSignatures);
   }
 
-  private boolean hasExpectationsContract(Inject inject) {
-    return inject
-        .getInjectorContract()
-        .map(
-            contract ->
-                injectorContractContentUtils.hasField(
-                    contract, CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS))
-        .orElse(false);
+  private boolean hasExpectationsField(InjectorContract contract) {
+    return contract != null
+        && injectorContractContentUtils.hasField(
+            contract, CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS);
   }
 
   private List<String> contractExpectationSignatures(InjectorContract contract) {
@@ -203,8 +214,7 @@ public class ExpectationsDriftService {
    * explicit empty array yields an empty signature list: the user deliberately removed every
    * expectation, which counts as drift against a contract that declares predefined ones.
    */
-  private List<String> injectExpectationSignatures(Inject inject) {
-    ObjectNode content = inject.getContent();
+  private List<String> injectExpectationSignatures(ObjectNode content) {
     if (content == null) {
       return null;
     }
