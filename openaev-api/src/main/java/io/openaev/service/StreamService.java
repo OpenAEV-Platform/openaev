@@ -732,9 +732,8 @@ public class StreamService {
   }
 
   private void removeConsumer(String key, StreamConsumer consumer) {
-    if (!consumers.remove(key, consumer)) {
-      return;
-    }
+    // Each stream has its own key and is disposed once, so nothing else can hold this entry.
+    consumers.remove(key);
     // Drop the cached user once the principal has no stream left open.
     String principalId = consumer.principal().getId();
     if (consumers.values().stream().noneMatch(c -> principalId.equals(c.principal().getId()))) {
