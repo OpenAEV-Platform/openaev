@@ -202,4 +202,60 @@ class OpenTenantRouteTxCtxRulesTest {
       assertThat(guardedIsStale.hasViolation()).isTrue();
     }
   }
+
+  @Nested
+  @DisplayName("The tenant named by the request")
+  class TheTenantNamedByTheRequest {
+
+    private final JavaClasses namedFixtures =
+        new ClassFileImporter()
+            .importClasses(OpenTenantRouteFixtures.NamesThePathTenantOtherWays.class);
+
+    @Test
+    @DisplayName(
+        "given the fixtures, should flag the open handlers that name the tenant of the URL")
+    void given_fixtures_should_flagTheOpenHandlersThatNameTheTenantOfTheUrl() {
+      // Act
+      EvaluationResult result =
+          methods()
+              .that(OpenTenantRouteTxCtxRules.openHandlersUnderTheTenantPrefix())
+              .should(OpenTenantRouteTxCtxRules.notReadThePathTenant(Set.of()))
+              .evaluate(namedFixtures);
+
+      // Assert
+      assertThat(result.getFailureReport().getDetails())
+          .hasSize(4)
+          .anyMatch(detail -> detail.contains("NamesThePathTenantOtherWays#openByVariablesMap"))
+          .anyMatch(detail -> detail.contains("NamesThePathTenantOtherWays#openByTheRequest "))
+          .anyMatch(detail -> detail.contains("NamesThePathTenantOtherWays#openByTheRequestUrl"))
+          .anyMatch(detail -> detail.contains("NamesThePathTenantOtherWays#openThroughAHelper"));
+    }
+
+    @Test
+    @DisplayName("given a named exception, should flag it once it names no tenant of the URL")
+    void given_aNamedException_should_flagItOnceItNamesNoTenantOfTheUrl() {
+      // Act
+      EvaluationResult named =
+          methods()
+              .that(
+                  OpenTenantRouteTxCtxRules.namedExceptions(
+                      Set.of("NamesThePathTenantOtherWays#openThroughAHelper")))
+              .should(OpenTenantRouteTxCtxRules.stillReadThePathTenant())
+              .evaluate(namedFixtures);
+      EvaluationResult stale =
+          methods()
+              .that(
+                  OpenTenantRouteTxCtxRules.namedExceptions(
+                      Set.of(
+                          "NamesThePathTenantOtherWays#openWithARequestItDoesNotRead",
+                          "NamesThePathTenantOtherWays#openOnAMapOfNoPathVariable",
+                          "NamesThePathTenantOtherWays#guardedByTheRequest")))
+              .should(OpenTenantRouteTxCtxRules.stillReadThePathTenant())
+              .evaluate(namedFixtures);
+
+      // Assert
+      assertThat(named.hasViolation()).isFalse();
+      assertThat(stale.getFailureReport().getDetails()).hasSize(3);
+    }
+  }
 }

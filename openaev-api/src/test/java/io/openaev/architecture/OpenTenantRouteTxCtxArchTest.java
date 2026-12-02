@@ -53,7 +53,16 @@ class OpenTenantRouteTxCtxArchTest {
    */
   static final Set<String> PATH_TENANT_EXCEPTIONS =
       Set.of(
-          "TenantSettingsApi#findSettings", "CounterpartApi#connections", "StreamApi#streamFlux");
+          "TenantSettingsApi#findSettings",
+          "CounterpartApi#connections",
+          "StreamApi#streamFlux",
+          // The five name the tenant of the URL only to describe the caller: for an empty scope
+          // PermissionService#describedIn reads no tenant, which MeApiZeroMembershipTest pins.
+          "MeApi#me",
+          "MeApi#updateProfile",
+          "MeApi#updateInformation",
+          "MeApi#updatePassword",
+          "MeApi#updateEmail");
 
   @ArchTest
   static final ArchRule an_open_handler_under_the_tenant_prefix_does_not_take_the_path_tenant =

@@ -1,19 +1,26 @@
 package io.openaev.architecture;
 
 import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.AccessTarget.MethodCallTarget;
 import com.tngtech.archunit.core.domain.JavaAnnotation;
 import com.tngtech.archunit.core.domain.JavaMethod;
+import com.tngtech.archunit.core.domain.JavaMethodCall;
 import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
 import io.openaev.aop.AccessControl;
 import io.openaev.config.AnswersCallerOfNoTenantWithNothing;
 import io.openaev.config.TenantUriUtils;
+import io.openaev.config.TxCtxArgumentResolver;
 import io.openaev.context.TxCtx;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Parameter;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -32,7 +39,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
  *
  * <p>Denominator: the methods of production classes that carry a Spring mapping annotation and
  * {@code @AccessControl(skipRBAC = true)} on the method itself, as the interceptor reads it. A
- * route mapped by a constant is read as its value. Not seen: a mapping registered programmatically.
+ * route mapped by a constant is read as its value. A call to read the tenant of the URL is searched
+ * in the handler and the methods of its class it calls. Not seen: a mapping registered
+ * programmatically, a handler inherited or declared by an interface, a call through a lambda or
+ * another class, a tenant read from a request header.
  */
 final class OpenTenantRouteTxCtxRules {
 
@@ -72,14 +82,21 @@ final class OpenTenantRouteTxCtxRules {
   }
 
   /**
-   * A parameter bound to the {@code {tenantId}} segment: a {@code @PathVariable} named by its
-   * {@code name} or {@code value}, or, with none, by the name of the parameter.
+   * Whether the handler names the tenant of the URL: a {@code {tenantId}} path variable, a map of
+   * every path variable, or a call to {@code tenantNamedBy} or {@code getTenantIdFromRequestUrl}.
    */
   static boolean readsThePathTenant(JavaMethod method) {
+    return bindsThePathTenant(method) || namesTheTenantOfTheRequest(method);
+  }
+
+  private static boolean bindsThePathTenant(JavaMethod method) {
     for (Parameter parameter : method.reflect().getParameters()) {
       PathVariable pathVariable = parameter.getAnnotation(PathVariable.class);
       if (pathVariable == null) {
         continue;
+      }
+      if (Map.class.isAssignableFrom(parameter.getType())) {
+        return true;
       }
       String bound =
           !pathVariable.name().isEmpty()
@@ -90,6 +107,36 @@ final class OpenTenantRouteTxCtxRules {
       }
     }
     return false;
+  }
+
+  private static boolean namesTheTenantOfTheRequest(JavaMethod handler) {
+    Set<JavaMethod> seen = new HashSet<>();
+    Deque<JavaMethod> toVisit = new ArrayDeque<>(List.of(handler));
+    while (!toVisit.isEmpty()) {
+      JavaMethod method = toVisit.pop();
+      if (!seen.add(method)) {
+        continue;
+      }
+      for (JavaMethodCall call : method.getMethodCallsFromSelf()) {
+        if (readsTheTenantOfTheUrl(call.getTarget())) {
+          return true;
+        }
+        call.getTarget().resolveMember().stream()
+            .filter(target -> target.getOwner().equals(handler.getOwner()))
+            .forEach(toVisit::push);
+      }
+    }
+    return false;
+  }
+
+  private static boolean readsTheTenantOfTheUrl(MethodCallTarget target) {
+    boolean resolver =
+        target.getOwner().isEquivalentTo(TxCtxArgumentResolver.class)
+            && target.getName().equals("tenantNamedBy");
+    boolean uriUtils =
+        target.getOwner().isEquivalentTo(TenantUriUtils.class)
+            && target.getName().equals("getTenantIdFromRequestUrl");
+    return resolver || uriUtils;
   }
 
   /** The routes of a handler, the class mapping prepended to each method mapping. */
@@ -203,7 +250,7 @@ final class OpenTenantRouteTxCtxRules {
   }
 
   static ArchCondition<JavaMethod> notReadThePathTenant(Set<String> exceptions) {
-    return new ArchCondition<>("not take the path tenant as a parameter, or be a named exception") {
+    return new ArchCondition<>("not name the tenant of the URL, or be a named exception") {
       @Override
       public void check(JavaMethod method, ConditionEvents events) {
         if (readsThePathTenant(method) && !exceptions.contains(key(method))) {
@@ -211,10 +258,11 @@ final class OpenTenantRouteTxCtxRules {
               SimpleConditionEvent.violated(
                   method,
                   key(method)
-                      + " is open to every user under the tenant prefix and takes the path"
-                      + " tenantId as a parameter: a caller of no tenant would pass it to a source"
-                      + " the scope does not bound. Read through the TxCtx, or name the handler as"
-                      + " an exception with the check it makes."));
+                      + " is open to every user under the tenant prefix and names the tenant of the"
+                      + " URL (a path variable, or the request through tenantNamedBy or"
+                      + " getTenantIdFromRequestUrl): a caller of no tenant would pass it to a"
+                      + " source the scope does not bound. Read through the TxCtx, or name the"
+                      + " handler as an exception with the check it makes."));
         }
       }
     };
@@ -222,7 +270,7 @@ final class OpenTenantRouteTxCtxRules {
 
   static ArchCondition<JavaMethod> stillReadThePathTenant() {
     return new ArchCondition<>(
-        "be an open handler under the tenant prefix that takes the path tenant") {
+        "be an open handler under the tenant prefix that names the tenant of the URL") {
       @Override
       public void check(JavaMethod method, ConditionEvents events) {
         if (!readsThePathTenant(method) || !isOpenHandlerUnderTheTenantPrefix(method)) {
@@ -230,7 +278,7 @@ final class OpenTenantRouteTxCtxRules {
               SimpleConditionEvent.violated(
                   method,
                   key(method)
-                      + " is not an open handler that takes the path tenantId: remove it from the"
+                      + " is not an open handler that names the tenant of the URL: remove it from the"
                       + " list of named exceptions"));
         }
       }
