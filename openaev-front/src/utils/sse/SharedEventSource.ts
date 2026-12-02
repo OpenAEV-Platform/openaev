@@ -32,6 +32,13 @@ const LOCAL_ONLY_TYPES = new Set(['open', 'error', 'connecting']);
 
 const CONNECTING_SIGNAL_MS = 1000;
 
+/**
+ * How long the leader keeps telling the followers to wait while its EventSource connects. A request
+ * that stays pending longer (a hidden leader, whose watchdog does not run) must not keep the other
+ * tabs waiting for good: once the signal stops, they open their own stream.
+ */
+export const CONNECTING_SIGNAL_MAX_MS = 10000;
+
 // The server pings every second: a leader that received nothing for this long holds a dead connection.
 const STALE_AFTER_MS = 5000;
 
@@ -434,8 +441,15 @@ export class SharedEventSource implements StreamConnection {
 
   private signalConnecting(): void {
     this.stopConnectingSignal();
+    const startedAt = Date.now();
     this.post({ kind: 'connecting' });
-    this.connectingTimer = setInterval(() => this.post({ kind: 'connecting' }), CONNECTING_SIGNAL_MS);
+    this.connectingTimer = setInterval(() => {
+      if (Date.now() - startedAt >= CONNECTING_SIGNAL_MAX_MS) {
+        this.stopConnectingSignal();
+        return;
+      }
+      this.post({ kind: 'connecting' });
+    }, CONNECTING_SIGNAL_MS);
   }
 
   private stopConnectingSignal(): void {

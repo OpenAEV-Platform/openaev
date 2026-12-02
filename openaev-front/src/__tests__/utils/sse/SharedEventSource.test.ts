@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { FOLLOWER_WAIT_MS, openSharedStream, REJOIN_EVERY_MS, SharedEventSource } from '../../../utils/sse/SharedEventSource';
+import { CONNECTING_SIGNAL_MAX_MS, FOLLOWER_WAIT_MS, openSharedStream, REJOIN_EVERY_MS, SharedEventSource } from '../../../utils/sse/SharedEventSource';
 
 const STREAM_URL = '/api/tenants/t1/stream';
 const USER = 'user-1';
@@ -608,6 +608,19 @@ describe('SharedEventSource', () => {
       expect(FakeEventSource.instances).toHaveLength(1);
       expect(follower.received.connecting.length).toBeGreaterThan(0);
       expect(follower.received.open).toHaveLength(1);
+    });
+
+    it('given a leader that stays connecting, should end up opening its own stream', async () => {
+      // Arrange
+      openTab(['open']);
+      await tick(0);
+      openTab(['open']);
+
+      // Act
+      await tick(CONNECTING_SIGNAL_MAX_MS + FOLLOWER_WAIT_MS + 1000);
+
+      // Assert
+      expect(FakeEventSource.instances).toHaveLength(2);
     });
 
     it('given a leader frozen while connecting, should open its own stream once its signal stops', async () => {
