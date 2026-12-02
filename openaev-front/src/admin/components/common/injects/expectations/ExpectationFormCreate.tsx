@@ -61,16 +61,18 @@ const ExpectationFormCreate: FunctionComponent<Props> = ({
   const { classes } = useStyles();
 
   const { settings }: { settings: PlatformSettings } = useHelper((helper: LoggedHelper) => ({ settings: helper.getPlatformSettings() }));
-  // One choice per type, pre-filled from its definition, or one per definition when the contract declares
-  // several of a type (e.g. the phishing steps), so the exact one is re-added.
-  const choices = availableExpectations.filter((e, idx) => hasSeveralDefinitions(contractExpectations, e.expectation_type)
-    || availableExpectations.findIndex(other => other.expectation_type === e.expectation_type) === idx);
-  const choiceLabel = (choice: ExpectationInput) => (hasSeveralDefinitions(contractExpectations, choice.expectation_type)
-    ? `${t(choice.expectation_type)} - ${choice.expectation_name}`
-    : t(choice.expectation_type));
   // A choice is kept by its type and name (as isSameDefinition), not its position: the list shrinks as soon as
   // the chosen definition is added, while the dialog is still closing.
   const choiceKey = (choice: ExpectationInput) => `${choice.expectation_type}-${choice.expectation_name}`;
+  // One choice per type, pre-filled from its definition, or one per definition (type and name) when the contract
+  // declares several of a type (e.g. the phishing steps), so the exact one is re-added.
+  const isSameChoice = (a: ExpectationInput, b: ExpectationInput) => (hasSeveralDefinitions(contractExpectations, a.expectation_type)
+    ? choiceKey(a) === choiceKey(b)
+    : a.expectation_type === b.expectation_type);
+  const choices = availableExpectations.filter((e, idx) => availableExpectations.findIndex(other => isSameChoice(other, e)) === idx);
+  const choiceLabel = (choice: ExpectationInput) => (hasSeveralDefinitions(contractExpectations, choice.expectation_type)
+    ? `${t(choice.expectation_type)} - ${choice.expectation_name}`
+    : t(choice.expectation_type));
   const initialType = choices[0]?.expectation_type ?? 'MANUAL';
   const [selectedKey, setSelectedKey] = useState(choices[0] ? choiceKey(choices[0]) : '');
   const selectedChoice = choices.find(choice => choiceKey(choice) === selectedKey);

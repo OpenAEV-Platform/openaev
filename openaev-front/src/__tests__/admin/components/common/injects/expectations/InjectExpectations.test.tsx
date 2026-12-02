@@ -257,6 +257,18 @@ describe('InjectExpectations', () => {
       expect(await screen.findByRole('option', { name: /- Link not clicked$/ })).toBeDefined();
     });
 
+    it('offers a definition declared twice with the same name only once', async () => {
+      // Arrange - two definitions of one type that share their name are the same choice
+      renderInjectExpectations({ availableExpectations: [MULTI_SELECT_MANUAL, { ...MULTI_SELECT_MANUAL }] });
+
+      // Act
+      fireEvent.click(screen.getByText('Add expectations'));
+      fireEvent.click((await screen.findAllByRole('combobox'))[0]);
+
+      // Assert
+      expect(await screen.findAllByRole('option', { name: /- Manual check$/ })).toHaveLength(1);
+    });
+
     it('re-adds the chosen step with its name, description and order', async () => {
       // Arrange - every step removed: the Manual type is offered, but not only as its first step
       const handleExpectations = vi.fn();
