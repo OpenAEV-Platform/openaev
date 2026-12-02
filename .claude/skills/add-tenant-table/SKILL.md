@@ -73,6 +73,31 @@ Read first: `docs/docs/development/tenant-isolation.md` and
    or initialize it inside the scope, and never rebuild a collection from a request payload when
    its current value is read that way. `lazy-after-commit-baseline.txt` lists the known sites.
 
+## Query and transaction shapes that break once a table is gated
+
+The isolation test does not catch these: they pass in CI and fail on real data.
+
+- **`GROUP BY` on the primary key.** The inspector wraps a gated table as `(SELECT * FROM ...)`, and
+  PostgreSQL accepts ungrouped columns only when the `GROUP BY` covers a base table's primary key.
+  A query that groups on `id` and selects other columns of the table becomes invalid SQL (a 500).
+  List every projected, non-aggregated column in the `GROUP BY`. Find them with
+  `grep -n "groupBy(\|GROUP BY"` over the code that reaches the table.
+- **Pick the fetch by cardinality.** For a collection (`@OneToMany`, `@ManyToMany`), a row of another
+  tenant drops out of the list: `Hibernate.initialize` inside the scope is safe. For a required
+  `@ManyToOne` or `@OneToOne` with no `@NotFound`, a target out of scope throws
+  `EntityNotFoundException` at initialization: use `JOIN FETCH` in the query that loads the owner,
+  which drops the owner row cleanly. Adding `@NotFound(IGNORE)` makes the association eager for
+  every caller; treat it as a mapping change.
+- **Computed getters.** A `@JsonProperty` method with no column that walks a relation into the table
+  (model: `Inject#getType()`) reads it on every serialization, and none of the accessor greps
+  find it. List those getters, then every mapper and response that carries them.
+- **A handled error across an inner `@Transactional`.** The controller transaction carries the
+  scope. If an exception escapes an inner `@Transactional` method and the controller catches it
+  and answers with a success status, the transaction is rollback-only and the commit throws
+  `UnexpectedRollbackException`: a 500 that a queue-backed caller retries without end. Fix the inner
+  boundary: `noRollbackFor` or a narrower `rollbackFor` on the inner method, or validate before
+  anything writes. The outer `@Transactional` stays: it is the tenant scope.
+
 ## Run
 
 Run the isolation test, `TenantScopedEntrypointsTxCtxArchTest`, `TenantActiveTableAccessArchTest`,
