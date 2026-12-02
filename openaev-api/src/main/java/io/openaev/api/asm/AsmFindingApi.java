@@ -1,7 +1,6 @@
 package io.openaev.api.asm;
 
 import static io.openaev.api.asset.AssetOptionsApi.TENANT_ASSET_URI;
-import static io.openaev.rest.finding.FindingApi.TENANT_FINDING_URI;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.api.asm.dto.AsmFindingOutput;
@@ -47,23 +46,6 @@ public class AsmFindingApi extends RestBehavior {
       @RequestBody @Valid final SearchPaginationInput searchPaginationInput) {
     return asmFindingService
         .searchByAsset(assetId, searchPaginationInput)
-        .map(AsmFindingMapper::toOutput);
-  }
-
-  @PostMapping(TENANT_FINDING_URI + "/{findingId}/asm-findings/search")
-  @Transactional(readOnly = true)
-  @AccessControl(
-      resourceId = "#findingId",
-      actionPerformed = Action.READ,
-      resourceType = ResourceType.FINDING)
-  @Operation(summary = "Search the ASM findings a finding validated")
-  @ApiResponse(responseCode = "200", description = "A page of the ASM findings linked to it")
-  public Page<AsmFindingOutput> searchAsmFindingsByFinding(
-      TxCtx ctx,
-      @PathVariable @NotBlank final String findingId,
-      @RequestBody @Valid final SearchPaginationInput searchPaginationInput) {
-    return asmFindingService
-        .searchByFinding(findingId, searchPaginationInput)
         .map(AsmFindingMapper::toOutput);
   }
 }

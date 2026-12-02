@@ -29,15 +29,4 @@ public class AsmFindingService {
         searchPaginationInput,
         AsmFinding.class);
   }
-
-  @Transactional(readOnly = true)
-  public Page<AsmFinding> searchByFinding(
-      String findingId, SearchPaginationInput searchPaginationInput) {
-    return buildPaginationJPA(
-        (specification, pageable) ->
-            asmFindingRepository.findAll(
-                AsmFindingSpecification.ofFinding(findingId).and(specification), pageable),
-        searchPaginationInput,
-        AsmFinding.class);
-  }
 }

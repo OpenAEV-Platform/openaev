@@ -11,8 +11,4 @@ public class AsmFindingSpecification {
   public static Specification<AsmFinding> ofAsset(@NotNull final String assetId) {
     return (root, query, cb) -> cb.equal(root.get("asset").get("id"), assetId);
   }
-
-  public static Specification<AsmFinding> ofFinding(@NotNull final String findingId) {
-    return (root, query, cb) -> cb.equal(root.get("finding").get("id"), findingId);
-  }
 }
