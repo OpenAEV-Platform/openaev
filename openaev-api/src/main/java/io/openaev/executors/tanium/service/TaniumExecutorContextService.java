@@ -105,9 +105,10 @@ public class TaniumExecutorContextService extends BatchExecutorContextService<Ta
   }
 
   @Override
-  protected void send(TaniumAction action) {
+  protected Optional<String> send(TaniumAction action) {
     this.taniumExecutorClient.executeAction(
         action.getAgentExternalReference(), action.getScriptId(), action.getCommandEncoded());
+    return Optional.empty();
   }
 
   @Override

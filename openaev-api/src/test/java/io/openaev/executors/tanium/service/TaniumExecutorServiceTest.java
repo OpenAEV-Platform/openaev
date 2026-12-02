@@ -26,6 +26,7 @@ import io.openaev.service.AgentService;
 import io.openaev.service.AssetGroupService;
 import io.openaev.service.EndpointService;
 import io.openaev.utils.fixtures.*;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -69,6 +70,7 @@ public class TaniumExecutorServiceTest {
 
   @BeforeEach
   void setUp() {
+    lenient().when(executorService.getSendDeadline()).thenReturn(Instant.MAX);
     taniumEndpoint = TaniumDeviceFixture.createDefaultTaniumEndpoint();
     taniumExecutor = new Executor();
     taniumExecutor.setName(TaniumExecutorIntegration.TANIUM_EXECUTOR_NAME);

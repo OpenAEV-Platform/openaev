@@ -27,6 +27,7 @@ import io.openaev.service.AssetGroupService;
 import io.openaev.service.EndpointService;
 import io.openaev.utils.fixtures.*;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -63,6 +64,7 @@ public class SentinelOneExecutorServiceTest {
 
   @BeforeEach
   void setUp() {
+    lenient().when(executorService.getSendDeadline()).thenReturn(Instant.MAX);
     sentinelOneAgent = SentinelOneDeviceFixture.createDefaultSentinelOneAgent();
     sentinelOneExecutor = new Executor();
     sentinelOneExecutor.setName(SENTINELONE_EXECUTOR_NAME);

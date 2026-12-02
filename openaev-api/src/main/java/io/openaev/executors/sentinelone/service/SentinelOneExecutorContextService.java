@@ -112,9 +112,10 @@ public class SentinelOneExecutorContextService
   }
 
   @Override
-  protected void send(SentinelOneAction action) {
+  protected Optional<String> send(SentinelOneAction action) {
     this.client.executeScript(
         action.getAgentExternalReference(), action.getScriptId(), action.getCommandEncoded());
+    return Optional.empty();
   }
 
   @Override

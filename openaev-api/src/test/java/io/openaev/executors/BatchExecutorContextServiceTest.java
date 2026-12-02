@@ -32,6 +32,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -295,7 +296,7 @@ class BatchExecutorContextServiceTest {
     }
 
     @Override
-    protected void send(String device) {
+    protected Optional<String> send(String device) {
       attempts.computeIfAbsent(device, d -> new AtomicInteger()).incrementAndGet();
       if (failures.containsKey(device)) {
         throw failures.get(device);
@@ -304,6 +305,7 @@ class BatchExecutorContextServiceTest {
         throw new ExecutorBusyException("busy", "fake");
       }
       sent.add(device);
+      return Optional.empty();
     }
 
     @Override

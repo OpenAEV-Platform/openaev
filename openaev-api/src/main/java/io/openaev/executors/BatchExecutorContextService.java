@@ -11,7 +11,10 @@ import java.net.NoRouteToHostException;
 import java.net.UnknownHostException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -24,8 +27,9 @@ import org.apache.hc.client5.http.ConnectTimeoutException;
 import org.springframework.dao.DataAccessException;
 
 /**
- * Sends the implant through an EDR API in paced batches. Subclasses only say how to send one
- * action; a busy device ({@link ExecutorBusyException}) is retried until the inject execution
+ * Sends the implant through an EDR API in paced batches, one action at a time per device.
+ * Subclasses only say how to send one action and, when the EDR runs one action per device, when it
+ * ended. A busy device ({@link ExecutorBusyException}) is retried until the inject execution
  * threshold, a failure that sent nothing is reported on the inject without stopping the rest of the
  * batch.
  */
@@ -50,6 +54,10 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
 
   private ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
 
+  // Per device, the deliveries waiting for the one in flight. A device with an entry is busy.
+  // Only touched from the single scheduler thread.
+  private final Map<String, Deque<Delivery<A>>> deviceQueues = new HashMap<>();
+
   /** The action that sends an inject's implant to one agent. */
   public record AgentAction<A>(Agent agent, A action) {}
 
@@ -61,7 +69,13 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
 
   // -- HOOKS --
 
-  protected abstract void send(A action);
+  /** The EDR's id of the action when the device must end it before taking the next one. */
+  protected abstract Optional<String> send(A action);
+
+  /** Throws {@link ExecutorRefusedException} when the action ended without running the payload. */
+  protected boolean isFinished(String edrActionId) {
+    return true;
+  }
 
   protected abstract String agentReference(A action);
 
@@ -125,7 +139,7 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
   // When the EDR API itself cannot be reached, the rest of the batch fails the same way at once.
   private void sendBatch(List<Delivery<A>> batch) {
     for (int i = 0; i < batch.size(); i++) {
-      Optional<String> unreachable = trySend(batch.get(i));
+      Optional<String> unreachable = sendOrQueue(batch.get(i));
       if (unreachable.isPresent()) {
         List<Delivery<A>> rest = batch.subList(i + 1, batch.size());
         log.error("Not sending to {} more agents: {}", rest.size(), unreachable.get());
@@ -135,32 +149,94 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
     }
   }
 
+  private Optional<String> sendOrQueue(Delivery<A> delivery) {
+    String device = agentReference(delivery.action());
+    Deque<Delivery<A>> queue = deviceQueues.get(device);
+    if (queue != null) {
+      queue.addLast(delivery);
+      log.info("Agent {} busy with a previous action, {} waiting", device, queue.size());
+      return Optional.empty();
+    }
+    deviceQueues.put(device, new ArrayDeque<>());
+    return trySend(delivery);
+  }
+
   // The reason the payload was not sent when the EDR API cannot be reached.
   private Optional<String> trySend(Delivery<A> delivery) {
     A action = delivery.action();
-    try {
-      send(action);
-    } catch (ExecutorBusyException e) {
-      if (Instant.now().isBefore(delivery.deadline())) {
-        log.warn(
-            "{} on agent {}, retry in {}s",
-            e.getMessage(),
-            agentReference(action),
-            retryDelay().toSeconds());
-        schedule(() -> trySend(delivery), retryDelay());
-        return Optional.empty();
-      }
-      log.error("Gave up on agent {}: {}", agentReference(action), e.getMessage(), e);
+    if (isExpired(delivery)) {
+      log.error("Gave up on agent {}: still busy", agentReference(action));
       reportOn(
           delivery,
           "The device or the EDR API stayed busy until the inject execution threshold,"
               + " the payload was not sent");
+      next(delivery);
+      return Optional.empty();
+    }
+    try {
+      send(action)
+          .ifPresentOrElse(edrActionId -> awaitEnd(delivery, edrActionId), () -> next(delivery));
+    } catch (ExecutorBusyException e) {
+      log.warn(
+          "{} on agent {}, retry in {}s",
+          e.getMessage(),
+          agentReference(action),
+          retryDelay().toSeconds());
+      schedule(() -> trySend(delivery), retryDelay());
     } catch (RuntimeException e) {
       log.error("Sending to agent {} failed: {}", agentReference(action), e.getMessage(), e);
       whyNothingWasSent(e).ifPresent(reason -> reportOn(delivery, reason));
+      next(delivery);
       return whyUnreachable(e).map(NOT_SENT::concat);
     }
     return Optional.empty();
+  }
+
+  private void awaitEnd(Delivery<A> delivery, String edrActionId) {
+    schedule(
+        () -> {
+          if (hasEnded(delivery, edrActionId)) {
+            next(delivery);
+          } else {
+            awaitEnd(delivery, edrActionId);
+          }
+        },
+        retryDelay());
+  }
+
+  // Past the deadline, the implant's own report or the inject timeout decides.
+  private boolean hasEnded(Delivery<A> delivery, String edrActionId) {
+    String device = agentReference(delivery.action());
+    try {
+      if (isFinished(edrActionId)) {
+        return true;
+      }
+    } catch (ExecutorRefusedException e) {
+      log.error("EDR action {} on agent {} failed: {}", edrActionId, device, e.getMessage());
+      reportOn(delivery, e.getReason());
+      return true;
+    } catch (RuntimeException e) {
+      log.warn("Could not read EDR action {} on agent {}: {}", edrActionId, device, e.getMessage());
+    }
+    if (isExpired(delivery)) {
+      log.warn("EDR action {} on agent {} still running at the deadline", edrActionId, device);
+      return true;
+    }
+    return false;
+  }
+
+  private void next(Delivery<A> done) {
+    String device = agentReference(done.action());
+    Delivery<A> next = deviceQueues.get(device).pollFirst();
+    if (next == null) {
+      deviceQueues.remove(device);
+    } else {
+      schedule(() -> trySend(next), Duration.ZERO);
+    }
+  }
+
+  private static boolean isExpired(Delivery<?> delivery) {
+    return !Instant.now().isBefore(delivery.deadline());
   }
 
   // -- REPORT --

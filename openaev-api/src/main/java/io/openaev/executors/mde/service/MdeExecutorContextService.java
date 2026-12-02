@@ -132,7 +132,7 @@ public class MdeExecutorContextService extends BatchExecutorContextService<MdeAc
 
   /** Queues the action behind the one in flight on its machine, or sends it now. */
   @Override
-  protected void send(MdeAction action) {
+  protected Optional<String> send(MdeAction action) {
     String machineId = agentReference(action);
     boolean idle;
     synchronized (machineQueues) {
@@ -152,6 +152,7 @@ public class MdeExecutorContextService extends BatchExecutorContextService<MdeAc
     if (idle) {
       run(machineId, action);
     }
+    return Optional.empty();
   }
 
   private void run(String machineId, MdeAction action) {

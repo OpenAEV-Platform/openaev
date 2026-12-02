@@ -91,9 +91,10 @@ public class CrowdStrikeExecutorContextService
   }
 
   @Override
-  protected void send(CrowdStrikeAction action) {
+  protected Optional<String> send(CrowdStrikeAction action) {
     this.crowdStrikeExecutorClient.executeAction(
         action.getAgentExternalReference(), action.getScriptName(), action.getCommandEncoded());
+    return Optional.empty();
   }
 
   @Override

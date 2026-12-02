@@ -19,6 +19,7 @@ import io.openaev.executors.paloaltocortex.model.PaloAltoCortexCommandList;
 import io.openaev.utils.fixtures.AgentFixture;
 import io.openaev.utils.fixtures.EndpointFixture;
 import io.openaev.utils.fixtures.InjectStatusFixture;
+import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -53,6 +54,7 @@ class PaloAltoCortexExecutorContextServiceTest {
 
   @BeforeEach
   void setUp() {
+    lenient().when(executorService.getSendDeadline()).thenReturn(Instant.MAX);
     service.setScheduler(immediateScheduler());
     when(config.getApiBatchExecutionActionPagination()).thenReturn(1);
     when(config.getWindowsScriptUid()).thenReturn("windows-script");

@@ -106,11 +106,12 @@ public class PaloAltoCortexExecutorContextService
   }
 
   @Override
-  protected void send(PaloAltoCortexAction action) {
+  protected Optional<String> send(PaloAltoCortexAction action) {
     this.client.executeScript(
         action.getAgentExternalReference(),
         action.getScriptId(),
         action.getCommandWindows() != null ? action.getCommandWindows() : action.getCommandUnix());
+    return Optional.empty();
   }
 
   @Override
