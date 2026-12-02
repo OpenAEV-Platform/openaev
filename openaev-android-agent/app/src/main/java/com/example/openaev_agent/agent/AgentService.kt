@@ -29,6 +29,11 @@ class AgentService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startInForeground()
+        // New server URL or token: drop the loop built with the old ones and start a fresh one.
+        if (intent?.action == ACTION_RELOAD) {
+            loop?.cancel()
+            loop = null
+        }
         if (loop?.isActive != true) {
             val config = AgentConfig(applicationContext)
             if (!config.isComplete) {
@@ -99,6 +104,7 @@ class AgentService : Service() {
         private const val CHANNEL_ID = "openaev_agent"
         private const val NOTIFICATION_ID = 1
         private const val WAKE_LOCK_TIMEOUT_MS = 10 * 60_000L
+        private const val ACTION_RELOAD = "com.example.openaev_agent.action.RELOAD"
 
         @Volatile
         var running = false
@@ -107,6 +113,12 @@ class AgentService : Service() {
         fun start(context: Context) {
             AgentConfig(context).desiredRunning = true
             context.startForegroundService(Intent(context, AgentService::class.java))
+        }
+
+        /** Start, or restart the loop of a running agent so it uses the current config. */
+        fun reload(context: Context) {
+            AgentConfig(context).desiredRunning = true
+            context.startForegroundService(Intent(context, AgentService::class.java).setAction(ACTION_RELOAD))
         }
 
         /** The user's Stop: also disarms the watchdog and the boot start. A system kill does not come here. */
