@@ -4,14 +4,8 @@ import static org.assertj.core.api.AssertionsForInterfaceTypes.assertThat;
 
 import io.openaev.IntegrationTest;
 import io.openaev.database.model.*;
-import io.openaev.utils.fixtures.AsmFindingFixture;
-import io.openaev.utils.fixtures.AsmSourceFixture;
-import io.openaev.utils.fixtures.EndpointFixture;
-import io.openaev.utils.fixtures.VulnerabilityFixture;
-import io.openaev.utils.fixtures.composers.AsmFindingComposer;
-import io.openaev.utils.fixtures.composers.AsmSourceComposer;
-import io.openaev.utils.fixtures.composers.EndpointComposer;
-import io.openaev.utils.fixtures.composers.VulnerabilityComposer;
+import io.openaev.utils.fixtures.*;
+import io.openaev.utils.fixtures.composers.*;
 import io.openaev.utils.mockUser.WithMockUser;
 import jakarta.persistence.EntityManager;
 import java.util.List;
@@ -27,6 +21,9 @@ public class AsmCoverageServiceTest extends IntegrationTest {
   @Autowired private VulnerabilityComposer vulnerabilityComposer;
   @Autowired private AsmFindingComposer asmFindingComposer;
   @Autowired private AsmSourceComposer asmSourceComposer;
+  @Autowired private InjectorContractComposer injectorContractComposer;
+  @Autowired private InjectorContractFixture injectorContractFixture;
+  @Autowired private InjectorFixture injectorFixture;
   @Autowired private EntityManager entityManager;
 
   @Test
@@ -34,6 +31,9 @@ public class AsmCoverageServiceTest extends IntegrationTest {
   @DisplayName("cover")
   void cover() {
     String vulnId = "vuln-external-id";
+    injectorContractComposer
+        .forInjectorContract(injectorContractFixture.getWellKnownSingleManualContract())
+        .persist();
     AsmFindingComposer.Composer asmFindingWrapper =
         asmFindingComposer
             .forAsmFinding(AsmFindingFixture.getAsmFindingWithExternalId(vulnId))
@@ -43,8 +43,16 @@ public class AsmCoverageServiceTest extends IntegrationTest {
             .forEndpoint(EndpointFixture.createEndpoint())
             .withAsmFinding(asmFindingWrapper)
             .persist();
-    vulnerabilityComposer
-        .forVulnerability(VulnerabilityFixture.createVulnerabilityInput(vulnId))
+    VulnerabilityComposer.Composer vulnWrapper =
+        vulnerabilityComposer
+            .forVulnerability(VulnerabilityFixture.createVulnerabilityInput(vulnId))
+            .persist();
+
+    // ensure there is a contract for vuln
+    injectorContractComposer
+        .forInjectorContract(InjectorContractFixture.createDefaultInjectorContract())
+        .withVulnerability(vulnWrapper)
+        .withInjector(injectorFixture.getWellKnownOaevImplantInjector())
         .persist();
 
     entityManager.flush();

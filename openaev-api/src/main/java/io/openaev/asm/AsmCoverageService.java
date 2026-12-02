@@ -1,7 +1,12 @@
 package io.openaev.asm;
 
+import static io.openaev.database.model.CustomDashboardParameters.CustomDashboardParameterType.scenario;
+
 import io.openaev.database.model.*;
+import io.openaev.injectors.manual.ManualContract;
+import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.inject.service.InjectAssistantService;
+import io.openaev.rest.injector_contract.InjectorContractService;
 import io.openaev.rest.scenario.form.ScenarioInput;
 import io.openaev.rest.vulnerability.service.VulnerabilityService;
 import io.openaev.service.scenario.ScenarioService;
@@ -19,6 +24,7 @@ public class AsmCoverageService {
   private final VulnerabilityService vulnerabilityService;
   private final ScenarioService scenarioService;
   private final InjectAssistantService injectAssistantService;
+  private final InjectorContractService injectorContractService;
 
   @Transactional
   public List<Inject> coverAsmFindingsForTarget(
@@ -30,7 +36,11 @@ public class AsmCoverageService {
         case CVE ->
             injects.addAll(
                 injectAssistantService.generateInjectsWithTargetsByVulnerabilities(
-                    scenario, resolveVulnerabilities(asmFindings), Map.of(), 1, null));
+                    scenario,
+                    resolveVulnerabilities(asmFindings),
+                    Map.of(),
+                    1,
+                    getPlaceholderContract(tenantId)));
       }
     }
     return injects;
@@ -39,6 +49,12 @@ public class AsmCoverageService {
   private Set<Vulnerability> resolveVulnerabilities(List<AsmFinding> findings) {
     return vulnerabilityService.getVulnerabilitiesByExternalIds(
         findings.stream().map(AsmFinding::getExternalId).collect(Collectors.toSet()));
+  }
+
+  private InjectorContract getPlaceholderContract(String tenantId) {
+    return injectorContractService
+        .injectorContractByIdInTenant(ManualContract.MANUAL_DEFAULT, tenantId)
+        .orElseThrow(() -> new ElementNotFoundException("Threat arsenal item not found"));
   }
 
   private ScenarioInput initialiseScenarioInput(Asset target) {
