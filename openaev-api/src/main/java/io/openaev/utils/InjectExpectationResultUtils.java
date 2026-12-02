@@ -84,7 +84,11 @@ public class InjectExpectationResultUtils {
         scoreExtractor);
     addIfScoresPresent(
         result,
-        List.of(EXPECTATION_TYPE.ARTICLE, EXPECTATION_TYPE.CHALLENGE, EXPECTATION_TYPE.MANUAL),
+        List.of(
+            EXPECTATION_TYPE.ARTICLE,
+            EXPECTATION_TYPE.CHALLENGE,
+            EXPECTATION_TYPE.MANUAL,
+            EXPECTATION_TYPE.AGENT_HIJACKING),
         ExpectationType.HUMAN_RESPONSE,
         expectations,
         scoreExtractor);
