@@ -8,17 +8,22 @@ import java.net.NetworkInterface
 /** Facts about this phone sent at registration / polling. */
 object DeviceInfo {
 
-    /** `arm64-v8a` -> `arm64`, `x86_64` -> `x86_64` (emulator). */
     val arch: String
-        get() {
-            val abi = Build.SUPPORTED_ABIS.firstOrNull().orEmpty()
-            return when {
+        get() = archFor(Build.SUPPORTED_ABIS)
+
+    /**
+     * The server only accepts `x86_64`, `arm64` and `Unknown` for endpoint_arch: `arm64-v8a` ->
+     * `arm64`, `x86_64` -> `x86_64` (emulator). Anything else (32-bit `armeabi-v7a`, `x86`) is
+     * `Unknown` rather than a wrong value, which the server would reject at registration.
+     */
+    internal fun archFor(abis: Array<String>): String =
+        abis.firstNotNullOfOrNull { abi ->
+            when {
                 abi.startsWith("arm64") -> "arm64"
                 abi == "x86_64" -> "x86_64"
-                abi.isNotEmpty() -> abi
-                else -> "arm64"
+                else -> null
             }
-        }
+        } ?: "Unknown"
 
     val name: String
         get() = "${Build.MODEL} (test)"

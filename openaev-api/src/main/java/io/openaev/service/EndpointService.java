@@ -520,7 +520,11 @@ public class EndpointService implements AuditLoggedService {
     // If agent is not temporary and not the same version as the platform => Create an upgrade task
     // for the agent if auto update is enabled (enabled by default)
     Endpoint endpoint = (Endpoint) agent.getAsset();
-    if (agent.getParent() == null && !agent.getVersion().equals(version)) {
+    // An Android agent is a sideloaded APK: there is no upgrade script for it, and its installation
+    // mode ("apk") is not one a script can be built for.
+    if (agent.getParent() == null
+        && endpoint.getPlatform() != Endpoint.PLATFORM_TYPE.Android
+        && !agent.getVersion().equals(version)) {
       if (enterpriseEditionService.isLicenseActive(licenseCacheManager.getEnterpriseEditionInfo())
           && !runtimeSettingsService.booleanValue(RuntimeSetting.AGENT_AUTO_UPDATE_ENABLED)) {
         log.warn(

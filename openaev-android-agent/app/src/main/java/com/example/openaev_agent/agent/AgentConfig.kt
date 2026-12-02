@@ -92,8 +92,12 @@ class AgentConfig(private val context: Context) {
     }
 
     companion object {
-        /** From the emulator, the host PC is 10.0.2.2. */
-        const val DEFAULT_SERVER_URL = "https://10.0.2.2:8080"
+        /**
+         * Fallback only: the enrolment QR code overrides it. A real phone on the same Wi-Fi reaches
+         * the dev PC by its LAN address (from an emulator the host is 10.0.2.2). Plain http works
+         * in the debug build only; release blocks cleartext.
+         */
+        const val DEFAULT_SERVER_URL = "http://192.168.1.2:8080"
         const val AGENT_VERSION = "0.1.0"
 
         private const val PREFS_NAME = "agent_config"

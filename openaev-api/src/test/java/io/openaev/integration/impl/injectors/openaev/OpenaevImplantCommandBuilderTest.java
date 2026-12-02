@@ -17,10 +17,8 @@ class OpenaevImplantCommandBuilderTest {
   class AndroidExecutorCommands {
 
     @ParameterizedTest
-    @EnumSource(
-        value = Endpoint.PLATFORM_ARCH.class,
-        names = {"arm64", "x86_64"})
-    @DisplayName("each Android arch gets the implant marker as its command")
+    @EnumSource(Endpoint.PLATFORM_ARCH.class)
+    @DisplayName("every arch, Unknown included, gets the implant marker as its Android command")
     void given_androidArch_should_haveImplantMarkerCommand(Endpoint.PLATFORM_ARCH arch) {
       // Act
       Map<String, String> commands = OpenaevImplantCommandBuilder.buildExecutorCommands(60);

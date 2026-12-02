@@ -201,6 +201,33 @@ public class EndpointServiceIntegrationTest extends IntegrationTest {
         }
 
         @Test
+        @DisplayName("Registering an Android agent creates no upgrade job and is accepted")
+        void registeringAnAndroidAgentCreatesNoUpgradeJob() throws Exception {
+          executorComposer.forExecutor(executorFixture.getDefaultExecutor()).persist();
+          EndpointRegisterInput input =
+              EndpointRegisterInputFixture.getDefaultEndpointRegisterInput();
+          input.setAgentVersion(agentVersion);
+          input.setPlatform(Endpoint.PLATFORM_TYPE.Android);
+          input.setArch(Endpoint.PLATFORM_ARCH.Unknown);
+          // Not an installation mode of the script-based agents: it used to fail the registration.
+          input.setInstallationMode("apk");
+
+          entityManager.flush();
+          entityManager.clear();
+
+          mockMvc
+              .perform(
+                  post(tenantRegisterUri())
+                      .content(mapper.writeValueAsString(input))
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .with(csrf()))
+              .andExpect(status().isOk());
+
+          assertThat(fromIterable(assetAgentJobRepository.findAll())).isEmpty();
+          assertThat(fromIterable(endpointRepository.findAll())).isNotEmpty();
+        }
+
+        @Test
         @DisplayName("Registering again with a plain directory creates the upgrade job")
         void registeringAgainWithPlainDirCreatesTheUpgradeJob() throws Exception {
           executorComposer.forExecutor(executorFixture.getDefaultExecutor()).persist();

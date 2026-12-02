@@ -67,12 +67,11 @@ final class OpenaevImplantCommandBuilder {
     buildGenericMacOSCommand(Endpoint.PLATFORM_ARCH.x86_64, commands, vars, timeoutSeconds);
     buildGenericMacOSCommand(Endpoint.PLATFORM_ARCH.arm64, commands, vars, timeoutSeconds);
     // --- ANDROID ---
-    commands.put(
-        Endpoint.PLATFORM_TYPE.Android.name() + "." + Endpoint.PLATFORM_ARCH.x86_64,
-        ANDROID_IMPLANT_MARKER);
-    commands.put(
-        Endpoint.PLATFORM_TYPE.Android.name() + "." + Endpoint.PLATFORM_ARCH.arm64,
-        ANDROID_IMPLANT_MARKER);
+    // The marker does not depend on the CPU: every arch gets it, including Unknown (a 32-bit phone
+    // reports an arch the platform has no value for).
+    for (Endpoint.PLATFORM_ARCH arch : Endpoint.PLATFORM_ARCH.values()) {
+      commands.put(Endpoint.PLATFORM_TYPE.Android.name() + "." + arch, ANDROID_IMPLANT_MARKER);
+    }
     return commands;
   }
 
