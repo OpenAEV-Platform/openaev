@@ -56,8 +56,14 @@ final class OpenTenantRouteTxCtxRules {
 
   private OpenTenantRouteTxCtxRules() {}
 
+  /** Fully qualified class name and method name: a same-named class elsewhere matches nothing. */
   static String key(JavaMethod method) {
-    return method.getOwner().getSimpleName() + "#" + method.getName();
+    return method.getOwner().getFullName() + "#" + method.getName();
+  }
+
+  /** A handler is a method with a request mapping: a helper of the same name is not one. */
+  static boolean isHandler(JavaMethod method) {
+    return hasMapping(method);
   }
 
   static DescribedPredicate<JavaMethod> openHandlersUnderTheTenantPrefix() {
@@ -181,7 +187,7 @@ final class OpenTenantRouteTxCtxRules {
   }
 
   static boolean carriesTheMarker(JavaMethod method) {
-    return method.isAnnotatedWith(OpenToCallerOfNoTenant.class);
+    return isHandler(method) && method.isAnnotatedWith(OpenToCallerOfNoTenant.class);
   }
 
   static DescribedPredicate<JavaMethod> carryingTheMarker() {
@@ -244,7 +250,7 @@ final class OpenTenantRouteTxCtxRules {
 
   static DescribedPredicate<JavaMethod> namedExceptions(Set<String> exceptions) {
     return DescribedPredicate.describe(
-        "are named exceptions", method -> exceptions.contains(key(method)));
+        "are named handlers", method -> isHandler(method) && exceptions.contains(key(method)));
   }
 
   static ArchCondition<JavaMethod> notReadThePathTenant(Set<String> exceptions) {

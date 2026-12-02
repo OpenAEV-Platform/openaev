@@ -51,8 +51,8 @@ class StreamApiZeroMembershipTest extends IntegrationTest {
   private static final int TAIL_MILLIS = 3_000;
   // The refusal is the TenantAccessDeniedException of the interceptor. The event-stream response
   // has no handler for it, so it answers 500 where a JSON route answers 403: a follow-up changes
-  // this value to 403.
-  private static final String REFUSED_STATUS = "HTTP/1.1 500";
+  // the answer to 403. Both are a refusal; 200 and 401 are not.
+  private static final String REFUSED_STATUS = "HTTP/1\\.1 (403|500)( .*)?";
 
   @Autowired private StreamService streamService;
   @Autowired private TenantIsolationTestHelper tenantIsolationHelper;
@@ -166,7 +166,7 @@ class StreamApiZeroMembershipTest extends IntegrationTest {
       // Assert
       SoftAssertions.assertSoftly(
           softly -> {
-            softly.assertThat(statusLine).as("the response").startsWith(REFUSED_STATUS);
+            softly.assertThat(statusLine).as("the response").matches(REFUSED_STATUS);
             softly.assertThat(received).as("no event of the tenant").doesNotContain(tagOfTheTenant);
           });
     }

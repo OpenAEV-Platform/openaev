@@ -111,9 +111,10 @@ public class TxCtxArgumentResolver implements HandlerMethodArgumentResolver {
   }
 
   /**
-   * Whether the handler is open to every user ({@code skipRBAC}) and the request matched a route
-   * under the tenant prefix. A caller of no tenant gets the empty scope there, never the path
-   * tenant.
+   * Whether the handler is open to every user ({@code skipRBAC}), carries {@link
+   * OpenToCallerOfNoTenant} itself, and the request matched a route under the tenant prefix. This
+   * is the rule of {@link TenantInterceptor}. A caller of no tenant gets the empty scope there,
+   * never the path tenant.
    */
   private boolean isOpenRouteOfTenantPrefix(
       MethodParameter parameter, NativeWebRequest webRequest) {
@@ -123,6 +124,8 @@ public class TxCtxArgumentResolver implements HandlerMethodArgumentResolver {
             HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, RequestAttributes.SCOPE_REQUEST);
     return accessControl != null
         && accessControl.skipRBAC()
+        && parameter.getMethod() != null
+        && parameter.getMethod().isAnnotationPresent(OpenToCallerOfNoTenant.class)
         && pattern instanceof String route
         && route.startsWith(TenantUriUtils.TENANT_BASE_PATH);
   }

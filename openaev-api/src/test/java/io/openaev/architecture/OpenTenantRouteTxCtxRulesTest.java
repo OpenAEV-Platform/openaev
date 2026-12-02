@@ -8,6 +8,9 @@ import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.lang.EvaluationResult;
 import io.openaev.architecture.fixture.OpenTenantRouteFixtures;
+import io.openaev.architecture.fixture.OpenTenantRouteFixtures.CarriesTheMarker;
+import io.openaev.architecture.fixture.OpenTenantRouteFixtures.NamesThePathTenantOtherWays;
+import io.openaev.architecture.fixture.OpenTenantRouteFixtures.ReadsThePathTenant;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
@@ -24,6 +27,10 @@ class OpenTenantRouteTxCtxRulesTest {
               OpenTenantRouteFixtures.PrefixedByTheClass.class,
               OpenTenantRouteFixtures.NotPrefixed.class,
               OpenTenantRouteFixtures.PrefixedByTheMethod.class);
+
+  private static String key(Class<?> owner, String method) {
+    return owner.getName() + "#" + method;
+  }
 
   @Test
   @DisplayName("given the fixtures, should select the open handlers mapped under the prefix only")
@@ -58,14 +65,14 @@ class OpenTenantRouteTxCtxRulesTest {
               .that(OpenTenantRouteTxCtxRules.carryingTheMarker())
               .should(
                   OpenTenantRouteTxCtxRules.beNamedToCarryTheMarker(
-                      Set.of("CarriesTheMarker#openMarked")))
+                      Set.of(key(CarriesTheMarker.class, "openMarked"))))
               .evaluate(markerFixtures);
 
       // Assert
       assertThat(result.getFailureReport().getDetails())
           .hasSize(2)
-          .anyMatch(detail -> detail.contains("CarriesTheMarker#openMarkedWithAScope"))
-          .anyMatch(detail -> detail.contains("CarriesTheMarker#guardedMarked"));
+          .anyMatch(detail -> detail.contains(key(CarriesTheMarker.class, "openMarkedWithAScope")))
+          .anyMatch(detail -> detail.contains(key(CarriesTheMarker.class, "guardedMarked")));
     }
 
     @Test
@@ -75,28 +82,29 @@ class OpenTenantRouteTxCtxRulesTest {
       EvaluationResult needed =
           methods()
               .that(
-                  OpenTenantRouteTxCtxRules.namedExceptions(Set.of("CarriesTheMarker#openMarked")))
+                  OpenTenantRouteTxCtxRules.namedExceptions(
+                      Set.of(key(CarriesTheMarker.class, "openMarked"))))
               .should(OpenTenantRouteTxCtxRules.needTheMarker())
               .evaluate(markerFixtures);
       EvaluationResult withAScope =
           methods()
               .that(
                   OpenTenantRouteTxCtxRules.namedExceptions(
-                      Set.of("CarriesTheMarker#openMarkedWithAScope")))
+                      Set.of(key(CarriesTheMarker.class, "openMarkedWithAScope"))))
               .should(OpenTenantRouteTxCtxRules.needTheMarker())
               .evaluate(markerFixtures);
       EvaluationResult guarded =
           methods()
               .that(
                   OpenTenantRouteTxCtxRules.namedExceptions(
-                      Set.of("CarriesTheMarker#guardedMarked")))
+                      Set.of(key(CarriesTheMarker.class, "guardedMarked"))))
               .should(OpenTenantRouteTxCtxRules.needTheMarker())
               .evaluate(markerFixtures);
       EvaluationResult unmarked =
           methods()
               .that(
                   OpenTenantRouteTxCtxRules.namedExceptions(
-                      Set.of("CarriesTheMarker#openUnmarked")))
+                      Set.of(key(CarriesTheMarker.class, "openUnmarked"))))
               .should(OpenTenantRouteTxCtxRules.needTheMarker())
               .evaluate(markerFixtures);
 
@@ -122,14 +130,16 @@ class OpenTenantRouteTxCtxRulesTest {
               .that(OpenTenantRouteTxCtxRules.carryingTheMarker())
               .should(
                   OpenTenantRouteTxCtxRules.declareATxCtxUnless(
-                      Set.of("CarriesTheMarker#openMarked", "CarriesTheMarker#guardedMarked")))
+                      Set.of(
+                          key(CarriesTheMarker.class, "openMarked"),
+                          key(CarriesTheMarker.class, "guardedMarked"))))
               .evaluate(markerFixtures);
 
       // Assert
       assertThat(unnamed.getFailureReport().getDetails())
           .hasSize(2)
-          .anyMatch(detail -> detail.contains("CarriesTheMarker#openMarked "))
-          .anyMatch(detail -> detail.contains("CarriesTheMarker#guardedMarked"));
+          .anyMatch(detail -> detail.contains(key(CarriesTheMarker.class, "openMarked") + " "))
+          .anyMatch(detail -> detail.contains(key(CarriesTheMarker.class, "guardedMarked")));
       assertThat(named.hasViolation()).isFalse();
     }
   }
@@ -154,9 +164,11 @@ class OpenTenantRouteTxCtxRulesTest {
       // Assert
       assertThat(result.getFailureReport().getDetails())
           .hasSize(3)
-          .anyMatch(detail -> detail.contains("ReadsThePathTenant#openByParameterName"))
-          .anyMatch(detail -> detail.contains("ReadsThePathTenant#openByAnnotationValue"))
-          .anyMatch(detail -> detail.contains("ReadsThePathTenant#openByAnnotationName"));
+          .anyMatch(detail -> detail.contains(key(ReadsThePathTenant.class, "openByParameterName")))
+          .anyMatch(
+              detail -> detail.contains(key(ReadsThePathTenant.class, "openByAnnotationValue")))
+          .anyMatch(
+              detail -> detail.contains(key(ReadsThePathTenant.class, "openByAnnotationName")));
     }
 
     @Test
@@ -169,22 +181,22 @@ class OpenTenantRouteTxCtxRulesTest {
               .should(
                   OpenTenantRouteTxCtxRules.notReadThePathTenant(
                       Set.of(
-                          "ReadsThePathTenant#openByParameterName",
-                          "ReadsThePathTenant#openByAnnotationValue",
-                          "ReadsThePathTenant#openByAnnotationName")))
+                          key(ReadsThePathTenant.class, "openByParameterName"),
+                          key(ReadsThePathTenant.class, "openByAnnotationValue"),
+                          key(ReadsThePathTenant.class, "openByAnnotationName"))))
               .evaluate(pathFixtures);
       EvaluationResult stale =
           methods()
               .that(
                   OpenTenantRouteTxCtxRules.namedExceptions(
-                      Set.of("ReadsThePathTenant#openThroughTheScope")))
+                      Set.of(key(ReadsThePathTenant.class, "openThroughTheScope"))))
               .should(OpenTenantRouteTxCtxRules.beAnOpenHandlerThatReadsThePathTenant())
               .evaluate(pathFixtures);
       EvaluationResult guardedIsStale =
           methods()
               .that(
                   OpenTenantRouteTxCtxRules.namedExceptions(
-                      Set.of("ReadsThePathTenant#guardedByTheName")))
+                      Set.of(key(ReadsThePathTenant.class, "guardedByTheName"))))
               .should(OpenTenantRouteTxCtxRules.beAnOpenHandlerThatReadsThePathTenant())
               .evaluate(pathFixtures);
 
@@ -217,10 +229,18 @@ class OpenTenantRouteTxCtxRulesTest {
       // Assert
       assertThat(result.getFailureReport().getDetails())
           .hasSize(4)
-          .anyMatch(detail -> detail.contains("NamesThePathTenantOtherWays#openByVariablesMap"))
-          .anyMatch(detail -> detail.contains("NamesThePathTenantOtherWays#openByTheRequest "))
-          .anyMatch(detail -> detail.contains("NamesThePathTenantOtherWays#openByTheRequestUrl"))
-          .anyMatch(detail -> detail.contains("NamesThePathTenantOtherWays#openThroughAHelper"));
+          .anyMatch(
+              detail ->
+                  detail.contains(key(NamesThePathTenantOtherWays.class, "openByVariablesMap")))
+          .anyMatch(
+              detail ->
+                  detail.contains(key(NamesThePathTenantOtherWays.class, "openByTheRequest") + " "))
+          .anyMatch(
+              detail ->
+                  detail.contains(key(NamesThePathTenantOtherWays.class, "openByTheRequestUrl")))
+          .anyMatch(
+              detail ->
+                  detail.contains(key(NamesThePathTenantOtherWays.class, "openThroughAHelper")));
     }
 
     @Test
@@ -231,7 +251,7 @@ class OpenTenantRouteTxCtxRulesTest {
           methods()
               .that(
                   OpenTenantRouteTxCtxRules.namedExceptions(
-                      Set.of("NamesThePathTenantOtherWays#openThroughAHelper")))
+                      Set.of(key(NamesThePathTenantOtherWays.class, "openThroughAHelper"))))
               .should(OpenTenantRouteTxCtxRules.beAnOpenHandlerThatReadsThePathTenant())
               .evaluate(namedFixtures);
       EvaluationResult stale =
@@ -239,15 +259,72 @@ class OpenTenantRouteTxCtxRulesTest {
               .that(
                   OpenTenantRouteTxCtxRules.namedExceptions(
                       Set.of(
-                          "NamesThePathTenantOtherWays#openWithARequestItDoesNotRead",
-                          "NamesThePathTenantOtherWays#openOnAMapOfNoPathVariable",
-                          "NamesThePathTenantOtherWays#guardedByTheRequest")))
+                          key(NamesThePathTenantOtherWays.class, "openWithARequestItDoesNotRead"),
+                          key(NamesThePathTenantOtherWays.class, "openOnAMapOfNoPathVariable"),
+                          key(NamesThePathTenantOtherWays.class, "guardedByTheRequest"))))
               .should(OpenTenantRouteTxCtxRules.beAnOpenHandlerThatReadsThePathTenant())
               .evaluate(namedFixtures);
 
       // Assert
       assertThat(named.hasViolation()).isFalse();
       assertThat(stale.getFailureReport().getDetails()).hasSize(3);
+    }
+  }
+
+  @Nested
+  @DisplayName("The name of a handler")
+  class TheNameOfAHandler {
+
+    private final JavaClasses sameNameFixtures =
+        new ClassFileImporter()
+            .importClasses(io.openaev.architecture.fixture.samename.ReadsThePathTenant.class);
+
+    private JavaMethod method(String name) {
+      return sameNameFixtures
+          .get(io.openaev.architecture.fixture.samename.ReadsThePathTenant.class)
+          .getMethods()
+          .stream()
+          .filter(candidate -> candidate.getName().equals(name))
+          .findFirst()
+          .orElseThrow();
+    }
+
+    @Test
+    @DisplayName(
+        "given a class of the same simple name in another package, should not inherit the exception")
+    void given_aClassOfTheSameSimpleNameInAnotherPackage_should_notInheritTheException() {
+      // Arrange
+      Set<String> exceptions = Set.of(key(ReadsThePathTenant.class, "openByParameterName"));
+
+      // Act
+      EvaluationResult result =
+          methods()
+              .that(OpenTenantRouteTxCtxRules.openHandlersUnderTheTenantPrefix())
+              .should(OpenTenantRouteTxCtxRules.notReadThePathTenant(exceptions))
+              .evaluate(sameNameFixtures);
+      boolean selected =
+          OpenTenantRouteTxCtxRules.namedExceptions(exceptions).test(method("openByParameterName"));
+
+      // Assert
+      assertThat(result.hasViolation()).isTrue();
+      assertThat(selected).isFalse();
+    }
+
+    @Test
+    @DisplayName(
+        "given a method that is not a handler, should select it neither by name nor by marker")
+    void given_aMethodThatIsNotAHandler_should_selectItNeitherByNameNorByMarker() {
+      // Arrange
+      Set<String> named =
+          Set.of(key(io.openaev.architecture.fixture.samename.ReadsThePathTenant.class, "helper"));
+
+      // Act
+      boolean byName = OpenTenantRouteTxCtxRules.namedExceptions(named).test(method("helper"));
+      boolean byMarker = OpenTenantRouteTxCtxRules.carryingTheMarker().test(method("helper"));
+
+      // Assert
+      assertThat(byName).isFalse();
+      assertThat(byMarker).isFalse();
     }
   }
 }

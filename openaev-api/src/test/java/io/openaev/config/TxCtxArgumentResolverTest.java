@@ -15,6 +15,7 @@ import io.openaev.database.model.Tenant;
 import io.openaev.rest.exception.TenantAccessDeniedException;
 import io.openaev.rest.exception.TenantSelectorRequiredException;
 import io.openaev.security.token.XtmJwksExtractor;
+import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.Optional;
@@ -328,15 +329,23 @@ class TxCtxArgumentResolverTest {
   private void openRoute() {}
 
   @SuppressWarnings("unused")
+  @AccessControl(skipRBAC = true)
+  @OpenToCallerOfNoTenant
+  private void openMarkedRoute() {}
+
+  @SuppressWarnings("unused")
   @AccessControl(actionPerformed = Action.READ)
+  @OpenToCallerOfNoTenant
   private void guardedRoute() {}
 
   /** Stubs the handler of the parameter and the route pattern the request matched. */
   private void route(String handler, String pattern) {
     try {
+      Method method = getClass().getDeclaredMethod(handler);
       lenient()
           .when(parameter.getMethodAnnotation(AccessControl.class))
-          .thenReturn(getClass().getDeclaredMethod(handler).getAnnotation(AccessControl.class));
+          .thenReturn(method.getAnnotation(AccessControl.class));
+      lenient().when(parameter.getMethod()).thenReturn(method);
     } catch (NoSuchMethodException e) {
       throw new IllegalStateException(e);
     }
@@ -359,7 +368,7 @@ class TxCtxArgumentResolverTest {
     void given_openPrefixedRoute_should_resolveTheMissingScope() {
       // Arrange
       authorizeTenants();
-      route("openRoute", PREFIXED);
+      route("openMarkedRoute", PREFIXED);
       pathVariables(Map.of("tenantId", "tenant-1"));
 
       // Act
@@ -368,6 +377,18 @@ class TxCtxArgumentResolverTest {
       // Assert
       assertThat(resolved).isInstanceOf(TxCtx.Missing.class);
       assertThat(resolved.toGuc()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("given an open prefixed route with no marker, should refuse the path tenant")
+    void given_openPrefixedRouteWithoutMarker_should_refuseThePathTenant() {
+      // Arrange
+      authorizeTenants();
+      route("openRoute", PREFIXED);
+      pathVariables(Map.of("tenantId", "tenant-1"));
+
+      // Act & Assert
+      assertThatThrownBy(() -> resolve()).isInstanceOf(TenantAccessDeniedException.class);
     }
 
     @Test
@@ -387,7 +408,7 @@ class TxCtxArgumentResolverTest {
     void given_openRouteOutsideThePrefix_should_refuseThePathTenant() {
       // Arrange
       authorizeTenants();
-      route("openRoute", "/api/phishing/{tenantId}/o/{token}");
+      route("openMarkedRoute", "/api/phishing/{tenantId}/o/{token}");
       pathVariables(Map.of("tenantId", "tenant-1"));
 
       // Act & Assert
@@ -399,7 +420,7 @@ class TxCtxArgumentResolverTest {
     void given_openRouteAndHeader_should_refuseTheHeaderTenant() {
       // Arrange
       authorizeTenants();
-      route("openRoute", "/api/bulk-operations");
+      route("openMarkedRoute", "/api/bulk-operations");
       pathVariables(Map.of());
       when(webRequest.getHeader("X-Tenant-Ids")).thenReturn("tenant-1");
 
@@ -412,7 +433,7 @@ class TxCtxArgumentResolverTest {
     void given_memberOfAnotherTenant_should_refuseThePathTenant() {
       // Arrange
       authorizeTenants("tenant-2");
-      route("openRoute", PREFIXED);
+      route("openMarkedRoute", PREFIXED);
       pathVariables(Map.of("tenantId", "tenant-1"));
 
       // Act & Assert

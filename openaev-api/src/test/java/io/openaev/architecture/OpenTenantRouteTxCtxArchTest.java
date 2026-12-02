@@ -36,14 +36,15 @@ class OpenTenantRouteTxCtxArchTest {
    */
   static final Set<String> HANDLERS_OPEN_TO_A_CALLER_OF_NO_TENANT =
       Set.of(
-          "MeApi#me",
-          "TenantSettingsApi#findSettings",
-          "NotificationApi#unreadNotificationsCount",
-          "BulkOperationApi#bulkOperations",
-          "StreamApi#streamFlux");
+          "io.openaev.rest.user.MeApi#me",
+          "io.openaev.rest.settings.TenantSettingsApi#findSettings",
+          "io.openaev.api.notification.NotificationApi#unreadNotificationsCount",
+          "io.openaev.api.bulk_operation.BulkOperationApi#bulkOperations",
+          "io.openaev.rest.stream.StreamApi#streamFlux");
 
   /** The stream runs outside a transaction and has no scope: it sends the ping alone. */
-  static final Set<String> HANDLERS_WITH_NO_TX_CTX = Set.of("StreamApi#streamFlux");
+  static final Set<String> HANDLERS_WITH_NO_TX_CTX =
+      Set.of("io.openaev.rest.stream.StreamApi#streamFlux");
 
   @ArchTest
   static final ArchRule only_the_named_handlers_carry_the_marker =
@@ -73,14 +74,14 @@ class OpenTenantRouteTxCtxArchTest {
    */
   static final Set<String> PATH_TENANT_EXCEPTIONS =
       Set.of(
-          "TenantSettingsApi#findSettings",
-          "StreamApi#streamFlux",
-          "MeApi#me",
-          "CounterpartApi#connections",
-          "MeApi#updateProfile",
-          "MeApi#updateInformation",
-          "MeApi#updatePassword",
-          "MeApi#updateEmail");
+          "io.openaev.rest.settings.TenantSettingsApi#findSettings",
+          "io.openaev.rest.stream.StreamApi#streamFlux",
+          "io.openaev.rest.user.MeApi#me",
+          "io.openaev.xtm.counterpart.CounterpartApi#connections",
+          "io.openaev.rest.user.MeApi#updateProfile",
+          "io.openaev.rest.user.MeApi#updateInformation",
+          "io.openaev.rest.user.MeApi#updatePassword",
+          "io.openaev.rest.user.MeApi#updateEmail");
 
   @ArchTest
   static final ArchRule an_open_handler_under_the_tenant_prefix_does_not_take_the_path_tenant =
