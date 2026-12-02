@@ -314,6 +314,36 @@ class ExpectationsDriftServiceTest {
         .isInstanceOf(ElementNotFoundException.class);
   }
 
+  @Test
+  @DisplayName("Drift report of a single drifted inject counts it once")
+  void injectDriftCountsDriftedInject() {
+    InjectorContract contract =
+        contractWithExpectations(
+            expectationNode("PREVENTION", false, 100, true),
+            expectationNode("DETECTION", false, 100, true));
+    Inject inject = injectWith(contract, expectationNode("PREVENTION", false, 100, true));
+    when(injectRepository.findById(inject.getId())).thenReturn(Optional.of(inject));
+
+    ExpectationsDriftOutput output = service.injectDrift(inject.getId());
+
+    assertThat(output.driftDetected()).isTrue();
+    assertThat(output.driftedInjectCount()).isEqualTo(1);
+    assertThat(output.totalInjectCount()).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName("Dismissing the drift of an inject without expectations contract reports nothing")
+  void dismissInjectDriftWithoutExpectationsContract() {
+    Inject inject = injectWith(contractWithoutExpectations());
+    when(injectRepository.findById(inject.getId())).thenReturn(Optional.of(inject));
+
+    ExpectationsDriftOutput output = service.dismissInjectDrift(inject.getId(), true);
+
+    assertThat(output.driftDetected()).isFalse();
+    assertThat(output.totalInjectCount()).isZero();
+    assertThat(output.driftDismissed()).isTrue();
+  }
+
   // -- REALIGNMENT --
 
   @Test
