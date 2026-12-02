@@ -1,6 +1,6 @@
 package io.openaev.executors.exception;
 
-import static io.openaev.executors.utils.EdrHttp.EDR_LOGGED_BODY_LIMIT;
+import static io.openaev.executors.utils.EdrHttpUtils.EDR_LOGGED_BODY_LIMIT;
 import static org.apache.commons.lang3.StringUtils.abbreviate;
 
 import lombok.Getter;

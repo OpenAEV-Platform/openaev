@@ -1,10 +1,10 @@
 package io.openaev.executors.tanium.client;
 
-import static io.openaev.executors.utils.EdrHttp.EDR_LOGGED_BODY_LIMIT;
-import static io.openaev.executors.utils.EdrHttp.EDR_QUERY_TIMEOUT;
-import static io.openaev.executors.utils.EdrHttp.EDR_SEND_TIMEOUT;
-import static io.openaev.executors.utils.EdrHttp.edrHttpClient;
-import static io.openaev.executors.utils.EdrHttp.failOnErrorStatus;
+import static io.openaev.executors.utils.EdrHttpUtils.EDR_LOGGED_BODY_LIMIT;
+import static io.openaev.executors.utils.EdrHttpUtils.EDR_QUERY_TIMEOUT;
+import static io.openaev.executors.utils.EdrHttpUtils.EDR_SEND_TIMEOUT;
+import static io.openaev.executors.utils.EdrHttpUtils.edrHttpClient;
+import static io.openaev.executors.utils.EdrHttpUtils.failOnErrorStatus;
 import static io.openaev.integration.impl.executors.tanium.TaniumExecutorIntegration.TANIUM_EXECUTOR_NAME;
 import static org.apache.commons.lang3.StringUtils.abbreviate;
 import static org.apache.hc.core5.http.HttpHeaders.CONTENT_TYPE;

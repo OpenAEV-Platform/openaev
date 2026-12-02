@@ -12,7 +12,7 @@ import org.apache.hc.core5.http.HttpStatus;
 import org.apache.hc.core5.util.Timeout;
 
 /** How every EDR client calls its API and reads its answers. */
-public final class EdrHttp {
+public final class EdrHttpUtils {
 
   // A host that does not answer fails fast, so a down EDR API does not hold up the batch.
   public static final Timeout EDR_CONNECT_TIMEOUT = Timeout.ofSeconds(10);
@@ -23,7 +23,7 @@ public final class EdrHttp {
   // An EDR may echo the request, and with it the command and its token: never log more.
   public static final int EDR_LOGGED_BODY_LIMIT = 500;
 
-  private EdrHttp() {}
+  private EdrHttpUtils() {}
 
   // Never sends a request twice: a retried POST could run the payload twice.
   public static CloseableHttpClient edrHttpClient(HttpClientFactory factory, Timeout readTimeout) {
