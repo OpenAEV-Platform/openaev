@@ -57,9 +57,10 @@ public class StreamService {
   public static final String X_ACCEL_BUFFERING = "X-Accel-Buffering";
 
   /**
-   * Most streams one session keeps open. A browser shares one stream per tenant across its tabs, so
-   * a session needs only a few; the cap bounds the streams whose client left without the server
-   * seeing it (half-open connection), which would otherwise go through every event's checks.
+   * Most streams one session keeps open on one tenant. A browser shares one stream per tenant
+   * across its tabs, so it needs only a few; the cap bounds the streams whose client left without
+   * the server seeing it (half-open connection), which would otherwise go through every event's
+   * checks.
    */
   public static final int MAX_STREAMS_PER_SESSION = 10;
 
@@ -739,18 +740,22 @@ public class StreamService {
           // it, so the cleanup must run on dispose (cancel, complete or error).
           fluxSinkConsumer.onDispose(() -> removeConsumer(key, consumer));
           consumers.put(key, consumer);
-          closeOldestStreamsBeyondCap(sessionId);
+          closeOldestStreamsBeyondCap(sessionId, tenantId);
         });
   }
 
   /**
-   * Completes the oldest streams of a session beyond {@link #MAX_STREAMS_PER_SESSION}. Completing
-   * runs their cleanup; a client still reading one reconnects on its own.
+   * Completes the oldest streams of a session on one tenant beyond {@link
+   * #MAX_STREAMS_PER_SESSION}: a browser keeps one stream per tenant, so the tenants are counted
+   * apart. Completing ends the whole response (see {@link #makeStream}) and runs the cleanup; a
+   * client still reading it reconnects. Two connections racing may close one stream too many:
+   * harmless, it reconnects.
    */
-  private void closeOldestStreamsBeyondCap(String sessionId) {
+  private void closeOldestStreamsBeyondCap(String sessionId, String tenantId) {
     List<Map.Entry<String, StreamConsumer>> streams =
         consumers.entrySet().stream()
             .filter(entry -> sessionId.equals(sessionOf(entry.getKey())))
+            .filter(entry -> tenantId.equals(entry.getValue().tenantId()))
             .sorted(Comparator.comparingLong(entry -> sequenceOf(entry.getKey())))
             .toList();
     for (int i = 0; i < streams.size() - MAX_STREAMS_PER_SESSION; i++) {
@@ -776,6 +781,19 @@ public class StreamService {
     if (consumers.values().stream().noneMatch(c -> principalId.equals(c.principal().getId()))) {
       userCache.remove(principalId);
     }
+  }
+
+  /**
+   * The stream a client reads: the database events of its tenant, plus a ping every second. The
+   * pings end with the events, so closing the data stream (the per-session cap) closes the whole
+   * response and the client reconnects, instead of a stream kept alive by pings alone.
+   */
+  public Flux<Object> makeStream(String sessionId, String tenantId) {
+    return makeDataFlux(sessionId, tenantId)
+        .publish(
+            data ->
+                Flux.merge(
+                    data, makePingFlux().takeUntilOther(data.then().thenReturn(Boolean.TRUE))));
   }
 
   public Flux<Object> makePingFlux() {

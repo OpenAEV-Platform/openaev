@@ -153,25 +153,50 @@ class StreamApiDisconnectTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("Opening more streams than the cap closes the oldest ones of the session")
+    @DisplayName("Opening more streams than the cap closes the whole oldest stream of the session")
     void given_moreStreamsThanTheCap_should_closeTheOldest() {
       // Arrange
       String sessionId = "tabs-cap-" + System.nanoTime();
       AtomicBoolean oldestClosed = new AtomicBoolean();
       streamService
-          .makeDataFlux(sessionId, Tenant.DEFAULT_TENANT_UUID)
+          .makeStream(sessionId, Tenant.DEFAULT_TENANT_UUID)
           .subscribe(event -> {}, error -> {}, () -> oldestClosed.set(true));
       List<Disposable> newer = new ArrayList<>();
 
       // Act
       for (int i = 0; i < StreamService.MAX_STREAMS_PER_SESSION; i++) {
-        newer.add(streamService.makeDataFlux(sessionId, Tenant.DEFAULT_TENANT_UUID).subscribe());
+        newer.add(streamService.makeStream(sessionId, Tenant.DEFAULT_TENANT_UUID).subscribe());
       }
 
       // Assert
       assertThat(oldestClosed).isTrue();
       assertThat(consumersOf(sessionId)).hasSize(StreamService.MAX_STREAMS_PER_SESSION);
       newer.forEach(Disposable::dispose);
+      assertThat(consumersOf(sessionId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("The cap counts the streams of each tenant apart")
+    void given_streamsOnTwoTenants_should_capEachTenantApart() {
+      // Arrange
+      String sessionId = "tabs-tenants-" + System.nanoTime();
+      AtomicBoolean oldestClosed = new AtomicBoolean();
+      List<Disposable> streams = new ArrayList<>();
+      streams.add(
+          streamService
+              .makeStream(sessionId, Tenant.DEFAULT_TENANT_UUID)
+              .subscribe(event -> {}, error -> {}, () -> oldestClosed.set(true)));
+      for (int i = 1; i < StreamService.MAX_STREAMS_PER_SESSION; i++) {
+        streams.add(streamService.makeStream(sessionId, Tenant.DEFAULT_TENANT_UUID).subscribe());
+      }
+
+      // Act
+      streams.add(streamService.makeStream(sessionId, "other-tenant-" + sessionId).subscribe());
+
+      // Assert
+      assertThat(oldestClosed).isFalse();
+      assertThat(consumersOf(sessionId)).hasSize(StreamService.MAX_STREAMS_PER_SESSION + 1);
+      streams.forEach(Disposable::dispose);
       assertThat(consumersOf(sessionId)).isEmpty();
     }
   }

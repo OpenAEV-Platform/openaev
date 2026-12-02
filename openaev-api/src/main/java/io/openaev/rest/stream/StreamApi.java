@@ -56,14 +56,9 @@ public class StreamApi extends RestBehavior {
     // The tenant of the route, whose membership TenantInterceptor checks before this method. The
     // route without a tenant streams the default tenant, whatever X-Tenant-Ids names.
     String consumerTenantId = tenantId != null ? tenantId : Tenant.DEFAULT_TENANT_UUID;
-    // Build the database event flux.
-    Flux<Object> dataFlux = streamService.makeDataFlux(sessionId, consumerTenantId);
-    // Build the health check flux.
-    Flux<Object> ping = streamService.makePingFlux();
-    // Merge the 2 flux to create the final one.
     return ResponseEntity.ok()
         .header(HttpHeaders.CACHE_CONTROL, "no-cache")
         .header(X_ACCEL_BUFFERING, "no")
-        .body(Flux.merge(dataFlux, ping));
+        .body(streamService.makeStream(sessionId, consumerTenantId));
   }
 }
