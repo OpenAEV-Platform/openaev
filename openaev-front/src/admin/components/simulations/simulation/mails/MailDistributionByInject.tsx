@@ -23,7 +23,7 @@ const MailDistributionByInject: FunctionComponent<Props> = ({ exerciseId }) => {
   const theme = useTheme();
 
   // Fetching data
-  const { injects } = useHelper((helper: InjectHelper) => ({ injects: helper.getScenarioInjects(exerciseId) }));
+  const { injects } = useHelper((helper: InjectHelper) => ({ injects: helper.getExerciseInjects(exerciseId) }));
   useDataLoader(() => {
     dispatch(fetchExerciseInjects(exerciseId));
   });

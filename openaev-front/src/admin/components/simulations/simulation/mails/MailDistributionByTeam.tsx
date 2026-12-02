@@ -1,7 +1,10 @@
 import { useTheme } from '@mui/material/styles';
 import { type FunctionComponent } from 'react';
 
+import { fetchExerciseCommunications } from '../../../../../actions/Communication';
+import { type CommunicationHelper } from '../../../../../actions/communications/communication-helper';
 import { fetchExerciseTeams } from '../../../../../actions/Exercise';
+import { type InjectHelper } from '../../../../../actions/injects/inject-helper';
 import { type TeamsHelper } from '../../../../../actions/teams/team-helper';
 import Chart from '../../../../../components/Chart';
 import { useFormatter } from '../../../../../components/i18n';
@@ -13,6 +16,7 @@ import useDataLoader from '../../../../../utils/hooks/useDataLoader';
 import { descendBy } from '../../../../../utils/Sorting';
 import SamplePreview from '../../../workspaces/custom_dashboards/widgets/viz/sample/SamplePreview';
 import { computeTeamsColors } from '../overview/DistributionUtils';
+import { computeTeamsCommunications } from './mailsDistributionUtils';
 import { sampleMailsByTeam } from './mailsSampleData';
 
 interface Props { exerciseId: Exercise['exercise_id'] }
@@ -24,15 +28,22 @@ const MailDistributionByTeam: FunctionComponent<Props> = ({ exerciseId }) => {
   const theme = useTheme();
 
   // Fetching data
-  const { teams } = useHelper((helper: TeamsHelper) => ({ teams: helper.getTeams() }));
+  const { teams, injects, communications } = useHelper((helper: CommunicationHelper & InjectHelper & TeamsHelper) => ({
+    teams: helper.getExerciseTeams(exerciseId),
+    // Loaded by the parent Mails view, not fetched again here
+    injects: helper.getExerciseInjects(exerciseId),
+    communications: helper.getExerciseCommunications(exerciseId),
+  }));
   useDataLoader(() => {
     dispatch(fetchExerciseTeams(exerciseId));
+    dispatch(fetchExerciseCommunications(exerciseId));
   });
 
   const teamsColors = computeTeamsColors(teams, theme);
+  const communicationsByTeam = computeTeamsCommunications(teams, injects, communications);
   const sortedTeamsByCommunicationNumber = (teams || []).map((a: Team) => ({
     ...a,
-    team_communications_number: a.team_communications?.length,
+    team_communications_number: communicationsByTeam[a.team_id]?.length,
   })).toSorted(descendBy('team_communications_number')).slice(0, 10);
   const totalMailsByTeamData = [
     {
