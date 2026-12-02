@@ -1,12 +1,13 @@
 import { useTheme } from '@mui/material/styles';
 import { type FunctionComponent } from 'react';
 
+import { type CommunicationHelper } from '../../../../../actions/communications/communication-helper';
 import { fetchExerciseInjects } from '../../../../../actions/Inject';
 import { type InjectHelper } from '../../../../../actions/injects/inject-helper';
 import Chart from '../../../../../components/Chart';
 import { useFormatter } from '../../../../../components/i18n';
 import { useHelper } from '../../../../../store';
-import { type Exercise, type Inject } from '../../../../../utils/api-types';
+import { type Communication, type Exercise, type Inject } from '../../../../../utils/api-types';
 import { horizontalBarsChartOptions } from '../../../../../utils/Charts';
 import { useAppDispatch } from '../../../../../utils/hooks';
 import useDataLoader from '../../../../../utils/hooks/useDataLoader';
@@ -23,12 +24,27 @@ const MailDistributionByInject: FunctionComponent<Props> = ({ exerciseId }) => {
   const theme = useTheme();
 
   // Fetching data
-  const { injects } = useHelper((helper: InjectHelper) => ({ injects: helper.getExerciseInjects(exerciseId) }));
+  const { injects, communications } = useHelper((helper: CommunicationHelper & InjectHelper) => ({
+    injects: helper.getExerciseInjects(exerciseId),
+    // Loaded by the sibling charts of the Mails view, not fetched again here
+    communications: helper.getExerciseCommunications(exerciseId),
+  }));
   useDataLoader(() => {
     dispatch(fetchExerciseInjects(exerciseId));
   });
 
-  const sortedInjectsByCommunicationNumber = (injects || []).toSorted(descendBy('inject_communications_number')).slice(0, 10);
+  // Count the mails of each inject from the simulation mails (#10056): `inject_communications_number` is empty on the
+  // injects loaded by the simple injects route, which can overwrite the full ones in the store.
+  const communicationsNumberByInject: Record<string, number> = {};
+  (communications || []).forEach((c: Communication) => {
+    if (c.communication_inject) {
+      communicationsNumberByInject[c.communication_inject] = (communicationsNumberByInject[c.communication_inject] ?? 0) + 1;
+    }
+  });
+  const sortedInjectsByCommunicationNumber = (injects || []).map((i: Inject) => ({
+    ...i,
+    inject_communications_number: communicationsNumberByInject[i.inject_id] ?? 0,
+  })).toSorted(descendBy('inject_communications_number')).slice(0, 10);
   const totalMailsByInjectData = [
     {
       name: t('Total mails'),
