@@ -292,6 +292,29 @@ describe('SharedEventSource', () => {
     expect(follower.received.open).toHaveLength(1);
   });
 
+  it('given a leader that reopens its silent stream, should keep relaying the types only followers listen to', async () => {
+    // Arrange
+    vi.useFakeTimers({ toFake: ['Date'] });
+    openTab(['open']);
+    await flush();
+    FakeEventSource.instances[0].emit('open');
+    await flush();
+    const follower = openTab(['open', 'attack-path-version']);
+    await flush();
+    vi.setSystemTime(Date.now() + 10000);
+
+    // Act
+    openTab(['open']);
+    await flush();
+    FakeEventSource.instances[1].emit('open');
+    FakeEventSource.instances[1].emit('attack-path-version', '7');
+    await flush();
+
+    // Assert
+    expect(FakeEventSource.instances[0].closed).toBe(true);
+    expect(follower.received['attack-path-version']).toEqual(['7']);
+  });
+
   it('given the EventSource cannot be created, should report an error to the tab', async () => {
     // Arrange
     vi.stubGlobal('EventSource', class {
@@ -528,6 +551,29 @@ describe('SharedEventSource', () => {
       // Assert
       expect(FakeEventSource.instances[1].closed).toBe(true);
       expect(follower.received.message).toEqual(['shared']);
+    });
+
+    it('given a tab on its own stream with a listener added twice, should deliver each event once', async () => {
+      // Arrange
+      const leader = openTab(['open']);
+      await tick(0);
+      freeze(leader.stream);
+      const follower = openTab(['open', 'message']);
+      await tick(FOLLOWER_WAIT_MS);
+      const handled: (string | undefined)[] = [];
+      const handler = (event: MessageEvent) => handled.push(event.data);
+
+      // Act
+      follower.stream.addEventListener('attack-path-version', handler);
+      follower.stream.addEventListener('attack-path-version', handler);
+      follower.stream.addEventListener('message', event => handled.push(`second:${event.data}`));
+      FakeEventSource.instances[1].emit('attack-path-version', '7');
+      FakeEventSource.instances[1].emit('message', 'm');
+      await tick(0);
+
+      // Assert
+      expect(handled).toEqual(['7', 'second:m']);
+      expect(follower.received.message).toEqual(['m']);
     });
 
     it('given a tab on its own stream, should report its errors', async () => {

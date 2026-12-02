@@ -295,6 +295,9 @@ export class SharedEventSource implements StreamConnection {
   // Follower whose leader did not answer in time: its own EventSource, dropped once a leader shows up.
   private ownSource: EventSource | undefined;
 
+  // Types listened to on ownSource, so each is attached once, like forwardedTypes for the leader.
+  private readonly ownTypes = new Set<string>();
+
   private waitTimer: ReturnType<typeof setTimeout> | undefined;
 
   private rejoinTimer: ReturnType<typeof setInterval> | undefined;
@@ -354,9 +357,7 @@ export class SharedEventSource implements StreamConnection {
     return new Promise<void>((resolve) => {
       this.releaseLeadership = resolve;
       lost.addEventListener('abort', () => this.stepDown());
-      if (!this.connect()) return;
-      // The previous leader knew which types the followers listen to; this one has to ask again.
-      this.post({ kind: 'roll-call' });
+      this.connect();
     });
   }
 
@@ -392,6 +393,8 @@ export class SharedEventSource implements StreamConnection {
       this.onerror?.(event);
     };
     [...this.listeners.keys()].forEach(type => this.forward(type));
+    // A new stream forwards only this tab's types until the followers tell it theirs again.
+    this.post({ kind: 'roll-call' });
     return true;
   }
 
@@ -442,7 +445,8 @@ export class SharedEventSource implements StreamConnection {
 
   private listenOwn(type: string): void {
     const source = this.ownSource;
-    if (source === undefined) return;
+    if (source === undefined || this.ownTypes.has(type)) return;
+    this.ownTypes.add(type);
     source.addEventListener(type, (event) => {
       // Ignore a source already dropped: a listener can still be queued when it closes.
       if (this.ownSource === source) this.dispatchLocal(type, (event as MessageEvent<string>).data);
@@ -454,6 +458,7 @@ export class SharedEventSource implements StreamConnection {
     this.rejoinTimer = undefined;
     this.ownSource?.close();
     this.ownSource = undefined;
+    this.ownTypes.clear();
   }
 
   private touch(): void {
