@@ -151,7 +151,7 @@ describe('AtomicTestingHeaderActions launch dialog', () => {
       expect(screen.getByRole('radiogroup', { name: 'Run on' })).toBeInTheDocument();
       expect(screen.getByRole('radio', { name: 'Run on my real assets' })).toBeChecked();
       expect(screen.getByRole('radio', { name: 'Run on lab VMs' })).not.toBeChecked();
-      expect(screen.getByRole('radio', { name: 'Run on disposable on-the-fly VMs' })).not.toBeChecked();
+      expect(screen.getByRole('radio', { name: 'Disposable dry-run VM' })).not.toBeChecked();
       expect(confirmButton()).toBeEnabled();
     });
 
@@ -174,7 +174,7 @@ describe('AtomicTestingHeaderActions launch dialog', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Launch now' }));
 
       // Act
-      fireEvent.click(screen.getByRole('radio', { name: 'Run on disposable on-the-fly VMs' }));
+      fireEvent.click(screen.getByRole('radio', { name: 'Disposable dry-run VM' }));
 
       // Assert
       expect(screen.getByText('This option creates the VMs on the spot and deletes them at the end of the run, keeping their endpoint traces.')).toBeInTheDocument();
@@ -212,7 +212,7 @@ describe('AtomicTestingHeaderActions launch dialog', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Launch now' }));
 
       // Act
-      fireEvent.click(screen.getByRole('radio', { name: 'Run on disposable on-the-fly VMs' }));
+      fireEvent.click(screen.getByRole('radio', { name: 'Disposable dry-run VM' }));
 
       // Assert
       expect(await screen.findByText(message)).toBeInTheDocument();
@@ -281,7 +281,7 @@ describe('AtomicTestingHeaderActions launch dialog', () => {
       });
       renderActions();
       fireEvent.click(screen.getByRole('button', { name: 'Launch now' }));
-      fireEvent.click(screen.getByRole('radio', { name: 'Run on disposable on-the-fly VMs' }));
+      fireEvent.click(screen.getByRole('radio', { name: 'Disposable dry-run VM' }));
       await screen.findByText('1 VM (Linux). 0 of 3 lab VMs running.');
 
       // Act

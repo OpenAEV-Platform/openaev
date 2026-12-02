@@ -9,30 +9,77 @@ Same loop as [`lab.sh`](./lab.sh), which stays the fallback (Chunk 8 of the plan
 ## Setup
 
 - Backend in dev mode on a Mac with `openaev.enabled-dev-features=LAB`,
-  `openaev.lab.max-vms=1` (3 by default: 1 so that step 6 hits the quota),
+  `openaev.lab.max-vms=1` (3 by default: 1 so that step 4 hits the quota),
   `openaev.agent-url=http://host.lima.internal:8080`.
 - Ubuntu image cached (one `lab.sh create warmup 1`, then `destroy warmup`).
 - **One persistent lab VM** for "Run on lab VMs": `./lab.sh create starter 1`, `install starter`,
   `wait starter`. It stands for the starter pack of user story 0, out of iteration 1.
-- The atomic testing **ECHO HOSTNAME**: Command line, Linux, `sh`, writes `ran on <hostname>` to
-  `/tmp/oaev-proof.txt`.
+- The payload [`lab-demo-payload.json`](./lab-demo-payload.json) and the atomic testing **EXPOSED
+  SERVICES** that runs it on the Linux VMs (see [The demo test](#the-demo-test)).
 - Windows: platform, Assets > Endpoints. Terminal: `limactl list`.
 
-## The demo (about 6 minutes)
+## The demo test
+
+An echo only proves that a VM runs a command. The demo test is one a team would hesitate to run on its real
+machines, and whose results are worth showing.
+
+| Part of the payload | What it does | Why it matters in the demo |
+|---|---|---|
+| Prerequisite | Installs a web server (`nginx`) when none is running | It changes the machine before the test even starts: fine on a disposable VM, not on a production server |
+| Command (`bash`, root) | Creates the local account `oaev-demo`, lists the accounts with a login shell and the TCP services listening (`ss -Hltnp`) | A persistence-like change and a discovery, harmless but visible |
+| Output parsers | Two regex rules on the output: accounts as **username** findings, listening services as **portscan** findings (`host:port (service)`) | The run ends with findings on the screen, not just "ran on vm-…-1" |
+| Cleanup | Deletes `oaev-demo` | The question the dry run answers: does the cleanup really undo the test? |
+
+Create the payload once (the token is read from `openaev-dev/.env`, never printed):
+
+```bash
+TOKEN="$(grep -E '^OPENAEV_ADMIN_TOKEN=' openaev-dev/.env | tail -n1 | cut -d= -f2-)"
+curl -sS --fail-with-body -X POST -H "Authorization: Bearer ${TOKEN}" -H 'Content-Type: application/json' \
+  --data @brainstorming/hackathon/team-3/disposable-lab/demo/lab-demo-payload.json \
+  http://localhost:8080/api/tenants/2cffad3a-0001-4078-b0e2-ef74274022c3/payloads | jq -r .payload_id
+```
+
+Then, in the UI: Atomic testings > Create, pick **Lab demo: new local account and exposed services**, title it
+**EXPOSED SERVICES** (its VMs are named `vm-exposed-services-<n>`), and target the persistent lab VM so the
+Launch button shows. Add the attack patterns by hand if wanted: T1136.001 (local account), T1087.001 (account
+discovery), T1049 (network connections discovery).
+
+Check it once on `lab-starter-1` before the demo: the prerequisite takes 20 to 40 s on a fresh VM (`apt-get`).
+
+## The demo (about 7 minutes)
+
+The story: "I'm not sure about this test yet."
 
 | # | Step | The user does | The demo shows | Story | Chunks |
 |---|---|---|---|---|---|
-| 1 | The pitch (30 s) | — | "I wrote a test. I don't want to run it on our machines, and the shared lab is busy." | — | — |
-| 2 | The dialog (30 s) | ECHO HOSTNAME > **Launch now** | The three choices of the mockup, **Run on my real assets** selected | US1 | 5, 6 |
-| 3 | Run on lab VMs (1 min) | **Run on lab VMs**, `lab-starter-1` ticked, Launch | The table lists the endpoints tagged `lab` for the payload's platforms (Linux). A copy runs on `lab-starter-1` only, marked as a lab run; the original is untouched | US1, US2 | 1, 5, 6, 7 |
-| 4 | One run per lab VM (15 s) | Launch again on `lab-starter-1` while step 3 runs | Refused: the VM is used by the run of step 3, with a link to it | US3 | 5, 6 |
-| 5 | Dry run (2 min) | Launch now > **Run on disposable on-the-fly VMs**, Launch | The copy shows "Dry run" with a spinner under its title until it has executed. One VM per platform of the payload: ECHO HOSTNAME runs on Linux, so `vm-echo-hostname-1` appears in Assets > Endpoints with the `lab` chip, and in `limactl list`. Then the copy runs on it | US1, US2 | 1–7 |
-| 6 | Quota (30 s) | During step 5, launch a second dry run | Refused: 1 VM running + 1 asked > 1, with the run that holds it | US3 | 4, 5, 6 |
-| 7 | The end of a dry run (30 s) | Wait for step 5 to end | The VMs are gone (`limactl list`); the results stay; the endpoints stay, tagged `lab-destroyed`, agents **inactive** | US1 | 4 |
-| 8 | Close (30 s) | — | What is out (below), iterations 2 and 3 | — | — |
+| 1 | The pitch (30 s) | Open EXPOSED SERVICES, show the payload | "This test installs a web server, creates an account and has a cleanup. Before I run it on 500 endpoints, I want to see what it does, what it finds and what it leaves behind. And the shared lab is busy." | — | — |
+| 2 | The dialog (30 s) | **Launch now** | The three choices of the mockup, **Run on my real assets** selected | US1 | 5, 6 |
+| 3 | Dry run (30 s) | **Disposable dry-run VM**, Launch | One VM per platform of the payload (Linux), within the quota. The copy `[dry-run] EXPOSED SERVICES` opens with "Dry run" and a spinner under its title | US1, US2 | 1–7 |
+| 4 | While the VM starts (1 to 2 min) | Switch screens while narrating | `vm-exposed-services-1` in `limactl list` (name Lima here: the tool behind the dev provider), then in Admin > VMs and Assets > Endpoints with the `lab` chip, its agent active. Meanwhile: the quota, by launching a second dry run (refused, with the run that holds the VM) | US1, US3 | 2, 3, 4 |
+| 5 | The results (1 min) | The copy, once executed | The prerequisite and command traces; **findings**: the accounts (`root`, `oaev-demo`…) and the listening services (`0.0.0.0:80 (nginx)`, `0.0.0.0:22 (sshd)`…); the cleanup trace | US1 | 7 |
+| 6 | The end of the dry run (30 s) | `limactl list`, Assets > Endpoints | The VM is gone with everything the test changed; the results and findings stay; the endpoint stays, tagged `lab-destroyed`, agent **inactive** | US1 | 4 |
+| 7 | The confidence step (1 min) | Back on the original: Launch now > **Run on lab VMs**, `lab-starter-1` ticked | The test now runs on a persistent lab VM; launching it again on `lab-starter-1` meanwhile is refused (one run per lab VM). Next stop: real assets | US1, US3 | 5, 6, 7 |
+| 8 | Close (1 min) | — | What is out (below), then the catalog slide | — | — |
 
 **Relaunch** (decision 2): "Relaunch now" offers the same three choices and deletes the previous results,
 like relaunch today. Not played in the demo.
+
+**If the VM is slow:** start a dry run of EXPOSED SERVICES just before the demo and come back to it at step 5.
+
+### The close: from blank VMs to a catalog of targets
+
+Iteration 1 creates blank Ubuntu VMs: the test brings its own target state. Iteration 2 (XTM Composer and
+the VM catalog, PR #10174) creates VMs from a catalog entry, so the target is deliberately vulnerable and
+the findings show what a real attack chain would reveal. The PO's candidates:
+
+| Catalog entry | What it brings |
+|---|---|
+| Vulhub, OWASP projects, VulnHub | One vulnerable application or machine per entry |
+| Metasploitable 3 (Rapid7) | A full vulnerable Linux or Windows machine |
+| GOAD (Orange Cyberdefense), Ludus (Bad Sector Labs) | Multi-VM Active Directory ranges: the AD finding types already exist (`admin_username`, `group`, `computer`, `password_policy`, `delegation`) |
+
+The providers change how the VMs are created, not the run: Lima on the developer's machine today, then
+Multipass for Windows hosts, Ludus (Proxmox) or a cloud.
 
 ## In scope, out of scope
 
@@ -111,6 +158,10 @@ platforms, with an active agent; busy when an open run holds them. And what a dr
 public interface LabProvider {
   /** Stored on the lab run: {@code lima}. */
   String name();
+  /** Why this machine cannot create VMs (Lima not installed, Windows); empty if it can. */
+  Optional<String> unavailableReason();
+  /** The platforms its VMs run: one VM per platform of the payload among them. */
+  Set<Endpoint.PLATFORM_TYPE> platforms();
   /** Creates the VMs in parallel, from the cloud image, never cloned; hostname = name. */
   void create(List<String> names);
   /** Installs the OpenAEV agent with the installer the platform generates; nothing else runs as root. */

@@ -166,7 +166,7 @@ const AtomicTestingRunOnChoice = ({ choice, payloadPlatforms }: Props) => {
         {choice.runOn === 'LAB_VMS' && <div style={details}>{renderLabVms()}</div>}
       </div>
       <div style={option}>
-        <Radio value="DISPOSABLE_VMS" label={t('Run on disposable on-the-fly VMs')} />
+        <Radio value="DISPOSABLE_VMS" label={t('Disposable dry-run VM')} />
         {choice.runOn === 'DISPOSABLE_VMS' && (
           <div style={details}>
             <Alert severity="warning">

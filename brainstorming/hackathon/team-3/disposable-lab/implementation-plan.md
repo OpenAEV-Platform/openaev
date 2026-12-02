@@ -20,7 +20,7 @@ stores the one picked on the atomic testing it runs:
 |---|---|---|---|
 | `REAL_ASSETS` | Run on my real assets | The atomic testing's own targets | Today's behavior, unchanged |
 | `LAB_VMS` | Run on lab VMs | Lab VMs picked in a table, filtered on the payload's platforms and architecture | Persistent, tagged `lab`: created once, never deleted by a run |
-| `DISPOSABLE_VMS` | Run on disposable on-the-fly VMs | VMs created for this run | Created on the spot, deleted at the end, endpoints and traces kept (`lab.sh`) |
+| `DISPOSABLE_VMS` | Disposable dry-run VM | VMs created for this run | Created on the spot, deleted at the end, endpoints and traces kept (`lab.sh`) |
 
 **Dry run means `DISPOSABLE_VMS`**, and only that mode. `LAB_VMS` is a lab run: like a dry run, it runs a copy
 of the atomic testing, marked, whose results are never read as results on the real fleet (tech design §5.7),

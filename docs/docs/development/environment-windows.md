@@ -89,7 +89,7 @@ feature, run the backend on macOS or Linux (see [Prerequisites macOS](environmen
 [Prerequisites Ubuntu](environment-ubuntu.md)). Support for Windows hosts is planned with
 [Multipass](https://canonical.com/multipass).
 
-On Windows, the launch dialog keeps **Run on disposable on-the-fly VMs** disabled and says why. **Run on lab VMs**
+On Windows, the launch dialog keeps **Disposable dry-run VM** disabled and says why. **Run on lab VMs**
 works: it runs on existing Endpoints tagged `lab`, and creates no VM.
 
 ## What's next?
