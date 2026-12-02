@@ -58,12 +58,6 @@ inputs:
       not have to wait for the prepare-bundled-assets job to finish.
     required: false
     default: "true"
-  android-agent-apk:
-    description: >
-      Wait for the openaev-android-agent-apk artifact of this run and bundle it in
-      the backend JAR the image builds. Needs GH_TOKEN in the job environment.
-    required: false
-    default: "false"
   allow-registry:
     description: >
       Set to "false" when the calling workflow has no packages:write; the image
@@ -176,23 +170,6 @@ runs:
           echo "build_commit=${sha}" >> "$GITHUB_OUTPUT"
         fi
       shell: bash
-
-    # Waited for here, after the setup steps, rather than through `needs`: the job starts at
-    # once and only the image build waits for the APK.
-    - name: Wait for Android agent APK
-      if: ${{ inputs.android-agent-apk == 'true' }}
-      uses: ./.github/actions/wait-for-artifacts
-      with:
-        artifact-names: openaev-android-agent-apk
-        producer-job-names: Android Agent Build
-        wait-seconds: "1200"
-
-    - name: Download Android agent APK
-      if: ${{ inputs.android-agent-apk == 'true' }}
-      uses: ./.github/actions/download-artifact-retry
-      with:
-        name: openaev-android-agent-apk
-        path: ${{ inputs.context }}/openaev-api/src/main/resources/android-agent
 
     - name: Record build start time
       id: build-timer

@@ -527,6 +527,19 @@ jobs:
             tags: openaev-ubi9:ci-${{ github.run_id }}
     steps:
       - uses: actions/checkout@v7
+      # Waited for through the artifact rather than `needs`, so the job starts at once. Kept out of
+      # the docker-build action, which the feature deploy also runs on untrusted PR code.
+      - name: Wait for Android agent APK
+        uses: ./.github/actions/wait-for-artifacts
+        with:
+          artifact-names: openaev-android-agent-apk
+          producer-job-names: Android Agent Build
+          wait-seconds: "1200"
+      - name: Download Android agent APK into the backend resources
+        uses: ./.github/actions/download-artifact-retry
+        with:
+          name: openaev-android-agent-apk
+          path: openaev-api/src/main/resources/android-agent
       - uses: ./.github/actions/docker-build
         with:
           dockerfile: ${{ matrix.dockerfile }}
@@ -535,7 +548,6 @@ jobs:
           jar-path: ${{ matrix.jar-path }}
           cache-scope: ${{ matrix.cache-scope }}
           tags: ${{ matrix.tags }}
-          android-agent-apk: "true"
           no-cache: ${{ inputs.no-cache }}
 
   # Consumers wait for registry markers or artifacts, not the complete build job.
