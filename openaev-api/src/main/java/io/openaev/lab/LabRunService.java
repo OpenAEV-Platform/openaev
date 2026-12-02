@@ -175,6 +175,9 @@ public class LabRunService {
   }
 
   private LabRun runOnDisposableVms(Inject atomicTesting, LabVmChoice choice, boolean relaunch) {
+    if (choice.unavailableReason() != null) {
+      throw new BadRequestException(choice.unavailableReason());
+    }
     if (choice.disposablePlatforms().isEmpty()) {
       throw new BadRequestException(noCreatablePlatform(labProvider.platforms()));
     }
@@ -223,7 +226,8 @@ public class LabRunService {
         busy,
         creatablePlatforms(atomicTesting, labProvider.platforms()),
         runningVms(tenantId),
-        maxVms);
+        maxVms,
+        labProvider.unavailableReason().orElse(null));
   }
 
   // -- UPDATE --

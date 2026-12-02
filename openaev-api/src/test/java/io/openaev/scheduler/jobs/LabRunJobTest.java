@@ -58,6 +58,7 @@ import io.openaev.utils.fixtures.composers.LabRunComposer;
 import io.openaev.utilstest.RowTenantScope;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
 import org.hibernate.Hibernate;
@@ -234,6 +235,23 @@ class LabRunJobTest extends IntegrationTest {
     assertThat(failed.getStatus()).isEqualTo(FAILED);
     assertThat(failed.getError()).contains("disk full");
     verify(labProvider, never()).delete(anyString());
+  }
+
+  @Test
+  @DisplayName("A machine without Lima fails the run with the reason, before any VM is created")
+  void given_aMachineWithoutLima_should_failWithTheReason() {
+    // Arrange
+    LabRun run = persistRun(DISPOSABLE_VMS, CREATING);
+    when(labProvider.unavailableReason()).thenReturn(Optional.of("Lima is not installed"));
+
+    // Act
+    job.execute(null);
+
+    // Assert
+    LabRun failed = readRun(run);
+    assertThat(failed.getStatus()).isEqualTo(FAILED);
+    assertThat(failed.getError()).isEqualTo("Lima is not installed");
+    verify(labProvider, never()).create(anyList());
   }
 
   @Test

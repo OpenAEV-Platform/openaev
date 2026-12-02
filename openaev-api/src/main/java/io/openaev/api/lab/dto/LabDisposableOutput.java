@@ -13,4 +13,7 @@ public record LabDisposableOutput(
         @NotNull
         List<Endpoint.PLATFORM_TYPE> platforms,
     @JsonProperty("lab_disposable_running_vms") int runningVms,
-    @JsonProperty("lab_disposable_max_vms") int maxVms) {}
+    @JsonProperty("lab_disposable_max_vms") int maxVms,
+    @JsonProperty("lab_disposable_unavailable_reason")
+        @Schema(description = "Why the platform's machine cannot create VMs; null when it can")
+        String unavailableReason) {}

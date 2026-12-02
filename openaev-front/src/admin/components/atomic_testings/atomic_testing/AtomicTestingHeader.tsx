@@ -6,19 +6,12 @@ import type { InjectResultOverviewOutput } from '../../../../utils/api-types';
 import AtomicTestingHeaderActions from './AtomicTestingHeaderActions';
 import AtomicTestingTabs from './AtomicTestingTabs';
 import InjectHero from './InjectHero';
-import LabRunStatusLine from './LabRunStatusLine';
 import useLabRun, { isPreparing } from './useLabRun';
 
 interface Props {
   injectResultOverview: InjectResultOverviewOutput;
   setInjectResultOverview: (injectResultOverviewOutput: InjectResultOverviewOutput) => void;
 }
-
-// The copy has not executed yet: draft while its lab is prepared, then queued, executing, pending.
-const isInProgress = (injectResultOverview: InjectResultOverviewOutput) => {
-  const status = injectResultOverview.inject_status?.status_name;
-  return status === undefined || ['DRAFT', 'QUEUING', 'EXECUTING', 'PENDING'].includes(status);
-};
 
 const AtomicTestingHeader = ({ injectResultOverview, setInjectResultOverview }: Props) => {
   const { t } = useFormatter();
@@ -58,7 +51,6 @@ const AtomicTestingHeader = ({ injectResultOverview, setInjectResultOverview }: 
           />
         )}
       />
-      {labRun && <LabRunStatusLine labRun={labRun} inProgress={isInProgress(injectResultOverview)} />}
       <AtomicTestingTabs injectResultOverview={injectResultOverview} />
     </header>
   );

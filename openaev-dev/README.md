@@ -8,6 +8,7 @@ This folder contains configuration files for setting up a local development envi
 - Java 21+ (for backend development)
 - Node.js >= 24.11.0 and Yarn (for frontend development)
 - IntelliJ IDEA (recommended IDE)
+- Lima, only to work on disposable labs (preview feature `LAB`, macOS and Linux): see "Disposable labs" in the [macOS](../docs/docs/development/environment-macos.md), [Ubuntu](../docs/docs/development/environment-ubuntu.md) or [Windows](../docs/docs/development/environment-windows.md) guide
 
 On macOS, see the [macOS development guide](../docs/docs/development/environment-macos.md) for Homebrew, Java 21, Node.js >= 24.11.0, and Docker Desktop or Colima.
 

@@ -2,6 +2,7 @@ package io.openaev.lab.provider;
 
 import io.openaev.database.model.Endpoint;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -13,6 +14,12 @@ public interface LabProvider {
 
   /** Stored on the lab run, to delete its VMs with the provider that created them. */
   String name();
+
+  /**
+   * Why the platform's machine cannot create VMs (not installed, unsupported system); empty if it
+   * can.
+   */
+  Optional<String> unavailableReason();
 
   /** The platforms its VMs run: a lab run creates one VM per platform of the payload among them. */
   Set<Endpoint.PLATFORM_TYPE> platforms();

@@ -2,8 +2,10 @@ package io.openaev.lab.provider;
 
 import io.openaev.database.model.Endpoint;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -31,12 +33,49 @@ public class LimaLabProvider implements LabProvider {
   // Names reach a root shell: nothing a shell would interpret.
   private static final Pattern VM_NAME = Pattern.compile("[a-z0-9]+(-[a-z0-9]+)*");
   private static final int ERROR_OUTPUT_CHARS = 2_000;
+  static final Duration AVAILABILITY_TIMEOUT = Duration.ofSeconds(10);
+  // A missing Lima is checked again soon: installing it needs no restart of the platform.
+  private static final Duration RECHECK_UNAVAILABLE_AFTER = Duration.ofMinutes(1);
+  static final String UNSUPPORTED_SYSTEM =
+      "Disposable labs need a macOS or Linux machine: Lima support on Windows is experimental, and"
+          + " Windows hosts are planned with Multipass";
+  static final String NOT_INSTALLED =
+      "Lima is not installed on the platform's machine: install it (brew install lima on macOS), see"
+          + " Disposable labs in the development guide";
 
   private final CommandRunner commandRunner;
+  private volatile Optional<String> unavailableReason;
+  private volatile Instant checkedAt;
 
   @Override
   public String name() {
     return NAME;
+  }
+
+  @Override
+  public Optional<String> unavailableReason() {
+    Optional<String> known = unavailableReason;
+    if (known != null
+        && (known.isEmpty() || Instant.now().isBefore(checkedAt.plus(RECHECK_UNAVAILABLE_AFTER)))) {
+      return known;
+    }
+    Optional<String> checked = checkAvailability();
+    checkedAt = Instant.now();
+    unavailableReason = checked;
+    return checked;
+  }
+
+  private Optional<String> checkAvailability() {
+    if (System.getProperty("os.name", "").startsWith("Windows")) {
+      return Optional.of(UNSUPPORTED_SYSTEM);
+    }
+    try {
+      int exitCode =
+          commandRunner.run(List.of("limactl", "--version"), "", AVAILABILITY_TIMEOUT).exitCode();
+      return exitCode == 0 ? Optional.empty() : Optional.of(NOT_INSTALLED);
+    } catch (LabProviderException e) {
+      return Optional.of(NOT_INSTALLED);
+    }
   }
 
   @Override

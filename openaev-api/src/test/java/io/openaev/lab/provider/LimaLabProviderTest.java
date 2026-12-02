@@ -1,6 +1,8 @@
 package io.openaev.lab.provider;
 
+import static io.openaev.lab.provider.LimaLabProvider.AVAILABILITY_TIMEOUT;
 import static io.openaev.lab.provider.LimaLabProvider.CREATE_TIMEOUT;
+import static io.openaev.lab.provider.LimaLabProvider.NOT_INSTALLED;
 import static io.openaev.lab.provider.LimaLabProvider.RUN_TIMEOUT;
 import static io.openaev.lab.provider.LimaLabProvider.TEMPLATE;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -9,6 +11,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -135,6 +138,39 @@ class LimaLabProviderTest {
 
     // Assert
     assertThat(vms).containsExactly("lab-a1-1", "lab-b2-1");
+  }
+
+  @Nested
+  @DisplayName("Availability")
+  class Availability {
+
+    private static final List<String> VERSION = List.of("limactl", "--version");
+
+    @Test
+    @DisplayName("Lima found: available, and not checked again")
+    void given_limaInstalled_should_beAvailableAndCached() {
+      // Arrange
+      when(commandRunner.run(VERSION, "", AVAILABILITY_TIMEOUT))
+          .thenReturn(new CommandRunner.Result(0, "limactl version 2.3.0"));
+
+      // Act
+      provider.unavailableReason();
+
+      // Assert
+      assertThat(provider.unavailableReason()).isEmpty();
+      verify(commandRunner, times(1)).run(VERSION, "", AVAILABILITY_TIMEOUT);
+    }
+
+    @Test
+    @DisplayName("Lima missing: says how to install it")
+    void given_noLima_should_explainHowToInstallIt() {
+      // Arrange
+      when(commandRunner.run(VERSION, "", AVAILABILITY_TIMEOUT))
+          .thenThrow(new LabProviderException("Cannot run limactl"));
+
+      // Act & Assert
+      assertThat(provider.unavailableReason()).contains(NOT_INSTALLED);
+    }
   }
 
   @ParameterizedTest(name = "refuses \"{0}\"")

@@ -101,6 +101,12 @@ public class LabRunJob implements Job {
   }
 
   private void create(OpenRun run, TxCtx ctx) {
+    labProvider
+        .unavailableReason()
+        .ifPresent(
+            reason -> {
+              throw new IllegalStateException(reason);
+            });
     List<String> vms =
         tenantTx.execute(
             ctx, () -> labRunService.nameVms(run.tenantId(), run.id(), labProvider.platforms()));

@@ -35,6 +35,9 @@ public class LabRunMapper {
                         choice.busyAssetIds().contains(vm.getId())))
             .toList(),
         new LabDisposableOutput(
-            choice.disposablePlatforms(), choice.runningVms(), choice.maxVms()));
+            choice.disposablePlatforms(),
+            choice.runningVms(),
+            choice.maxVms(),
+            choice.unavailableReason()));
   }
 }

@@ -10,6 +10,7 @@ import static io.openaev.utils.fixtures.LabRunFixture.createDefaultLabRun;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
+import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -30,6 +31,7 @@ import io.openaev.database.model.lab.LabRunStatus;
 import io.openaev.database.repository.InjectRepository;
 import io.openaev.database.repository.LabRunRepository;
 import io.openaev.lab.LabAgentService;
+import io.openaev.lab.provider.LabProvider;
 import io.openaev.utils.fixtures.AgentFixture;
 import io.openaev.utils.fixtures.EndpointFixture;
 import io.openaev.utils.fixtures.InjectFixture;
@@ -42,6 +44,8 @@ import io.openaev.utils.fixtures.composers.InjectorContractComposer;
 import io.openaev.utils.fixtures.composers.LabRunComposer;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -50,6 +54,7 @@ import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
@@ -61,6 +66,7 @@ import org.springframework.transaction.annotation.Transactional;
 @DisplayName("Lab runs of an atomic testing")
 class LabRunApiTest extends IntegrationTest {
 
+  @MockitoBean private LabProvider labProvider;
   @Autowired private MockMvc mvc;
   @Autowired private ObjectMapper mapper;
   @Autowired private InjectComposer injectComposer;
@@ -80,6 +86,7 @@ class LabRunApiTest extends IntegrationTest {
     endpointComposer.reset();
     agentComposer.reset();
     labRunComposer.reset();
+    when(labProvider.platforms()).thenReturn(Set.of(Endpoint.PLATFORM_TYPE.Linux));
   }
 
   private Inject linuxAtomicTesting() {
@@ -192,7 +199,7 @@ class LabRunApiTest extends IntegrationTest {
           .node("lab_disposable")
           .isEqualTo(
               "{\"lab_disposable_platforms\":[\"Linux\"],\"lab_disposable_running_vms\":1,"
-                  + "\"lab_disposable_max_vms\":3}");
+                  + "\"lab_disposable_max_vms\":3,\"lab_disposable_unavailable_reason\":null}");
     }
   }
 
@@ -307,6 +314,30 @@ class LabRunApiTest extends IntegrationTest {
   @Nested
   @DisplayName("Refusals")
   class Refusals {
+
+    @Test
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+    @DisplayName("A machine that cannot create VMs says why, and refuses a dry run")
+    void given_aMachineWithoutLima_should_explainItAndRefuseADryRun() throws Exception {
+      // Arrange
+      Inject atomicTesting = linuxAtomicTesting();
+      when(labProvider.unavailableReason()).thenReturn(Optional.of("Lima is not installed"));
+      entityManager.flush();
+      entityManager.clear();
+
+      // Act & Assert
+      String response =
+          mvc.perform(get(LAB_VMS_URI, DEFAULT_TENANT_UUID, atomicTesting.getId()))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+      assertThatJson(response)
+          .node("lab_disposable.lab_disposable_unavailable_reason")
+          .isEqualTo("Lima is not installed");
+      createRun(atomicTesting, new LabRunCreateInput(DISPOSABLE_VMS, null, false))
+          .andExpect(status().isBadRequest());
+    }
 
     @Test
     @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
