@@ -25,6 +25,8 @@ import javax.net.ssl.SSLHandshakeException;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.hc.client5.http.ConnectTimeoutException;
 import org.springframework.dao.DataAccessException;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * Sends the implant through an EDR API in paced batches, one action at a time per device.
@@ -39,7 +41,7 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
   private static final Duration DEFAULT_BATCH_INTERVAL = Duration.ofSeconds(5);
   private static final Duration RETRY_DELAY = Duration.ofSeconds(30);
   private static final String NOT_SENT = "The payload could not be sent: ";
-  // Of a failure report the inject could not take yet.
+  // Of a failure report the database or the queue could not take.
   static final int MAX_ATTEMPTS = 15;
   static final int DEFAULT_BATCH_SIZE = 100;
 
@@ -128,7 +130,22 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
     sendInBatches(deliveries);
   }
 
+  // Inside the launch transaction, sends once it commits: the inject is PENDING by then.
   private void sendInBatches(List<Delivery<A>> deliveries) {
+    if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+      scheduleBatches(deliveries);
+      return;
+    }
+    TransactionSynchronizationManager.registerSynchronization(
+        new TransactionSynchronization() {
+          @Override
+          public void afterCommit() {
+            scheduleBatches(deliveries);
+          }
+        });
+  }
+
+  private void scheduleBatches(List<Delivery<A>> deliveries) {
     int size = effectiveBatchSize();
     for (int from = 0; from < deliveries.size(); from += size) {
       List<Delivery<A>> batch = deliveries.subList(from, Math.min(from + size, deliveries.size()));
@@ -245,7 +262,7 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
     delivery.target().ifPresent(target -> report(target, reason, 1));
   }
 
-  // A report that comes before the launch saved the inject as PENDING is refused: try again later.
+  // A database or queue failure may pass: try again later.
   private void report(Target target, String reason, int attempt) {
     try {
       executorService()
@@ -270,7 +287,7 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
     }
   }
 
-  // The inject is not PENDING yet, or the database or the queue failed for a moment.
+  // The database or the queue failed for a moment.
   private static boolean isTransient(RuntimeException e) {
     return e instanceof DataAccessException || e instanceof UncheckedIOException;
   }

@@ -52,6 +52,8 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 class BatchExecutorContextServiceTest {
 
@@ -174,6 +176,26 @@ class BatchExecutorContextServiceTest {
   }
 
   @Test
+  @DisplayName("Sends nothing before the launch transaction commits")
+  void given_launchInTransaction_should_sendAfterCommit() {
+    // Arrange
+    TransactionSynchronizationManager.initSynchronization();
+    try {
+      executor.dispatch(inject(), List.of(agentAction("device-1")));
+      await().during(Duration.ofMillis(100)).until(() -> executor.sent.isEmpty());
+
+      // Act
+      TransactionSynchronizationManager.getSynchronizations()
+          .forEach(TransactionSynchronization::afterCommit);
+    } finally {
+      TransactionSynchronizationManager.clearSynchronization();
+    }
+
+    // Assert
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1"));
+  }
+
+  @Test
   @DisplayName("Sends the next action of a device only once the EDR ended the previous one")
   void given_twoActionsOnOneDevice_should_sendOneAfterTheOther() {
     // Arrange
@@ -240,7 +262,7 @@ class BatchExecutorContextServiceTest {
 
   static Stream<Arguments> reportFailures() {
     return Stream.of(
-        Arguments.of("inject not pending yet", new DataIntegrityViolationException("x"), 2),
+        Arguments.of("database error", new DataIntegrityViolationException("x"), 2),
         Arguments.of("queue down", new UncheckedIOException(new IOException("x")), 2),
         Arguments.of("inject deleted", new ElementNotFoundException("x"), 1));
   }
