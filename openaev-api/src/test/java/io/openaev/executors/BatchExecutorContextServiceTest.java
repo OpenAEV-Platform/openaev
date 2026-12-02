@@ -173,6 +173,71 @@ class BatchExecutorContextServiceTest {
         .reportSendFailure(eq("tenant-1"), eq("inject-1"), eq("agent-device-1"), anyString());
   }
 
+  @Test
+  @DisplayName("Sends the next action of a device only once the EDR ended the previous one")
+  void given_twoActionsOnOneDevice_should_sendOneAfterTheOther() {
+    // Arrange
+    executor.followActions = true;
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1#a"), agentAction("device-1#b")));
+
+    // Assert
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#a"));
+    await().during(Duration.ofMillis(100)).until(() -> !executor.sent.contains("device-1#b"));
+    executor.finished.add("device-1#a");
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#b"));
+  }
+
+  @Test
+  @DisplayName("Sends to another device while an action still runs on the first one")
+  void given_actionsOnTwoDevices_should_sendBoth() {
+    // Arrange
+    executor.followActions = true;
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1#a"), agentAction("device-2#a")));
+
+    // Assert
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.size() == 2);
+  }
+
+  @Test
+  @DisplayName("Ends the agent in error when its action failed on the device, then sends the next")
+  void given_failedAction_should_reportAndSendNext() {
+    // Arrange
+    executor.followActions = true;
+    executor.failedActions.add("device-1#a");
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1#a"), agentAction("device-1#b")));
+
+    // Assert
+    ArgumentCaptor<String> reason = ArgumentCaptor.forClass(String.class);
+    verify(executor.executorService, timeout(5000))
+        .reportSendFailure(
+            eq("tenant-1"), eq("inject-1"), eq("agent-device-1#a"), reason.capture());
+    assertThat(reason.getValue()).contains("ended Failed");
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#b"));
+  }
+
+  @Test
+  @DisplayName("Frees a device whose action still runs at the deadline, without an error")
+  void given_actionStillRunningAtDeadline_should_sendNextWithoutError() {
+    // Arrange
+    executor.followActions = true;
+    executor.dispatch(inject(), List.of(agentAction("device-1#a")));
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#a"));
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1#b")));
+
+    // Assert
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#b"));
+    verify(executor.executorService, never())
+        .reportSendFailure(any(), any(), eq("agent-device-1#a"), any());
+  }
+
   static Stream<Arguments> reportFailures() {
     return Stream.of(
         Arguments.of("inject not pending yet", new DataIntegrityViolationException("x"), 2),
@@ -272,6 +337,10 @@ class BatchExecutorContextServiceTest {
   private static class FakeExecutor extends BatchExecutorContextService<String> {
 
     private Integer configuredBatchSize = 2;
+    // When true, the EDR runs each action until the test marks it finished or failed.
+    private boolean followActions;
+    private final Set<String> finished = ConcurrentHashMap.newKeySet();
+    private final Set<String> failedActions = ConcurrentHashMap.newKeySet();
 
     private final Map<String, Integer> busyLeft = new ConcurrentHashMap<>();
     private final Map<String, AtomicInteger> attempts = new ConcurrentHashMap<>();
@@ -305,12 +374,21 @@ class BatchExecutorContextServiceTest {
         throw new ExecutorBusyException("busy", "fake");
       }
       sent.add(device);
-      return Optional.empty();
+      return followActions ? Optional.of(device) : Optional.empty();
     }
 
     @Override
-    protected String agentReference(String device) {
-      return device;
+    protected boolean isFinished(String edrActionId) {
+      if (failedActions.contains(edrActionId)) {
+        throw new ExecutorRefusedException("ended Failed", edrActionId, "fake");
+      }
+      return finished.contains(edrActionId);
+    }
+
+    // "device-1#a" is the action "a" on the device "device-1".
+    @Override
+    protected String agentReference(String action) {
+      return action.split("#")[0];
     }
 
     @Override

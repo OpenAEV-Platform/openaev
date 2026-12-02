@@ -26,7 +26,6 @@ import io.openaev.service.AgentService;
 import io.openaev.service.AssetGroupService;
 import io.openaev.service.EndpointService;
 import io.openaev.service.connector_instances.ConnectorInstanceService;
-import io.openaev.service.settings.InjectExecutionThresholdService;
 import java.lang.reflect.InvocationTargetException;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -66,7 +65,6 @@ public class MdeExecutorIntegration extends Integration {
   private final BaseIntegrationConfigurationBuilder baseIntegrationConfigurationBuilder;
   private final OpenAEVConfig openAEVConfig;
   private final TenantScopedTransaction tenantTx;
-  private final InjectExecutionThresholdService injectExecutionThresholdService;
 
   public MdeExecutorIntegration(
       ConnectorInstance connectorInstance,
@@ -83,8 +81,7 @@ public class MdeExecutorIntegration extends Integration {
       BaseIntegrationConfigurationBuilder baseIntegrationConfigurationBuilder,
       HttpClientFactory httpClientFactory,
       OpenAEVConfig openAEVConfig,
-      TenantScopedTransaction tenantTx,
-      InjectExecutionThresholdService injectExecutionThresholdService) {
+      TenantScopedTransaction tenantTx) {
     super(componentRequestEngine, connectorInstance, connectorInstanceService, tenantId);
     this.taskScheduler = taskScheduler;
     this.endpointService = endpointService;
@@ -98,7 +95,6 @@ public class MdeExecutorIntegration extends Integration {
     this.baseIntegrationConfigurationBuilder = baseIntegrationConfigurationBuilder;
     this.openAEVConfig = openAEVConfig;
     this.tenantTx = tenantTx;
-    this.injectExecutionThresholdService = injectExecutionThresholdService;
 
     try {
       refresh();
@@ -149,8 +145,7 @@ public class MdeExecutorIntegration extends Integration {
             enterpriseEditionService,
             licenseCacheManager,
             executorService,
-            openAEVConfig,
-            injectExecutionThresholdService);
+            openAEVConfig);
     mdeExecutorService =
         new MdeExecutorService(
             executor,

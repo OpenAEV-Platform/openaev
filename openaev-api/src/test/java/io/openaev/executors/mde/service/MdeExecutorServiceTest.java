@@ -24,7 +24,6 @@ import io.openaev.executors.model.AgentRegisterInput;
 import io.openaev.service.AgentService;
 import io.openaev.service.AssetGroupService;
 import io.openaev.service.EndpointService;
-import io.openaev.service.settings.InjectExecutionThresholdService;
 import io.openaev.utils.fixtures.*;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -59,7 +58,6 @@ public class MdeExecutorServiceTest {
   @Mock private OpenAEVConfig openAEVConfig;
 
   @Mock private TenantScopedTransaction tenantTx;
-  @Mock private InjectExecutionThresholdService injectExecutionThresholdService;
 
   @InjectMocks private MdeExecutorService mdeExecutorService;
 

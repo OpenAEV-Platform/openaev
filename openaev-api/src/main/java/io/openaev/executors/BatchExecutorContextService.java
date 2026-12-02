@@ -241,18 +241,6 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
 
   // -- REPORT --
 
-  /** For a subclass that sends on its own schedule: ends the agent in error when nothing left. */
-  protected final void reportFailure(
-      String tenantId, String injectId, String agentId, RuntimeException failure) {
-    whyNothingWasSent(failure)
-        .ifPresent(reason -> reportFailure(tenantId, injectId, agentId, reason));
-  }
-
-  protected final void reportFailure(
-      String tenantId, String injectId, String agentId, String reason) {
-    report(new Target(tenantId, injectId, agentId), reason, 1);
-  }
-
   private void reportOn(Delivery<A> delivery, String reason) {
     delivery.target().ifPresent(target -> report(target, reason, 1));
   }
@@ -316,7 +304,7 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
 
   // -- SCHEDULER --
 
-  protected final void schedule(Runnable task, Duration delay) {
+  private void schedule(Runnable task, Duration delay) {
     scheduler.schedule(task, delay.toMillis(), TimeUnit.MILLISECONDS);
   }
 
