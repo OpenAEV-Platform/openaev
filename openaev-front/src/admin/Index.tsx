@@ -58,6 +58,7 @@ const AutonomousRun = lazy(() => import('./components/autonomous/AutonomousRun')
 const Endpoints = lazy(() => import('./components/assets/endpoints/Endpoints'));
 const AssetDetail = lazy(() => import('./components/assets/asset/AssetDetail'));
 const AssetGroups = lazy(() => import('./components/assets/asset_groups/AssetGroups'));
+const LabVms = lazy(() => import('./components/assets/vms/LabVms'));
 const AssetGroupDetail = lazy(() => import('./components/assets/asset_groups/AssetGroupDetail'));
 const SecurityPlatforms = lazy(() => import('./components/assets/security_platforms/SecurityPlatforms'));
 const SecurityPlatformDetail = lazy(() => import('./components/assets/security_platforms/SecurityPlatformDetail'));
@@ -425,6 +426,19 @@ const Index = () => {
                     subject: SUBJECTS.ASSETS,
                   }]}
                   Component={errorWrapper(Endpoints)()}
+                />
+              )}
+            />
+            {/* Hackathon mockup (disposable lab): Active at /admin/vms, Available at /admin/vms/available. */}
+            <Route
+              path="vms/*"
+              element={(
+                <ProtectedRoute
+                  checks={[{
+                    action: ACTIONS.ACCESS,
+                    subject: SUBJECTS.ASSETS,
+                  }]}
+                  Component={errorWrapper(LabVms)()}
                 />
               )}
             />
