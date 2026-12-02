@@ -72,17 +72,18 @@ public class AsmFinding implements TenantBase {
   @JsonProperty("asm_finding_severity")
   @NotNull
   @Queryable(filterable = true, sortable = true)
-  private SeverityEnum severity;
+  private AsmSeverity severity;
 
   @Column(name = "asm_finding_external_id")
   @JsonProperty("asm_finding_external_id")
   @Queryable(searchable = true, filterable = true)
   private String externalId;
 
+  @Enumerated(EnumType.STRING)
   @Column(name = "asm_finding_type")
   @JsonProperty("asm_finding_type")
   @Queryable(filterable = true)
-  private String type;
+  private AsmFindingType type;
 
   @ManyToOne
   @JoinColumn(name = "asm_finding_finding")
