@@ -154,7 +154,7 @@ class StreamApiDisconnectTest extends IntegrationTest {
 
     @Test
     @DisplayName("Opening more streams than the cap closes the whole oldest stream of the session")
-    void given_moreStreamsThanTheCap_should_closeTheOldest() {
+    void given_moreStreamsThanTheCap_should_closeTheOldest() throws InterruptedException {
       // Arrange
       String sessionId = "tabs-cap-" + System.nanoTime();
       AtomicBoolean oldestClosed = new AtomicBoolean();
@@ -169,7 +169,7 @@ class StreamApiDisconnectTest extends IntegrationTest {
       }
 
       // Assert
-      assertThat(oldestClosed).isTrue();
+      assertThat(waitFor(oldestClosed::get)).as("oldest stream closed").isTrue();
       assertThat(consumersOf(sessionId)).hasSize(StreamService.MAX_STREAMS_PER_SESSION);
       newer.forEach(Disposable::dispose);
       assertThat(consumersOf(sessionId)).isEmpty();
