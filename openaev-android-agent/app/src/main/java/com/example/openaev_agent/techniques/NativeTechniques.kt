@@ -14,7 +14,7 @@ object NativeTechniques {
 
   fun isMarker(decoded: String): Boolean = decoded.trimStart().startsWith(SCHEME)
 
-  fun run(context: Context, marker: String): ShellResult {
+  fun run(context: Context, marker: String, injectId: String, agentId: String): ShellResult {
     val start = System.nanoTime()
     val path = marker.trim().removePrefix(SCHEME).trim('/')
     val (output, exitCode) =
@@ -30,6 +30,7 @@ object NativeTechniques {
             "access/contacts" -> Access.contacts(context) to 0
             "access/sms" -> Access.sms(context) to 0
             "access/notifications" -> Access.notificationAccess(context) to 0
+            "detection/eicar" -> MalwareTest.dropEicar(context, injectId, agentId)
             else -> "Unknown technique marker: $SCHEME$path" to 2
           }
         } catch (e: Exception) {

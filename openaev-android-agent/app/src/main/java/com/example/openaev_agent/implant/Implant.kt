@@ -75,7 +75,7 @@ class Implant(private val context: Context, private val api: OpenAevApi) {
             // An oaev:// marker runs a native ATT&CK technique in-process; anything else is a shell
             // command.
             if (NativeTechniques.isMarker(decoded)) {
-                NativeTechniques.run(context, decoded)
+                NativeTechniques.run(context, decoded, injectId, agentId)
             } else {
                 val command = decoded.replace("#{location}", context.filesDir.absolutePath)
                 ShellRunner.run(command)
