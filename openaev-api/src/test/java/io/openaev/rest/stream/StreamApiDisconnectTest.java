@@ -13,6 +13,7 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.DisplayName;
@@ -50,6 +51,14 @@ class StreamApiDisconnectTest extends IntegrationTest {
     return (Map<String, Object>) ReflectionTestUtils.getField(streamService, "consumers");
   }
 
+  // Consumers are keyed per stream, by session id then a per-stream suffix.
+  private List<Object> consumersOf(String sessionId) {
+    return consumers().entrySet().stream()
+        .filter(entry -> entry.getKey().startsWith(sessionId + "/"))
+        .map(Map.Entry::getValue)
+        .toList();
+  }
+
   private static boolean waitFor(BooleanSupplier condition) throws InterruptedException {
     Instant deadline = Instant.now().plus(CLEANUP_TIMEOUT);
     while (Instant.now().isBefore(deadline)) {
@@ -75,13 +84,13 @@ class StreamApiDisconnectTest extends IntegrationTest {
                   streamService.makeDataFlux(sessionId, Tenant.DEFAULT_TENANT_UUID),
                   streamService.makePingFlux())
               .subscribe();
-      assertThat(consumers()).containsKey(sessionId);
+      assertThat(consumersOf(sessionId)).hasSize(1);
 
       // Act
       subscription.dispose();
 
       // Assert
-      assertThat(consumers()).doesNotContainKey(sessionId);
+      assertThat(consumersOf(sessionId)).isEmpty();
     }
 
     @Test
@@ -93,35 +102,33 @@ class StreamApiDisconnectTest extends IntegrationTest {
       streamService.makeDataFlux(sessionId, Tenant.DEFAULT_TENANT_UUID).subscribe();
       FluxSink<Object> sink =
           (FluxSink<Object>)
-              ReflectionTestUtils.invokeMethod(consumers().get(sessionId), "fluxSink");
+              ReflectionTestUtils.invokeMethod(consumersOf(sessionId).getFirst(), "fluxSink");
 
       // Act
       sink.complete();
 
       // Assert
-      assertThat(consumers()).doesNotContainKey(sessionId);
+      assertThat(consumersOf(sessionId)).isEmpty();
     }
 
     @Test
-    @DisplayName("Closing an old stream keeps the newer consumer of the same session")
-    void given_reconnectOnSameSession_should_keepNewerConsumer() {
+    @DisplayName("Closing one stream of a session keeps its other streams")
+    void given_twoStreamsOfOneSession_should_keepTheOtherWhenOneCloses() {
       // Arrange
-      String sessionId = "reconnect-" + System.nanoTime();
-      Disposable oldStream =
+      String sessionId = "tabs-" + System.nanoTime();
+      Disposable firstTab =
           streamService.makeDataFlux(sessionId, Tenant.DEFAULT_TENANT_UUID).subscribe();
-      Object oldConsumer = consumers().get(sessionId);
-      Disposable newStream =
+      Disposable secondTab =
           streamService.makeDataFlux(sessionId, Tenant.DEFAULT_TENANT_UUID).subscribe();
-      Object newConsumer = consumers().get(sessionId);
-      assertThat(newConsumer).isNotSameAs(oldConsumer);
+      assertThat(consumersOf(sessionId)).hasSize(2);
 
       // Act
-      oldStream.dispose();
+      firstTab.dispose();
 
       // Assert
-      assertThat(consumers().get(sessionId)).isSameAs(newConsumer);
-      newStream.dispose();
-      assertThat(consumers()).doesNotContainKey(sessionId);
+      assertThat(consumersOf(sessionId)).hasSize(1);
+      secondTab.dispose();
+      assertThat(consumersOf(sessionId)).isEmpty();
     }
   }
 

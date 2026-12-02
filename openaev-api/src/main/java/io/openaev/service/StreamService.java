@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
@@ -720,16 +721,18 @@ public class StreamService {
     return Flux.create(
         fluxSinkConsumer -> {
           StreamConsumer consumer = new StreamConsumer(currentUser(), tenantId, fluxSinkConsumer);
-          consumers.put(sessionId, consumer);
+          // One key per stream, not per session: the tabs of a browser share one session cookie,
+          // and a stream keyed by session alone would replace the one another tab still reads.
+          String key = sessionId + "/" + UUID.randomUUID();
+          consumers.put(key, consumer);
           // The stream never ends on its own: a client leaving cancels it instead of terminating
           // it, so the cleanup must run on dispose (cancel, complete or error).
-          fluxSinkConsumer.onDispose(() -> removeConsumer(sessionId, consumer));
+          fluxSinkConsumer.onDispose(() -> removeConsumer(key, consumer));
         });
   }
 
-  private void removeConsumer(String sessionId, StreamConsumer consumer) {
-    // Conditional remove: a reconnect on the same session may already have replaced it.
-    if (!consumers.remove(sessionId, consumer)) {
+  private void removeConsumer(String key, StreamConsumer consumer) {
+    if (!consumers.remove(key, consumer)) {
       return;
     }
     // Drop the cached user once the principal has no stream left open.
