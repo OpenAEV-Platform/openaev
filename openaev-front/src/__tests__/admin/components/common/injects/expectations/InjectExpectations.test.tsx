@@ -169,7 +169,8 @@ describe('InjectExpectations', () => {
     });
 
     it('keeps filtering by type when the contract declares a single definition of it', () => {
-      // A renamed Detection still counts as the contract Detection
+      // Arrange - a renamed Detection still counts as the contract Detection
+      // Act
       renderInjectExpectations({
         expectationDatas: [{
           ...SINGLE_SELECT_DETECTION,
@@ -178,6 +179,7 @@ describe('InjectExpectations', () => {
         availableExpectations: [SINGLE_SELECT_DETECTION],
       });
 
+      // Assert
       expect(screen.queryByText('Add expectations')).toBeNull();
     });
 
@@ -219,25 +221,44 @@ describe('InjectExpectations', () => {
 
   describe('several single-select definitions of one type (phishing steps)', () => {
     it('offers a removed step again while another step of the same type remains', () => {
+      // Arrange - Act
       renderInjectExpectations({
         expectationDatas: [SINGLE_SELECT_DETECTION, SINGLE_SELECT_PREVENTION, EMAIL_NOT_OPENED, CREDENTIALS_NOT_SUBMITTED],
         availableExpectations: PHISHING_CONTRACT,
       });
 
+      // Assert
       expect(screen.getByText('Add expectations')).toBeDefined();
     });
 
     it('hides the button once every step is back on the inject', () => {
+      // Arrange - Act
       renderInjectExpectations({
         expectationDatas: PHISHING_CONTRACT,
         availableExpectations: PHISHING_CONTRACT,
       });
 
+      // Assert
       expect(screen.queryByText('Add expectations')).toBeNull();
     });
 
+    it('names the step in the type list when it is the only one missing', async () => {
+      // Arrange
+      renderInjectExpectations({
+        expectationDatas: [SINGLE_SELECT_DETECTION, SINGLE_SELECT_PREVENTION, EMAIL_NOT_OPENED, CREDENTIALS_NOT_SUBMITTED],
+        availableExpectations: PHISHING_CONTRACT,
+      });
+
+      // Act
+      fireEvent.click(screen.getByText('Add expectations'));
+      fireEvent.click((await screen.findAllByRole('combobox'))[0]);
+
+      // Assert
+      expect(await screen.findByRole('option', { name: /- Link not clicked$/ })).toBeDefined();
+    });
+
     it('re-adds the chosen step with its name, description and order', async () => {
-      // Every step removed: the Manual type is offered, but not only as its first step
+      // Arrange - every step removed: the Manual type is offered, but not only as its first step
       const handleExpectations = vi.fn();
       renderInjectExpectations({
         expectationDatas: [SINGLE_SELECT_PREVENTION],
@@ -245,12 +266,14 @@ describe('InjectExpectations', () => {
         handleExpectations,
       });
 
+      // Act
       fireEvent.click(screen.getByText('Add expectations'));
       fireEvent.click((await screen.findAllByRole('combobox'))[0]);
       fireEvent.click(await screen.findByRole('option', { name: /Link not clicked/ }));
       await waitFor(() => expect(screen.getByDisplayValue('Link not clicked')).toBeDefined());
       fireEvent.click(screen.getByRole('button', { name: 'Create' }));
 
+      // Assert
       await waitFor(() => expect(handleExpectations).toHaveBeenCalledTimes(1));
       const added = handleExpectations.mock.calls[0][0].at(-1) as ExpectationInput;
       expect(added).toMatchObject({

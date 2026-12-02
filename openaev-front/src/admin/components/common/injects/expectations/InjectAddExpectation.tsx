@@ -21,6 +21,7 @@ const useStyles = makeStyles()(theme => ({
 
 interface InjectAddExpectationProps {
   availableExpectations: ExpectationInput[];
+  contractExpectations: ExpectationInput[];
   handleAddExpectation: (data: ExpectationInput) => void;
   disabled?: boolean;
   inline?: boolean;
@@ -28,6 +29,7 @@ interface InjectAddExpectationProps {
 
 const InjectAddExpectation: FunctionComponent<InjectAddExpectationProps> = ({
   availableExpectations,
+  contractExpectations,
   handleAddExpectation,
   disabled,
   inline = false,
@@ -86,6 +88,7 @@ const InjectAddExpectation: FunctionComponent<InjectAddExpectationProps> = ({
       >
         <ExpectationFormCreate
           availableExpectations={availableExpectations}
+          contractExpectations={contractExpectations}
           onSubmit={onSubmit}
           handleClose={handleClose}
         />

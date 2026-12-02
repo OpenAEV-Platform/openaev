@@ -138,6 +138,7 @@ const InjectExpectations: FunctionComponent<InjectExpectationsProps> = ({
               disabled={readOnly}
               handleAddExpectation={handleAddExpectation}
               availableExpectations={addableAvailableExpectations}
+              contractExpectations={availableExpectations}
               inline
             />
           )}
@@ -212,6 +213,7 @@ const InjectExpectations: FunctionComponent<InjectExpectationsProps> = ({
           disabled={readOnly}
           handleAddExpectation={handleAddExpectation}
           availableExpectations={addableAvailableExpectations}
+          contractExpectations={availableExpectations}
         />
       )}
     </>

@@ -45,12 +45,15 @@ const useStyles = makeStyles()(theme => ({
 
 interface Props {
   availableExpectations: ExpectationInput[];
+  // The whole contract list: tells whether it declares a type several times, even when one of them is left to add.
+  contractExpectations: ExpectationInput[];
   onSubmit: SubmitHandler<ExpectationInputForm>;
   handleClose: () => void;
 }
 
 const ExpectationFormCreate: FunctionComponent<Props> = ({
   availableExpectations = [],
+  contractExpectations,
   onSubmit,
   handleClose,
 }) => {
@@ -60,13 +63,17 @@ const ExpectationFormCreate: FunctionComponent<Props> = ({
   const { settings }: { settings: PlatformSettings } = useHelper((helper: LoggedHelper) => ({ settings: helper.getPlatformSettings() }));
   // One choice per type, pre-filled from its definition, or one per definition when the contract declares
   // several of a type (e.g. the phishing steps), so the exact one is re-added.
-  const choices = availableExpectations.filter((e, idx) => hasSeveralDefinitions(availableExpectations, e.expectation_type)
+  const choices = availableExpectations.filter((e, idx) => hasSeveralDefinitions(contractExpectations, e.expectation_type)
     || availableExpectations.findIndex(other => other.expectation_type === e.expectation_type) === idx);
-  const choiceLabel = (choice: ExpectationInput) => (hasSeveralDefinitions(availableExpectations, choice.expectation_type)
+  const choiceLabel = (choice: ExpectationInput) => (hasSeveralDefinitions(contractExpectations, choice.expectation_type)
     ? `${t(choice.expectation_type)} - ${choice.expectation_name}`
     : t(choice.expectation_type));
+  // A choice is kept by its type and name (as isSameDefinition), not its position: the list shrinks as soon as
+  // the chosen definition is added, while the dialog is still closing.
+  const choiceKey = (choice: ExpectationInput) => `${choice.expectation_type}-${choice.expectation_name}`;
   const initialType = choices[0]?.expectation_type ?? 'MANUAL';
-  const [choiceIndex, setChoiceIndex] = useState(0);
+  const [selectedKey, setSelectedKey] = useState(choices[0] ? choiceKey(choices[0]) : '');
+  const selectedChoice = choices.find(choice => choiceKey(choice) === selectedKey);
 
   const expectationExpirationTime = useExpectationExpirationTime(initialType);
 
@@ -133,10 +140,11 @@ const ExpectationFormCreate: FunctionComponent<Props> = ({
   };
 
   useEffect(() => {
-    if (watchType) {
-      reset(computeValues(choices[choiceIndex]));
+    // Once added, the chosen definition leaves the list: keep the submitted values while the dialog closes.
+    if (watchType && selectedChoice) {
+      reset(computeValues(selectedChoice));
     }
-  }, [watchType, choiceIndex, reset, availableExpectations]);
+  }, [watchType, selectedKey, reset, availableExpectations]);
 
   useEffect(() => {
     if (!watchType && initialType) {
@@ -148,12 +156,14 @@ const ExpectationFormCreate: FunctionComponent<Props> = ({
     <form noValidate id="expectationForm" onSubmit={handleSubmitWithoutPropagation}>
       <div>
         <Select
-          value={String(choiceIndex)}
+          value={selectedKey}
           onValueChange={(next) => {
-            // The options are built from choices, so the value is always one of their indexes.
-            const nextIndex = Number(next);
-            setChoiceIndex(nextIndex);
-            setValue('expectation_type', choices[nextIndex].expectation_type, { shouldValidate: true });
+            // The options are built from choices, so the value is always the key of one of them.
+            const nextChoice = choices.find(choice => choiceKey(choice) === next);
+            if (nextChoice) {
+              setSelectedKey(choiceKey(nextChoice));
+              setValue('expectation_type', nextChoice.expectation_type, { shouldValidate: true });
+            }
           }}
           error={!!errors.expectation_type}
         >
@@ -162,7 +172,7 @@ const ExpectationFormCreate: FunctionComponent<Props> = ({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {choices.map((choice, idx) => (<SelectItem key={`${choice.expectation_type}-${choice.expectation_name}`} value={String(idx)}>{choiceLabel(choice)}</SelectItem>))}
+            {choices.map(choice => (<SelectItem key={choiceKey(choice)} value={choiceKey(choice)}>{choiceLabel(choice)}</SelectItem>))}
           </SelectContent>
         </Select>
       </div>
