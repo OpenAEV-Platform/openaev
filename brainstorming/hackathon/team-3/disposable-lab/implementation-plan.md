@@ -23,14 +23,14 @@ stores the one picked on the atomic testing it runs:
 | `DISPOSABLE_VMS` | Run on disposable on-the-fly VMs | VMs created for this run | Created on the spot, deleted at the end, endpoints and traces kept (`lab.sh`) |
 
 **Dry run means `DISPOSABLE_VMS`**, and only that mode. `LAB_VMS` is a lab run: like a dry run, it runs a copy
-of the atomic testing, marked, whose results are never read as results on the real fleet (tech design §5.6),
+of the atomic testing, marked, whose results are never read as results on the real fleet (tech design §5.7),
 but it is not called a dry run.
 
 ## From `lab.sh` to Java
 
 | `lab.sh` step | In the backend | Chunk |
 |---|---|---|
-| `check`: tools, platform URL the VMs use | Startup check: `openaev.lab.enable` and an `openaev.agent-url` that is not `localhost` | Chunk 2 |
+| `check`: tools, platform URL the VMs use | Startup check: the `LAB` feature flag and an `openaev.agent-url` that is not `localhost` | Chunk 2 |
 | `create`: quota, N VMs in parallel, hostname `lab-<run>-<n>` | `LabProvider.create`, Lima implementation, quota on `openaev.lab.max-vms` | Chunk 2 |
 | `install`: the platform's Linux installer, run as root | The installer the platform already generates (it uses `openaev.agent-url`), passed to `LabProvider.run` | Chunk 3 |
 | `wait`: one endpoint with an active agent per VM, tag `lab` | Lab run job: polls the endpoints registered with the lab's hostnames | Chunk 3 |
@@ -46,7 +46,8 @@ but it is not called a dry run.
 | D1 | Tech design, iterations 1 to 3 | all | `tech-design.md` | — | DONE |
 | D2 | Demo script `lab.sh` | US1 | The whole loop through today's API, verified on Lima (2 VMs, agents, dry-run copy, destroy) | — | DONE |
 | **Chunk 0** | **Demo script of the dry-run feature** | US1, US2, US3 | [`demo/dry-run-demo.md`](./demo/dry-run-demo.md): the demo of the Java feature, step by step in the UI, and the shared contracts: it fixes the scope of the iteration | D2 | IN PROGRESS (kickoff questions open) |
-| Chunk 1 | Model | US1, US2, US3 | Run mode on the atomic testing (default `REAL_ASSETS`), a tenant-scoped lab run (status, VMs, endpoints, the copy it runs), migration | Chunk 0 | TODO |
+| Chunk 1 | Model | US1, US2, US3 | `LabRun`: mode, status, VMs, lab endpoints, the copy it runs (tech design §5.2); migration; repository and its test (6 tests pass) | Chunk 0 | DONE (to commit) |
+| **Chunk 1b** | **Feature flag `LAB`** | all | `PreviewFeature.LAB`, off by default: every chunk puts its code behind it | — | TODO |
 | Chunk 2 | Lab provider | US1 | `LabProvider` (create, run, delete, list), Lima implementation, configuration and startup check | Chunk 0 | TODO |
 | Chunk 3 | Agent install and wait | US1 | Installer run in each VM; lab endpoints found, tagged `lab`, timeout | Chunk 2 (interface only) | TODO |
 | Chunk 4 | Lab run job | US1, US3 | The state machine of a disposable run: quota, create, install, wait, launch the copy, watch it, destroy; orphan VMs deleted at startup | Chunk 1, Chunk 2, Chunk 3 | TODO |
@@ -71,22 +72,41 @@ Written before any code, with the PO: each step of the demo is a scope decision.
 
 ### Chunk 1: model
 
-- Run mode enum on the inject, `REAL_ASSETS` by default: existing atomic testings and every other launch path
-  keep their behavior.
+- Run mode enum (`REAL_ASSETS`, `LAB_VMS`, `DISPOSABLE_VMS`), stored on the lab run only (decision 6):
+  nothing changes on `injects`, and an atomic testing that no lab run points at runs on its real assets.
 - Lab run, tenant-scoped (`TenantBase`): status (`CREATING`, `INSTALLING`, `WAITING_AGENTS`, `RUNNING`,
   `DESTROYING`, `DONE`, `FAILED`), its VM names, its endpoints, the copy it runs, its error. US3 reads it to
   show what uses the quota. A `LAB_VMS` run is a lab run too (no create or destroy step): Chunk 5 reads the open
   ones to keep a lab VM to one run at a time.
 - Migration through the `add-migration` skill.
 
+### Chunk 1b: feature flag `LAB`
+
+All the disposable lab code is behind one preview feature, off by default, the way `CATALOG` and `MARKING`
+are. It is also the only switch: no separate `openaev.lab.enable`.
+
+- `PreviewFeature.LAB` (`"LAB"`), switched on with `openaev.enabled-dev-features=LAB`
+  (`application-dev.properties` for the demo). Front types regenerated (`yarn generate-types-from-api`).
+- What each chunk puts behind it:
+
+  | Chunk | While `LAB` is off |
+  |---|---|
+  | 1, model | Nothing to guard: the migration always runs, nothing reads `lab_runs` |
+  | 2, 3, 4, provider and job | No startup check of the provider, the lab run job does nothing (`PreviewFeatureService.isFeatureEnabled`, never a Spring `@Conditional`) |
+  | 5, API | New controllers (lab VMs of an atomic testing) carry `@RequirePreviewFeature(PreviewFeature.LAB)`: 404. Launch and relaunch keep their routes: a body with a lab run mode answers 404, no body works as today |
+  | 6, 7, front | `isFeatureEnabled('LAB')`: today's launch dialog, no `lab` chip, no dry-run mark |
+  | 9 to 16, iteration 2 | Assets > VMs, the catalog API, Install and Remove: same rules |
+
+- Each chunk tests its off path: a lab run mode refused, the new routes answer 404.
+- The GitHub issues carry the `feature-flag` label (the `split-tasks` skill asks for it).
+- Removing the flag once the feature ships: delete the enum value and every check, in one PR.
+
 ### Chunk 2: lab provider
 
 - `LabProvider`: `create(names)`, `run(name, script)` as root, `delete(name)`, `list(prefix)`.
 - Lima implementation through the `limactl` command, VMs created in parallel, from the cloud image, never
   cloned (tech design §4.1).
-- `openaev.lab.enable` (off by default), `openaev.lab.provider=lima`, `openaev.lab.max-vms=3`,
-  `openaev.lab.vms-per-run=2`; refuses to start
-  when `openaev.agent-url` is empty or `localhost` (found with `lab.sh`: the implant downloads from it).
+- Switched on by the `LAB` feature flag (Chunk 1b), `openaev.lab.provider=lima`, `openaev.lab.max-vms=3`; refuses to start when `openaev.agent-url` is empty or `localhost` (found with `lab.sh`: the implant downloads from it).
 - Unit tests on a fake process runner.
 
 ### Chunk 3: agent install and wait
@@ -101,10 +121,12 @@ Written before any code, with the PO: each step of the demo is a scope decision.
 ### Chunk 4: lab run job
 
 - A scheduled job, tenant-scoped like `AgentInactivityMonitorJob`, moves each lab run one step forward.
+- Create: **one VM per platform of the payload** the provider supports (Linux in iteration 1), in the
+  host's architecture (decision 5).
 - Launch: the copy of the atomic testing, as relaunch builds it, targets the lab endpoints only, carries the
   run mode, and is launched.
 - End: when the copy reaches a terminal status (or a timeout), destroy: tag `lab-destroyed`, agents
-  `INACTIVE` (tech design §5.5), `LabProvider.delete`. Endpoints are never deleted.
+  `INACTIVE` (tech design §5.6), `LabProvider.delete`. Endpoints are never deleted.
 - At startup: `LabProvider.list("lab-")` against the open lab runs, orphan VMs deleted.
 
 ### Chunk 5: launch API
@@ -120,6 +142,8 @@ Written before any code, with the PO: each step of the demo is a scope decision.
 - Lab VMs for a payload: endpoints tagged `lab`, filtered on its platforms and architecture, with the quota
   used and left.
 - Quota full: an error listing the lab runs in progress (US3).
+- No platform of the payload the provider can create (Windows, macOS in iteration 1): refused, with the
+  platforms it supports.
 
 ### Chunk 6: launch dialog
 
@@ -135,7 +159,7 @@ Written before any code, with the PO: each step of the demo is a scope decision.
 
 ## Parallel work (iteration 1)
 
-- **Day one**: Chunk 0 in the morning (PO with both devs, contracts agreed), then Chunk 1, Chunk 2 and Chunk 7 start together.
+- **Day one**: Chunk 1b first (a few lines, every chunk builds on it), Chunk 0 in the morning (PO with both devs, contracts agreed), then Chunk 1, Chunk 2 and Chunk 7 start together.
 - **Dev A**: Chunk 2, then Chunk 3, then the provider side of Chunk 4.
 - **Dev B**: Chunk 1, then Chunk 5, then the orchestration of Chunk 4.
 - **Front (either dev, or the PO with Claude Code)**: Chunk 6 against the Chunk 5 contract from Chunk 0, then Chunk 7.
@@ -148,6 +172,7 @@ Written before any code, with the PO: each step of the demo is a scope decision.
 - **US4, lab findings apart**: findings are being refactored (#9679, #9680, label
   `refactoring-in-progress`): to agree with the owners of that refactor before any change.
 - **US5, US6**: draft payloads on a lab, automatic safety assessment.
+- **Number of VMs chosen by the user** for a dry run (decision 5).
 - **US7, VM catalog**: iteration 2.
 - **Other launch points**: scenarios, simulations, injects in a simulation, scheduling.
 - **Windows hosts (Multipass), Windows and macOS guests, cloud VMs**: iterations 2 and 3.
@@ -160,6 +185,9 @@ Written before any code, with the PO: each step of the demo is a scope decision.
 | 2 | Relaunch in a lab mode | Deletes the previous results, like relaunch today. POC scope: a later iteration keeps the real run's results |
 | 3 | Two runs on the same lab VM at once | Not allowed: one run at a time per lab VM (Chunk 5) |
 | 4 | Which token installs the agent in a lab VM | The tenant's OpenAEV agent service account, as the platform's installer already does; never the launching user's token (Chunk 3) |
+| 5 | How many VMs a dry run creates | One per platform of the payload, by default. The user choosing it comes later |
+| 6 | Where the run mode lives | On the lab run only: no column on `injects`, a large table; no lab run = real assets |
+| 7 | Feature flag | Everything behind `LAB` (Chunk 1b), off by default |
 
 ## Iteration 2: XTM Composer and the VM catalog
 

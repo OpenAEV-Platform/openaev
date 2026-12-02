@@ -50,13 +50,14 @@ The hackathon delivers iteration 1. Iterations 2 and 3 are the path to a product
 | | **Iteration 1 — dev mode** (the hackathon, §5) | **Iteration 2 — XTM Composer catalog** (§6) | **Iteration 3 — cloud VMs, GOAD lab v3** (§7) |
 |---|---|---|---|
 | **Where the platform runs** | Dev mode: the backend on the developer's machine (IDE or `mvn`) | Any: Docker, Kubernetes, SaaS | Any |
-| **Who creates the VMs** | A built-in injector in `openaev-api`, off by default | The "Disposable lab" injector, a container from the catalog, deployed by XTM Composer | The same injector, with cloud providers |
+| **Switched on by** | The `LAB` feature flag, off by default (`openaev.enabled-dev-features=LAB`) | The same flag, and the catalog entry deployed | The same flag, removed once the feature ships |
+| **Who creates the VMs** | A built-in injector in `openaev-api` | The "Disposable lab" injector, a container from the catalog, deployed by XTM Composer | The same injector, with cloud providers |
 | **Where the VMs run** | The developer's machine: Lima (macOS, Linux hosts), Multipass (Windows hosts) | The machine where XTM Composer runs the injector container | A cloud account (Azure first), in an isolated network per lab |
 | **Guest OS** | Linux (Ubuntu 24.04) | Linux | Linux, Windows; GOAD-Light (AD) from the v3 golden snapshots |
 | **Cloud credentials in the platform** | None needed | None: the injector's configuration, held by XTM Composer | None |
 | **Entry point** | Two injects in a scenario: "Create lab", "Destroy lab" | Same | Same, then a "Test in a lab" button on atomic testings |
 | **Quota and TTL** | Maximum lab VMs on the machine (configuration) | Per injector instance | Per user and per tenant, TTL, budget |
-| **Marked as a dry run** (§5.6) | Tags `dry-run` and `lab`, set by "Create lab" | Same | A first-class flag, excluded from dashboards and coverage, with a targeting guard |
+| **Marked as a dry run** (§5.7) | Tags `dry-run` and `lab`, set by "Create lab" | Same | A first-class flag, excluded from dashboards and coverage, with a targeting guard |
 
 **Why an injector**: a lab step becomes an inject, so a scenario chains *create the lab → run the test →
 destroy the lab* with the existing inject dependencies, and the results land where they always do. The
@@ -68,11 +69,11 @@ gains providers (3).
 
 | Step | What happens | Exists today? |
 |---|---|---|
-| 1. Start the VMs | Create N Linux VMs on the developer's machine | No: new, the injector's provider (§5.3) |
+| 1. Start the VMs | Create N Linux VMs on the developer's machine | No: new, the injector's provider (§5.4) |
 | 2. Install and register the agent | Run the platform's Linux service installer in each VM | Yes: `/agent/installer/openaev/linux/service` (tested from a Lima VM) |
 | 3. Target the lab | An asset group that holds exactly the lab's endpoints | Yes: dynamic asset groups (`asset_hostname starts_with`, `asset_tags`) |
 | 4. Run the test, give results | A test inject targets the asset group | Yes: scenario injects, results, expectations |
-| 5. Clean up | Delete the VMs, keep the results | Half: VM deletion is new; never delete the endpoints (§5.5) |
+| 5. Clean up | Delete the VMs, keep the results | Half: VM deletion is new; never delete the endpoints (§5.6) |
 | 6. Quota | Limit the number of lab VMs | No: a configuration value checked by "Create lab" |
 
 ## 4. Where the VMs run (iteration 1)
@@ -171,7 +172,84 @@ flowchart LR
     SC["Scenario:<br/>1. Create lab<br/>2. Test inject on 'Lab demo'<br/>3. Destroy lab"] --> INJ
 ```
 
-### 5.2 The injector
+### 5.2 Data model
+
+One new tenant-scoped entity, `LabRun` (tables `lab_runs` and `lab_runs_assets`, migration
+`V6_20261202090000000__Add_lab_runs`). Nothing changes on `injects`, `assets` or `agents`: an atomic testing
+runs on its real assets unless a lab run points at it.
+
+```mermaid
+classDiagram
+    direction LR
+    class LabRun {
+        <<TenantBase, Auditable>>
+        String id
+        LabRunMode mode
+        LabRunStatus status
+        String provider
+        String[] vms
+        String error
+        Instant createdAt
+        Instant updatedAt
+        Instant endedAt
+    }
+    class LabRunMode {
+        <<enumeration>>
+        REAL_ASSETS
+        LAB_VMS
+        DISPOSABLE_VMS
+    }
+    class LabRunStatus {
+        <<enumeration>>
+        CREATING
+        INSTALLING
+        WAITING_AGENTS
+        RUNNING
+        DESTROYING
+        DONE
+        FAILED
+    }
+    class Inject {
+        User launchedBy
+    }
+    class Endpoint {
+        String hostname
+    }
+    class Agent {
+        AgentStatus status
+    }
+    class Tag {
+        String name
+    }
+    class Tenant
+    LabRun --> "1" Tenant : tenant_id
+    LabRun --> "0..1" Inject : lab_run_inject, the copy that runs
+    LabRun --> "*" Asset : lab_runs_assets, the lab endpoints
+    LabRun ..> LabRunMode
+    LabRun ..> LabRunStatus
+    Asset <|-- Endpoint
+    Asset --> "*" Agent : ACTIVE, INACTIVE once destroyed
+    Asset --> "*" Tag : lab, lab-destroyed
+```
+
+| Field | Rule |
+|---|---|
+| `mode` | `LAB_VMS` or `DISPOSABLE_VMS` (the dry run). `REAL_ASSETS` is never stored: it is the absence of a lab run |
+| `status` | `CREATING` to `DESTROYING` are the open steps (`LabRunStatus.OPEN`): an open run counts in the quota and holds its lab endpoints, one run per lab VM. A `LAB_VMS` run goes from `RUNNING` to `DONE` |
+| `inject` | The copy of the atomic testing that runs; the original is never retargeted. Who launched it is the copy's `inject_launched_by`. `ON DELETE SET NULL` |
+| `vms` | The VMs the provider created, one per platform of the payload; their names are their hostnames, `lab-<run>-<n>` |
+| `assets` | The lab endpoints the copy targets. Never deleted (§5.6): tagged `lab`, then `lab-destroyed`, their agents set `INACTIVE` |
+| `tenant` | Reads are gated by the statement inspector (`TxCtx`); `lab_runs_assets` has no `tenant_id`, as `injects_assets` |
+
+`LabRunRepository` declares only what the chunks use:
+
+| Query | Used by |
+|---|---|
+| `findByTenantIdAndStatusIn(tenant, OPEN)` | The quota (Chunk 5) and the lab run job (Chunk 4) |
+| `findByTenantIdAndStatusInAndAssetIdIn(tenant, OPEN, endpoints)` | A lab VM held by another run is refused (Chunk 5) |
+| `findByTenantIdAndInjectId(tenant, inject)` | The run mode of an atomic testing and its dry-run mark (Chunks 5, 7) |
+
+### 5.3 The injector
 
 A built-in injector like `injectors/ovh/` (contract + executor) and `integration/impl/injectors/ovh/`
 (integration, factory, configuration):
@@ -179,10 +257,12 @@ A built-in injector like `injectors/ovh/` (contract + executor) and `integration
 - **Contracts**, with no target, like the Manual injector:
   - **Create lab**: lab name (`demo`), number of VMs (1–3), template (`ubuntu-24.04` only in the POC).
   - **Destroy lab**: lab name.
-- **Configuration** (`application.properties`, off by default, like `ovh.sms.enable`):
-  `openaev.lab.enable=false`, `openaev.lab.provider=lima|multipass`, `openaev.lab.max-vms=3`. The backend's
-  URL as the VMs see it is the existing `openaev.agent-url` (§4): the injector refuses to start a lab when it
-  is unset or `localhost`.
+- **Behind the `LAB` feature flag** (`PreviewFeature.LAB`, off by default, like `CATALOG`), the only switch:
+  while it is off, no provider check at startup, no lab run, the new routes answer 404 and the front shows
+  today's screens (implementation plan, Chunk 1b).
+- **Configuration** (`application.properties`): `openaev.lab.provider=lima|multipass`, `openaev.lab.max-vms=3`.
+  The backend's URL as the VMs see it is the existing `openaev.agent-url` (§4): the injector refuses to
+  start a lab when it is unset or `localhost`.
 - **Never enabled outside dev mode**: the executor runs commands on the backend's host. It is a POC switch,
   not a shipped feature.
 
@@ -193,7 +273,7 @@ A built-in injector like `injectors/ovh/` (contract + executor) and `integration
 2. Create or reuse the **dynamic asset group** `Lab <name>`, rule:
    `asset_hostname starts_with "lab-<name>-"` **and** `asset_tags not contains "lab-destroyed"`. The new
    endpoints join it when they register; endpoints of a previous run of the same lab are tagged
-   `lab-destroyed` (§5.5) and drop out.
+   `lab-destroyed` (§5.6) and drop out.
 3. Return `new ExecutionProcess(true)`: the inject goes to `PENDING` (`InjectStatusService.fromExecution`),
    and the provisioning runs on a background thread. Creating VMs takes minutes: never inside a transaction
    or on the execution thread.
@@ -207,7 +287,7 @@ A built-in injector like `injectors/ovh/` (contract + executor) and `integration
 **Destroy lab** execution: tag the lab's endpoints `lab-destroyed` (`PUT /api/assets/bulk`,
 `asset_tags_to_add`), then delete the VMs with the provider.
 
-### 5.3 The provider
+### 5.4 The provider
 
 One Java interface, two implementations calling the CLI with `ProcessBuilder`:
 
@@ -223,7 +303,7 @@ interface LabProvider {
 `LimaLabProvider` and `MultipassLabProvider`. The same four operations move to the catalog injector in
 iteration 2 (§6), and cloud providers implement them in iteration 3 (§7).
 
-### 5.4 The scenario
+### 5.5 The scenario
 
 The PO builds it once; it is the demo:
 
@@ -238,7 +318,7 @@ with the same rule. Its membership is evaluated when inject 2 runs, so it holds 
 run. Which dependency condition fits an asynchronous inject that goes `PENDING` then `SUCCESS` is to check on
 day 1 (otherwise: a delay of 5 minutes).
 
-### 5.5 Never delete the lab's endpoints
+### 5.6 Never delete the lab's endpoints
 
 `injects_assets`, `injects_expectations`, the expectation traces and `agents` reference `assets` with
 `ON DELETE CASCADE`: deleting the endpoints erases the test's results. "Destroy lab" tags them
@@ -262,7 +342,7 @@ not hang.
 - **No API sets an agent's status today**: the demo script writes it in the dev database. Iteration 3 needs
   one, since a cloud provider deletes VMs outside the platform too.
 
-### 5.6 Mark every lab run as a dry run
+### 5.7 Mark every lab run as a dry run
 
 A test run in a lab is a **rehearsal**: it says whether the payload executes and does what it should, not
 how the organization's real machines are protected. Its results must never be read as real results.
@@ -280,7 +360,7 @@ how the organization's real machines are protected. Its results must never be re
 | What | Tag | Set when |
 |---|---|---|
 | The simulation that contains the "Create lab" inject | `dry-run` | "Create lab" starts |
-| Each lab endpoint | `lab` (then `lab-destroyed`, §5.5) | Its agent registers, before the test inject runs |
+| Each lab endpoint | `lab` (then `lab-destroyed`, §5.6) | Its agent registers, before the test inject runs |
 | The asset group `Lab <name>` | `lab` | Created by "Create lab" |
 
 With these tags, a user can filter lab runs out of a custom dashboard, the simulations list and the
@@ -340,9 +420,9 @@ flowchart LR
 | Code | Java, `openaev-api/…/injectors/lab/` | Python with `pyoaev`, in the `OpenAEV-Platform/injectors` repository (where the other injectors live), image `openaev/injector-disposable-lab` |
 | Contracts | Declared by the built-in contractor | **Same fields**, declared by the injector when it registers |
 | Configuration | `application.properties` | The catalog entry's `config_schema`: provider, provider credentials (secret), the platform URL the VMs use, maximum VMs |
-| Execution | Background thread in the backend | The injector's process: same steps as §5.2 (quota, asset group, create, install, wait, callback) |
+| Execution | Background thread in the backend | The injector's process: same steps as §5.3 (quota, asset group, create, install, wait, callback) |
 | Platform calls | Java services | The public API with the injector's token: asset groups, `PUT /api/assets/bulk`, execution callback |
-| Built-in injector | Off by default, dev only | **Removed** from `openaev-api` |
+| Built-in injector | Behind the `LAB` flag, dev only | **Removed** from `openaev-api` |
 
 ### 6.3 The catch: a container cannot drive Lima or Multipass
 
@@ -418,8 +498,8 @@ Constraints, from the v3 page:
 
 ## 8. The end-to-end demo (iteration 1, 5 minutes)
 
-**Setup**: backend in dev mode on the Mac with `openaev.lab.enable=true` and the Lima provider, Ubuntu image
-already cached, the scenario of §5.4 ready, `max-vms=3`.
+**Setup**: backend in dev mode on the Mac with `openaev.enabled-dev-features=LAB` and the Lima provider, Ubuntu image
+already cached, the scenario of §5.5 ready, `max-vms=3`.
 
 1. **The pitch** (30 s): "I wrote a new test. I don't want to run it on a real machine, and the shared lab
    is busy."
@@ -427,7 +507,7 @@ already cached, the scenario of §5.4 ready, `max-vms=3`.
 3. **Watch the lab come up** (1–2 min): "Create lab" is pending; Assets > Endpoints shows `lab-demo-1` and
    `lab-demo-2` appear; the asset group `Lab demo` fills up; in a terminal, `limactl list` shows the VMs.
 4. **The test runs** (1 min): inject 2 starts by itself; its results show one execution per lab endpoint.
-   The simulation carries the tag `dry-run` and the endpoints the tag `lab` (§5.6).
+   The simulation carries the tag `dry-run` and the endpoints the tag `lab` (§5.7).
 5. **Destroy** (30 s): inject 3 runs; `limactl list` is empty; the results are still there and the endpoints
    are tagged `lab-destroyed`.
 6. **Quota** (30 s): a "Create lab" with 4 VMs fails with a clear error trace.
@@ -441,9 +521,9 @@ Record a video of the full run on day 2 morning as a fallback.
 | When | Dev A (provider) | Dev B (injector) | PO |
 |---|---|---|---|
 | **Day 0** | Lima and Multipass installed; check the VM → host URL on Multipass; Ubuntu images cached | Branch; read `injectors/ovh/` and the integration framework | Who runs Windows; the test inject for the demo |
-| **Day 1 AM** | `LabProvider`, `LimaLabProvider`: create, run, delete, list | Contracts "Create lab" and "Destroy lab", configuration, integration | Scenario of §5.4, by hand first |
+| **Day 1 AM** | `LabProvider`, `LimaLabProvider`: create, run, delete, list | Contracts "Create lab" and "Destroy lab", configuration, integration | Scenario of §5.5, by hand first |
 | **Day 1 PM** | Agent install with the platform's installer, hostname, parallel creation | Async execution, asset group, wait for agents, callback | First run of the scenario |
-| **Day 2 AM** | `MultipassLabProvider` | Destroy (tag + delete), quota, dry-run tags (§5.6), tests | Rehearsal, fallback video |
+| **Day 2 AM** | `MultipassLabProvider` | Destroy (tag + delete), quota, dry-run tags (§5.7), tests | Rehearsal, fallback video |
 | **Day 2 PM** | Freeze at 14:00, fixes only | Fixes | Demo |
 
 **Safety net**: [`demo/lab.sh`](./demo/README.md) runs the same loop step by step from the command line with

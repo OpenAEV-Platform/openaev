@@ -114,7 +114,7 @@ Nobody picked endpoints by hand: the group finds the lab's machines by their nam
   ```
 
 In the platform: one result per lab endpoint, and the tag `dry-run` on the atomic testing. The original
-atomic testing is untouched and has no result (tech design §5.6: a dry run is never read as a real result).
+atomic testing is untouched and has no result (tech design §5.7: a dry run is never read as a real result).
 
 ### 6. Destroy the lab (30 s)
 
@@ -127,7 +127,7 @@ The VMs are gone. In the platform:
 
 - the results of `[dry-run] …` are still there;
 - `lab-demo-1` and `lab-demo-2` are still in Assets > Endpoints, tagged `lab-destroyed`, their agents
-  **inactive**: **deleting them would delete the results** (tech design §5.5). No API sets an agent's
+  **inactive**: **deleting them would delete the results** (tech design §5.6). No API sets an agent's
   status, so `destroy` writes it in the platform's database, through `docker` or `podman`: in every running
   Postgres container, or in `DB_CONTAINER` when set (the update matches the lab's endpoint ids only, and
   prints the container it changed). Without it, the platform marks them inactive one hour after their last
