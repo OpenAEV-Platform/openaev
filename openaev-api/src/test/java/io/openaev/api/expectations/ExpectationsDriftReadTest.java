@@ -13,6 +13,8 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.IntegrationTest;
 import io.openaev.api.expectations.dto.ExpectationsDriftOutput;
+import io.openaev.api.expectations.dto.ExpectationsRealignOutput;
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.BaseInjectExpectation.EXPECTATION_STATUS;
 import io.openaev.database.model.BaseInjectExpectation.EXPECTATION_TYPE;
 import io.openaev.database.model.ExecutionTrace;
@@ -20,6 +22,7 @@ import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectStatus;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.PreventionInjectExpectation;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.InjectRepository;
 import io.openaev.utils.fixtures.ExecutionTraceFixture;
 import io.openaev.utils.fixtures.ExerciseFixture;
@@ -50,7 +53,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Transactional
-@DisplayName("Expectations drift report reads")
+@DisplayName("Expectations drift reads")
 class ExpectationsDriftReadTest extends IntegrationTest {
 
   /** The graph an inject entity load drags along, and the drift report must not load. */
@@ -204,6 +207,31 @@ class ExpectationsDriftReadTest extends IntegrationTest {
           .isEqualTo(new ExpectationsDriftOutput(true, fromEntities.result().intValue(), 3, false));
       assertThat(report.graphLoads()).isZero();
     }
+
+    @Test
+    @DisplayName("given a drifted inject, should realign it without loading the injects")
+    void given_driftedInject_should_realignItWithoutLoadingInjectGraph() {
+      // Arrange
+      ExerciseComposer.Composer simulation =
+          exerciseComposer.forExercise(ExerciseFixture.createDefaultExercise());
+      executedInjects().forEach(simulation::withInject);
+      String simulationId = simulation.persist().get().getId();
+
+      // Act
+      Measured<ExpectationsRealignOutput> realign =
+          measure(
+              () ->
+                  expectationsDriftService.realignExercise(
+                      TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), simulationId));
+
+      // Assert
+      assertThat(realign.result().realignedInjectCount()).isEqualTo(1);
+      assertThat(realign.graphLoads()).isZero();
+      assertThat(
+              measure(() -> driftedEntities(injectRepository.findByExerciseId(simulationId)))
+                  .result())
+          .isZero();
+    }
   }
 
   @Nested
@@ -234,6 +262,31 @@ class ExpectationsDriftReadTest extends IntegrationTest {
       assertThat(report.result())
           .isEqualTo(new ExpectationsDriftOutput(true, fromEntities.result().intValue(), 3, false));
       assertThat(report.graphLoads()).isZero();
+    }
+
+    @Test
+    @DisplayName("given a drifted inject, should realign it without loading the injects")
+    void given_driftedInject_should_realignItWithoutLoadingInjectGraph() {
+      // Arrange
+      ScenarioComposer.Composer scenario =
+          scenarioComposer.forScenario(ScenarioFixture.createDefaultCrisisScenario());
+      executedInjects().forEach(scenario::withInject);
+      String scenarioId = scenario.persist().get().getId();
+
+      // Act
+      Measured<ExpectationsRealignOutput> realign =
+          measure(
+              () ->
+                  expectationsDriftService.realignScenario(
+                      TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), scenarioId));
+
+      // Assert
+      assertThat(realign.result().realignedInjectCount()).isEqualTo(1);
+      assertThat(realign.graphLoads()).isZero();
+      assertThat(
+              measure(() -> driftedEntities(injectRepository.findByScenarioId(scenarioId)))
+                  .result())
+          .isZero();
     }
   }
 }

@@ -13,7 +13,6 @@ import io.openaev.context.BulkOperationContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Inject;
-import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.repository.ExerciseRepository;
 import io.openaev.database.repository.InjectRepository;
@@ -108,15 +107,11 @@ public class ExpectationsDriftService {
    */
   private ExpectationsDriftOutput computeDrift(
       List<InjectContractRef> injects, List<ContractContent> contracts, boolean dismissed) {
-    Map<String, ContractTemplate> templates = new HashMap<>();
-    for (ContractContent contract : contracts) {
-      templates.put(contract.getId(), template(contract.getContent()));
-    }
+    Map<String, ContractTemplate> templates = templates(contracts);
     int total = 0;
     int drifted = 0;
     for (InjectContractRef inject : injects) {
-      ContractTemplate template =
-          inject.getContractId() == null ? null : templates.get(inject.getContractId());
+      ContractTemplate template = templateOf(inject, templates);
       if (template == null || !template.declaresExpectations()) {
         continue;
       }
@@ -191,10 +186,11 @@ public class ExpectationsDriftService {
    * content cannot change mid-walk.
    */
   private boolean hasDrift(Inject inject, Map<String, ContractTemplate> templateCache) {
-    ContractTemplate template = template(inject, templateCache);
-    return template != null
-        && template.declaresExpectations()
-        && hasDrift(inject.getContent(), template);
+    return isDrifted(inject.getContent(), template(inject, templateCache));
+  }
+
+  private boolean isDrifted(ObjectNode injectContent, ContractTemplate template) {
+    return template != null && template.declaresExpectations() && hasDrift(injectContent, template);
   }
 
   private boolean hasDrift(ObjectNode injectContent, ContractTemplate template) {
@@ -205,6 +201,23 @@ public class ExpectationsDriftService {
       return false;
     }
     return !template.signatures().equals(injectSignatures);
+  }
+
+  /**
+   * The template of each contract of a scope, by contract id. The id alone is enough: the contracts
+   * are matched on the tenant of the injects, and the injects of a scope share one tenant.
+   */
+  private Map<String, ContractTemplate> templates(List<ContractContent> contracts) {
+    Map<String, ContractTemplate> templates = new HashMap<>();
+    for (ContractContent contract : contracts) {
+      templates.put(contract.getId(), template(contract.getContent()));
+    }
+    return templates;
+  }
+
+  private static ContractTemplate templateOf(
+      InjectContractRef inject, Map<String, ContractTemplate> templates) {
+    return inject.getContractId() == null ? null : templates.get(inject.getContractId());
   }
 
   /** The template of the inject's contract, null when the inject has no contract. */
@@ -245,10 +258,14 @@ public class ExpectationsDriftService {
       return declaresExpectations;
     }
 
+    List<JsonNode> predefinedExpectations() {
+      return injectorContractContentUtils.getPredefinedExpectationNodes(content);
+    }
+
     List<String> signatures() {
       if (signatures == null) {
         signatures =
-            injectorContractContentUtils.getPredefinedExpectationNodes(content).stream()
+            predefinedExpectations().stream()
                 .map(ExpectationsDriftService.this::signature)
                 .sorted()
                 .toList();
@@ -297,13 +314,20 @@ public class ExpectationsDriftService {
 
   // -- REALIGNMENT --
 
+  /** A drifted inject: its id, its stored content and the template it is realigned onto. */
+  private record DriftedInject(String id, ObjectNode content, ContractTemplate template) {}
+
   /** Realigns all drifted injects of a scenario onto their contract templates. */
   public ExpectationsRealignOutput realignScenario(TxCtx ctx, String scenarioId) {
     ExpectationsRealignOutput output =
         realign(
             ctx,
             chunkRunner.call(
-                ctx, () -> List.copyOf(injectRepository.findByScenarioId(scenarioId))));
+                ctx,
+                () ->
+                    drifted(
+                        injectRepository.findContractRefsByScenarioId(scenarioId),
+                        injectRepository.findContractContentsByScenarioId(scenarioId))));
     // Realignment closes the drift episode: a future drift is a new event and must surface the
     // full warning again, not inherit a stale dismissal.
     chunkRunner.call(
@@ -319,7 +343,14 @@ public class ExpectationsDriftService {
   /** Realigns all drifted injects of a simulation onto their contract templates. */
   public ExpectationsRealignOutput realignExercise(TxCtx ctx, String exerciseId) {
     ExpectationsRealignOutput output =
-        realign(ctx, chunkRunner.call(ctx, () -> injectRepository.findByExerciseId(exerciseId)));
+        realign(
+            ctx,
+            chunkRunner.call(
+                ctx,
+                () ->
+                    drifted(
+                        injectRepository.findContractRefsByExerciseId(exerciseId),
+                        injectRepository.findContractContentsByExerciseId(exerciseId))));
     chunkRunner.call(
         ctx,
         () -> {
@@ -330,30 +361,49 @@ public class ExpectationsDriftService {
     return output;
   }
 
-  /** Realigns a single inject (atomic testing) onto its contract template. */
+  /**
+   * Realigns a single inject (atomic testing) onto its contract template. The dismissal is cleared
+   * first: the realignment writes the content with a query, so saving the inject entity afterwards
+   * would write its stale content back.
+   */
   public ExpectationsRealignOutput realignInject(TxCtx ctx, String injectId) {
-    ExpectationsRealignOutput output =
-        realign(ctx, chunkRunner.call(ctx, () -> List.of(resolveInject(injectId))));
-    chunkRunner.call(
+    Inject inject =
+        chunkRunner.call(
+            ctx,
+            () -> {
+              Inject dismissed = resolveInject(injectId);
+              dismissed.setExpectationsDriftDismissed(false);
+              return injectRepository.save(dismissed);
+            });
+    ContractTemplate template = template(inject, new HashMap<>());
+    return realign(
         ctx,
-        () -> {
-          Inject inject = resolveInject(injectId);
-          inject.setExpectationsDriftDismissed(false);
-          return injectRepository.save(inject);
-        });
-    return output;
+        isDrifted(inject.getContent(), template)
+            ? List.of(new DriftedInject(inject.getId(), inject.getContent(), template))
+            : List.of());
+  }
+
+  /** The drifted injects of a scope, read without loading the inject entities. */
+  private List<DriftedInject> drifted(
+      List<InjectContractRef> injects, List<ContractContent> contracts) {
+    Map<String, ContractTemplate> templates = templates(contracts);
+    List<DriftedInject> drifted = new ArrayList<>();
+    for (InjectContractRef inject : injects) {
+      ContractTemplate template = templateOf(inject, templates);
+      if (isDrifted(inject.getContent(), template)) {
+        drifted.add(new DriftedInject(inject.getId(), inject.getContent(), template));
+      }
+    }
+    return drifted;
   }
 
   /**
    * Overwrites the stored expectations of every drifted inject with the predefined expectations of
    * its injector contract. Callers must NOT be transactional: each chunk commits in its own short
-   * transaction (through {@link BulkDeleteChunkRunner}, which also enables the tenant filter),
-   * while the whole operation is tracked as a massive operation with aggregated progress events.
+   * transaction (through {@link BulkDeleteChunkRunner}), while the whole operation is tracked as a
+   * massive operation with aggregated progress events.
    */
-  private ExpectationsRealignOutput realign(TxCtx ctx, List<Inject> injects) {
-    Map<String, ContractTemplate> templateCache = new HashMap<>();
-    List<Inject> drifted =
-        injects.stream().filter(inject -> hasDrift(inject, templateCache)).toList();
+  private ExpectationsRealignOutput realign(TxCtx ctx, List<DriftedInject> drifted) {
     if (drifted.isEmpty()) {
       return new ExpectationsRealignOutput(0);
     }
@@ -361,7 +411,8 @@ public class ExpectationsDriftService {
         bulkOperationMonitor.start(ctx, "realign", "inject expectations", drifted.size());
     try {
       for (int start = 0; start < drifted.size(); start += CHUNK_SIZE) {
-        List<Inject> chunk = drifted.subList(start, Math.min(start + CHUNK_SIZE, drifted.size()));
+        List<DriftedInject> chunk =
+            drifted.subList(start, Math.min(start + CHUNK_SIZE, drifted.size()));
         // The suppression scope wraps the transaction proxy call (not just the work): lifecycle
         // events also fire during the commit-time flush, inside chunkRunner.call.
         BulkOperationContext.runSuppressed(
@@ -369,14 +420,13 @@ public class ExpectationsDriftService {
                 chunkRunner.call(
                     ctx,
                     () -> {
-                      chunk.forEach(this::applyContractExpectations);
-                      // Content-only update: a saveAll would merge the detached injects with
-                      // their associations, and one asset group row that can no longer be loaded
-                      // failed the whole realignment with a 500 (#8645).
+                      // Content-only update: a saveAll would merge the injects with their
+                      // associations, and one asset group row that can no longer be loaded failed
+                      // the whole realignment with a 500 (#8645).
                       chunk.forEach(
                           inject ->
                               injectRepository.updateContent(
-                                  inject.getId(), inject.getContent(), inject.getUpdatedAt()));
+                                  inject.id(), realignedContent(inject), Instant.now()));
                       return chunk.size();
                     }));
         bulkOperationMonitor.progress(operationId, chunk.size());
@@ -390,26 +440,20 @@ public class ExpectationsDriftService {
     return new ExpectationsRealignOutput(drifted.size());
   }
 
-  private void applyContractExpectations(Inject inject) {
-    InjectorContract contract =
-        inject
-            .getInjectorContract()
-            .orElseThrow(() -> new IllegalStateException("Drifted inject without contract"));
+  /** The inject content with its stored expectations replaced by the template's predefined ones. */
+  private ObjectNode realignedContent(DriftedInject inject) {
     ArrayNode expectations = mapper.createArrayNode();
-    List<JsonNode> predefinedNodes =
-        injectorContractContentUtils.getPredefinedExpectationNodes(contract);
-    for (JsonNode predefined : predefinedNodes) {
+    for (JsonNode predefined : inject.template().predefinedExpectations()) {
       ObjectNode aligned = predefined.deepCopy();
       // Same normalization as InjectorContractContentUtils.setExpectations: expectations
       // inherited from the contract always start with a full score.
       aligned.put(NODE_EXPECTATION_SCORE, 100);
       expectations.add(aligned);
     }
-    ObjectNode content =
-        inject.getContent() != null ? inject.getContent() : mapper.createObjectNode();
+    // A drifted inject always stores an expectations field, so its content is never null.
+    ObjectNode content = inject.content().deepCopy();
     content.set(CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS, expectations);
-    inject.setContent(content);
-    inject.setUpdatedAt(Instant.now());
+    return content;
   }
 
   private Inject resolveInject(String injectId) {
