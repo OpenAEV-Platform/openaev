@@ -1,16 +1,19 @@
 package io.openaev.executors.mde.service;
 
-import static io.openaev.executors.ExecutorHelper.*;
+import static io.openaev.executors.ExecutorHelper.UNIX_CLEAN_PAYLOADS_COMMAND;
+import static io.openaev.executors.ExecutorHelper.WINDOWS_CLEAN_PAYLOADS_COMMAND;
 import static io.openaev.executors.utils.ExecutorUtils.getAgentsFromOS;
 import static io.openaev.integration.impl.executors.mde.MdeExecutorIntegration.MDE_EXECUTOR_NAME;
+import static io.openaev.utils.InjectUtils.injectorOf;
 
 import io.openaev.config.OpenAEVConfig;
 import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.database.model.*;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.executors.BatchExecutorContextService;
-import io.openaev.executors.ExecutorHelper;
 import io.openaev.executors.ExecutorService;
+import io.openaev.executors.edr.ArchSource;
+import io.openaev.executors.edr.ImplantCommand;
 import io.openaev.executors.exception.ExecutorBusyException;
 import io.openaev.executors.mde.client.MdeExecutorClient;
 import io.openaev.executors.mde.config.MdeExecutorConfig;
@@ -22,7 +25,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
-import java.util.regex.Matcher;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.Setter;
@@ -46,6 +48,10 @@ import org.springframework.stereotype.Service;
 public class MdeExecutorContextService extends BatchExecutorContextService<MdeAction> {
 
   public static final String SERVICE_NAME = MDE_EXECUTOR_NAME;
+  // Windows uses the scheduled-task launch: MDE Live Response terminates the session process tree
+  // on teardown, so the implant must run from a detached SYSTEM task to report its traces.
+  private static final ImplantCommand IMPLANT_COMMAND =
+      new ImplantCommand(ArchSource.ENDPOINT, MDE_EXECUTOR_NAME);
 
   // MDE allows 10 Live Response calls per minute.
   private static final Duration BATCH_INTERVAL = Duration.ofMinutes(1);
@@ -95,15 +101,7 @@ public class MdeExecutorContextService extends BatchExecutorContextService<MdeAc
 
     mdeAgents = executorService.manageWithoutPlatformAgents(mdeAgents, injectStatus);
 
-    Injector injector = inject.getInjector();
-    if (injector == null) {
-      injector =
-          inject
-              .getInjectorContract()
-              .map(InjectorContract::getFirstInjector)
-              .orElseThrow(
-                  () -> new UnsupportedOperationException("Inject does not have a contract"));
-    }
+    Injector injector = injectorOf(inject);
 
     List<AgentAction<MdeAction>> actions = new ArrayList<>();
     actions.addAll(
@@ -296,12 +294,6 @@ public class MdeExecutorContextService extends BatchExecutorContextService<MdeAc
       List<Agent> agents, Injector injector, Inject inject, String token) {
     List<AgentAction<MdeAction>> actions = new ArrayList<>();
     Endpoint.PLATFORM_TYPE platform = Endpoint.PLATFORM_TYPE.Windows;
-    // Use the MDE-specific command (scheduled-task launch): MDE Live Response terminates the
-    // session process tree on teardown, so the implant must run from a detached SYSTEM task to
-    // survive and report its traces back to OpenAEV.
-    String executorCommandKey =
-        MDE_EXECUTOR_NAME + "." + platform.name() + "." + Endpoint.PLATFORM_ARCH.x86_64.name();
-    String template = injector.getExecutorCommands().get(executorCommandKey);
     // One action per agent, mirroring CrowdStrike/SentinelOne: the implant is launched with the
     // OpenAEV agent id (its UUID primary key) as --agent-id so the execution callback resolves the
     // agent via findById, while MDE is targeted by the device id (external reference) in
@@ -311,33 +303,8 @@ public class MdeExecutorContextService extends BatchExecutorContextService<MdeAc
     for (Agent agent : agents) {
       MdeAction action = new MdeAction();
       action.setScriptName(mdeExecutorConfig.getWindowsScriptName());
-      String implantLocation =
-          "$location="
-              + ExecutorHelper.IMPLANT_LOCATION_WINDOWS
-              + ExecutorHelper.IMPLANT_BASE_NAME
-              + UUID.randomUUID()
-              + "\";md $location -ea 0;[Environment]::CurrentDirectory";
-      // x86_64 by default — MDE API doesn't always expose architecture; the WINDOWS_ARCH snippet
-      // detects it at runtime and replaces the value before downloading the implant.
       String command =
-          WINDOWS_ARCH
-              + template.replace(Endpoint.PLATFORM_ARCH.x86_64.name(), ARCH_VARIABLE + "`");
-      command =
-          replaceArgs(
-              platform,
-              command,
-              inject.getId(),
-              agent.getId(),
-              inject.getTenant().getId(),
-              token,
-              openAEVConfig.getBaseUrlForAgent(),
-              Integer.toString(openAEVConfig.getLogsMaxSize()),
-              Boolean.toString(openAEVConfig.isUnsecuredCertificate()),
-              Boolean.toString(openAEVConfig.isWithProxy()));
-      command =
-          command.replaceFirst(
-              "\\$?x=.+location=.+;\\[Environment]::CurrentDirectory",
-              Matcher.quoteReplacement(implantLocation));
+          IMPLANT_COMMAND.build(openAEVConfig, injector, inject, agent, platform, token);
       // Self-clean stale implant/payload dirs (>24h) at the start of every inject. This piggybacks
       // on the inject's own Live Response session, so cleanup happens only on agents that actually
       // run injects — replacing the periodic all-agents garbage collector that flooded the MDE API
@@ -386,30 +353,7 @@ public class MdeExecutorContextService extends BatchExecutorContextService<MdeAc
       Inject inject,
       Agent agent,
       String token) {
-    String implantLocation =
-        "location="
-            + ExecutorHelper.IMPLANT_LOCATION_UNIX
-            + ExecutorHelper.IMPLANT_BASE_NAME
-            + UUID.randomUUID()
-            + ";mkdir -p $location;filename=";
-    String executorCommandKey = platform.name() + "." + Endpoint.PLATFORM_ARCH.x86_64.name();
-    String command = injector.getExecutorCommands().get(executorCommandKey);
-    command = UNIX_ARCH + command.replace(Endpoint.PLATFORM_ARCH.x86_64.name(), ARCH_VARIABLE);
-    command =
-        replaceArgs(
-            platform,
-            command,
-            inject.getId(),
-            agent.getId(),
-            inject.getTenant().getId(),
-            token,
-            openAEVConfig.getBaseUrlForAgent(),
-            Integer.toString(openAEVConfig.getLogsMaxSize()),
-            Boolean.toString(openAEVConfig.isUnsecuredCertificate()),
-            Boolean.toString(openAEVConfig.isWithProxy()));
-    command =
-        command.replaceFirst(
-            "\\$?x=.+location=.+;filename=", Matcher.quoteReplacement(implantLocation));
+    String command = IMPLANT_COMMAND.build(openAEVConfig, injector, inject, agent, platform, token);
     // Self-clean stale implant/payload dirs (>24h) at the start of every inject (see Windows note).
     command = UNIX_CLEAN_PAYLOADS_COMMAND + ";" + command;
     return Base64.getEncoder().encodeToString(command.getBytes(StandardCharsets.UTF_8));
