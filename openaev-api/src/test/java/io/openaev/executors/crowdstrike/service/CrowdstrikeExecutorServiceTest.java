@@ -68,7 +68,7 @@ public class CrowdstrikeExecutorServiceTest {
 
   @BeforeEach
   void setUp() {
-    lenient().when(executorService.getSendDeadline()).thenReturn(Instant.MAX);
+    lenient().when(executorService.getSendDeadline()).thenReturn(Instant.now().plusSeconds(60));
     crowdstrikeAgent = CrowdstrikeDeviceFixture.createDefaultCrowdStrikeDevice();
     crowdstrikeExecutor = new Executor();
     crowdstrikeExecutor.setName(CROWDSTRIKE_EXECUTOR_NAME);

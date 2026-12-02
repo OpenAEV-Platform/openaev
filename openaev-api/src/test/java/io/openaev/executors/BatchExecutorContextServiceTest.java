@@ -165,6 +165,7 @@ class BatchExecutorContextServiceTest {
   @DisplayName("Ends the agent in error when its device stays busy")
   void given_alwaysBusyDeviceOfInject_should_reportOnInject() {
     // Arrange
+    executor.timeLimit = Duration.ofMillis(200);
     executor.busyTimes("device-1", Integer.MAX_VALUE);
 
     // Act
@@ -246,6 +247,7 @@ class BatchExecutorContextServiceTest {
   @DisplayName("Frees a device whose action still runs at the deadline, without an error")
   void given_actionStillRunningAtDeadline_should_sendNextWithoutError() {
     // Arrange
+    executor.timeLimit = Duration.ofMillis(200);
     executor.followActions = true;
     executor.dispatch(inject(), List.of(agentAction("device-1#a")));
     await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#a"));
@@ -349,6 +351,7 @@ class BatchExecutorContextServiceTest {
     private Integer configuredBatchSize = 2;
     // When true, the EDR runs each action until the test marks it finished or failed.
     private boolean followActions;
+    private Duration timeLimit = Duration.ofMinutes(1);
     private final Set<String> finished = ConcurrentHashMap.newKeySet();
     private final Set<String> failedActions = ConcurrentHashMap.newKeySet();
 
@@ -359,7 +362,7 @@ class BatchExecutorContextServiceTest {
     private final ExecutorService executorService = mock(ExecutorService.class);
 
     FakeExecutor() {
-      when(executorService.getSendDeadline()).thenAnswer(i -> Instant.now().plusMillis(200));
+      when(executorService.getSendDeadline()).thenAnswer(i -> Instant.now().plus(timeLimit));
     }
 
     void busyTimes(String device, int times) {

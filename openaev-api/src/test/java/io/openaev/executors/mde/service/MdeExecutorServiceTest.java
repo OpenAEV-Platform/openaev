@@ -64,7 +64,7 @@ public class MdeExecutorServiceTest {
 
   @BeforeEach
   void setUp() {
-    lenient().when(executorService.getSendDeadline()).thenReturn(Instant.MAX);
+    lenient().when(executorService.getSendDeadline()).thenReturn(Instant.now().plusSeconds(60));
     mdeDevice = MdeDeviceFixture.createDefaultMdeDevice();
     mdeExecutor = new Executor();
     mdeExecutor.setId(EXECUTOR_ID);
