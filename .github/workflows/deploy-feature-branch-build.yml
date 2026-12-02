@@ -7,7 +7,8 @@ name: "[Core] Deploy Feature Branch Build"
 # It builds untrusted PR code. The run is on main's ref, so every job can write
 # main's Actions cache: PR code may only run inside containers, never directly on
 # the runner. Actions and scripts come from main's checkout at the workspace root;
-# the PR is checked out under pr/ and only used as the Docker build context.
+# the PR is checked out under pr/ and only used as the Docker build context and the
+# source of the Android agent APK, built in a container.
 #
 # The application is built from source via a multi-stage Dockerfile. Agent,
 # implant, and catalog assets are prepared once and included in the image.
@@ -48,7 +49,8 @@ jobs:
   docker-build:
     name: "🐳 Docker Build (amd64)"
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # The Android SDK image (~1 GB) and the APK build add about ten minutes.
+    timeout-minutes: 35
     steps:
       # Trusted: the main commit this run was dispatched on
       - uses: actions/checkout@v7
@@ -67,6 +69,47 @@ jobs:
         env:
           HEAD_SHA: ${{ inputs.head_sha }}
         run: echo "value=openaev:${HEAD_SHA:0:12}" >> "$GITHUB_OUTPUT"
+      # The next step writes into pr/: a tracked symlink there could redirect that write on
+      # the runner. prepare-bundled-assets runs the same check, but only later.
+      - name: Reject symlinks in the PR checkout
+        working-directory: pr
+        run: |
+          LINKS=$(git ls-files -s | awk '$1 == "120000"')
+          if [ -n "$LINKS" ]; then
+            echo "❌ Symlinks are not supported in the checkout:"
+            echo "$LINKS"
+            exit 1
+          fi
+      # The backend serves the APK from its jar (AndroidAgentApi), so it must be in the
+      # resources before the Docker build. Gradle runs PR code, so it runs in a container
+      # with no mount, no token and no cache: the sources go in and the APK comes out
+      # through `docker cp`, which does not follow a symlink.
+      - name: Build Android agent APK into the backend resources
+        env:
+          ANDROID_SDK_IMAGE: ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31
+          APK_DIR: pr/openaev-api/src/main/resources/android-agent
+        run: |
+          OUT="$RUNNER_TEMP/android-agent-apk"
+          mkdir -p "$OUT"
+          CID=$(docker create --workdir /src "$ANDROID_SDK_IMAGE" \
+            ./gradlew --no-daemon --console=plain assembleDebug)
+          trap 'docker rm -f "$CID" >/dev/null' EXIT
+          docker cp pr/openaev-android-agent/. "$CID":/src
+          docker start --attach "$CID"
+          docker cp "$CID":/src/app/build/outputs/apk/debug/app-debug.apk "$OUT/openaev-agent.apk"
+          APK="$OUT/openaev-agent.apk"
+          if [ -L "$APK" ] || [ ! -f "$APK" ]; then
+            echo "❌ The build did not produce a regular APK file"
+            exit 1
+          fi
+          APK_SIZE=$(stat --format=%s "$APK")
+          if [ "$APK_SIZE" -lt 10000 ] || [ "$(head -c 2 "$APK")" != "PK" ]; then
+            echo "❌ $APK is not a valid APK ($APK_SIZE bytes)"
+            exit 1
+          fi
+          mkdir -p "$APK_DIR"
+          cp "$APK" "$APK_DIR/openaev-agent.apk"
+          echo "✅ openaev-agent.apk bundled ($APK_SIZE bytes)"
       - uses: ./.github/actions/docker-build
         id: docker-build
         with:
