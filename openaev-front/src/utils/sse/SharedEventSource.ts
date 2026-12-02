@@ -39,6 +39,9 @@ const STALE_AFTER_MS = 5000;
  */
 export const FOLLOWER_WAIT_MS = 3000;
 
+// How often a tab on its own stream asks again for a leader, to go back to a single shared connection.
+export const REJOIN_EVERY_MS = 30000;
+
 /** The subset of the EventSource API the data loader uses. */
 export interface StreamConnection {
   onerror: ((event: Event) => void) | null;
@@ -294,6 +297,8 @@ export class SharedEventSource implements StreamConnection {
 
   private waitTimer: ReturnType<typeof setTimeout> | undefined;
 
+  private rejoinTimer: ReturnType<typeof setInterval> | undefined;
+
   private closed = false;
 
   constructor(url: string, scope: string) {
@@ -428,6 +433,11 @@ export class SharedEventSource implements StreamConnection {
     source.addEventListener('open', () => this.dispatchLocal('open'));
     source.onerror = event => this.onerror?.(event);
     this.wantedTypes().forEach(type => this.listenOwn(type));
+    // A live leader answers a hello, and its answer makes this tab follow it again.
+    this.rejoinTimer = setInterval(() => this.post({
+      kind: 'hello',
+      types: this.wantedTypes(),
+    }), REJOIN_EVERY_MS);
   }
 
   private listenOwn(type: string): void {
@@ -440,6 +450,8 @@ export class SharedEventSource implements StreamConnection {
   }
 
   private dropOwnSource(): void {
+    clearInterval(this.rejoinTimer);
+    this.rejoinTimer = undefined;
     this.ownSource?.close();
     this.ownSource = undefined;
   }

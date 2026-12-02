@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { FOLLOWER_WAIT_MS, SharedEventSource } from '../../../utils/sse/SharedEventSource';
+import { FOLLOWER_WAIT_MS, REJOIN_EVERY_MS, SharedEventSource } from '../../../utils/sse/SharedEventSource';
 
 const STREAM_URL = '/api/tenants/t1/stream';
 const USER = 'user-1';
@@ -386,7 +386,7 @@ describe('SharedEventSource', () => {
     };
 
     beforeEach(() => {
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
     });
 
     it('given a leader that never answers, should open its own EventSource once the wait is over', async () => {
@@ -502,6 +502,32 @@ describe('SharedEventSource', () => {
       // Assert
       expect(follower.errors).toHaveLength(0);
       expect(FakeEventSource.instances[1].closed).toBe(false);
+    });
+
+    it('given a tab on its own stream, should go back to the leader once it answers again', async () => {
+      // Arrange
+      const leader = openTab(['open', 'message']);
+      await tick(0);
+      FakeEventSource.instances[0].emit('open');
+      await tick(0);
+      const thaw = freeze(leader.stream);
+      const follower = openTab(['open', 'message']);
+      await tick(FOLLOWER_WAIT_MS);
+      FakeEventSource.instances[1].emit('open');
+      await tick(0);
+
+      // Act
+      thaw();
+      // The thawed leader is live: the server pings it every second.
+      await tick(REJOIN_EVERY_MS - FOLLOWER_WAIT_MS - 1);
+      FakeEventSource.instances[0].emit('ping');
+      await tick(FOLLOWER_WAIT_MS + 1);
+      FakeEventSource.instances[0].emit('message', 'shared');
+      await tick(0);
+
+      // Assert
+      expect(FakeEventSource.instances[1].closed).toBe(true);
+      expect(follower.received.message).toEqual(['shared']);
     });
 
     it('given a tab on its own stream, should report its errors', async () => {
