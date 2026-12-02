@@ -35,9 +35,10 @@ Read first: `docs/docs/development/tenant-isolation.md` and
 1. **Entity.** Extend `TenantBase` (strict, `tenant_id NOT NULL`) or implement `DualScopeBase`
    (nullable `tenant_id`, see the dual-scope rules). Declare the tenant relation `@JsonIgnore`.
    A business key is unique per tenant: composite `(field, tenant_id)`.
-2. **Migration.** Follow the `add-migration` skill: `tenant_id VARCHAR(255) NOT NULL`, the foreign
-   key to `tenants(tenant_id)` with `ON DELETE CASCADE`, an index on `tenant_id`, and the composite
-   unique constraint. A join table with no entity also carries its `tenant_id`.
+2. **Migration.** Follow the `add-migration` skill: `tenant_id VARCHAR(255)`, `NOT NULL` for a strict
+   table and nullable for a dual-scope one (a platform row has no tenant; `TenantFilteringConfigTest`
+   checks the entity family against the column), the foreign key to `tenants(tenant_id)` with
+   `ON DELETE CASCADE`, an index on `tenant_id`, and the composite unique constraint. A join table with no entity also carries its `tenant_id`.
 3. **Scope every entrypoint.** Each `@Transactional` entrypoint whose call graph reaches the table
    (directly, through another service or through an association) declares a `TxCtx` parameter.
    A missing one reads zero rows without an error. Register the endpoints in
