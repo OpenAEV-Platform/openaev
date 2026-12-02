@@ -19,7 +19,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /**
  * A normal launch of a scenario removes the plan simulation of its settled run, read in the tenant
- * of the scenario whatever the ambient tenant is.
+ * of the scenario, not in the default tenant the fixtures stamp.
  *
  * <p>Not transactional: the removal runs in a transaction of its own, so the rows are committed and
  * removed with their tenant.

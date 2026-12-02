@@ -38,13 +38,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * with any other tenant is refused by the database. {@code InjectService} stamps the inject with
  * its parent's tenant through {@code InjectUtils#attachToScenario} and {@code
  * InjectUtils#attachToExercise}, and the row is written with that tenant. A caller who belongs to
- * several tenants reaches the create on the non-prefixed route with the platform default on the
- * thread, so the parent decides the tenant.
+ * several tenants reaches the create on the non-prefixed route with no tenant in the path, so the
+ * parent decides the tenant.
  *
- * <p>The service is called directly, with a scope spanning the default tenant and the parent's: the
- * scenario and simulation inject endpoints do not find a parent of another tenant on the
- * non-prefixed route while those two tables are still v1, so the shape is pinned where the stamp is
- * decided rather than behind a route that refuses it first.
+ * <p>The service is called directly, with a scope spanning the default tenant and the parent's, so
+ * the shape is pinned where the stamp is decided.
  *
  * <p>Deliberately NOT {@code @Transactional}: the rows are committed and read back with plain JDBC
  * from outside the persistence context.

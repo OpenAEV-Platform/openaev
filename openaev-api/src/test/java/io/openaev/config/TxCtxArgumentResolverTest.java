@@ -7,18 +7,22 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import io.openaev.aop.AccessControl;
 import io.openaev.config.cache.TenantMembershipCacheManager;
 import io.openaev.context.TxCtx;
+import io.openaev.database.model.Action;
 import io.openaev.database.model.Tenant;
 import io.openaev.rest.exception.TenantAccessDeniedException;
 import io.openaev.rest.exception.TenantSelectorRequiredException;
 import io.openaev.security.token.XtmJwksExtractor;
+import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -283,9 +287,9 @@ class TxCtxArgumentResolverTest {
       "an anonymous caller on a tenant-prefixed permitAll() route trusts the path tenant, no"
           + " membership check")
   void anonymousCallerTrustsPathTenant() {
-    // Mirrors the long-standing v1 TenantInterceptor behavior for the same permitAll() routes
-    // (agent installer, phishing tracking, URL-access redirect, player pages...): there is no
-    // caller identity to check tenant membership against, so the path tenant is trusted outright.
+    // The permitAll() routes (agent installer, phishing tracking, URL-access redirect, player
+    // pages...) have no caller identity to check tenant membership against, so the path tenant is
+    // trusted outright.
     // Before this carve-out, membershipCache.findTenantIdsByUserId("anonymous") always returned
     // an empty authorized set, so this always threw TenantAccessDeniedException.
     anonymousCaller();
@@ -318,5 +322,135 @@ class TxCtxArgumentResolverTest {
 
     assertThat(resolve()).isInstanceOf(TxCtx.Missing.class);
     verifyNoInteractions(membershipCache);
+  }
+
+  @SuppressWarnings("unused")
+  @AccessControl(skipRBAC = true)
+  private void openRoute() {}
+
+  @SuppressWarnings("unused")
+  @AccessControl(skipRBAC = true)
+  @OpenToCallerOfNoTenant
+  private void openMarkedRoute() {}
+
+  @SuppressWarnings("unused")
+  @AccessControl(actionPerformed = Action.READ)
+  @OpenToCallerOfNoTenant
+  private void guardedRoute() {}
+
+  /** Stubs the handler of the parameter and the route pattern the request matched. */
+  private void route(String handler, String pattern) {
+    try {
+      Method method = getClass().getDeclaredMethod(handler);
+      lenient()
+          .when(parameter.getMethodAnnotation(AccessControl.class))
+          .thenReturn(method.getAnnotation(AccessControl.class));
+      lenient().when(parameter.getMethod()).thenReturn(method);
+    } catch (NoSuchMethodException e) {
+      throw new IllegalStateException(e);
+    }
+    lenient()
+        .when(
+            webRequest.getAttribute(
+                HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, RequestAttributes.SCOPE_REQUEST))
+        .thenReturn(pattern);
+  }
+
+  @Nested
+  @DisplayName("Caller of no tenant")
+  class CallerOfNoTenant {
+
+    private static final String PREFIXED = "/api/tenants/{tenantId}/tenant-settings";
+
+    @Test
+    @DisplayName(
+        "given an open prefixed route, should resolve the missing scope, not the path tenant")
+    void given_openPrefixedRoute_should_resolveTheMissingScope() {
+      // Arrange
+      authorizeTenants();
+      route("openMarkedRoute", PREFIXED);
+      pathVariables(Map.of("tenantId", "tenant-1"));
+
+      // Act
+      TxCtx resolved = resolve();
+
+      // Assert
+      assertThat(resolved).isInstanceOf(TxCtx.Missing.class);
+      assertThat(resolved.toGuc()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("given an open prefixed route with no marker, should refuse the path tenant")
+    void given_openPrefixedRouteWithoutMarker_should_refuseThePathTenant() {
+      // Arrange
+      authorizeTenants();
+      route("openRoute", PREFIXED);
+      pathVariables(Map.of("tenantId", "tenant-1"));
+
+      // Act & Assert
+      assertThatThrownBy(() -> resolve()).isInstanceOf(TenantAccessDeniedException.class);
+    }
+
+    @Test
+    @DisplayName("given a guarded prefixed route, should refuse the path tenant")
+    void given_guardedPrefixedRoute_should_refuseThePathTenant() {
+      // Arrange
+      authorizeTenants();
+      route("guardedRoute", PREFIXED);
+      pathVariables(Map.of("tenantId", "tenant-1"));
+
+      // Act & Assert
+      assertThatThrownBy(() -> resolve()).isInstanceOf(TenantAccessDeniedException.class);
+    }
+
+    @Test
+    @DisplayName("given an open route outside the tenant prefix, should refuse the path tenant")
+    void given_openRouteOutsideThePrefix_should_refuseThePathTenant() {
+      // Arrange
+      authorizeTenants();
+      route("openMarkedRoute", "/api/phishing/{tenantId}/o/{token}");
+      pathVariables(Map.of("tenantId", "tenant-1"));
+
+      // Act & Assert
+      assertThatThrownBy(() -> resolve()).isInstanceOf(TenantAccessDeniedException.class);
+    }
+
+    @Test
+    @DisplayName("given an open route and a tenant named by header, should refuse it")
+    void given_openRouteAndHeader_should_refuseTheHeaderTenant() {
+      // Arrange
+      authorizeTenants();
+      route("openMarkedRoute", "/api/bulk-operations");
+      pathVariables(Map.of());
+      when(webRequest.getHeader("X-Tenant-Ids")).thenReturn("tenant-1");
+
+      // Act & Assert
+      assertThatThrownBy(() -> resolve()).isInstanceOf(TenantAccessDeniedException.class);
+    }
+
+    @Test
+    @DisplayName("given a member of another tenant on an open route, should refuse the path tenant")
+    void given_memberOfAnotherTenant_should_refuseThePathTenant() {
+      // Arrange
+      authorizeTenants("tenant-2");
+      route("openMarkedRoute", PREFIXED);
+      pathVariables(Map.of("tenantId", "tenant-1"));
+
+      // Act & Assert
+      assertThatThrownBy(() -> resolve()).isInstanceOf(TenantAccessDeniedException.class);
+    }
+
+    @Test
+    @DisplayName(
+        "given an anonymous caller on an open prefixed route, should trust the path tenant")
+    void given_anonymousCaller_should_trustThePathTenant() {
+      // Arrange
+      anonymousCaller();
+      route("openRoute", PREFIXED);
+      pathVariables(Map.of("tenantId", "tenant-1"));
+
+      // Act & Assert
+      assertThat(resolve().toGuc()).isEqualTo("tenant-1");
+    }
   }
 }

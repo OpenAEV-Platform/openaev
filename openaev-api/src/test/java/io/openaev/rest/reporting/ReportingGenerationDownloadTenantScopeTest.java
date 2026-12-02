@@ -80,7 +80,8 @@ class ReportingGenerationDownloadTenantScopeTest extends IntegrationTest {
   @BeforeEach
   void grantDefaultMembership() {
     jdbc = new JdbcTemplate(dataSource);
-    // The download resolves the generation under the ambient tenant (the default on this route).
+    // The caller is a member of the default tenant, the one the fixtures stamp, as well as of the
+    // tenants a test seeds.
     tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
   }
 

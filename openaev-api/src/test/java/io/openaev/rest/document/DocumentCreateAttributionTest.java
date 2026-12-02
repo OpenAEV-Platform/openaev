@@ -7,7 +7,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.service.MinioService;
 import io.openaev.utils.TenantIsolationTestHelper;
@@ -32,10 +31,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * The document create endpoints attribute the new row AND store its object under the request's
- * write tenant, independently of the ambient {@link TenantContext}. No entity listener stamps the
- * row from the ambient tenant, so this pins that no create path relies on it: on the non-prefixed
- * route ({@code X-Tenant-Ids}) the ambient tenant is the default, but the row and its bytes must
- * land under the header tenant.
+ * write tenant. No entity listener stamps the row, so this pins that every create path attributes
+ * it explicitly: on the non-prefixed route ({@code X-Tenant-Ids}) the row and its bytes must land
+ * under the header tenant, not the default tenant.
  *
  * <p>The row tenant is read with a native query (no active table here, so the statement inspector
  * is inert) and the object placement with a raw MinIO prefix count, so both are ground truth. The

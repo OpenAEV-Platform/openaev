@@ -44,7 +44,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
  *
  * <p>The production active tables are armed with the chaining tables and the three tables these
  * sweeps read. Every sweep runs on a bare thread, as a Quartz worker does: no transaction, no
- * session, no ambient tenant. Rows are committed through JDBC in tenants of their own and removed
+ * session, no tenant scope. Rows are committed through JDBC in tenants of their own and removed
  * after each test.
  */
 @WithMockUser(isAdmin = true)
@@ -81,6 +81,10 @@ class SimulationLifecycleSweepScopeTest extends IntegrationTest {
       jdbc.update("DELETE FROM comchecks WHERE comcheck_id = ?", comcheckId);
     }
     for (String exerciseId : seededExercises) {
+      jdbc.update(
+          "DELETE FROM injects_expectations WHERE inject_id IN"
+              + " (SELECT inject_id FROM injects WHERE inject_exercise = ?)",
+          exerciseId);
       jdbc.update(
           "DELETE FROM injects_statuses WHERE status_inject IN"
               + " (SELECT inject_id FROM injects WHERE inject_exercise = ?)",
@@ -257,6 +261,31 @@ class SimulationLifecycleSweepScopeTest extends IntegrationTest {
       return injectId;
     }
 
+    /**
+     * A detection expectation of the inject, created {@code createdOffset} ago with a one-hour
+     * collection window, and one result row per text ({@code null} for a row still waiting).
+     */
+    private void seedExpectation(String injectId, String createdOffset, String... resultTexts) {
+      String expectationId = UUID.randomUUID().toString();
+      jdbc.update(
+          "INSERT INTO injects_expectations (inject_expectation_id, inject_id,"
+              + " inject_expectation_type, inject_expiration_time, inject_expectation_created_at,"
+              + " inject_expectation_updated_at) VALUES (?, ?, 'DETECTION', 3600,"
+              + " now() - CAST(? AS interval), now())",
+          expectationId,
+          injectId,
+          createdOffset);
+      for (String resultText : resultTexts) {
+        jdbc.update(
+            "INSERT INTO inject_expectation_results (inject_expectation_result_id,"
+                + " inject_expectation_result_result, inject_expectation_result_inject_expectation_id)"
+                + " VALUES (?, ?, ?)",
+            UUID.randomUUID().toString(),
+            resultText,
+            expectationId);
+      }
+    }
+
     private String collectStatus(String injectId) {
       return jdbc.queryForObject(
           "SELECT inject_collect_status FROM injects WHERE inject_id = ?", String.class, injectId);
@@ -284,6 +313,37 @@ class SimulationLifecycleSweepScopeTest extends IntegrationTest {
       // -- Assert --
       assertThat(collectStatus(first)).isEqualTo("COMPLETED");
       assertThat(collectStatus(second)).isEqualTo("COMPLETED");
+    }
+
+    @Test
+    @DisplayName(
+        "given expectations with every result filled, an expired window or an open window still"
+            + " waiting on a result, the job completes only the injects with nothing left to"
+            + " collect")
+    void given_expectationsInEveryState_should_completeOnlyTheFinishedCollections()
+        throws Exception {
+      // -- Arrange --
+      String tenantId = seedTenant();
+      String exerciseId = seedExercise(tenantId, "RUNNING", "-1 hour");
+      String allFilled = seedCollectingInject(tenantId, exerciseId);
+      seedExpectation(allFilled, "5 minutes", "Detected", "Not Detected");
+      String expiredWindow = seedCollectingInject(tenantId, exerciseId);
+      seedExpectation(expiredWindow, "2 hours", "Detected", null);
+      String stillWaiting = seedCollectingInject(tenantId, exerciseId);
+      seedExpectation(stillWaiting, "5 minutes", "Detected");
+      seedExpectation(stillWaiting, "5 minutes", "Detected", " ");
+
+      // -- Act --
+      onBareThread(
+          () -> {
+            injectsFinalizationJob.handleInjectExpectationCollectStatus();
+            return null;
+          });
+
+      // -- Assert --
+      assertThat(collectStatus(allFilled)).isEqualTo("COMPLETED");
+      assertThat(collectStatus(expiredWindow)).isEqualTo("COMPLETED");
+      assertThat(collectStatus(stillWaiting)).isEqualTo("COLLECTING");
     }
 
     @Test

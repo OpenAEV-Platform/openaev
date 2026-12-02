@@ -963,10 +963,10 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
   }
 
   /**
-   * Calls the service the way the chaining engine does: from inside an ambient tenant-scoped
-   * transaction. The write opens its own {@code executeNew} boundary so it commits independently of
-   * the run, and that primitive refuses to run at the top level — in production the ambient
-   * transaction is the one {@code StepEventService} opens per event.
+   * Calls the service the way the chaining engine does: from inside a tenant-scoped transaction.
+   * The write opens its own {@code executeNew} boundary so it commits independently of the run, and
+   * that primitive refuses to run at the top level; in production the enclosing transaction is the
+   * one {@code StepEventService} opens per event.
    */
   private void updateExpectations(
       Tenant tenant,

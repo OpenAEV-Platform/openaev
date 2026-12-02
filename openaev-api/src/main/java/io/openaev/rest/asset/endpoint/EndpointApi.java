@@ -92,8 +92,7 @@ public class EndpointApi extends RestBehavior {
   // executors table (the created endpoint's agents eager-load their executor).
   public Endpoint createEndpoint(TxCtx ctx, @Valid @RequestBody final MarkedEndpointInput input) {
     // Resolve the single tenant this write belongs to, and refuse an unscoped or ambiguous
-    // request with a 400 rather than letting the v1 thread-local pick one. Same resolution as
-    // /register below; TenantContext.getCurrentTenant() silently falls back to DEFAULT.
+    // request with a 400. Same resolution as /register below.
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     Endpoint endpoint = endpointService.buildEndpoint(input, tenantId);
     assetMarkingsService.markAsset(tenantId, endpoint, input.getMarkingIds());
@@ -106,7 +105,7 @@ public class EndpointApi extends RestBehavior {
   // ctx is unused directly: the aspect reads it to scope this transaction against the v2-active
   // executors table (the upserted endpoint's agents eager-load their executor).
   public Endpoint upsertAgentLessEndpoint(
-      @RequireTenantSelector TxCtx ctx, @Valid @RequestBody final EndpointInput input) {
+      TxCtx ctx, @Valid @RequestBody final EndpointInput input) {
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     return this.endpointService.upsertEndpoint(input, tenantId);
   }
@@ -114,8 +113,7 @@ public class EndpointApi extends RestBehavior {
   @PostMapping({ENDPOINT_URI + "/register", TENANT_ENDPOINT_URI + "/register"})
   @AccessControl(actionPerformed = Action.CREATE, resourceType = ResourceType.AGENT)
   @Transactional(rollbackFor = Exception.class)
-  public Endpoint upsertEndpoint(
-      @RequireTenantSelector TxCtx ctx, @Valid @RequestBody final EndpointRegisterInput input)
+  public Endpoint upsertEndpoint(TxCtx ctx, @Valid @RequestBody final EndpointRegisterInput input)
       throws IOException {
     input.setSeenIp(HttpReqRespUtils.getClientIpAddressIfServletRequestExist());
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);

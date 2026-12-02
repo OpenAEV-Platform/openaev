@@ -19,10 +19,12 @@ import static java.util.Collections.emptyList;
 import static java.util.Optional.ofNullable;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import io.openaev.api.url_access_token.UrlAccessTokenService;
 import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.context.TxCtx;
+import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.audit.IndexEvent;
 import io.openaev.database.audit.ModelBaseListener;
 import io.openaev.database.model.*;
@@ -161,6 +163,7 @@ public class ExerciseService {
   private final HealthCheckUtils healthCheckUtils;
 
   private final ApplicationEventPublisher eventPublisher;
+  private final ObjectMapper mapper;
 
   private final io.openaev.database.repository.autonomous.AutonomousRunRepository
       autonomousRunRepository;
@@ -214,8 +217,6 @@ public class ExerciseService {
   /**
    * Looks an exercise up by id inside the request's tenant scope: the path tenant on the tenant
    * route, the {@code X-Tenant-Ids} selector or the caller's memberships on the non-prefixed route.
-   * The v1 ambient tenant is set only on the tenant route, so it does not carry the request scope
-   * on the other one.
    */
   public Optional<Exercise> findInScope(
       @NotNull final TxCtx ctx, @NotBlank final String exerciseId) {
@@ -765,7 +766,18 @@ public class ExerciseService {
     // must be notified explicitly or the simulation (and its cascade-deleted injects,
     // expectations, findings...) would remain in the indexes forever.
     eventPublisher.publishEvent(new IndexEvent(ModelBaseListener.DATA_DELETE, simulationId));
+    // The same reason holds for the stream. The event is built from an id and a tenant only:
+    // serializing the loaded simulation reads every inject, which the native delete avoids.
+    eventPublisher.publishEvent(
+        new BaseEvent(ModelBaseListener.DATA_DELETE, deletedSimulationOf(simulation), mapper));
     log.info("Simulation {} deleted by user {}", simulationId, currentUser().getId());
+  }
+
+  private static Exercise deletedSimulationOf(Exercise simulation) {
+    Exercise deleted = new Exercise();
+    deleted.setId(simulation.getId());
+    deleted.setTenant(new Tenant(simulation.getTenant().getId()));
+    return deleted;
   }
 
   /**
@@ -889,7 +901,7 @@ public class ExerciseService {
       exerciseRepository.save(exercise);
       // Captured now, before the afterCommit callback below: the entity is not safe to read once
       // the transaction has committed, and the directory must be removed from the exercise's own
-      // tenant path, not the caller's ambient one (it differs on the non-prefixed route).
+      // tenant path.
       final String exerciseTenantId = exercise.getTenant().getId();
       // Delete exercise transient files (communications, ...) AFTER commit: this is an external
       // MinIO/S3 call. Running it inside the transaction pinned the DB connection and every row

@@ -7,7 +7,6 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.AssetAgentJobRepository;
 import io.openaev.database.repository.ExerciseRepository;
@@ -250,12 +249,9 @@ class WorkflowEndOfLifeIntegrationTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "given a non-default-tenant simulation with a wrong ambient TenantContext, the asset"
-            + " agent job is still deleted (regression: the X-Tenant-Ids header route never sets"
-            + " TenantContext, so this used to silently delete zero rows for any non-default"
-            + " tenant - see WorkflowEndService#manageWorkflowEnd)")
-    void given_nonDefaultTenantSimulationAndWrongTenantContext_should_stillDeleteAssetAgentJob()
-        throws Exception {
+        "given a non-default-tenant simulation, the asset agent job is deleted under the"
+            + " simulation's own tenant (see WorkflowEndService#manageWorkflowEnd)")
+    void given_nonDefaultTenantSimulation_should_deleteAssetAgentJob() throws Exception {
       // -------- Arrange --------
       Tenant otherTenant = tenantHelper.createTenantWithCurrentUser("WorkflowEndOfLife-Other");
       Workflow workflowRun = createPersistedRunWorkflow(otherTenant);
@@ -278,10 +274,6 @@ class WorkflowEndOfLifeIntegrationTest extends IntegrationTest {
       job.setCreatedAt(Instant.now());
       String assetAgentJobId = assetAgentJobRepository.save(job).getId();
 
-      // The regression this pins: the header route never sets TenantContext at all, so the
-      // ambient value here is wrong (or absent) by the time manageWorkflowEnd runs, on purpose.
-      TenantContext.setCurrentTenant(Tenant.DEFAULT_TENANT_UUID);
-
       // -------- Act --------
       workflowService.cancelSimulationEndWorkflowRun(List.of(workflowRun));
 
@@ -292,8 +284,7 @@ class WorkflowEndOfLifeIntegrationTest extends IntegrationTest {
       entityManager.clear();
       assertTrue(
           assetAgentJobRepository.findById(assetAgentJobId).isEmpty(),
-          "the asset agent job must be deleted from the simulation's own tenant, regardless of"
-              + " what the ambient TenantContext happens to be");
+          "the asset agent job must be deleted from the simulation's own tenant");
     }
   }
 

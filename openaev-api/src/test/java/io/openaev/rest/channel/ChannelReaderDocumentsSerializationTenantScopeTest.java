@@ -226,13 +226,13 @@ class ChannelReaderDocumentsSerializationTenantScopeTest extends IntegrationTest
   }
 
   @Nested
-  @DisplayName("Header route, ambient tenant on the default one")
+  @DisplayName("Header route, rows in the default tenant")
   class HeaderRoute {
 
     @BeforeEach
     void selectDefaultTenantThroughHeader() {
-      // The parent simulation is looked up in the ambient tenant on this route, so the rows live in
-      // the default tenant and the caller must be a member of it to select it through the header.
+      // The rows live in the default tenant, so the caller must be a member of it to select it
+      // through the header.
       tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
     }
 

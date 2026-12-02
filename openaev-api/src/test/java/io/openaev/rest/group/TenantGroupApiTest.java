@@ -506,7 +506,7 @@ public class TenantGroupApiTest extends IntegrationTest {
       Role role =
           tenantRoleComposer
               .forRole(TenantRoleFixture.getRole("RoleOfAnotherTenant", Set.of()))
-              .withTenant(otherTenantId)
+              .withTenant(new Tenant(otherTenantId))
               .persist()
               .get();
       entityManager.flush();
@@ -696,7 +696,7 @@ public class TenantGroupApiTest extends IntegrationTest {
     void given_userOfAnotherTenantOnly_should_updateGroupUsersWithoutTenantInUrl()
         throws Exception {
       // -------- Arrange --------
-      // On /api/groups the thread-local tenant is the default one, not the group's.
+      // On /api/groups no path tenant names the group's tenant.
       String otherTenantId =
           tenantIsolationHelper.createTenantWithCurrentUser("users-without-tenant").getId();
       Group group = TenantGroupFixture.getGroup("UserGroupOtherTenant");
@@ -724,14 +724,14 @@ public class TenantGroupApiTest extends IntegrationTest {
       Group group =
           tenantGroupComposer
               .forGroup(TenantGroupFixture.getGroup("RoleGroupOtherTenant"))
-              .withTenant(otherTenantId)
+              .withTenant(new Tenant(otherTenantId))
               .persist()
               .get();
       Role role =
           tenantRoleComposer
               .forRole(
                   TenantRoleFixture.getRole("RoleOtherTenant", Set.of(Capability.ACCESS_ASSETS)))
-              .withTenant(otherTenantId)
+              .withTenant(new Tenant(otherTenantId))
               .persist()
               .get();
       entityManager.flush();
@@ -1033,7 +1033,7 @@ public class TenantGroupApiTest extends IntegrationTest {
       Group group =
           tenantGroupComposer
               .forGroup(TenantGroupFixture.getGroup("AutoOnOtherTenant"))
-              .withTenant(otherTenantId)
+              .withTenant(new Tenant(otherTenantId))
               .persist()
               .get();
       entityManager.flush();

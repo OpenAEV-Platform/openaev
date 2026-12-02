@@ -171,12 +171,9 @@ public class CollectorService extends AbstractConnectorService<Collector, Collec
   /**
    * Retrieves IDs of resources associated with a collector, using the full composite key.
    *
-   * <p>Tenant safety: {@code connector_instances}/{@code connector_instance_configurations} are now
-   * on v2 isolation (activated #6408). This lookup still carries {@code tenantId} explicitly, not
-   * as a leftover v1 workaround, but because it is a native query (bypasses the Hibernate
-   * {@code @Filter} either way) called with one specific collector's tenant - {@code tenantId} is
-   * also reused below for the composite-PK {@code registered} check, which the automatic inspector
-   * scoping cannot substitute for.
+   * <p>The lookup carries {@code tenantId} explicitly because it runs for one specific collector's
+   * tenant: {@code tenantId} is also reused below for the composite-PK {@code registered} check,
+   * which the automatic inspector scoping cannot substitute for.
    *
    * @param collectorId collector identifier
    * @param tenantId tenant for the composite PK lookup

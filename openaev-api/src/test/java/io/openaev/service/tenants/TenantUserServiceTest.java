@@ -273,7 +273,7 @@ class TenantUserServiceTest extends IntegrationTest {
       // -- ARRANGE --
       Group autoGroup = TenantGroupFixture.getGroup("AutoAssignDetach");
       autoGroup.setDefaultUserAssignation(true);
-      tenantGroupComposer.forGroup(autoGroup).withTenant(tenant.getId()).persist();
+      tenantGroupComposer.forGroup(autoGroup).withTenant(tenant).persist();
       entityManager.flush();
       UserOutput created =
           tenantUserService.createOrAttach(
@@ -335,20 +335,20 @@ class TenantUserServiceTest extends IntegrationTest {
       Group sharedGroup =
           tenantGroupComposer
               .forGroup(TenantGroupFixture.getGroup())
-              .withTenant(tenant.getId())
+              .withTenant(tenant)
               .persist()
               .get();
       User target =
           userComposer
               .forUser(getUser("Detach", "Shared", "detach-shared@test.invalid"))
-              .withGroup(tenantGroupComposer.forGroup(sharedGroup).withTenant(tenant.getId()))
+              .withGroup(tenantGroupComposer.forGroup(sharedGroup).withTenant(tenant))
               .persist()
               .get();
       tenantRepository.addUserToTenant(target.getId(), tenant.getId());
       for (int i = 0; i < 5; i++) {
         userComposer
             .forUser(getUser("Peer", "Member", "detach-peer-" + i + "@test.invalid"))
-            .withGroup(tenantGroupComposer.forGroup(sharedGroup).withTenant(tenant.getId()))
+            .withGroup(tenantGroupComposer.forGroup(sharedGroup).withTenant(tenant))
             .persist();
       }
       entityManager.flush();
@@ -382,7 +382,7 @@ class TenantUserServiceTest extends IntegrationTest {
       Group groupOfTenant =
           tenantGroupComposer
               .forGroup(TenantGroupFixture.getGroup("Left tenant"))
-              .withTenant(tenant.getId())
+              .withTenant(tenant)
               .persist()
               .get();
       entityManager.flush();
@@ -392,7 +392,7 @@ class TenantUserServiceTest extends IntegrationTest {
       Group groupOfOtherTenant =
           tenantGroupComposer
               .forGroup(TenantGroupFixture.getGroup("Kept tenant"))
-              .withTenant(otherTenant.getId())
+              .withTenant(otherTenant)
               .persist()
               .get();
       entityManager.flush();
@@ -427,7 +427,7 @@ class TenantUserServiceTest extends IntegrationTest {
       // -- ARRANGE --
       Group autoGroup = TenantGroupFixture.getGroup("AutoAssignTenant");
       autoGroup.setDefaultUserAssignation(true);
-      tenantGroupComposer.forGroup(autoGroup).withTenant(tenant.getId()).persist();
+      tenantGroupComposer.forGroup(autoGroup).withTenant(tenant).persist();
       entityManager.flush();
 
       UserInput input = getUserInput("tenant-auto@test.invalid", "TenantAuto", "Assign");
@@ -448,7 +448,7 @@ class TenantUserServiceTest extends IntegrationTest {
       // -- ARRANGE --
       Group noAutoGroup = TenantGroupFixture.getGroup("NoAutoTenant");
       noAutoGroup.setDefaultUserAssignation(false);
-      tenantGroupComposer.forGroup(noAutoGroup).withTenant(tenant.getId()).persist();
+      tenantGroupComposer.forGroup(noAutoGroup).withTenant(tenant).persist();
       entityManager.flush();
 
       UserInput input = getUserInput("tenant-noauto@test.invalid", "NoAuto", "Tenant");
@@ -469,7 +469,7 @@ class TenantUserServiceTest extends IntegrationTest {
       // -- ARRANGE --
       Group autoGroup = TenantGroupFixture.getGroup("AutoAssignExisting");
       autoGroup.setDefaultUserAssignation(true);
-      tenantGroupComposer.forGroup(autoGroup).withTenant(tenant.getId()).persist();
+      tenantGroupComposer.forGroup(autoGroup).withTenant(tenant).persist();
 
       User existingUser =
           userComposer
@@ -499,7 +499,7 @@ class TenantUserServiceTest extends IntegrationTest {
       platformGroupComposer.forPlatformGroup(platformAutoGroup).persist();
       Group tenantAutoGroup = TenantGroupFixture.getGroup("AutoAssignTenantScoped");
       tenantAutoGroup.setDefaultUserAssignation(true);
-      tenantGroupComposer.forGroup(tenantAutoGroup).withTenant(tenant.getId()).persist();
+      tenantGroupComposer.forGroup(tenantAutoGroup).withTenant(tenant).persist();
       entityManager.flush();
 
       UserInput input = getUserInput("tenant-scoped@test.invalid", "Tenant", "Scoped");

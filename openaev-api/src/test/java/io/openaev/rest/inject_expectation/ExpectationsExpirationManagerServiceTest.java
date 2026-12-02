@@ -23,6 +23,7 @@ import io.openaev.aop.audit_log.AuditLogger;
 import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.collectors.expectations_expiration_manager.config.ExpectationsExpirationManagerConfig;
 import io.openaev.collectors.expectations_expiration_manager.service.ExpectationsExpirationManagerService;
+import io.openaev.collectors.expectations_expiration_manager.service.ExpirationManagerTenants;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.*;
 import io.openaev.engine.model.log.LogEvent;
@@ -32,7 +33,6 @@ import io.openaev.integration.impl.collectors.expiration_manager.ExpirationManag
 import io.openaev.model.inject.form.Expectation;
 import io.openaev.rest.collector.service.CollectorService;
 import io.openaev.rest.inject.form.InjectExpectationUpdateFromCollectorInput;
-import io.openaev.scheduler.TenantScopedJobRunner;
 import io.openaev.service.InjectExpectationService;
 import io.openaev.service.LogService;
 import io.openaev.service.catalog_connectors.CatalogConnectorService;
@@ -50,7 +50,6 @@ import java.util.UUID;
 import org.junit.jupiter.api.*;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Transactional;
@@ -84,14 +83,12 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
   @Autowired private ConnectorInstanceService connectorInstanceService;
   @Autowired private CatalogConnectorService catalogConnectorService;
   @Autowired private HttpClientFactory httpClientFactory;
-  @Autowired private ThreadPoolTaskScheduler taskScheduler;
   @Autowired private ComponentRequestEngine componentRequestEngine;
-  @Autowired private ExpectationsExpirationManagerService fakeDetectorService;
   @Autowired private CollectorService collectorService;
   @Autowired private ExpectationsExpirationManagerConfig expectationsExpirationManagerConfig;
   @Autowired private CollectorRepository collectorRepository;
   @Autowired private CollectorTypeRepository collectorTypeRepository;
-  @Autowired private TenantScopedJobRunner tenantScopedJobRunner;
+  @Autowired private ExpirationManagerTenants expirationManagerTenants;
 
   @MockitoSpyBean private AuditLogger auditLogger;
   @MockitoSpyBean private LogService logService;
@@ -184,12 +181,10 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
         connectorInstanceService,
         catalogConnectorService,
         httpClientFactory,
-        taskScheduler,
         componentRequestEngine,
         collectorService,
-        fakeDetectorService,
         expectationsExpirationManagerConfig,
-        tenantScopedJobRunner);
+        expirationManagerTenants);
   }
 
   @Nested

@@ -3,7 +3,6 @@ package io.openaev.service;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.User;
 import io.openaev.utils.TenantIsolationTestHelper;
@@ -17,12 +16,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * A view of platform rights holds no tenant, so it is a member of none and has no ambient roles to
- * describe: the user is given back as it is, on both overloads of {@code withRolesInAmbientTenant}.
+ * A view of platform rights holds no tenant, so it has no roles of a tenant to describe: the user
+ * is given back as it is, by {@code describedIn} and by {@code describedInDefaultTenant}.
  */
 @Transactional
 @WithMockUser
-@DisplayName("The ambient roles of a view of platform rights")
+@DisplayName("The roles of a tenant described for a view of platform rights")
 class PermissionServicePlatformViewTest extends IntegrationTest {
 
   @Autowired private PermissionService permissionService;
@@ -35,7 +34,6 @@ class PermissionServicePlatformViewTest extends IntegrationTest {
   void platformViewOfAMemberOfTenantA() throws Exception {
     tenantA = tenantHelper.createTenantWithCurrentUser("permission-platform-view-a").getId();
     platformView = permissionService.platformRightsOf(testUserHolder.get());
-    TenantContext.clearCurrentTenant();
     DefaultTenantScopeTestListener.setAmbientScope(entityManager, tenantA);
   }
 
@@ -44,22 +42,20 @@ class PermissionServicePlatformViewTest extends IntegrationTest {
   class ScopedTransaction {
 
     @Test
-    @DisplayName("withRolesInAmbientTenant(user) should give the view back, not describe a tenant")
-    void given_platformView_should_beGivenBackBySingleArgumentOverload() {
+    @DisplayName("describedInDefaultTenant should give the view back, not describe a tenant")
+    void given_platformView_should_beGivenBackByDescribedInDefaultTenant() {
       // Act
-      User result = permissionService.withRolesInAmbientTenant(platformView);
+      User result = permissionService.describedInDefaultTenant(platformView);
 
       // Assert
       assertThat(result).isSameAs(platformView);
     }
 
     @Test
-    @DisplayName(
-        "withRolesInAmbientTenant(user, ctx) should give the view back, not describe a tenant")
-    void given_platformView_should_beGivenBackByContextOverload() {
+    @DisplayName("describedIn should give the view back, not describe a tenant")
+    void given_platformView_should_beGivenBackByDescribedIn() {
       // Act
-      User result =
-          permissionService.withRolesInAmbientTenant(platformView, TxCtx.forTenant(tenantA));
+      User result = permissionService.describedIn(platformView, TxCtx.forTenant(tenantA), tenantA);
 
       // Assert
       assertThat(result).isSameAs(platformView);

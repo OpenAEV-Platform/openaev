@@ -13,18 +13,28 @@ public class TenantRoleComposer extends ComposerBase<Role> {
   @Autowired private RoleRepository roleRepository;
   @Autowired private EntityManager entityManager;
 
-  public class Composer extends InnerComposerBase<Role> {
+  public class Composer extends InnerComposerBase<Role> implements TenantInheritor {
 
     private final Role role;
     private String tenantId = Tenant.DEFAULT_TENANT_UUID;
+    private boolean tenantChosen = false;
 
     public Composer(Role role) {
       this.role = role;
     }
 
-    public TenantRoleComposer.Composer withTenant(String tenantId) {
-      this.tenantId = tenantId;
+    public TenantRoleComposer.Composer withTenant(Tenant tenant) {
+      this.tenantId = tenant.getId();
+      this.tenantChosen = true;
       return this;
+    }
+
+    /** The role takes the tenant of its group unless the test chose another one for it. */
+    @Override
+    public void inheritTenant(Tenant parentTenant) {
+      if (!tenantChosen && Tenant.DEFAULT_TENANT_UUID.equals(tenantId)) {
+        this.tenantId = parentTenant.getId();
+      }
     }
 
     @Override

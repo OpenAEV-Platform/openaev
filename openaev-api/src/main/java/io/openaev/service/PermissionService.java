@@ -5,7 +5,6 @@ import static io.openaev.utils.TxCtxScopeUtils.tenantIdsFromHTTPCtx;
 import io.openaev.aop.AccessControlAspect;
 import io.openaev.api.users.dto.UserMapper;
 import io.openaev.config.cache.TenantMembershipCacheManager;
-import io.openaev.context.AmbientTenantBridge;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.model.autonomous.AutonomousRun;
@@ -26,7 +25,6 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
@@ -93,7 +91,6 @@ public class PermissionService {
   private final WorkflowService workflowService;
   private final StepService stepService;
   private final ConditionService conditionService;
-  private final AmbientTenantBridge ambientTenantBridge;
   private final CallerRightsInTenant callerRightsInTenant;
   private final TenantMembershipCacheManager tenantMembershipCacheManager;
 
@@ -226,19 +223,6 @@ public class PermissionService {
   }
 
   /**
-   * Runs {@code work} with the ambient tenant set to {@code tenantId}. For the stream delivery
-   * only, whose serialization of a user reads the ambient tenant; a permission decision takes the
-   * caller as {@link #rightsIn} gives it instead.
-   *
-   * @param tenantId the tenant of the delivery
-   * @param work the delivery, and whatever it produces
-   */
-  public <T> T inTenant(@NotNull final String tenantId, final Supplier<T> work) {
-    Objects.requireNonNull(tenantId, "tenantId must not be null");
-    return ambientTenantBridge.callInTenant(tenantId, work);
-  }
-
-  /**
    * Whether {@code decision} holds in every tenant of {@code ctx}, as {@link #holdsInTenant}
    * evaluates it. For a decision taken before the rows are read, or on rows whose tenant is not
    * known: they can come from any tenant of the scope. A scope that names no tenant takes the
@@ -259,59 +243,58 @@ public class PermissionService {
   }
 
   /**
-   * The user, as a response describes it in the ambient tenant, when the request's scope does not
-   * hold that tenant, as on the non-prefixed route whose {@code X-Tenant-Ids} header names a tenant
-   * other than the default one: a view built by {@link
-   * CallerRightsInTenant#describeInAmbientTenant}, whose capabilities and flags come from the
-   * groups it holds there. An admin needs none, its flag is on its user row. The user given is left
-   * untouched, serializing the groups of the request's own scope; a caller that does not reassign
-   * the result describes that scope.
+   * The user, as a response describes it in {@code tenantId}: a view built by {@link
+   * UserMapper#toResponseView}, whose capabilities and flags come from the groups it holds there.
+   * When the request's scope does not hold that tenant, as on the non-prefixed route whose {@code
+   * X-Tenant-Ids} header names other tenants, its groups are read again there by {@link
+   * CallerRightsInTenant#describeIn}. An admin needs none, its flag is on its user row. The user
+   * given is left untouched, serializing the groups of the request's own scope.
    *
    * @param user the user, as the request loaded it
    * @param ctx the request scope
+   * @param tenantId the tenant the response describes the user in
    */
-  public User withRolesInAmbientTenant(@NotNull final User user, final TxCtx ctx) {
-    if (ambientRolesToLoad(user, ctx)) {
-      return callerRightsInTenant.describeInAmbientTenant(user);
+  public User describedIn(
+      @NotNull final User user, @NotNull final TxCtx ctx, @NotNull final String tenantId) {
+    if (UserMapper.isPlatformRightsOnly(user)) {
+      // A view of platform rights holds no tenant: there are no roles of one to describe.
+      return user;
     }
-    return user;
+    if (rolesToLoad(user, ctx, tenantId)) {
+      return callerRightsInTenant.describeIn(user, tenantId);
+    }
+    return UserMapper.toResponseView(user, tenantId);
   }
 
   /**
-   * The user, as a response describes it in the ambient tenant, for an endpoint whose transaction
-   * has no tenant scope: a view built by {@link CallerRightsInTenant#describeInAmbientTenant}. The
-   * view is only built when the ambient tenant is one of the user's memberships and the user is not
-   * an admin, whose flag is on its user row; the user given is left untouched otherwise.
+   * The user, as a response describes it in the default tenant, for an endpoint whose transaction
+   * has no tenant scope: a view built by {@link CallerRightsInTenant#describeIn}. Its groups are
+   * only read again when the default tenant is one of the user's memberships and the user is not an
+   * admin, whose flag is on its user row.
    *
    * @param user the user, as the transaction loaded it
    */
-  public User withRolesInAmbientTenant(@NotNull final User user) {
-    String ambientTenantId = user.scopedTenantId();
-    if (ambientTenantId == null) {
-      // A view of platform rights holds no ambient tenant: there are no roles of one to load.
+  public User describedInDefaultTenant(@NotNull final User user) {
+    if (UserMapper.isPlatformRightsOnly(user)) {
       return user;
     }
-    boolean memberOfAmbientTenant =
-        tenantMembershipCacheManager.findTenantIdsByUserId(user.getId()).contains(ambientTenantId);
+    boolean memberOfDefaultTenant =
+        tenantMembershipCacheManager
+            .findTenantIdsByUserId(user.getId())
+            .contains(Tenant.DEFAULT_TENANT_UUID);
     if (!user.isAdmin()
-        && memberOfAmbientTenant
+        && memberOfDefaultTenant
         && TransactionSynchronizationManager.isActualTransactionActive()) {
-      return callerRightsInTenant.describeInAmbientTenant(user);
+      return callerRightsInTenant.describeIn(user, Tenant.DEFAULT_TENANT_UUID);
     }
-    return user;
+    return UserMapper.toResponseView(user, Tenant.DEFAULT_TENANT_UUID);
   }
 
-  private boolean ambientRolesToLoad(User user, TxCtx ctx) {
-    String ambientTenantId = user.scopedTenantId();
-    if (ambientTenantId == null) {
-      // A view of platform rights holds no ambient tenant: there are no roles of one to load.
-      return false;
-    }
-    boolean ambientRolesRead =
-        !(ctx instanceof TxCtx.Restricted restricted)
-            || restricted.tenantIds().contains(ambientTenantId);
+  private boolean rolesToLoad(User user, TxCtx ctx, String tenantId) {
+    boolean rolesRead =
+        !(ctx instanceof TxCtx.Restricted restricted) || restricted.tenantIds().contains(tenantId);
     return !user.isAdmin()
-        && !ambientRolesRead
+        && !rolesRead
         && TransactionSynchronizationManager.isActualTransactionActive();
   }
 

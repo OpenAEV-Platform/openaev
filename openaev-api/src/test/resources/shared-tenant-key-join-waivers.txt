@@ -9,7 +9,7 @@
 # a parking lot. "in-subquery" on the right of a key stands for the anonymous result of an
 # IN (SELECT ...) correlation.
 #
-# The reason must BEGIN with one of these four classifications, spelled out. A bare entry, or one
+# The reason must BEGIN with one of these classifications, spelled out. A bare entry, or one
 # whose reason is only a tag, is rejected: an entry must say what makes the join safe, not that it is.
 #
 #   reaches-active-table:<table> : the join itself is unscoped, but the chain continues onto <table>,
@@ -19,10 +19,11 @@
 #                             named rather than the effect asserted.
 #   dead-code               : the method has no caller. Say how that was established, because the
 #                             reason dies the moment somebody calls it.
-#   not-established         : the leak is neither proven nor disproven, and no active table
-#                             attenuates it. MUST carry an until-active:<table> tag naming the
-#                             activation that retires the question, so the entry has an expiry.
-#                             Say what measurement would settle it.
+#   tenant-correlated:<table> : the join is analysed as unconstrained because one side is a child row
+#                             with no tenant column, but the shared-key side of <table> carries its
+#                             own tenant_id = <row>.tenant_id predicate and the child is reached by
+#                             the single-column primary key of that row. Name the table, and say
+#                             which predicate pins it and how the child is reached.
 #   fixed-pending:#<pr>      : the predicate is repaired on an open pull request that has not landed
 #                             yet. Name the pull request. Whichever of the two lands second deletes
 #                             these lines, and the stale check above makes forgetting impossible.
@@ -49,11 +50,11 @@ InjectRepository#deleteAllInjectsWithFileDropContractsByScenarioId injector_cont
 # ---------------------------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------------------------
-# Not established, and nothing downstream attenuates them.
+# Joins the analyser cannot place in one tenant, each with what holds it in one.
 # ---------------------------------------------------------------------------------------------
 AttackObservationRepository#findForIndexing attack_pattern_external_id ap2=t  # reaches-active-table:attack_patterns : the external id is a secondary predicate, not the join key. ap2 is already pinned by attack_pattern_id coming from icap2, whose own join carries icap2.tenant_id = i.tenant_id, so the pattern row belongs to the inject's tenant before the external id is compared. attack_patterns is tenant-active on top of that, so a foreign pattern is removed by the inspector.
 AttackObservationRepository#findForIndexing attack_pattern_external_id ap3=l  # reaches-active-table:attack_patterns : same statement, the latest-replay branch. ap3 is pinned by attack_pattern_id from icap3, which carries icap3.tenant_id = i.tenant_id, and attack_patterns is tenant-active.
-AttackObservationRepository#findForIndexing collector_id c=ier # not-established until-active:injects_expectations
-AttackObservationRepository#findForIndexing collector_id child_c=child_ier # not-established until-active:injects_expectations
-InjectExpectationRepository#findForIndexing collector_id c=ier # not-established until-active:injects_expectations
-InjectExpectationRepository#findForIndexing collector_id child_c=child_ier # not-established until-active:injects_expectations
+AttackObservationRepository#findForIndexing collector_id c=ier  # tenant-correlated:collectors : in the sp_self CTE the collectors join carries c.tenant_id = m.tenant_id, so only the collector of the row's tenant can match. The result row has no tenant column and is reached from the expectation by its primary key, which names one row of one tenant, so a collector of another tenant that shares the id cannot be paired with it.
+AttackObservationRepository#findForIndexing collector_id child_c=child_ier  # tenant-correlated:collectors : in the agent_security_platforms CTE the collectors join carries child_c.tenant_id = m.tenant_id, so only the collector of the row's tenant can match. The result row has no tenant column and is reached from an expectation of the same inject, whose id is a single-column primary key naming one tenant, so a collector of another tenant that shares the id cannot be paired with it.
+InjectExpectationRepository#findForIndexing collector_id c=ier  # tenant-correlated:collectors : in the sp_self CTE the collectors join carries c.tenant_id = b.tenant_id, so only the collector of the row's tenant can match. The result row has no tenant column and is reached from the expectation by its primary key, which names one row of one tenant, so a collector of another tenant that shares the id cannot be paired with it.
+InjectExpectationRepository#findForIndexing collector_id child_c=child_ier  # tenant-correlated:collectors : in the agent_security_platforms CTE the collectors join carries child_c.tenant_id = b.tenant_id, so only the collector of the row's tenant can match. The result row has no tenant column and is reached from an expectation of the same inject, whose id is a single-column primary key naming one tenant, so a collector of another tenant that shares the id cannot be paired with it.

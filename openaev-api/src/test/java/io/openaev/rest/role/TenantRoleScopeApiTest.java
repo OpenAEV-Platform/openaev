@@ -45,10 +45,8 @@ import org.springframework.transaction.annotation.Transactional;
  * The tenant of a role request comes from the request scope, on both routes: the tenant path and
  * the {@code X-Tenant-Ids} header on the plain route.
  *
- * <p>{@code TenantContext} falls back to the default tenant whenever the route carries no {@code
- * {tenantId}}, so on the header route the thread-local and the request scope name different
- * tenants. Every assertion below reads {@code tenant_id} through the test connection's raw JDBC, so
- * it measures what was stored and not what a scope lets the test see.
+ * <p>Every assertion below reads {@code tenant_id} through the test connection's raw JDBC, so it
+ * measures what was stored and not what a scope lets the test see.
  *
  * <p>Each test issues one request: the scope of a transaction is set once.
  */
@@ -207,7 +205,7 @@ class TenantRoleScopeApiTest extends IntegrationTest {
     @Test
     @DisplayName(
         "given a create selecting tenant A by header, should store the role in A and not in the"
-            + " thread-local default")
+            + " default tenant")
     void given_createSelectingAByHeader_should_storeTheRoleInA() throws Exception {
       // Act
       String response = createOnHeader(tenantA, "created-on-header", 200);
@@ -217,15 +215,13 @@ class TenantRoleScopeApiTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName(
-        "given a create with no selector, should store the role in the default tenant the caller"
-            + " belongs to")
-    void given_createWithNoSelector_should_storeTheRoleInTheDefaultTenant() throws Exception {
+    @DisplayName("given a create with no selector, should refuse it and store nothing")
+    void given_createWithNoSelector_should_refuseAndStoreNothing() throws Exception {
       // Act
-      String response = createOnHeader(null, "created-without-selector", 200);
+      createOnHeader(null, "created-without-selector", 400);
 
       // Assert
-      assertEquals(Tenant.DEFAULT_TENANT_UUID, rawTenantOf(JsonPath.read(response, "$.role_id")));
+      assertEquals(0L, rawCountByName("created-without-selector"));
     }
 
     @Test

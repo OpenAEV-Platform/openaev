@@ -770,8 +770,10 @@ class InjectImportTest extends IntegrationTest {
           orgs.addAll(
               dest.getInjects().stream()
                   .flatMap(inject -> inject.getTeams().stream())
-                  .flatMap(team -> team.getUsers().stream())
-                  .map(User::getOrganization)
+                  .flatMap(
+                      team ->
+                          team.getUsers().stream()
+                              .map(user -> user.organizationOfTenant(team.getTenant().getId())))
                   .filter(Objects::nonNull)
                   .toList());
           orgs.addAll(
@@ -1146,8 +1148,10 @@ class InjectImportTest extends IntegrationTest {
           orgs.addAll(
               dest.getInjects().stream()
                   .flatMap(inject -> inject.getTeams().stream())
-                  .flatMap(team -> team.getUsers().stream())
-                  .map(User::getOrganization)
+                  .flatMap(
+                      team ->
+                          team.getUsers().stream()
+                              .map(user -> user.organizationOfTenant(team.getTenant().getId())))
                   .filter(Objects::nonNull)
                   .toList());
           orgs.addAll(
@@ -1411,8 +1415,10 @@ class InjectImportTest extends IntegrationTest {
           orgs.addAll(
               getImportedInjectsFromDb().stream()
                   .flatMap(inject -> inject.getTeams().stream())
-                  .flatMap(team -> team.getUsers().stream())
-                  .map(User::getOrganization)
+                  .flatMap(
+                      team ->
+                          team.getUsers().stream()
+                              .map(user -> user.organizationOfTenant(team.getTenant().getId())))
                   .filter(Objects::nonNull)
                   .toList());
           orgs.addAll(
@@ -1488,7 +1494,11 @@ class InjectImportTest extends IntegrationTest {
 
   @Nested
   @WithMockUser(
-      withCapabilities = {Capability.ACCESS_ASSESSMENT, Capability.MANAGE_ASSESSMENT},
+      withCapabilities = {
+        Capability.ACCESS_ASSESSMENT,
+        Capability.MANAGE_ASSESSMENT,
+        Capability.MANAGE_TEAMS_AND_PLAYERS
+      },
       autoJoinDefaultTenant = true)
   @DisplayName("When imported objects already exist on the destination")
   public class WhenImportedObjectsAlreadyExistOnDestination {
@@ -1720,8 +1730,10 @@ class InjectImportTest extends IntegrationTest {
           orgs.addAll(
               dest.getInjects().stream()
                   .flatMap(inject -> inject.getTeams().stream())
-                  .flatMap(team -> team.getUsers().stream())
-                  .map(User::getOrganization)
+                  .flatMap(
+                      team ->
+                          team.getUsers().stream()
+                              .map(user -> user.organizationOfTenant(team.getTenant().getId())))
                   .filter(Objects::nonNull)
                   .toList());
           orgs.addAll(
@@ -2013,8 +2025,10 @@ class InjectImportTest extends IntegrationTest {
           orgs.addAll(
               dest.getInjects().stream()
                   .flatMap(inject -> inject.getTeams().stream())
-                  .flatMap(team -> team.getUsers().stream())
-                  .map(User::getOrganization)
+                  .flatMap(
+                      team ->
+                          team.getUsers().stream()
+                              .map(user -> user.organizationOfTenant(team.getTenant().getId())))
                   .filter(Objects::nonNull)
                   .toList());
           orgs.addAll(
@@ -2270,8 +2284,10 @@ class InjectImportTest extends IntegrationTest {
           orgs.addAll(
               getImportedInjectsFromDb().stream()
                   .flatMap(inject -> inject.getTeams().stream())
-                  .flatMap(team -> team.getUsers().stream())
-                  .map(User::getOrganization)
+                  .flatMap(
+                      team ->
+                          team.getUsers().stream()
+                              .map(user -> user.organizationOfTenant(team.getTenant().getId())))
                   .filter(Objects::nonNull)
                   .toList());
           orgs.addAll(

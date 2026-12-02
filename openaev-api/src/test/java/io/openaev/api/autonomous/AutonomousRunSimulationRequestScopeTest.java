@@ -30,9 +30,9 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * The operator actions of an autonomous run that touch the run's simulation, reached on the
  * non-prefixed route with {@code X-Tenant-Ids} naming a member tenant. The simulation is loaded by
- * its id, and the overloads that serve them read it under the ambient tenant, which this route
- * leaves on the default one while the run, its scenario and its simulation live in the member
- * tenant: the action is refused, or, on the best-effort paths, silently skipped.
+ * its id, and an overload that reads it keyed on the default tenant rather than the request scope
+ * misses it while the run, its scenario and its simulation live in the member tenant: the action is
+ * refused, or, on the best-effort paths, silently skipped.
  */
 @Transactional
 @WithMockUser(isAdmin = true)

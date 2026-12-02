@@ -108,7 +108,7 @@ public class PlayerDeleteWriteTenantTest extends IntegrationTest {
   private record LinksOf(
       Team team, Exercise exercise, Scenario scenario, Tag tag, Organization org) {}
 
-  // Tags and organizations are v2 tables: nothing stamps the ambient tenant on them.
+  // Tags and organizations take the tenant the fixture names on them.
   private static Tag tagOf(String tenantId) {
     Tag tag = TagFixture.getTagWithText("tag-of-" + tenantId + UUID.randomUUID());
     tag.setTenant(new Tenant(tenantId));

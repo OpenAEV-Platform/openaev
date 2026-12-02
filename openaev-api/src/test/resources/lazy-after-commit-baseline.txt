@@ -24,17 +24,17 @@
 #   NOT ESTABLISHED  the shape is there but no loss was shown: no test row to lose, no test response
 #                    wrote it, or no gated read was recorded. Not a clean bill.
 AiTargetApi.aiTarget -> Asset.tags | ATTENUATED | fixed in #8398: loaded inside the scoped transaction
-AiTargetApi.aiTarget -> SecurityPlatform.collectors | NOT ESTABLISHED | not written by any measured test response
-AiTargetApi.aiTarget -> SecurityPlatform.injectors | NOT ESTABLISHED | not written by any measured test response
+AiTargetApi.aiTarget -> SecurityPlatform.collectors | NOT ESTABLISHED | read 2026-12-02, not measured: unreachable: the AI target queries filter on category AI_TARGET (AiTargetRepository.java:37-60) and no path gives a security platform that category: it defaults to SECURITY_PLATFORM (SecurityPlatform.java:162), its inputs carry no category, bulk update leaves security platforms out (AssetService.java:285-290), the AI_TARGET backfill is limited to asset_type AiTarget (V5_31__Add_asset_categorization.java:64-66)
+AiTargetApi.aiTarget -> SecurityPlatform.injectors | NOT ESTABLISHED | read 2026-12-02, not measured: unreachable: the AI target queries filter on category AI_TARGET (AiTargetRepository.java:37-60) and no path gives a security platform that category: it defaults to SECURITY_PLATFORM (SecurityPlatform.java:162), its inputs carry no category, bulk update leaves security platforms out (AssetService.java:285-290), the AI_TARGET backfill is limited to asset_type AiTarget (V5_31__Add_asset_categorization.java:64-66)
 AiTargetApi.aiTargets -> Asset.tags | ATTENUATED | fixed in #8398: loaded inside the scoped transaction
-AiTargetApi.aiTargets -> SecurityPlatform.collectors | NOT ESTABLISHED | not written by any measured test response
-AiTargetApi.aiTargets -> SecurityPlatform.injectors | NOT ESTABLISHED | not written by any measured test response
+AiTargetApi.aiTargets -> SecurityPlatform.collectors | NOT ESTABLISHED | read 2026-12-02, not measured: unreachable: the AI target queries filter on category AI_TARGET (AiTargetRepository.java:37-60) and no path gives a security platform that category: it defaults to SECURITY_PLATFORM (SecurityPlatform.java:162), its inputs carry no category, bulk update leaves security platforms out (AssetService.java:285-290), the AI_TARGET backfill is limited to asset_type AiTarget (V5_31__Add_asset_categorization.java:64-66)
+AiTargetApi.aiTargets -> SecurityPlatform.injectors | NOT ESTABLISHED | read 2026-12-02, not measured: unreachable: the AI target queries filter on category AI_TARGET (AiTargetRepository.java:37-60) and no path gives a security platform that category: it defaults to SECURITY_PLATFORM (SecurityPlatform.java:162), its inputs carry no category, bulk update leaves security platforms out (AssetService.java:285-290), the AI_TARGET backfill is limited to asset_type AiTarget (V5_31__Add_asset_categorization.java:64-66)
 AiTargetApi.createAiTarget -> Asset.tags | ATTENUATED | measured: initialised inside the transaction whenever written
-AiTargetApi.createAiTarget -> SecurityPlatform.collectors | NOT ESTABLISHED | not written by any measured test response
-AiTargetApi.createAiTarget -> SecurityPlatform.injectors | NOT ESTABLISHED | not written by any measured test response
+AiTargetApi.createAiTarget -> SecurityPlatform.collectors | NOT ESTABLISHED | read 2026-12-02, not measured: unreachable: the AI target queries filter on category AI_TARGET (AiTargetRepository.java:37-60) and no path gives a security platform that category: it defaults to SECURITY_PLATFORM (SecurityPlatform.java:162), its inputs carry no category, bulk update leaves security platforms out (AssetService.java:285-290), the AI_TARGET backfill is limited to asset_type AiTarget (V5_31__Add_asset_categorization.java:64-66)
+AiTargetApi.createAiTarget -> SecurityPlatform.injectors | NOT ESTABLISHED | read 2026-12-02, not measured: unreachable: the AI target queries filter on category AI_TARGET (AiTargetRepository.java:37-60) and no path gives a security platform that category: it defaults to SECURITY_PLATFORM (SecurityPlatform.java:162), its inputs carry no category, bulk update leaves security platforms out (AssetService.java:285-290), the AI_TARGET backfill is limited to asset_type AiTarget (V5_31__Add_asset_categorization.java:64-66)
 AiTargetApi.updateAiTarget -> Asset.tags | ATTENUATED | measured: initialised inside the transaction whenever written
-AiTargetApi.updateAiTarget -> SecurityPlatform.collectors | NOT ESTABLISHED | not written by any measured test response
-AiTargetApi.updateAiTarget -> SecurityPlatform.injectors | NOT ESTABLISHED | not written by any measured test response
+AiTargetApi.updateAiTarget -> SecurityPlatform.collectors | NOT ESTABLISHED | read 2026-12-02, not measured: unreachable: the AI target queries filter on category AI_TARGET (AiTargetRepository.java:37-60) and no path gives a security platform that category: it defaults to SECURITY_PLATFORM (SecurityPlatform.java:162), its inputs carry no category, bulk update leaves security platforms out (AssetService.java:285-290), the AI_TARGET backfill is limited to asset_type AiTarget (V5_31__Add_asset_categorization.java:64-66)
+AiTargetApi.updateAiTarget -> SecurityPlatform.injectors | NOT ESTABLISHED | read 2026-12-02, not measured: unreachable: the AI target queries filter on category AI_TARGET (AiTargetRepository.java:37-60) and no path gives a security platform that category: it defaults to SECURITY_PLATFORM (SecurityPlatform.java:162), its inputs carry no category, bulk update leaves security platforms out (AssetService.java:285-290), the AI_TARGET backfill is limited to asset_type AiTarget (V5_31__Add_asset_categorization.java:64-66)
 AssetGroupApi.assetGroup -> Asset.tags | NOT ESTABLISHED | not written by any measured test response
 AssetGroupApi.assetGroup -> AssetGroup.assets | ATTENUATED | measured: initialised inside the transaction whenever written
 AssetGroupApi.assetGroup -> AssetGroup.tags | ATTENUATED | measured: initialised inside the transaction whenever written
@@ -69,7 +69,7 @@ ChallengeApi.challenges -> Challenge.tags | ATTENUATED | fixed in #8389: loaded 
 ChallengeApi.createChallenge -> Challenge.documents | ATTENUATED | measured: initialised inside the transaction whenever written
 ChallengeApi.createChallenge -> Challenge.tags | ATTENUATED | measured: initialised inside the transaction whenever written
 ChallengeApi.findEndpoints -> Challenge.documents | ATTENUATED | measured: initialised inside the transaction whenever written
-ChallengeApi.findEndpoints -> Challenge.tags | NOT ESTABLISHED | read after the commit, but no test row to lose
+ChallengeApi.findEndpoints -> Challenge.tags | NOT ESTABLISHED | read 2026-12-02, not measured: loaded inside the transaction: findAllByIdWithDocumentsAndTags fetches the tags (ChallengeService.java:99-103, ChallengeApi.java:71)
 ChallengeApi.updateChallenge -> Challenge.documents | ATTENUATED | measured: initialised inside the transaction whenever written
 ChallengeApi.updateChallenge -> Challenge.tags | ATTENUATED | measured: initialised inside the transaction whenever written
 ChannelApi.createArticleForExercise -> Article.documents | NOT ESTABLISHED | not written by any measured test response
@@ -396,28 +396,28 @@ ExerciseImportApi.validateImportXLSFile -> Team.getUsersNumber() | NOT ESTABLISH
 ExerciseImportApi.validateImportXLSFile -> Team.scenarios | NOT ESTABLISHED | not written by any measured test response
 ExerciseImportApi.validateImportXLSFile -> Team.tags | NOT ESTABLISHED | not written by any measured test response
 ExerciseImportApi.validateImportXLSFile -> Team.users | NOT ESTABLISHED | not written by any measured test response
-ExerciseLessonsApi.applyExerciseLessonsTemplate -> LessonsCategory.getUsers() | NOT ESTABLISHED | not written by any measured test response
-ExerciseLessonsApi.applyExerciseLessonsTemplate -> LessonsCategory.teams | NOT ESTABLISHED | not written by any measured test response
-ExerciseLessonsApi.createExerciseLessonsCategory -> LessonsCategory.getUsers() | NOT ESTABLISHED | not written by any measured test response
-ExerciseLessonsApi.createExerciseLessonsCategory -> LessonsCategory.teams | NOT ESTABLISHED | not written by any measured test response
-ExerciseLessonsApi.emptyExerciseLessons -> LessonsCategory.getUsers() | NOT ESTABLISHED | not written by any measured test response
-ExerciseLessonsApi.emptyExerciseLessons -> LessonsCategory.teams | NOT ESTABLISHED | not written by any measured test response
+ExerciseLessonsApi.applyExerciseLessonsTemplate -> LessonsCategory.getUsers() | NOT ESTABLISHED | read 2026-12-02, not measured: the handler returns the categories through LessonsCategoryHydration.hydrateForResponse, the same path as the measured exercise endpoints (LessonsCategoryTeamsAfterCommitTest)
+ExerciseLessonsApi.applyExerciseLessonsTemplate -> LessonsCategory.teams | NOT ESTABLISHED | read 2026-12-02, not measured: the handler returns the categories through LessonsCategoryHydration.hydrateForResponse, the same path as the measured exercise endpoints (LessonsCategoryTeamsAfterCommitTest)
+ExerciseLessonsApi.createExerciseLessonsCategory -> LessonsCategory.getUsers() | NOT ESTABLISHED | read 2026-12-02, not measured: a collection the handler built itself: the new category holds its own empty teams list and nothing else is linked (LessonsCategory.java:82)
+ExerciseLessonsApi.createExerciseLessonsCategory -> LessonsCategory.teams | NOT ESTABLISHED | read 2026-12-02, not measured: a collection the handler built itself: the new category holds its own empty teams list and nothing else is linked (LessonsCategory.java:82)
+ExerciseLessonsApi.emptyExerciseLessons -> LessonsCategory.getUsers() | NOT ESTABLISHED | read 2026-12-02, not measured: the handler returns the categories through LessonsCategoryHydration.hydrateForResponse, the same path as the measured exercise endpoints (LessonsCategoryTeamsAfterCommitTest)
+ExerciseLessonsApi.emptyExerciseLessons -> LessonsCategory.teams | NOT ESTABLISHED | read 2026-12-02, not measured: the handler returns the categories through LessonsCategoryHydration.hydrateForResponse, the same path as the measured exercise endpoints (LessonsCategoryTeamsAfterCommitTest)
 ExerciseLessonsApi.exerciseLessonsCategories -> LessonsCategory.getUsers() | ATTENUATED | measured: initialised inside the transaction whenever written
 ExerciseLessonsApi.exerciseLessonsCategories -> LessonsCategory.teams | ATTENUATED | measured: initialised inside the transaction whenever written
-ExerciseLessonsApi.playerLessonsCategories -> LessonsCategory.getUsers() | NOT ESTABLISHED | not written by any measured test response
-ExerciseLessonsApi.playerLessonsCategories -> LessonsCategory.teams | NOT ESTABLISHED | not written by any measured test response
-ExerciseLessonsApi.resetExerciseLessonsAnswers -> LessonsCategory.getUsers() | NOT ESTABLISHED | not written by any measured test response
-ExerciseLessonsApi.resetExerciseLessonsAnswers -> LessonsCategory.teams | NOT ESTABLISHED | not written by any measured test response
-ExerciseLessonsApi.updateExerciseLessonsCategory -> LessonsCategory.getUsers() | NOT ESTABLISHED | not written by any measured test response
-ExerciseLessonsApi.updateExerciseLessonsCategory -> LessonsCategory.teams | NOT ESTABLISHED | not written by any measured test response
-ExerciseLessonsApi.updateExerciseLessonsCategoryTeams -> LessonsCategory.getUsers() | NOT ESTABLISHED | not written by any measured test response
-ExerciseLessonsApi.updateExerciseLessonsCategoryTeams -> LessonsCategory.teams | NOT ESTABLISHED | not written by any measured test response
-FindingApi.finding -> ScenarioSimple.tags | NOT ESTABLISHED | read after the commit, but no test row to lose
-FindingSearchApi.findings -> ScenarioSimple.tags | NOT ESTABLISHED | read after the commit, but no test row to lose
-FindingSearchApi.findingsByEndpoint -> ScenarioSimple.tags | NOT ESTABLISHED | read after the commit, but no test row to lose
-FindingSearchApi.findingsByInject -> ScenarioSimple.tags | NOT ESTABLISHED | read after the commit, but no test row to lose
-FindingSearchApi.findingsByScenario -> ScenarioSimple.tags | NOT ESTABLISHED | read after the commit, but no test row to lose
-FindingSearchApi.findingsBySimulation -> ScenarioSimple.tags | NOT ESTABLISHED | read after the commit, but no test row to lose
+ExerciseLessonsApi.playerLessonsCategories -> LessonsCategory.getUsers() | NOT ESTABLISHED | read 2026-12-02, not measured: the handler returns the categories through LessonsCategoryHydration.hydrateForResponse, the same path as the measured exercise endpoints (LessonsCategoryTeamsAfterCommitTest)
+ExerciseLessonsApi.playerLessonsCategories -> LessonsCategory.teams | NOT ESTABLISHED | read 2026-12-02, not measured: the handler returns the categories through LessonsCategoryHydration.hydrateForResponse, the same path as the measured exercise endpoints (LessonsCategoryTeamsAfterCommitTest)
+ExerciseLessonsApi.resetExerciseLessonsAnswers -> LessonsCategory.getUsers() | ATTENUATED | measured: committed category, team and user, the response carried the team ids and the user ids (LessonsCategoryTeamsAfterCommitTest); the teams are initialised by LessonsCategoryHydration, the users are read after the commit; the users are not initialised inside the transaction, so re-check if users_teams or users becomes tenant-gated
+ExerciseLessonsApi.resetExerciseLessonsAnswers -> LessonsCategory.teams | ATTENUATED | measured: committed category, team and user, the response carried the team ids and the user ids (LessonsCategoryTeamsAfterCommitTest); the teams are initialised by LessonsCategoryHydration, the users are read after the commit
+ExerciseLessonsApi.updateExerciseLessonsCategory -> LessonsCategory.getUsers() | ATTENUATED | measured: committed category, team and user, the response carried the team ids and the user ids (LessonsCategoryTeamsAfterCommitTest); the teams are initialised by LessonsCategoryHydration, the users are read after the commit; the users are not initialised inside the transaction, so re-check if users_teams or users becomes tenant-gated
+ExerciseLessonsApi.updateExerciseLessonsCategory -> LessonsCategory.teams | ATTENUATED | measured: committed category, team and user, the response carried the team ids and the user ids (LessonsCategoryTeamsAfterCommitTest); the teams are initialised by LessonsCategoryHydration, the users are read after the commit
+ExerciseLessonsApi.updateExerciseLessonsCategoryTeams -> LessonsCategory.getUsers() | ATTENUATED | measured: committed category, team and user, the response carried the team ids and the user ids (LessonsCategoryTeamsAfterCommitTest); the teams are initialised by LessonsCategoryHydration, the users are read after the commit; the users are not initialised inside the transaction, so re-check if users_teams or users becomes tenant-gated
+ExerciseLessonsApi.updateExerciseLessonsCategoryTeams -> LessonsCategory.teams | ATTENUATED | measured: committed category, team and user, the response carried the team ids and the user ids (LessonsCategoryTeamsAfterCommitTest); the teams are initialised by LessonsCategoryHydration, the users are read after the commit
+FindingApi.finding -> ScenarioSimple.tags | ATTENUATED | fixed in #10179: FindingMapper builds the scenario summary with ScenarioSimple.fromScenario, which copies the tags inside the transaction; measured on finding and search by FindingScenarioTagsAfterCommitTest
+FindingApi.findings -> ScenarioSimple.tags | ATTENUATED | fixed in #10179: FindingMapper builds the scenario summary with ScenarioSimple.fromScenario, which copies the tags inside the transaction; measured on finding and search by FindingScenarioTagsAfterCommitTest
+FindingApi.findingsByEndpoint -> ScenarioSimple.tags | ATTENUATED | fixed in #10179: same FindingMapper.scenarioOf path as the measured search, ScenarioSimple.fromScenario copies the tags inside the transaction (read, not measured on this route)
+FindingApi.findingsByInject -> ScenarioSimple.tags | ATTENUATED | fixed in #10179: same FindingMapper.scenarioOf path as the measured search, ScenarioSimple.fromScenario copies the tags inside the transaction (read, not measured on this route)
+FindingApi.findingsByScenario -> ScenarioSimple.tags | ATTENUATED | fixed in #10179: same FindingMapper.scenarioOf path as the measured search, ScenarioSimple.fromScenario copies the tags inside the transaction (read, not measured on this route)
+FindingApi.findingsBySimulation -> ScenarioSimple.tags | ATTENUATED | fixed in #10179: same FindingMapper.scenarioOf path as the measured search, ScenarioSimple.fromScenario copies the tags inside the transaction (read, not measured on this route)
 InjectApi.getExecutablePayloadInject -> ContractOutputElement.tags | NOT ESTABLISHED | not written by any measured test response
 InjectApi.inject -> Communication.getExercise() | NOT ESTABLISHED | not written by any measured test response
 InjectApi.inject -> Communication.users | NOT ESTABLISHED | not written by any measured test response
@@ -521,20 +521,20 @@ MapperApi.testImportXLSFile -> Team.scenarios | NOT ESTABLISHED | not written by
 MapperApi.testImportXLSFile -> Team.tags | NOT ESTABLISHED | not written by any measured test response
 MapperApi.testImportXLSFile -> Team.users | NOT ESTABLISHED | not written by any measured test response
 MeApi.me -> User.isPlayer() | ATTENUATED | measured: initialised inside the transaction whenever written
-MeApi.me -> User.tags | NOT ESTABLISHED | read after the commit, but no test row to lose
+MeApi.me -> User.tags | NOT ESTABLISHED | read 2026-12-02, not measured: loaded inside the transaction: hydrateUserForResponse initialises teams and tags (RestBehavior.java:972-977), isPlayer reads the initialised teams (User.java:503), every handler is @Transactional (MeApi.java)
 MeApi.me -> User.teams | ATTENUATED | measured: initialised inside the transaction whenever written
-MeApi.updateEmail -> User.isPlayer() | NOT ESTABLISHED | not written by any measured test response
-MeApi.updateEmail -> User.tags | NOT ESTABLISHED | not written by any measured test response
-MeApi.updateEmail -> User.teams | NOT ESTABLISHED | not written by any measured test response
-MeApi.updateInformation -> User.isPlayer() | NOT ESTABLISHED | not written by any measured test response
-MeApi.updateInformation -> User.tags | NOT ESTABLISHED | not written by any measured test response
-MeApi.updateInformation -> User.teams | NOT ESTABLISHED | not written by any measured test response
-MeApi.updatePassword -> User.isPlayer() | NOT ESTABLISHED | not written by any measured test response
-MeApi.updatePassword -> User.tags | NOT ESTABLISHED | not written by any measured test response
-MeApi.updatePassword -> User.teams | NOT ESTABLISHED | not written by any measured test response
-MeApi.updateProfile -> User.isPlayer() | NOT ESTABLISHED | not written by any measured test response
-MeApi.updateProfile -> User.tags | NOT ESTABLISHED | not written by any measured test response
-MeApi.updateProfile -> User.teams | NOT ESTABLISHED | not written by any measured test response
+MeApi.updateEmail -> User.isPlayer() | NOT ESTABLISHED | read 2026-12-02, not measured: loaded inside the transaction: hydrateUserForResponse initialises teams and tags (RestBehavior.java:972-977), isPlayer reads the initialised teams (User.java:503), every handler is @Transactional (MeApi.java)
+MeApi.updateEmail -> User.tags | NOT ESTABLISHED | read 2026-12-02, not measured: loaded inside the transaction: hydrateUserForResponse initialises teams and tags (RestBehavior.java:972-977), isPlayer reads the initialised teams (User.java:503), every handler is @Transactional (MeApi.java)
+MeApi.updateEmail -> User.teams | NOT ESTABLISHED | read 2026-12-02, not measured: loaded inside the transaction: hydrateUserForResponse initialises teams and tags (RestBehavior.java:972-977), isPlayer reads the initialised teams (User.java:503), every handler is @Transactional (MeApi.java)
+MeApi.updateInformation -> User.isPlayer() | NOT ESTABLISHED | read 2026-12-02, not measured: loaded inside the transaction: hydrateUserForResponse initialises teams and tags (RestBehavior.java:972-977), isPlayer reads the initialised teams (User.java:503), every handler is @Transactional (MeApi.java)
+MeApi.updateInformation -> User.tags | NOT ESTABLISHED | read 2026-12-02, not measured: loaded inside the transaction: hydrateUserForResponse initialises teams and tags (RestBehavior.java:972-977), isPlayer reads the initialised teams (User.java:503), every handler is @Transactional (MeApi.java)
+MeApi.updateInformation -> User.teams | NOT ESTABLISHED | read 2026-12-02, not measured: loaded inside the transaction: hydrateUserForResponse initialises teams and tags (RestBehavior.java:972-977), isPlayer reads the initialised teams (User.java:503), every handler is @Transactional (MeApi.java)
+MeApi.updatePassword -> User.isPlayer() | NOT ESTABLISHED | read 2026-12-02, not measured: loaded inside the transaction: hydrateUserForResponse initialises teams and tags (RestBehavior.java:972-977), isPlayer reads the initialised teams (User.java:503), every handler is @Transactional (MeApi.java)
+MeApi.updatePassword -> User.tags | NOT ESTABLISHED | read 2026-12-02, not measured: loaded inside the transaction: hydrateUserForResponse initialises teams and tags (RestBehavior.java:972-977), isPlayer reads the initialised teams (User.java:503), every handler is @Transactional (MeApi.java)
+MeApi.updatePassword -> User.teams | NOT ESTABLISHED | read 2026-12-02, not measured: loaded inside the transaction: hydrateUserForResponse initialises teams and tags (RestBehavior.java:972-977), isPlayer reads the initialised teams (User.java:503), every handler is @Transactional (MeApi.java)
+MeApi.updateProfile -> User.isPlayer() | NOT ESTABLISHED | read 2026-12-02, not measured: loaded inside the transaction: hydrateUserForResponse initialises teams and tags (RestBehavior.java:972-977), isPlayer reads the initialised teams (User.java:503), every handler is @Transactional (MeApi.java)
+MeApi.updateProfile -> User.tags | NOT ESTABLISHED | read 2026-12-02, not measured: loaded inside the transaction: hydrateUserForResponse initialises teams and tags (RestBehavior.java:972-977), isPlayer reads the initialised teams (User.java:503), every handler is @Transactional (MeApi.java)
+MeApi.updateProfile -> User.teams | NOT ESTABLISHED | read 2026-12-02, not measured: loaded inside the transaction: hydrateUserForResponse initialises teams and tags (RestBehavior.java:972-977), isPlayer reads the initialised teams (User.java:503), every handler is @Transactional (MeApi.java)
 MitigationApi.createMitigation -> Mitigation.attackPatterns | ATTENUATED | measured: initialised inside the transaction whenever written
 MitigationApi.injectorContracts -> AttackPattern.killChainPhases | NOT ESTABLISHED | not written by any measured test response
 MitigationApi.mitigation -> Mitigation.attackPatterns | ATTENUATED | measured: initialised inside the transaction whenever written
@@ -582,20 +582,20 @@ PlayerApi.upsertPlayer -> User.tags | ATTENUATED | measured: initialised inside 
 PlayerApi.upsertPlayer -> User.teams | ATTENUATED | measured: initialised inside the transaction whenever written
 ReportingApi.createReporting -> Reporting.generations | ATTENUATED | measured: initialised inside the transaction whenever written
 ReportingApi.createReporting -> Reporting.schedules | ATTENUATED | measured: initialised inside the transaction whenever written
-ReportingApi.createReporting -> ReportingSchedule.recipientUsers | NOT ESTABLISHED | not written by any measured test response
+ReportingApi.createReporting -> ReportingSchedule.recipientUsers | NOT ESTABLISHED | read 2026-12-02, not measured: a collection the handler built itself: the new reporting holds an empty schedules list, ReportingInput.toReporting sets none (ReportingInput.java:51), so no schedule exists to read
 ReportingApi.createReportingSchedule -> ReportingSchedule.recipientUsers | ATTENUATED | measured: initialised inside the transaction whenever written
 ReportingApi.reporting -> Reporting.generations | ATTENUATED | fixed in #8484: history loaded inside the scoped transaction
-ReportingApi.reporting -> Reporting.schedules | NOT ESTABLISHED | read after the commit, but no test row to lose
-ReportingApi.reporting -> ReportingSchedule.recipientUsers | NOT ESTABLISHED | not written by any measured test response
+ReportingApi.reporting -> Reporting.schedules | NOT ESTABLISHED | read 2026-12-02, not measured: loaded inside the transaction: withHistoryLoaded fetch-joins generations and schedules (ReportingService.java:591-596, ReportingRepository.java:34-39)
+ReportingApi.reporting -> ReportingSchedule.recipientUsers | ATTENUATED | measured: committed rows, the response carried the recipients on read, search, list and update (ReportingHistoryRoundTripTenantScopeTest); not initialised inside the transaction, so re-check if reporting_schedules_users or users becomes tenant-gated
 ReportingApi.reportings -> Reporting.generations | ATTENUATED | fixed in #8484: history loaded inside the scoped transaction
-ReportingApi.reportings -> Reporting.schedules | NOT ESTABLISHED | read after the commit, but no test row to lose
-ReportingApi.reportings -> ReportingSchedule.recipientUsers | NOT ESTABLISHED | not written by any measured test response
-ReportingApi.reportingsByContext -> Reporting.generations | NOT ESTABLISHED | read after the commit, but no test row to lose
-ReportingApi.reportingsByContext -> Reporting.schedules | NOT ESTABLISHED | read after the commit, but no test row to lose
-ReportingApi.reportingsByContext -> ReportingSchedule.recipientUsers | NOT ESTABLISHED | not written by any measured test response
-ReportingApi.updateReporting -> Reporting.generations | NOT ESTABLISHED | read after the commit, but no test row to lose
-ReportingApi.updateReporting -> Reporting.schedules | NOT ESTABLISHED | read after the commit, but no test row to lose
-ReportingApi.updateReporting -> ReportingSchedule.recipientUsers | NOT ESTABLISHED | not written by any measured test response
+ReportingApi.reportings -> Reporting.schedules | NOT ESTABLISHED | read 2026-12-02, not measured: loaded inside the transaction: withHistoryLoaded fetch-joins generations and schedules (ReportingService.java:591-596, ReportingRepository.java:34-39)
+ReportingApi.reportings -> ReportingSchedule.recipientUsers | ATTENUATED | measured: committed rows, the response carried the recipients on read, search, list and update (ReportingHistoryRoundTripTenantScopeTest); not initialised inside the transaction, so re-check if reporting_schedules_users or users becomes tenant-gated
+ReportingApi.reportingsByContext -> Reporting.generations | NOT ESTABLISHED | read 2026-12-02, not measured: loaded inside the transaction: withHistoryLoaded fetch-joins generations and schedules (ReportingService.java:591-596, ReportingRepository.java:34-39)
+ReportingApi.reportingsByContext -> Reporting.schedules | NOT ESTABLISHED | read 2026-12-02, not measured: loaded inside the transaction: withHistoryLoaded fetch-joins generations and schedules (ReportingService.java:591-596, ReportingRepository.java:34-39)
+ReportingApi.reportingsByContext -> ReportingSchedule.recipientUsers | ATTENUATED | measured: committed rows, the response carried the recipients on read, search, list and update (ReportingHistoryRoundTripTenantScopeTest); not initialised inside the transaction, so re-check if reporting_schedules_users or users becomes tenant-gated
+ReportingApi.updateReporting -> Reporting.generations | NOT ESTABLISHED | read 2026-12-02, not measured: loaded inside the transaction: withHistoryLoaded fetch-joins generations and schedules (ReportingService.java:591-596, ReportingRepository.java:34-39)
+ReportingApi.updateReporting -> Reporting.schedules | NOT ESTABLISHED | read 2026-12-02, not measured: loaded inside the transaction: withHistoryLoaded fetch-joins generations and schedules (ReportingService.java:591-596, ReportingRepository.java:34-39)
+ReportingApi.updateReporting -> ReportingSchedule.recipientUsers | ATTENUATED | measured: committed rows, the response carried the recipients on read, search, list and update (ReportingHistoryRoundTripTenantScopeTest); not initialised inside the transaction, so re-check if reporting_schedules_users or users becomes tenant-gated
 ReportingApi.updateReportingSchedule -> ReportingSchedule.recipientUsers | ATTENUATED | measured: initialised inside the transaction whenever written
 ScenarioApi.addScenarioTeamPlayers -> Scenario.documents | ATTENUATED | fixed by the response hydration of tags and documents
 ScenarioApi.addScenarioTeamPlayers -> Scenario.exercises | ATTENUATED | fixed by the response hydration of exercises
@@ -632,7 +632,7 @@ ScenarioApi.createScenario -> Scenario.injects | ATTENUATED | measured: initiali
 ScenarioApi.createScenario -> Scenario.tags | ATTENUATED | measured: initialised inside the transaction whenever written
 ScenarioApi.createScenario -> Scenario.teams | ATTENUATED | measured: initialised inside the transaction whenever written
 ScenarioApi.createScenario -> Scenario.usersAllNumber() | ATTENUATED | measured: initialised inside the transaction whenever written
-ScenarioApi.createScenarioWithInjectorContracts -> ScenarioSimple.tags | NOT ESTABLISHED | not written by any measured test response
+ScenarioApi.createScenarioWithInjectorContracts -> ScenarioSimple.tags | NOT ESTABLISHED | read 2026-12-02, not measured: the service builds the summary with ScenarioSimple.fromScenario inside its transaction, which copies the tags into a HashSet (ScenarioService.java:223,242)
 ScenarioApi.disableScenarioTeamPlayers -> Scenario.documents | ATTENUATED | fixed by the response hydration of tags and documents
 ScenarioApi.disableScenarioTeamPlayers -> Scenario.exercises | ATTENUATED | fixed by the response hydration of exercises
 ScenarioApi.disableScenarioTeamPlayers -> Scenario.getCommunicationsNumber() | NOT ESTABLISHED | not written by any measured test response
@@ -676,8 +676,8 @@ ScenarioApi.removeScenarioTeamPlayers -> Scenario.injects | ATTENUATED | measure
 ScenarioApi.removeScenarioTeamPlayers -> Scenario.tags | ATTENUATED | fixed by the response hydration of tags and documents
 ScenarioApi.removeScenarioTeamPlayers -> Scenario.teams | ATTENUATED | measured: initialised inside the transaction whenever written
 ScenarioApi.removeScenarioTeamPlayers -> Scenario.usersAllNumber() | ATTENUATED | measured: initialised inside the transaction whenever written
-ScenarioApi.scenarios -> ScenarioSimple.tags | NOT ESTABLISHED | not written by any measured test response
-ScenarioApi.scenariosById -> ScenarioSimple.tags | NOT ESTABLISHED | not written by any measured test response
+ScenarioApi.scenarios -> ScenarioSimple.tags | NOT ESTABLISHED | read 2026-12-02, not measured: the summary is built from a raw row by ScenarioSimple.fromRawScenario, whose tags are new Tag objects holding an id (ScenarioSimple.java:52-63): no lazy collection is reached
+ScenarioApi.scenariosById -> ScenarioSimple.tags | NOT ESTABLISHED | read 2026-12-02, not measured: the summary is built from a raw row by ScenarioSimple.fromRawScenario, whose tags are new Tag objects holding an id (ScenarioSimple.java:52-63): no lazy collection is reached
 ScenarioApi.updateScenario -> Scenario.documents | ATTENUATED | fixed by the response hydration of tags and documents
 ScenarioApi.updateScenario -> Scenario.exercises | ATTENUATED | fixed by the response hydration of exercises
 ScenarioApi.updateScenario -> Scenario.getCommunicationsNumber() | ATTENUATED | measured: initialised inside the transaction whenever written
@@ -718,7 +718,7 @@ ScenarioApi.updateScenarioTags -> Scenario.injects | NOT ESTABLISHED | not writt
 ScenarioApi.updateScenarioTags -> Scenario.tags | ATTENUATED | fixed by the response hydration of tags and documents
 ScenarioApi.updateScenarioTags -> Scenario.teams | NOT ESTABLISHED | not written by any measured test response
 ScenarioApi.updateScenarioTags -> Scenario.usersAllNumber() | NOT ESTABLISHED | not written by any measured test response
-ScenarioApi.updateScenariosWithInjectorContracts -> ScenarioSimple.tags | NOT ESTABLISHED | not written by any measured test response
+ScenarioApi.updateScenariosWithInjectorContracts -> ScenarioSimple.tags | NOT ESTABLISHED | read 2026-12-02, not measured: the service builds the summary with ScenarioSimple.fromScenario inside its transaction, which copies the tags into a HashSet (ScenarioService.java:223,242)
 ScenarioChallengesApi.playerDocuments -> Document.exercises | ATTENUATED | measured: initialised inside the transaction whenever written
 ScenarioChallengesApi.playerDocuments -> Document.scenarios | ATTENUATED | measured: initialised inside the transaction whenever written
 ScenarioChallengesApi.playerDocuments -> Document.tags | ATTENUATED | measured: initialised inside the transaction whenever written
@@ -1004,18 +1004,18 @@ ScenarioInjectApi.updateInjectForScenario -> Team.getUsersNumber() | NOT ESTABLI
 ScenarioInjectApi.updateInjectForScenario -> Team.scenarios | NOT ESTABLISHED | not written by any measured test response
 ScenarioInjectApi.updateInjectForScenario -> Team.tags | NOT ESTABLISHED | not written by any measured test response
 ScenarioInjectApi.updateInjectForScenario -> Team.users | NOT ESTABLISHED | not written by any measured test response
-ScenarioLessonsApi.applyScenarioLessonsTemplate -> LessonsCategory.getUsers() | NOT ESTABLISHED | not written by any measured test response
-ScenarioLessonsApi.applyScenarioLessonsTemplate -> LessonsCategory.teams | NOT ESTABLISHED | not written by any measured test response
-ScenarioLessonsApi.createScenarioLessonsCategory -> LessonsCategory.getUsers() | NOT ESTABLISHED | not written by any measured test response
-ScenarioLessonsApi.createScenarioLessonsCategory -> LessonsCategory.teams | NOT ESTABLISHED | not written by any measured test response
-ScenarioLessonsApi.emptyScenarioLessons -> LessonsCategory.getUsers() | NOT ESTABLISHED | not written by any measured test response
-ScenarioLessonsApi.emptyScenarioLessons -> LessonsCategory.teams | NOT ESTABLISHED | not written by any measured test response
-ScenarioLessonsApi.scenarioLessonsCategories -> LessonsCategory.getUsers() | NOT ESTABLISHED | not written by any measured test response
-ScenarioLessonsApi.scenarioLessonsCategories -> LessonsCategory.teams | NOT ESTABLISHED | not written by any measured test response
-ScenarioLessonsApi.updateScenarioLessonsCategory -> LessonsCategory.getUsers() | NOT ESTABLISHED | not written by any measured test response
-ScenarioLessonsApi.updateScenarioLessonsCategory -> LessonsCategory.teams | NOT ESTABLISHED | not written by any measured test response
-ScenarioLessonsApi.updateScenarioLessonsCategoryTeams -> LessonsCategory.getUsers() | NOT ESTABLISHED | not written by any measured test response
-ScenarioLessonsApi.updateScenarioLessonsCategoryTeams -> LessonsCategory.teams | NOT ESTABLISHED | not written by any measured test response
+ScenarioLessonsApi.applyScenarioLessonsTemplate -> LessonsCategory.getUsers() | NOT ESTABLISHED | read 2026-12-02, not measured: the handler returns the categories through LessonsCategoryHydration.hydrateForResponse, the same path as the measured exercise endpoints (LessonsCategoryTeamsAfterCommitTest)
+ScenarioLessonsApi.applyScenarioLessonsTemplate -> LessonsCategory.teams | NOT ESTABLISHED | read 2026-12-02, not measured: the handler returns the categories through LessonsCategoryHydration.hydrateForResponse, the same path as the measured exercise endpoints (LessonsCategoryTeamsAfterCommitTest)
+ScenarioLessonsApi.createScenarioLessonsCategory -> LessonsCategory.getUsers() | NOT ESTABLISHED | read 2026-12-02, not measured: a collection the handler built itself: the new category holds its own empty teams list and nothing else is linked (LessonsCategory.java:82)
+ScenarioLessonsApi.createScenarioLessonsCategory -> LessonsCategory.teams | NOT ESTABLISHED | read 2026-12-02, not measured: a collection the handler built itself: the new category holds its own empty teams list and nothing else is linked (LessonsCategory.java:82)
+ScenarioLessonsApi.emptyScenarioLessons -> LessonsCategory.getUsers() | NOT ESTABLISHED | read 2026-12-02, not measured: the handler returns the categories through LessonsCategoryHydration.hydrateForResponse, the same path as the measured exercise endpoints (LessonsCategoryTeamsAfterCommitTest)
+ScenarioLessonsApi.emptyScenarioLessons -> LessonsCategory.teams | NOT ESTABLISHED | read 2026-12-02, not measured: the handler returns the categories through LessonsCategoryHydration.hydrateForResponse, the same path as the measured exercise endpoints (LessonsCategoryTeamsAfterCommitTest)
+ScenarioLessonsApi.scenarioLessonsCategories -> LessonsCategory.getUsers() | NOT ESTABLISHED | read 2026-12-02, not measured: the handler returns the categories through LessonsCategoryHydration.hydrateForResponse, the same path as the measured exercise endpoints (LessonsCategoryTeamsAfterCommitTest)
+ScenarioLessonsApi.scenarioLessonsCategories -> LessonsCategory.teams | NOT ESTABLISHED | read 2026-12-02, not measured: the handler returns the categories through LessonsCategoryHydration.hydrateForResponse, the same path as the measured exercise endpoints (LessonsCategoryTeamsAfterCommitTest)
+ScenarioLessonsApi.updateScenarioLessonsCategory -> LessonsCategory.getUsers() | NOT ESTABLISHED | read 2026-12-02, not measured: the handler returns the categories through LessonsCategoryHydration.hydrateForResponse, the same path as the measured exercise endpoints (LessonsCategoryTeamsAfterCommitTest)
+ScenarioLessonsApi.updateScenarioLessonsCategory -> LessonsCategory.teams | NOT ESTABLISHED | read 2026-12-02, not measured: the handler returns the categories through LessonsCategoryHydration.hydrateForResponse, the same path as the measured exercise endpoints (LessonsCategoryTeamsAfterCommitTest)
+ScenarioLessonsApi.updateScenarioLessonsCategoryTeams -> LessonsCategory.getUsers() | NOT ESTABLISHED | read 2026-12-02, not measured: the handler returns the categories through LessonsCategoryHydration.hydrateForResponse, the same path as the measured exercise endpoints (LessonsCategoryTeamsAfterCommitTest)
+ScenarioLessonsApi.updateScenarioLessonsCategoryTeams -> LessonsCategory.teams | NOT ESTABLISHED | read 2026-12-02, not measured: the handler returns the categories through LessonsCategoryHydration.hydrateForResponse, the same path as the measured exercise endpoints (LessonsCategoryTeamsAfterCommitTest)
 SecurityPlatformApi.createSecurityPlatform -> Asset.tags | ATTENUATED | measured: initialised inside the transaction whenever written
 SecurityPlatformApi.createSecurityPlatform -> SecurityPlatform.collectors | ATTENUATED | measured: initialised inside the transaction whenever written
 SecurityPlatformApi.createSecurityPlatform -> SecurityPlatform.injectors | ATTENUATED | measured: initialised inside the transaction whenever written
@@ -1261,11 +1261,11 @@ TeamApi.getTeam -> Team.getUsersNumber() | ATTENUATED | measured: initialised in
 TeamApi.getTeam -> Team.scenarios | ATTENUATED | fixed for #8800: loaded inside the scoped transaction
 TeamApi.getTeam -> Team.tags | ATTENUATED | fixed in #8401: loaded inside the scoped transaction
 TeamApi.getTeam -> Team.users | ATTENUATED | fixed in #9778: loaded inside the scoped transaction, with the eager groups of each player
-TeamApi.getTeamPlayers -> User.isPlayer() | NOT ESTABLISHED | not written by any measured test response
+TeamApi.getTeamPlayers -> User.isPlayer() | NOT ESTABLISHED | read 2026-12-02, not measured: loaded inside the transaction: teamPlayersInScope initialises each player's teams before the copy that shares them (TeamService.java:132-138), isPlayer reads them (User.java:503)
 TeamApi.getTeamPlayers -> User.tags | ATTENUATED | fixed in #8401: loaded inside the scoped transaction
 TeamApi.getTeamPlayers -> User.teams | ATTENUATED | fixed in #8401: loaded inside the scoped transaction
-TeamApi.getTeams -> Communication.getExercise() | NOT ESTABLISHED | not written by any measured test response
-TeamApi.getTeams -> Communication.users | NOT ESTABLISHED | not written by any measured test response
+TeamApi.getTeams -> Communication.getExercise() | NOT ESTABLISHED | read 2026-12-02, not measured: a collection the handler built itself: the TeamSimple built from the raw row never fills communications, an empty ArrayList (TeamSimple.java:167 and the constructor, TeamApi.java:102-104)
+TeamApi.getTeams -> Communication.users | NOT ESTABLISHED | read 2026-12-02, not measured: a collection the handler built itself: the TeamSimple built from the raw row never fills communications, an empty ArrayList (TeamSimple.java:167 and the constructor, TeamApi.java:102-104)
 TeamApi.updateTeam -> Team.exercises | ATTENUATED | fixed in #9825: loaded inside the scoped transaction
 TeamApi.updateTeam -> Team.getExercisesInjects() | ATTENUATED | fixed in #9825: loaded inside the scoped transaction
 TeamApi.updateTeam -> Team.getScenariosInjects() | ATTENUATED | fixed in #9825: loaded inside the scoped transaction

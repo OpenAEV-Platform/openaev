@@ -3,9 +3,9 @@ package io.openaev.service;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Grant;
 import io.openaev.database.model.Group;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.GrantFixture;
@@ -168,9 +168,8 @@ class GrantServicePlatformViewTest extends IntegrationTest {
     }
   }
 
-  /** Scopes the test transaction to tenant A, with no tenant on the thread. */
+  /** Scopes the test transaction to tenant A. */
   private void scopeToTenantA() {
-    TenantContext.clearCurrentTenant();
     DefaultTenantScopeTestListener.setAmbientScope(entityManager, tenantA);
   }
 
@@ -195,7 +194,7 @@ class GrantServicePlatformViewTest extends IntegrationTest {
       group.setUsers(new ArrayList<>(List.of(caller)));
       tenantGroupComposer
           .forGroup(group)
-          .withTenant(tenantId)
+          .withTenant(new Tenant(tenantId))
           .withGrant(grantComposer.forGrant(grant))
           .persist();
     }

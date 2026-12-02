@@ -5,6 +5,7 @@ import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 import static java.time.Instant.now;
 
 import io.openaev.aop.AccessControl;
+import io.openaev.config.RequireTenantSelector;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.EvaluationRepository;
@@ -61,7 +62,9 @@ public class ExerciseObjectiveApi extends RestBehavior {
       resourceType = ResourceType.SIMULATION)
   @Transactional(rollbackFor = Exception.class)
   public Objective createObjective(
-      TxCtx ctx, @PathVariable String exerciseId, @Valid @RequestBody ObjectiveInput input) {
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable String exerciseId,
+      @Valid @RequestBody ObjectiveInput input) {
     Exercise exercise =
         exerciseService.findByIdInScope(ctx, exerciseId).orElseThrow(ElementNotFoundException::new);
     Objective objective = new Objective();
@@ -80,7 +83,7 @@ public class ExerciseObjectiveApi extends RestBehavior {
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.SIMULATION)
   public Objective updateObjective(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String exerciseId,
       @PathVariable String objectiveId,
       @Valid @RequestBody ObjectiveInput input) {
@@ -100,7 +103,9 @@ public class ExerciseObjectiveApi extends RestBehavior {
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.SIMULATION)
   public void deleteObjective(
-      TxCtx ctx, @PathVariable String exerciseId, @PathVariable String objectiveId) {
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable String exerciseId,
+      @PathVariable String objectiveId) {
     exerciseService.findByIdInScope(ctx, exerciseId).orElseThrow(ElementNotFoundException::new);
     objectiveRepository.delete(objectiveOfExercise(exerciseId, objectiveId));
   }
@@ -152,7 +157,7 @@ public class ExerciseObjectiveApi extends RestBehavior {
       resourceType = ResourceType.SIMULATION)
   @Transactional(rollbackFor = Exception.class)
   public Evaluation createEvaluation(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String exerciseId,
       @PathVariable String objectiveId,
       @Valid @RequestBody EvaluationInput input) {
@@ -184,7 +189,7 @@ public class ExerciseObjectiveApi extends RestBehavior {
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.SIMULATION)
   public Evaluation updateEvaluation(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String exerciseId,
       @PathVariable String objectiveId,
       @PathVariable String evaluationId,
@@ -212,7 +217,7 @@ public class ExerciseObjectiveApi extends RestBehavior {
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.SIMULATION)
   public void deleteEvaluation(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String exerciseId,
       @PathVariable String objectiveId,
       @PathVariable String evaluationId) {

@@ -208,7 +208,7 @@ class UserApiLoginResponseTest extends IntegrationTest {
     assertThat(ids(response, "user_teams")).isEqualTo(ids(me, "user_teams"));
     assertThat(ids(response, "user_tags")).isEqualTo(ids(me, "user_tags"));
     assertThat(response.get("user_organization")).isEqualTo(me.get("user_organization"));
-    // The ambient tenant of the plain route is the default one: its organization, not the one of A
+    // The plain route answers for the default tenant: its organization, not the one of A
     assertThat(me.get("user_organization").asText()).isEqualTo(organizationOfDefault);
     assertThat(response.get("user_organization").asText())
         .isEqualTo(organizationOfDefault)

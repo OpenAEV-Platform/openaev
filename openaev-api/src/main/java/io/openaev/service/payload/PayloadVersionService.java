@@ -147,7 +147,7 @@ public class PayloadVersionService {
   /** Only what the user can read is listed; the others are counted. */
   public PayloadUsagesOutput usages(String tenantId, String actionId) {
     List<PayloadUsageOutput> usages = usages(tenantId, payloadAction(tenantId, actionId));
-    User user = userService.currentUser();
+    User user = permissionService.rightsIn(userService.currentUser(), tenantId);
     Map<String, Boolean> readable = new HashMap<>();
     List<PayloadUsageOutput> visible =
         usages.stream()

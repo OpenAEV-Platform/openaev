@@ -33,6 +33,7 @@ import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
 import io.openaev.context.MarkingCtx;
 import io.openaev.context.TxCtx;
+import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.audit.IndexEvent;
 import io.openaev.database.audit.ModelBaseListener;
 import io.openaev.database.model.*;
@@ -154,7 +155,6 @@ public class InjectService {
   private final DocumentService documentService;
   private final InjectStatusMapper injectStatusMapper;
   private final TagRepository tagRepository;
-  private final DocumentRepository documentRepository;
   private final PayloadRepository payloadRepository;
   private final AgentService agentService;
   private final SmtpService smtpService;
@@ -446,21 +446,26 @@ public class InjectService {
    *
    * @param ctx the request's tenant scope
    * @param injectId the inject the implant is acting on
+   * @return the tenant of the inject
    * @throws ForbiddenException if the inject does not exist or is not in the request's scope
    */
   @Transactional(readOnly = true)
-  public void requireInScopeForAgent(@NotNull final TxCtx ctx, final String injectId) {
+  public String requireInScopeForAgent(@NotNull final TxCtx ctx, final String injectId) {
     Set<String> scope = TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
-    boolean inScope =
-        injectId != null
-            && injectRepository.findTenantIdsByInjectIds(List.of(injectId)).stream()
-                .anyMatch(row -> scope.contains((String) row[1]));
-    if (!inScope) {
+    Optional<String> injectTenant =
+        injectId == null
+            ? Optional.empty()
+            : injectRepository.findTenantIdsByInjectIds(List.of(injectId)).stream()
+                .map(row -> (String) row[1])
+                .filter(scope::contains)
+                .findFirst();
+    if (injectTenant.isEmpty()) {
       log.warn(
           "Agent access to inject denied: inject {} is not in the request's scope",
           forLog(injectId));
       throw new ForbiddenException(AGENT_ACCESS_DENIED);
     }
+    return injectTenant.get();
   }
 
   /** A path variable the caller chose: no line break, bounded, so it stays on one log line. */
@@ -648,11 +653,16 @@ public class InjectService {
     return injectRepository.findByScenarioId(scenarioId);
   }
 
-  public List<Inject> getExecutedAndNotFinished() {
-    return this.injectRepository.findAll(
-        hasStatus(List.of(EXECUTED, ERROR, MAYBE_PREVENTED, PARTIAL, MAYBE_PARTIAL_PREVENTED))
-            .and(hasCollectingStatus(List.of(COLLECTING)))
-            .and(fromRunningSimulation()));
+  /**
+   * The executed injects of running simulations that still collect although nothing is left to
+   * collect, as id and tenant only. Cross-tenant: its caller runs it under {@code
+   * TxCtx.allTenants()}.
+   */
+  public List<InjectRepository.InjectTenantRef> findFinishedCollections() {
+    return this.injectRepository.findTenantRefsOfFinishedCollections(
+        List.of(EXECUTED, ERROR, MAYBE_PREVENTED, PARTIAL, MAYBE_PARTIAL_PREVENTED),
+        COLLECTING,
+        ExerciseStatus.RUNNING);
   }
 
   // -- ASSETS --
@@ -936,15 +946,21 @@ public class InjectService {
     return savedInject;
   }
 
-  /** Deletes an inject. */
+  /**
+   * Deletes an inject. The expectations the delete cascades to have no tenant column: their events
+   * take the tenant of the inject, under a scope of several tenants too.
+   *
+   * @param id the inject to delete
+   */
   @Transactional
   public void delete(String id) {
-    deleteInject(id);
-  }
-
-  // Non-transactional body shared by both @Transactional entry points (no self-invocation).
-  private void deleteInject(String id) {
-    injectRepository.deleteById(id);
+    injectRepository
+        .findById(id)
+        .ifPresent(
+            inject -> {
+              BaseEvent.attributeRequestEventsTo(inject.getTenant().getId(), Base.class);
+              injectRepository.delete(inject);
+            });
   }
 
   // Only ever runs inside the relaunch transaction: private and non-transactional by design (a
@@ -1346,18 +1362,14 @@ public class InjectService {
         .filter(doc -> !currentDocumentIds.contains(doc.getDocumentId()))
         .forEach(
             in -> {
-              Optional<Document> doc =
-                  this.documentRepository.findByIdInTenant(
-                      in.getDocumentId(), inject.getTenant().getId());
-              if (doc.isPresent()) {
-                InjectDocument injectDocument = new InjectDocument();
-                injectDocument.setInject(inject);
-                Document document = doc.get();
-                injectDocument.setDocument(document);
-                injectDocument.setAttached(in.isAttached());
-                InjectDocument savedInjectDoc = this.injectDocumentRepository.save(injectDocument);
-                injectDocuments.add(savedInjectDoc);
-              }
+              Document document =
+                  documentService.documentInTenant(in.getDocumentId(), inject.getTenant().getId());
+              InjectDocument injectDocument = new InjectDocument();
+              injectDocument.setInject(inject);
+              injectDocument.setDocument(document);
+              injectDocument.setAttached(in.isAttached());
+              InjectDocument savedInjectDoc = this.injectDocumentRepository.save(injectDocument);
+              injectDocuments.add(savedInjectDoc);
             });
     // Remap the attached boolean
     injectDocuments.forEach(

@@ -386,8 +386,8 @@ public class AutonomousRunService {
    *
    * <p>The whole create runs in one tenant. A run seeded from an existing scenario runs in that
    * scenario's tenant, which must lie within the request scope, whatever its width. A run that
-   * provisions its own scenario runs in the tenant the request writes to (see {@link
-   * #provisioningTenant}).
+   * provisions its own scenario runs in the tenant the request writes to: a caller of several
+   * tenants names it, otherwise the request is refused.
    */
   @Transactional(rollbackFor = Exception.class)
   public AutonomousRun create(TxCtx ctx, AutonomousRunCreateInput input) {
@@ -395,7 +395,7 @@ public class AutonomousRunService {
         hasText(input.getScenarioId())
             ? scenarioService.scenarioTenantWithin(
                 input.getScenarioId(), TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx))
-            : provisioningTenant(ctx);
+            : writeScopeResolver.tenantForWrite(ctx, null);
     // Reads by business key (an objective template, the tenant's dashboard setting) must resolve
     // in the tenant the create writes to, not in every tenant of a broad scope. The simulation copy
     // in toExercise narrows the same transaction to the same tenant, so this only moves that
@@ -405,21 +405,6 @@ public class AutonomousRunService {
     // that names no tenant in its path, they take the default tenant otherwise.
     BaseEvent.attributeRequestEventsTo(tenantId, Base.class);
     return doCreate(ctx, input, tenantId);
-  }
-
-  /**
-   * The tenant a run with no scenario provisions its scenario in. A request scope holding one
-   * tenant writes there. A broader scope, which a request naming no tenant gets from the caller's
-   * memberships, keeps the platform convention for such a request: the default tenant when the
-   * scope includes it, otherwise a refusal, since picking one of the other tenants would be a
-   * guess.
-   */
-  private String provisioningTenant(TxCtx ctx) {
-    Set<String> scoped = TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
-    if (scoped.size() > 1 && scoped.contains(Tenant.DEFAULT_TENANT_UUID)) {
-      return Tenant.DEFAULT_TENANT_UUID;
-    }
-    return writeScopeResolver.tenantForWrite(ctx, null);
   }
 
   /**
@@ -4604,8 +4589,7 @@ public class AutonomousRunService {
 
   /**
    * Transitions the chained simulation, surfacing an invalid transition as a 400. The simulation is
-   * loaded in the request scope: the ambient tenant is the default one on the non-prefixed route,
-   * whatever tenant the run and its simulation belong to.
+   * loaded in the request scope.
    */
   private void transitionSimulation(TxCtx ctx, AutonomousRun run, ExerciseStatus target) {
     if (run.getSimulationId() == null) {

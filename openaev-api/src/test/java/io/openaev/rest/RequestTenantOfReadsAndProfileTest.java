@@ -6,6 +6,7 @@ import static io.openaev.rest.mapper.MapperApi.MAPPER_URI;
 import static io.openaev.rest.user.MeApi.ME_URI;
 import static io.openaev.rest.user.MeApi.TENANT_ME_URI;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
+import static io.openaev.utils.fixtures.FindingOccurrenceFixture.createOccurrence;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -29,6 +30,7 @@ import io.openaev.utils.fixtures.OrganizationFixture;
 import io.openaev.utils.fixtures.composers.FindingComposer;
 import io.openaev.utils.fixtures.composers.OrganizationComposer;
 import io.openaev.utils.mockUser.WithMockUser;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,8 +49,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * A read by id and the profile of the caller take their tenant from the request's scope, on both
  * routes: the path tenant on {@code /api/tenants/{tenantId}/...}, the {@code X-Tenant-Ids} header
- * on the non-prefixed route. The caller belongs to tenant B only, and the ambient tenant of the
- * test thread reads as the default tenant: a read that relies on it misses tenant B.
+ * on the non-prefixed route. The caller belongs to tenant B only, and the fixtures stamp the
+ * default tenant: a read keyed on the default tenant misses tenant B.
  */
 @Transactional
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -134,14 +136,16 @@ class RequestTenantOfReadsAndProfileTest extends IntegrationTest {
 
     @ParameterizedTest(name = "{0} route")
     @ValueSource(strings = {HEADER_ROUTE, PREFIXED_ROUTE})
-    @DisplayName("given a value seen in tenant B and in the default tenant should count tenant B")
-    void given_valueSeenInTwoTenants_should_countTheTenantOfTheFinding(String route)
-        throws Exception {
-      // Arrange
+    @DisplayName("given a finding of tenant B should count its own occurrences in tenant B")
+    void given_findingOfTenantB_should_countItsOwnOccurrences(String route) throws Exception {
+      // Arrange: a finding of the same value, with an occurrence, must not be counted with it
       String value = randomValue();
-      String findingId = persistFinding(tenantB, value);
-      persistFinding(tenantB, value);
-      persistFinding(Tenant.DEFAULT_TENANT_UUID, value);
+      Finding finding = persistFindingEntity(tenantB, value);
+      Finding sibling = persistFindingEntity(tenantB, value);
+      entityManager.persist(createOccurrence(finding, null, Instant.now(), "field"));
+      entityManager.persist(createOccurrence(finding, null, Instant.now(), "field"));
+      entityManager.persist(createOccurrence(sibling, null, Instant.now(), "field"));
+      String findingId = finding.getId();
       flushAndClear();
 
       // Act
@@ -342,10 +346,14 @@ class RequestTenantOfReadsAndProfileTest extends IntegrationTest {
   }
 
   private String persistFinding(String tenantId, String value) {
+    return persistFindingEntity(tenantId, value).getId();
+  }
+
+  private Finding persistFindingEntity(String tenantId, String value) {
     Finding finding = FindingFixture.createDefaultTextFinding();
     finding.setValue(value);
     finding.setTenant(new Tenant(tenantId));
-    return findingComposer.forFinding(finding).persist().get().getId();
+    return findingComposer.forFinding(finding).persist().get();
   }
 
   private static String randomValue() {

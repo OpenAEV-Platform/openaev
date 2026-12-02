@@ -186,7 +186,7 @@ public class MapperService {
     importMapper.setUpdateDate(Instant.now());
 
     // Resolve the importer contracts under the mapper's own tenant (it was found within the
-    // request scope), not the ambient thread-local.
+    // request scope).
     Map<String, InjectorContract> mapInjectorContracts =
         getMapOfInjectorContracts(
             importMapperUpdateInput.getImporters().stream()
@@ -622,12 +622,9 @@ public class MapperService {
         endpoint.setUrl(endpointExportImport.getUrl().trim());
       }
       endpoint.setInternetFacing(endpointExportImport.getInternetFacing());
-      // CSV import writes into the tenant the request selected, never the thread-local.
-      // main plumbs the TxCtx down to this method; lot B made the tenant a REQUIRED argument of
-      // createEndpoint, so a forgotten attribution is a compile error rather than a silent write
-      // into whatever the v1 thread-local held. Keep both: resolve from the request scope,
-      // attribute
-      // explicitly. tenantForWrite refuses an ambiguous multi-tenant scope with a 400.
+      // CSV import writes into the tenant the request selected: createEndpoint takes the tenant as
+      // a required argument, resolved from the request scope. tenantForWrite refuses an ambiguous
+      // multi-tenant scope with a 400.
       endpointService.createEndpoint(endpoint, writeScopeResolver.tenantForWrite(ctx, null));
     }
   }

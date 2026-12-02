@@ -8,6 +8,7 @@ import io.openaev.finding.identity.LocationIdentity.AssetLocation;
 import io.openaev.finding.identity.LocationIdentity.UnknownLocation;
 import io.openaev.finding.identity.LocationIdentity.UserLocation;
 import io.openaev.service.EsIndexingUtils;
+import io.openaev.utils.migration.WalLagPacer;
 import java.sql.Array;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -27,6 +28,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Function;
 import lombok.extern.slf4j.Slf4j;
 import org.flywaydb.core.api.migration.BaseJavaMigration;
 import org.flywaydb.core.api.migration.Context;
@@ -46,8 +48,8 @@ import org.springframework.stereotype.Component;
  *   <li>write each new finding once, with its final dates, computed in Java from the occurrences it
  *       receives; the new findings and their occurrences take time-ordered ids, so their entries
  *       land on the last pages of the indexes keyed by these ids;
- *   <li>after each batch, pause, and wait while WAL archiving or a replica is too far behind, for
- *       30 minutes at most in one pause;
+ *   <li>after each batch, pause, and wait while WAL archiving or a replica is too far behind, or
+ *       while the lag cannot be read ({@link WalLagPacer});
  *   <li>convert the old rows the walk misses (written meanwhile by an older pod), through a partial
  *       index.
  * </ol>
@@ -68,8 +70,6 @@ public class V6_20261117160000000__Convert_findings_to_identity extends BaseJava
   private static final long UNKNOWN_DENSITY_PAGES_PER_RANGE = 100;
   private static final int PAUSE_MILLIS = 50;
   private static final long WAL_LAG_BOUND_BYTES = 1_024L * 1_024 * 1_024;
-  private static final Duration WAIT_CEILING = Duration.ofMinutes(30);
-  private static final long MEGABYTE = 1_024L * 1_024;
   private static final Duration LOG_INTERVAL = Duration.ofMinutes(1);
 
   /**
@@ -98,41 +98,11 @@ public class V6_20261117160000000__Convert_findings_to_identity extends BaseJava
           + BATCH_SIZE
           + " FOR UPDATE";
 
-  /**
-   * The WAL not yet archived or replayed, in bytes, then the number of replicas whose replay
-   * position the role cannot read (0 when it reads at least one). Inactive slots, and the archiver
-   * when {@code archive_mode} is off, are left out: they never catch up. The archiver's lag comes
-   * from WAL file names, counted from the run's first file (the parameter) while no WAL segment is
-   * archived. {@code pg_stat_replication} shows the replay position of another role's replica only
-   * to a role with {@code pg_read_all_stats} or {@code pg_monitor}.
-   */
-  private static final String WAL_LAG_QUERY =
-      "SELECT MAX(lag),"
-          + " (SELECT CASE WHEN count(replay_lsn) = 0 THEN count(*) ELSE 0 END"
-          + " FROM pg_stat_replication)"
-          + " FROM ("
-          + " SELECT pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn) AS lag"
-          + " FROM pg_stat_replication"
-          + " UNION ALL"
-          + " SELECT pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn) AS lag"
-          + " FROM pg_replication_slots WHERE active AND restart_lsn IS NOT NULL"
-          + " UNION ALL"
-          + " SELECT ((('x' || substr(cur, 9, 8))::bit(32)::bigint"
-          + " - ('x' || substr(done, 9, 8))::bit(32)::bigint) * (4294967296 / seg)"
-          + " + ('x' || substr(cur, 17, 8))::bit(32)::bigint"
-          + " - ('x' || substr(done, 17, 8))::bit(32)::bigint) * seg AS lag"
-          + " FROM (SELECT pg_walfile_name(pg_current_wal_lsn()) AS cur,"
-          + " COALESCE(CASE WHEN last_archived_wal ~ '^[0-9A-F]{24}$'"
-          + " THEN last_archived_wal END, ?) AS done,"
-          + " pg_size_bytes(current_setting('wal_segment_size')) AS seg"
-          + " FROM pg_stat_archiver WHERE current_setting('archive_mode') <> 'off') archiver"
-          + " WHERE done ~ '^[0-9A-F]{24}$') lags";
-
   private final Long pagesPerRangeOverride;
   private final int pauseMillis;
   private final long walLagBoundBytes;
   private final BatchRetry batchRetry;
-  private final Duration waitCeiling;
+  private final Function<Connection, WalLagPacer> pacerFactory;
   private final TimeOrderedIds ids = new TimeOrderedIds();
 
   public V6_20261117160000000__Convert_findings_to_identity() {
@@ -146,7 +116,12 @@ public class V6_20261117160000000__Convert_findings_to_identity extends BaseJava
 
   V6_20261117160000000__Convert_findings_to_identity(
       Long pagesPerRangeOverride, int pauseMillis, long walLagBoundBytes, BatchRetry batchRetry) {
-    this(pagesPerRangeOverride, pauseMillis, walLagBoundBytes, batchRetry, WAIT_CEILING);
+    this(
+        pagesPerRangeOverride,
+        pauseMillis,
+        walLagBoundBytes,
+        batchRetry,
+        WalLagPacer.DEFAULT_WARN_AFTER);
   }
 
   V6_20261117160000000__Convert_findings_to_identity(
@@ -154,12 +129,26 @@ public class V6_20261117160000000__Convert_findings_to_identity extends BaseJava
       int pauseMillis,
       long walLagBoundBytes,
       BatchRetry batchRetry,
-      Duration waitCeiling) {
+      Duration warnAfter) {
+    this(
+        pagesPerRangeOverride,
+        pauseMillis,
+        walLagBoundBytes,
+        batchRetry,
+        connection -> WalLagPacer.start(connection, "findings", walLagBoundBytes, warnAfter));
+  }
+
+  V6_20261117160000000__Convert_findings_to_identity(
+      Long pagesPerRangeOverride,
+      int pauseMillis,
+      long walLagBoundBytes,
+      BatchRetry batchRetry,
+      Function<Connection, WalLagPacer> pacerFactory) {
     this.pagesPerRangeOverride = pagesPerRangeOverride;
     this.pauseMillis = pauseMillis;
     this.walLagBoundBytes = walLagBoundBytes;
     this.batchRetry = batchRetry;
-    this.waitCeiling = waitCeiling;
+    this.pacerFactory = pacerFactory;
   }
 
   /** {@link #UNKNOWN_DENSITY_PAGES_PER_RANGE} when the table has no statistics yet. */
@@ -210,10 +199,16 @@ public class V6_20261117160000000__Convert_findings_to_identity extends BaseJava
 
   @Override
   public void migrate(Context context) throws Exception {
-    Connection connection = context.getConnection();
+    migrate(context.getConnection());
+  }
+
+  void migrate(Connection connection) throws SQLException {
     boolean autoCommit = connection.getAutoCommit();
     connection.setAutoCommit(false);
     try {
+      // Nothing written yet: a restart waits here for the WAL of the last run
+      WalLagPacer pacer = pacerFactory.apply(connection);
+      pacer.await();
       changeCatalog(connection, LockPolicy.DEFAULT);
       // Each batch reads the first rows left without a hash: without this index it would scan the
       // rows already converted again. Built without blocking writes; a leftover of an interrupted
@@ -226,9 +221,8 @@ public class V6_20261117160000000__Convert_findings_to_identity extends BaseJava
               + UNCONVERTED_INDEX
               + " ON findings (finding_id) WHERE finding_value_hash IS NULL");
 
-      WalGuard walGuard = new WalGuard(currentWalFile(connection));
-      walk(connection, walGuard);
-      drain(connection, walGuard);
+      walk(connection, pacer);
+      drain(connection, pacer);
 
       executeOutsideTransaction(
           connection, "DROP INDEX CONCURRENTLY IF EXISTS " + UNCONVERTED_INDEX);
@@ -400,7 +394,7 @@ public class V6_20261117160000000__Convert_findings_to_identity extends BaseJava
    * Walks the pages the table holds at the start, range by range; a range is read again until no
    * old row is left in it. Commits each batch.
    */
-  void walk(Connection connection, WalGuard walGuard) throws SQLException {
+  void walk(Connection connection, WalLagPacer pacer) throws SQLException {
     TableSize size = tableSize(connection);
     long pagesPerRange =
         pagesPerRangeOverride != null
@@ -424,7 +418,7 @@ public class V6_20261117160000000__Convert_findings_to_identity extends BaseJava
                     connection, () -> convertBatch(connection, readBatch(connection, range))))
             > 0) {
           taken += batch;
-          pace(connection, walGuard);
+          pace(pacer);
         }
         if (System.nanoTime() - nextLogAt >= 0) {
           log.info(
@@ -444,9 +438,9 @@ public class V6_20261117160000000__Convert_findings_to_identity extends BaseJava
   }
 
   /** Converts the rows the walk misses, in id order, one committed batch at a time. */
-  void drain(Connection connection, WalGuard walGuard) throws SQLException {
+  void drain(Connection connection, WalLagPacer pacer) throws SQLException {
     while (commitBatch(connection, () -> convertNextBatch(connection) ? 1 : 0) > 0) {
-      pace(connection, walGuard);
+      pace(pacer);
     }
   }
 
@@ -1165,121 +1159,10 @@ public class V6_20261117160000000__Convert_findings_to_identity extends BaseJava
     return "(" + page + ",0)";
   }
 
-  /**
-   * Pauses, then waits while the WAL lag is above the bound. Called between batches, so the
-   * transaction of a lag read holds no write; it ends after each read, because PostgreSQL serves
-   * {@code pg_stat_archiver} from a snapshot held until the end of the transaction.
-   *
-   * <p>The guard stops for the rest of the run, which then paces on the fixed pause alone:
-   *
-   * <ul>
-   *   <li>when a lag cannot be read;
-   *   <li>after a wait of 30 minutes in one pause, with a warning: an archiver or a replica that
-   *       lags that long needs the operator, and a wait at each batch stalls the run.
-   * </ul>
-   */
-  private void pace(Connection connection, WalGuard walGuard) {
+  /** Pauses, then waits while the WAL lag is above the bound; called after a committed batch. */
+  private void pace(WalLagPacer pacer) {
     sleep(pauseMillis);
-    if (!walGuard.available) {
-      return;
-    }
-    try {
-      long waitStartedAt = System.nanoTime();
-      long nextLogAt = waitStartedAt;
-      long lag = readLag(connection, walGuard);
-      while (lag > walLagBoundBytes) {
-        Duration waited = Duration.ofNanos(System.nanoTime() - waitStartedAt);
-        if (waited.compareTo(waitCeiling) >= 0) {
-          walGuard.available = false;
-          log.warn(
-              "findings: waited {} s for WAL archiving or replicas, {} MB behind (bound {} MB),"
-                  + " pacing on the fixed pause alone for the rest of the run",
-              waited.toSeconds(),
-              lag / MEGABYTE,
-              walLagBoundBytes / MEGABYTE);
-          return;
-        }
-        if (System.nanoTime() - nextLogAt >= 0) {
-          log.info(
-              "findings: waiting for WAL archiving or replicas, {} MB behind (bound {} MB)",
-              lag / MEGABYTE,
-              walLagBoundBytes / MEGABYTE);
-          nextLogAt = System.nanoTime() + LOG_INTERVAL.toNanos();
-        }
-        sleep(Math.max(pauseMillis, 1_000));
-        lag = readLag(connection, walGuard);
-      }
-    } catch (SQLException e) {
-      walGuard.available = false;
-      rollbackQuietly(connection);
-      log.warn(
-          "findings: cannot read pg_stat_archiver / pg_stat_replication / pg_replication_slots,"
-              + " pacing on the fixed pause alone: {}",
-          e.getMessage());
-    }
-  }
-
-  // Ends the read's transaction, so the next read takes a new statistics snapshot
-  private long readLag(Connection connection, WalGuard walGuard) throws SQLException {
-    WalLag lag = walLag(connection, walGuard.startWalFile);
-    connection.rollback();
-    if (lag.replicasWithoutPosition() > 0 && !walGuard.replicasWithoutPositionLogged) {
-      walGuard.replicasWithoutPositionLogged = true;
-      log.warn(
-          "findings: cannot read the replay position of {} replica(s) in pg_stat_replication:"
-              + " the role needs pg_read_all_stats or pg_monitor. The guard sees the replicas"
-              + " with an active replication slot alone",
-          lag.replicasWithoutPosition());
-    }
-    return lag.bytes();
-  }
-
-  /** The WAL lag in bytes, and the replicas whose replay position the role cannot read. */
-  record WalLag(long bytes, long replicasWithoutPosition) {}
-
-  WalLag walLag(Connection connection, String startWalFile) throws SQLException {
-    try (PreparedStatement statement = connection.prepareStatement(WAL_LAG_QUERY)) {
-      statement.setString(1, startWalFile);
-      try (ResultSet result = statement.executeQuery()) {
-        result.next();
-        long lag = result.getLong(1);
-        if (result.wasNull()) {
-          lag = 0;
-        }
-        return new WalLag(lag, result.getLong(2));
-      }
-    }
-  }
-
-  /** The pacing state of one run. */
-  static final class WalGuard {
-    private final String startWalFile;
-    private boolean available = true;
-    private boolean replicasWithoutPositionLogged;
-
-    WalGuard(String startWalFile) {
-      this.startWalFile = startWalFile;
-    }
-  }
-
-  private static String currentWalFile(Connection connection) {
-    try (Statement statement = connection.createStatement();
-        ResultSet result = statement.executeQuery("SELECT pg_walfile_name(pg_current_wal_lsn())")) {
-      result.next();
-      return result.getString(1);
-    } catch (SQLException e) {
-      rollbackQuietly(connection);
-      return null;
-    }
-  }
-
-  // Ends a transaction a failed read aborted; it holds no write
-  private static void rollbackQuietly(Connection connection) {
-    try {
-      connection.rollback();
-    } catch (SQLException e) {
-      log.warn("findings: rollback after a failed read: {}", e.getMessage());
-    }
+    pacer.await();
   }
 
   private static void sleep(int millis) {

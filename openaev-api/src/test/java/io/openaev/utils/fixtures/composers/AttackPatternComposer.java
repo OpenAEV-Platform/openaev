@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component;
 public class AttackPatternComposer extends ComposerBase<AttackPattern> {
   @Autowired private AttackPatternRepository attackPatternRepository;
 
-  public class Composer extends InnerComposerBase<AttackPattern> {
+  public class Composer extends TenantInnerComposerBase<AttackPattern> {
     private final AttackPattern attackPattern;
 
     public Composer(AttackPattern attackPattern) {
@@ -18,7 +18,7 @@ public class AttackPatternComposer extends ComposerBase<AttackPattern> {
     }
 
     public Composer withTenant(Tenant tenant) {
-      this.attackPattern.setTenant(tenant);
+      chooseTenant(tenant);
       return this;
     }
 
@@ -29,11 +29,7 @@ public class AttackPatternComposer extends ComposerBase<AttackPattern> {
 
     @Override
     public AttackPatternComposer.Composer persist() {
-      // An unattributed write fails on the not-null tenant column: a row the test left without a
-      // tenant takes the default one. withTenant, or a tenant set on the entity, attributes it.
-      if (attackPattern.getTenant() == null) {
-        attackPattern.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
-      }
+      resolveTenant();
       attackPatternRepository.save(attackPattern);
       return this;
     }

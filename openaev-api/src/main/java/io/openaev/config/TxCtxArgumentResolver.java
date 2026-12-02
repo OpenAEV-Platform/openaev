@@ -1,14 +1,18 @@
 package io.openaev.config;
 
+import io.openaev.aop.AccessControl;
 import io.openaev.config.cache.TenantMembershipCacheManager;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Tenant;
 import io.openaev.rest.exception.TenantSelectorRequiredException;
+import io.openaev.rest.exception.TenantSingleScopeRequiredException;
 import io.openaev.security.token.XtmJwksExtractor;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -89,11 +93,41 @@ public class TxCtxArgumentResolver implements HandlerMethodArgumentResolver {
     Set<String> authorized =
         new LinkedHashSet<>(
             membershipCache.findTenantIdsByUserId(SessionHelper.currentUser().getId()));
+    if (authorized.isEmpty() && isOpenRouteOfTenantPrefix(parameter, webRequest)) {
+      return TxCtx.missing();
+    }
     RequireTenantSelector required = parameter.getParameterAnnotation(RequireTenantSelector.class);
     if (selector.isEmpty() && required != null) {
       selector = fallbackSelector(authorized, required.refuseAmbiguousCaller());
     }
-    return scopeResolver.resolve(selector, authorized);
+    TxCtx resolved = scopeResolver.resolve(selector, authorized);
+    if (required != null
+        && required.singleTenant()
+        && resolved instanceof TxCtx.Restricted restricted
+        && restricted.tenantIds().size() > 1) {
+      throw new TenantSingleScopeRequiredException();
+    }
+    return resolved;
+  }
+
+  /**
+   * Whether the handler is open to every user ({@code skipRBAC}), carries {@link
+   * OpenToCallerOfNoTenant} itself, and the request matched a route under the tenant prefix. This
+   * is the rule of {@link TenantInterceptor}. A caller of no tenant gets the empty scope there,
+   * never the path tenant.
+   */
+  private boolean isOpenRouteOfTenantPrefix(
+      MethodParameter parameter, NativeWebRequest webRequest) {
+    AccessControl accessControl = parameter.getMethodAnnotation(AccessControl.class);
+    Object pattern =
+        webRequest.getAttribute(
+            HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, RequestAttributes.SCOPE_REQUEST);
+    return accessControl != null
+        && accessControl.skipRBAC()
+        && parameter.getMethod() != null
+        && parameter.getMethod().isAnnotationPresent(OpenToCallerOfNoTenant.class)
+        && pattern instanceof String route
+        && route.startsWith(TenantUriUtils.TENANT_BASE_PATH);
   }
 
   /**
@@ -168,13 +202,11 @@ public class TxCtxArgumentResolver implements HandlerMethodArgumentResolver {
    * request carries no selector. An explicit selector is never mandatory: tenant-unaware API
    * clients (collectors, injectors, plain scripts) must keep working. A caller authorized on a
    * single tenant (every Community Edition deployment, single-tenant users in EE) is unambiguous
-   * as-is; a multi-tenant caller falls back to the default tenant, mirroring the platform-wide
-   * convention for requests without an explicit tenant context (see {@link
-   * io.openaev.context.TenantContext#getCurrentTenant()}, issues #6331 / #6332). Only a
-   * multi-tenant caller without access to the default tenant remains genuinely ambiguous and is
-   * refused (400), since silently picking one of its tenants reads or writes the wrong one, unless
-   * the parameter resolves the caller's full allowed set ({@link
-   * RequireTenantSelector#refuseAmbiguousCaller()}).
+   * as-is; a multi-tenant caller falls back to the default tenant, the one a request that names
+   * none stands for (issues #6331 / #6332). Only a multi-tenant caller without access to the
+   * default tenant remains genuinely ambiguous and is refused (400), since silently picking one of
+   * its tenants reads or writes the wrong one, unless the parameter resolves the caller's full
+   * allowed set ({@link RequireTenantSelector#refuseAmbiguousCaller()}).
    */
   private static Set<String> fallbackSelector(
       Set<String> authorized, boolean refuseAmbiguousCaller) {
@@ -192,22 +224,45 @@ public class TxCtxArgumentResolver implements HandlerMethodArgumentResolver {
     throw new TenantSelectorRequiredException();
   }
 
-  private Set<String> extractSelector(NativeWebRequest webRequest) {
-    String pathTenant = pathTenant(webRequest);
+  /**
+   * The one tenant a request names, in its path or else in its {@code X-Tenant-Ids} header. Empty
+   * when it names none or several: the response then stands for the default tenant. Names a tenant
+   * the caller has not been checked against: use it for a request already resolved to a {@link
+   * TxCtx}, which refuses a tenant the caller does not belong to.
+   */
+  public static Optional<String> tenantNamedBy(HttpServletRequest request) {
+    Object variables = request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
+    String pathTenant =
+        variables instanceof Map<?, ?> pathVariables
+                && pathVariables.get(TENANT_ID_PATH_VARIABLE) instanceof String variable
+            ? variable
+            : null;
+    Set<String> named = selectorOf(pathTenant, request.getHeader(TENANT_IDS_HEADER));
+    return named.size() == 1 ? Optional.of(named.iterator().next()) : Optional.empty();
+  }
+
+  /** The tenants a request names: the one of its path, else the ones of its header. */
+  private static Set<String> selectorOf(String pathTenant, String header) {
     if (pathTenant != null && !pathTenant.isBlank()) {
       return Set.of(pathTenant.trim());
     }
-    // No path tenant: the X-Tenant-Ids header can influence the scope, so the response must vary by
-    // it. A shared cache must never serve one tenant's response to another for the same URL.
-    markVaryByTenantHeader(webRequest);
-    String header = webRequest.getHeader(TENANT_IDS_HEADER);
-    if (header != null && !header.isBlank()) {
-      return Arrays.stream(header.split(","))
-          .map(String::trim)
-          .filter(id -> !id.isEmpty())
-          .collect(Collectors.toCollection(LinkedHashSet::new));
+    if (header == null || header.isBlank()) {
+      return Set.of();
     }
-    return Set.of();
+    return Arrays.stream(header.split(","))
+        .map(String::trim)
+        .filter(id -> !id.isEmpty())
+        .collect(Collectors.toCollection(LinkedHashSet::new));
+  }
+
+  private Set<String> extractSelector(NativeWebRequest webRequest) {
+    String pathTenant = pathTenant(webRequest);
+    if (pathTenant == null || pathTenant.isBlank()) {
+      // The X-Tenant-Ids header can influence the scope, so the response must vary by it. A shared
+      // cache must never serve one tenant's response to another for the same URL.
+      markVaryByTenantHeader(webRequest);
+    }
+    return selectorOf(pathTenant, webRequest.getHeader(TENANT_IDS_HEADER));
   }
 
   private void markVaryByTenantHeader(NativeWebRequest webRequest) {

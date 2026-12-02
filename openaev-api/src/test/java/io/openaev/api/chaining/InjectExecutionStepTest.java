@@ -73,7 +73,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Transactional
 // documents is v2-active: the run-path document resolution (getInjectFromDataStep) is scoped by the
-// statement inspector under the run's tenant scope, not by the removed v1 @Filter. The attachment
+// statement inspector under the run's tenant scope. The attachment
 // tests below arm the inspector and set that scope with setScopeOnCurrentTransaction, mirroring how
 // the production queue run (TenantScopedTransaction.forTenant) scopes the same JPQL query.
 public class InjectExecutionStepTest extends IntegrationTest {
@@ -677,12 +677,12 @@ public class InjectExecutionStepTest extends IntegrationTest {
 
   /**
    * Pins the tenant {@code InjectExecutionStep#create} passes for the contract: the simulation's
-   * own tenant, not the caller's ambient one. The contract service is a mock that answers only for
-   * the exact (contract id, simulation tenant id) pair, and the contract row exists only under the
-   * simulation's tenant. Two checks fail when the computation falls back to the ambient tenant: the
-   * stub does not match (the mocked service returns {@code null}, failing {@code
+   * own tenant, not the default tenant. The contract service is a mock that answers only for the
+   * exact (contract id, simulation tenant id) pair, and the contract row exists only under the
+   * simulation's tenant. Two checks fail when the computation takes the default tenant: the stub
+   * does not match (the mocked service returns {@code null}, failing {@code
    * injectUtils.resolveInjector}) and the existence check, a repository query with an explicit
-   * tenant id predicate, finds no row for the ambient tenant.
+   * tenant id predicate, finds no row for the default tenant.
    *
    * <p>This class arms the {@code documents} table only, so {@code injectors_contracts} is not
    * isolated here: the test proves which tenant id the step passes on, and the explicit predicate
@@ -746,8 +746,8 @@ public class InjectExecutionStepTest extends IntegrationTest {
 
   /**
    * Pins the tenant {@link InjectExecutionStep#stepData} resolves a step's documents in: the parent
-   * simulation's own tenant, not the caller's ambient one (#7961). A document id that only exists
-   * under another tenant must be refused exactly like an unknown id, the same contract {@code
+   * simulation's own tenant, not the default tenant (#7961). A document id that only exists under
+   * another tenant must be refused exactly like an unknown id, the same contract {@code
    * DocumentService#documentInTenant} already applies to a simulation inject's own create/update
    * path (see {@code InjectDocumentLinkTenantTest}).
    */
@@ -771,7 +771,7 @@ public class InjectExecutionStepTest extends IntegrationTest {
     Workflow workflowTemplate = WorkflowFixture.getDefaultWorkflowTemplate();
     workflowTemplate.setSimulation(ExerciseFixture.createDefaultExercise());
 
-    // ACT & ASSERT: the simulation's own tenant (this test's ambient tenant) has no such document.
+    // ACT & ASSERT: the simulation's own tenant (the default tenant here) has no such document.
     assertThrows(
         ElementNotFoundException.class, () -> injectExecutionStep.create(step, workflowTemplate));
   }
@@ -782,7 +782,7 @@ public class InjectExecutionStepTest extends IntegrationTest {
    */
   @Test
   public void given_stepDocumentInTheSimulationsTenant_should_linkIt() throws Exception {
-    // PREPARE: a document that exists in the simulation's own tenant (this test's ambient one).
+    // PREPARE: a document that exists in the simulation's own tenant (the default tenant here).
     Document ownDocument = DocumentFixture.getDocumentJpeg();
     ownDocument.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     ownDocument = documentRepository.save(ownDocument);
@@ -1796,11 +1796,12 @@ public class InjectExecutionStepTest extends IntegrationTest {
 
   @Test
   @DisplayName(
-      "given a ready step of tenant B and the default ambient tenant should resolve the injector reference in B")
-  void given_readyStepOfTenantBAndDefaultAmbientTenant_should_resolveTheInjectorReferenceInB()
+      "given a ready step of tenant B and a scope of the default tenant and B should resolve the"
+          + " injector reference in B")
+  void given_readyStepOfTenantBAndScopeOfDefaultTenantAndB_should_resolveInjectorReferenceInB()
       throws Exception {
-    // Arrange: an injector and a contract of tenant B, a ready step of B naming them, and the
-    // default tenant as the ambient one
+    // Arrange: an injector and a contract of tenant B, a ready step of B naming them, and a scope
+    // that holds the default tenant too
     String defaultTenantId = Tenant.DEFAULT_TENANT_UUID;
     Tenant tenantB =
         tenantRepository.save(
@@ -1845,7 +1846,7 @@ public class InjectExecutionStepTest extends IntegrationTest {
       ReflectionTestUtils.setField(target, "em", beanEntityManager);
     }
 
-    // Assert: the reader names the tenant of the step, never the ambient one
+    // Assert: the reader names the tenant of the step, not the default one
     verify(readerEntityManager)
         .getReference(Injector.class, ConnectorCompositeId.of(injectorOfBId, tenantB.getId()));
     verify(readerEntityManager, never())

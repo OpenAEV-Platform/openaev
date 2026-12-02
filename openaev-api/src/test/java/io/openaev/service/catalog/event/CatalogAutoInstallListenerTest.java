@@ -1,12 +1,10 @@
 package io.openaev.service.catalog.event;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Payload;
 import io.openaev.database.model.Scenario;
@@ -17,8 +15,6 @@ import io.openaev.service.catalog.payload.CatalogPayloadInstaller;
 import io.openaev.service.catalog.scenario.CatalogScenarioInstaller;
 import io.openaev.service.catalog.scenario.InstallableScenarioVersion;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicReference;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -38,21 +34,14 @@ class CatalogAutoInstallListenerTest {
   @Mock private ApplicationEventPublisher eventPublisher;
 
   @Test
-  @DisplayName(
-      "Installs payloads then scenarios under the scope of the release and sets no ambient tenant")
+  @DisplayName("Installs payloads then scenarios under the scope of the release")
   void given_releaseApplied_should_installPayloadsThenScenariosInItsTenant() {
     // Arrange
-    TenantContext.clearCurrentTenant();
-    AtomicReference<Boolean> ambientTenantDuringInstall = new AtomicReference<>();
     TxCtx ctx = TxCtx.forTenant(TENANT_ID);
     when(catalogPayloadInstaller.autoInstall(ctx, TENANT_ID))
         .thenReturn(new Installed<>(List.of(), List.of()));
     when(catalogScenarioInstaller.autoInstall(ctx, TENANT_ID))
-        .thenAnswer(
-            invocation -> {
-              ambientTenantDuringInstall.set(TenantContext.hasCurrentTenant());
-              return new Installed<>(List.of(), List.of());
-            });
+        .thenReturn(new Installed<>(List.of(), List.of()));
 
     CatalogAutoInstallListener listener =
         new CatalogAutoInstallListener(
@@ -66,7 +55,6 @@ class CatalogAutoInstallListenerTest {
     InOrder order = inOrder(catalogPayloadInstaller, catalogScenarioInstaller);
     order.verify(catalogPayloadInstaller).autoInstall(ctx, TENANT_ID);
     order.verify(catalogScenarioInstaller).autoInstall(ctx, TENANT_ID);
-    assertThat(ambientTenantDuringInstall).hasValue(false);
     verifyNoInteractions(eventPublisher);
   }
 
@@ -103,10 +91,5 @@ class CatalogAutoInstallListenerTest {
                 List.of("payload-1"),
                 List.of("EASM"),
                 List.of("phishing v1.0.0")));
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 }

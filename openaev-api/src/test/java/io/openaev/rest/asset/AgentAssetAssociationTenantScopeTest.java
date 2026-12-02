@@ -71,8 +71,7 @@ class AgentAssetAssociationTenantScopeTest extends IntegrationTest {
     // assets on the way in; with no scope the inspector makes that side return nothing and the
     // agent row goes with it.
     //
-    // The v1 @Filter on Agent is not what does this: TenantContext holds the same value in
-    // scopedLoadResolvesTheAsset above, and that one finds the agent. The difference is the v2
+    // The difference with scopedLoadResolvesTheAsset above, which finds the agent, is the v2
     // scope alone.
     //
     // This matters more than a null association would. A caller reading agents outside a scope does

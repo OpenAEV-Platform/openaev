@@ -11,7 +11,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
 import io.openaev.api.autonomous.dto.AutonomousRunCreateInput;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.CustomDashboard;
 import io.openaev.database.model.Exercise;
@@ -66,18 +65,16 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
  * Every production path that creates a simulation or a scenario outside the two HTTP creates sets
  * the row's tenant itself: the parent's when the row is derived from one (a scenario launched as a
  * simulation, a duplicate, a coverage turned into a scenario), the request scope's otherwise (an
- * import with no parent, an autonomous run that provisions its own scenario). None of them may rely
- * on the ambient {@link TenantContext}.
+ * import with no parent, an autonomous run that provisions its own scenario).
  *
  * <p>Both tables are armed for this class only. The class is deliberately NOT
  * {@code @Transactional}: each path runs in its own committed transaction under tenant A's v2
  * scope, as its production callers do, and the row's tenant is read back through auto-committed
  * JDBC, which the statement inspector never rewrites.
  *
- * <p>Reading the stored tenant is not enough while the listener is registered: wherever the ambient
- * tenant already equals the expected one, the listener would store the same value. So every test
- * also asserts the tenant the row carried when it was handed to the session to persist, which is
- * before the listener runs: only an explicit attribution by the caller can set it there.
+ * <p>Reading the stored tenant does not show who set it. So every test also asserts the tenant the
+ * row carried when it was handed to the session to persist: only an explicit attribution by the
+ * caller can set it there.
  */
 @WithMockUser(isAdmin = true)
 @DisplayName("Simulation and scenario create paths attribute their own tenant")
@@ -115,7 +112,6 @@ class ExerciseScenarioCreateTenantAttributionTest extends IntegrationTest {
     jdbc = new JdbcTemplate(dataSource);
     tenantA = tenantHelper.createTenantWithCurrentUser("create-attr-a").getId();
     tenantThird = tenantHelper.createTenantWithCurrentUser("create-attr-third").getId();
-    TenantContext.clearCurrentTenant();
     TenantAtPersistRecorder.registerOnce(
         entityManager.getEntityManagerFactory().unwrap(SessionFactoryImplementor.class));
     TenantAtPersistRecorder.clear();
@@ -123,7 +119,6 @@ class ExerciseScenarioCreateTenantAttributionTest extends IntegrationTest {
 
   @AfterEach
   void cleanup() {
-    TenantContext.clearCurrentTenant();
     // The mail reply-to collections reference their parent without a cascade, and the parents
     // reference each other, so they go first, in this order, before the tenant cascade.
     for (String tenant : new String[] {tenantA, tenantThird}) {
@@ -157,13 +152,12 @@ class ExerciseScenarioCreateTenantAttributionTest extends IntegrationTest {
               tenantA,
               () -> {
                 Scenario scenario = scenarioRepository.findById(scenarioId).orElseThrow();
-                TenantContext.setCurrentTenant(tenantThird);
                 return scenarioToExerciseService.toExercise(scenario, null, false, null);
               });
 
       // Assert
       assertThat(exerciseTenant(simulation.getId()))
-          .as("the simulation belongs to its scenario's tenant, not to the ambient one")
+          .as("the simulation belongs to its scenario's tenant")
           .isEqualTo(tenantA);
       assertThat(TenantAtPersistRecorder.simulations())
           .as("the launch sets the simulation's tenant itself")
@@ -184,7 +178,6 @@ class ExerciseScenarioCreateTenantAttributionTest extends IntegrationTest {
               tenantA,
               () -> {
                 Scenario scenario = scenarioRepository.findById(scenarioId).orElseThrow();
-                TenantContext.setCurrentTenant(tenantThird);
                 return scenarioToExerciseService.toExercise(scenario, null, false, null);
               });
 
@@ -380,11 +373,7 @@ class ExerciseScenarioCreateTenantAttributionTest extends IntegrationTest {
       // Act
       AutonomousRun run =
           tenantScopedJobRunner.supplyInTenant(
-              tenantA,
-              () -> {
-                TenantContext.setCurrentTenant(tenantThird);
-                return autonomousRunService.create(TxCtx.forTenant(tenantA), input);
-              });
+              tenantA, () -> autonomousRunService.create(TxCtx.forTenant(tenantA), input));
 
       // Assert
       assertThat(scenarioTenant(run.getScenarioId()))

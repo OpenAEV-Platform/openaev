@@ -19,7 +19,6 @@ import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.api.autonomous.AutonomousRunApi;
 import io.openaev.config.cache.TenantMembershipCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Exercise;
@@ -518,7 +517,6 @@ abstract class ByIdRequestScopeTestBase extends IntegrationTest {
 
   /** Duplicates the simulation; a copy that was created is removed on teardown. */
   int duplicateSimulation(Route route, String id) throws Exception {
-    TenantContext.clearCurrentTenant();
     MockHttpServletResponse response =
         mvc.perform(route.with(post(route.simulation(id)))).andReturn().getResponse();
     if (response.getStatus() == 200) {
@@ -571,7 +569,6 @@ abstract class ByIdRequestScopeTestBase extends IntegrationTest {
   }
 
   private List<String> playerIds(MockHttpServletRequestBuilder request) throws Exception {
-    TenantContext.clearCurrentTenant();
     String body = mvc.perform(request).andReturn().getResponse().getContentAsString();
     return JsonPath.read(body, "$[*].user_id");
   }
@@ -616,7 +613,6 @@ abstract class ByIdRequestScopeTestBase extends IntegrationTest {
 
   /** Duplicates the scenario; a copy that was created is removed on teardown. */
   int duplicateScenario(Route route, String id) throws Exception {
-    TenantContext.clearCurrentTenant();
     MockHttpServletResponse response =
         mvc.perform(route.with(post(route.scenario(id)))).andReturn().getResponse();
     if (response.getStatus() == 200) {
@@ -627,7 +623,6 @@ abstract class ByIdRequestScopeTestBase extends IntegrationTest {
 
   /** Launches a simulation from the scenario; the simulation created is removed on teardown. */
   int launchScenario(Route route, String scenarioId) throws Exception {
-    TenantContext.clearCurrentTenant();
     MockHttpServletResponse response =
         mvc.perform(route.with(post(route.scenario(scenarioId) + "/exercise/running")))
             .andReturn()
@@ -702,12 +697,8 @@ abstract class ByIdRequestScopeTestBase extends IntegrationTest {
     return status(route.with(post(route.scenario(id) + "/expectations-drift/realign")));
   }
 
-  /**
-   * Performs the request from an empty ambient tenant, as production's request thread starts: the
-   * test thread carries the default tenant, which the non-prefixed route would otherwise read.
-   */
+  /** Performs the request and returns its status. */
   private int status(MockHttpServletRequestBuilder request) throws Exception {
-    TenantContext.clearCurrentTenant();
     return mvc.perform(request).andReturn().getResponse().getStatus();
   }
 

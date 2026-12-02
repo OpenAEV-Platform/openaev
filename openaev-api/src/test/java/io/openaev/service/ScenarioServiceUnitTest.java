@@ -238,7 +238,9 @@ class ScenarioServiceUnitTest {
     void shouldDeleteScenarioById() {
       Scenario scenario = new Scenario();
       scenario.setId("sc-1");
-      when(scenarioRepository.existsByIdAndTenantIdIn("sc-1", Set.of("tenant-1"))).thenReturn(true);
+      scenario.setTenant(new Tenant("tenant-1"));
+      when(scenarioRepository.findByIdAndTenantIdIn("sc-1", Set.of("tenant-1")))
+          .thenReturn(Optional.of(scenario));
 
       scenarioService.deleteScenario(TxCtx.forTenant("tenant-1"), "sc-1");
 

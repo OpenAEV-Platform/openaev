@@ -172,7 +172,7 @@ public class UserService {
   /**
    * Creates a platform user from a request whose scope is {@code ctx}. The roles of the groups
    * auto-assigned from the input's tenants are read in that scope, so the event of the creation is
-   * attributed to a tenant of it, the ambient one when it is of the scope: a consumer of a tenant
+   * attributed to a tenant of it, the default one when it is of the scope: a consumer of a tenant
    * outside the scope is not sent fields derived from roles that were not read for it.
    */
   @Transactional(rollbackFor = Exception.class)
@@ -312,7 +312,7 @@ public class UserService {
 
   /**
    * Updates a user from a request whose scope is {@code ctx}. The roles of the user's groups are
-   * read in that scope, so the event of the update is attributed to a tenant of it, the ambient one
+   * read in that scope, so the event of the update is attributed to a tenant of it, the default one
    * when it is of the scope: a consumer of a tenant outside the scope is not sent fields derived
    * from roles that were not read for it.
    */

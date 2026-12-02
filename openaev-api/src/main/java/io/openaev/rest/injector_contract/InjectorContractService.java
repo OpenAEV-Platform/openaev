@@ -368,8 +368,7 @@ public class InjectorContractService implements DependenciesManager {
 
     // A contract lives in its injector's tenant, and InjectorContract has no listener that stamps
     // one, so the tenant is set here from the injector. The injector lookup above follows the
-    // request's TxCtx while TenantContext is only populated from the tenant path: a header-selected
-    // tenant takes the injector's tenant, not the default one.
+    // request's TxCtx: a header-selected tenant takes the injector's tenant.
     injectorContract.setTenant(new Tenant(injector.getTenantId()));
 
     // Authorship is a function of the creation's provenance (machine sync vs interactive),
@@ -483,8 +482,7 @@ public class InjectorContractService implements DependenciesManager {
             new HashSet<>(input.getAttackPatternsIds()), injectorContract.getTenant().getId()));
     setVulnerabilitiesFromExternalOrInternalIds(
         input.getVulnerabilityExternalIds(), input.getVulnerabilityIds(), injectorContract);
-    // The domains live in the contract's tenant: the ambient one is the default tenant on the
-    // non-prefixed route, whatever tenant the selector chose.
+    // The domains live in the contract's tenant, whatever tenant the selector chose.
     injectorContract.setDomains(
         this.domainService.upserts(input.getDomains(), injectorContract.getTenant().getId()));
 
@@ -707,7 +705,7 @@ public class InjectorContractService implements DependenciesManager {
    *
    * @param injectorContractId the contract ID to delete
    * @param tenantId the tenant of the contract copy to delete: a built-in id exists in every
-   *     tenant, so the id alone does not name the row, and the ambient tenant is not read
+   *     tenant, so the id alone does not name the row
    */
   @Transactional(rollbackFor = Exception.class)
   public void deleteInjectorContractById(String injectorContractId, String tenantId) {

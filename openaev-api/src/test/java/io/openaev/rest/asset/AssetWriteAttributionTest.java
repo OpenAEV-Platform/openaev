@@ -11,6 +11,7 @@ import io.openaev.IntegrationTest;
 import io.openaev.database.model.Asset;
 import io.openaev.database.model.SecurityPlatform;
 import io.openaev.database.model.Tenant;
+import io.openaev.database.repository.SecurityPlatformRepository;
 import io.openaev.rest.asset.ai_targets.form.AiTargetInput;
 import io.openaev.rest.asset.security_platforms.form.SecurityPlatformInput;
 import io.openaev.rest.asset.security_platforms.form.SecurityPlatformUpsertInput;
@@ -32,7 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * A security platform is a row of the {@code assets} table (SINGLE_TABLE with {@code Endpoint}), so
  * it needs the same explicit attribution: the tenant comes from the request scope, and an ambiguous
- * write is refused rather than resolved by the v1 thread-local.
+ * write is refused.
  */
 @Transactional
 @WithMockUser(isAdmin = true)
@@ -42,6 +43,7 @@ class AssetWriteAttributionTest extends IntegrationTest {
   @Autowired private MockMvc mvc;
   @Autowired private TenantIsolationTestHelper tenantHelper;
   @Autowired private EntityManager entityManager;
+  @Autowired private SecurityPlatformRepository securityPlatformRepository;
 
   private String tenantA;
 
@@ -120,35 +122,61 @@ class AssetWriteAttributionTest extends IntegrationTest {
   }
 
   @Test
-  @DisplayName("the registration upsert falls back to the default tenant instead of refusing")
-  void registrationRouteFallsBackWhereTheCreateRefuses() throws Exception {
-    // D9: a tenant-unaware client (a collector registering itself) reaches the upsert route with no
-    // selector. @RequireTenantSelector narrows a multi-tenant caller holding the default tenant to
-    // that tenant instead of refusing, which is the platform's documented convention. The strict
-    // half of the decision is createWithoutSelectorIsRejected above: same caller, same absence of
-    // selector, UI route, refused. The two together are the decision. They cannot live in one test
-    // method because the class is @Transactional and the scope aspect refuses a second request that
-    // widens an already-fixed transaction scope.
+  @DisplayName("a registration upsert with no selector from a two-tenant caller is refused")
+  void registrationWithoutSelectorIsRejected() throws Exception {
+    // A collector that registers itself on the route with no selector, its identity a member of
+    // several tenants, names no tenant: the upsert answers 400 and writes nothing, like the create.
+    SecurityPlatformUpsertInput upsert =
+        upsertInput("registered-platform", "ext-" + UUID.randomUUID());
+
+    mvc.perform(
+            post("/api/security_platforms/upsert")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(asJsonString(upsert))
+                .with(csrf()))
+        .andExpect(status().isBadRequest());
+
+    assertEquals(0L, rawCountByName(upsert.getName()), "a refused registration writes no row");
+  }
+
+  @Test
+  @DisplayName(
+      "a registration upsert with no selector from a two-tenant caller leaves the matching"
+          + " platform of one of its tenants untouched")
+  void registrationWithoutSelectorLeavesAnExistingPlatformUntouched() throws Exception {
+    // The upsert finds its row by external reference. Its write tenant is resolved before that
+    // lookup: with no selector the scope holds every tenant of the caller, so a lookup first
+    // would update the platform of tenant A that the request never named.
+    // Seeded through the repository: a first request would fix the transaction scope of this
+    // test to tenant A, and the scope aspect refuses a second request that widens it.
+    String externalReference = "ext-" + UUID.randomUUID();
+    SecurityPlatform existing = new SecurityPlatform();
+    existing.setName("existing-platform-" + UUID.randomUUID());
+    existing.setSecurityPlatformType(SecurityPlatform.SECURITY_PLATFORM_TYPE.EDR);
+    existing.setExternalReference(externalReference);
+    existing.setTenant(new Tenant(tenantA));
+    String createdId = securityPlatformRepository.save(existing).getId();
+    entityManager.flush();
+    entityManager.clear();
+    SecurityPlatformUpsertInput renaming = upsertInput("renamed-platform", externalReference);
+
+    mvc.perform(
+            post("/api/security_platforms/upsert")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(asJsonString(renaming))
+                .with(csrf()))
+        .andExpect(status().isBadRequest());
+
+    assertEquals(0L, rawCountByName(renaming.getName()), "the platform of tenant A is not renamed");
+    assertEquals(tenantA, rawTenantOf(createdId), "the platform stays in tenant A");
+  }
+
+  private SecurityPlatformUpsertInput upsertInput(String name, String externalReference) {
     SecurityPlatformUpsertInput upsert = new SecurityPlatformUpsertInput();
-    upsert.setName("registered-platform-" + UUID.randomUUID());
+    upsert.setName(name + "-" + UUID.randomUUID());
     upsert.setSecurityPlatformType(SecurityPlatform.SECURITY_PLATFORM_TYPE.EDR);
-    upsert.setExternalReference("ext-" + UUID.randomUUID());
-
-    String body =
-        mvc.perform(
-                post("/api/security_platforms/upsert")
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(asJsonString(upsert))
-                    .with(csrf()))
-            .andExpect(status().is2xxSuccessful())
-            .andReturn()
-            .getResponse()
-            .getContentAsString();
-
-    assertEquals(
-        Tenant.DEFAULT_TENANT_UUID,
-        rawTenantOf(JsonPath.read(body, "$.asset_id")),
-        "an unscoped registration must land in the default tenant, not be refused");
+    upsert.setExternalReference(externalReference);
+    return upsert;
   }
 
   private AiTargetInput aiTargetInput(String name) {
@@ -180,6 +208,23 @@ class AssetWriteAttributionTest extends IntegrationTest {
                 st.setString(1, assetId);
                 try (ResultSet rs = st.executeQuery()) {
                   return rs.next() ? rs.getString(1) : null;
+                }
+              }
+            });
+  }
+
+  private long rawCountByName(String name) {
+    entityManager.flush();
+    return entityManager
+        .unwrap(Session.class)
+        .doReturningWork(
+            connection -> {
+              try (PreparedStatement st =
+                  connection.prepareStatement("SELECT count(*) FROM assets WHERE asset_name = ?")) {
+                st.setString(1, name);
+                try (ResultSet rs = st.executeQuery()) {
+                  rs.next();
+                  return rs.getLong(1);
                 }
               }
             });

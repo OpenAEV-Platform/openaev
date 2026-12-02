@@ -78,6 +78,7 @@ class SecurityPlatformInjectorLifecycleTest extends IntegrationTest {
     String response =
         mvc.perform(
                 post(SECURITY_PLATFORM_URI + "/upsert")
+                    .header("X-Tenant-Ids", Tenant.DEFAULT_TENANT_UUID)
                     .content(asJsonString(input))
                     .contentType(MediaType.APPLICATION_JSON)
                     .accept(MediaType.APPLICATION_JSON)
@@ -182,9 +183,7 @@ class SecurityPlatformInjectorLifecycleTest extends IntegrationTest {
    * caller's tenant scope, so an external reference that another tenant's platform also carries
    * must not resolve that foreign row: the caller gets a platform in their own tenant and the
    * injector links to that row. The injector lookup itself is scoped by the tenant of the platform
-   * row the upsert actually touched - not the {@code TenantContext} thread-local, whose
-   * default-tenant fallback would be the wrong scope for any caller reaching the upsert without a
-   * request-bound tenant.
+   * row the upsert actually touched.
    */
   @Test
   @DisplayName("an upsert never links across tenants: the foreign platform stays untouched")

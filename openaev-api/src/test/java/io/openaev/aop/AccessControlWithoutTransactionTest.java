@@ -3,14 +3,13 @@ package io.openaev.aop;
 import static io.openaev.rest.scenario.ScenarioApi.SCENARIO_URI;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.api.users.dto.UserMapper;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
@@ -73,8 +72,6 @@ class AccessControlWithoutTransactionTest extends IntegrationTest {
       // Arrange
       tenantA =
           tenantHelper.createTenantWithCapabilities("no-tx-access-check-a", DELETE_RIGHTS).getId();
-      TenantContext.clearCurrentTenant();
-      assertEquals(Tenant.DEFAULT_TENANT_UUID, TenantContext.getCurrentTenant());
 
       // Act + Assert
       mvc.perform(
@@ -106,10 +103,9 @@ class AccessControlWithoutTransactionTest extends IntegrationTest {
           tenantHelper
               .createTenantWithCapabilities("no-tx-access-check-a-only", DELETE_RIGHTS)
               .getId();
-      TenantContext.clearCurrentTenant();
-      assertEquals(Tenant.DEFAULT_TENANT_UUID, TenantContext.getCurrentTenant());
       User caller = userService.currentUser();
-      assertThat(caller.getCapabilities()).doesNotContainAnyElementsOf(DELETE_RIGHTS);
+      assertThat(UserMapper.withRightsIn(caller, Tenant.DEFAULT_TENANT_UUID).getCapabilities())
+          .doesNotContainAnyElementsOf(DELETE_RIGHTS);
 
       // Act + Assert
       mvc.perform(bulkDeleteSelectingA())
@@ -131,10 +127,9 @@ class AccessControlWithoutTransactionTest extends IntegrationTest {
     void given_aBulkDeleteSelectingAByHeader_should_refuseIt() throws Exception {
       // Arrange
       tenantA = tenantHelper.createTenantWithCurrentUser("no-tx-access-check-default-only").getId();
-      TenantContext.clearCurrentTenant();
-      assertEquals(Tenant.DEFAULT_TENANT_UUID, TenantContext.getCurrentTenant());
       User caller = userService.currentUser();
-      assertThat(caller.getCapabilities()).containsAll(DELETE_RIGHTS);
+      assertThat(UserMapper.withRightsIn(caller, Tenant.DEFAULT_TENANT_UUID).getCapabilities())
+          .containsAll(DELETE_RIGHTS);
 
       // Act + Assert
       mvc.perform(bulkDeleteSelectingA()).andExpect(status().isForbidden());

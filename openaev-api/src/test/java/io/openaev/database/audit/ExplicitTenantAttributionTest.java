@@ -1,55 +1,34 @@
 package io.openaev.database.audit;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.ContractOutputType;
 import io.openaev.database.model.Cwe;
 import io.openaev.database.model.Finding;
 import io.openaev.database.model.ImportMapper;
 import io.openaev.database.model.Mitigation;
-import io.openaev.database.model.Tenant;
 import io.openaev.database.model.attackpath.AttackPathExecution;
 import io.openaev.database.model.attackpath.AttackPathFinding;
 import io.openaev.database.model.attackpath.AttackPathGraphVersion;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.time.Instant;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * A row of these tables is attributed by its creator. Nothing fills a missing tenant from the
- * thread: a request or a job carries an ambient tenant, and a creator that omits the tenant gets a
- * refusal, not a row filed under that ambient tenant.
- *
- * <p>Every test runs with an ambient tenant set, the situation in which a stamp accepts the row, so
- * a refusal comes from the entity and not from a missing thread-local.
+ * A row of these tables is attributed by its creator. Nothing fills a missing tenant: a creator
+ * that omits it gets a refusal.
  */
 @Transactional
 @WithMockUser(isAdmin = true)
-@DisplayName("A row saved without a tenant is refused, not filed under the ambient tenant")
+@DisplayName("A row saved without a tenant is refused")
 class ExplicitTenantAttributionTest extends IntegrationTest {
 
   private static final String NULL_TENANT_REFUSED = "null value in column \"tenant_id\"";
-
-  @BeforeEach
-  void setAnAmbientTenant() {
-    TenantContext.setCurrentTenant(Tenant.DEFAULT_TENANT_UUID);
-    // Arrange (shared): an ambient tenant is present, so only the entity can refuse the row
-    assertThat(TenantContext.hasCurrentTenant()).isTrue();
-  }
-
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-  }
 
   private void persistAndFlush(Object entity) {
     entityManager.persist(entity);

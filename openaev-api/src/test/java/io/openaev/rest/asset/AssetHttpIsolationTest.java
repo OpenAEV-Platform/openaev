@@ -89,7 +89,7 @@ class AssetHttpIsolationTest extends IntegrationTest {
   @DisplayName("under tenant A's path: B's endpoint is not found, on both by-id routes")
   void readOtherTenantEndpointIsNotFound() throws Exception {
     // Two routes reach the same row and only one of them needs the activation. The endpoint route
-    // resolves with findByIdAndTenantId(id, TenantContext.getCurrentTenant()), so its 404 is
+    // resolves with findByIdAndTenantId(id, Tenant.DEFAULT_TENANT_UUID), so its 404 is
     // produced by an explicit predicate and holds with assets inactive. The generic asset route
     // loads the row by primary key alone (AssetService.asset), so there the scope is the only
     // thing hiding B's endpoint: that assertion is the one that goes red with assets disarmed.

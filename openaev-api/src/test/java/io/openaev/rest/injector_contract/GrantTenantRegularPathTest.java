@@ -190,12 +190,9 @@ class GrantTenantRegularPathTest extends IntegrationTest {
   }
 
   /**
-   * Contrast case: the same grant, held through a platform group instead of a tenant group of B.
-   * Injector contracts cannot show this contrast on the regular route: {@code injectors_contracts}
-   * is a v1 table, so its read is hidden by the Hibernate {@code tenantFilter} on the ambient
-   * (default) tenant regardless of the grant, which is unrelated to this rule. Autonomous runs are
-   * v2-active, so their read is governed by the request's {@code TxCtx} scope, which names B on
-   * both the header and the no-selector case, and by the grant check alone.
+   * Contrast case: the same grant, held through a platform group rather than a tenant group of B.
+   * The read of an autonomous run is governed by the request's {@code TxCtx} scope, which names B
+   * on both the header and the no-selector case, and by the grant check alone.
    */
   @Nested
   @DisplayName("An autonomous run of B bound to a scenario granted through a platform group")
@@ -301,7 +298,7 @@ class GrantTenantRegularPathTest extends IntegrationTest {
     group.setUsers(new ArrayList<>(List.of(testUserHolder.get())));
     tenantGroupComposer
         .forGroup(group)
-        .withTenant(tenantB)
+        .withTenant(new Tenant(tenantB))
         .withGrant(grantComposer.forGrant(grant))
         .persist();
     entityManager.flush();

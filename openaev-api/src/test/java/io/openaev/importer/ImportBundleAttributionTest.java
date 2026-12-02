@@ -16,7 +16,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.AttackPattern;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.InjectorContract;
@@ -48,7 +47,6 @@ import io.openaev.utils.fixtures.OrganizationFixture;
 import io.openaev.utils.fixtures.PayloadFixture;
 import io.openaev.utils.fixtures.TeamFixture;
 import io.openaev.utils.fixtures.UserFixture;
-import io.openaev.utils.fixtures.VariableFixture;
 import io.openaev.utils.fixtures.composers.AttackPatternComposer;
 import io.openaev.utils.fixtures.composers.DocumentComposer;
 import io.openaev.utils.fixtures.composers.ExerciseComposer;
@@ -58,7 +56,6 @@ import io.openaev.utils.fixtures.composers.OrganizationComposer;
 import io.openaev.utils.fixtures.composers.PayloadComposer;
 import io.openaev.utils.fixtures.composers.TeamComposer;
 import io.openaev.utils.fixtures.composers.UserComposer;
-import io.openaev.utils.fixtures.composers.VariableComposer;
 import io.openaev.utils.fixtures.files.AttackPatternFixture;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.io.ByteArrayInputStream;
@@ -69,21 +66,12 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
-import org.hibernate.Hibernate;
 import org.hibernate.Session;
-import org.hibernate.engine.spi.SessionFactoryImplementor;
-import org.hibernate.event.service.spi.EventListenerRegistry;
-import org.hibernate.event.spi.EventType;
-import org.hibernate.event.spi.PreInsertEvent;
-import org.hibernate.event.spi.PreInsertEventListener;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -100,13 +88,11 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * One import request attributes every row it creates to one tenant: the request's write tenant.
  *
- * <p>On the non-prefixed route the write tenant comes from {@code X-Tenant-Ids} while the ambient
- * {@link TenantContext} stays on the default tenant. {@code documents} is attributed explicitly,
- * but the roots that are not activated yet (exercise, inject, payload) are stamped from the ambient
- * tenant, so without alignment a single import lands its document in the header tenant and its
- * parent in the default one. The ground truth is read through raw JDBC on the test connection,
- * which the statement inspector never rewrites: the rows held by any tenant other than the write
- * tenant must not change across the import, whatever the table.
+ * <p>On the non-prefixed route the write tenant comes from {@code X-Tenant-Ids}, which differs from
+ * the default tenant. Every row the import creates, document, exercise, inject and payload alike,
+ * is attributed to the header tenant. The ground truth is read through raw JDBC on the test
+ * connection, which the statement inspector never rewrites: the rows held by any tenant other than
+ * the write tenant must not change across the import, whatever the table.
  *
  * <p>The bundle has no say in that tenant: a relationship to a tenant, on any resource, is ignored.
  *
@@ -132,7 +118,6 @@ class ImportBundleAttributionTest extends IntegrationTest {
   @Autowired private InjectorFixture injectorFixture;
   @Autowired private TeamComposer teamComposer;
   @Autowired private UserComposer userComposer;
-  @Autowired private VariableComposer variableComposer;
   @Autowired private OrganizationComposer organizationComposer;
   @Autowired private ZipJsonService<Payload> zipJsonService;
   @Autowired private FileService fileService;
@@ -160,15 +145,9 @@ class ImportBundleAttributionTest extends IntegrationTest {
     Mockito.when(enterpriseEditionService.isEnterpriseLicenseInactive(Mockito.any()))
         .thenReturn(false);
     // The caller belongs to the default tenant (where the source bundle is composed) and to B (the
-    // import's write tenant), so the header selects B while the ambient tenant stays the default.
+    // import's write tenant), so the header selects B.
     tenantRepository.addUserToTenant(testUserHolder.get().getId(), Tenant.DEFAULT_TENANT_UUID);
     tenantB = tenantHelper.createTenantWithCurrentUser("import-bundle-b").getId();
-    // Onboarding leaves B on the test thread, and the request thread of the header route carries
-    // none: the ambient tenant must fall back to the default one here, both for the source rows
-    // composed below to land in the default tenant and for the imports to reach the bridge that
-    // aligns the ambient tenant on the write tenant.
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 
   @AfterEach
@@ -180,7 +159,6 @@ class ImportBundleAttributionTest extends IntegrationTest {
     } catch (Exception e) {
       // best-effort cleanup: a missing object must not fail teardown
     }
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -189,9 +167,9 @@ class ImportBundleAttributionTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "given_headerTenantDiffersFromAmbient_should_attributeExerciseDocumentAndPayloadToHeaderTenant")
+        "given_headerTenantDiffersFromDefault_should_attributeExerciseDocumentAndPayloadToHeaderTenant")
     void
-        given_headerTenantDiffersFromAmbient_should_attributeExerciseDocumentAndPayloadToHeaderTenant()
+        given_headerTenantDiffersFromDefault_should_attributeExerciseDocumentAndPayloadToHeaderTenant()
             throws Exception {
       // Arrange
       ExerciseComposer.Composer source = composeExerciseWithDocumentAndPayload();
@@ -240,12 +218,12 @@ class ImportBundleAttributionTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "given_sameNamedOrganizationInAmbientTenant_should_createOrganizationInHeaderTenant")
-    void given_sameNamedOrganizationInAmbientTenant_should_createOrganizationInHeaderTenant()
+        "given_sameNamedOrganizationInDefaultTenant_should_createOrganizationInHeaderTenant")
+    void given_sameNamedOrganizationInDefaultTenant_should_createOrganizationInHeaderTenant()
         throws Exception {
       // Arrange: the source exercise stays in the default tenant, so an organization of the same
       // name exists there when the bundle is imported into B. The import looks organizations up by
-      // name through the ambient tenant filter only.
+      // name in the write tenant only.
       Organization organization = OrganizationFixture.createDefaultOrganisation();
       Exercise exercise =
           exerciseComposer
@@ -313,9 +291,9 @@ class ImportBundleAttributionTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "given_headerTenantDiffersFromAmbient_should_attributePayloadDomainAndAttackPatternToHeaderTenant")
+        "given_headerTenantDiffersFromDefault_should_attributePayloadDomainAndAttackPatternToHeaderTenant")
     void
-        given_headerTenantDiffersFromAmbient_should_attributePayloadDomainAndAttackPatternToHeaderTenant()
+        given_headerTenantDiffersFromDefault_should_attributePayloadDomainAndAttackPatternToHeaderTenant()
             throws Exception {
       // Arrange: a payload export carrying a domain and an attack pattern, both created by the
       // import next to the payload and its injector contract.
@@ -424,9 +402,6 @@ class ImportBundleAttributionTest extends IntegrationTest {
       // The provisioning rows of C are committed before the requests, as in production, so they
       // are not flushed inside the import's own scope.
       entityManager.flush();
-      // Creating C left it on the test thread: back to the default tenant before the requests.
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     }
 
     @Test
@@ -797,8 +772,6 @@ class ImportBundleAttributionTest extends IntegrationTest {
       // memberships (creating a tenant through the helper attaches its creator to it).
       tenantC = tenantHelper.createTenant("import-bundle-ref-c").getId();
       entityManager.flush();
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     }
 
     @Test
@@ -998,118 +971,6 @@ class ImportBundleAttributionTest extends IntegrationTest {
           .setParameter("tenant", tenantId)
           .executeUpdate();
       return id;
-    }
-  }
-
-  @Nested
-  @DisplayName("Every row of the bundle is inserted inside the bridged window")
-  class RowsInsertedInsideBridgedWindow {
-
-    @BeforeEach
-    void recordInserts() {
-      AmbientTenantAtInsertRecorder.registerOnce(
-          entityManager.getEntityManagerFactory().unwrap(SessionFactoryImplementor.class));
-    }
-
-    @AfterEach
-    void stopRecording() {
-      AmbientTenantAtInsertRecorder.stop();
-    }
-
-    @Test
-    @DisplayName(
-        "given a bundle whose last row is still queued when the importer returns when imported"
-            + " through the header then that row is inserted while the ambient tenant is the"
-            + " write tenant")
-    void given_trailingQueuedInsert_should_beIssuedInsideBridgedWindow() throws Exception {
-      // -- Arrange --
-      // A variable is the last row the importer saves and nothing queries after it, so its INSERT
-      // is still queued when the bundle is done: unless the importer flushes before the bridge
-      // restores the ambient tenant, the next flush issues it outside the bridged window, on a
-      // thread whose ambient tenant is the default one again.
-      Exercise exercise =
-          exerciseComposer
-              .forExercise(ExerciseFixture.createDefaultExercise())
-              .withVariable(variableComposer.forVariable(VariableFixture.getDefaultVariable()))
-              .persist()
-              .get();
-      byte[] zip =
-          exportService.exportExerciseToZip(
-              exercise, ExportOptions.mask(false, false, false), true);
-      entityManager.flush();
-      entityManager.clear();
-      AmbientTenantAtInsertRecorder.start();
-
-      // -- Act --
-      mvc.perform(
-              multipart(EXERCISE_URI + "/import")
-                  .file(new MockMultipartFile("file", zip))
-                  .header(TENANT_HEADER, tenantB)
-                  .with(csrf()))
-          .andExpect(status().is2xxSuccessful());
-      // Issues whatever the import left queued, on the thread the interceptor has cleared.
-      entityManager.flush();
-      List<AmbientTenantAtInsertRecorder.Insert> inserts = AmbientTenantAtInsertRecorder.stop();
-
-      // -- Assert --
-      assertThat(inserts)
-          .extracting(AmbientTenantAtInsertRecorder.Insert::entity)
-          .as("the recorder saw the import's rows, the variable among them")
-          .contains("Variable");
-      assertThat(inserts)
-          .allSatisfy(
-              insert ->
-                  assertThat(insert.ambientTenant())
-                      .as("%s inserted outside the bridged window", insert.entity())
-                      .isEqualTo(tenantB));
-    }
-  }
-
-  /**
-   * Records the ambient tenant at the moment Hibernate issues each INSERT, which is when a row
-   * reached only by cascade gets its tenant stamped. The session factory is shared by every test of
-   * this Spring context and offers no way to remove a listener, so the recorder is appended once
-   * and stays inert unless a test arms it.
-   */
-  static final class AmbientTenantAtInsertRecorder implements PreInsertEventListener {
-
-    record Insert(String entity, String ambientTenant) {}
-
-    private static final AmbientTenantAtInsertRecorder INSTANCE =
-        new AmbientTenantAtInsertRecorder();
-    private static final Set<SessionFactoryImplementor> REGISTERED = ConcurrentHashMap.newKeySet();
-    private static final List<Insert> INSERTS = new CopyOnWriteArrayList<>();
-    private static volatile boolean armed;
-
-    static void registerOnce(SessionFactoryImplementor factory) {
-      if (REGISTERED.add(factory)) {
-        factory
-            .getServiceRegistry()
-            .getService(EventListenerRegistry.class)
-            .getEventListenerGroup(EventType.PRE_INSERT)
-            .appendListener(INSTANCE);
-      }
-    }
-
-    static void start() {
-      INSERTS.clear();
-      armed = true;
-    }
-
-    static List<Insert> stop() {
-      armed = false;
-      return List.copyOf(INSERTS);
-    }
-
-    @Override
-    public boolean onPreInsert(PreInsertEvent event) {
-      if (armed) {
-        INSERTS.add(
-            new Insert(
-                Hibernate.getClass(event.getEntity()).getSimpleName(),
-                TenantContext.getCurrentTenant()));
-      }
-      return false;
     }
   }
 

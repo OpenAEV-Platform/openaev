@@ -91,7 +91,7 @@ Record what you found: the case matrix below is driven by it.
 Do not generate a case for an endpoint that does not exist: the test must
 compile. The write-attribution cases are generated whenever the endpoint
 exists, even if `TenantWriteScopeResolver` is not wired yet: they are the red
-of the activation TDD and go green when the wiring lands.
+of the wiring TDD and go green when the wiring lands.
 
 **Scaffolded as pending, never active**: the dual-scope platform-row write
 (`roles`, `groups`, `parameters`). The sanctioned platform-write path does not
@@ -120,7 +120,7 @@ it into a shared test base and keep only the per-table SQL string in each test.
 
 ## Red and green: what to expect before the wiring
 
-Generated for a not-yet-wired table, the test is the red of the activation TDD.
+Generated for a table whose endpoints are not wired yet, the test is the red of the wiring TDD.
 Know which failures mean what:
 
 - **positive cases (own row → 200) are the reliable red signal**: no `TxCtx` on
@@ -129,11 +129,11 @@ Know which failures mean what:
   is not mapped on the tenant path yet (`TENANT_PREFIX` missing from
   `@RequestMapping`), every path-route request 404s, including the ones that
   should be 200. Never trust a green negative case while a positive case is red.
-  Adding that mapping is part of the activation wiring (model: `MapperApi`).
+  Adding that mapping is part of the wiring (model: `MapperApi`).
 - the "create with no selector → 400" case is the reliable attribution red: it
   stays red until `TenantWriteScopeResolver` is wired. The attribution-under-
   path case may already be green before wiring: on `/api/tenants/{id}/...`
-  routes the v1 interceptor sets the thread-local, and a writer that reads it
+  routes the path names the tenant, and a writer that takes it from there
   takes the right tenant. It stays green after wiring, so it is a valid case, just
   not a red signal.
 

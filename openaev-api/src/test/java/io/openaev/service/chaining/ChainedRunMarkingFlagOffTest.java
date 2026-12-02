@@ -128,7 +128,7 @@ class ChainedRunMarkingFlagOffTest extends IntegrationTest {
                   .withGroup(
                       tenantGroupComposer
                           .forGroup(TenantGroupFixture.getGroup("marking-off-" + UUID.randomUUID()))
-                          .withTenant(tenantId))
+                          .withTenant(new Tenant(tenantId)))
                   .persist()
                   .get();
           return null;

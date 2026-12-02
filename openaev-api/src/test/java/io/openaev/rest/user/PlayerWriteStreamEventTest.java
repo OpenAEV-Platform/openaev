@@ -82,7 +82,7 @@ import reactor.core.publisher.FluxSink;
  * </ul>
  *
  * The events are read from the recorded application events and serialized the way {@code
- * StreamService} does, with the ambient tenant of a consumer of the default tenant.
+ * StreamService} does, for a consumer whose scope is the default tenant.
  */
 @TestInstance(PER_CLASS)
 @Transactional
@@ -162,10 +162,10 @@ public class PlayerWriteStreamEventTest extends IntegrationTest {
     // gets its tenant scope; this test shares one transaction, so it is not what is under test.
     PermissionService permissions = mock(PermissionService.class);
     when(permissions.hasPermissionInTenant(any(), any(), any(), any(), any())).thenReturn(true);
-    when(permissions.inTenant(any(), any()))
+    when(permissions.rightsIn(any(), any()))
         .thenAnswer(
             invocation ->
-                permissionService.inTenant(invocation.getArgument(0), invocation.getArgument(1)));
+                permissionService.rightsIn(invocation.getArgument(0), invocation.getArgument(1)));
     StreamService stream =
         new StreamService(
             permissions,
@@ -291,6 +291,7 @@ public class PlayerWriteStreamEventTest extends IntegrationTest {
       // -- EXECUTE --
       mvc.perform(
               post(PLAYER_URI + "/upsert")
+                  .header(TENANT_HEADER, Tenant.DEFAULT_TENANT_UUID)
                   .content(asJsonString(input))
                   .contentType(MediaType.APPLICATION_JSON)
                   .accept(MediaType.APPLICATION_JSON)
@@ -336,10 +337,10 @@ public class PlayerWriteStreamEventTest extends IntegrationTest {
       // gets its tenant scope; this test shares one transaction, so it is not what is under test.
       PermissionService permissions = mock(PermissionService.class);
       when(permissions.hasPermissionInTenant(any(), any(), any(), any(), any())).thenReturn(true);
-      when(permissions.inTenant(any(), any()))
+      when(permissions.rightsIn(any(), any()))
           .thenAnswer(
               invocation ->
-                  permissionService.inTenant(invocation.getArgument(0), invocation.getArgument(1)));
+                  permissionService.rightsIn(invocation.getArgument(0), invocation.getArgument(1)));
       StreamService stream =
           new StreamService(
               permissions,
@@ -545,10 +546,10 @@ public class PlayerWriteStreamEventTest extends IntegrationTest {
     private Outcome deleteFromB(User player) throws Exception {
       PermissionService permissions = mock(PermissionService.class);
       when(permissions.hasPermissionInTenant(any(), any(), any(), any(), any())).thenReturn(true);
-      when(permissions.inTenant(any(), any()))
+      when(permissions.rightsIn(any(), any()))
           .thenAnswer(
               invocation ->
-                  permissionService.inTenant(invocation.getArgument(0), invocation.getArgument(1)));
+                  permissionService.rightsIn(invocation.getArgument(0), invocation.getArgument(1)));
       StreamService stream =
           new StreamService(
               permissions,

@@ -238,8 +238,8 @@ class OrganizationExportIsolationTest extends IntegrationTest {
     void given_callerInBothTenants_should_exportOnlySimulationTenantOrganizations()
         throws Exception {
       // Arrange: the unprefixed route resolves a scope covering both tenants, so the scope alone
-      // would let the foreign organization through. The simulation lives in the default tenant
-      // because exercises are still v1-filtered on the ambient (default) tenant on that route.
+      // would let the foreign organization through. The simulation lives in the default tenant,
+      // the one the fixtures stamp on their rows.
       Tenant defaultTenant = tenantRepository.findById(DEFAULT_TENANT_UUID).orElseThrow();
       tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT_UUID);
       tenantHelper.attachCurrentUserToTenant(tenantB.getId());

@@ -10,7 +10,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.opencti.connectors.ConnectorBase;
 import io.openaev.opencti.connectors.service.OpenCTIConnectorService;
@@ -22,7 +21,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.apache.commons.io.IOUtils;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -67,27 +65,16 @@ class StixServiceTenantSourceTest extends IntegrationTest {
         .thenReturn(Optional.of(connectorBase));
   }
 
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
-  }
-
   @Test
   @DisplayName("a bundle processed under tenant A's scope writes the coverage row in tenant A")
   void given_scopeOnTenantA_should_writeCoverageRowInTenantA() throws Exception {
     String externalId = "security-coverage--" + UUID.randomUUID();
-    // Deliberately point the ambient thread-local at B while the transaction is scoped to A. In
-    // production the two always agree, so a test where they do cannot tell which one the row's
-    // tenant was read from. Splitting them makes the scope the only possible source of a pass.
-    TenantContext.setCurrentTenant(tenantB);
-
     stixService.processBundle(TxCtx.forTenant(tenantA), bundleWithExternalId(externalId));
 
     assertThat(tenantsOwning(externalId))
-        .as(
-            "the coverage must belong to the tenant the transaction was scoped to, not the ambient one")
+        .as("the coverage must belong to the tenant the transaction was scoped to")
         .containsExactly(tenantA);
-    // The scenario derived from the coverage takes the coverage's tenant, not the ambient one.
+    // The scenario derived from the coverage takes the coverage's tenant.
     assertThat(tenantsOwningScenarioOf(externalId))
         .as("everything derived from the coverage must land in the same tenant as the coverage")
         .containsExactly(tenantA);

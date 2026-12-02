@@ -9,7 +9,6 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import io.hypersistence.utils.hibernate.type.array.StringArrayType;
 import io.openaev.annotation.Queryable;
-import io.openaev.context.TenantContext;
 import io.openaev.database.audit.ModelBaseListener;
 import io.openaev.helper.*;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
@@ -196,24 +195,31 @@ public class User implements Base {
   private Set<Organization> organizations = new HashSet<>();
 
   /**
-   * Serialized as {@code user_organization}: the single organization of the user in the current
-   * tenant, or {@code null} when the user has none there (or when the organization is out of the
-   * caller's tenant scope).
+   * Serialized as {@code user_organization}: the single organization of the user in the tenant of
+   * the view, or {@code null} when the user has none there (or when the organization is out of the
+   * caller's tenant scope). A user with no view answers {@code null}.
    */
   @JsonProperty("user_organization")
   @JsonSerialize(using = MonoIdSerializer.class)
   @Queryable(dynamicValues = true, filterable = true, path = "organizations.id")
   @Schema(description = "Organization ID of the user", type = "string")
   public Organization getOrganization() {
-    return organizationOfTenant(
-        organizationTenantId != null ? organizationTenantId : scopedTenantId());
+    String tenantId = organizationTenantId != null ? organizationTenantId : scopedTenantId();
+    if (tenantId == null) {
+      // The user has no tenant to answer for, but the organizations are read all the same: the
+      // stream serializes the user of an event after its session is closed, for the consumer of
+      // each tenant, and a collection that is never read cannot be read there.
+      loadOrganizations();
+      return null;
+    }
+    return organizationOfTenant(tenantId);
   }
 
   /**
-   * The tenant whose organization {@link #getOrganization()} answers for, when it is not the
-   * ambient one. Only ever set on a response view built by {@code UserMapper#toResponseView}, never
-   * on an entity the persistence context or a lifecycle event holds. Never persisted, never
-   * serialized.
+   * The tenant whose organization {@link #getOrganization()} answers for, when it differs from
+   * {@link #scopedTenantId()}. Only ever set on a response view built by {@code
+   * UserMapper#toResponseView}, never on an entity the persistence context or a lifecycle event
+   * holds. Never persisted, never serialized.
    */
   @Transient
   @JsonIgnore
@@ -509,10 +515,13 @@ public class User implements Base {
     return !isAdmin() && !isManager();
   }
 
+  /**
+   * Checks BYPASS granted only via a group, since {@link #capabilitiesOf} always expands it away.
+   */
   @JsonProperty("user_is_admin_or_bypass")
   @Schema(description = "True if the user is admin or has bypass capa")
   public boolean isAdminOrBypass() {
-    return isAdmin() || getCapabilities().contains(Capability.BYPASS);
+    return isAdmin() || hasPlatformBypass() || hasTenantBypass();
   }
 
   /**
@@ -549,15 +558,10 @@ public class User implements Base {
   }
 
   /**
-   * Returns the groups visible in the current tenant context: groups belonging to the current
-   * tenant plus platform-level groups (tenant IS NULL).
-   *
-   * <p>A request without an explicit tenant context - token/bearer API clients (Postman, httpx, the
-   * integrations) and Community Edition, where multi-tenancy is disabled - still operates on the
-   * default tenant. {@link TenantContext#getCurrentTenant()} falls back to the default tenant when
-   * none is set, so such requests resolve default-tenant groups plus platform groups. Without this,
-   * {@code getCapabilities()} was empty for those requests and {@code AccessControlAspect} denied
-   * them with 403 (issues #6331 / #6332).
+   * Returns the groups that count for this user: the groups of the tenant {@link #scopedTenantId()}
+   * names, plus the platform-level groups (tenant IS NULL). A user with no view counts its platform
+   * groups only, so a caller names the tenant of a decision through {@code
+   * UserMapper#withRightsIn}.
    */
   private List<Group> scopedGroups() {
     String currentTenant = scopedTenantId();
@@ -572,16 +576,12 @@ public class User implements Base {
   /**
    * The tenant whose groups count for this user, next to platform groups. Capabilities, {@code
    * user_grants} and the grant checks of the backend all resolve against it, so a grant applies in
-   * the tenant of the group that holds it, and everywhere for a platform group. On a view built for
-   * one decision it is the tenant of that view; on any other instance it is the ambient tenant,
-   * which falls back to the default tenant, see {@link #scopedGroups()}. Null on a view of platform
-   * rights only, whose groups are the platform ones.
+   * the tenant of the group that holds it, and everywhere for a platform group. It is the tenant of
+   * a view built for one decision or one response. Null on any other instance, as on a view of
+   * platform rights only: the groups that count are the platform ones.
    */
   public String scopedTenantId() {
-    if (platformRightsOnly) {
-      return null;
-    }
-    return rightsTenantId != null ? rightsTenantId : TenantContext.getCurrentTenant();
+    return platformRightsOnly ? null : rightsTenantId;
   }
 
   @JsonProperty("user_capabilities")

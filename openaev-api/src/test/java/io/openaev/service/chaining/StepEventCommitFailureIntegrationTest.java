@@ -12,7 +12,6 @@ import static org.mockito.Mockito.verify;
 
 import io.openaev.IntegrationTest;
 import io.openaev.api.chaining.InjectExecutionStep;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Exercise;
@@ -82,8 +81,8 @@ class StepEventCommitFailureIntegrationTest extends IntegrationTest {
   @Autowired private TenantIsolationTestHelper tenantHelper;
   @Autowired private DataSource dataSource;
 
-  /** What an evaluation of the run saw: the v1 scope, the v2 scope and its transaction. */
-  private record EvaluationScope(String tenantContext, String tenantGuc, long transactionId) {}
+  /** What an evaluation of the run saw: the tenant scope and its transaction. */
+  private record EvaluationScope(String tenantGuc, long transactionId) {}
 
   private final List<EvaluationScope> evaluations = new CopyOnWriteArrayList<>();
   private final AtomicLong eventTransactionId = new AtomicLong(-1);
@@ -100,7 +99,6 @@ class StepEventCommitFailureIntegrationTest extends IntegrationTest {
     jdbc = new JdbcTemplate(dataSource);
     tenant = tenantHelper.createTenantWithCurrentUser("step-run-commit-failure");
     // The chaining worker carries no tenant: the event alone must bring it.
-    TenantContext.clearCurrentTenant();
     Exercise simulation =
         exerciseComposer
             .forExercise(ExerciseFixture.createDefaultExercise())
@@ -135,7 +133,6 @@ class StepEventCommitFailureIntegrationTest extends IntegrationTest {
 
   @AfterEach
   void cleanUp() {
-    TenantContext.clearCurrentTenant();
     // Steps, workflow states and delay entries cascade with their workflow.
     for (String workflowId : new String[] {workflowRunId, workflowTemplateId}) {
       if (workflowId != null) {
@@ -178,14 +175,9 @@ class StepEventCommitFailureIntegrationTest extends IntegrationTest {
         .isNotEmpty()
         .allSatisfy(
             scope -> {
-              // The transaction scope carries the tenant; no thread-local tenant is set
-              assertThat(scope.tenantContext()).isNull();
               assertThat(scope.tenantGuc()).isEqualTo(tenant.getId());
               assertThat(scope.transactionId()).isNotEqualTo(eventTransactionId.get());
             });
-    assertThat(TenantContext.hasCurrentTenant())
-        .as("TenantContext must not leak past the event")
-        .isFalse();
     verify(queueChainingService, never()).republishReadyEvent(any());
   }
 
@@ -214,7 +206,6 @@ class StepEventCommitFailureIntegrationTest extends IntegrationTest {
     assertThat(workflowStatus()).isEqualTo(WorkflowStatus.RUN.name());
     assertThat(event.getRetryCount()).isEqualTo(1);
     verify(queueChainingService).republishReadyEvent(same(event));
-    assertThat(TenantContext.hasCurrentTenant()).isFalse();
   }
 
   /**
@@ -263,9 +254,7 @@ class StepEventCommitFailureIntegrationTest extends IntegrationTest {
               if (evaluated != null && workflowRunId.equals(evaluated.getId())) {
                 evaluations.add(
                     new EvaluationScope(
-                        TenantContext.hasCurrentTenant() ? TenantContext.getCurrentTenant() : null,
-                        currentSetting("app.current_tenants"),
-                        currentTransactionId()));
+                        currentSetting("app.current_tenants"), currentTransactionId()));
               }
               return invocation.callRealMethod();
             })

@@ -61,6 +61,7 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
@@ -218,15 +219,45 @@ public class InjectorApiTest extends IntegrationTest {
   }
 
   @Nested
+  @DisplayName("Retrieve one injector")
+  class GetInjector {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @WithMockUser(
+        withCapabilities = {Capability.ACCESS_TENANT_SETTINGS},
+        autoJoinDefaultTenant = true)
+    @DisplayName("Given an injector, should return whether it allows custom contracts")
+    void given_injector_should_returnCustomContracts(boolean customContracts) throws Exception {
+      // Arrange
+      Injector injector = createDefaultInjector("custom-contracts-injector");
+      injector.setCustomContracts(customContracts);
+      injector = injectorRepository.save(injector);
+
+      // Act
+      String response =
+          mvc.perform(
+                  get(INJECT0R_URI + "/" + injector.getId())
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .accept(MediaType.APPLICATION_JSON))
+              .andExpect(status().is2xxSuccessful())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // Assert
+      assertThatJson(response).inPath("injector_custom_contracts").isEqualTo(customContracts);
+    }
+  }
+
+  @Nested
   @DisplayName("Related injectors ids")
   class GetRelatedInjectorIds {
 
     @BeforeEach
     void grantCurrentUserDefaultTenant() {
-      // Fixture injectors are created in the default tenant; the related-ids endpoint now requires
-      // a single-tenant scope to safely look up
-      // connector_instance_configurations (still v1, native query), so the mock user needs real
-      // membership in that tenant.
+      // Fixture injectors are created in the default tenant; the related-ids endpoint requires a
+      // single-tenant scope to safely look up connector_instance_configurations (native query), so
+      // the mock user needs real membership in that tenant.
       tenantHelper.grantCapabilitiesInTenant(
           Tenant.DEFAULT_TENANT_UUID, Set.of(Capability.ACCESS_TENANT_SETTINGS));
     }
@@ -308,9 +339,9 @@ public class InjectorApiTest extends IntegrationTest {
 
     @BeforeEach
     void grantCurrentUserATenant() throws Exception {
-      // The mock user's default group carries no explicit tenant membership, so a create under
-      // the ambient default tenant path is refused (TenantAccessDeniedException). Grant real
-      // membership in a fresh tenant instead, same pattern as TenantIsolationApi below.
+      // The mock user's default group carries no explicit tenant membership, so a create on the
+      // default tenant path is refused (TenantAccessDeniedException). Grant real membership in a
+      // fresh tenant, same pattern as TenantIsolationApi below.
       tenantId =
           tenantHelper
               .createTenantWithCapabilities(

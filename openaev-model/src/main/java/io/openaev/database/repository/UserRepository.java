@@ -142,10 +142,15 @@ public interface UserRepository
       nativeQuery = true)
   List<RawUserIdentity> rawIdentities(@Param("ids") Collection<String> ids);
 
+  // Native: a projection over the users_tenants join table, which has no entity of its own; a
+  // read, so no listener side effect is lost.
   @Query(
-      value = "select us.user_id, us.user_email, us.user_firstname, us.user_lastname from users us",
+      value =
+          "select us.user_id, us.user_email, us.user_firstname, us.user_lastname"
+              + " from users us join users_tenants ut on ut.user_id = us.user_id"
+              + " where ut.tenant_id = :tenantId",
       nativeQuery = true)
-  List<RawUserIdentity> rawAllIdentities();
+  List<RawUserIdentity> rawIdentitiesOfTenant(@Param("tenantId") String tenantId);
 
   /**
    * Users who receive the XTM Hub news feed: the platform users of at least one of the given
@@ -185,9 +190,9 @@ public interface UserRepository
   List<RawUserAuthFlat> getUserWithAuth(@Param("userId") String userId);
 
   /**
-   * The players of the given tenants only. Scopes the roster to the caller's resolved tenant scope
-   * (never the ambient default tenant), so a caller reads the players of the tenants it belongs to
-   * and no other. An empty scope must not reach this query; the caller returns nothing instead.
+   * The players of the given tenants only. Scopes the roster to the caller's resolved tenant scope,
+   * so a caller reads the players of the tenants it belongs to and no other. An empty scope does
+   * not reach this query: the caller returns nothing for it.
    */
   @Query(
       value =

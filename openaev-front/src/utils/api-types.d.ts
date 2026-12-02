@@ -183,78 +183,6 @@ export interface AgentTarget {
     | "SUCCESS";
 }
 
-export interface AggregatedFindingOutput {
-  /**
-   * Asset groups linked to assets
-   * @uniqueItems true
-   */
-  finding_asset_groups?: AssetGroupSimple[];
-  /**
-   * Assets linked to the finding (any asset type, not only endpoints)
-   * @uniqueItems true
-   */
-  finding_assets: EndpointSimple[];
-  /**
-   * When the finding row was created (earliest across the group in distinct mode). A storage time, not a detection: read finding_first_seen for that.
-   * @format date-time
-   */
-  finding_created_at: string;
-  /**
-   * First time the finding was detected (earliest across the group in distinct mode); the creation time when the detection time is unknown
-   * @format date-time
-   */
-  finding_first_seen?: string;
-  /**
-   * Finding Id
-   * @minLength 1
-   */
-  finding_id: string;
-  /**
-   * Last time the finding was detected (latest across the group in distinct mode); the last write time when the detection time is unknown
-   * @format date-time
-   */
-  finding_last_seen?: string;
-  /**
-   * Represents the data type being extracted.
-   * @example "text, number, port, portscan, ipv4, ipv6, credentials, cve"
-   */
-  finding_type:
-    | "text"
-    | "action_output"
-    | "number"
-    | "port"
-    | "portscan"
-    | "ipv4"
-    | "ipv6"
-    | "credentials"
-    | "cve"
-    | "username"
-    | "email"
-    | "share"
-    | "file"
-    | "admin_username"
-    | "group"
-    | "computer"
-    | "password_policy"
-    | "delegation"
-    | "sid"
-    | "vulnerability"
-    | "account_with_password_not_required"
-    | "asreproastable_account"
-    | "kerberoastable_account"
-    | "expectation_signature";
-  /**
-   * When the finding row was last written (latest across the group in distinct mode). Any write moves it (status, asset link, migration): read finding_last_seen for the last detection.
-   * @format date-time
-   */
-  finding_updated_at: string;
-  /**
-   * Finding value. Masked when the finding type holds secret material: the API never discloses the cleartext value of a sensitive finding.
-   * @minLength 1
-   */
-  finding_value: string;
-}
-
 export interface AiAttack {
   ai_attack_category?: string;
   ai_attack_content?: string;
@@ -6616,9 +6544,28 @@ export interface FilterGroup {
   mode: "and" | "or";
 }
 
+export interface FindingOccurrenceContext {
+  /** @minLength 1 */
+  context_id: string;
+  context_name?: string;
+}
+
+export interface FindingOccurrenceOutput {
+  /** @format date-time */
+  finding_occurrence_date: string;
+  finding_occurrence_field?: string;
+  /** @minLength 1 */
+  finding_occurrence_id: string;
+  /** Null once the inject is deleted or its simulation reset */
+  finding_occurrence_inject?: InjectSimple;
+  finding_occurrence_scenario?: FindingOccurrenceContext;
+  finding_occurrence_simulation?: FindingOccurrenceContext;
+}
+
 export interface FindingOutput {
   /**
-   * Asset groups targeted by the inject that produced the finding
+   * Deprecated: asset groups that contain an asset of the finding
+   * @deprecated
    * @uniqueItems true
    */
   finding_asset_groups?: AssetGroupSimple[];
@@ -6630,10 +6577,10 @@ export interface FindingOutput {
    */
   finding_created_at: string;
   /**
-   * Contract output field the finding was extracted from
-   * @minLength 1
+   * Deprecated: contract output field of the latest occurrence
+   * @deprecated
    */
-  finding_field: string;
+  finding_field?: string;
   /**
    * First time the finding was detected; the creation time when the detection time is unknown
    * @format date-time
@@ -6656,13 +6603,26 @@ export interface FindingOutput {
    * @format date-time
    */
   finding_last_tested?: string;
+  /** Asset or player the finding was detected on, absent when unknown */
+  finding_location?: TargetSimple;
   /** Finding name */
   finding_name?: string;
+  /**
+   * Number of occurrences, one per inject that detected the finding
+   * @format int64
+   */
+  finding_occurrences_count?: number;
   /** Re-test inject queued and not finished yet */
   finding_retest_inject_id?: string;
-  /** Scenario the finding was produced in */
+  /**
+   * Deprecated: scenario of the latest occurrence
+   * @deprecated
+   */
   finding_scenario?: ScenarioSimple;
-  /** Simulation the finding was produced in */
+  /**
+   * Deprecated: simulation of the latest occurrence
+   * @deprecated
+   */
   finding_simulation?: ExerciseSimple;
   /** Lifecycle status: OPEN, NOT_REPRODUCED or RESOLVED */
   finding_status?: "OPEN" | "NOT_REPRODUCED" | "RESOLVED";
@@ -6739,31 +6699,163 @@ export interface FindingRetestOutput {
   retest_inject_id: string;
 }
 
+export interface FindingSearchInput {
+  /** Filter object to search within filterable attributes */
+  filterGroup?: FilterGroup;
+  /**
+   * Deprecated attributes to fill in each row: absent for all of them (what the clients that predate this field read), empty for none. This only shapes the rows: it never filters or sorts.
+   * @uniqueItems true
+   */
+  included_attribute_values?: (
+    | "finding_created_at"
+    | "finding_updated_at"
+    | "finding_assets"
+    | "finding_asset_groups"
+    | "finding_inject"
+    | "finding_simulation"
+    | "finding_scenario"
+    | "finding_teams"
+    | "finding_users"
+  )[];
+  /**
+   * Page number to get
+   * @format int32
+   * @min 0
+   */
+  page: number;
+  /**
+   * Element number by page
+   * @format int32
+   * @max 1000
+   */
+  size: number;
+  /** List of sort fields : a field is composed of a property (for instance "label" and an optional direction ("asc" is assumed if no direction is specified) : ("desc", "asc") */
+  sorts?: SortField[];
+  /** Text to search within searchable attributes */
+  textSearch?: string;
+}
+
+export interface FindingSimple {
+  /** Asset the finding was detected on, null when it is not on an asset */
+  finding_asset?: EndpointSimple;
+  /**
+   * Deprecated: asset groups that contain an asset of the finding.
+   * @deprecated
+   * @uniqueItems true
+   */
+  finding_asset_groups?: AssetGroupSimple[];
+  /**
+   * Deprecated: assets linked to the finding (any asset type), use finding_asset.
+   * @deprecated
+   * @uniqueItems true
+   */
+  finding_assets?: EndpointSimple[];
+  /**
+   * Deprecated: when the finding row was created, a storage time. Read finding_first_seen for the detection.
+   * @deprecated
+   * @format date-time
+   */
+  finding_created_at?: string;
+  /** @format date-time */
+  finding_first_seen: string;
+  /** @minLength 1 */
+  finding_id: string;
+  /**
+   * Deprecated: inject of the latest occurrence, search the occurrences of the finding instead.
+   * @deprecated
+   */
+  finding_inject?: InjectSimple;
+  /** @format date-time */
+  finding_last_seen: string;
+  /**
+   * Deprecated: scenario of the latest occurrence's simulation.
+   * @deprecated
+   */
+  finding_scenario?: ScenarioSimple;
+  /**
+   * Deprecated: simulation of the latest occurrence's inject.
+   * @deprecated
+   */
+  finding_simulation?: ExerciseSimple;
+  /**
+   * Deprecated: teams linked to the finding.
+   * @deprecated
+   * @uniqueItems true
+   */
+  finding_teams?: TargetSimple[];
+  /**
+   * Represents the data type being extracted.
+   * @example "text, number, port, portscan, ipv4, ipv6, credentials, cve"
+   */
+  finding_type:
+    | "text"
+    | "action_output"
+    | "number"
+    | "port"
+    | "portscan"
+    | "ipv4"
+    | "ipv6"
+    | "credentials"
+    | "cve"
+    | "username"
+    | "email"
+    | "share"
+    | "file"
+    | "admin_username"
+    | "group"
+    | "computer"
+    | "password_policy"
+    | "delegation"
+    | "sid"
+    | "vulnerability"
+    | "account_with_password_not_required"
+    | "asreproastable_account"
+    | "kerberoastable_account"
+    | "expectation_signature";
+  /**
+   * Deprecated: when the finding row was last written, any write moves it. Read finding_last_seen for the last detection.
+   * @deprecated
+   * @format date-time
+   */
+  finding_updated_at?: string;
+  /**
+   * Deprecated: players linked to the finding.
+   * @deprecated
+   * @uniqueItems true
+   */
+  finding_users?: TargetSimple[];
+  /**
+   * Finding value. Masked when the finding type holds secret material: the API never discloses the cleartext value of a sensitive finding.
+   * @minLength 1
+   */
+  finding_value: string;
+}
+
 export interface FindingSummaryOutput {
   /**
-   * Number of distinct impacted assets across all occurrences
+   * Number of assets the finding is on
    * @format int64
    */
   finding_assets_count?: number;
   /**
-   * First time this finding was seen across all occurrences
+   * First time the finding was seen
    * @format date-time
    */
   finding_first_seen?: string;
-  /** Representative finding id used to resolve the (type, value) group */
+  /** Finding id */
   finding_id?: string;
   /**
-   * Last time this finding was seen across all occurrences
+   * Last time the finding was seen
    * @format date-time
    */
   finding_last_seen?: string;
   /**
-   * Number of occurrences (one per inject that produced this finding)
+   * Number of occurrences (one per inject that produced the finding)
    * @format int64
    */
   finding_occurrences?: number;
   /**
-   * Number of distinct impacted teams across all occurrences
+   * Number of teams linked to the finding
    * @format int64
    */
   finding_teams_count?: number;
@@ -6794,7 +6886,7 @@ export interface FindingSummaryOutput {
     | "kerberoastable_account"
     | "expectation_signature";
   /**
-   * Number of distinct impacted persons across all occurrences
+   * Number of persons linked to the finding
    * @format int64
    */
   finding_users_count?: number;
@@ -8344,6 +8436,7 @@ export interface InjectorOutput {
   connector_instance?: ConnectorInstanceOutput;
   existing_injector?: boolean;
   injector_commit?: string;
+  injector_custom_contracts?: boolean;
   injector_external?: boolean;
   /**
    * Injector id
@@ -9258,7 +9351,7 @@ export interface NewsFeedItemOutput {
    */
   news_feed_item_title: string;
   /** Type of the item, absent when OpenAEV no longer knows its type */
-  news_feed_item_type?: "RESOURCE_SCENARIO" | "BLOG_POST";
+  news_feed_item_type?: "RESOURCE_SCENARIO" | "BLOG_POST" | "GITHUB_RELEASE";
   /** Path of the item in XTM Hub, to append to the XTM Hub URL, absent when XTM Hub sent none */
   news_feed_item_url_path?: string;
 }
@@ -9269,18 +9362,30 @@ export interface NewsFeedSettingsInput {
    * @maxItems 50
    * @minItems 0
    */
-  news_feed_settings_subscribed_types: ("RESOURCE_SCENARIO" | "BLOG_POST")[];
+  news_feed_settings_subscribed_types: (
+    | "RESOURCE_SCENARIO"
+    | "BLOG_POST"
+    | "GITHUB_RELEASE"
+  )[];
 }
 
 export interface NewsFeedSettingsOutput {
   /** The news feed types XTM Hub provisions for the tenants in scope that serve the news feed, none when no tenant in scope does */
-  news_feed_settings_available_types: ("RESOURCE_SCENARIO" | "BLOG_POST")[];
+  news_feed_settings_available_types: (
+    | "RESOURCE_SCENARIO"
+    | "BLOG_POST"
+    | "GITHUB_RELEASE"
+  )[];
   /** Whether a tenant in scope is registered on XTM Hub and has not lost its connectivity. A registered tenant that lost it still gets its news feed, but should be invited to reconnect */
   news_feed_settings_hub_connected: boolean;
   /** Whether the news feed is served by XTM Hub, that is a tenant in scope is registered. The preferences can only be changed when it is */
   news_feed_settings_hub_registered: boolean;
   /** The news feed types the current user is subscribed to */
-  news_feed_settings_subscribed_types: ("RESOURCE_SCENARIO" | "BLOG_POST")[];
+  news_feed_settings_subscribed_types: (
+    | "RESOURCE_SCENARIO"
+    | "BLOG_POST"
+    | "GITHUB_RELEASE"
+  )[];
 }
 
 export interface NotificationBulkProcessingInput {
@@ -9708,25 +9813,6 @@ export interface OutputParserSimple {
   output_parser_type: "REGEX";
 }
 
-export interface PageAggregatedFindingOutput {
-  content?: AggregatedFindingOutput[];
-  empty?: boolean;
-  first?: boolean;
-  last?: boolean;
-  /** @format int32 */
-  number?: number;
-  /** @format int32 */
-  numberOfElements?: number;
-  pageable?: PageableObject;
-  /** @format int32 */
-  size?: number;
-  sort?: SortObject;
-  /** @format int64 */
-  totalElements?: number;
-  /** @format int32 */
-  totalPages?: number;
-}
-
 export interface PageAsset {
   content?: Asset[];
   empty?: boolean;
@@ -9957,6 +10043,44 @@ export interface PageEndpointOutput {
 
 export interface PageExerciseSimple {
   content?: ExerciseSimple[];
+  empty?: boolean;
+  first?: boolean;
+  last?: boolean;
+  /** @format int32 */
+  number?: number;
+  /** @format int32 */
+  numberOfElements?: number;
+  pageable?: PageableObject;
+  /** @format int32 */
+  size?: number;
+  sort?: SortObject;
+  /** @format int64 */
+  totalElements?: number;
+  /** @format int32 */
+  totalPages?: number;
+}
+
+export interface PageFindingOccurrenceOutput {
+  content?: FindingOccurrenceOutput[];
+  empty?: boolean;
+  first?: boolean;
+  last?: boolean;
+  /** @format int32 */
+  number?: number;
+  /** @format int32 */
+  numberOfElements?: number;
+  pageable?: PageableObject;
+  /** @format int32 */
+  size?: number;
+  sort?: SortObject;
+  /** @format int64 */
+  totalElements?: number;
+  /** @format int32 */
+  totalPages?: number;
+}
+
+export interface PageFindingSimple {
+  content?: FindingSimple[];
   empty?: boolean;
   first?: boolean;
   last?: boolean;
@@ -10394,25 +10518,6 @@ export interface PageRawPaginationImportMapper {
 
 export interface PageRawPaginationScenario {
   content?: RawPaginationScenario[];
-  empty?: boolean;
-  first?: boolean;
-  last?: boolean;
-  /** @format int32 */
-  number?: number;
-  /** @format int32 */
-  numberOfElements?: number;
-  pageable?: PageableObject;
-  /** @format int32 */
-  size?: number;
-  sort?: SortObject;
-  /** @format int64 */
-  totalElements?: number;
-  /** @format int32 */
-  totalPages?: number;
-}
-
-export interface PageRelatedFindingOutput {
-  content?: RelatedFindingOutput[];
   empty?: boolean;
   first?: boolean;
   last?: boolean;
@@ -11975,94 +12080,6 @@ export interface RelatedEntityOutput {
   context?: string;
   id?: string;
   name?: string;
-}
-
-export interface RelatedFindingOutput {
-  /**
-   * Asset groups linked to assets
-   * @uniqueItems true
-   */
-  finding_asset_groups?: AssetGroupSimple[];
-  /**
-   * Assets linked to the finding (any asset type, not only endpoints)
-   * @uniqueItems true
-   */
-  finding_assets: EndpointSimple[];
-  /**
-   * When the finding row was created (earliest across the group in distinct mode). A storage time, not a detection: read finding_first_seen for that.
-   * @format date-time
-   */
-  finding_created_at: string;
-  /**
-   * First time the finding was detected (earliest across the group in distinct mode); the creation time when the detection time is unknown
-   * @format date-time
-   */
-  finding_first_seen?: string;
-  /**
-   * Finding Id
-   * @minLength 1
-   */
-  finding_id: string;
-  /** Inject linked to finding */
-  finding_inject: InjectSimple;
-  /**
-   * Last time the finding was detected (latest across the group in distinct mode); the last write time when the detection time is unknown
-   * @format date-time
-   */
-  finding_last_seen?: string;
-  /** Scenario linked to inject */
-  finding_scenario?: ScenarioSimple;
-  /** Simulation linked to inject */
-  finding_simulation?: ExerciseSimple;
-  /**
-   * Teams linked to the finding occurrence
-   * @uniqueItems true
-   */
-  finding_teams?: TargetSimple[];
-  /**
-   * Represents the data type being extracted.
-   * @example "text, number, port, portscan, ipv4, ipv6, credentials, cve"
-   */
-  finding_type:
-    | "text"
-    | "action_output"
-    | "number"
-    | "port"
-    | "portscan"
-    | "ipv4"
-    | "ipv6"
-    | "credentials"
-    | "cve"
-    | "username"
-    | "email"
-    | "share"
-    | "file"
-    | "admin_username"
-    | "group"
-    | "computer"
-    | "password_policy"
-    | "delegation"
-    | "sid"
-    | "vulnerability"
-    | "account_with_password_not_required"
-    | "asreproastable_account"
-    | "kerberoastable_account"
-    | "expectation_signature";
-  /**
-   * When the finding row was last written (latest across the group in distinct mode). Any write moves it (status, asset link, migration): read finding_last_seen for the last detection.
-   * @format date-time
-   */
-  finding_updated_at: string;
-  /**
-   * Players (persons) linked to the finding occurrence
-   * @uniqueItems true
-   */
-  finding_users?: TargetSimple[];
-  /**
-   * Finding value. Masked when the finding type holds secret material: the API never discloses the cleartext value of a sensitive finding.
-   * @minLength 1
-   */
-  finding_value: string;
 }
 
 export interface Relationship {
@@ -15875,6 +15892,8 @@ export interface XtmHubContactUsInput {
 }
 
 export interface XtmHubRegisterInput {
+  /** The name of the XTM Hub organization the platform is registered in */
+  organization_name?: string;
   /**
    * The registration token
    * @minLength 1
@@ -15889,6 +15908,7 @@ export interface XtmHubRegistrationOutput {
   tenant_xtmhub_registration_id?: string;
   /** @format date-time */
   tenant_xtmhub_registration_last_connectivity_check?: string;
+  tenant_xtmhub_registration_organization_name?: string;
   tenant_xtmhub_registration_status?:
     | "REGISTERED"
     | "UNREGISTERED"

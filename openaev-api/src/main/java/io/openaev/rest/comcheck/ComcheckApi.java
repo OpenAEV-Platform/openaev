@@ -5,6 +5,7 @@ import static io.openaev.rest.exercise.ExerciseApi.TENANT_EXERCISE_URI;
 import static java.time.Instant.now;
 
 import io.openaev.aop.AccessControl;
+import io.openaev.config.RequireTenantSelector;
 import io.openaev.context.TxCtx;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.*;
@@ -92,7 +93,10 @@ public class ComcheckApi extends RestBehavior {
       resourceType = ResourceType.SIMULATION)
   @Transactional(rollbackFor = Exception.class)
   public void deleteComcheck(
-      TxCtx ctx, @PathVariable String exerciseId, @PathVariable String comcheckId) {
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable String exerciseId,
+      @PathVariable String comcheckId) {
+    exerciseService.findInScope(ctx, exerciseId).orElseThrow(ElementNotFoundException::new);
     Specification<Comcheck> ofExercise =
         ComcheckSpecification.fromExercise(exerciseId).and(ComcheckSpecification.id(comcheckId));
     comcheckRepository.delete(
@@ -109,7 +113,9 @@ public class ComcheckApi extends RestBehavior {
       resourceType = ResourceType.SIMULATION)
   @Transactional(rollbackFor = Exception.class)
   public Comcheck communicationCheck(
-      TxCtx ctx, @PathVariable String exerciseId, @Valid @RequestBody ComcheckInput comCheck) {
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable String exerciseId,
+      @Valid @RequestBody ComcheckInput comCheck) {
     // 01. Create the comcheck and get the ID
     Comcheck check = new Comcheck();
     check.setUpdateAttributes(comCheck);

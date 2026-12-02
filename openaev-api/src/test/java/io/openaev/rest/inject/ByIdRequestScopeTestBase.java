@@ -12,7 +12,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Exercise;
@@ -243,12 +242,8 @@ abstract class ByIdRequestScopeTestBase extends IntegrationTest {
     }
   }
 
-  /**
-   * Performs the request from an empty ambient tenant, as production's request thread starts: the
-   * test thread carries the default tenant, which the non-prefixed route would otherwise read.
-   */
+  /** Performs the request and returns its status. */
   int status(MockHttpServletRequestBuilder request) throws Exception {
-    TenantContext.clearCurrentTenant();
     return mvc.perform(request).andReturn().getResponse().getStatus();
   }
 

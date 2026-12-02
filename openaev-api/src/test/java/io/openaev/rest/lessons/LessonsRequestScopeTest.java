@@ -567,9 +567,9 @@ class LessonsRequestScopeTest extends IntegrationTest {
   }
 
   /**
-   * The non-prefixed route reads the caller's rights in the default tenant, so the caller holds the
-   * capability there as well as in B, and selects B with the {@code X-Tenant-Ids} header: the
-   * request scope is B while the ambient tenant stays the default one.
+   * The caller holds the capability in the default tenant as well as in B, and selects B with the
+   * {@code X-Tenant-Ids} header on the non-prefixed route: the request scope is B while the
+   * fixtures stamp the default tenant on their rows.
    */
   @Nested
   @DisplayName("A member of tenant B on the non-prefixed route")
