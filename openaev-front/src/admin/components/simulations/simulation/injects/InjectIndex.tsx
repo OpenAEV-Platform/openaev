@@ -13,6 +13,8 @@ import useDataLoader from '../../../../../utils/hooks/useDataLoader';
 import { INHERITED_CONTEXT } from '../../../../../utils/permissions/types';
 import useSimulationPermissions from '../../../../../utils/permissions/useSimulationPermissions';
 import AtomicTestingRoutes from '../../../atomic_testings/atomic_testing/AtomicTestingRoutes';
+import ExpectationOutcomeCelebration from '../../../atomic_testings/atomic_testing/ExpectationOutcomeCelebration';
+import useInjectResultPolling from '../../../atomic_testings/atomic_testing/useInjectResultPolling';
 import { InjectResultOverviewOutputContext } from '../../../atomic_testings/InjectResultOverviewOutputContext';
 import { PermissionsContext, type PermissionsContextType } from '../../../common/Context';
 import InjectIndexHeader from './InjectIndexHeader';
@@ -35,6 +37,8 @@ const InjectIndexComponent: FunctionComponent<{
     setInjectResultOverviewOutput(newData);
   };
 
+  const { outcome, clearOutcome } = useInjectResultPolling(injectResult.inject_id, injectResultOverviewOutput, setInjectResultOverviewOutput);
+
   return (
     <InjectResultOverviewOutputContext.Provider value={{
       injectResultOverviewOutput,
@@ -46,6 +50,7 @@ const InjectIndexComponent: FunctionComponent<{
         <Suspense fallback={<Loader />}>
           <AtomicTestingRoutes injectResultOverview={injectResultOverviewOutput} />
         </Suspense>
+        {outcome && <ExpectationOutcomeCelebration outcome={outcome} onClose={clearOutcome} />}
       </PermissionsContext.Provider>
     </InjectResultOverviewOutputContext.Provider>
   );
