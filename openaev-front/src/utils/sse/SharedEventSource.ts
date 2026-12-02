@@ -241,11 +241,17 @@ class LeaseElection implements Election {
   }
 }
 
+// The lease needs writes: a localStorage that exists but refuses them (quota, blocked site data) would
+// leave every tab claiming the lease in a loop, so the election is used only when a write goes through.
 const isLocalStorageUsable = (): boolean => {
   try {
-    return typeof localStorage !== 'undefined' && typeof window !== 'undefined' && localStorage !== null;
+    if (typeof window === 'undefined' || typeof localStorage === 'undefined' || localStorage === null) return false;
+    const probe = 'openaev-stream:probe';
+    localStorage.setItem(probe, '1');
+    localStorage.removeItem(probe);
+    return true;
   } catch {
-    // Accessing localStorage throws where site data is blocked.
+    // Accessing or writing localStorage throws where site data is blocked or the quota is full.
     return false;
   }
 };

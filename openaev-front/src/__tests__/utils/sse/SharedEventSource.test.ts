@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { FOLLOWER_WAIT_MS, REJOIN_EVERY_MS, SharedEventSource } from '../../../utils/sse/SharedEventSource';
+import { FOLLOWER_WAIT_MS, openSharedStream, REJOIN_EVERY_MS, SharedEventSource } from '../../../utils/sse/SharedEventSource';
 
 const STREAM_URL = '/api/tenants/t1/stream';
 const USER = 'user-1';
@@ -640,6 +640,39 @@ describe('SharedEventSource', () => {
 
       // Assert
       expect(follower.errors).toHaveLength(1);
+    });
+  });
+
+  describe('choosing how to share the stream', () => {
+    it('given no Web Locks and a localStorage that refuses writes, should open a plain EventSource', () => {
+      // Arrange
+      vi.stubGlobal('navigator', {});
+      const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      });
+
+      // Act
+      let stream;
+      try {
+        stream = openSharedStream(STREAM_URL, USER);
+      } finally {
+        setItem.mockRestore();
+      }
+
+      // Assert
+      expect(stream).toBeInstanceOf(FakeEventSource);
+    });
+
+    it('given no Web Locks and a writable localStorage, should share the stream', () => {
+      // Arrange
+      vi.stubGlobal('navigator', {});
+
+      // Act
+      const stream = openSharedStream(STREAM_URL, USER);
+
+      // Assert
+      expect(stream).toBeInstanceOf(SharedEventSource);
+      stream.close();
     });
   });
 
