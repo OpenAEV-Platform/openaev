@@ -521,20 +521,20 @@ MapperApi.testImportXLSFile -> Team.scenarios | NOT ESTABLISHED | not written by
 MapperApi.testImportXLSFile -> Team.tags | NOT ESTABLISHED | not written by any measured test response
 MapperApi.testImportXLSFile -> Team.users | NOT ESTABLISHED | not written by any measured test response
 MeApi.me -> User.isPlayer() | ATTENUATED | measured: initialised inside the transaction whenever written
-MeApi.me -> User.tags | NOT ESTABLISHED | read after the commit, but no test row to lose
+MeApi.me -> User.tags | ATTENUATED | loaded inside the transaction: hydrateUserForResponse initialises teams and tags (RestBehavior.java:972-977), isPlayer reads the initialised teams (User.java:503), every handler is @Transactional (MeApi.java)
 MeApi.me -> User.teams | ATTENUATED | measured: initialised inside the transaction whenever written
-MeApi.updateEmail -> User.isPlayer() | NOT ESTABLISHED | not written by any measured test response
-MeApi.updateEmail -> User.tags | NOT ESTABLISHED | not written by any measured test response
-MeApi.updateEmail -> User.teams | NOT ESTABLISHED | not written by any measured test response
-MeApi.updateInformation -> User.isPlayer() | NOT ESTABLISHED | not written by any measured test response
-MeApi.updateInformation -> User.tags | NOT ESTABLISHED | not written by any measured test response
-MeApi.updateInformation -> User.teams | NOT ESTABLISHED | not written by any measured test response
-MeApi.updatePassword -> User.isPlayer() | NOT ESTABLISHED | not written by any measured test response
-MeApi.updatePassword -> User.tags | NOT ESTABLISHED | not written by any measured test response
-MeApi.updatePassword -> User.teams | NOT ESTABLISHED | not written by any measured test response
-MeApi.updateProfile -> User.isPlayer() | NOT ESTABLISHED | not written by any measured test response
-MeApi.updateProfile -> User.tags | NOT ESTABLISHED | not written by any measured test response
-MeApi.updateProfile -> User.teams | NOT ESTABLISHED | not written by any measured test response
+MeApi.updateEmail -> User.isPlayer() | ATTENUATED | loaded inside the transaction: hydrateUserForResponse initialises teams and tags (RestBehavior.java:972-977), isPlayer reads the initialised teams (User.java:503), every handler is @Transactional (MeApi.java)
+MeApi.updateEmail -> User.tags | ATTENUATED | loaded inside the transaction: hydrateUserForResponse initialises teams and tags (RestBehavior.java:972-977), isPlayer reads the initialised teams (User.java:503), every handler is @Transactional (MeApi.java)
+MeApi.updateEmail -> User.teams | ATTENUATED | loaded inside the transaction: hydrateUserForResponse initialises teams and tags (RestBehavior.java:972-977), isPlayer reads the initialised teams (User.java:503), every handler is @Transactional (MeApi.java)
+MeApi.updateInformation -> User.isPlayer() | ATTENUATED | loaded inside the transaction: hydrateUserForResponse initialises teams and tags (RestBehavior.java:972-977), isPlayer reads the initialised teams (User.java:503), every handler is @Transactional (MeApi.java)
+MeApi.updateInformation -> User.tags | ATTENUATED | loaded inside the transaction: hydrateUserForResponse initialises teams and tags (RestBehavior.java:972-977), isPlayer reads the initialised teams (User.java:503), every handler is @Transactional (MeApi.java)
+MeApi.updateInformation -> User.teams | ATTENUATED | loaded inside the transaction: hydrateUserForResponse initialises teams and tags (RestBehavior.java:972-977), isPlayer reads the initialised teams (User.java:503), every handler is @Transactional (MeApi.java)
+MeApi.updatePassword -> User.isPlayer() | ATTENUATED | loaded inside the transaction: hydrateUserForResponse initialises teams and tags (RestBehavior.java:972-977), isPlayer reads the initialised teams (User.java:503), every handler is @Transactional (MeApi.java)
+MeApi.updatePassword -> User.tags | ATTENUATED | loaded inside the transaction: hydrateUserForResponse initialises teams and tags (RestBehavior.java:972-977), isPlayer reads the initialised teams (User.java:503), every handler is @Transactional (MeApi.java)
+MeApi.updatePassword -> User.teams | ATTENUATED | loaded inside the transaction: hydrateUserForResponse initialises teams and tags (RestBehavior.java:972-977), isPlayer reads the initialised teams (User.java:503), every handler is @Transactional (MeApi.java)
+MeApi.updateProfile -> User.isPlayer() | ATTENUATED | loaded inside the transaction: hydrateUserForResponse initialises teams and tags (RestBehavior.java:972-977), isPlayer reads the initialised teams (User.java:503), every handler is @Transactional (MeApi.java)
+MeApi.updateProfile -> User.tags | ATTENUATED | loaded inside the transaction: hydrateUserForResponse initialises teams and tags (RestBehavior.java:972-977), isPlayer reads the initialised teams (User.java:503), every handler is @Transactional (MeApi.java)
+MeApi.updateProfile -> User.teams | ATTENUATED | loaded inside the transaction: hydrateUserForResponse initialises teams and tags (RestBehavior.java:972-977), isPlayer reads the initialised teams (User.java:503), every handler is @Transactional (MeApi.java)
 MitigationApi.createMitigation -> Mitigation.attackPatterns | ATTENUATED | measured: initialised inside the transaction whenever written
 MitigationApi.injectorContracts -> AttackPattern.killChainPhases | NOT ESTABLISHED | not written by any measured test response
 MitigationApi.mitigation -> Mitigation.attackPatterns | ATTENUATED | measured: initialised inside the transaction whenever written
@@ -582,19 +582,19 @@ PlayerApi.upsertPlayer -> User.tags | ATTENUATED | measured: initialised inside 
 PlayerApi.upsertPlayer -> User.teams | ATTENUATED | measured: initialised inside the transaction whenever written
 ReportingApi.createReporting -> Reporting.generations | ATTENUATED | measured: initialised inside the transaction whenever written
 ReportingApi.createReporting -> Reporting.schedules | ATTENUATED | measured: initialised inside the transaction whenever written
-ReportingApi.createReporting -> ReportingSchedule.recipientUsers | NOT ESTABLISHED | not written by any measured test response
+ReportingApi.createReporting -> ReportingSchedule.recipientUsers | ATTENUATED | a collection the handler built itself: the new reporting holds an empty schedules list, ReportingInput.toReporting sets none (ReportingInput.java:51), so no schedule exists to read
 ReportingApi.createReportingSchedule -> ReportingSchedule.recipientUsers | ATTENUATED | measured: initialised inside the transaction whenever written
 ReportingApi.reporting -> Reporting.generations | ATTENUATED | fixed in #8484: history loaded inside the scoped transaction
-ReportingApi.reporting -> Reporting.schedules | NOT ESTABLISHED | read after the commit, but no test row to lose
+ReportingApi.reporting -> Reporting.schedules | ATTENUATED | loaded inside the transaction: withHistoryLoaded fetch-joins generations and schedules (ReportingService.java:591-596, ReportingRepository.java:34-39)
 ReportingApi.reporting -> ReportingSchedule.recipientUsers | NOT ESTABLISHED | not written by any measured test response
 ReportingApi.reportings -> Reporting.generations | ATTENUATED | fixed in #8484: history loaded inside the scoped transaction
-ReportingApi.reportings -> Reporting.schedules | NOT ESTABLISHED | read after the commit, but no test row to lose
+ReportingApi.reportings -> Reporting.schedules | ATTENUATED | loaded inside the transaction: withHistoryLoaded fetch-joins generations and schedules (ReportingService.java:591-596, ReportingRepository.java:34-39)
 ReportingApi.reportings -> ReportingSchedule.recipientUsers | NOT ESTABLISHED | not written by any measured test response
-ReportingApi.reportingsByContext -> Reporting.generations | NOT ESTABLISHED | read after the commit, but no test row to lose
-ReportingApi.reportingsByContext -> Reporting.schedules | NOT ESTABLISHED | read after the commit, but no test row to lose
+ReportingApi.reportingsByContext -> Reporting.generations | ATTENUATED | loaded inside the transaction: withHistoryLoaded fetch-joins generations and schedules (ReportingService.java:591-596, ReportingRepository.java:34-39)
+ReportingApi.reportingsByContext -> Reporting.schedules | ATTENUATED | loaded inside the transaction: withHistoryLoaded fetch-joins generations and schedules (ReportingService.java:591-596, ReportingRepository.java:34-39)
 ReportingApi.reportingsByContext -> ReportingSchedule.recipientUsers | NOT ESTABLISHED | not written by any measured test response
-ReportingApi.updateReporting -> Reporting.generations | NOT ESTABLISHED | read after the commit, but no test row to lose
-ReportingApi.updateReporting -> Reporting.schedules | NOT ESTABLISHED | read after the commit, but no test row to lose
+ReportingApi.updateReporting -> Reporting.generations | ATTENUATED | loaded inside the transaction: withHistoryLoaded fetch-joins generations and schedules (ReportingService.java:591-596, ReportingRepository.java:34-39)
+ReportingApi.updateReporting -> Reporting.schedules | ATTENUATED | loaded inside the transaction: withHistoryLoaded fetch-joins generations and schedules (ReportingService.java:591-596, ReportingRepository.java:34-39)
 ReportingApi.updateReporting -> ReportingSchedule.recipientUsers | NOT ESTABLISHED | not written by any measured test response
 ReportingApi.updateReportingSchedule -> ReportingSchedule.recipientUsers | ATTENUATED | measured: initialised inside the transaction whenever written
 ScenarioApi.addScenarioTeamPlayers -> Scenario.documents | ATTENUATED | fixed by the response hydration of tags and documents
@@ -1261,11 +1261,11 @@ TeamApi.getTeam -> Team.getUsersNumber() | ATTENUATED | measured: initialised in
 TeamApi.getTeam -> Team.scenarios | ATTENUATED | fixed for #8800: loaded inside the scoped transaction
 TeamApi.getTeam -> Team.tags | ATTENUATED | fixed in #8401: loaded inside the scoped transaction
 TeamApi.getTeam -> Team.users | ATTENUATED | fixed in #9778: loaded inside the scoped transaction, with the eager groups of each player
-TeamApi.getTeamPlayers -> User.isPlayer() | NOT ESTABLISHED | not written by any measured test response
+TeamApi.getTeamPlayers -> User.isPlayer() | ATTENUATED | loaded inside the transaction: teamPlayersInScope initialises each player's teams before the copy that shares them (TeamService.java:132-138), isPlayer reads them (User.java:503)
 TeamApi.getTeamPlayers -> User.tags | ATTENUATED | fixed in #8401: loaded inside the scoped transaction
 TeamApi.getTeamPlayers -> User.teams | ATTENUATED | fixed in #8401: loaded inside the scoped transaction
-TeamApi.getTeams -> Communication.getExercise() | NOT ESTABLISHED | not written by any measured test response
-TeamApi.getTeams -> Communication.users | NOT ESTABLISHED | not written by any measured test response
+TeamApi.getTeams -> Communication.getExercise() | ATTENUATED | a collection the handler built itself: the TeamSimple built from the raw row never fills communications, an empty ArrayList (TeamSimple.java:167 and the constructor, TeamApi.java:102-104)
+TeamApi.getTeams -> Communication.users | ATTENUATED | a collection the handler built itself: the TeamSimple built from the raw row never fills communications, an empty ArrayList (TeamSimple.java:167 and the constructor, TeamApi.java:102-104)
 TeamApi.updateTeam -> Team.exercises | ATTENUATED | fixed in #9825: loaded inside the scoped transaction
 TeamApi.updateTeam -> Team.getExercisesInjects() | ATTENUATED | fixed in #9825: loaded inside the scoped transaction
 TeamApi.updateTeam -> Team.getScenariosInjects() | ATTENUATED | fixed in #9825: loaded inside the scoped transaction
