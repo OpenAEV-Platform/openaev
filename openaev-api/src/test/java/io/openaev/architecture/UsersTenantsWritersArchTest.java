@@ -89,11 +89,7 @@ class UsersTenantsWritersArchTest {
           new Writer(
               TenantUserService.class,
               "attachToTenant takes the tenant as an argument; createOrAttach and detach resolve"
-                  + " it from the request's write scope (TenantWriteScopeResolver)"),
-          new Writer(
-              V1_DataImporter.class,
-              "the tenant the import writes to: importData resolves it from the request scope and"
-                  + " passes it down"));
+                  + " it from the request's write scope (TenantWriteScopeResolver)"));
 
   /** Callers of {@code TenantUserService#attachToTenant}. */
   private static final List<Writer> ATTACH_CALLERS =
@@ -103,6 +99,10 @@ class UsersTenantsWritersArchTest {
               "createOrAttach: the request's write scope; createDependencyForTenant: the tenant"
                   + " being created"),
           new Writer(PlayerService.class, "the request's write scope (TenantWriteScopeResolver)"),
+          new Writer(
+              V1_DataImporter.class,
+              "the tenant the import writes to: importData resolves it from the request scope and"
+                  + " passes it down"),
           new Writer(AdminPrivilegeService.class, "the tenantId argument of the self-heal"),
           new Writer(
               AgentServiceAccountPrivilegeService.class,

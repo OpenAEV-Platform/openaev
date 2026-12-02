@@ -8,7 +8,7 @@ import static org.assertj.core.api.Assertions.fail;
 
 import io.openaev.IntegrationTest;
 import io.openaev.migration.V6_20261117160000000__Convert_findings_to_identity.BatchRetry;
-import io.openaev.migration.V6_20261117160000000__Convert_findings_to_identity.WalGuard;
+import io.openaev.utils.migration.WalLagPacer;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -189,8 +189,8 @@ class ConvertFindingsToIdentityConcurrentWritesMigrationTest extends Integration
     }
 
     private Void convertAll() throws SQLException {
-      conversion.walk(migrating, new WalGuard(null));
-      conversion.drain(migrating, new WalGuard(null));
+      conversion.walk(migrating, pacerOn(migrating));
+      conversion.drain(migrating, pacerOn(migrating));
       return null;
     }
   }
@@ -215,7 +215,7 @@ class ConvertFindingsToIdentityConcurrentWritesMigrationTest extends Integration
       Future<?> batches =
           submit(
               () -> {
-                conversion.walk(migrating, new WalGuard(null));
+                conversion.walk(migrating, pacerOn(migrating));
                 return null;
               });
       awaitLockWait(backendPid(migrating), "UPDATE phishing_results");
@@ -294,7 +294,7 @@ class ConvertFindingsToIdentityConcurrentWritesMigrationTest extends Integration
               1L, 0, Long.MAX_VALUE, new BatchRetry(3, Duration.ofMillis(10)));
 
       // Act / Assert
-      assertThatThrownBy(() -> threeAttempts.walk(migrating, new WalGuard(null)))
+      assertThatThrownBy(() -> threeAttempts.walk(migrating, pacerOn(migrating)))
           .isInstanceOf(IllegalStateException.class)
           .hasMessageContaining("gave up after 3 attempts on a batch")
           .hasMessageContaining("flyway repair")
@@ -408,7 +408,7 @@ class ConvertFindingsToIdentityConcurrentWritesMigrationTest extends Integration
   private void drain() throws SQLException {
     connection.setAutoCommit(false);
     try {
-      conversion.drain(connection, new WalGuard(null));
+      conversion.drain(connection, pacerOn(connection));
     } finally {
       connection.rollback();
       connection.setAutoCommit(true);
@@ -485,5 +485,10 @@ class ConvertFindingsToIdentityConcurrentWritesMigrationTest extends Integration
         return resultSet.getLong(1);
       }
     }
+  }
+
+  /** No lag can be above the bound: the pacer only reads the WAL position. */
+  private static WalLagPacer pacerOn(Connection connection) {
+    return WalLagPacer.start(connection, "findings", Long.MAX_VALUE, Duration.ofMinutes(30));
   }
 }

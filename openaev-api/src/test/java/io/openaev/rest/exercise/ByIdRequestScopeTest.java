@@ -262,9 +262,10 @@ class ByIdRequestScopeTest extends ByIdRequestScopeEnterpriseEditionTestBase {
     @Test
     @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     @DisplayName(
-        "given a default tenant simulation and no selector, a member of the default tenant still"
-            + " reaches every simulation endpoint")
-    void given_defaultTenantSimulationAndNoSelector_should_reachEveryEndpoint() throws Exception {
+        "given a default tenant simulation and no selector, a member of the default tenant and"
+            + " another reaches every simulation endpoint and is refused the duplicate")
+    void given_defaultTenantSimulationAndNoSelector_should_reachEveryEndpointButTheDuplicate()
+        throws Exception {
       // Arrange
       String simulationId = seedSimulation(DEFAULT_TENANT);
       String teamId = seedTeamOfSimulation(DEFAULT_TENANT, simulationId);
@@ -298,8 +299,9 @@ class ByIdRequestScopeTest extends ByIdRequestScopeEnterpriseEditionTestBase {
                 comchecks,
                 removeTeam
               })
-          .containsExactly(200, 200, 200, 200, 200, 200, 200, 200, 200, 200);
-      assertThat(simulationCount()).isEqualTo(simulationsBefore + 1);
+          .containsExactly(200, 200, 200, 200, 400, 200, 200, 200, 200, 200);
+      // The duplicate is a create: a caller of several tenants that names none is refused.
+      assertThat(simulationCount()).isEqualTo(simulationsBefore);
       assertThat(simulationHasTeam(simulationId, teamId)).isFalse();
     }
 
@@ -402,9 +404,9 @@ class ByIdRequestScopeTest extends ByIdRequestScopeEnterpriseEditionTestBase {
     @Test
     @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     @DisplayName(
-        "given a default tenant scenario and no selector, a member of the default tenant"
-            + " duplicates it")
-    void given_defaultTenantScenarioAndNoSelector_should_duplicateIt() throws Exception {
+        "given a default tenant scenario and no selector, a caller of several tenants is refused"
+            + " the duplicate and nothing is written")
+    void given_defaultTenantScenarioAndNoSelector_should_refuseTheDuplicate() throws Exception {
       // Arrange
       String scenarioId = seedScenario(DEFAULT_TENANT);
       int scenariosBefore = scenarioCount();
@@ -413,8 +415,8 @@ class ByIdRequestScopeTest extends ByIdRequestScopeEnterpriseEditionTestBase {
       int duplicate = duplicateScenario(noSelectorRoute(), scenarioId);
 
       // Assert
-      assertThat(duplicate).isEqualTo(200);
-      assertThat(scenarioCount()).isEqualTo(scenariosBefore + 1);
+      assertThat(duplicate).isEqualTo(400);
+      assertThat(scenarioCount()).isEqualTo(scenariosBefore);
     }
 
     @Test

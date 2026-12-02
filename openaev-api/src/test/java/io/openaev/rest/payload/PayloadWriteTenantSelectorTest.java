@@ -37,9 +37,9 @@ import org.springframework.test.web.servlet.ResultActions;
 /**
  * A payload create or upsert resolves exactly one write tenant, and every row the request creates
  * (the payload, its injector contract, the organization and the domains of an upsert) carries it:
- * the path tenant, the one tenant {@code X-Tenant-Ids} names, or, without a selector, the fallback
- * of {@code @RequireTenantSelector} (the default tenant for a caller of several tenants including
- * it, a 400 {@code TENANT_SELECTOR_REQUIRED} otherwise).
+ * the path tenant, or the one tenant {@code X-Tenant-Ids} names. Without a selector, a caller of
+ * several tenants, the default one included or not, is refused with a 400 {@code
+ * TENANT_WRITE_SCOPE} and nothing is created.
  *
  * <p>The class is deliberately NOT {@code @Transactional}: the rows are committed through an
  * auto-committing {@link JdbcTemplate}, so each request runs its own transaction with its own
@@ -257,20 +257,25 @@ class PayloadWriteTenantSelectorTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("given_noSelector_should_createEveryRowInTheDefaultTenant")
-    void given_noSelector_should_createEveryRowInTheDefaultTenant() throws Exception {
+    @DisplayName("given_noSelector_should_refuseTheUpsertAndCreateNothing")
+    void given_noSelector_should_refuseTheUpsertAndCreateNothing() throws Exception {
       // Arrange
       createTenant("payload-upsert-default-b");
       SeededCollector collector = seedCollector(DEFAULT_TENANT);
       String domainName = "payload-write-domain-" + UUID.randomUUID();
       PayloadUpsertInput input = upsertInput(collector, domainName);
+      String payloadName = "payload-write-refused-" + UUID.randomUUID();
+      input.setName(payloadName);
 
       // Act
       ResultActions result = upsert(PAYLOAD_URI + "/upsert", null, input);
 
       // Assert
-      result.andExpect(status().isOk());
-      assertUpsertedRowsIn(trackedPayloadId(result), collector, domainName, DEFAULT_TENANT);
+      result
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.message").value("TENANT_WRITE_SCOPE"));
+      assertNothingCreated(collector, domainName);
+      assertThat(payloadsNamed(payloadName)).isZero();
     }
 
     @Test
@@ -320,17 +325,20 @@ class PayloadWriteTenantSelectorTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("given_noSelector_should_createThePayloadInTheDefaultTenant")
-    void given_noSelector_should_createThePayloadInTheDefaultTenant() throws Exception {
+    @DisplayName("given_noSelector_should_refuseTheCreateAndCreateNothing")
+    void given_noSelector_should_refuseTheCreateAndCreateNothing() throws Exception {
       // Arrange
       createTenant("payload-create-default-b");
+      String payloadName = "payload-write-refused-" + UUID.randomUUID();
 
       // Act
-      ResultActions result = create(PAYLOAD_URI, null);
+      ResultActions result = create(PAYLOAD_URI, null, payloadName);
 
       // Assert
-      result.andExpect(status().isOk());
-      assertPayloadAndContractIn(trackedPayloadId(result), DEFAULT_TENANT);
+      result
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.message").value("TENANT_WRITE_SCOPE"));
+      assertThat(payloadsNamed(payloadName)).isZero();
     }
 
     @Test
@@ -384,7 +392,7 @@ class PayloadWriteTenantSelectorTest extends IntegrationTest {
       // Assert
       result
           .andExpect(status().isBadRequest())
-          .andExpect(jsonPath("$.message").value("TENANT_SELECTOR_REQUIRED"));
+          .andExpect(jsonPath("$.message").value("TENANT_WRITE_SCOPE"));
       assertNothingCreated(collector, domainName);
       assertThat(payloadsNamed(payloadName)).isZero();
     }
@@ -403,7 +411,7 @@ class PayloadWriteTenantSelectorTest extends IntegrationTest {
       // Assert
       result
           .andExpect(status().isBadRequest())
-          .andExpect(jsonPath("$.message").value("TENANT_SELECTOR_REQUIRED"));
+          .andExpect(jsonPath("$.message").value("TENANT_WRITE_SCOPE"));
       assertThat(payloadsNamed(payloadName)).isZero();
     }
   }

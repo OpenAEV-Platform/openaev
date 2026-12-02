@@ -60,7 +60,7 @@ public class ConnectorInstanceApi extends RestBehavior {
         @ApiResponse(responseCode = "200", description = "Successfully created connector instance")
       })
   public ConnectorInstancePersisted createConnectorInstance(
-      @RequireTenantSelector TxCtx ctx, @Valid @RequestBody CreateConnectorInstanceInput input) {
+      TxCtx ctx, @Valid @RequestBody CreateConnectorInstanceInput input) {
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     // --- /!\ --- SECURITY START : Encrypt sensitive values before any LOGGING or processing
     ConnectorOrchestrationService.CatalogConnectorWithConfigMap catalogConnectorWithConfigMap =

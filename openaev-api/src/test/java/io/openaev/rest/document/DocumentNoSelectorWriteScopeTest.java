@@ -31,12 +31,10 @@ import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequ
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The document create endpoints carry {@code @RequireTenantSelector}: when no selector is present
- * ({@code X-Tenant-Ids} or a {@code /{tenantId}} path), the write tenant is resolved from the
- * caller's memberships (issues #6331 / #6332). This pins the whole caller table, not only the
- * ambiguous case an admin enrolled in two non-default tenants already covers: a caller member of a
- * single tenant lands there, a multi-tenant caller with access to the default tenant falls back to
- * it, and a multi-tenant caller without the default is refused with 400.
+ * The document create endpoints take their write tenant from the request write scope. With no
+ * selector ({@code X-Tenant-Ids} or a {@code /{tenantId}} path), the scope is the caller's
+ * memberships: a caller member of a single tenant lands there, and a caller of several tenants, the
+ * default one included or not, is refused with 400 and writes nothing.
  *
  * <p>Each test provisions the caller's memberships explicitly, since {@code @WithMockUser} starts
  * with no row in {@code users_tenants}. The row tenant is read with raw JDBC on the test's own
@@ -45,7 +43,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Transactional
 @WithMockUser(isAdmin = true)
-@DisplayName("Document create resolves the write tenant from the caller when no selector is given")
+@DisplayName("Document create takes the write tenant of a request with no selector")
 class DocumentNoSelectorWriteScopeTest extends IntegrationTest {
 
   private static final String DOCUMENTS = "/api/documents";
@@ -91,21 +89,16 @@ class DocumentNoSelectorWriteScopeTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("given_multiTenantCallerWithDefault_should_fallBackToDefaultTenant")
-    void given_multiTenantCallerWithDefault_should_fallBackToDefaultTenant() throws Exception {
-      // Arrange: the caller belongs to the default tenant plus one more, so the platform-wide
-      // no-context convention applies and the write falls back to the default tenant.
+    @DisplayName("given_multiTenantCallerWithDefault_should_return400AndWriteNothing")
+    void given_multiTenantCallerWithDefault_should_return400AndWriteNothing() throws Exception {
+      // Arrange: the caller belongs to the default tenant plus one more, and names neither.
       tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
       tenantHelper.createTenantWithCurrentUser("nosel-multi-default");
+      String fileName = "nosel-" + UUID.randomUUID() + ".txt";
 
-      // Act
-      String id = uploadWithoutSelector();
-
-      // Assert
-      assertEquals(
-          DEFAULT_TENANT,
-          rowTenant(id),
-          "a multi-tenant caller with default access must fall back to the default tenant");
+      // Act & Assert
+      mvc.perform(uploadRequest(fileName).with(csrf())).andExpect(status().isBadRequest());
+      assertEquals(0L, documentsNamed(fileName), "a refused create writes no row");
     }
 
     @Test
@@ -121,13 +114,17 @@ class DocumentNoSelectorWriteScopeTest extends IntegrationTest {
   }
 
   private MockMultipartHttpServletRequestBuilder uploadRequest() {
+    return uploadRequest("nosel-" + UUID.randomUUID() + ".txt");
+  }
+
+  private MockMultipartHttpServletRequestBuilder uploadRequest(String fileName) {
     MockMultipartHttpServletRequestBuilder request = multipart(DOCUMENTS);
     MockPart inputPart = new MockPart("input", "{}".getBytes(StandardCharsets.UTF_8));
     inputPart.getHeaders().setContentType(MediaType.APPLICATION_JSON);
     MockMultipartFile filePart =
         new MockMultipartFile(
             "file",
-            "nosel-" + UUID.randomUUID() + ".txt",
+            fileName,
             MediaType.TEXT_PLAIN_VALUE,
             ("nosel-" + UUID.randomUUID()).getBytes(StandardCharsets.UTF_8));
     request.part(inputPart).file(filePart);
@@ -158,6 +155,24 @@ class DocumentNoSelectorWriteScopeTest extends IntegrationTest {
                 statement.setString(1, documentId);
                 try (ResultSet resultSet = statement.executeQuery()) {
                   return resultSet.next() ? resultSet.getString(1) : null;
+                }
+              }
+            });
+  }
+
+  private long documentsNamed(String fileName) {
+    entityManager.flush();
+    return entityManager
+        .unwrap(Session.class)
+        .doReturningWork(
+            connection -> {
+              try (PreparedStatement statement =
+                  connection.prepareStatement(
+                      "SELECT count(*) FROM documents WHERE document_name = ?")) {
+                statement.setString(1, fileName);
+                try (ResultSet resultSet = statement.executeQuery()) {
+                  resultSet.next();
+                  return resultSet.getLong(1);
                 }
               }
             });

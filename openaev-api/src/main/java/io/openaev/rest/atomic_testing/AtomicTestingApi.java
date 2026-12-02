@@ -11,7 +11,6 @@ import io.openaev.api.expectations.dto.ExpectationsDriftDismissInput;
 import io.openaev.api.expectations.dto.ExpectationsDriftOutput;
 import io.openaev.api.expectations.dto.ExpectationsRealignOutput;
 import io.openaev.api.expectations.dto.InjectExpectationOutput;
-import io.openaev.config.RequireTenantSelector;
 import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
@@ -112,8 +111,8 @@ public class AtomicTestingApi extends RestBehavior {
   @Transactional(rollbackFor = Exception.class)
   public InjectResultOverviewOutput createAtomicTesting(
       // An atomic testing has no parent to take its tenant from: the request's scope pins the
-      // single tenant it is written in (the default one for a caller that sends no selector).
-      @RequireTenantSelector TxCtx ctx, @Valid @RequestBody AtomicTestingInput input) {
+      // single tenant it is written in; a caller of several tenants that names none gets 400.
+      TxCtx ctx, @Valid @RequestBody AtomicTestingInput input) {
     String tenantId = this.tenantWriteScopeResolver.tenantForWrite(ctx, null);
     return this.atomicTestingService.createOrUpdate(ctx, tenantId, input, null);
   }
@@ -167,6 +166,9 @@ public class AtomicTestingApi extends RestBehavior {
       // ctx resolves the source read in the request's tenant scope (duplicate also reads
       // Inject#getInjector(), a lazy association on the v2-scoped injectors table).
       TxCtx ctx, @PathVariable @NotBlank final String atomicTestingId) {
+    // The copy takes the tenant of its origin, read in the request scope. The resolver refuses a
+    // scope of several tenants, so a copy never lands in a tenant the caller did not choose.
+    tenantWriteScopeResolver.tenantForWrite(ctx, null);
     // A faithful copy keeps the targets the user is not cleared for; the response is read back
     // under their clearance.
     String duplicateId =
@@ -428,11 +430,9 @@ public class AtomicTestingApi extends RestBehavior {
   public void atomicTestingImport(
       // The TxCtx parameter signals the transaction aspect to set the tenant scope for this
       // read/write (the import reads InjectorContract#getFirstInjector()) and gives the importer
-      // the single tenant the imported rows are attributed to; without a selector it is resolved
-      // from the caller's memberships so tenant-unaware clients keep working.
-      @RequireTenantSelector TxCtx ctx,
-      @RequestPart("file") MultipartFile file,
-      HttpServletResponse response)
+      // the single tenant the imported rows are attributed to; a caller of several tenants that
+      // names none gets 400.
+      TxCtx ctx, @RequestPart("file") MultipartFile file, HttpServletResponse response)
       throws Exception {
     if (file == null || file.isEmpty()) {
       throw new UnprocessableContentException("Insufficient input: file is required");

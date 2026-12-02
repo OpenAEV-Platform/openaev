@@ -590,9 +590,10 @@ public class ExerciseApi extends RestBehavior {
       summary = "Duplicate a simulation",
       description =
           "Duplicates a simulation's authored content. A chained simulation also gets a copy of its logic map (workflow, steps and conditions); execution artefacts - including its runtime-generated injects - are never copied. Requires an Enterprise Edition license when the simulation is chained.")
-  public Exercise duplicateExercise(
-      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
-      @PathVariable @NotBlank final String exerciseId) {
+  public Exercise duplicateExercise(TxCtx ctx, @PathVariable @NotBlank final String exerciseId) {
+    // The copy takes the tenant of its origin, read in the request scope. The resolver refuses a
+    // scope of several tenants, so a copy never lands in a tenant the caller did not choose.
+    writeScopeResolver.tenantForWrite(ctx, null);
     // A faithful copy keeps the targets the user is not cleared for; the response is read back
     // under their clearance. The copy starts from a cleared persistence context, so the simulation
     // is resolved in the request scope by id inside it.
@@ -1128,8 +1129,8 @@ public class ExerciseApi extends RestBehavior {
   @PostMapping({EXERCISE_URI + "/import", TENANT_EXERCISE_URI + "/import"})
   @Transactional
   @AccessControl(actionPerformed = Action.CREATE, resourceType = ResourceType.SIMULATION)
-  public ImportResult exerciseImport(
-      @RequireTenantSelector TxCtx ctx, @RequestPart("file") MultipartFile file) throws Exception {
+  public ImportResult exerciseImport(TxCtx ctx, @RequestPart("file") MultipartFile file)
+      throws Exception {
     return importService.handleFileImport(ctx, file, null, null);
   }
 

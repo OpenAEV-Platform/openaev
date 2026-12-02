@@ -15,7 +15,6 @@ import io.openaev.api.expectations.ExpectationsDriftService;
 import io.openaev.api.expectations.dto.ExpectationsDriftDismissInput;
 import io.openaev.api.expectations.dto.ExpectationsDriftOutput;
 import io.openaev.api.expectations.dto.ExpectationsRealignOutput;
-import io.openaev.config.RequireTenantSelector;
 import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.context.BulkOperationContext;
@@ -207,10 +206,11 @@ public class ScenarioApi extends RestBehavior {
       summary = "Duplicate a scenario",
       description =
           "Duplicates a scenario's authored content. A chained scenario also gets a copy of its logic map (workflow, steps and conditions); execution artefacts are never copied. Requires an Enterprise Edition license when the scenario is chained.")
-  public Scenario duplicateScenario(
-      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
-      @PathVariable @NotBlank final String scenarioId)
+  public Scenario duplicateScenario(TxCtx ctx, @PathVariable @NotBlank final String scenarioId)
       throws ChainingException {
+    // The copy takes the tenant of its origin, read in the request scope. The resolver refuses a
+    // scope of several tenants, so a copy never lands in a tenant the caller did not choose.
+    writeScopeResolver.tenantForWrite(ctx, null);
     // A faithful copy keeps the targets the user is not cleared for; the response is read back
     // under their clearance. The copy starts from a cleared persistence context, so the scenario is
     // resolved in the request scope by id inside it.
@@ -461,8 +461,7 @@ public class ScenarioApi extends RestBehavior {
   @PostMapping({SCENARIO_URI + "/import", TENANT_SCENARIO_URI + "/import"})
   @Transactional
   @AccessControl(actionPerformed = Action.WRITE, resourceType = ResourceType.SCENARIO)
-  public ImportResult importScenario(
-      @RequireTenantSelector TxCtx ctx, @RequestPart("file") @NotNull MultipartFile file)
+  public ImportResult importScenario(TxCtx ctx, @RequestPart("file") @NotNull MultipartFile file)
       throws Exception {
     return this.importService.handleFileImport(ctx, file, null, null);
   }

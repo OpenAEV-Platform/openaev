@@ -64,13 +64,24 @@ public class V6_20261124100000000__Add_tenant_to_alerts extends BaseJavaMigratio
    keys scatter each batch across the whole table and turn a periodic `VACUUM` into a near-full-table
    rescan (the cause of a production WAL-fill incident). Default to a physical walk by `ctid` page
    ranges, one committed transaction per range, no `VACUUM` in the migration, paced against WAL
-   archiving/replica lag, index built `CONCURRENTLY`, constraints added `NOT VALID` then
+   archiving/replica lag with `WalLagPacer` (`io.openaev.utils.migration`: `WalLagPacer.start(connection,
+   label)` before the first batch, `await()` after each committed batch and after the last pass; a
+   fixed pause between batches does not pace the WAL), index built `CONCURRENTLY`, constraints added `NOT VALID` then
    `VALIDATE CONSTRAINT`, every lock request under a short `lock_timeout` with retry, every step
    resumable after a crash. Reference implementation:
    `V6_20261112060000000__Add_tenant_id_to_execution_traces.java`. Use a background-job fill with a
    later `NOT NULL` migration instead only when the walk's startup delay is unacceptable for that
    table, and say why in the migration's Javadoc. The later migration fills the rows left with no
    value itself: an upgrade can skip releases and run both before the job starts.
+
+   **The rule is checked.** `DataMigrationWalPacingArchTest` fails the build on a Java migration that
+   rewrites a growing table (`UPDATE`, `DELETE FROM`, `INSERT ... SELECT`, a column type change, a
+   rewriting `ADD COLUMN`, `VACUUM FULL`, `CLUSTER`) and does not call `WalLagPacer.start` and
+   `await`. Each table a migration rewrites is classed `growing` or `bounded`, with a reason, in
+   `data-migration-table-sizes.txt`: add the line for a table that is not there. A migration that
+   cannot pace is a line of `data-migration-wal-pacing-baseline.txt` with the bound on the rows it
+   writes (`bounded`); `released` lines are the migrations shipped before the rule. The baseline only
+   shrinks: a line leaves when its migration paces, and `BASELINE_SIZE` goes down in the same change.
 6. **Search index rebuild**: if the migration changes data an indexed model reads, or how its documents are built, request a rebuild of that model (its `indexing_status_type` is the `index` of its `@Indexable` class) — never with `DELETE FROM indexing_status`. A pod still running during a rolling deploy re-creates the deleted row before the new pod's boot check, so the wipe silently never happens. Pick one of the two patterns of `EsIndexingUtils`:
    - **Re-feed in place** — the documents only need rewriting: move the cursor back to epoch (`UPDATE indexing_status SET indexing_status_indexing_date = Instant.EPOCH, indexing_status_last_id = NULL WHERE indexing_status_type = '<model>' AND indexing_status_indexing_date < EsIndexingUtils.REINDEX_REQUESTED_THRESHOLD`) and call `EsIndexingUtils.requestRefeedAtStartup("<model>")`. The index stays complete throughout. Example: `V6_20261022140626000__Request_finding_refeed_after_sensitive_value_masking`.
    - **Reset** — stale documents must disappear (rows deleted by raw SQL, changed ids): upsert the `EsIndexingUtils.REINDEX_REQUESTED_CURSOR` sentinel and call `EsIndexingUtils.requestReindexAtStartup("<model>")`. The index is wiped and rebuilt, so its dashboards are incomplete until the rebuild ends. Example: `V6_20260924120000000__Request_expectation_inject_reindex_after_group_parent_dedup`.
@@ -90,6 +101,7 @@ public class V6_20261124100000000__Add_tenant_to_alerts extends BaseJavaMigratio
 - ❌ `VACUUM` called inside a migration: let autovacuum reclaim dead tuples on its own schedule
 - ❌ A non-concurrent `CREATE INDEX` or an inline-validated constraint added on a large table after a backfill: use `CONCURRENTLY` and `NOT VALID` then `VALIDATE CONSTRAINT`
 - ❌ A lock request (`ALTER TABLE`, `LOCK TABLE`) on a large table with no `lock_timeout` and retry: it queues behind another session and blocks every later query on the table
+- ❌ A data rewrite of a growing table with no `WalLagPacer.await()` after each batch, or a fixed `Thread.sleep` between batches in its place (rule 5, `DataMigrationWalPacingArchTest`)
 - ❌ A large-table rewrite in one uncommitted transaction with no pacing, especially across several tables whose locks then accumulate until one final commit
 
 ## Verification
