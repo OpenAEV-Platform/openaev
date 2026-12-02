@@ -160,8 +160,8 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
       reportOn(delivery, reason);
     } catch (RuntimeException e) {
       log.error("Sending to agent {} failed: {}", agentReference(action), e.getMessage(), e);
-      notSentReason(e).ifPresent(reason -> reportOn(delivery, reason));
-      return unreachableReason(e).map(NOT_SENT::concat);
+      whyNothingWasSent(e).ifPresent(reason -> reportOn(delivery, reason));
+      return whyUnreachable(e).map(NOT_SENT::concat);
     }
     return Optional.empty();
   }
@@ -169,7 +169,8 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
   /** For a subclass that sends on its own schedule: ends the agent in error when nothing left. */
   protected final void reportFailure(
       String tenantId, String injectId, String agentId, RuntimeException failure) {
-    notSentReason(failure).ifPresent(reason -> reportFailure(tenantId, injectId, agentId, reason));
+    whyNothingWasSent(failure)
+        .ifPresent(reason -> reportFailure(tenantId, injectId, agentId, reason));
   }
 
   protected final void reportFailure(
@@ -212,11 +213,11 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
   }
 
   // Any other failure may come after the EDR got the request: the implant's report decides.
-  private static Optional<String> notSentReason(Throwable failure) {
-    return unreachableReason(failure).or(() -> refusedReason(failure)).map(NOT_SENT::concat);
+  private static Optional<String> whyNothingWasSent(Throwable failure) {
+    return whyUnreachable(failure).or(() -> whyRefused(failure)).map(NOT_SENT::concat);
   }
 
-  private static Optional<String> refusedReason(Throwable failure) {
+  private static Optional<String> whyRefused(Throwable failure) {
     for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
       if (cause instanceof ExecutorRefusedException refused) {
         return Optional.of(refused.getReason());
@@ -225,7 +226,7 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
     return Optional.empty();
   }
 
-  private static Optional<String> unreachableReason(Throwable failure) {
+  private static Optional<String> whyUnreachable(Throwable failure) {
     for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
       for (Map.Entry<Class<? extends Exception>, String> unreachable : UNREACHABLE.entrySet()) {
         if (unreachable.getKey().isInstance(cause)) {
