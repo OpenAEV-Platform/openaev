@@ -58,8 +58,20 @@ public class TenantSettingsService {
   /** Return all tenant-scoped settings for the given tenant, with platform fallback. */
   @Transactional(readOnly = true)
   public TenantSettingsOutput findSettings(@NotBlank String tenantId) {
-    Map<String, Setting> tenantSettings = loadTenantSettings(tenantId);
-    return buildTenantSettings(tenantSettings, tenantId);
+    return readSettings(tenantId, true);
+  }
+
+  /**
+   * The XTM connections come from configuration, not from a scoped table: {@code withConnections =
+   * false} leaves them out for a caller whose scope does not hold the tenant.
+   */
+  @Transactional(readOnly = true)
+  public TenantSettingsOutput findSettings(@NotBlank String tenantId, boolean withConnections) {
+    return readSettings(tenantId, withConnections);
+  }
+
+  private TenantSettingsOutput readSettings(String tenantId, boolean withConnections) {
+    return buildTenantSettings(loadTenantSettings(tenantId), tenantId, withConnections);
   }
 
   /** Find a single setting by key for the given tenant. */
@@ -240,12 +252,16 @@ public class TenantSettingsService {
   }
 
   private TenantSettingsOutput buildTenantSettings(
-      Map<String, Setting> tenantSettings, String tenantId) {
+      Map<String, Setting> tenantSettings, String tenantId, boolean withConnections) {
     OpenCTIConfig openctiConfig =
-        Optional.ofNullable(xtmConfig.getOpencti()).map(m -> m.get(tenantId)).orElse(null);
+        Optional.ofNullable(xtmConfig.getOpencti())
+            .filter(m -> withConnections)
+            .map(m -> m.get(tenantId))
+            .orElse(null);
     // The OpenCRQ connection is shown only when it is used: configured and not turned off.
     OpenCRQConfig opencrqConfig =
         Optional.ofNullable(xtmConfig.getOpencrq())
+            .filter(m -> withConnections)
             .map(m -> m.get(tenantId))
             .filter(OpenCRQConfig::isUsable)
             .orElse(null);

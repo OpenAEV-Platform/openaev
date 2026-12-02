@@ -67,10 +67,8 @@ import org.springframework.transaction.annotation.Transactional;
  * The inject and scenario import endpoints resolve one write tenant for the whole bundle. A bundle
  * imported into an existing simulation or scenario is written in the tenant of that parent, which
  * must lie inside the caller's scope. A bundle with no parent (atomic testings, a scenario import)
- * takes the tenant of the request scope, resolved from the caller when no selector is present
- * (issues #6331 / #6332): a single-tenant caller lands in its own tenant, a multi-tenant caller
- * with access to the default tenant falls back to it, and a multi-tenant caller without it is
- * refused with 400.
+ * takes the tenant of the request scope: a single-tenant caller lands in its own tenant, and a
+ * multi-tenant caller that names no tenant is refused with 400 and nothing is written.
  *
  * <p>A simulation or scenario parent is looked up in the request scope: one outside it is not found
  * (404) and nothing is written. Both are kept when their tenant lies in the scope, so a member
@@ -158,18 +156,16 @@ class InjectImportWriteScopeTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("given_multiTenantCallerWithDefault_should_writeInjectInDefaultTenant")
-    void given_multiTenantCallerWithDefault_should_writeInjectInDefaultTenant() throws Exception {
+    @DisplayName("given_multiTenantCallerWithDefault_should_return400AndWriteNothing")
+    void given_multiTenantCallerWithDefault_should_return400AndWriteNothing() throws Exception {
       // Arrange
       tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
       tenantHelper.createTenantWithCurrentUser("inj-import-multi-default");
       byte[] zip = injectZip();
 
-      // Act
-      importZip(multipart(ATOMIC_TESTING_URI + "/import"), zip).andExpect(status().isOk());
-
-      // Assert
-      assertThat(importedInjectTenants()).containsExactly(DEFAULT_TENANT);
+      // Act & Assert
+      importZip(multipart(ATOMIC_TESTING_URI + "/import"), zip).andExpect(status().isBadRequest());
+      assertThat(importedInjectTenants()).isEmpty();
     }
 
     @Test
@@ -222,19 +218,17 @@ class InjectImportWriteScopeTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("given_multiTenantCallerWithDefault_should_writeScenarioInDefaultTenant")
-    void given_multiTenantCallerWithDefault_should_writeScenarioInDefaultTenant() throws Exception {
+    @DisplayName("given_multiTenantCallerWithDefault_should_return400AndWriteNothing")
+    void given_multiTenantCallerWithDefault_should_return400AndWriteNothing() throws Exception {
       // Arrange
       tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
       tenantHelper.createTenantWithCurrentUser("scn-import-multi-default");
       String name = uniqueName();
       byte[] zip = scenarioZip(name);
 
-      // Act
-      importZip(multipart(SCENARIO_URI + "/import"), zip).andExpect(status().isOk());
-
-      // Assert
-      assertThat(importedScenarioTenants(name)).containsExactly(DEFAULT_TENANT);
+      // Act & Assert
+      importZip(multipart(SCENARIO_URI + "/import"), zip).andExpect(status().isBadRequest());
+      assertThat(importedScenarioTenants(name)).isEmpty();
     }
 
     @Test

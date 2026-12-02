@@ -889,3 +889,20 @@ in filigran-design-system).
   the edit icon, edit to delete stays 4px; LIBRARY-FEEDBACK #76 marked
   answered by the library; the forms using
   SwitchFieldController checked before/after in both themes, no code change.
+
+## 2026-11-30 — Tabs: notification center bar on the library Tabs
+
+- Branch: fds/tabs-20261130
+- Changed: NotificationCenterTabs.tsx; `libComponentUsage` entry `Tabs` (file
+  added); LIBRARY-FEEDBACK #77.
+- The two MUI tabs (Alerts, Triggers) become `TabsTrigger asChild` around the
+  router `Link`, `aria-current="page"` on the current one, `panels="external"`
+  (the routed page is the panel). The `aria-label` moves to `TabsList`, the
+  element with the `tablist` role, as on MUI. The bar border now comes from
+  the library bar; `marginBottom: 2` becomes `style` 16px. The per-tab `sx`
+  (flex row, no text transform, 48px height, 13px label) is dropped.
+- Visual change accepted by the product: bar 48 -> 44px, labels 13 -> 14px.
+  Icons stay at 20px (`fontSize="small"`): the 16px `icon` slot is ignored
+  under `asChild` (LIBRARY-FEEDBACK #77).
+- No site held. Notifications.tsx and Triggers.tsx render the component and
+  need no change.

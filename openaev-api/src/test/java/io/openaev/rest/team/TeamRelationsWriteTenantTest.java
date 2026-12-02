@@ -218,18 +218,26 @@ class TeamRelationsWriteTenantTest extends IntegrationTest {
     @Test
     @DisplayName(
         "given a caller of two tenants and no header when a team is created naming an organization"
-            + " of B then the team is created in the default tenant with no organization")
-    void given_noHeader_should_createInDefaultTenantWithNoForeignOrganization() throws Exception {
+            + " of B then the create is refused and no team is written")
+    void given_noHeader_should_refuseTheCreateAndWriteNothing() throws Exception {
+      // -- Arrange --
+      Map<String, Object> input = bodyMap(organizationInB);
+
       // -- Act --
-      String team =
-          createdTeamId(
-              mvc.perform(
-                  post(TEAM_URI).contentType(json()).content(body(organizationInB)).with(csrf())));
+      mvc.perform(
+              post(TEAM_URI)
+                  .contentType(json())
+                  .content(objectMapper.writeValueAsString(input))
+                  .with(csrf()))
+          .andExpect(status().isBadRequest());
 
       // -- Assert --
-      assertThat(column(entityManager, "SELECT tenant_id FROM teams WHERE team_id = ?", team))
-          .containsExactly(Tenant.DEFAULT_TENANT_UUID);
-      assertThat(column(entityManager, TEAM_ORGANIZATION, team)).containsExactly((String) null);
+      assertThat(
+              column(
+                  entityManager,
+                  "SELECT team_id FROM teams WHERE team_name = ?",
+                  (String) input.get("team_name")))
+          .isEmpty();
     }
   }
 

@@ -953,10 +953,10 @@ class EndpointApiTest extends IntegrationTest {
        * inspects every SQL statement Hibernate sends to the driver, regardless of JPQL, Criteria or
        * native origin), so it fails closed the same as any other unscoped access to the table in
        * the test's own transaction, which carries no {@code TxCtx} of its own - proving nothing
-       * either way (see the activate-tenant-table skill's {@code FindingApiTest} {@code [] == []}
-       * trap, and {@code AssetGroupBackgroundIsolationTest}, whose seeding/ground-truth idiom this
-       * follows). A connection obtained straight from the {@link DataSource} bypasses Hibernate's
-       * {@code SessionFactory} entirely, so the inspector never sees it.
+       * either way (see the {@code FindingApiTest} {@code [] == []} trap, and {@code
+       * AssetGroupBackgroundIsolationTest}, whose seeding/ground-truth idiom this follows). A
+       * connection obtained straight from the {@link DataSource} bypasses Hibernate's {@code
+       * SessionFactory} entirely, so the inspector never sees it.
        */
       private boolean assetAgentJobRowStillExists(String assetAgentJobId) {
         Integer count =

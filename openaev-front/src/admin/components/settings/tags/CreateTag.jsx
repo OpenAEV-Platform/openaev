@@ -23,10 +23,10 @@ class CreateTagComponent extends Component {
   }
 
   onSubmit(data) {
-    this.props
+    return this.props
       .addTag(data)
       .then((result) => {
-        if (this.props.onCreate) {
+        if (result.result && this.props.onCreate) {
           const tagCreated = result.entities.tags[result.result];
           this.props.onCreate(tagCreated);
         }

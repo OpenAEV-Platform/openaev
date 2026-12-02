@@ -25,12 +25,10 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * {@code TenantGroupApi.createGroup} carries {@code @RequireTenantSelector}: with no selector
- * ({@code X-Tenant-Ids} or a {@code /{tenantId}} path) the write tenant is resolved from the
- * caller's memberships, same table as {@code TenantRoleApi} and the document create endpoints
- * (issues #6331 / #6332, extended to {@code groups} by this activation). A single-tenant caller
- * lands there, a multi-tenant caller with default access falls back to it, and a multi-tenant
- * caller without the default is refused with 400 rather than guessing.
+ * {@code TenantGroupApi.createGroup} takes its write tenant from the request write scope. With no
+ * selector ({@code X-Tenant-Ids} or a {@code /{tenantId}} path), a caller of one tenant writes
+ * there, and a caller of several tenants, the default one included, is refused with 400 and writes
+ * nothing: the caller names the tenant of the new row.
  *
  * <p>The row's tenant is read by raw JDBC, on the Hibernate session's own connection: {@code
  * groups} is gated by the statement inspector, so a Hibernate-level read of the same row would be
@@ -38,8 +36,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Transactional
 @WithMockUser(isAdmin = true)
-@DisplayName(
-    "TenantGroupApi.createGroup resolves the write tenant from the caller with no selector")
+@DisplayName("TenantGroupApi.createGroup writes in the write tenant of a request with no selector")
 class TenantGroupNoSelectorWriteScopeTest extends IntegrationTest {
 
   private static final String DEFAULT_TENANT = Tenant.DEFAULT_TENANT_UUID;
@@ -67,20 +64,16 @@ class TenantGroupNoSelectorWriteScopeTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("given_multiTenantCallerWithDefault_should_fallBackToDefaultTenant")
-    void given_multiTenantCallerWithDefault_should_fallBackToDefaultTenant() throws Exception {
-      // Arrange: default tenant plus one more, so the platform-wide no-context convention
-      // applies and the write falls back to the default tenant.
+    @DisplayName("given_multiTenantCallerWithDefault_should_return400AndWriteNothing")
+    void given_multiTenantCallerWithDefault_should_return400AndWriteNothing() throws Exception {
+      // Arrange: the default tenant plus one more, with no selector
       tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
       tenantHelper.createTenantWithCurrentUser("group-nosel-multi-default");
+      String name = "no-selector-" + UUID.randomUUID();
 
-      // Act
-      String id = createWithoutSelector();
-
-      // Assert
-      assertThat(rowTenant(id))
-          .as("a multi-tenant caller with default access must fall back to the default tenant")
-          .isEqualTo(DEFAULT_TENANT);
+      // Act & Assert
+      mvc.perform(createRequest(name).with(csrf())).andExpect(status().isBadRequest());
+      assertThat(groupsNamed(name)).as("a refused create writes no row").isZero();
     }
 
     @Test
@@ -96,8 +89,28 @@ class TenantGroupNoSelectorWriteScopeTest extends IntegrationTest {
   }
 
   private MockHttpServletRequestBuilder createRequest() {
-    String body = "{\"group_name\":\"no-selector-" + UUID.randomUUID() + "\"}";
+    return createRequest("no-selector-" + UUID.randomUUID());
+  }
+
+  private MockHttpServletRequestBuilder createRequest(String name) {
+    String body = "{\"group_name\":\"" + name + "\"}";
     return post(GROUP_URI).contentType(MediaType.APPLICATION_JSON).content(body);
+  }
+
+  private long groupsNamed(String name) {
+    entityManager.flush();
+    return entityManager
+        .unwrap(Session.class)
+        .doReturningWork(
+            connection -> {
+              try (PreparedStatement statement =
+                  connection.prepareStatement("SELECT count(*) FROM groups WHERE group_name = ?")) {
+                statement.setString(1, name);
+                try (ResultSet resultSet = statement.executeQuery()) {
+                  return resultSet.next() ? resultSet.getLong(1) : 0L;
+                }
+              }
+            });
   }
 
   private String createWithoutSelector() throws Exception {

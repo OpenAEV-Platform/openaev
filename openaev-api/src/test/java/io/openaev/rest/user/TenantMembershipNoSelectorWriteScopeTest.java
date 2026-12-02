@@ -41,35 +41,34 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The four handlers that write a membership row ({@code users_tenants}) on the route with no tenant
- * in the URL carry {@code @RequireTenantSelector}: player create, player upsert, user create and
- * user detach. With no {@code X-Tenant-Ids} header the annotation lets {@code
- * TxCtxArgumentResolver} pick the tenant from the caller's memberships, and what the membership row
- * then holds depends on who calls. This pins every caller shape, reading the row's {@code
- * tenant_id} from the database, the same way {@code DocumentNoSelectorWriteScopeTest} does for
- * documents:
+ * The handlers that write a membership row ({@code users_tenants}) on the route with no tenant in
+ * the URL: player create, player upsert, user create and user detach. The three creates take their
+ * tenant from the request write scope; the detach carries {@code @RequireTenantSelector}. With no
+ * {@code X-Tenant-Ids} header, what the membership row then holds depends on who calls. This pins
+ * every caller shape, reading the row's {@code tenant_id} from the database, the same way {@code
+ * DocumentNoSelectorWriteScopeTest} does for documents:
  *
  * <ul>
  *   <li>a member of one tenant, not the default one, writes in that tenant;
- *   <li>a member of the default tenant and of another writes in the default tenant;
- *   <li>a member of two tenants without the default one is refused with {@code
- *       TENANT_SELECTOR_REQUIRED}, nothing written;
+ *   <li>a member of the default tenant and of another: a create is refused with {@code
+ *       TENANT_WRITE_SCOPE}, nothing written, and the detach works in the default tenant;
+ *   <li>a member of two tenants without the default one: a create is refused with {@code
+ *       TENANT_WRITE_SCOPE}, nothing written;
  *   <li>a caller with no membership is refused with {@code TENANT_WRITE_SCOPE}, nothing written.
  * </ul>
  *
  * <p>The player update ({@code PUT /api/players/{id}}) writes no membership row but resolves its
- * write tenant the same way, to assign the organization, and is pinned for all four shapes: the
- * organization link it writes is the one of the tenant of the first two, and a refused update
- * leaves the profile of the player as it was.
+ * write tenant with {@code @RequireTenantSelector}, to assign the organization, and is pinned for
+ * all four shapes: the organization link it writes is the one of the caller's own tenant, then of
+ * the default tenant, and a refused update leaves the profile of the player unchanged.
  *
  * <p>The player delete ({@code DELETE /api/players/{id}}) and the bulk delete ({@code DELETE
- * /api/players}) resolve their write tenant the same way and are pinned for every shape of this
- * list, plus a header naming two tenants ({@code TENANT_WRITE_SCOPE}); what they remove is read
- * from the memberships left.
+ * /api/players}) resolve their write tenant with the same annotation and are pinned for every shape
+ * of this list, plus a header naming two tenants ({@code TENANT_WRITE_SCOPE}); what they remove is
+ * read from the memberships left.
  *
- * <p>Dropping the annotation from one handler turns the first two shapes of that handler into a
- * different outcome (a single-tenant caller keeps working, a two-tenant one gets a 400), so each
- * handler is pinned on its own.
+ * <p>Each handler is pinned on its own: an annotation added to a create, or dropped from the
+ * update, the detach or a delete, changes the outcome of the second shape for that handler alone.
  */
 @TestInstance(PER_CLASS)
 @Transactional
@@ -312,9 +311,8 @@ public class TenantMembershipNoSelectorWriteScopeTest extends IntegrationTest {
     @ParameterizedTest(name = "{0}")
     @EnumSource(Creator.class)
     @WithMockUser(isAdmin = true)
-    @DisplayName("A created membership lands in the default tenant")
-    void given_callerOfDefaultAndB_should_attachToTheDefaultTenant(Creator creator)
-        throws Exception {
+    @DisplayName("A create is refused and writes no membership")
+    void given_callerOfDefaultAndB_should_refuseTheCreate(Creator creator) throws Exception {
       // -- PREPARE --
       tenantIsolationHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
       tenantIsolationHelper.createTenantWithCurrentUser("noselector-default-and-b");
@@ -322,10 +320,11 @@ public class TenantMembershipNoSelectorWriteScopeTest extends IntegrationTest {
       String email = newEmail();
 
       // -- EXECUTE --
-      mvc.perform(creator.request(email)).andExpect(status().is2xxSuccessful());
-
-      // -- ASSERT --
-      assertEquals(List.of(DEFAULT_TENANT), membershipTenantsOf(email));
+      mvc.perform(creator.request(email))
+          // -- ASSERT --
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.message").value("TENANT_WRITE_SCOPE"));
+      assertEquals(List.of(), membershipTenantsOf(email));
     }
 
     @Test
@@ -409,7 +408,7 @@ public class TenantMembershipNoSelectorWriteScopeTest extends IntegrationTest {
       mvc.perform(creator.request(email))
           // -- ASSERT --
           .andExpect(status().isBadRequest())
-          .andExpect(jsonPath("$.message").value("TENANT_SELECTOR_REQUIRED"));
+          .andExpect(jsonPath("$.message").value("TENANT_WRITE_SCOPE"));
       assertEquals(List.of(), membershipTenantsOf(email));
     }
 

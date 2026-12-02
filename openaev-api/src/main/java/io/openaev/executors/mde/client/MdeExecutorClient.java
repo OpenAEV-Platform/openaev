@@ -121,10 +121,11 @@ public class MdeExecutorClient {
    * @param machineId MDE machine ID (40-char hex)
    * @param scriptName name of the script pre-uploaded to the MDE Live Response Library
    * @param encodedCommand Base64-encoded command string passed as script argument
+   * @return the id of the machine action MDE created, or {@code null} when the answer names none
    * @throws ExecutorBusyException when another session is open on the device or the rate limit is
    *     hit
    */
-  public void executeAction(
+  public String executeAction(
       @NotBlank String machineId, @NotBlank String scriptName, @NotBlank String encodedCommand) {
     try {
       // MDE allows a single Live Response session per machine. Clear any stale Pending action
@@ -151,9 +152,35 @@ public class MdeExecutorClient {
           "Dispatching MDE Live Response RunScript: machineId={}, scriptName='{}'",
           machineId,
           scriptName);
-      post(MACHINES_URI + "/" + machineId + "/runliveresponse", body);
+      return readField(post(MACHINES_URI + "/" + machineId + "/runliveresponse", body), "id");
     } catch (IOException e) {
       throw new ExecutorException(e, e.getMessage(), MDE_EXECUTOR_NAME);
+    }
+  }
+
+  /**
+   * Reads the status of a machine action: {@code Pending}, {@code InProgress}, or one of the
+   * terminal {@code Succeeded}, {@code Failed}, {@code Cancelled}, {@code TimeOut}.
+   *
+   * @return the status, or {@code null} when MDE answered without one (the caller polls again)
+   */
+  public String getMachineActionStatus(@NotBlank String actionId) {
+    try {
+      return readField(get(MACHINE_ACTIONS_URI + "/" + actionId), "status");
+    } catch (IOException e) {
+      throw new ExecutorException(e, e.getMessage(), MDE_EXECUTOR_NAME);
+    }
+  }
+
+  private String readField(String json, String field) {
+    if (json == null || json.isBlank()) {
+      return null;
+    }
+    try {
+      String value = objectMapper.readTree(json).path(field).asText(null);
+      return value == null || value.isBlank() ? null : value;
+    } catch (JsonProcessingException e) {
+      return null;
     }
   }
 

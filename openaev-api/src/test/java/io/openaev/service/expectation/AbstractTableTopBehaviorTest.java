@@ -14,6 +14,7 @@ import io.openaev.IntegrationTest;
 import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.collectors.expectations_expiration_manager.config.ExpectationsExpirationManagerConfig;
 import io.openaev.collectors.expectations_expiration_manager.service.ExpectationsExpirationManagerService;
+import io.openaev.collectors.expectations_expiration_manager.service.ExpirationManagerTenants;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.InjectExpectationRepository;
 import io.openaev.execution.ExecutableInject;
@@ -22,7 +23,6 @@ import io.openaev.integration.ComponentRequestEngine;
 import io.openaev.integration.impl.collectors.expiration_manager.ExpirationManagerIntegrationFactory;
 import io.openaev.rest.collector.service.CollectorService;
 import io.openaev.rest.exercise.form.InjectExpectationUpdateFromUIInput;
-import io.openaev.scheduler.TenantScopedJobRunner;
 import io.openaev.service.InjectExpectationService;
 import io.openaev.service.catalog_connectors.CatalogConnectorService;
 import io.openaev.service.connector_instances.ConnectorInstanceService;
@@ -40,7 +40,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.transaction.annotation.Transactional;
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -62,11 +61,9 @@ class AbstractTableTopBehaviorTest extends IntegrationTest {
   @Autowired private ConnectorInstanceService connectorInstanceService;
   @Autowired private CatalogConnectorService catalogConnectorService;
   @Autowired private HttpClientFactory httpClientFactory;
-  @Autowired private ThreadPoolTaskScheduler taskScheduler;
   @Autowired private ComponentRequestEngine componentRequestEngine;
   @Autowired private CollectorService collectorService;
-  @Autowired private ExpectationsExpirationManagerService fakeDetectorService;
-  @Autowired private TenantScopedJobRunner tenantScopedJobRunner;
+  @Autowired private ExpirationManagerTenants expirationManagerTenants;
 
   @Autowired private ArticleComposer articleComposer;
   @Autowired private ChannelComposer channelComposer;
@@ -93,12 +90,10 @@ class AbstractTableTopBehaviorTest extends IntegrationTest {
         connectorInstanceService,
         catalogConnectorService,
         httpClientFactory,
-        taskScheduler,
         componentRequestEngine,
         collectorService,
-        fakeDetectorService,
         expectationsExpirationManagerConfig,
-        tenantScopedJobRunner);
+        expirationManagerTenants);
   }
 
   @Nested

@@ -653,11 +653,16 @@ public class InjectService {
     return injectRepository.findByScenarioId(scenarioId);
   }
 
-  public List<Inject> getExecutedAndNotFinished() {
-    return this.injectRepository.findAll(
-        hasStatus(List.of(EXECUTED, ERROR, MAYBE_PREVENTED, PARTIAL, MAYBE_PARTIAL_PREVENTED))
-            .and(hasCollectingStatus(List.of(COLLECTING)))
-            .and(fromRunningSimulation()));
+  /**
+   * The executed injects of running simulations that still collect although nothing is left to
+   * collect, as id and tenant only. Cross-tenant: its caller runs it under {@code
+   * TxCtx.allTenants()}.
+   */
+  public List<InjectRepository.InjectTenantRef> findFinishedCollections() {
+    return this.injectRepository.findTenantRefsOfFinishedCollections(
+        List.of(EXECUTED, ERROR, MAYBE_PREVENTED, PARTIAL, MAYBE_PARTIAL_PREVENTED),
+        COLLECTING,
+        ExerciseStatus.RUNNING);
   }
 
   // -- ASSETS --

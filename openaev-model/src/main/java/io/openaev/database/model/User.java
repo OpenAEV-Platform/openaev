@@ -518,7 +518,7 @@ public class User implements Base {
   @JsonProperty("user_is_admin_or_bypass")
   @Schema(description = "True if the user is admin or has bypass capa")
   public boolean isAdminOrBypass() {
-    return isAdmin() || getCapabilities().contains(Capability.BYPASS);
+    return isAdmin() || hasPlatformBypass() || hasTenantBypass();
   }
 
   /**

@@ -1494,7 +1494,11 @@ class InjectImportTest extends IntegrationTest {
 
   @Nested
   @WithMockUser(
-      withCapabilities = {Capability.ACCESS_ASSESSMENT, Capability.MANAGE_ASSESSMENT},
+      withCapabilities = {
+        Capability.ACCESS_ASSESSMENT,
+        Capability.MANAGE_ASSESSMENT,
+        Capability.MANAGE_TEAMS_AND_PLAYERS
+      },
       autoJoinDefaultTenant = true)
   @DisplayName("When imported objects already exist on the destination")
   public class WhenImportedObjectsAlreadyExistOnDestination {

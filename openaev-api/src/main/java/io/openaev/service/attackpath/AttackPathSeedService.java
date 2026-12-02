@@ -54,8 +54,8 @@ import org.springframework.transaction.annotation.Transactional;
         "seed generator bypasses the inspector on purpose (ADR-003): batched raw JDBC with tenant_id"
             + " set explicitly on every row; the inspector adds no guarantee to a VALUES insert and"
             + " is ~17x slower. Admin-only, flag-gated, isolated to this service. KNOWN DEVIATION:"
-            + " the activate-tenant-table runbook forbids this annotation on a tenant-active table"
-            + " without exception. It is accepted here only because the path is provably"
+            + " TenantNonOrmAccessArchTest forbids raw JDBC on tenant tables outside an audited"
+            + " allowlist. It is accepted here only because the path is provably"
             + " insert-only, which AttackPathSeedServiceTest enforces on every build; the rule's"
             + " wording is open with its owner.")
 public class AttackPathSeedService {

@@ -1,5 +1,6 @@
 package io.openaev.xtmhub;
 
+import static io.openaev.database.model.TenantXtmHubRegistration.ORGANIZATION_NAME_MAX_LENGTH;
 import static org.apache.hc.core5.http.HttpHeaders.ACCEPT;
 import static org.apache.hc.core5.http.HttpHeaders.CONTENT_TYPE;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -48,12 +49,15 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.apache.hc.core5.util.Timeout;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
@@ -1120,7 +1124,7 @@ class XtmHubServiceTest {
       whenHubAutoRegisters(true);
 
       // When
-      xtmHubService.autoRegister(defaultTenantScope(), token);
+      xtmHubService.autoRegister(defaultTenantScope(), token, null);
 
       // Then
       JsonObject input = verifyAutoRegisterRequest(token, "platform-123");
@@ -1142,7 +1146,7 @@ class XtmHubServiceTest {
       whenHubAutoRegisters(true);
 
       // When
-      xtmHubService.autoRegister(defaultTenantScope(), token);
+      xtmHubService.autoRegister(defaultTenantScope(), token, null);
 
       // Then
       JsonObject input = verifyAutoRegisterRequest(token, "platform-123");
@@ -1165,7 +1169,7 @@ class XtmHubServiceTest {
       whenHubAutoRegisters(true);
 
       // When
-      xtmHubService.autoRegister(defaultTenantScope(), token);
+      xtmHubService.autoRegister(defaultTenantScope(), token, null);
 
       // Then
       JsonObject input = verifyAutoRegisterRequest(token, "platform-123");
@@ -1190,7 +1194,7 @@ class XtmHubServiceTest {
       whenHubAutoRegisters(true);
 
       // When
-      xtmHubService.autoRegister(defaultTenantScope(), token);
+      xtmHubService.autoRegister(defaultTenantScope(), token, null);
 
       // Then
       ArgumentCaptor<TenantXtmHubRegistration> captor =
@@ -1202,6 +1206,29 @@ class XtmHubServiceTest {
       assertThat(saved.getRegistrationDate()).isNotNull();
       assertThat(saved.getLastConnectivityCheck()).isNotNull();
       assertThat(saved.isConnectivityEmailEligible()).isTrue();
+    }
+
+    @ParameterizedTest(name = "organizationName #{index}")
+    @MethodSource("io.openaev.xtmhub.XtmHubServiceTest#organizationNames")
+    @DisplayName(
+        "Should store the name of the XTM Hub organization sent on auto-register, truncated to the"
+            + " column length")
+    void given_organizationName_should_storeIt(String given, String stored) {
+      // Arrange
+      mockSettings.setPlatformLicense(new License());
+      mockSettings.setPlatformId("platform-123");
+      when(platformSettingsService.findSettings()).thenReturn(mockSettings);
+      when(userService.globalCount()).thenReturn(1L);
+      whenHubAutoRegisters(true);
+
+      // Act
+      xtmHubService.autoRegister(defaultTenantScope(), "valid-token", given);
+
+      // Assert
+      ArgumentCaptor<TenantXtmHubRegistration> captor =
+          ArgumentCaptor.forClass(TenantXtmHubRegistration.class);
+      verify(tenantXtmHubRegistrationRepository).save(captor.capture());
+      assertThat(captor.getValue().getOrganizationName()).isEqualTo(stored);
     }
 
     @Test
@@ -1225,7 +1252,7 @@ class XtmHubServiceTest {
       whenHubAutoRegisters(true);
 
       // When
-      xtmHubService.autoRegister(defaultTenantScope(), token);
+      xtmHubService.autoRegister(defaultTenantScope(), token, null);
 
       // Then
       JsonObject input = verifyAutoRegisterRequest(token, "platform-123");
@@ -1260,7 +1287,7 @@ class XtmHubServiceTest {
       ResponseStatusException exception =
           assertThrows(
               ResponseStatusException.class,
-              () -> xtmHubService.autoRegister(defaultTenantScope(), token));
+              () -> xtmHubService.autoRegister(defaultTenantScope(), token, null));
 
       // Then
       assertEquals(HttpStatus.BAD_GATEWAY, exception.getStatusCode());
@@ -1269,6 +1296,15 @@ class XtmHubServiceTest {
 
       verify(tenantXtmHubRegistrationRepository, never()).save(any(TenantXtmHubRegistration.class));
     }
+  }
+
+  /** An organization name from the hub, and the value stored for it. */
+  static Stream<Arguments> organizationNames() {
+    String longest = "a".repeat(ORGANIZATION_NAME_MAX_LENGTH);
+    return Stream.of(
+        Arguments.of("Filigran Workspace", "Filigran Workspace"),
+        Arguments.of(longest, longest),
+        Arguments.of(longest + "b", longest));
   }
 
   @Nested
@@ -1290,7 +1326,7 @@ class XtmHubServiceTest {
       when(tenantXtmHubRegistrationRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
       // When
-      xtmHubService.register(defaultTenantScope(), token);
+      xtmHubService.register(defaultTenantScope(), token, null);
 
       // Then
       ArgumentCaptor<TenantXtmHubRegistration> captor =
@@ -1314,7 +1350,7 @@ class XtmHubServiceTest {
       when(tenantXtmHubRegistrationRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
       // When
-      xtmHubService.register(defaultTenantScope(), token);
+      xtmHubService.register(defaultTenantScope(), token, null);
 
       // Then
       ArgumentCaptor<TenantXtmHubRegistration> captor =
@@ -1338,13 +1374,36 @@ class XtmHubServiceTest {
       when(tenantXtmHubRegistrationRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
       // When
-      xtmHubService.register(defaultTenantScope(), token);
+      xtmHubService.register(defaultTenantScope(), token, null);
 
       // Then
       ArgumentCaptor<TenantXtmHubRegistration> captor =
           ArgumentCaptor.forClass(TenantXtmHubRegistration.class);
       verify(tenantXtmHubRegistrationRepository).save(captor.capture());
       assertThat(captor.getValue().getRegistrationUserName()).isEqualTo("blank@example.com");
+    }
+
+    @ParameterizedTest(name = "organizationName #{index}")
+    @MethodSource("io.openaev.xtmhub.XtmHubServiceTest#organizationNames")
+    @DisplayName(
+        "Should store the name of the XTM Hub organization the platform is registered in, truncated"
+            + " to the column length")
+    void given_organizationName_should_storeIt(String given, String stored) {
+      // Arrange
+      User user = new User();
+      user.setId("user-123");
+      user.setEmail("john.doe@example.com");
+      when(userService.currentUser()).thenReturn(user);
+      when(tenantXtmHubRegistrationRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+      // Act
+      xtmHubService.register(defaultTenantScope(), "valid-token", given);
+
+      // Assert
+      ArgumentCaptor<TenantXtmHubRegistration> captor =
+          ArgumentCaptor.forClass(TenantXtmHubRegistration.class);
+      verify(tenantXtmHubRegistrationRepository).save(captor.capture());
+      assertThat(captor.getValue().getOrganizationName()).isEqualTo(stored);
     }
   }
 
@@ -2298,6 +2357,141 @@ class XtmHubServiceTest {
           .satisfies(query -> assertThat(query).contains("tenantId status commercialModel"));
       assertThat(saasReg.getCommercialModel()).isEqualTo(XtmHubCommercialModel.SAAS);
       assertThat(otherReg.getCommercialModel()).isEqualTo(XtmHubCommercialModel.OTHER);
+    }
+  }
+
+  @Nested
+  @DisplayName("organizationName")
+  class OrganizationName {
+
+    private void givenDefaultTenantRegistration(String storedOrganizationName) {
+      TenantXtmHubRegistration registration =
+          buildRegistration(Tenant.DEFAULT_TENANT_UUID, "valid-token", now.minusHours(1));
+      registration.setOrganizationName(storedOrganizationName);
+      when(tenantXtmHubRegistrationRepository.findByTenantId(any()))
+          .thenReturn(Optional.of(registration));
+      when(tenantXtmHubRegistrationRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+      mockSettings.setPlatformId("platform-123");
+      mockSettings.setPlatformVersion("1.0.0");
+      when(platformSettingsService.findSettings()).thenReturn(mockSettings);
+    }
+
+    /** Stubs MockServer with a single-tenant refresh answer carrying a raw organizationName. */
+    private void whenHubReturnsOrganizationName(String organizationNameJson) {
+      mockServer
+          .when(request().withMethod("POST").withPath(GRAPHQL_PATH))
+          .respond(
+              response()
+                  .withStatusCode(200)
+                  .withHeader(CONTENT_TYPE, APPLICATION_JSON_VALUE)
+                  .withBody(
+                      "{\"data\":{\"refreshPlatformRegistrationConnectivityStatusSingleTenant\":{\"status\":\"active\",\"organizationName\":%s}}}"
+                          .formatted(organizationNameJson)));
+    }
+
+    private List<String> recordedRefreshQueries() {
+      return Arrays.stream(
+              mockServer.retrieveRecordedRequests(
+                  request().withMethod("POST").withPath(GRAPHQL_PATH)))
+          .map(
+              recorded ->
+                  JsonParser.parseString(recorded.getBodyAsString())
+                      .getAsJsonObject()
+                      .get("query")
+                      .getAsString())
+          .toList();
+    }
+
+    @ParameterizedTest(name = "organizationName #{index}")
+    @MethodSource("io.openaev.xtmhub.XtmHubServiceTest#organizationNames")
+    @DisplayName(
+        "Should store the organization name returned by the single-tenant refresh, truncated to the"
+            + " column length")
+    void given_hubReturnsOrganizationName_should_storeIt(String returned, String stored) {
+      // Arrange
+      givenDefaultTenantRegistration("Old Workspace");
+      whenHubReturnsOrganizationName("\"%s\"".formatted(returned));
+
+      // Act
+      TenantXtmHubRegistration result = xtmHubService.refreshConnectivity(defaultTenantScope());
+
+      // Assert
+      assertThat(recordedRefreshQueries())
+          .singleElement()
+          .satisfies(query -> assertThat(query).contains("organizationName"));
+      assertThat(result.getOrganizationName()).isEqualTo(stored);
+    }
+
+    @ParameterizedTest(name = "organizationName: {0}")
+    @ValueSource(strings = {"null", "\"\"", "\" \""})
+    @DisplayName("Should keep the stored organization name when the hub returns none")
+    void given_hubReturnsNoOrganizationName_should_keepStoredOne(String organizationNameJson) {
+      // Arrange
+      givenDefaultTenantRegistration("Filigran Workspace");
+      whenHubReturnsOrganizationName(organizationNameJson);
+
+      // Act
+      TenantXtmHubRegistration result = xtmHubService.refreshConnectivity(defaultTenantScope());
+
+      // Assert
+      assertThat(result.getOrganizationName()).isEqualTo("Filigran Workspace");
+    }
+
+    @Test
+    @DisplayName("Should keep the stored organization name when the hub is unreachable")
+    void given_hubUnreachable_should_keepStoredOrganizationName() {
+      // Arrange
+      givenDefaultTenantRegistration("Filigran Workspace");
+      mockServer
+          .when(request().withMethod("POST").withPath(GRAPHQL_PATH))
+          .respond(response().withStatusCode(502));
+
+      // Act
+      TenantXtmHubRegistration result = xtmHubService.refreshConnectivity(defaultTenantScope());
+
+      // Assert
+      assertThat(result.getOrganizationName()).isEqualTo("Filigran Workspace");
+      assertThat(result.getRegistrationStatus())
+          .isEqualTo(XtmHubRegistrationStatus.LOST_CONNECTIVITY);
+    }
+
+    @Test
+    @DisplayName("Should store the organization name of each tenant on the all-tenants refresh")
+    void given_allTenantsRefresh_should_storeEachOrganizationName() {
+      // Arrange
+      TenantXtmHubRegistration firstReg =
+          buildRegistration("tenant-first", "token-1", now.minusHours(1));
+      TenantXtmHubRegistration secondReg =
+          buildRegistration("tenant-second", "token-2", now.minusHours(1));
+      when(tenantXtmHubRegistrationRepository.findAllByTenantNotDeleted())
+          .thenReturn(List.of(firstReg, secondReg));
+      when(tenantXtmHubRegistrationRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+      mockSettings.setPlatformId("platform-123");
+      mockSettings.setPlatformVersion("1.0.0");
+      when(platformSettingsService.findSettings()).thenReturn(mockSettings);
+      mockServer
+          .when(request().withMethod("POST").withPath(GRAPHQL_PATH))
+          .respond(
+              response()
+                  .withStatusCode(200)
+                  .withHeader(CONTENT_TYPE, APPLICATION_JSON_VALUE)
+                  .withBody(
+                      "{\"data\":{\"refreshPlatformRegistrationConnectivityStatusAllTenants\":{\"statuses\":["
+                          + "{\"tenantId\":\"tenant-first\",\"status\":\"active\",\"organizationName\":\"First Workspace\"},"
+                          + "{\"tenantId\":\"tenant-second\",\"status\":\"active\",\"organizationName\":\"Second Workspace\"}"
+                          + "]}}}"));
+
+      // Act
+      xtmHubService.refreshConnectivityAllTenants();
+
+      // Assert
+      assertThat(recordedRefreshQueries())
+          .singleElement()
+          .satisfies(
+              query ->
+                  assertThat(query).contains("tenantId status commercialModel organizationName"));
+      assertThat(firstReg.getOrganizationName()).isEqualTo("First Workspace");
+      assertThat(secondReg.getOrganizationName()).isEqualTo("Second Workspace");
     }
   }
 }

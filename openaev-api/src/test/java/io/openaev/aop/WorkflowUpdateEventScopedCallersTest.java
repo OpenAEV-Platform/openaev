@@ -16,6 +16,7 @@ import io.openaev.IntegrationTest;
 import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.collectors.expectations_expiration_manager.config.ExpectationsExpirationManagerConfig;
 import io.openaev.collectors.expectations_expiration_manager.service.ExpectationsExpirationManagerService;
+import io.openaev.collectors.expectations_expiration_manager.service.ExpirationManagerTenants;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Agent;
@@ -28,7 +29,6 @@ import io.openaev.integration.ComponentRequestEngine;
 import io.openaev.integration.impl.collectors.expiration_manager.ExpirationManagerIntegrationFactory;
 import io.openaev.rest.collector.service.CollectorService;
 import io.openaev.rest.inject.form.InjectExpectationUpdateFromCollectorInput;
-import io.openaev.scheduler.TenantScopedJobRunner;
 import io.openaev.service.catalog_connectors.CatalogConnectorService;
 import io.openaev.service.chaining.QueueChainingService;
 import io.openaev.service.connector_instances.ConnectorInstanceService;
@@ -58,7 +58,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -91,12 +90,10 @@ class WorkflowUpdateEventScopedCallersTest extends IntegrationTest {
   @Autowired private ExpectationsExpirationManagerService expectationsExpirationManagerService;
   @Autowired private ConnectorInstanceService connectorInstanceService;
   @Autowired private CatalogConnectorService catalogConnectorService;
-  @Autowired private TenantScopedJobRunner tenantScopedJobRunner;
+  @Autowired private ExpirationManagerTenants expirationManagerTenants;
   @Autowired private HttpClientFactory httpClientFactory;
-  @Autowired private ThreadPoolTaskScheduler taskScheduler;
   @Autowired private ComponentRequestEngine componentRequestEngine;
   @Autowired private CollectorService collectorService;
-  @Autowired private ExpectationsExpirationManagerService fakeDetectorService;
   @Autowired private ExpectationsExpirationManagerConfig expectationsExpirationManagerConfig;
   @Autowired private ExerciseComposer exerciseComposer;
   @Autowired private InjectComposer injectComposer;
@@ -143,12 +140,10 @@ class WorkflowUpdateEventScopedCallersTest extends IntegrationTest {
         connectorInstanceService,
         catalogConnectorService,
         httpClientFactory,
-        taskScheduler,
         componentRequestEngine,
         collectorService,
-        fakeDetectorService,
         expectationsExpirationManagerConfig,
-        tenantScopedJobRunner);
+        expirationManagerTenants);
   }
 
   @Nested

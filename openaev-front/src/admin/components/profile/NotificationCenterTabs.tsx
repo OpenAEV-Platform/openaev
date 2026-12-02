@@ -1,5 +1,5 @@
+import { Tabs, TabsList, TabsTrigger } from '@filigran/design-system';
 import { AlarmOnOutlined, NotificationsOutlined } from '@mui/icons-material';
-import { Tab, Tabs } from '@mui/material';
 import { Link } from 'react-router';
 
 import { useFormatter } from '../../../components/i18n';
@@ -15,50 +15,21 @@ const NotificationCenterTabs = ({ current }: Props) => {
   const { t } = useFormatter();
 
   return (
-    <Tabs
-      aria-label={t('Notification center')}
-      value={current}
-      sx={{
-        borderBottom: 1,
-        borderColor: 'divider',
-        marginBottom: 2,
-      }}
-    >
-      <Tab
-        component={Link}
-        to="/admin/profile/notifications"
-        value="alerts"
-        label={t('Alerts')}
-        icon={<NotificationsOutlined fontSize="small" />}
-        iconPosition="start"
-        // The theme forces `display: inline-block` + lowercase on MuiTab for
-        // its `::first-letter` trick; restore the flex row so the icon and
-        // label align, and keep the already-capitalised label verbatim.
-        sx={{
-          display: 'flex',
-          flexDirection: 'row',
-          alignItems: 'center',
-          textTransform: 'none',
-          minHeight: 48,
-          fontSize: 13,
-        }}
-      />
-      <Tab
-        component={Link}
-        to="/admin/profile/triggers"
-        value="triggers"
-        label={t('Triggers')}
-        icon={<AlarmOnOutlined fontSize="small" />}
-        iconPosition="start"
-        sx={{
-          display: 'flex',
-          flexDirection: 'row',
-          alignItems: 'center',
-          textTransform: 'none',
-          minHeight: 48,
-          fontSize: 13,
-        }}
-      />
+    <Tabs value={current} panels="external" style={{ marginBottom: 16 }}>
+      <TabsList aria-label={t('Notification center')}>
+        <TabsTrigger value="alerts" asChild>
+          <Link to="/admin/profile/notifications" aria-current={current === 'alerts' ? 'page' : undefined}>
+            <NotificationsOutlined fontSize="small" />
+            {t('Alerts')}
+          </Link>
+        </TabsTrigger>
+        <TabsTrigger value="triggers" asChild>
+          <Link to="/admin/profile/triggers" aria-current={current === 'triggers' ? 'page' : undefined}>
+            <AlarmOnOutlined fontSize="small" />
+            {t('Triggers')}
+          </Link>
+        </TabsTrigger>
+      </TabsList>
     </Tabs>
   );
 };

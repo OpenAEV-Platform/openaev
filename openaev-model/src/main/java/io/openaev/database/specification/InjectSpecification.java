@@ -3,7 +3,6 @@ package io.openaev.database.specification;
 import static io.openaev.database.model.ExerciseStatus.RUNNING;
 
 import io.openaev.database.model.BaseInjectExpectation;
-import io.openaev.database.model.CollectExecutionStatus;
 import io.openaev.database.model.ExecutionStatus;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.TableTopInjectExpectation;
@@ -24,7 +23,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
 import org.apache.commons.lang3.StringUtils;
@@ -38,10 +36,6 @@ public class InjectSpecification {
 
   public static Specification<Inject> fromSimulation(String simulationId) {
     return (root, query, cb) -> cb.equal(root.get("exercise").get("id"), simulationId);
-  }
-
-  public static Specification<Inject> fromRunningSimulation() {
-    return (root, query, cb) -> cb.equal(root.get("exercise").get("status"), RUNNING);
   }
 
   public static Specification<Inject> fromScenario(String scenarioId) {
@@ -146,14 +140,6 @@ public class InjectSpecification {
               cb.isNull(root.get("exercise")),
               cb.not(root.get("exercise").get("id").in(chainingSimIds))));
     };
-  }
-
-  public static Specification<Inject> hasStatus(List<ExecutionStatus> statuses) {
-    return (root, query, cb) -> root.get("status").get("name").in(statuses);
-  }
-
-  public static Specification<Inject> hasCollectingStatus(List<CollectExecutionStatus> statuses) {
-    return (root, query, cb) -> root.get("collectExecutionStatus").in(statuses);
   }
 
   // -- CONTRACT --

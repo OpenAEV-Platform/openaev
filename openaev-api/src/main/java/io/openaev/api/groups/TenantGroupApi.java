@@ -50,7 +50,7 @@ public class TenantGroupApi extends RestBehavior {
   @Transactional
   @AccessControl(actionPerformed = Action.CREATE, resourceType = ResourceType.USER_GROUP)
   public TenantGroupOutput createGroup(
-      @RequireTenantSelector TxCtx ctx, @Valid @RequestBody TenantGroupCreateInput input) {
+      TxCtx ctx, @Valid @RequestBody TenantGroupCreateInput input) {
     return toOutput(
         tenantGroupService.createGroup(writeScopeResolver.tenantForWrite(ctx, null), input));
   }

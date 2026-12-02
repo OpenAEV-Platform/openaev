@@ -2,6 +2,7 @@ package io.openaev.rest.exercise.service;
 
 import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
 import io.openaev.api.url_access_token.UrlAccessTokenService;
 import io.openaev.config.cache.LicenseCacheManager;
@@ -99,6 +100,7 @@ class ExerciseServiceTest extends IntegrationTest {
   @Mock private io.openaev.healthcheck.utils.HealthCheckUtils healthCheckUtils;
   @Mock private UrlAccessTokenService urlAccessTokenService;
   @Mock private ApplicationEventPublisher eventPublisher;
+  @Autowired private ObjectMapper mapper;
 
   @Mock private InjectExpectationMapper injectExpectationMapper;
   @Mock private AttackPathExecutionIngestionService attackPathExecutionService;
@@ -150,6 +152,7 @@ class ExerciseServiceTest extends IntegrationTest {
         fileService,
         healthCheckUtils,
         eventPublisher,
+        mapper,
         autonomousRunRepository,
         permissionServiceProvider);
 

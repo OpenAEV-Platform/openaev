@@ -34,10 +34,16 @@ public class Finding implements TenantBase {
   // No Hibernate @Filter is declared: reads are scoped by TenantStatementInspector from
   // app.current_tenants, and a filter would add a second tenant predicate to the rewritten query.
   //
-  // No entity listener stamps the tenant: an unattributed write is a NOT NULL violation on
-  // findings.tenant_id. Both production create paths resolve the tenant explicitly from the inject
-  // that produced the finding: FindingService.createFindings stamps it, and FindingWriter receives
-  // it as a required argument and refuses a blank one.
+  // TenantBaseListener is KEPT for now, the same deliberate departure from the runbook that assets
+  // took (#7844 removes it for both). It only stamps tenant_id on write and never filters a read,
+  // so keeping it costs no isolation.
+  //
+  // It is redundant rather than load-bearing: the production create path,
+  // FindingRecordingService, stamps the tenant of the transaction scope and refuses a scope that
+  // names anything but one tenant. What #7844 still has to prepare is the test ground: test sites
+  // persist a Finding straight through a repository, and neither FindingFixture nor FindingComposer
+  // stamps a
+  // tenant, so they all lean on this listener today.
 
   @Id
   @Column(name = "finding_id", updatable = false, nullable = false)
@@ -110,12 +116,14 @@ public class Finding implements TenantBase {
   @JsonIgnore
   private FindingLocation location;
 
+  @Queryable(filterable = true, sortable = true, label = "first seen")
   @Column(name = "finding_first_seen")
-  @JsonIgnore
+  @JsonProperty("finding_first_seen")
   private Instant firstSeen;
 
+  @Queryable(filterable = true, sortable = true, label = "last seen")
   @Column(name = "finding_last_seen")
-  @JsonIgnore
+  @JsonProperty("finding_last_seen")
   private Instant lastSeen;
 
   // -- LIFECYCLE --

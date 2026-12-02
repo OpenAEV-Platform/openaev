@@ -1,0 +1,124 @@
+# Size class of every table a Java migration rewrites, read by DataMigrationWalPacingArchTest.
+#
+# Format: <table> | growing|bounded | <why>
+#   growing  the table gains rows with the use of the platform: a simulation run, an execution, an
+#            agent report, a sign-in. A migration that rewrites it walks it in batches per ADR-023 and
+#            paces its WAL with WalLagPacer (migration.instructions.md rule 5).
+#   bounded  the table holds configuration or authored content: its size follows what people write
+#            and stays in the thousands. The bound is the reason.
+#
+# A statement on a table missing from this file fails the guard: say in which class the table is.
+
+injects | growing | one row or more per inject run, expectation or trace: grows with every simulation and atomic test
+injects_statuses | growing | one row or more per inject run, expectation or trace: grows with every simulation and atomic test
+injects_expectations | growing | one row or more per inject run, expectation or trace: grows with every simulation and atomic test
+injects_expectations_signatures | growing | one row or more per inject run, expectation or trace: grows with every simulation and atomic test
+injects_expectations_traces | growing | one row or more per inject run, expectation or trace: grows with every simulation and atomic test
+inject_expectation_results | growing | one row or more per inject run, expectation or trace: grows with every simulation and atomic test
+injects_tests_statuses | growing | one row or more per inject run, expectation or trace: grows with every simulation and atomic test
+dryinjects | growing | one row or more per inject run, expectation or trace: grows with every simulation and atomic test
+dryinjects_statuses | growing | one row or more per inject run, expectation or trace: grows with every simulation and atomic test
+injects_assets | growing | one row or more per inject run, expectation or trace: grows with every simulation and atomic test
+injects_dependencies | growing | one row or more per inject run, expectation or trace: grows with every simulation and atomic test
+execution_traces | growing | one row or more per inject run, expectation or trace: grows with every simulation and atomic test
+findings | growing | one row per detection or per occurrence: grows with every execution that produces results
+finding_occurrences | growing | one row per detection or per occurrence: grows with every execution that produces results
+phishing_results | growing | one row per detection or per occurrence: grows with every execution that produces results
+assets | growing | one row per endpoint, agent or agent job: grows with the fleet and its upgrade jobs
+agents | growing | one row per endpoint, agent or agent job: grows with the fleet and its upgrade jobs
+asset_agent_jobs | growing | one row per endpoint, agent or agent job: grows with the fleet and its upgrade jobs
+asset_groups_assets | growing | one row per endpoint, agent or agent job: grows with the fleet and its upgrade jobs
+assets_tags | growing | one row per endpoint, agent or agent job: grows with the fleet and its upgrade jobs
+exercises | growing | one row per simulation run or per simulation membership: grows with every run
+exercises_teams | growing | one row per simulation run or per simulation membership: grows with every run
+exercises_teams_users | growing | one row per simulation run or per simulation membership: grows with every run
+logs | growing | one row per simulation run or per simulation membership: grows with every run
+comchecks | growing | one row per simulation run or per simulation membership: grows with every run
+challenge_attempts | growing | one row per simulation run or per simulation membership: grows with every run
+grants | growing | one row per resource and group: grows with every simulation, scenario and payload shared
+workflows | growing | chaining runtime state, one set of rows per inject run
+workflow_states | growing | chaining runtime state, one set of rows per inject run
+steps | growing | chaining runtime state, one set of rows per inject run
+steps_delay_queue | growing | chaining runtime state, one set of rows per inject run
+conditions | growing | chaining runtime state, one set of rows per inject run
+autonomous_events | growing | chaining runtime state, one set of rows per inject run
+security_coverages | growing | one row per coverage import or per send: grows with use
+security_coverage_send_job | growing | one row per coverage import or per send: grows with use
+spring_session | growing | one row per login session: grows with every sign-in
+injectors_contracts | bounded | catalog of injector contracts and their links: thousands of rows, loaded from the injectors
+injectors_contracts_domains | bounded | catalog of injector contracts and their links: thousands of rows, loaded from the injectors
+injectors_contracts_vulnerabilities | bounded | catalog of injector contracts and their links: thousands of rows, loaded from the injectors
+injectors_contracts_attack_patterns | bounded | catalog of injector contracts and their links: thousands of rows, loaded from the injectors
+injectors_injector_contracts | bounded | catalog of injector contracts and their links: thousands of rows, loaded from the injectors
+injector_contract_tags | bounded | catalog of injector contracts and their links: thousands of rows, loaded from the injectors
+inject_importers | bounded | catalog of injector contracts and their links: thousands of rows, loaded from the injectors
+injectors | bounded | catalog of injector contracts and their links: thousands of rows, loaded from the injectors
+executors | bounded | catalog of injector contracts and their links: thousands of rows, loaded from the injectors
+collectors | bounded | catalog of injector contracts and their links: thousands of rows, loaded from the injectors
+collector_types | bounded | catalog of injector contracts and their links: thousands of rows, loaded from the injectors
+catalog_items | bounded | catalog of injector contracts and their links: thousands of rows, loaded from the injectors
+catalog_connectors | bounded | catalog of injector contracts and their links: thousands of rows, loaded from the injectors
+catalog_connectors_configuration | bounded | catalog of injector contracts and their links: thousands of rows, loaded from the injectors
+connector_instance_configurations | bounded | catalog of injector contracts and their links: thousands of rows, loaded from the injectors
+payloads | bounded | payload catalog and its identities: thousands of rows, authored or imported by hand
+payload_identities | bounded | payload catalog and its identities: thousands of rows, authored or imported by hand
+payloads_domains | bounded | payload catalog and its identities: thousands of rows, authored or imported by hand
+detection_remediations | bounded | payload catalog and its identities: thousands of rows, authored or imported by hand
+output_parsers | bounded | payload catalog and its identities: thousands of rows, authored or imported by hand
+regex_groups | bounded | payload catalog and its identities: thousands of rows, authored or imported by hand
+rule_attributes | bounded | payload catalog and its identities: thousands of rows, authored or imported by hand
+mitigations | bounded | payload catalog and its identities: thousands of rows, authored or imported by hand
+datapacks | bounded | payload catalog and its identities: thousands of rows, authored or imported by hand
+roles_capabilities | bounded | reference data: roles, attack patterns, domains and other taxonomies, a few thousand rows at most
+attack_patterns | bounded | reference data: roles, attack patterns, domains and other taxonomies, a few thousand rows at most
+attack_patterns_kill_chain_phases | bounded | reference data: roles, attack patterns, domains and other taxonomies, a few thousand rows at most
+kill_chain_phases | bounded | reference data: roles, attack patterns, domains and other taxonomies, a few thousand rows at most
+domains | bounded | reference data: roles, attack patterns, domains and other taxonomies, a few thousand rows at most
+marking_definitions | bounded | reference data: roles, attack patterns, domains and other taxonomies, a few thousand rows at most
+tags | bounded | reference data: roles, attack patterns, domains and other taxonomies, a few thousand rows at most
+tag_rules | bounded | reference data: roles, attack patterns, domains and other taxonomies, a few thousand rows at most
+groups_default_grants | bounded | reference data: roles, attack patterns, domains and other taxonomies, a few thousand rows at most
+parameters | bounded | settings and indexing cursors: one row per setting or per indexed model and tenant
+tenant_settings | bounded | settings and indexing cursors: one row per setting or per indexed model and tenant
+tenant_xtmhub_registrations | bounded | settings and indexing cursors: one row per setting or per indexed model and tenant
+indexing_status | bounded | settings and indexing cursors: one row per setting or per indexed model and tenant
+migrations | bounded | settings and indexing cursors: one row per setting or per indexed model and tenant
+widgets | bounded | dashboards and widgets authored by users: hundreds per tenant
+custom_dashboards | bounded | dashboards and widgets authored by users: hundreds per tenant
+custom_dashboards_parameters | bounded | dashboards and widgets authored by users: hundreds per tenant
+users | bounded | users, organizations and their links: bounded by the people of the tenants
+users_organizations | bounded | users, organizations and their links: bounded by the people of the tenants
+users_teams | bounded | users, organizations and their links: bounded by the people of the tenants
+users_tenants | bounded | users, organizations and their links: bounded by the people of the tenants
+organizations | bounded | users, organizations and their links: bounded by the people of the tenants
+tokens | bounded | users, organizations and their links: bounded by the people of the tenants
+teams | growing | contextual teams created for each simulation: grows with every simulation
+notifiers | bounded | notification configuration authored by users
+notification_triggers | bounded | notification configuration authored by users
+notification_triggers_notifiers | bounded | notification configuration authored by users
+notification_rules | bounded | notification configuration authored by users
+scenarios | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
+scenarios_teams_users | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
+subaudiences | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
+articles | growing | copied into every simulation: grows with every simulation
+channels | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
+challenges | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
+challenges_flags | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
+objectives | growing | copied into every simulation: grows with every simulation
+evaluations | growing | one row per evaluation of the objectives of a simulation: grows with every simulation
+outcomes | growing | linked to inject outcomes: grows with the injects run
+variables | growing | copied into every simulation: grows with every simulation
+documents | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
+reports | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
+reportings | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
+lessons_templates | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
+lessons_template_questions | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
+lessons_template_categories | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
+lessons_questions | growing | copied into every simulation: grows with every simulation
+lessons_categories | growing | copied into every simulation: grows with every simulation
+lessons_answers | growing | one row per player, question and simulation: grows with every simulation
+import_mappers | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
+asset_groups | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
+workflow_scope_rules | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
+tmp_sc_duplicates | bounded | temporary table of the duplicates a migration removes, no more rows than the duplicates
+tmp_kcp_duplicates | bounded | temporary table of the duplicates a migration removes, no more rows than the duplicates
