@@ -26,6 +26,7 @@ import io.openaev.service.AgentService;
 import io.openaev.service.AssetGroupService;
 import io.openaev.service.EndpointService;
 import io.openaev.service.connector_instances.ConnectorInstanceService;
+import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -185,6 +186,13 @@ public class MdeExecutorIntegration extends Integration {
     timers.clear();
     if (mdeExecutorContextService != null) {
       mdeExecutorContextService.shutdown();
+    }
+    if (client != null) {
+      try {
+        client.close();
+      } catch (IOException e) {
+        log.warn("Could not close the MDE HTTP client: {}", e.getMessage());
+      }
     }
   }
 }

@@ -3,7 +3,6 @@ package io.openaev.executors.mde.client;
 import static io.openaev.executors.utils.EdrHttpUtils.EDR_LOGGED_BODY_LIMIT;
 import static io.openaev.executors.utils.EdrHttpUtils.EDR_QUERY_TIMEOUT;
 import static io.openaev.executors.utils.EdrHttpUtils.EDR_SEND_TIMEOUT;
-import static io.openaev.executors.utils.EdrHttpUtils.edrHttpClient;
 import static io.openaev.executors.utils.EdrHttpUtils.failOnErrorStatus;
 import static io.openaev.executors.utils.EdrHttpUtils.failOnLoginError;
 import static io.openaev.integration.impl.executors.mde.MdeExecutorIntegration.MDE_EXECUTOR_NAME;
@@ -14,6 +13,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.annotations.VisibleForTesting;
 import io.openaev.authorisation.HttpClientFactory;
+import io.openaev.executors.edr.EdrHttpClient;
 import io.openaev.executors.exception.ExecutorBusyException;
 import io.openaev.executors.exception.ExecutorException;
 import io.openaev.executors.exception.ExecutorRefusedException;
@@ -26,6 +26,7 @@ import io.openaev.executors.mde.model.MdeMachineAction;
 import io.openaev.executors.mde.model.MdeMachineActionListResponse;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import java.io.Closeable;
 import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -38,13 +39,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.hc.client5.http.ClientProtocolException;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
 import org.apache.hc.client5.http.classic.methods.HttpPost;
 import org.apache.hc.client5.http.entity.UrlEncodedFormEntity;
-import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.core5.http.NameValuePair;
 import org.apache.hc.core5.http.io.entity.EntityUtils;
 import org.apache.hc.core5.http.io.entity.StringEntity;
@@ -52,10 +51,9 @@ import org.apache.hc.core5.http.message.BasicNameValuePair;
 import org.apache.hc.core5.util.Timeout;
 import org.springframework.stereotype.Service;
 
-@RequiredArgsConstructor
 @Service
 @Slf4j
-public class MdeExecutorClient {
+public class MdeExecutorClient implements Closeable {
 
   /** MDE token validity is 1 hour; refresh 5 minutes before expiry. */
   private static final int AUTH_REFRESH_BEFORE_EXPIRY_SECONDS = 300;
@@ -77,10 +75,20 @@ public class MdeExecutorClient {
 
   private final MdeExecutorConfig config;
   private final ObjectMapper objectMapper = new ObjectMapper();
-  private final HttpClientFactory httpClientFactory;
+  private final EdrHttpClient http;
 
   private volatile Instant tokenExpiresAt = Instant.EPOCH;
   private volatile String token;
+
+  public MdeExecutorClient(MdeExecutorConfig config, HttpClientFactory httpClientFactory) {
+    this.config = config;
+    this.http = new EdrHttpClient(httpClientFactory);
+  }
+
+  @Override
+  public void close() throws IOException {
+    http.close();
+  }
 
   // -- PUBLIC API --
 
@@ -348,12 +356,13 @@ public class MdeExecutorClient {
 
   private String get(@NotBlank final String uri, Timeout timeout) throws IOException {
     ensureValidToken();
-    try (CloseableHttpClient httpClient = edrHttpClient(httpClientFactory, timeout)) {
+    try {
       HttpGet httpGet = new HttpGet(config.getApiUrl() + uri);
       httpGet.addHeader("Authorization", "Bearer " + token);
       httpGet.addHeader("Accept", "application/json");
-      return httpClient.execute(
+      return http.execute(
           httpGet,
+          timeout,
           response -> {
             int code = response.getCode();
             String respBody =
@@ -382,13 +391,14 @@ public class MdeExecutorClient {
       @NotBlank final String uri, @NotNull final Map<String, Object> body, Timeout timeout)
       throws IOException {
     ensureValidToken();
-    try (CloseableHttpClient httpClient = edrHttpClient(httpClientFactory, timeout)) {
+    try {
       HttpPost httpPost = new HttpPost(config.getApiUrl() + uri);
       httpPost.addHeader("Authorization", "Bearer " + token);
       httpPost.addHeader("Content-Type", "application/json");
       httpPost.setEntity(new StringEntity(objectMapper.writeValueAsString(body)));
-      return httpClient.execute(
+      return http.execute(
           httpPost,
+          timeout,
           response -> {
             int code = response.getCode();
             String respBody =
@@ -444,7 +454,7 @@ public class MdeExecutorClient {
 
   private void authenticate() throws IOException {
     String tokenUrl = config.getAuthUrl() + "/" + config.getAzureTenantId() + "/oauth2/v2.0/token";
-    try (CloseableHttpClient httpClient = edrHttpClient(httpClientFactory, EDR_SEND_TIMEOUT)) {
+    try {
       HttpPost httpPost = new HttpPost(tokenUrl);
       httpPost.addHeader("Content-Type", "application/x-www-form-urlencoded");
       List<NameValuePair> params = new ArrayList<>();
@@ -455,8 +465,9 @@ public class MdeExecutorClient {
       params.add(new BasicNameValuePair("grant_type", "client_credentials"));
       httpPost.setEntity(new UrlEncodedFormEntity(params));
       String jsonResponse =
-          httpClient.execute(
+          http.execute(
               httpPost,
+              EDR_SEND_TIMEOUT,
               response -> {
                 String body = EntityUtils.toString(response.getEntity());
                 failOnLoginError(response.getCode(), "login: " + body, MDE_EXECUTOR_NAME);
