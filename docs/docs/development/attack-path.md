@@ -222,9 +222,13 @@ logged.
 
 ## 6. Tenant isolation (multi-tenancy v2)
 
-Isolation is **not** written by hand in the queries. The `attackpath_*` tables are declared tenant-active
-(`openaev.tenant.active-tables`), and every read goes through Hibernate, so the **statement inspector**
-rewrites each query to add `can_access_tenant(tenant_id)` against the tenant scope of the request.
+Isolation is **not** written by hand in the queries. Every read goes through
+Hibernate, and the **statement inspector** gates the `attackpath_*` tables that carry a `tenant_id`
+column: it rewrites each query to add `can_access_tenant(tenant_id)` against the tenant scope of the
+request. The link table `attackpath_execution_finding` has no `tenant_id` and is reached through the
+tenant-scoped tables it joins. `attackpath_graph_version` is a self-isolated table (see
+`TenantTables`): its upsert is a shape the inspector cannot rewrite, so every statement on it carries
+its own tenant predicate.
 
 ```mermaid
 flowchart TB
@@ -333,7 +337,7 @@ proxies `/api` to the backend on 8080). The tab appears on every simulation page
 
 ### Seed demo data
 
-The `attackpath_*` tables are tenant-active, so a simulation's rows are only visible under **your own
+The inspector gates the tenant-scoped `attackpath_*` tables, so a simulation's rows are only visible under **your own
 tenant**. The seed endpoint therefore takes a `tenantId`: pass yours (the single-tenant default is
 `2cffad3a-0001-4078-b0e2-ef74274022c3`, also the `{tenantId}` segment in the URLs the front calls) so the
 seeded simulations show up in your tab. `POST /api/attack-path/seed` is admin-only — authenticate
