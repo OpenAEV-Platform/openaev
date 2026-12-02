@@ -6,6 +6,7 @@ import { Binoculars, SelectGroup } from 'mdi-material-ui';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 
+import { type AsmCoverageResult, coverAsmFindingsOnAsset } from '../../../../actions/asm/asm-coverage-actions';
 import { fetchAssetOverview, searchInjectsForAsset } from '../../../../actions/assets/endpoint-actions';
 import { searchFindingsOnEndpoint } from '../../../../actions/findings/finding-actions';
 import { type UserHelper } from '../../../../actions/helper';
@@ -102,6 +103,21 @@ const AssetDetail = () => {
   useEffect(() => {
     loadAsset();
   }, [loadAsset]);
+
+  // The coverage creates a scenario: same capability as the scenario creation (Scenarios.tsx).
+  const canCoverAsmFindings = ability.can(ACTIONS.MANAGE, SUBJECTS.ASSESSMENT);
+  const [covering, setCovering] = useState(false);
+  const handleCoverAsmFindings = () => {
+    setCovering(true);
+    dispatch(coverAsmFindingsOnAsset(id))
+      .then((response: AsmCoverageResult) => {
+        const scenarioId = response.result?.asm_coverage_request_output_scenario;
+        if (scenarioId) {
+          navigate(`/admin/scenarios/${scenarioId}`);
+        }
+      })
+      .finally(() => setCovering(false));
+  };
 
   const markingEnabled = isFeatureEnabled('MARKING');
 
@@ -213,11 +229,18 @@ const AssetDetail = () => {
         title={asset.asset_name}
         action={(
           <>
-            {/* Step 2/6 mock: creates a scenario from the asset's ASM findings and redirects to it.
-                Placeholder for now — no backend endpoint exists yet for that action. */}
-            <Button type="button" priority="primary" startIcon={<GppGoodOutlined fontSize="small" />}>
-              {t('Validate ASM findings')}
-            </Button>
+            {/* Creates a scenario covering the asset's ASM findings, then opens it. */}
+            {canCoverAsmFindings && (
+              <Button
+                type="button"
+                priority="primary"
+                startIcon={<GppGoodOutlined fontSize="small" />}
+                disabled={covering}
+                onClick={handleCoverAsmFindings}
+              >
+                {t('Validate ASM findings')}
+              </Button>
+            )}
             {/* The single XTM One emblem comes first, leftmost, before the page's own actions; its
                 surface lists XTM One, OpenCTI and OpenCRQ. An asset imported from one of them is
                 found from its source link first (rule 5); OpenCRQ keys its supporting assets by
