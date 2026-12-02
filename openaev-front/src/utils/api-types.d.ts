@@ -8436,6 +8436,7 @@ export interface InjectorOutput {
   connector_instance?: ConnectorInstanceOutput;
   existing_injector?: boolean;
   injector_commit?: string;
+  injector_custom_contracts?: boolean;
   injector_external?: boolean;
   /**
    * Injector id
