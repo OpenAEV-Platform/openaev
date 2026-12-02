@@ -332,6 +332,7 @@ const InjectorContracts = () => {
               <InjectorContractPopover
                 injectorContract={injectorContract}
                 onUpdate={result => setInjectorContracts(injectorContracts.map(ic => (ic.injector_contract_id !== result.injector_contract_id ? ic : result)))}
+                onDelete={() => setSearchPaginationInput({ ...searchPaginationInput })}
               />
             </ListItemSecondaryAction>
           </ListItem>

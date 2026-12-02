@@ -8,17 +8,24 @@ import { deleteInjectorContract, updateInjectorContract, updateInjectorContractM
 import Drawer from '../../../../../components/common/Drawer';
 import Transition from '../../../../../components/common/Transition';
 import { useFormatter } from '../../../../../components/i18n';
+import { useHelper } from '../../../../../store';
+import { attackPatternOptions } from '../../../../../utils/Option';
 import { Can } from '../../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../../utils/permissions/types';
 import InjectorContractCustomForm from './InjectorContractCustomForm';
 import InjectorContractForm from './InjectorContractForm';
 
-const InjectorContractPopover = ({ injectorContract, onUpdate, canDelete = true, canEditCustomForm = true }) => {
+const InjectorContractPopover = ({ injectorContract, onUpdate, onDelete, canDelete = true, canEditCustomForm = true }) => {
   const [openDelete, setOpenDelete] = useState(false);
   const [openEdit, setOpenEdit] = useState(false);
   const [anchorEl, setAnchorEl] = useState(null);
   const dispatch = useDispatch();
   const { t } = useFormatter();
+  const { domains, attackPatternsMap, killChainPhasesMap } = useHelper(helper => ({
+    domains: helper.getDomains(),
+    attackPatternsMap: helper.getAttackPatternsMap(),
+    killChainPhasesMap: helper.getKillChainPhasesMap(),
+  }));
   const handlePopoverOpen = (event) => {
     event.stopPropagation();
     setAnchorEl(event.currentTarget);
@@ -94,20 +101,28 @@ const InjectorContractPopover = ({ injectorContract, onUpdate, canDelete = true,
   };
   const handleCloseDelete = () => setOpenDelete(false);
   const submitDelete = () => {
-    dispatch(deleteInjectorContract(injectorContract.injector_contract_id));
+    dispatch(deleteInjectorContract(injectorContract.injector_contract_id)).then(() => {
+      if (onDelete) {
+        onDelete(injectorContract.injector_contract_id);
+      }
+    });
     handleCloseDelete();
   };
 
   const initialValues = {
-    ...(injectorContract.injector_contract_custom
-      ? {
-          ...injectorContract,
-          injector_contract_name: injectorContract.injector_contract_labels.en,
-        }
-      : {}),
     injector_contract_attack_patterns: injectorContract.injector_contract_attack_patterns,
     injector_contract_domains: injectorContract.injector_contract_domains,
     injector_contract_tags: injectorContract.injector_contract_tags ?? [],
+    ...(canEditCustomForm && injectorContract.injector_contract_custom
+      ? {
+          ...injectorContract,
+          injector_contract_name: injectorContract.injector_contract_labels.en,
+          // The custom form fields hold attack pattern options and domain objects, while the contracts search
+          // returns ids (and an updated contract returns domain objects).
+          injector_contract_attack_patterns: attackPatternOptions(injectorContract.injector_contract_attack_patterns, attackPatternsMap, killChainPhasesMap),
+          injector_contract_domains: domains.filter(d => injectorContract.injector_contract_domains.some(v => (v.domain_id ?? v) === d.domain_id)),
+        }
+      : {}),
   };
 
   return (

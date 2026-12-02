@@ -8266,6 +8266,8 @@ export interface InjectorContractFullOutput {
    * @minLength 1
    */
   injector_contract_content: string;
+  /** True if the contract was created by a user */
+  injector_contract_custom?: boolean;
   /**
    * Domain IDs
    * @minItems 1
