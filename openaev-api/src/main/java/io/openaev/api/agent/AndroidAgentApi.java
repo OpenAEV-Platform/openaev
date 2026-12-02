@@ -6,17 +6,16 @@ import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.PreviewFeatureService;
 import io.swagger.v3.oas.annotations.Operation;
-import java.io.BufferedInputStream;
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.IOException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.core.io.InputStreamResource;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -28,37 +27,42 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class AndroidAgentApi {
 
+  public static final String ANDROID_AGENT_APK_URI = "/api/agent/android/apk";
+
+  /** Where CI bundles the APK in the backend jar, like the agent binaries under {@code agents/}. */
+  public static final String BUNDLED_APK_RESOURCE = "android-agent/openaev-agent.apk";
+
   private static final MediaType APK_MEDIA_TYPE =
       MediaType.parseMediaType("application/vnd.android.package-archive");
 
-  // Default to the intermediates path: it is produced by every build / install / Android Studio
-  // Run, unlike outputs/ which only assembleDebug populates. Override for a real signed APK.
-  @Value(
-      "${openaev.android-agent.apk-path:openaev-android-agent/app/build/intermediates/apk/debug/app-debug.apk}")
+  // Empty by default: the APK bundled in the jar is served. Set it to serve another APK, such as
+  // a local build (app/build/outputs/apk/debug/app-debug.apk) or a customer-signed one.
+  @Value("${openaev.android-agent.apk-path:}")
   private String apkPath;
 
   private final PreviewFeatureService previewFeatureService;
 
-  @GetMapping(value = "/api/agent/android/apk", produces = MediaType.APPLICATION_OCTET_STREAM_VALUE)
+  @GetMapping(value = ANDROID_AGENT_APK_URI, produces = MediaType.APPLICATION_OCTET_STREAM_VALUE)
   @AccessControl(skipRBAC = true) // public download; covered by the /api/agent/** permitAll chain
   @NoTenantScope // serves a static APK, touches no tenant data
   @Transactional(readOnly = true)
   @Operation(summary = "Download the Android agent APK")
-  public ResponseEntity<InputStreamResource> downloadAndroidAgentApk() throws IOException {
+  public ResponseEntity<Resource> downloadAndroidAgentApk() {
     if (!previewFeatureService.isFeatureEnabled(PreviewFeature.ANDROID_AGENT)) {
       throw new ElementNotFoundException("Android agent is not enabled");
     }
-    File apk = new File(apkPath);
-    if (!apk.isFile()) {
+    Resource apk =
+        StringUtils.hasText(apkPath)
+            ? new FileSystemResource(apkPath)
+            : new ClassPathResource(BUNDLED_APK_RESOURCE);
+    if (!apk.isReadable()) {
       throw new ElementNotFoundException(
-          "Android agent APK not found; build it and set openaev.android-agent.apk-path");
+          "Android agent APK not found; this build does not bundle it, set openaev.android-agent.apk-path");
     }
-    HttpHeaders headers = new HttpHeaders();
-    headers.add(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=openaev-agent.apk");
-    // Stream from disk rather than buffering the whole APK in heap.
+    // A Resource body is streamed by Spring, never buffered whole in heap.
     return ResponseEntity.ok()
-        .headers(headers)
+        .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=openaev-agent.apk")
         .contentType(APK_MEDIA_TYPE)
-        .body(new InputStreamResource(new BufferedInputStream(new FileInputStream(apk))));
+        .body(apk);
   }
 }

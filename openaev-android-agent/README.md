@@ -150,8 +150,15 @@ are granted, which is the point.
 - From the emulator, the host PC is `10.0.2.2`; the default server URL is `https://10.0.2.2:8080`.
 - `tools/mock_server.py` is a minimal stand-in OpenAEV server for testing the loop without a full
   backend.
-- The server serves the APK for QR enrollment from `GET /api/agent/android/apk` (behind the flag);
-  set `openaev.android-agent.apk-path` to a built/signed APK.
+- The server serves the APK for QR enrollment from `GET /api/agent/android/apk` (behind the flag).
+  CI builds the debug APK (`📱 Android Agent Build` job) and bundles it in the backend jar as
+  `android-agent/openaev-agent.apk`, so every CI-built jar and Docker image serves it. A backend
+  built locally has no bundled APK: `application-dev.properties.example` sets
+  `openaev.android-agent.apk-path` to `openaev-android-agent/app/build/outputs/apk/debug/app-debug.apk`
+  (relative to the backend's working directory). Point it at a signed APK to replace the bundled one.
+- The CI APK is signed with the runner's throwaway debug key, so its signature changes with every
+  build and a phone must uninstall the agent before installing a newer one. A stable release
+  signing key is still to be set up.
 
 ## Limits &amp; follow-ups
 
