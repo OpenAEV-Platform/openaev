@@ -125,6 +125,7 @@ const Index = () => {
   const isCatalogEnabled = isFeatureEnabled('CATALOG');
   const isExplorationGraphEnabled = isFeatureEnabled('EXPLORATION_GRAPH');
   const isMarkingEnabled = isFeatureEnabled('MARKING');
+  const isLabEnabled = isFeatureEnabled('LAB');
 
   const { currentUserTenant } = useAuth();
 
@@ -430,18 +431,20 @@ const Index = () => {
               )}
             />
             {/* Hackathon mockup (disposable lab): Active at /admin/vms, Available at /admin/vms/available. */}
-            <Route
-              path="vms/*"
-              element={(
-                <ProtectedRoute
-                  checks={[{
-                    action: ACTIONS.ACCESS,
-                    subject: SUBJECTS.ASSETS,
-                  }]}
-                  Component={errorWrapper(LabVms)()}
-                />
-              )}
-            />
+            {isLabEnabled && (
+              <Route
+                path="vms/*"
+                element={(
+                  <ProtectedRoute
+                    checks={[{
+                      action: ACTIONS.ACCESS,
+                      subject: SUBJECTS.ASSETS,
+                    }]}
+                    Component={errorWrapper(LabVms)()}
+                  />
+                )}
+              />
+            )}
             <Route path="assets/inventory" element={<Navigate to="/admin/assets" replace={true} />} />
             <Route path="assets/endpoints" element={<Navigate to="/admin/assets" replace={true} />} />
             <Route path="assets/ai_targets" element={<Navigate to="/admin/assets" replace={true} />} />

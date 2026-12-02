@@ -224,7 +224,7 @@ works in development only.
 
 | # | Chunk | User story | Delivers | Depends on | Status |
 |---|---|---|---|---|---|
-| Chunk 9 | VM catalog UI | US7 | Assets > VMs: Active and Available tabs, facets, search, Install and Remove on a hard-coded list kept in the browser | — | IN REVIEW (#10174) |
+| Chunk 9 | VM catalog UI | US7 | Assets > VMs: Active and Available tabs, facets, search, Install and Remove on a hard-coded list kept in the browser | — | DONE (#10174 merged; route and menu entry behind `LAB`, to commit) |
 | Chunk 10 | Demo script of iteration 2 | US7, US1 | Like Chunk 0: the demo step by step, the contracts of chunks 11 to 15 | Chunk 9 | TODO |
 | Chunk 11 | Lab provider contract | US1, US7 | How the backend calls the connector for `create`, `run`, `delete`, `list`, and how the connector answers; the catalog entry and its `config_schema` | Chunk 10 | TODO |
 | Chunk 12 | Lab provider connector | US1, US7 | The Python connector in `OpenAEV-Platform/injectors`, Lima backend for development, image `openaev/injector-disposable-lab`, catalog entry | Chunk 11 | TODO |

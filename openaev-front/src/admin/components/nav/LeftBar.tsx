@@ -23,6 +23,7 @@ const LeftBar = () => {
   // clean and avoids an orphan divider above the first entry (Home).
   const hasTenantSwitcher = (userTenants ?? []).length > 1;
   const isCredentialAssetEnabled = isFeatureEnabled('CREDENTIAL_ASSET');
+  const isLabEnabled = isFeatureEnabled('LAB');
   const analyticsTabs = useAnalyticsTabs();
   // The exploration graph preview feature (off by default) brings the Graph entry and folds
   // Dashboards and Reporting into one entry; off, the menu is the one shipped before it.
@@ -120,12 +121,14 @@ const LeftBar = () => {
           label: 'Assets',
           userRight: ability.can(ACTIONS.ACCESS, SUBJECTS.ASSETS),
         },
-        {
-          path: VMS_BASE_URL,
-          icon: () => (<Icon name="monitor" size={16} />),
-          label: 'VMs',
-          userRight: ability.can(ACTIONS.ACCESS, SUBJECTS.ASSETS),
-        },
+        ...isLabEnabled
+          ? [{
+              path: VMS_BASE_URL,
+              icon: () => (<Icon name="monitor" size={16} />),
+              label: 'VMs',
+              userRight: ability.can(ACTIONS.ACCESS, SUBJECTS.ASSETS),
+            }]
+          : [],
         {
           path: `/admin/asset_groups`,
           icon: () => (<Icon name="custom/asset-groups" size={16} />),
