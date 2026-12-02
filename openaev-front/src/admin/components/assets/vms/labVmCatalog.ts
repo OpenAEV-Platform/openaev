@@ -7,7 +7,7 @@ import { type Filter, type SearchPaginationInput } from '../../../../utils/api-t
 
 export type LabVmCategory = 'Active Directory' | 'Web application' | 'CVE lab' | 'Network services';
 
-export const LAB_VM_PROVIDERS = ['Filigran', 'Azure', 'GCP', 'AWS'] as const;
+export const LAB_VM_PROVIDERS = ['Filigran', 'Lima', 'Azure', 'GCP', 'AWS'] as const;
 export type LabVmProvider = typeof LAB_VM_PROVIDERS[number];
 export const DEFAULT_LAB_VM_PROVIDER: LabVmProvider = 'Filigran';
 

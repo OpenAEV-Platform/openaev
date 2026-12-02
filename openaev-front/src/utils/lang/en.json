@@ -4600,6 +4600,7 @@
   "The injects that need it cannot run.": "The injects that need it cannot run.",
   "The insights below are a sample preview. Launch a simulation to populate them with your real posture.": "The insights below are a sample preview. Launch a simulation to populate them with your real posture.",
   "The lab provider runs none of the platforms of this payload.": "The lab provider runs none of the platforms of this payload.",
+  "The lab tag is always applied.": "The lab tag is always applied.",
   "The main command executed successfully, but the cleanup step failed. Check cleanup prerequisites and logs on the target.": "The main command executed successfully, but the cleanup step failed. Check cleanup prerequisites and logs on the target.",
   "The most critical chain of the estate: the attack path with the most failed steps, or the asset with the most failed expectations, with its findings, asset groups and identity. Double-click a node to expand it.": "The most critical chain of the estate: the attack path with the most failed steps, or the asset with the most failed expectations, with its findings, asset groups and identity. Double-click a node to expand it.",
   "The new users will automatically be assigned to this group.": "The new users will automatically be assigned to this group.",

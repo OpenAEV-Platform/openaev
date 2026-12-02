@@ -1,17 +1,18 @@
 import { Button, Text } from '@filigran/design-system';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { type FunctionComponent } from 'react';
-import { FormProvider, type Resolver, useForm, useWatch } from 'react-hook-form';
+import { Controller, FormProvider, type Resolver, useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 
 import Dialog from '../../../../components/common/dialog/Dialog';
 import SelectFieldController, { createItems } from '../../../../components/fields/SelectFieldController';
-import TagFieldController from '../../../../components/fields/TagFieldController';
+import TagField from '../../../../components/fields/TagField';
 import TextFieldController from '../../../../components/fields/TextFieldController';
 import TextFieldFds from '../../../../components/fields/TextFieldFds';
 import { useFormatter } from '../../../../components/i18n';
 import { DEFAULT_LAB_VM_PROVIDER, LAB_VM_PROVIDERS, type LabVm } from './labVmCatalog';
 import { LAB_VM_ARCH, labVmHostname, type LabVmInstallValues, labVmPlatform } from './labVmEndpoint';
+import useLabTag from './useLabTag';
 
 interface Props {
   vm: LabVm;
@@ -25,8 +26,9 @@ const ReadOnlyField: FunctionComponent<{
   label: string;
   value: string;
   multiline?: boolean;
-}> = ({ label, value, multiline = false }) => (
-  <TextFieldFds label={label} value={value} readOnly multiline={multiline} rows={multiline ? 3 : undefined} />
+  disabled?: boolean;
+}> = ({ label, value, multiline = false, disabled = false }) => (
+  <TextFieldFds label={label} value={value} disabled={disabled} readOnly multiline={multiline} rows={multiline ? 3 : undefined} />
 );
 
 // The hostname follows the name the person types.
@@ -45,6 +47,10 @@ const LabVmInstallDialog: FunctionComponent<Props> = ({ vm, onClose, onInstall }
     asset_tags: z.string().array(),
   });
 
+  // Every lab VM carries the lab tag: it is always in the field and cannot be removed.
+  const labTagId = useLabTag();
+  const withLabTag = (tagIds: string[]) => (labTagId ? [...new Set([labTagId, ...tagIds])] : tagIds);
+
   const methods = useForm<LabVmInstallValues>({
     mode: 'onTouched',
     resolver: zodResolver(schema) as Resolver<LabVmInstallValues>,
@@ -54,11 +60,14 @@ const LabVmInstallDialog: FunctionComponent<Props> = ({ vm, onClose, onInstall }
       asset_tags: [],
     },
   });
-  const { handleSubmit, formState: { isSubmitting } } = methods;
+  const { handleSubmit, control, formState: { isSubmitting } } = methods;
 
   const submit = handleSubmit(async (values) => {
     try {
-      await onInstall(values);
+      await onInstall({
+        ...values,
+        asset_tags: withLabTag(values.asset_tags),
+      });
     } catch {
       // Keep the values so the person can retry; the error is already shown.
     }
@@ -96,7 +105,19 @@ const LabVmInstallDialog: FunctionComponent<Props> = ({ vm, onClose, onInstall }
               required
               disabled={isSubmitting}
             />
-            <TagFieldController name="asset_tags" label={t('Tags')} disabled={isSubmitting} />
+            <Controller
+              name="asset_tags"
+              control={control}
+              render={({ field: { value, onChange } }) => (
+                <TagField
+                  label={t('Tags')}
+                  fieldValue={withLabTag(value ?? [])}
+                  fieldOnChange={tagIds => onChange(withLabTag(tagIds))}
+                  helperText={t('The lab tag is always applied.')}
+                  disabled={isSubmitting}
+                />
+              )}
+            />
             <Text variant="content-base" className="text-default-secondary">
               {t('Registered with the VM, as the image defines it.')}
             </Text>
@@ -106,11 +127,11 @@ const LabVmInstallDialog: FunctionComponent<Props> = ({ vm, onClose, onInstall }
               gap: 16,
             }}
             >
-              <ReadOnlyField label={t('Operating system')} value={labVmPlatform(vm)} />
-              <ReadOnlyField label={t('Architecture')} value={LAB_VM_ARCH} />
-              <ReadOnlyField label={t('Category')} value={t(vm.category)} />
+              <ReadOnlyField label={t('Operating system')} value={labVmPlatform(vm)} disabled />
+              <ReadOnlyField label={t('Architecture')} value={LAB_VM_ARCH} disabled />
+              <ReadOnlyField label={t('Category')} value={t(vm.category)} disabled />
               <ReadOnlyField label={t('VMs')} value={String(vm.vms)} />
-              <ReadOnlyField label={t('Source')} value={vm.source} />
+              <ReadOnlyField label={t('Source')} value={vm.source} disabled />
               <HostnameField fallback={vm.id} />
             </div>
             {vm.cves.length > 0 && <ReadOnlyField label={t('Vulnerabilities')} value={vm.cves.join(', ')} />}
@@ -124,7 +145,7 @@ const LabVmInstallDialog: FunctionComponent<Props> = ({ vm, onClose, onInstall }
               <Button type="button" priority="secondary" onClick={handleClose} disabled={isSubmitting}>
                 {t('Close')}
               </Button>
-              <Button type="submit" loading={isSubmitting}>
+              <Button type="submit" loading={isSubmitting} disabled={!labTagId}>
                 {t('Install')}
               </Button>
             </div>
