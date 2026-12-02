@@ -11,7 +11,7 @@ import Drawer from '../../../../../components/common/Drawer';
 import inject18n from '../../../../../components/i18n';
 import InjectorContractCustomForm from './InjectorContractCustomForm';
 
-export class CreateInjectorContractComponent extends Component {
+class CreateInjectorContractComponent extends Component {
   constructor(props) {
     super(props);
     this.state = {
