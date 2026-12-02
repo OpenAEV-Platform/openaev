@@ -291,6 +291,10 @@ public class PermissionService {
   }
 
   private boolean rolesToLoad(User user, TxCtx ctx, String tenantId) {
+    if (ctx instanceof TxCtx.Missing) {
+      // An empty scope holds no tenant: no tenant is read for it, not even the one of the path.
+      return false;
+    }
     boolean rolesRead =
         !(ctx instanceof TxCtx.Restricted restricted) || restricted.tenantIds().contains(tenantId);
     return !user.isAdmin()
