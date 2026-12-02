@@ -46,11 +46,11 @@ class TagPopoverComponent extends Component {
     return this.props
       .updateTag(this.props.tag.tag_id, data)
       .then((result) => {
-        if (this.props.onUpdate) {
+        if (result.result && this.props.onUpdate) {
           const tagUpdated = result.entities.tags[result.result];
           this.props.onUpdate(tagUpdated);
         }
-        this.handleCloseEdit();
+        return (result.result ? this.handleCloseEdit() : result);
       });
   }
 

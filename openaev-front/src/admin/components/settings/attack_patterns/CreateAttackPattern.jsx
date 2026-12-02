@@ -30,7 +30,7 @@ class CreateAttackPatternComponent extends Component {
     return this.props
       .addAttackPattern(inputValues)
       .then((result) => {
-        if (this.props.onCreate) {
+        if (result.result && this.props.onCreate) {
           const attackPatternCreated = result.entities.attackpatterns[result.result];
           this.props.onCreate(attackPatternCreated);
         }
