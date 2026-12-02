@@ -15,3 +15,17 @@ export const computeTeamsCommunications = (teams: Team[], injects: Inject[], com
   });
   return teamsCommunications;
 };
+
+/**
+ * Number of mails of each inject of the simulation, by inject id (#10056): counted from the simulation mails, as
+ * `inject_communications_number` is empty on the injects loaded by the simple injects route.
+ */
+export const computeInjectsCommunicationsNumber = (communications: Communication[]): Record<string, number> => {
+  const injectsCommunicationsNumber: Record<string, number> = {};
+  communications.forEach((c) => {
+    if (c.communication_inject) {
+      injectsCommunicationsNumber[c.communication_inject] = (injectsCommunicationsNumber[c.communication_inject] ?? 0) + 1;
+    }
+  });
+  return injectsCommunicationsNumber;
+};
