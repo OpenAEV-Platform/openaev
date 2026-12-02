@@ -7,6 +7,7 @@ import io.openaev.aop.AccessControl;
 import io.openaev.context.TxCtx;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -59,5 +60,39 @@ public class OpenTenantRouteFixtures {
     @Transactional
     @NoTenantScope
     public void openOnTwoRoutesWithNoScope() {}
+  }
+
+  @RestController
+  @RequestMapping(TENANT_PREFIX + "/paths")
+  public abstract static class ReadsThePathTenant {
+
+    @GetMapping("/by-name")
+    @AccessControl(skipRBAC = true)
+    @Transactional
+    public void openByParameterName(TxCtx ctx, @PathVariable String tenantId) {}
+
+    @GetMapping("/by-value")
+    @AccessControl(skipRBAC = true)
+    @Transactional
+    public void openByAnnotationValue(TxCtx ctx, @PathVariable("tenantId") String owner) {}
+
+    @GetMapping("/by-attribute")
+    @AccessControl(skipRBAC = true)
+    @Transactional
+    public void openByAnnotationName(TxCtx ctx, @PathVariable(name = "tenantId") String owner) {}
+
+    @GetMapping("/{thingId}/other")
+    @AccessControl(skipRBAC = true)
+    @Transactional
+    public void openOnAnotherPathVariable(TxCtx ctx, @PathVariable String thingId) {}
+
+    @GetMapping("/through-the-scope")
+    @AccessControl(skipRBAC = true)
+    @Transactional
+    public void openThroughTheScope(TxCtx ctx) {}
+
+    @GetMapping("/guarded")
+    @Transactional
+    public void guardedByTheName(TxCtx ctx, @PathVariable String tenantId) {}
   }
 }

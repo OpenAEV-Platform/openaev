@@ -2,6 +2,7 @@ package io.openaev.rest.stream;
 
 import static io.openaev.database.audit.ModelBaseListener.DATA_UPDATE;
 import static io.openaev.rest.stream.StreamApi.TENANT_STREAM_URI;
+import static io.openaev.rest.user.MeApi.ME_URI;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
@@ -45,6 +46,10 @@ class StreamApiZeroMembershipTest extends IntegrationTest {
 
   private static final int STATUS_TIMEOUT_MILLIS = 30_000;
   private static final int TAIL_TIMEOUT_MILLIS = 3_000;
+  // The refusal is the TenantAccessDeniedException of the interceptor. The event-stream response
+  // has no handler for it, so it answers 500 where a JSON route answers 403: a follow-up changes
+  // this value to 403.
+  private static final String REFUSED_STATUS = "HTTP/1.1 500";
 
   @Autowired private StreamService streamService;
   @Autowired private TenantIsolationTestHelper tenantIsolationHelper;
@@ -85,28 +90,16 @@ class StreamApiZeroMembershipTest extends IntegrationTest {
   }
 
   @Test
-  @DisplayName("given an event of the path tenant, should deliver nothing of it")
+  @DisplayName("given an event of the path tenant, should refuse the route and deliver nothing")
   void given_anEventOfThePathTenant_should_deliverNothingOfIt() throws Exception {
     // Arrange
     String tagOfTheTenant = UUID.randomUUID().toString();
     try (Socket socket = new Socket("localhost", port)) {
       socket.setSoTimeout(STATUS_TIMEOUT_MILLIS);
-      OutputStream out = socket.getOutputStream();
-      out.write(
-          ("GET "
-                  + TENANT_STREAM_URI.replace("{tenantId}", tenantId)
-                  + " HTTP/1.1\r\n"
-                  + "Host: localhost\r\n"
-                  + "Accept: text/event-stream\r\n"
-                  + "Authorization: Bearer "
-                  + adminToken
-                  + "\r\n\r\n")
-              .getBytes(StandardCharsets.UTF_8));
-      out.flush();
       BufferedReader in =
-          new BufferedReader(
-              new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
+          send(socket, TENANT_STREAM_URI.replace("{tenantId}", tenantId), "text/event-stream");
       String statusLine = in.readLine();
+      String authenticatedStatusLine = statusLineOf(ME_URI);
       socket.setSoTimeout(TAIL_TIMEOUT_MILLIS);
 
       // Act: delivered on the stream executor, as after a commit
@@ -117,14 +110,44 @@ class StreamApiZeroMembershipTest extends IntegrationTest {
       SoftAssertions.assertSoftly(
           softly -> {
             softly
+                .assertThat(authenticatedStatusLine)
+                .as("the same token reads the caller on another route")
+                .startsWith("HTTP/1.1 200");
+            softly
                 .assertThat(statusLine)
                 .as("the response to the stream route")
-                .doesNotStartWith("HTTP/1.1 200");
+                .startsWith(REFUSED_STATUS);
             softly
                 .assertThat(received)
                 .as("what the stream carried")
                 .doesNotContain(tagOfTheTenant);
           });
+    }
+  }
+
+  private BufferedReader send(Socket socket, String uri, String accept) throws IOException {
+    OutputStream out = socket.getOutputStream();
+    out.write(
+        ("GET "
+                + uri
+                + " HTTP/1.1\r\n"
+                + "Host: localhost\r\n"
+                + "Accept: "
+                + accept
+                + "\r\n"
+                + "Authorization: Bearer "
+                + adminToken
+                + "\r\n\r\n")
+            .getBytes(StandardCharsets.UTF_8));
+    out.flush();
+    return new BufferedReader(
+        new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
+  }
+
+  private String statusLineOf(String uri) throws IOException {
+    try (Socket socket = new Socket("localhost", port)) {
+      socket.setSoTimeout(STATUS_TIMEOUT_MILLIS);
+      return send(socket, uri, "application/json").readLine();
     }
   }
 

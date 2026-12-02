@@ -11,6 +11,7 @@ import io.openaev.architecture.fixture.OpenTenantRouteFixtures;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 /** Proves the rules of {@link OpenTenantRouteTxCtxArchTest} select and flag the right handlers. */
@@ -82,5 +83,66 @@ class OpenTenantRouteTxCtxRulesTest {
     // Assert
     assertThat(accepted.hasViolation()).isFalse();
     assertThat(stale.hasViolation()).isTrue();
+  }
+
+  @Nested
+  @DisplayName("The path tenant")
+  class ThePathTenant {
+
+    private final JavaClasses pathFixtures =
+        new ClassFileImporter().importClasses(OpenTenantRouteFixtures.ReadsThePathTenant.class);
+
+    @Test
+    @DisplayName("given the fixtures, should flag the open handlers bound to the tenantId segment")
+    void given_fixtures_should_flagTheOpenHandlersBoundToTheTenantIdSegment() {
+      // Act
+      EvaluationResult result =
+          methods()
+              .that(OpenTenantRouteTxCtxRules.openHandlersUnderTheTenantPrefix())
+              .should(OpenTenantRouteTxCtxRules.notReadThePathTenant(Set.of()))
+              .evaluate(pathFixtures);
+
+      // Assert
+      assertThat(result.getFailureReport().getDetails())
+          .hasSize(3)
+          .anyMatch(detail -> detail.contains("ReadsThePathTenant#openByParameterName"))
+          .anyMatch(detail -> detail.contains("ReadsThePathTenant#openByAnnotationValue"))
+          .anyMatch(detail -> detail.contains("ReadsThePathTenant#openByAnnotationName"));
+    }
+
+    @Test
+    @DisplayName("given a named exception, should accept it and flag it once it stops taking it")
+    void given_aNamedException_should_acceptItAndFlagItOnceItStopsTakingIt() {
+      // Act
+      EvaluationResult accepted =
+          methods()
+              .that(OpenTenantRouteTxCtxRules.openHandlersUnderTheTenantPrefix())
+              .should(
+                  OpenTenantRouteTxCtxRules.notReadThePathTenant(
+                      Set.of(
+                          "ReadsThePathTenant#openByParameterName",
+                          "ReadsThePathTenant#openByAnnotationValue",
+                          "ReadsThePathTenant#openByAnnotationName")))
+              .evaluate(pathFixtures);
+      EvaluationResult stale =
+          methods()
+              .that(
+                  OpenTenantRouteTxCtxRules.namedExceptions(
+                      Set.of("ReadsThePathTenant#openThroughTheScope")))
+              .should(OpenTenantRouteTxCtxRules.stillReadThePathTenant())
+              .evaluate(pathFixtures);
+      EvaluationResult guardedIsStale =
+          methods()
+              .that(
+                  OpenTenantRouteTxCtxRules.namedExceptions(
+                      Set.of("ReadsThePathTenant#guardedByTheName")))
+              .should(OpenTenantRouteTxCtxRules.stillReadThePathTenant())
+              .evaluate(pathFixtures);
+
+      // Assert
+      assertThat(accepted.hasViolation()).isFalse();
+      assertThat(stale.hasViolation()).isTrue();
+      assertThat(guardedIsStale.hasViolation()).isTrue();
+    }
   }
 }

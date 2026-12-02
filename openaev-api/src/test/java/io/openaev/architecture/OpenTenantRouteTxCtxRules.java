@@ -10,6 +10,7 @@ import io.openaev.aop.AccessControl;
 import io.openaev.config.TenantUriUtils;
 import io.openaev.context.TxCtx;
 import java.lang.annotation.Annotation;
+import java.lang.reflect.Parameter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -17,6 +18,7 @@ import java.util.Set;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -66,6 +68,27 @@ final class OpenTenantRouteTxCtxRules {
   static boolean declaresTxCtx(JavaMethod method) {
     return method.getRawParameterTypes().stream()
         .anyMatch(type -> type.isEquivalentTo(TxCtx.class));
+  }
+
+  /**
+   * A parameter bound to the {@code {tenantId}} segment: a {@code @PathVariable} named by its
+   * {@code name} or {@code value}, or, with none, by the name of the parameter.
+   */
+  static boolean readsThePathTenant(JavaMethod method) {
+    for (Parameter parameter : method.reflect().getParameters()) {
+      PathVariable pathVariable = parameter.getAnnotation(PathVariable.class);
+      if (pathVariable == null) {
+        continue;
+      }
+      String bound =
+          !pathVariable.name().isEmpty()
+              ? pathVariable.name()
+              : !pathVariable.value().isEmpty() ? pathVariable.value() : parameter.getName();
+      if (TenantUriUtils.TENANT_ID_PATH_VARIABLE.equals(bound)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** The routes of a handler, the class mapping prepended to each method mapping. */
@@ -146,5 +169,40 @@ final class OpenTenantRouteTxCtxRules {
   static DescribedPredicate<JavaMethod> namedExceptions(Set<String> exceptions) {
     return DescribedPredicate.describe(
         "are named exceptions", method -> exceptions.contains(key(method)));
+  }
+
+  static ArchCondition<JavaMethod> notReadThePathTenant(Set<String> exceptions) {
+    return new ArchCondition<>("not take the path tenant as a parameter, or be a named exception") {
+      @Override
+      public void check(JavaMethod method, ConditionEvents events) {
+        if (readsThePathTenant(method) && !exceptions.contains(key(method))) {
+          events.add(
+              SimpleConditionEvent.violated(
+                  method,
+                  key(method)
+                      + " is open to every user under the tenant prefix and takes the path"
+                      + " tenantId as a parameter: a caller of no tenant would pass it to a source"
+                      + " the scope does not bound. Read through the TxCtx, or name the handler as"
+                      + " an exception with the check it makes."));
+        }
+      }
+    };
+  }
+
+  static ArchCondition<JavaMethod> stillReadThePathTenant() {
+    return new ArchCondition<>(
+        "be an open handler under the tenant prefix that takes the path tenant") {
+      @Override
+      public void check(JavaMethod method, ConditionEvents events) {
+        if (!readsThePathTenant(method) || !isOpenHandlerUnderTheTenantPrefix(method)) {
+          events.add(
+              SimpleConditionEvent.violated(
+                  method,
+                  key(method)
+                      + " is not an open handler that takes the path tenantId: remove it from the"
+                      + " list of named exceptions"));
+        }
+      }
+    };
   }
 }
