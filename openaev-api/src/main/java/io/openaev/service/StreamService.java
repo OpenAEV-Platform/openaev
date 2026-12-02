@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
@@ -379,13 +380,15 @@ public class StreamService {
       return;
     }
     if (lastUpdate.isBefore(Instant.now().minus(5, ChronoUnit.MINUTES))) {
-      log.info(
-          "There are currently {} users connected to the stream. The id of the users connected : {}",
-          consumers.size(),
+      List<String> principalIds =
           consumers.values().stream()
               .map(StreamConsumer::principal)
               .map(OpenAEVPrincipal::getId)
-              .collect(Collectors.joining(", ")));
+              .toList();
+      log.info("Stream: {}", streamsSummary(principalIds));
+      if (log.isDebugEnabled()) {
+        log.debug("Stream users connected: {}", String.join(", ", new TreeSet<>(principalIds)));
+      }
 
       lastUpdate = Instant.now();
     }
@@ -794,6 +797,22 @@ public class StreamService {
             data ->
                 Flux.merge(
                     data, makePingFlux().takeUntilOther(data.then().thenReturn(Boolean.TRUE))));
+  }
+
+  /**
+   * Counts for the periodic log: streams, distinct users, and the most streams one user holds,
+   * which shows a user opening many streams without printing one id per stream.
+   */
+  static String streamsSummary(List<String> principalIds) {
+    Map<String, Long> streamsPerUser =
+        principalIds.stream().collect(Collectors.groupingBy(id -> id, Collectors.counting()));
+    long largest = streamsPerUser.values().stream().mapToLong(Long::longValue).max().orElse(0);
+    return principalIds.size()
+        + " streams open for "
+        + streamsPerUser.size()
+        + " users, at most "
+        + largest
+        + " for one user";
   }
 
   public Flux<Object> makePingFlux() {
