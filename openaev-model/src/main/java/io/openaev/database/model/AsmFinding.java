@@ -9,6 +9,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EntityListeners;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
@@ -46,7 +47,7 @@ public class AsmFinding implements TenantBase {
   @NotBlank
   private String id;
 
-  @ManyToOne
+  @ManyToOne(fetch = FetchType.LAZY)
   @JoinColumn(name = "asm_finding_source_id", nullable = false)
   @JsonProperty("asm_finding_source_id")
   @NotNull
@@ -85,7 +86,7 @@ public class AsmFinding implements TenantBase {
   @Queryable(filterable = true)
   private AsmFindingType type;
 
-  @ManyToOne
+  @ManyToOne(fetch = FetchType.LAZY)
   @JoinColumn(name = "asm_finding_finding")
   @JsonProperty("asm_finding_finding")
   private Finding finding;
@@ -94,13 +95,13 @@ public class AsmFinding implements TenantBase {
   @JsonProperty("asm_finding_external_uri")
   private String externalUri;
 
-  @ManyToOne
+  @ManyToOne(fetch = FetchType.LAZY)
   @JoinColumn(name = "asm_finding_asset", nullable = false)
   @JsonProperty("asm_finding_asset")
   @NotNull
   private Asset asset;
 
-  @ManyToOne
+  @ManyToOne(fetch = FetchType.LAZY)
   @JoinColumn(name = "tenant_id", updatable = false, nullable = false)
   @JsonIgnore
   @NotNull
