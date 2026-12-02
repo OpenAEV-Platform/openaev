@@ -304,6 +304,11 @@ const useDataLoader = (loader: Loader = () => {}, refetchArg: DependencyList = [
     client.addEventListener('ping', () => {
       lastPingDate = new Date().getTime();
     });
+    // A connection attempt started (the shared stream changing hands or opening this tab's own): give it
+    // the full ping budget before the watchdog judges it dead.
+    client.addEventListener('connecting', () => {
+      lastPingDate = new Date().getTime();
+    });
     client.onerror = () => {
       clearInterval(autoReConnectIntervalId);
       autoReConnectIntervalId = undefined;

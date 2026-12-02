@@ -66,6 +66,8 @@ class FakeBroadcastChannel {
   }
 
   postMessage(data: unknown) {
+    // A closed channel, or the channel of a frozen tab, sends nothing.
+    if (!FakeBroadcastChannel.open.has(this)) return;
     FakeBroadcastChannel.open.forEach((other) => {
       if (other !== this && other.name === this.name) {
         queueMicrotask(() => {
@@ -574,6 +576,54 @@ describe('SharedEventSource', () => {
       // Assert
       expect(handled).toEqual(['7', 'second:m']);
       expect(follower.received.message).toEqual(['m']);
+    });
+
+    it('given a tab opening its own stream, should tell the tab a connection is starting', async () => {
+      // Arrange
+      const leader = openTab(['open']);
+      await tick(0);
+      freeze(leader.stream);
+      const follower = openTab(['open', 'connecting']);
+
+      // Act
+      await tick(FOLLOWER_WAIT_MS);
+
+      // Assert
+      expect(follower.received.connecting).toHaveLength(1);
+    });
+
+    it('given a leader still connecting, should wait for it instead of opening its own stream', async () => {
+      // Arrange
+      openTab(['open']);
+      await tick(0);
+      const follower = openTab(['open', 'connecting']);
+      await tick(FOLLOWER_WAIT_MS - 1);
+
+      // Act
+      await tick(FOLLOWER_WAIT_MS - 1);
+      FakeEventSource.instances[0].emit('open');
+      await tick(0);
+
+      // Assert
+      expect(FakeEventSource.instances).toHaveLength(1);
+      expect(follower.received.connecting.length).toBeGreaterThan(0);
+      expect(follower.received.open).toHaveLength(1);
+    });
+
+    it('given a leader frozen while connecting, should open its own stream once its signal stops', async () => {
+      // Arrange
+      const leader = openTab(['open']);
+      await tick(0);
+      openTab(['open']);
+      await tick(FOLLOWER_WAIT_MS * 2);
+      expect(FakeEventSource.instances).toHaveLength(1);
+
+      // Act
+      freeze(leader.stream);
+      await tick(FOLLOWER_WAIT_MS + 1000);
+
+      // Assert
+      expect(FakeEventSource.instances).toHaveLength(2);
     });
 
     it('given a tab on its own stream, should report its errors', async () => {

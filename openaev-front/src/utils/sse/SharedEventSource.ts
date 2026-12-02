@@ -12,6 +12,8 @@ type ChannelMessage
   | { kind: 'error' }
   // Leader → followers, in answer to a hello: its EventSource is open and receiving.
   | { kind: 'live' }
+  // Leader → followers, every second while its EventSource connects: wait for it.
+  | { kind: 'connecting' }
   // Follower → leader: this tab just joined and listens to these types.
   | {
     kind: 'hello';
@@ -25,7 +27,10 @@ type ChannelMessage
   | { kind: 'roll-call' };
 
 // Connection lifecycle types: each tab derives them locally, they are never relayed as stream events.
-const LOCAL_ONLY_TYPES = new Set(['open', 'error']);
+// 'connecting' tells the tab a connection attempt started, so its ping watchdog gives it time to open.
+const LOCAL_ONLY_TYPES = new Set(['open', 'error', 'connecting']);
+
+const CONNECTING_SIGNAL_MS = 1000;
 
 // The server pings every second: a leader that received nothing for this long holds a dead connection.
 const STALE_AFTER_MS = 5000;
@@ -302,6 +307,9 @@ export class SharedEventSource implements StreamConnection {
 
   private rejoinTimer: ReturnType<typeof setInterval> | undefined;
 
+  // Leader: signals the followers while its EventSource connects.
+  private connectingTimer: ReturnType<typeof setInterval> | undefined;
+
   private closed = false;
 
   constructor(url: string, scope: string) {
@@ -342,6 +350,7 @@ export class SharedEventSource implements StreamConnection {
     if (this.closed) return;
     this.closed = true;
     this.stopWaiting();
+    this.stopConnectingSignal();
     this.dropOwnSource();
     this.election.cancel();
     this.source?.close();
@@ -380,7 +389,10 @@ export class SharedEventSource implements StreamConnection {
     }
     this.source = source;
     this.lastEventAt = Date.now();
+    this.dispatchLocal('connecting');
+    this.signalConnecting();
     source.addEventListener('open', () => {
+      this.stopConnectingSignal();
       this.touch();
       // Followers reload too: they missed whatever happened while no tab was connected.
       this.post({ kind: 'open' });
@@ -389,6 +401,7 @@ export class SharedEventSource implements StreamConnection {
     // Tracks the server pings even when no tab listens to them, to detect a silent connection.
     source.addEventListener('ping', () => this.touch());
     source.onerror = (event) => {
+      this.stopConnectingSignal();
       this.post({ kind: 'error' });
       this.onerror?.(event);
     };
@@ -400,6 +413,7 @@ export class SharedEventSource implements StreamConnection {
 
   // Lease taken over by another tab: stop streaming and follow the new leader.
   private stepDown(): void {
+    this.stopConnectingSignal();
     this.source?.close();
     this.source = undefined;
     this.forwardedTypes.clear();
@@ -410,6 +424,17 @@ export class SharedEventSource implements StreamConnection {
       kind: 'hello',
       types: this.wantedTypes(),
     });
+  }
+
+  private signalConnecting(): void {
+    this.stopConnectingSignal();
+    this.post({ kind: 'connecting' });
+    this.connectingTimer = setInterval(() => this.post({ kind: 'connecting' }), CONNECTING_SIGNAL_MS);
+  }
+
+  private stopConnectingSignal(): void {
+    clearInterval(this.connectingTimer);
+    this.connectingTimer = undefined;
   }
 
   private stopWaiting(): void {
@@ -433,6 +458,7 @@ export class SharedEventSource implements StreamConnection {
       return;
     }
     this.ownSource = source;
+    this.dispatchLocal('connecting');
     source.addEventListener('open', () => this.dispatchLocal('open'));
     source.onerror = event => this.onerror?.(event);
     this.wantedTypes().forEach(type => this.listenOwn(type));
@@ -489,6 +515,7 @@ export class SharedEventSource implements StreamConnection {
     if (Date.now() - this.lastEventAt > STALE_AFTER_MS) {
       // No ping for a while: the connection died without an error. Reopen it; its open event makes
       // every tab reload.
+      this.stopConnectingSignal();
       this.source.close();
       this.connect();
       return;
@@ -531,6 +558,15 @@ export class SharedEventSource implements StreamConnection {
         break;
       case 'live':
         if (!leading && !this.live) this.follow();
+        break;
+      case 'connecting':
+        if (leading || this.ownSource !== undefined) break;
+        // The leader is alive and its stream is coming: keep waiting for it, and keep the watchdog quiet.
+        if (!this.live) {
+          this.stopWaiting();
+          this.waitTimer = setTimeout(() => this.streamAlone(), FOLLOWER_WAIT_MS);
+        }
+        this.dispatchLocal('connecting');
         break;
       case 'error':
         // A tab on its own stream does not depend on the leader's.
