@@ -12,11 +12,13 @@ interface Props {
   installed: boolean;
   // VMs left in the tenant's quota.
   left: number;
+  // The VM is being removed: its endpoint is deleted first.
+  removing?: boolean;
   onInstall: () => void;
   onRemove: () => void;
 }
 
-const LabVmCard: FunctionComponent<Props> = ({ vm, installed, left, onInstall, onRemove }) => {
+const LabVmCard: FunctionComponent<Props> = ({ vm, installed, left, removing = false, onInstall, onRemove }) => {
   const { t } = useFormatter();
   const fits = vm.vms <= left;
   const chips = [...vm.cves, ...(vm.tags ?? [])];
@@ -60,7 +62,7 @@ const LabVmCard: FunctionComponent<Props> = ({ vm, installed, left, onInstall, o
       ]}
       footerStart={<MarketplaceCardMeta platforms={vm.platforms} status={installed ? <Chip label={t('Installed')} severity="low" /> : undefined} />}
       action={installed
-        ? <Button size="sm" priority="secondary" onClick={onRemove}>{t('Remove')}</Button>
+        ? <Button size="sm" priority="secondary" loading={removing} onClick={onRemove}>{t('Remove')}</Button>
         : install}
     />
   );

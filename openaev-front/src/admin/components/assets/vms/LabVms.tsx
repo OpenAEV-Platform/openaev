@@ -1,8 +1,9 @@
 import { Button } from '@filigran/design-system';
 import { ComputerOutlined } from '@mui/icons-material';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 
+import { type LoggedHelper } from '../../../../actions/helper';
 import EmptyPlaceholder from '../../../../components/common/EmptyPlaceholder';
 import { platformFacetIcon } from '../../../../components/common/facets/facetPlatforms';
 import MarketplaceFacetSidebar, { type MarketplaceFacet } from '../../../../components/common/marketplace/filter/MarketplaceFacetSidebar';
@@ -14,7 +15,8 @@ import MarketplaceSections from '../../../../components/common/marketplace/resul
 import PaginationComponentV2 from '../../../../components/common/queryable/pagination/PaginationComponentV2';
 import { useFormatter } from '../../../../components/i18n';
 import { VMS_BASE_URL } from '../../../../constants/BaseUrls';
-import { type SearchPaginationInput } from '../../../../utils/api-types';
+import { useHelper } from '../../../../store';
+import { type PlatformSettings, type SearchPaginationInput } from '../../../../utils/api-types';
 import LabVmCard from './LabVmCard';
 import {
   LAB_VM_CATEGORIES,
@@ -27,6 +29,9 @@ import {
   searchLabVms,
 } from './labVmCatalog';
 import LabVmCategoryIcon from './LabVmCategoryIcon';
+import { type LabVmInstallValues } from './labVmEndpoint';
+import { installLabVmEndpoint, removeLabVmEndpoint } from './labVmInstall';
+import LabVmInstallDialog from './LabVmInstallDialog';
 import useInstalledLabVms from './useInstalledLabVms';
 
 const FACETS: MarketplaceFacet[] = [
@@ -46,12 +51,36 @@ const FACETS: MarketplaceFacet[] = [
 
 // Assets > VMs (hackathon mockup, disposable lab): the vulnerable VMs the tenant's lab runs (Active) and the
 // catalog it can install from (Available), within its quota of lab VMs. The catalog is hard-coded and
-// searched in the browser; installing only moves an entry to Active.
+// searched in the browser; installing registers an endpoint and its agent through the endpoint API (no VM is
+// provisioned), then moves the entry to Active.
 interface Props { tab: 'active' | 'available' }
 
 const LabVmsTab = ({ tab }: Props) => {
   const { t } = useFormatter();
+  const { settings }: { settings: PlatformSettings } = useHelper((helper: LoggedHelper) => ({ settings: helper.getPlatformSettings() }));
   const lab = useInstalledLabVms();
+  const [vmToInstall, setVmToInstall] = useState<LabVm | null>(null);
+  const [removingId, setRemovingId] = useState<string | null>(null);
+
+  const install = async (vm: LabVm, values: LabVmInstallValues) => {
+    const endpointId = await installLabVmEndpoint(vm, values, settings.platform_version ?? 'unknown');
+    lab.install(vm, endpointId);
+    setVmToInstall(null);
+  };
+
+  const remove = async (vm: LabVm) => {
+    const endpointId = lab.endpointIdOf(vm);
+    setRemovingId(vm.id);
+    try {
+      if (endpointId) await removeLabVmEndpoint(endpointId);
+    } catch {
+      // The error is already shown. The mockup's own list stays the reference: the VM leaves it anyway.
+    } finally {
+      lab.remove(vm);
+      setRemovingId(null);
+    }
+  };
+
   const items = tab === 'active' ? lab.active : lab.available;
   // The search reads the list of the latest render: an install changes both tabs.
   const itemsRef = useRef<LabVm[]>(items);
@@ -82,77 +111,87 @@ const LabVmsTab = ({ tab }: Props) => {
     : <EmptyPlaceholder icon={<ComputerOutlined />} title={t('No VM installed yet')} />;
 
   return (
-    <MarketplaceBrowser
-      hero={(
-        <MarketplaceHero
-          title={t('VMs')}
-          subtitle={t('Browse and install the vulnerable VMs your disposable lab runs.')}
-          stats={[
-            {
-              id: 'in-use',
-              label: t('Lab VMs in use, out of {quota}', { quota: String(LAB_VM_QUOTA) }),
-              value: lab.used,
-              icon: 'server',
-              to: VMS_BASE_URL,
-            },
-            {
-              id: 'not-installed',
-              label: t('Not installed'),
-              value: lab.available.length,
-              icon: 'download',
-              to: `${VMS_BASE_URL}/available`,
-            },
-          ]}
-        />
-      )}
-      tabs={(
-        <MarketplaceTabs
-          active={tab}
-          tabs={[
-            {
-              value: 'active',
-              label: t('Active'),
-              to: VMS_BASE_URL,
-            },
-            {
-              value: 'available',
-              label: t('Available'),
-              to: `${VMS_BASE_URL}/available`,
-            },
-          ]}
-        />
-      )}
-      sidebar={(
-        <MarketplaceFacetSidebar
-          facets={FACETS}
-          facetCounts={catalog.facetCounts}
-          searchPaginationInput={searchPaginationInput}
-          filterHelpers={queryableHelpers.filterHelpers}
-        />
-      )}
-      toolbar={<PaginationComponentV2 {...catalog.pagination} disableFilters />}
-    >
-      <MarketplaceSections
-        items={catalog.items}
-        loading={catalog.loadingFirstPage}
-        emptyState={emptyState}
-        sections={{
-          sectionKey: vm => vm.category,
-          sectionLabel: category => t(category ?? 'Other'),
-          sectionIcon: category => <LabVmCategoryIcon category={category} />,
-        }}
-        renderItem={vm => (
-          <LabVmCard
-            key={vm.id}
-            vm={vm}
-            installed={tab === 'active'}
-            left={lab.left}
-            onInstall={() => lab.install(vm)}
-            onRemove={() => lab.remove(vm)}
+    <>
+      <MarketplaceBrowser
+        hero={(
+          <MarketplaceHero
+            title={t('VMs')}
+            subtitle={t('Browse and install the vulnerable VMs your disposable lab runs.')}
+            stats={[
+              {
+                id: 'in-use',
+                label: t('Lab VMs in use, out of {quota}', { quota: String(LAB_VM_QUOTA) }),
+                value: lab.used,
+                icon: 'server',
+                to: VMS_BASE_URL,
+              },
+              {
+                id: 'not-installed',
+                label: t('Not installed'),
+                value: lab.available.length,
+                icon: 'download',
+                to: `${VMS_BASE_URL}/available`,
+              },
+            ]}
           />
         )}
-      />
-    </MarketplaceBrowser>
+        tabs={(
+          <MarketplaceTabs
+            active={tab}
+            tabs={[
+              {
+                value: 'active',
+                label: t('Active'),
+                to: VMS_BASE_URL,
+              },
+              {
+                value: 'available',
+                label: t('Available'),
+                to: `${VMS_BASE_URL}/available`,
+              },
+            ]}
+          />
+        )}
+        sidebar={(
+          <MarketplaceFacetSidebar
+            facets={FACETS}
+            facetCounts={catalog.facetCounts}
+            searchPaginationInput={searchPaginationInput}
+            filterHelpers={queryableHelpers.filterHelpers}
+          />
+        )}
+        toolbar={<PaginationComponentV2 {...catalog.pagination} disableFilters />}
+      >
+        <MarketplaceSections
+          items={catalog.items}
+          loading={catalog.loadingFirstPage}
+          emptyState={emptyState}
+          sections={{
+            sectionKey: vm => vm.category,
+            sectionLabel: category => t(category ?? 'Other'),
+            sectionIcon: category => <LabVmCategoryIcon category={category} />,
+          }}
+          renderItem={vm => (
+            <LabVmCard
+              key={vm.id}
+              vm={vm}
+              installed={tab === 'active'}
+              left={lab.left}
+              removing={removingId === vm.id}
+              onInstall={() => setVmToInstall(vm)}
+              onRemove={() => remove(vm)}
+            />
+          )}
+        />
+      </MarketplaceBrowser>
+      {vmToInstall && (
+        <LabVmInstallDialog
+          vm={vmToInstall}
+          onClose={() => setVmToInstall(null)}
+          onInstall={values => install(vmToInstall, values)}
+        />
+      )}
+    </>
   );
 };
 
