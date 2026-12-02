@@ -11,7 +11,7 @@ import Drawer from '../../../../../components/common/Drawer';
 import inject18n from '../../../../../components/i18n';
 import InjectorContractCustomForm from './InjectorContractCustomForm';
 
-class CreateInjectorContractComponent extends Component {
+export class CreateInjectorContractComponent extends Component {
   constructor(props) {
     super(props);
     this.state = {
@@ -56,8 +56,10 @@ class CreateInjectorContractComponent extends Component {
       injectorContract.injector_contract_content,
     );
 
+    const contractId = `${injector.injector_name.toLowerCase()}--${uuid()}`;
     const newInjectorContractContent = {
       ...injectorContractContent,
+      contract_id: contractId,
       label: { en: data.injector_contract_name },
       fields: injectorContractContent.fields.map((field) => {
         const newField = { ...field };
@@ -80,7 +82,7 @@ class CreateInjectorContractComponent extends Component {
     const inputValues = {
       ...data,
       injector_id: injector.injector_id,
-      contract_id: `${injector.injector_name.toLowerCase()}--${uuid()}`,
+      contract_id: contractId,
       contract_labels: { en: data.injector_contract_name },
       contract_attack_patterns_external_ids:
         data.injector_contract_attack_patterns?.map(p => p.id),
