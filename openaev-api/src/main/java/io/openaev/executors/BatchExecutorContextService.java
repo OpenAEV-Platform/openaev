@@ -57,6 +57,8 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
   // No target for an action tied to no inject, such as the implant cleanup.
   private record Delivery<A>(A action, Optional<Target> target) {}
 
+  // -- HOOKS --
+
   protected abstract void send(A action);
 
   protected abstract String agentReference(A action);
@@ -86,6 +88,8 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
     Integer configured = batchSize();
     return configured != null && configured > 0 ? configured : defaultBatchSize();
   }
+
+  // -- DISPATCH --
 
   /** Sends actions tied to no inject, such as the implant cleanup: a failure is only logged. */
   protected final void dispatch(List<A> actions) {
@@ -125,16 +129,6 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
     }
   }
 
-  @Override
-  public void shutdown() {
-    scheduler.shutdown();
-  }
-
-  @VisibleForTesting
-  public void setScheduler(ScheduledExecutorService scheduler) {
-    this.scheduler = scheduler;
-  }
-
   // The reason the payload was not sent when the EDR API cannot be reached.
   private Optional<String> trySend(Delivery<A> delivery, int attempt) {
     A action = delivery.action();
@@ -165,6 +159,8 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
     }
     return Optional.empty();
   }
+
+  // -- REPORT --
 
   /** For a subclass that sends on its own schedule: ends the agent in error when nothing left. */
   protected final void reportFailure(
@@ -212,6 +208,8 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
     return e instanceof DataAccessException || e instanceof UncheckedIOException;
   }
 
+  // -- FAILURE CHECKS --
+
   // Any other failure may come after the EDR got the request: the implant's report decides.
   private static Optional<String> whyNothingWasSent(Throwable failure) {
     return whyUnreachable(failure).or(() -> whyRefused(failure)).map(NOT_SENT::concat);
@@ -237,7 +235,19 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
     return Optional.empty();
   }
 
+  // -- SCHEDULER --
+
   protected final void schedule(Runnable task, Duration delay) {
     scheduler.schedule(task, delay.toMillis(), TimeUnit.MILLISECONDS);
+  }
+
+  @Override
+  public void shutdown() {
+    scheduler.shutdown();
+  }
+
+  @VisibleForTesting
+  public void setScheduler(ScheduledExecutorService scheduler) {
+    this.scheduler = scheduler;
   }
 }
