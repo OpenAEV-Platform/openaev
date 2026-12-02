@@ -45,8 +45,7 @@ public class AsmCoverageServiceTest extends IntegrationTest {
             .persist();
     VulnerabilityComposer.Composer vulnWrapper =
         vulnerabilityComposer
-            .forVulnerability(VulnerabilityFixture.createVulnerabilityInput(vulnId))
-            .persist();
+            .forVulnerability(VulnerabilityFixture.createVulnerabilityInput(vulnId));
 
     // ensure there is a contract for vuln
     injectorContractComposer
