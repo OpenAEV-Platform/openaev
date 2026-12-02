@@ -28,6 +28,14 @@ public interface LabProvider {
   void create(List<String> names);
 
   /**
+   * Runs the source's setup inside the VM, turning the blank Ubuntu into the vulnerable target the
+   * marketplace entry stands for (for a Vulhub entry: install Docker, fetch the pinned compose
+   * file, {@code docker compose up}). The script is built by the platform from its template
+   * catalog, never sent by a client.
+   */
+  void provision(String name, String script);
+
+  /**
    * Installs the OpenAEV agent in the VM with the installer the platform generates. The only thing
    * the platform runs in a lab VM itself: the test then reaches the VM through its agent.
    */

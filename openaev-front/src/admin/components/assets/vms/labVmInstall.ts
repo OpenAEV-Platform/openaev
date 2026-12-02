@@ -10,7 +10,7 @@ export const LAB_VM_INSTALL_POLL_INTERVAL = 5000;
 const LAB_VM_INSTALLS_URI = '/api/lab-vm-installs';
 
 // LabVmInstallOutput of the API: replace by the generated type once api-types is regenerated.
-export type LabVmInstallStatus = 'CREATING' | 'INSTALLING' | 'WAITING_AGENT' | 'READY' | 'FAILED';
+export type LabVmInstallStatus = 'CREATING' | 'PROVISIONING' | 'INSTALLING' | 'WAITING_AGENT' | 'READY' | 'FAILED';
 export interface LabVmInstallOutput {
   lab_vm_install_name: string;
   lab_vm_install_status: LabVmInstallStatus;

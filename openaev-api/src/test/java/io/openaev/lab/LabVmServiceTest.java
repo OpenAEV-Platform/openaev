@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -20,6 +21,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -36,6 +38,7 @@ class LabVmServiceTest {
 
   @Mock private LabProvider labProvider;
   @Mock private LabAgentService labAgentService;
+  @Mock private LabTemplateCatalog templateCatalog;
   @InjectMocks private LabVmService service;
 
   @BeforeEach
@@ -58,6 +61,25 @@ class LabVmServiceTest {
     assertThat(install.name()).matches("lab-training-dvw-[a-z0-9]{4}");
     verify(labProvider, timeout(2_000)).create(List.of(install.name()));
     verify(labProvider, timeout(2_000)).installAgent(install.name(), "installer");
+  }
+
+  @Test
+  @DisplayName("Provisions the target before the agent when the entry has a template")
+  void given_aTemplateWithProvisioning_should_provisionBeforeInstallingTheAgent() {
+    // Arrange
+    when(labProvider.unavailableReason()).thenReturn(Optional.empty());
+    when(labAgentService.agentInstaller(TENANT)).thenReturn("installer");
+    when(templateCatalog.provisioningScript("dvwa"))
+        .thenReturn(Optional.of("docker compose up -d"));
+
+    // Act
+    LabVmInstall install = service.install(TENANT, DETAILS);
+
+    // Assert
+    InOrder inOrder = inOrder(labProvider);
+    inOrder.verify(labProvider, timeout(2_000)).create(List.of(install.name()));
+    inOrder.verify(labProvider, timeout(2_000)).provision(install.name(), "docker compose up -d");
+    inOrder.verify(labProvider, timeout(2_000)).installAgent(install.name(), "installer");
   }
 
   @Test

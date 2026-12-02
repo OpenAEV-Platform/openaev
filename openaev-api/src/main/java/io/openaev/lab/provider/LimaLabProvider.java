@@ -28,6 +28,10 @@ public class LimaLabProvider implements LabProvider {
   // The first start downloads the cloud image (about 600 MB).
   static final Duration CREATE_TIMEOUT = Duration.ofMinutes(15);
   static final Duration RUN_TIMEOUT = Duration.ofMinutes(10);
+  // Provisioning pulls images and boots the target (Docker install + compose up): slower than a
+  // plain
+  // root script, and emulated on a non-amd64 host.
+  static final Duration PROVISION_TIMEOUT = Duration.ofMinutes(20);
   static final Duration DELETE_TIMEOUT = Duration.ofMinutes(2);
   static final Duration LIST_TIMEOUT = Duration.ofSeconds(30);
   // Names reach a root shell: nothing a shell would interpret.
@@ -104,6 +108,12 @@ public class LimaLabProvider implements LabProvider {
   }
 
   @Override
+  public void provision(String name, String script) {
+    requireValidName(name);
+    runAsRoot(name, script, "provision " + name, PROVISION_TIMEOUT);
+  }
+
+  @Override
   public void installAgent(String name, String installer) {
     requireValidName(name);
     runAsRoot(name, installer, "install the agent in " + name);
@@ -140,7 +150,11 @@ public class LimaLabProvider implements LabProvider {
   }
 
   private void runAsRoot(String name, String script, String action) {
-    succeeded(commandRunner.run(limaScript.command("shell", name), script, RUN_TIMEOUT), action);
+    runAsRoot(name, script, action, RUN_TIMEOUT);
+  }
+
+  private void runAsRoot(String name, String script, String action, Duration timeout) {
+    succeeded(commandRunner.run(limaScript.command("shell", name), script, timeout), action);
   }
 
   private static String succeeded(CommandRunner.Result result, String action) {
