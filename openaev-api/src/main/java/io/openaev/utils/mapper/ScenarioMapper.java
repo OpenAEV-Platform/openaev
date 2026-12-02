@@ -16,8 +16,7 @@ import org.springframework.stereotype.Component;
 /**
  * Mapper component for converting Scenario entities to output DTOs.
  *
- * <p>Provides methods for transforming scenario domain objects and raw database results into API
- * response objects, including simple representations and full output formats.
+ * <p>Builds the scenario output, article and inject views from entities and raw rows.
  *
  * @see io.openaev.database.model.Scenario
  * @see io.openaev.rest.scenario.response.ScenarioOutput
