@@ -26,6 +26,7 @@ import io.openaev.expectation.ExpectationSignature;
 import io.openaev.rest.collector.service.CollectorService;
 import io.openaev.rest.inject.form.InjectExecutionAction;
 import io.openaev.rest.inject.form.InjectExecutionInput;
+import io.openaev.rest.inject.form.InjectExpectationUpdateFromCollectorInput;
 import io.openaev.rest.inject.service.ExecutionProcessingContext;
 import io.openaev.rest.inject.service.InjectService;
 import io.openaev.rest.settings.PreviewFeature;
@@ -47,6 +48,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.*;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.aop.aspectj.annotation.AspectJProxyFactory;
@@ -1420,6 +1422,92 @@ class InjectExpectationServiceTest {
       assertEquals(securityPlatform.getId(), written.verdict().sourceId());
       assertFalse(written.success());
       verify(workflowUpdateEventPublisher).publishForInject(inject.getId());
+    }
+  }
+
+  @Nested
+  @DisplayName("Agent hijacking expectation behind its preview feature")
+  class AgentHijackingFlag {
+
+    private ExecutableInject executableInjectOf(Inject target) {
+      ExecutableInject executableInject = mock(ExecutableInject.class);
+      Injection injection = mock(Injection.class);
+      when(executableInject.getInjection()).thenReturn(injection);
+      when(injection.getInject()).thenReturn(target);
+      return executableInject;
+    }
+
+    @ParameterizedTest(name = "flag enabled: {0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("given_flag_state_should_gate_agent_hijacking_creation")
+    @SuppressWarnings("unchecked")
+    void given_flag_state_should_gate_agent_hijacking_creation(boolean enabled) {
+      // Arrange
+      ExecutableInject executableInject = executableInjectOf(inject);
+      when(previewFeatureService.isFeatureEnabled(PreviewFeature.AGENT_HIJACKING_EXPECTATION))
+          .thenReturn(enabled);
+      ExpectationBehavior<BaseInjectExpectation> formBehavior = mock(ExpectationBehavior.class);
+      if (enabled) {
+        when(expectationBehaviorResolver.resolveForForm(any(), any())).thenReturn(formBehavior);
+      }
+
+      // Act
+      injectExpectationService.computeAndSaveExpectations(
+          executableInject,
+          List.of(createFormExpectation(BaseInjectExpectation.EXPECTATION_TYPE.AGENT_HIJACKING)),
+          "implantType");
+
+      // Assert
+      verify(formBehavior, times(enabled ? 1 : 0))
+          .initializeAndSaveInjectExpectationsFromExecutableInject(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("given_flag_off_should_refuse_collector_verdict_on_agent_hijacking")
+    void given_flag_off_should_refuse_collector_verdict_on_agent_hijacking() {
+      // Arrange
+      AgentHijackingInjectExpectation expectation = new AgentHijackingInjectExpectation();
+      expectation.setId("agent-hijacking-expectation");
+      when(injectExpectationRepository.findByIdOfInjectInScope(expectation.getId()))
+          .thenReturn(Optional.of(expectation));
+      when(previewFeatureService.isFeatureEnabled(PreviewFeature.AGENT_HIJACKING_EXPECTATION))
+          .thenReturn(false);
+      InjectExpectationUpdateFromCollectorInput input =
+          InjectExpectationUpdateFromCollectorInput.builder()
+              .collectorId("collector")
+              .isSuccess(false)
+              .build();
+
+      // Act & Assert
+      assertThrows(
+          IllegalArgumentException.class,
+          () ->
+              injectExpectationService.updateInjectExpectationFromCollector(
+                  expectation.getId(), input));
+    }
+
+    @Test
+    @DisplayName("given_team_and_player_expectations_should_feed_only_players")
+    void given_team_and_player_expectations_should_feed_only_players() {
+      // Arrange
+      AgentHijackingInjectExpectation teamExpectation = new AgentHijackingInjectExpectation();
+      teamExpectation.setTeam(TeamFixture.getDefaultTeam());
+      AgentHijackingInjectExpectation playerExpectation = new AgentHijackingInjectExpectation();
+      playerExpectation.setTeam(teamExpectation.getTeam());
+      playerExpectation.setUser(UserFixture.getUser());
+      when(injectExpectationRepository.findExpectationsNotFilledForSource(
+              eq("tenant"),
+              eq(BaseInjectExpectation.EXPECTATION_TYPE.AGENT_HIJACKING.name()),
+              eq("collector"),
+              anyInt()))
+          .thenReturn(List.of(teamExpectation, playerExpectation));
+
+      // Act
+      List<BaseInjectExpectation> feed =
+          injectExpectationService.agentHijackingExpectationsNotFill("tenant", "collector");
+
+      // Assert
+      assertThat(feed).containsExactly(playerExpectation);
     }
   }
 }

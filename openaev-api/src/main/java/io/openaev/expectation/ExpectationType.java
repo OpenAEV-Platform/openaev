@@ -33,6 +33,8 @@ public enum ExpectationType {
       case "manual":
       case "article":
       case "challenge":
+      // Answered on players like a manual expectation: scored with the human responses.
+      case "agent_hijacking":
         return ExpectationType.HUMAN_RESPONSE;
       default:
         return valueOf(value);

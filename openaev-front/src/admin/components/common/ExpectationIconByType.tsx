@@ -4,6 +4,7 @@ import {
   GppGoodOutlined,
   HelpOutlineOutlined,
   NewspaperOutlined,
+  PsychologyAltOutlined,
   ReceiptLongOutlined,
   SensorsOutlined,
   SupportAgentOutlined,
@@ -22,6 +23,7 @@ const EXPECTATION_TYPE_ICON: Record<string, ComponentType<SvgIconProps>> = {
   MANUAL: TaskAltOutlined,
   ARTICLE: NewspaperOutlined,
   CHALLENGE: EmojiEventsOutlined,
+  AGENT_HIJACKING: PsychologyAltOutlined,
 };
 
 export const expectationTypeIcon = (expectationType: string | undefined): ComponentType<SvgIconProps> => {

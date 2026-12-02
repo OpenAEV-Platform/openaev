@@ -85,7 +85,8 @@ public class BaseInjectExpectation implements Base, Cloneable {
     PREVENTION,
     DETECTION,
     LOGGING,
-    VULNERABILITY;
+    VULNERABILITY,
+    AGENT_HIJACKING;
 
     // Compile-time constants for @DiscriminatorValue (annotations require String constants)
     public static final String ARTICLE_VALUE = "ARTICLE";
@@ -95,6 +96,7 @@ public class BaseInjectExpectation implements Base, Cloneable {
     public static final String DETECTION_VALUE = "DETECTION";
     public static final String LOGGING_VALUE = "LOGGING";
     public static final String VULNERABILITY_VALUE = "VULNERABILITY";
+    public static final String AGENT_HIJACKING_VALUE = "AGENT_HIJACKING";
   }
 
   public enum EXPECTATION_STATUS {

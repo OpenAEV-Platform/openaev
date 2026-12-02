@@ -29,6 +29,10 @@ const EXPECTATION_RESULT_LABELS: Record<string, Record<ExpectationResult, string
     SUCCESS: 'Not vulnerable',
     PARTIAL: 'Partially Vulnerable',
     FAILED: 'Vulnerable',
+  },  AGENT_HIJACKING: {
+    SUCCESS: 'Not Executed',
+    PARTIAL: 'Partially Executed',
+    FAILED: 'Executed',
   },
 };
 

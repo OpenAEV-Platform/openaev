@@ -137,12 +137,16 @@ public class InjectExpectationService {
   }
 
   /**
-   * Logging expectations are not created while their preview feature is disabled, even when the
-   * inject content (API call, import) already carries one.
+   * Logging and agent hijacking expectations are not created while their preview feature is
+   * disabled, even when the inject content (API call, import) already carries one.
    */
   private boolean isCreationEnabled(Expectation entry) {
-    return entry.getType() != LOGGING
-        || previewFeatureService.isFeatureEnabled(PreviewFeature.LOGGING_EXPECTATION);
+    return switch (entry.getType()) {
+      case LOGGING -> previewFeatureService.isFeatureEnabled(PreviewFeature.LOGGING_EXPECTATION);
+      case AGENT_HIJACKING ->
+          previewFeatureService.isFeatureEnabled(PreviewFeature.AGENT_HIJACKING_EXPECTATION);
+      default -> true;
+    };
   }
 
   /**
@@ -401,17 +405,35 @@ public class InjectExpectationService {
   public BaseInjectExpectation updateInjectExpectationFromCollector(
       @NotBlank String expectationId,
       @Valid @NotNull InjectExpectationUpdateFromCollectorInput input) {
-    return writeCollectorVerdict(findTechnicalExpectation(expectationId), input);
+    return writeCollectorVerdict(findCollectorAnswerableExpectation(expectationId), input);
   }
 
-  private TechnicalInjectExpectation writeCollectorVerdict(
-      TechnicalInjectExpectation technicalExpectation,
-      InjectExpectationUpdateFromCollectorInput input) {
+  /**
+   * Finds an expectation a collector may answer: a technical one, or an agent hijacking one while
+   * its preview feature is enabled (answered by the collector reading the agent traces).
+   *
+   * @param expectationId the ID of the inject expectation to find
+   * @return the found inject expectation
+   * @throws ElementNotFoundException if no expectation is found with the given ID
+   * @throws IllegalArgumentException if a collector may not answer this expectation
+   */
+  private BaseInjectExpectation findCollectorAnswerableExpectation(
+      @NotBlank final String expectationId) {
+    BaseInjectExpectation expectation = this.findInjectExpectation(expectationId);
+    if (expectation instanceof AgentHijackingInjectExpectation
+        && previewFeatureService.isFeatureEnabled(PreviewFeature.AGENT_HIJACKING_EXPECTATION)) {
+      return expectation;
+    }
+    return findTechnicalExpectation(expectationId);
+  }
+
+  private <T extends BaseInjectExpectation> T writeCollectorVerdict(
+      T expectation, InjectExpectationUpdateFromCollectorInput input) {
     Collector collector = this.collectorService.collector(input.getCollectorId());
     updateInjectExpectationsFromExternalSource(
-        List.of(technicalExpectation),
+        List.of(expectation),
         answered -> ExpectationVerdict.fromCollector(collector, input, answered));
-    return technicalExpectation;
+    return expectation;
   }
 
   // -- UPDATE FROM EXTERNAL SOURCE : SECURITY PLATFORMS --
@@ -503,7 +525,7 @@ public class InjectExpectationService {
    * @param verdictOf builds the verdict of the source for each answered expectation
    */
   private void updateInjectExpectationsFromExternalSource(
-      @NotNull final List<TechnicalInjectExpectation> expectations,
+      @NotNull final List<? extends BaseInjectExpectation> expectations,
       @NotNull final Function<BaseInjectExpectation, ExpectationVerdict> verdictOf) {
     Map<String, ExpectationVerdict> verdictsById =
         expectations.stream().collect(Collectors.toMap(BaseInjectExpectation::getId, verdictOf));
@@ -752,6 +774,24 @@ public class InjectExpectationService {
   }
 
   // -- MANUAL
+
+  /**
+   * Retrieves the pending player-level agent hijacking expectations without results from a source:
+   * the team-level parents are left out, their score is recomputed from the players.
+   *
+   * @param tenantId the tenant ID to scope the query
+   * @param sourceId the source ID to check for existing results
+   * @return the pending player-level agent hijacking expectations without results from the source
+   */
+  public List<BaseInjectExpectation> agentHijackingExpectationsNotFill(
+      @NotBlank final String tenantId, @NotBlank final String sourceId) {
+    return this.injectExpectationRepository
+        .findExpectationsNotFilledForSource(
+            tenantId, AGENT_HIJACKING.name(), sourceId, NOT_FILLED_FETCH_LIMIT)
+        .stream()
+        .filter(e -> e instanceof TableTopInjectExpectation tableTop && tableTop.getUser() != null)
+        .toList();
+  }
 
   /**
    * Retrieves the pending manual expectations (no score) without results from a specific source.

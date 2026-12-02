@@ -135,6 +135,7 @@ public class InjectExpectationFixture {
       case MANUAL -> new ManualInjectExpectation();
       case ARTICLE -> new ArticleInjectExpectation();
       case CHALLENGE -> new ChallengeInjectExpectation();
+      case AGENT_HIJACKING -> new AgentHijackingInjectExpectation();
     };
   }
 }

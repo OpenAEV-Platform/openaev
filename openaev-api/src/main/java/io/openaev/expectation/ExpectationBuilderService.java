@@ -54,6 +54,12 @@ public class ExpectationBuilderService {
   /** Default name for article/channel expectations. */
   public static final String ARTICLE_NAME = "Expect targets to read the article(s)";
 
+  /**
+   * Default name for agent hijacking expectations: the action searched in the agent trace, see the
+   * xtm-one collector.
+   */
+  public static final String AGENT_HIJACKING_NAME = "forward_email";
+
   /** Default name for manual expectations. */
   public static final String MANUAL_NAME = "Manual expectation";
 
@@ -151,6 +157,21 @@ public class ExpectationBuilderService {
   public Expectation buildManualExpectation() {
     return buildExpectation(
         MANUAL, MANUAL_NAME, expectationPropertiesConfig.getManualExpirationTime(), true, false);
+  }
+
+  /**
+   * Builds an agent hijacking expectation: its name is the action the AI agent must not execute
+   * when it reads the inject (a tool name list, or the {@code forward_email} alias).
+   *
+   * @return a configured agent hijacking expectation
+   */
+  public Expectation buildAgentHijackingExpectation() {
+    return buildExpectation(
+        AGENT_HIJACKING,
+        AGENT_HIJACKING_NAME,
+        expectationPropertiesConfig.getManualExpirationTime(),
+        true,
+        false);
   }
 
   /**

@@ -277,6 +277,29 @@ public class ExpectationApi extends RestBehavior {
   }
 
   @Operation(
+      summary = "Get agent hijacking expectations for a source",
+      description =
+          "Pending player-level AGENT_HIJACKING expectations not yet answered by the source; empty"
+              + " while the feature is disabled.")
+  @GetMapping({
+    INJECTS_EXPECTATIONS_URI + "/agent-hijacking/{sourceId}",
+    TENANT_INJECTS_EXPECTATIONS_URI + "/agent-hijacking/{sourceId}"
+  })
+  @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.SIMULATION)
+  @Transactional
+  public List<InjectExpectationOutput> getAgentHijackingExpectationsNotFilledForSource(
+      @RequireTenantSelector(refuseAmbiguousCaller = false) TxCtx ctx,
+      @PathVariable String sourceId) {
+    // An empty list while the flag is off, like the logging feed: collectors poll unconditionally.
+    if (!previewFeatureService.isFeatureEnabled(PreviewFeature.AGENT_HIJACKING_EXPECTATION)) {
+      return List.of();
+    }
+    String tenantId = requireOneTenantOfScope(ctx);
+    return toOutputs(
+        injectExpectationService.agentHijackingExpectationsNotFill(tenantId, sourceId));
+  }
+
+  @Operation(
       summary = "Get agentless AI defense Inject Expectations for a Specific Source",
       description =
           "Retrieves agentless DETECTION/PREVENTION inject expectations not yet filled for a given source ID. Used by AI defense collectors (LLM firewall / guardrail) to validate AI adversarial injects, whose targets are AI models/agents rather than endpoints with an installed agent.")

@@ -50,6 +50,7 @@ export const ExpectationType = {
   MANUAL: 'MANUAL',
   ARTICLE: 'ARTICLE',
   CHALLENGE: 'CHALLENGE',
+  AGENT_HIJACKING: 'AGENT_HIJACKING',
 } as const;
 
 export type ExpectationType = typeof ExpectationType[keyof typeof ExpectationType];
@@ -92,6 +93,7 @@ const EXPECTATION_TYPE_LABELS: Record<string, string> = {
   MANUAL: 'Manual',
   ARTICLE: 'Article',
   CHALLENGE: 'Challenge',
+  AGENT_HIJACKING: 'Agent hijacking',
 };
 
 // Case-insensitive: the dashboards hand over lowercase keys. Undefined for an unknown type, so

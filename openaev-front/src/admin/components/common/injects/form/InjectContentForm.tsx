@@ -60,6 +60,7 @@ const InjectContentForm = ({
   const ability = useAbility();
   const isCredentialAssetEnabled = isFeatureEnabled('CREDENTIAL_ASSET');
   const isLoggingEnabled = isFeatureEnabled('LOGGING_EXPECTATION');
+  const isAgentHijackingEnabled = isFeatureEnabled('AGENT_HIJACKING_EXPECTATION');
 
   // -- TEAMS --
   const renderTeams = (err?: string | null) => (
@@ -151,7 +152,7 @@ const InjectContentForm = ({
       handleExpectations={onExpectationChange}
       readOnly={enhancedFieldsMapByType.get('expectation')?.readOnly || readOnly}
       injectId={injectId}
-      availableExpectations={enabledExpectations(expectationContractElement?.availableExpectations, isLoggingEnabled)}
+      availableExpectations={enabledExpectations(expectationContractElement?.availableExpectations, isLoggingEnabled, isAgentHijackingEnabled)}
     />
   );
 

@@ -213,6 +213,7 @@ export interface AiAttack {
     | "DETECTION"
     | "LOGGING"
     | "VULNERABILITY"
+    | "AGENT_HIJACKING"
   )[];
   payload_expected_security_platforms?: Record<
     string,
@@ -2347,6 +2348,7 @@ interface BasePayload {
     | "DETECTION"
     | "LOGGING"
     | "VULNERABILITY"
+    | "AGENT_HIJACKING"
   )[];
   payload_expected_security_platforms?: Record<
     string,
@@ -2423,6 +2425,7 @@ interface BasePayloadCreateInput {
     | "DETECTION"
     | "LOGGING"
     | "VULNERABILITY"
+    | "AGENT_HIJACKING"
   )[];
   payload_expected_security_platforms?: Record<
     string,
@@ -2995,6 +2998,7 @@ export interface Collector {
     | "DETECTION"
     | "LOGGING"
     | "VULNERABILITY"
+    | "AGENT_HIJACKING"
   )[];
   /** @minLength 1 */
   collector_type: string;
@@ -3111,6 +3115,7 @@ export interface Command {
     | "DETECTION"
     | "LOGGING"
     | "VULNERABILITY"
+    | "AGENT_HIJACKING"
   )[];
   payload_expected_security_platforms?: Record<
     string,
@@ -4344,6 +4349,7 @@ export interface DnsResolution {
     | "DETECTION"
     | "LOGGING"
     | "VULNERABILITY"
+    | "AGENT_HIJACKING"
   )[];
   payload_expected_security_platforms?: Record<
     string,
@@ -6004,6 +6010,7 @@ export interface Executable {
     | "DETECTION"
     | "LOGGING"
     | "VULNERABILITY"
+    | "AGENT_HIJACKING"
   )[];
   payload_expected_security_platforms?: Record<
     string,
@@ -6466,6 +6473,7 @@ export interface FileDrop {
     | "DETECTION"
     | "LOGGING"
     | "VULNERABILITY"
+    | "AGENT_HIJACKING"
   )[];
   payload_expected_security_platforms?: Record<
     string,
@@ -7490,7 +7498,8 @@ export interface InjectExpectationAgentOutput {
     | "PREVENTION"
     | "DETECTION"
     | "LOGGING"
-    | "VULNERABILITY";
+    | "VULNERABILITY"
+    | "AGENT_HIJACKING";
   /** @format int64 */
   inject_expiration_time: number;
 }
@@ -7583,7 +7592,8 @@ export interface InjectExpectationOutput {
     | "PREVENTION"
     | "DETECTION"
     | "LOGGING"
-    | "VULNERABILITY";
+    | "VULNERABILITY"
+    | "AGENT_HIJACKING";
   /**
    * Last update date of the inject expectation
    * @format date-time
@@ -9261,6 +9271,7 @@ export interface NetworkTraffic {
     | "DETECTION"
     | "LOGGING"
     | "VULNERABILITY"
+    | "AGENT_HIJACKING"
   )[];
   payload_expected_security_platforms?: Record<
     string,
@@ -10911,6 +10922,7 @@ export interface PayloadInput {
     | "DETECTION"
     | "LOGGING"
     | "VULNERABILITY"
+    | "AGENT_HIJACKING"
   )[];
   payload_expected_security_platforms?: Record<
     string,
@@ -10995,6 +11007,7 @@ export interface PayloadOutput {
     | "DETECTION"
     | "LOGGING"
     | "VULNERABILITY"
+    | "AGENT_HIJACKING"
   )[];
   /** Optional map of expectation type to expected security platform types (empty = any) */
   payload_expected_security_platforms?: Record<
@@ -11111,6 +11124,7 @@ export interface PayloadUpdateInput {
     | "DETECTION"
     | "LOGGING"
     | "VULNERABILITY"
+    | "AGENT_HIJACKING"
   )[];
   payload_expected_security_platforms?: Record<
     string,
@@ -11180,6 +11194,7 @@ export interface PayloadUpsertInput {
     | "DETECTION"
     | "LOGGING"
     | "VULNERABILITY"
+    | "AGENT_HIJACKING"
   )[];
   payload_expected_security_platforms?: Record<
     string,
@@ -11475,6 +11490,7 @@ export interface PlatformSettings {
     | "BULK_SNAPSHOT_EXPORT"
     | "XTM_HUB_NEWS_FEED"
     | "LOGGING_EXPECTATION"
+    | "AGENT_HIJACKING_EXPECTATION"
     | "CATALOG"
     | "EXPLORATION_GRAPH"
     | "XTM_COUNTERPARTS"
@@ -11890,6 +11906,7 @@ export interface PublicPlatformSettings {
     | "BULK_SNAPSHOT_EXPORT"
     | "XTM_HUB_NEWS_FEED"
     | "LOGGING_EXPECTATION"
+    | "AGENT_HIJACKING_EXPECTATION"
     | "CATALOG"
     | "EXPLORATION_GRAPH"
     | "XTM_COUNTERPARTS"
@@ -14430,6 +14447,7 @@ export interface ThreatArsenalActionCreateInput {
     | "DETECTION"
     | "LOGGING"
     | "VULNERABILITY"
+    | "AGENT_HIJACKING"
   )[];
   /** Optional map of technical expectation type to the security platform types expected to fulfil it (e.g. {"DETECTION": ["EDR","XDR"], "PREVENTION": ["EDR"]}). Empty or absent for a given type means any security platform. */
   action_expected_security_platforms?: Record<
@@ -14515,6 +14533,7 @@ export interface ThreatArsenalActionFullOutput {
     | "DETECTION"
     | "LOGGING"
     | "VULNERABILITY"
+    | "AGENT_HIJACKING"
   )[];
   /** Security platform types expected to fulfil each predefined technical expectation (empty or absent = any security platform) */
   action_expected_security_platforms?: Record<
@@ -14641,6 +14660,7 @@ export interface ThreatArsenalActionUpdateInput {
     | "DETECTION"
     | "LOGGING"
     | "VULNERABILITY"
+    | "AGENT_HIJACKING"
   )[];
   /** Optional map of technical expectation type to the security platform types expected to fulfil it (e.g. {"DETECTION": ["EDR","XDR"], "PREVENTION": ["EDR"]}). Empty or absent for a given type means any security platform. */
   action_expected_security_platforms?: Record<
@@ -14758,7 +14778,8 @@ export interface ThreatArsenalExpectationDetail {
     | "PREVENTION"
     | "DETECTION"
     | "LOGGING"
-    | "VULNERABILITY";
+    | "VULNERABILITY"
+    | "AGENT_HIJACKING";
 }
 
 export interface ThreatArsenalFacetCountsOutput {

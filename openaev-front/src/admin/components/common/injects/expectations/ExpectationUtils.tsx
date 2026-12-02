@@ -23,11 +23,14 @@ export const isTechnicalExpectation = (type: InjectExpectationOutput['inject_exp
 export const isManualExpectation = (type: InjectExpectationOutput['inject_expectation_type']) => HUMAN_EXPECTATION_TYPES.includes(type);
 
 // A contract keeps the Logging expectation it was synchronised with while the preview feature was
-// on: new content must not take it from the contract once the feature is off.
+// on: new content must not take it from the contract once the feature is off. The email contract
+// always carries the Agent hijacking expectation: it is offered only where the caller enables it.
 export const enabledExpectations = <T extends { expectation_type: string }>(
   expectations: T[] | undefined,
   isLoggingEnabled: boolean,
-): T[] => (expectations ?? []).filter(expectation => isLoggingEnabled || expectation.expectation_type !== ExpectationType.LOGGING);
+  isAgentHijackingEnabled = false,
+): T[] => (expectations ?? []).filter(expectation => (isLoggingEnabled || expectation.expectation_type !== ExpectationType.LOGGING)
+  && (isAgentHijackingEnabled || expectation.expectation_type !== ExpectationType.AGENT_HIJACKING));
 
 // The contract expectations a new inject starts with.
 export const predefinedExpectations = <T extends {

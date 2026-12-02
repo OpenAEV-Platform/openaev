@@ -60,8 +60,13 @@ public class EmailContract extends Contractor {
             VariableType.String,
             One);
     // Contracts
+    // The agent hijacking expectation is hidden in the UI and not created while its preview
+    // feature is disabled (see InjectExpectationService#isCreationEnabled).
     ContractExpectations expectationsField =
-        expectationsField(List.of(this.expectationBuilderService.buildManualExpectation()));
+        expectationsField(
+            List.of(
+                this.expectationBuilderService.buildManualExpectation(),
+                this.expectationBuilderService.buildAgentHijackingExpectation()));
     ContractConfig contractConfig = getConfig();
     // Standard contract
     List<ContractElement> standardInstance =

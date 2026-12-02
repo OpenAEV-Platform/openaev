@@ -218,7 +218,7 @@ public class ExpectationPropertiesConfig {
       case VULNERABILITY -> getVulnerabilityExpirationTime();
       case CHALLENGE -> getChallengeExpirationTime();
       case ARTICLE -> getArticleExpirationTime();
-      case MANUAL -> getManualExpirationTime();
+      case MANUAL, AGENT_HIJACKING -> getManualExpirationTime();
     };
   }
 
