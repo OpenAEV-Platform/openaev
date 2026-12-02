@@ -77,35 +77,6 @@ public interface InjectRepository
           + " where i.id = :injectId")
   Optional<String> findLauncherId(@Param("injectId") @NotNull String injectId);
 
-  /** Projection of {@link #findContentsByIds(Collection)}. */
-  interface InjectContent {
-    String getId();
-
-    ObjectNode getContent();
-  }
-
-  /** The content of the given injects, without loading their associations. */
-  @Query("SELECT i.id AS id, i.content AS content FROM Inject i WHERE i.id IN :ids")
-  List<InjectContent> findContentsByIds(@Param("ids") Collection<String> ids);
-
-  interface InjectContractContent extends InjectContent {
-    InjectorContract getInjectorContract();
-  }
-
-  /** The content and contract of a simulation's injects that have a contract, nothing else. */
-  @Query(
-      "SELECT i.id AS id, i.content AS content, ic AS injectorContract"
-          + " FROM Inject i JOIN i.injectorContract ic WHERE i.exercise.id = :exerciseId")
-  List<InjectContractContent> findContractContentsByExerciseId(
-      @Param("exerciseId") String exerciseId);
-
-  /** The content and contract of a scenario's injects that have a contract, nothing else. */
-  @Query(
-      "SELECT i.id AS id, i.content AS content, ic AS injectorContract"
-          + " FROM Inject i JOIN i.injectorContract ic WHERE i.scenario.id = :scenarioId")
-  List<InjectContractContent> findContractContentsByScenarioId(
-      @Param("scenarioId") String scenarioId);
-
   /** Projection of {@link #findTenantRefById(String)}. */
   interface InjectTenantRef {
     String getId();
@@ -149,6 +120,37 @@ public interface InjectRepository
       value = "SELECT i.inject_id, i.tenant_id FROM injects i WHERE i.inject_id IN :injectIds",
       nativeQuery = true)
   List<Object[]> findTenantIdsByInjectIds(@Param("injectIds") Collection<String> injectIds);
+
+  // -- CONTENT ONLY (no associations loaded) --
+
+  /** Projection of {@link #findContentsByIds(Collection)}. */
+  interface InjectContent {
+    String getId();
+
+    ObjectNode getContent();
+  }
+
+  /** The content of the given injects, without loading their associations. */
+  @Query("SELECT i.id AS id, i.content AS content FROM Inject i WHERE i.id IN :ids")
+  List<InjectContent> findContentsByIds(@Param("ids") Collection<String> ids);
+
+  interface InjectContractContent extends InjectContent {
+    InjectorContract getInjectorContract();
+  }
+
+  /** The content and contract of a simulation's injects that have a contract, nothing else. */
+  @Query(
+      "SELECT i.id AS id, i.content AS content, ic AS injectorContract"
+          + " FROM Inject i JOIN i.injectorContract ic WHERE i.exercise.id = :exerciseId")
+  List<InjectContractContent> findContractContentsByExerciseId(
+      @Param("exerciseId") String exerciseId);
+
+  /** The content and contract of a scenario's injects that have a contract, nothing else. */
+  @Query(
+      "SELECT i.id AS id, i.content AS content, ic AS injectorContract"
+          + " FROM Inject i JOIN i.injectorContract ic WHERE i.scenario.id = :scenarioId")
+  List<InjectContractContent> findContractContentsByScenarioId(
+      @Param("scenarioId") String scenarioId);
 
   // -- SIMULATION --
 
