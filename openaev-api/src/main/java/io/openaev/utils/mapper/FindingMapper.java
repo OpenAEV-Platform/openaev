@@ -43,7 +43,6 @@ public class FindingMapper {
   private final EndpointMapper endpointMapper;
   private final AssetGroupMapper assetGroupMapper;
   private final ExerciseMapper exerciseMapper;
-  private final ScenarioMapper scenarioMapper;
   private final InjectMapper injectMapper;
   private final AssetGroupService assetGroupService;
 
@@ -275,7 +274,7 @@ public class FindingMapper {
   }
 
   private ScenarioSimple scenarioOf(Optional<Exercise> simulation) {
-    return simulation.map(Exercise::getScenario).map(scenarioMapper::toScenarioSimple).orElse(null);
+    return simulation.map(Exercise::getScenario).map(ScenarioSimple::fromScenario).orElse(null);
   }
 
   private TargetSimple toLocation(FindingLocation location) {
