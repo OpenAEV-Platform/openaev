@@ -1014,18 +1014,26 @@ public class InjectService {
     return injectorContractService.checkTargetSupport(ic.get(), targetType);
   }
 
-  public void assignAssetGroup(final Inject inject, List<AssetGroup> assetGroups) {
+  public void setInjectAssetGroup(final Inject inject, List<AssetGroup> assetGroups) {
     if (this.canApplyTargetType(inject, TargetType.ASSETS_GROUPS)) {
       inject.setAssetGroups(assetGroups);
-    } else if (this.canApplyTargetType(inject, TargetType.ASSETS)) {
-      inject.setAssets(
-          assetGroupService.assetsFromAssetGroupMap(assetGroups).values().stream()
-              .flatMap(endpoints -> endpoints.stream().map(e -> (Asset) e))
-              .collect(Collectors.toSet())
-              .stream()
-              .toList());
     } else {
-      log.warn("Injector contract does not support either Asset Groups or Assets.");
+      log.warn("Injector contract does not support assigning of Asset Groups.");
+    }
+    setInjectAssets(
+        inject,
+        assetGroupService.assetsFromAssetGroupMap(assetGroups).values().stream()
+            .flatMap(endpoints -> endpoints.stream().map(e -> (Asset) e))
+            .collect(Collectors.toSet())
+            .stream()
+            .toList());
+  }
+
+  public void setInjectAssets(final Inject inject, List<Asset> assets) {
+    if (this.canApplyTargetType(inject, TargetType.ASSETS)) {
+      inject.setAssets(assets);
+    } else {
+      log.warn("Injector contract does not support assigning of Assets.");
     }
   }
 

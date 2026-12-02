@@ -29,7 +29,7 @@ public class AsmCoverageApi extends RestBehavior {
   private final TenantWriteScopeResolver writeScopeResolver;
 
   @PostMapping(TENANT_ASSET_URI + "/{assetId}/asm-findings/cover")
-  @Transactional(readOnly = true)
+  @Transactional
   @AccessControl(
       resourceId = "#assetId",
       actionPerformed = Action.WRITE,

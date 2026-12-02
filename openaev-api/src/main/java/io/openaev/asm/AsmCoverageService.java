@@ -6,6 +6,7 @@ import io.openaev.database.model.*;
 import io.openaev.injectors.manual.ManualContract;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.inject.service.InjectAssistantService;
+import io.openaev.rest.inject.service.InjectService;
 import io.openaev.rest.injector_contract.InjectorContractService;
 import io.openaev.rest.scenario.form.ScenarioInput;
 import io.openaev.rest.vulnerability.service.VulnerabilityService;
@@ -25,6 +26,7 @@ public class AsmCoverageService {
   private final AssetService assetService;
   private final VulnerabilityService vulnerabilityService;
   private final ScenarioService scenarioService;
+  private final InjectService injectService;
   private final InjectAssistantService injectAssistantService;
 
   @Transactional
@@ -51,11 +53,13 @@ public class AsmCoverageService {
                     scenario,
                     resolveVulnerabilities(asmFindings),
                     Map.of(),
+                    List.of(target),
                     1,
                     getPlaceholderContract(tenantId)));
       }
     }
     scenario.setInjects(injects);
+    injectService.saveAll(injects.stream().toList());
     return scenarioService.createScenario(scenario);
   }
 
@@ -64,7 +68,7 @@ public class AsmCoverageService {
       return Set.of();
     }
     return vulnerabilityService.getVulnerabilitiesByExternalIds(
-        findings.stream().map(AsmFinding::getExternalId).collect(Collectors.toSet()));
+        findings.stream().map(asmf -> asmf.getExternalId()).collect(Collectors.toSet()));
   }
 
   private InjectorContract getPlaceholderContract(String tenantId) {

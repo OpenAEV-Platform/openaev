@@ -307,6 +307,7 @@ public class InjectAssistantService {
       Scenario scenario,
       Set<Vulnerability> vulnerabilities,
       Map<AssetGroup, List<Endpoint>> assetGroupListMap,
+      List<Asset> standaloneAssetList,
       int injectsPerVulnerability,
       InjectorContract contractForPlaceholder) {
 
@@ -322,6 +323,7 @@ public class InjectAssistantService {
                     mapVulnerabilityInjectorContract.getOrDefault(
                         vulnerability.getExternalId().toLowerCase(), Set.of()),
                     assetGroupListMap,
+                    standaloneAssetList,
                     contractForPlaceholder,
                     scenario.getTenant().getId())
                     .stream())
@@ -371,6 +373,7 @@ public class InjectAssistantService {
       Vulnerability vulnerability,
       Set<InjectorContract> injectorContracts,
       Map<AssetGroup, List<Endpoint>> assetGroupListMap,
+      List<Asset> standaloneAssetList,
       InjectorContract contractForPlaceholder,
       String tenantId) {
 
@@ -404,7 +407,8 @@ public class InjectAssistantService {
       // asset groups.
       // If no "asset-group" fields are present, we flatten the endpoints from the asset groups and
       // set them as assets in the inject.
-      injectService.assignAssetGroup(inject, assetGroupListMap.keySet().stream().toList());
+      injectService.setInjectAssetGroup(inject, assetGroupListMap.keySet().stream().toList());
+      injectService.setInjectAssets(inject, standaloneAssetList);
       injects.add(inject);
     }
     return injects;
@@ -447,7 +451,7 @@ public class InjectAssistantService {
               .getContent()
               .put(InstalledVersionCheckScripts.SPEC_KEY, specification)
               .put(InstalledVersionCheckScripts.CVE_KEY, vulnerability.getExternalId()));
-      injectService.assignAssetGroup(inject, assetGroupListMap.keySet().stream().toList());
+      injectService.setInjectAssetGroup(inject, assetGroupListMap.keySet().stream().toList());
       checks.add(inject);
     }
     return checks;

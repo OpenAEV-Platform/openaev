@@ -517,7 +517,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
       // Act
       List<Inject> generated =
           injectAssistantService.generateInjectsWithTargetsByVulnerabilities(
-              scenarioB, Set.of(vulnerabilityB), Map.of(), 1, placeholderContract);
+              scenarioB, Set.of(vulnerabilityB), Map.of(), List.of(), 1, placeholderContract);
 
       // Assert: the contract of tenant B linked to the vulnerability was selected, not the
       // placeholder.
@@ -562,7 +562,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
               .persist());
 
       return injectAssistantService.generateInjectsWithTargetsByVulnerabilities(
-          scenario, Set.of(vulnerability), Map.of(), 1, placeholderContract);
+          scenario, Set.of(vulnerability), Map.of(), List.of(), 1, placeholderContract);
     }
 
     @DisplayName(
