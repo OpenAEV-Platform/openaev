@@ -1,5 +1,5 @@
-import { Chip } from '@filigran/design-system';
-import { DevicesOtherOutlined, TrackChangesOutlined } from '@mui/icons-material';
+import { Button, Chip } from '@filigran/design-system';
+import { DevicesOtherOutlined, GppGoodOutlined, TrackChangesOutlined } from '@mui/icons-material';
 import { Alert, AlertTitle, Box, Typography } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { Binoculars, SelectGroup } from 'mdi-material-ui';
@@ -47,6 +47,7 @@ import FindingList from '../../findings/FindingList';
 import EntityGraph from '../../graph/EntityGraph';
 import ExploreInGraphButton from '../../graph/ExploreInGraphButton';
 import EntityReportsPanel from '../../reporting/EntityReportsPanel';
+import AsmFindingList from '../asm/AsmFindingList';
 import { humanizeEnum } from '../asset-categories';
 import AssetCategoryIcon from '../AssetCategoryIcon';
 import AssetPopover, { type AssetPopoverProps } from '../endpoints/AssetPopover';
@@ -212,6 +213,11 @@ const AssetDetail = () => {
         title={asset.asset_name}
         action={(
           <>
+            {/* Step 2/6 mock: creates a scenario from the asset's ASM findings and redirects to it.
+                Placeholder for now — no backend endpoint exists yet for that action. */}
+            <Button type="button" priority="primary" startIcon={<GppGoodOutlined fontSize="small" />}>
+              {t('Validate ASM findings')}
+            </Button>
             {/* The single XTM One emblem comes first, leftmost, before the page's own actions; its
                 surface lists XTM One, OpenCTI and OpenCRQ. An asset imported from one of them is
                 found from its source link first (rule 5); OpenCRQ keys its supporting assets by
@@ -466,6 +472,11 @@ const AssetDetail = () => {
               <AgentList agents={asset.asset_agents} />
             </SectionBlock>
           )}
+
+          {/* Step 2/6 mock: findings reported by Attack Surface Management sources for this asset. */}
+          <SectionBlock title={t('ASM findings')}>
+            <AsmFindingList assetId={id} />
+          </SectionBlock>
 
           <SectionBlock title={t('Findings')}>
             <FindingList
