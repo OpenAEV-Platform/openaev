@@ -47,7 +47,9 @@ public class StreamApi extends RestBehavior {
   // No TxCtx here on purpose: propagation = NEVER guarantees no transaction is ever active for
   // this method, so TenantScopeTransactionAspect's set_config(..., true) would have no
   // transaction to scope (a silent no-op at best). The method also touches no v2-active table -
-  // it only merges in-memory event fluxes - so there is nothing here that needs scoping.
+  // it only merges in-memory event fluxes - so there is nothing here that needs scoping. For the
+  // same reason TenantInterceptor refuses a caller of no tenant here: the stream has no scope to
+  // empty, so the membership of the route is what bounds it.
   @Transactional(
       propagation = Propagation.NEVER) // Don't start a transaction for the stream, it will be async
   public ResponseEntity<Flux<Object>> streamFlux(

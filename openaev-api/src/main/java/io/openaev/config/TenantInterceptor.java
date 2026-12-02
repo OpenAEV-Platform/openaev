@@ -4,10 +4,12 @@ import static io.openaev.config.SessionHelper.ANONYMOUS_USER;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.config.cache.TenantMembershipCacheManager;
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.ResourceType;
 import io.openaev.rest.exception.TenantAccessDeniedException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.util.Arrays;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -21,8 +23,10 @@ import org.springframework.web.servlet.HandlerInterceptor;
  * sets no tenant on the thread: a handler takes the tenant of its request from the {@code TxCtx}
  * argument the resolver builds.
  *
- * <p>A caller of no tenant passes on an open route ({@code skipRBAC}): its scope is empty, so the
- * route reads nothing a tenant owns.
+ * <p>A caller of no tenant passes on an open route ({@code skipRBAC}) whose handler declares a
+ * {@code TxCtx}: the resolver gives it an empty scope, so the route reads nothing a tenant owns. An
+ * open handler with no {@code TxCtx} has no scope to bound it, so its caller must belong to the
+ * tenant of the path.
  *
  * <p>The membership check is skipped for endpoints operating on the tenant resource itself (i.e.
  * annotated with {@code @AccessControl(resourceType = TENANT)}, such as tenant
@@ -70,7 +74,13 @@ public class TenantInterceptor implements HandlerInterceptor {
     AccessControl accessControl = handlerMethod.getMethodAnnotation(AccessControl.class);
     return accessControl != null
         && accessControl.skipRBAC()
+        && declaresTxCtx(handlerMethod)
         && tenantMembershipCacheManager.findTenantIdsByUserId(principal.getId()).isEmpty();
+  }
+
+  private static boolean declaresTxCtx(HandlerMethod handlerMethod) {
+    return Arrays.stream(handlerMethod.getMethodParameters())
+        .anyMatch(parameter -> TxCtx.class.equals(parameter.getParameterType()));
   }
 
   /**
