@@ -18,8 +18,8 @@ public interface NotifierRepository
   /**
    * Per-tenant built-in lookup, deliberately keyed on the tenant rather than left to the inspector:
    * it decides whether a built-in must be INSERTED for that exact tenant, which is a write-side
-   * question the request scope alone does not answer (see the find-or-create rule in the
-   * activate-tenant-table runbook).
+   * question the request scope alone does not answer (see the find-or-create rule in the tenant
+   * isolation guide).
    */
   Optional<Notifier> findFirstByTenantIdAndTypeAndBuiltInTrue(
       @NotNull String tenantId, @NotNull NotifierType type);
