@@ -21,8 +21,6 @@ const InjectorContractPopover = ({
   attackPatternsMap,
   killChainPhasesMap,
   domains,
-  canDelete = true,
-  canEditCustomForm = true,
 }) => {
   const [openDelete, setOpenDelete] = useState(false);
   const [openEdit, setOpenEdit] = useState(false);
@@ -116,7 +114,7 @@ const InjectorContractPopover = ({
     injector_contract_attack_patterns: injectorContract.injector_contract_attack_patterns,
     injector_contract_domains: injectorContract.injector_contract_domains,
     injector_contract_tags: injectorContract.injector_contract_tags ?? [],
-    ...(canEditCustomForm && injectorContract.injector_contract_custom
+    ...(injectorContract.injector_contract_custom
       ? {
           ...injectorContract,
           injector_contract_name: injectorContract.injector_contract_labels.en,
@@ -151,14 +149,12 @@ const InjectorContractPopover = ({
         onClose={handlePopoverClose}
       >
         <MenuItem onClick={handleOpenEdit}>{t('Update')}</MenuItem>
-        {canDelete && (
-          <MenuItem
-            onClick={handleOpenDelete}
-            disabled={!injectorContract.injector_contract_custom}
-          >
-            {t('Delete')}
-          </MenuItem>
-        )}
+        <MenuItem
+          onClick={handleOpenDelete}
+          disabled={!injectorContract.injector_contract_custom}
+        >
+          {t('Delete')}
+        </MenuItem>
       </Menu>
       <Dialog
         open={openDelete}
@@ -183,7 +179,7 @@ const InjectorContractPopover = ({
         handleClose={handleCloseEdit}
         title={t('Update the injector contract')}
       >
-        {canEditCustomForm && injectorContract.injector_contract_custom ? (
+        {injectorContract.injector_contract_custom ? (
           <InjectorContractCustomForm
             initialValues={initialValues}
             editing
