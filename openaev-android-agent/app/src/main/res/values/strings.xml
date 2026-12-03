@@ -1,5 +1,7 @@
 <resources>
     <string name="app_name">OpenAEV Agent</string>
+    <string name="app_subtitle">Breach &amp; Attack Simulation</string>
+    <string name="activity_log">Activity</string>
     <string name="server_url">Server base URL</string>
     <string name="agent_token">Agent token</string>
     <string name="agent_token_saved">Agent token saved (type a new one to replace it)</string>
