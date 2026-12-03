@@ -502,7 +502,7 @@ public class Scenario extends ModelBehaviour
   private List<Document> documents = new ArrayList<>();
 
   @Schema(implementation = String[].class)
-  @OneToMany(mappedBy = "scenario", fetch = FetchType.LAZY)
+  @OneToMany(mappedBy = "scenario", cascade = CascadeType.REMOVE, fetch = FetchType.LAZY)
   @JsonSerialize(using = MultiIdListSerializer.class)
   @JsonProperty("scenario_articles")
   private List<Article> articles = new ArrayList<>();

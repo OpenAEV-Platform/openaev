@@ -40,6 +40,7 @@ import io.openaev.utils.fixtures.*;
 import io.openaev.utils.fixtures.composers.*;
 import io.openaev.utils.mockUser.WithMockUser;
 import jakarta.annotation.Nullable;
+import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.*;
 import org.junit.jupiter.api.*;
@@ -68,6 +69,8 @@ public class ScenarioApiTest extends IntegrationTest {
   @Autowired private UserComposer userComposer;
   @Autowired private InjectorContractComposer injectorContractComposer;
   @Autowired private PayloadComposer payloadComposer;
+  @Autowired private ArticleComposer articleComposer;
+  @Autowired private ChannelComposer channelComposer;
 
   @Autowired private MockMvc mvc;
   @Autowired private ObjectMapper objectMapper;
@@ -84,6 +87,8 @@ public class ScenarioApiTest extends IntegrationTest {
   @Autowired private CustomDashboardRepository customDashboardRepository;
   @Autowired private AssetGroupService assetGroupService;
   @Autowired private TenantIsolationTestHelper tenantIsolationHelper;
+  @Autowired private ArticleRepository articleRepository;
+  @Autowired private EntityManager entityManager;
 
   @AfterEach
   void afterEach() {
@@ -98,6 +103,8 @@ public class ScenarioApiTest extends IntegrationTest {
     tenantRoleComposer.reset();
     injectorContractComposer.reset();
     payloadComposer.reset();
+    articleComposer.reset();
+    channelComposer.reset();
   }
 
   private Scenario getScenario(@Nullable Scenario scenario, @Nullable Executor executor) {
@@ -500,6 +507,44 @@ public class ScenarioApiTest extends IntegrationTest {
     this.mvc
         .perform(delete(SCENARIO_URI + "/" + testScenario.getId()).with(csrf()))
         .andExpect(status().is2xxSuccessful());
+  }
+
+  @Nested
+  @DisplayName("Delete scenario with its media pressure")
+  class DeleteScenarioWithContent {
+
+    @Test
+    @DisplayName("Given a scenario with an article, should delete the scenario and its article")
+    @WithMockUser(
+        withCapabilities = {Capability.DELETE_ASSESSMENT},
+        autoJoinDefaultTenant = true)
+    void given_scenarioWithArticle_should_deleteScenarioAndArticle() throws Exception {
+      // Arrange
+      ArticleComposer.Composer article =
+          articleComposer
+              .forArticle(ArticleFixture.getDefaultArticle())
+              .withChannel(channelComposer.forChannel(ChannelFixture.getDefaultChannel()));
+      Scenario scenario =
+          scenarioComposer
+              .forScenario(ScenarioFixture.createDefaultCrisisScenario())
+              .withArticle(article)
+              .persist()
+              .get();
+      String articleId = article.get().getId();
+      // The request reads the scenario and its articles in a session of its own.
+      entityManager.flush();
+      entityManager.clear();
+
+      // Act
+      mvc.perform(delete(SCENARIO_URI + "/" + scenario.getId()).with(csrf()))
+          .andExpect(status().is2xxSuccessful());
+
+      // Assert
+      entityManager.flush();
+      entityManager.clear();
+      assertFalse(scenarioRepository.existsById(scenario.getId()));
+      assertFalse(articleRepository.existsById(articleId));
+    }
   }
 
   @DisplayName("Check if a rule applies when a rule is found")
