@@ -27,8 +27,6 @@ vi.mock('../../../../../../store', () => ({
   useHelper: (selector: (helper: unknown) => unknown) => selector({
     getExerciseInjects: () => mockHelperState.injects,
     getExerciseCommunications: () => mockHelperState.communications,
-    // A simulation id is not a scenario id: no scenario inject matches it
-    getScenarioInjects: () => [],
   }),
 }));
 
