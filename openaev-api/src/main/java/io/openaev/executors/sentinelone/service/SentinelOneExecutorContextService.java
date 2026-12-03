@@ -8,6 +8,7 @@ import io.openaev.database.model.*;
 import io.openaev.executors.BatchExecutorContextService;
 import io.openaev.executors.ExecutorHelper;
 import io.openaev.executors.ExecutorService;
+import io.openaev.executors.exception.ExecutorRefusedException;
 import io.openaev.executors.sentinelone.client.SentinelOneExecutorClient;
 import io.openaev.executors.sentinelone.config.SentinelOneExecutorConfig;
 import io.openaev.executors.sentinelone.model.SentinelOneAction;
@@ -15,13 +16,18 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.regex.Matcher;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 @Service(SentinelOneExecutorContextService.SERVICE_NAME)
 @RequiredArgsConstructor
+@Slf4j
 public class SentinelOneExecutorContextService
     extends BatchExecutorContextService<SentinelOneAction> {
   public static final String SERVICE_NAME = SENTINELONE_EXECUTOR_NAME;
+  private static final Set<String> ENDED_STATUSES =
+      Set.of("completed", "partially_completed", "failed");
+  private static final Set<String> NOT_RUN_STATUSES = Set.of("canceled", "expired");
 
   private final SentinelOneExecutorConfig config;
   private final SentinelOneExecutorClient client;
@@ -50,9 +56,28 @@ public class SentinelOneExecutorContextService
 
   @Override
   protected Optional<String> send(SentinelOneAction action) {
-    this.client.executeScript(
+    return this.client.executeScript(
         action.getAgentExternalReference(), action.getScriptId(), action.getCommandEncoded());
-    return Optional.empty();
+  }
+
+  // A failed script may still have run the payload: the implant report decides.
+  @Override
+  protected boolean isFinished(String taskId) {
+    Optional<String> status;
+    try {
+      status = this.client.scriptStatus(taskId);
+    } catch (ExecutorRefusedException e) {
+      log.warn(
+          "Cannot follow SentinelOne task {}, the next script goes now: {}",
+          taskId,
+          e.getMessage());
+      return true;
+    }
+    if (status.filter(NOT_RUN_STATUSES::contains).isPresent()) {
+      throw new ExecutorRefusedException(
+          "script task ended " + status.get() + ", the payload did not run", taskId, SERVICE_NAME);
+    }
+    return status.map(ENDED_STATUSES::contains).orElse(true);
   }
 
   @Override
