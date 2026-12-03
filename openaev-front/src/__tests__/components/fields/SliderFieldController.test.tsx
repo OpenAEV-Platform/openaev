@@ -57,20 +57,31 @@ describe('SliderFieldController', () => {
     await waitFor(() => expect(onValues.mock.calls[0][0]).toEqual({ score: 10 }));
   });
 
-  it('falls back to the minimum when the form holds no number', () => {
+  it.each([
+    ['unset', {}],
+    ['null', { score: null }],
+  ])('writes the minimum into the form when the value is %s, without making the form dirty', async (_, defaultValues) => {
     // Arrange
+    const onValues = vi.fn();
     const Empty = () => {
-      const methods = useForm<{ score?: number }>({ defaultValues: {} });
+      const methods = useForm<{ score?: number | null }>({ defaultValues });
       return (
         <FormProvider {...methods}>
-          <SliderFieldController name="score" ariaLabel="Score" min={5} max={50} />
+          <form onSubmit={methods.handleSubmit(onValues)}>
+            <SliderFieldController name="score" ariaLabel="Score" min={5} max={50} />
+            <output>{methods.formState.isDirty ? 'dirty' : 'pristine'}</output>
+            <button type="submit">{SAVE}</button>
+          </form>
         </FormProvider>
       );
     };
-    // Act
     render(<Empty />);
+    // Act
+    fireEvent.click(screen.getByRole('button', { name: SAVE }));
     // Assert
     expect(screen.getByRole('slider', { name: 'Score' })).toHaveAttribute('aria-valuenow', '5');
+    await waitFor(() => expect(onValues.mock.calls[0][0]).toEqual({ score: 5 }));
+    expect(screen.getByRole('status')).toHaveTextContent('pristine');
   });
 
   it('does not move when disabled', () => {
@@ -85,7 +96,7 @@ describe('SliderFieldController', () => {
 });
 
 describe('SliderFieldController validation', () => {
-  it('shows the Zod message under the label when the value is rejected', async () => {
+  it('shows the Zod message under the slider and describes the thumb with it', async () => {
     // Arrange
     const Invalid = () => {
       const methods = useForm<Values>({
@@ -106,6 +117,7 @@ describe('SliderFieldController validation', () => {
     fireEvent.click(screen.getByRole('button', { name: SAVE }));
     // Assert
     expect(await screen.findByText('Too low')).toBeInTheDocument();
+    expect(screen.getByRole('slider', { name: 'Global evaluation' })).toHaveAccessibleDescription('Too low');
   });
 
   it('validates on blur in onTouched mode, without moving the thumb', async () => {
