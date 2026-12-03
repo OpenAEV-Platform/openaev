@@ -5,7 +5,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>4.1.3</version>
+        <version>4.2.0</version>
     </parent>
 
     <groupId>io.openaev</groupId>
@@ -49,8 +49,8 @@
         <opentelemetry.version>1.68.0</opentelemetry.version>
         <amqp-client.version>5.35.0</amqp-client.version>
         <rabbit-amqp-client.version>${amqp-client.version}</rabbit-amqp-client.version>
-        <micrometer.version>1.17.2</micrometer.version>
-        <micrometer-tracing.version>1.7.2</micrometer-tracing.version>
+        <micrometer.version>1.18.0</micrometer.version>
+        <micrometer-tracing.version>1.8.0</micrometer-tracing.version>
         <freemarker.version>2.3.35</freemarker.version>
         <postgresql.version>42.7.15</postgresql.version>
     </properties>
