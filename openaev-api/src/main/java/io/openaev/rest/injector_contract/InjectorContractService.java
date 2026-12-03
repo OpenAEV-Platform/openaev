@@ -1325,30 +1325,31 @@ public class InjectorContractService implements DependenciesManager {
   }
 
   /**
-   * Number of contracts per platform under the given filters. The platforms column is a Postgres
-   * {@code text[]} array, which JPA criteria cannot group by, so a bounded count query runs per
-   * known platform value using the same {@code array_position_wrapper} membership test as the
-   * filter engine ({@link io.openaev.utils.OperationUtilsJpa}).
+   * Number of contracts per platform under the given filters. JPA criteria cannot group by the
+   * {@code text[]} platforms column, so one query reads each matching contract's platforms and they
+   * are counted here.
    */
   public Map<String, Long> getPlatformCounts(SearchPaginationInput input) {
     CriteriaBuilder cb = entityManager.getCriteriaBuilder();
     Specification<InjectorContract> baseSpec = facetBaseSpec(input);
 
+    CriteriaQuery<Tuple> q = cb.createTupleQuery();
+    Root<InjectorContract> root = q.from(InjectorContract.class);
+    Predicate predicate = baseSpec.toPredicate(root, q, cb);
+    if (predicate != null) {
+      q.where(predicate);
+    }
+    q.multiselect(root.get("compositeId"), root.get("platforms")).distinct(true);
+
     Map<String, Long> counts = new LinkedHashMap<>();
     for (Endpoint.PLATFORM_TYPE platform : Endpoint.PLATFORM_TYPE.values()) {
-      CriteriaQuery<Long> q = cb.createQuery(Long.class);
-      Root<InjectorContract> root = q.from(InjectorContract.class);
-      Predicate predicate = baseSpec.toPredicate(root, q, cb);
-      Predicate containsPlatform =
-          cb.isNotNull(
-              cb.function(
-                  "array_position_wrapper",
-                  Integer.class,
-                  root.get("platforms"),
-                  cb.literal(platform.name())));
-      q.where(predicate != null ? cb.and(predicate, containsPlatform) : containsPlatform);
-      q.select(cb.countDistinct(root));
-      counts.put(platform.name(), entityManager.createQuery(q).getSingleResult());
+      counts.put(platform.name(), 0L);
+    }
+    for (Tuple tuple : entityManager.createQuery(q).getResultList()) {
+      Endpoint.PLATFORM_TYPE[] platforms = (Endpoint.PLATFORM_TYPE[]) tuple.get(1);
+      if (platforms != null) {
+        Arrays.stream(platforms).distinct().forEach(p -> counts.merge(p.name(), 1L, Long::sum));
+      }
     }
     return counts;
   }
