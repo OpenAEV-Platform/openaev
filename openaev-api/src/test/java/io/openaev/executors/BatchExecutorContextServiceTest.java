@@ -35,6 +35,7 @@ import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import javax.net.ssl.SSLHandshakeException;
@@ -309,6 +310,26 @@ class BatchExecutorContextServiceTest {
   }
 
   @Test
+  @DisplayName("On a stop, ends the agents not sent yet in error and never sends them")
+  void given_stopDuringSend_should_notSendStoppedAgents() {
+    // Arrange
+    executor.heldDevice = "device-1";
+    executor.dispatch(inject(), List.of(agentAction("device-1"), agentAction("device-2")));
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.attempts("device-1") == 1);
+
+    // Act
+    executor.shutdown();
+    executor.release.countDown();
+
+    // Assert
+    verify(executor.executorService, timeout(5000))
+        .saveErrorTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-2"), anyString());
+    verify(executor.executorService, after(300).never())
+        .saveErrorTrace(any(), any(), eq("agent-device-1"), any());
+    assertThat(executor.attempts("device-2")).isZero();
+  }
+
+  @Test
   @DisplayName("Still dispatches every action when the configured batch size is null")
   void given_nullBatchSize_should_sendAll() {
     // Arrange
@@ -352,6 +373,9 @@ class BatchExecutorContextServiceTest {
     // When true, the EDR runs each action until the test marks it finished or failed.
     private boolean followActions;
     private Duration timeLimit = Duration.ofMinutes(1);
+    // The send to this device waits until the test releases it.
+    private volatile String heldDevice;
+    private final CountDownLatch release = new CountDownLatch(1);
     private final Set<String> finished = ConcurrentHashMap.newKeySet();
     private final Set<String> failedActions = ConcurrentHashMap.newKeySet();
 
@@ -363,6 +387,18 @@ class BatchExecutorContextServiceTest {
 
     FakeExecutor() {
       when(executorService.getSendDeadline()).thenAnswer(i -> Instant.now().plus(timeLimit));
+    }
+
+    // A stop interrupts the scheduler thread: like a real HTTP call, the send still goes on.
+    private void waitForRelease() {
+      while (true) {
+        try {
+          release.await();
+          return;
+        } catch (InterruptedException e) {
+          // keep waiting
+        }
+      }
     }
 
     void busyTimes(String device, int times) {
@@ -380,6 +416,9 @@ class BatchExecutorContextServiceTest {
     @Override
     protected Optional<String> send(String device) {
       attempts.computeIfAbsent(device, d -> new AtomicInteger()).incrementAndGet();
+      if (device.equals(heldDevice)) {
+        waitForRelease();
+      }
       if (failures.containsKey(device)) {
         throw failures.get(device);
       }

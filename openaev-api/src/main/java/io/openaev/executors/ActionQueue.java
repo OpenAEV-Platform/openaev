@@ -94,8 +94,7 @@ class ActionQueue<A> {
       if (apiDown.isPresent()) {
         List<Task<A>> rest = batch.subList(i + 1, batch.size());
         log.error("Not sending to {} more agents: {}", rest.size(), apiDown.get());
-        rest.forEach(task -> writeErrorTrace(task, apiDown.get()));
-        notSent.removeAll(rest);
+        rest.stream().filter(notSent::remove).forEach(task -> writeErrorTrace(task, apiDown.get()));
         return;
       }
     }
@@ -118,16 +117,17 @@ class ActionQueue<A> {
 
   // Returns why nothing was sent when the EDR API cannot be reached.
   private Optional<String> trySend(Task<A> task) {
+    // A stop already ended it in error: it must not leave.
+    if (!notSent.remove(task)) {
+      return Optional.empty();
+    }
     A action = task.action();
     if (isTooLate(task)) {
       log.error("Gave up on device {}: its time limit is reached", edr.deviceId(action));
-      notSent.remove(task);
       writeErrorTrace(task, TOO_LATE);
       sendNext(task);
       return Optional.empty();
     }
-    // A send cut by a stop may have reached the EDR: only an untried task ends in error then.
-    notSent.remove(task);
     try {
       edr.send(action)
           .ifPresentOrElse(actionId -> waitUntilDone(task, actionId), () -> sendNext(task));
