@@ -24,7 +24,7 @@ class CanonicalContentHashKeepingEmptyTest {
 
   @Test
   @DisplayName("Given an empty label and a missing one, should give two hashes")
-  void givenEmptyAndMissingLabel_shouldGiveTwoHashes() throws Exception {
+  void given_emptyAndMissingLabel_should_giveTwoHashes() throws Exception {
     // -- ARRANGE --
     JsonNode emptyFrench = json("{\"labels\":{\"en\":\"One\",\"fr\":\"\"}}");
     JsonNode noFrench = json("{\"labels\":{\"en\":\"One\"}}");
@@ -39,7 +39,7 @@ class CanonicalContentHashKeepingEmptyTest {
 
   @Test
   @DisplayName("Given the same members in another order, should give the same hash")
-  void givenSameMembersInAnotherOrder_shouldGiveTheSameHash() throws Exception {
+  void given_sameMembersInAnotherOrder_should_giveTheSameHash() throws Exception {
     // -- ACT & ASSERT --
     assertThat(CanonicalContent.hashKeepingEmpty(json("{\"a\":1,\"b\":{\"c\":\"\",\"d\":[]}}")))
         .isEqualTo(
@@ -48,7 +48,7 @@ class CanonicalContentHashKeepingEmptyTest {
 
   @Test
   @DisplayName("Given content with no empty value, should give the payload hash")
-  void givenNoEmptyValue_shouldGiveThePayloadHash() throws Exception {
+  void given_noEmptyValue_should_giveThePayloadHash() throws Exception {
     // -- ARRANGE --
     JsonNode content = json("{\"labels\":{\"en\":\"One\",\"fr\":\"Un\"},\"ids\":[\"T1059\"]}");
 

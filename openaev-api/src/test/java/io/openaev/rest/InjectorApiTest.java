@@ -7,7 +7,9 @@ import static io.openaev.utils.fixtures.CatalogConnectorFixture.createDefaultCat
 import static io.openaev.utils.fixtures.ConnectorInstanceFixture.createConnectorInstanceConfiguration;
 import static io.openaev.utils.fixtures.ConnectorInstanceFixture.createDefaultConnectorInstance;
 import static io.openaev.utils.fixtures.InjectorFixture.createDefaultInjector;
+import static io.openaev.utils.fixtures.InjectorFixture.createDefaultInjectorContractInput;
 import static io.openaev.utils.fixtures.InjectorFixture.createDefaultInjectorCreateInput;
+import static io.openaev.utils.fixtures.InjectorFixture.createInjectorCreateInput;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThatThrownBy;
@@ -646,7 +648,7 @@ public class InjectorApiTest extends IntegrationTest {
       private static final String INJECTOR_ID = "heartbeat-injector-id";
 
       private InjectorContractInput contract(String contractId, String label) {
-        InjectorContractInput contract = buildContractInput(contractId);
+        InjectorContractInput contract = createDefaultInjectorContractInput(contractId);
         contract.setLabels(Map.of("en", label));
         contract.setAttackPatternsExternalIds(List.of("T1059", "T1082"));
         contract.setDomains(Set.of(domain("Endpoint"), domain("Network"), domain("Cloud")));
@@ -661,18 +663,20 @@ public class InjectorApiTest extends IntegrationTest {
         return domain;
       }
 
+      // The author is declared: renaming the injector keeps the author of its contracts.
       private InjectorCreateInput registration(String name, InjectorContractInput... contracts) {
-        InjectorCreateInput input = new InjectorCreateInput();
-        input.setId(INJECTOR_ID);
-        input.setName(name);
-        input.setType("openaev_heartbeat_type");
-        input.setCategory("attack");
-        input.setPayloads(false);
-        input.setCommit("commit-" + name);
-        // Declared, so renaming the injector does not change the author of its contracts
-        input.setAuthor("Heartbeat publisher");
-        input.setContracts(List.of(contracts));
-        return input;
+        return registration(INJECTOR_ID, name, contracts);
+      }
+
+      private InjectorCreateInput registration(
+          String injectorId, String name, InjectorContractInput... contracts) {
+        return createInjectorCreateInput(
+            injectorId,
+            name,
+            "openaev_heartbeat_type",
+            "Heartbeat publisher",
+            "commit-" + name,
+            new ArrayList<>(List.of(contracts)));
       }
 
       private MvcResult register(InjectorCreateInput input) throws Exception {
@@ -751,7 +755,8 @@ public class InjectorApiTest extends IntegrationTest {
       @Test
       @DisplayName(
           "Given the same contracts, should not read any contract and still update the injector")
-      void givenSameContracts_shouldNotReadAnyContractAndStillUpdateTheInjector() throws Exception {
+      void given_sameContracts_should_notReadAnyContractAndStillUpdateTheInjector()
+          throws Exception {
         // -- ARRANGE --
         register(registration("first", contract("hb-1", "One"), contract("hb-2", "Two")));
         Statistics statistics = enabledStatistics();
@@ -780,7 +785,7 @@ public class InjectorApiTest extends IntegrationTest {
       @Test
       @DisplayName(
           "Given the very same registration, should only record the contact, without audit event")
-      void givenTheVerySameRegistration_shouldOnlyRecordTheContactWithoutAuditEvent()
+      void given_theVerySameRegistration_should_onlyRecordTheContactWithoutAuditEvent()
           throws Exception {
         // -- ARRANGE --
         InjectorCreateInput input =
@@ -810,7 +815,7 @@ public class InjectorApiTest extends IntegrationTest {
 
       @Test
       @DisplayName("Given a renamed injector with the same contracts, should keep the audit event")
-      void givenRenamedInjectorWithSameContracts_shouldKeepTheAuditEvent() throws Exception {
+      void given_renamedInjectorWithSameContracts_should_keepTheAuditEvent() throws Exception {
         // -- ARRANGE --
         register(registration("first", contract("hb-1", "One")));
 
@@ -825,7 +830,7 @@ public class InjectorApiTest extends IntegrationTest {
       @Test
       @DisplayName(
           "Given changed contracts and the same injector fields, should keep the audit event")
-      void givenChangedContractsAndSameInjectorFields_shouldKeepTheAuditEvent() throws Exception {
+      void given_changedContractsAndSameInjectorFields_should_keepTheAuditEvent() throws Exception {
         // -- ARRANGE --
         register(registration("first", contract("hb-1", "One")));
 
@@ -841,7 +846,7 @@ public class InjectorApiTest extends IntegrationTest {
       @Test
       @DisplayName(
           "Given a periodic full sync that brings nothing new, should drop the audit event")
-      void givenPeriodicFullSyncThatBringsNothingNew_shouldDropTheAuditEvent() throws Exception {
+      void given_periodicFullSyncThatBringsNothingNew_should_dropTheAuditEvent() throws Exception {
         // -- ARRANGE --
         InjectorCreateInput input = registration("first", contract("hb-1", "One"));
         register(input);
@@ -858,7 +863,7 @@ public class InjectorApiTest extends IntegrationTest {
 
       @Test
       @DisplayName("Given a contract removed from the registration, should unlink it")
-      void givenContractRemovedFromTheRegistration_shouldUnlinkIt() throws Exception {
+      void given_contractRemovedFromTheRegistration_should_unlinkIt() throws Exception {
         // -- ARRANGE --
         register(registration("first", contract("hb-1", "One"), contract("hb-2", "Two")));
 
@@ -871,7 +876,7 @@ public class InjectorApiTest extends IntegrationTest {
 
       @Test
       @DisplayName("Given a changed contract list, should sync the contracts")
-      void givenChangedContractList_shouldSyncTheContracts() throws Exception {
+      void given_changedContractList_should_syncTheContracts() throws Exception {
         // -- ARRANGE --
         register(registration("first", contract("hb-1", "One")));
 
@@ -884,7 +889,7 @@ public class InjectorApiTest extends IntegrationTest {
 
       @Test
       @DisplayName("Given a changed contract, should apply the change")
-      void givenChangedContract_shouldApplyTheChange() throws Exception {
+      void given_changedContract_should_applyTheChange() throws Exception {
         // -- ARRANGE --
         register(registration("first", contract("hb-1", "One")));
 
@@ -902,7 +907,8 @@ public class InjectorApiTest extends IntegrationTest {
       @Test
       @DisplayName(
           "Given a recent full sync, should leave a contract deleted by hand until the next one")
-      void givenRecentFullSync_shouldLeaveAContractDeletedByHandUntilTheNextOne() throws Exception {
+      void given_recentFullSync_should_leaveAContractDeletedByHandUntilTheNextOne()
+          throws Exception {
         // -- ARRANGE --
         InjectorCreateInput input =
             registration("first", contract("hb-1", "One"), contract("hb-2", "Two"));
@@ -918,7 +924,7 @@ public class InjectorApiTest extends IntegrationTest {
 
       @Test
       @DisplayName("Given a full sync 14 minutes old, should still skip the sync")
-      void givenFullSync14MinutesOld_shouldStillSkipTheSync() throws Exception {
+      void given_fullSync14MinutesOld_should_stillSkipTheSync() throws Exception {
         // -- ARRANGE --
         InjectorCreateInput input =
             registration("first", contract("hb-1", "One"), contract("hb-2", "Two"));
@@ -936,7 +942,7 @@ public class InjectorApiTest extends IntegrationTest {
       @Test
       @DisplayName(
           "Given a full sync older than its interval, should restore a contract deleted by hand")
-      void givenFullSyncOlderThanItsInterval_shouldRestoreAContractDeletedByHand()
+      void given_fullSyncOlderThanItsInterval_should_restoreAContractDeletedByHand()
           throws Exception {
         // -- ARRANGE --
         InjectorCreateInput input =
@@ -957,7 +963,8 @@ public class InjectorApiTest extends IntegrationTest {
       @Test
       @DisplayName(
           "Given a manual edit of the injector, should run a full sync at the next registration")
-      void givenManualEditOfTheInjector_shouldRunAFullSyncAtTheNextRegistration() throws Exception {
+      void given_manualEditOfTheInjector_should_runAFullSyncAtTheNextRegistration()
+          throws Exception {
         // -- ARRANGE --
         InjectorCreateInput input =
             registration("first", contract("hb-1", "One"), contract("hb-2", "Two"));
@@ -997,7 +1004,7 @@ public class InjectorApiTest extends IntegrationTest {
 
       @Test
       @DisplayName("Given an injector without fingerprint, should run a full sync and store one")
-      void givenInjectorWithoutFingerprint_shouldRunAFullSyncAndStoreOne() throws Exception {
+      void given_injectorWithoutFingerprint_should_runAFullSyncAndStoreOne() throws Exception {
         // -- ARRANGE --
         InjectorCreateInput input =
             registration("first", contract("hb-1", "One"), contract("hb-2", "Two"));
@@ -1011,13 +1018,72 @@ public class InjectorApiTest extends IntegrationTest {
         deleteContractByHand("hb-2");
 
         // -- ACT --
-        register(input);
+        MvcResult result = register(input);
 
         // -- ASSERT --
         assertThat(contractIds()).containsExactly("hb-1", "hb-2");
         Injector synced = reloadInjector();
         assertThat(synced.getContractsHash()).isNotBlank();
         assertThat(synced.getContractsSyncedAt()).isNotNull();
+        assertThat(auditEnabled(result))
+            .as("no known fingerprint, as after the migration: no audit event for the same fields")
+            .isFalse();
+      }
+
+      @Test
+      @DisplayName("Given a registration without contracts, should register the injector")
+      void given_registrationWithoutContracts_should_registerTheInjector() throws Exception {
+        // -- ARRANGE --
+        InjectorCreateInput input = registration("first");
+        input.setContracts(null);
+
+        // -- ACT --
+        register(input);
+
+        // -- ASSERT --
+        assertThat(contractIds()).isEmpty();
+        assertThat(reloadInjector().getContractsHash()).isNotBlank();
+      }
+
+      @Test
+      @DisplayName(
+          "Given another injector linked to a contract this one drops, should sync it at its next"
+              + " registration")
+      void given_anotherInjectorLinkedToADroppedContract_should_syncItAtItsNextRegistration()
+          throws Exception {
+        // -- ARRANGE --
+        String otherInjectorId = "heartbeat-injector-other";
+        InjectorCreateInput other =
+            registration(
+                otherInjectorId, "other", contract("hb-1", "One"), contract("hb-2", "Two"));
+        register(other);
+        register(registration("first", contract("hb-1", "One"), contract("hb-2", "Two")));
+        // A registration moves a contract to the last injector that syncs it: share it by hand.
+        injectorRepository
+            .findByIdAndTenantId(otherInjectorId, tenantId)
+            .orElseThrow()
+            .linkContract(
+                injectorContractRepository.findByIdOrExternalId("hb-2", "hb-2").orElseThrow());
+        em.flush();
+        em.clear();
+
+        // -- ACT --
+        register(registration("first", contract("hb-1", "One")));
+
+        // -- ASSERT --
+        Injector otherInjector =
+            injectorRepository.findByIdAndTenantId(otherInjectorId, tenantId).orElseThrow();
+        assertThat(otherInjector.getContractsHash()).isNull();
+        em.clear();
+        register(other);
+        Injector synced =
+            injectorRepository.findByIdAndTenantId(otherInjectorId, tenantId).orElseThrow();
+        assertThat(
+                injectorContractRepository.findByInjectorsContaining(synced).stream()
+                    .map(InjectorContract::getId)
+                    .sorted()
+                    .toList())
+            .containsExactly("hb-1", "hb-2");
       }
     }
   }

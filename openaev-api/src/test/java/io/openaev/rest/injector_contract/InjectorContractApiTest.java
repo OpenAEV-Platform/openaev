@@ -474,7 +474,7 @@ public class InjectorContractApiTest extends IntegrationTest {
         @Test
         @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
         @DisplayName("Given an unchanged update, should write nothing and keep the update date")
-        void givenUnchangedUpdate_shouldWriteNothingAndKeepTheUpdateDate() throws Exception {
+        void given_unchangedUpdate_should_writeNothingAndKeepTheUpdateDate() throws Exception {
           // -- ARRANGE --
           InjectorContractUpdateInput input = update("{\"fields\":[]}", List.of());
           sendUpdate(input);
@@ -499,7 +499,7 @@ public class InjectorContractApiTest extends IntegrationTest {
         @DisplayName(
             "Given an unchanged update with attack patterns, domains, CVEs and platforms, should"
                 + " write nothing")
-        void givenUnchangedUpdateWithLinks_shouldWriteNothing() throws Exception {
+        void given_unchangedUpdateWithLinks_should_writeNothing() throws Exception {
           // -- ARRANGE --
           AttackPattern attackPattern =
               attackPatternComposer
@@ -546,7 +546,7 @@ public class InjectorContractApiTest extends IntegrationTest {
         @Test
         @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
         @DisplayName("Given a changed label only, should write it and move the update date")
-        void givenChangedLabelOnly_shouldWriteItAndMoveTheUpdateDate() throws Exception {
+        void given_changedLabelOnly_should_writeItAndMoveTheUpdateDate() throws Exception {
           // -- ARRANGE --
           InjectorContractUpdateInput input = update("{\"fields\":[]}", List.of());
           sendUpdate(input);
@@ -566,7 +566,7 @@ public class InjectorContractApiTest extends IntegrationTest {
         @Test
         @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
         @DisplayName("Given a new domain only, should link it and move the update date")
-        void givenNewDomainOnly_shouldLinkItAndMoveTheUpdateDate() throws Exception {
+        void given_newDomainOnly_should_linkItAndMoveTheUpdateDate() throws Exception {
           // -- ARRANGE --
           Set<Domain> domains =
               domainComposer.forDomain(DomainFixture.getRandomDomain()).persist().getSet();
@@ -594,7 +594,7 @@ public class InjectorContractApiTest extends IntegrationTest {
         @Test
         @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
         @DisplayName("Given a changed content, should write it and move the update date")
-        void givenChangedContent_shouldWriteItAndMoveTheUpdateDate() throws Exception {
+        void given_changedContent_should_writeItAndMoveTheUpdateDate() throws Exception {
           // -- ARRANGE --
           sendUpdate(update("{\"fields\":[]}", List.of()));
           Instant updatedAt = reloadContract().getUpdatedAt();
@@ -612,7 +612,7 @@ public class InjectorContractApiTest extends IntegrationTest {
         @Test
         @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
         @DisplayName("Given a new attack pattern only, should link it and move the update date")
-        void givenNewAttackPatternOnly_shouldLinkItAndMoveTheUpdateDate() throws Exception {
+        void given_newAttackPatternOnly_should_linkItAndMoveTheUpdateDate() throws Exception {
           // -- ARRANGE --
           AttackPattern attackPattern =
               attackPatternComposer
@@ -640,7 +640,7 @@ public class InjectorContractApiTest extends IntegrationTest {
         @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
         @DisplayName(
             "Given a CVE created after the first sync, should link it at the next same update")
-        void givenCveCreatedAfterTheFirstSync_shouldLinkItAtTheNextSameUpdate() throws Exception {
+        void given_cveCreatedAfterTheFirstSync_should_linkItAtTheNextSameUpdate() throws Exception {
           // -- ARRANGE --
           String cveId = VulnerabilityFixture.getRandomExternalVulnerabilityId();
           InjectorContractUpdateInput input = update("{\"fields\":[]}", List.of(cveId));

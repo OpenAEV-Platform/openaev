@@ -12,12 +12,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 
-/**
- * Fingerprint of what an external injector registration feeds into the contract sync: its
- * contracts, its payloads flag and its contract author, plus the platform version, whose sync may
- * map contracts differently after an upgrade. The order of the contracts, of each contract's
- * domains (a set, deserialized in no fixed order) and of its attack patterns does not change it.
- */
+/** What a registration feeds the contract sync, in an order-free form, hashed. */
 final class InjectorRegistrationFingerprint {
 
   private static final String CONTRACT_ID = "contract_id";
@@ -26,10 +21,8 @@ final class InjectorRegistrationFingerprint {
 
   private InjectorRegistrationFingerprint() {}
 
-  static String compute(
-      ObjectMapper mapper, InjectorCreateInput input, String author, String version) {
+  static String compute(ObjectMapper mapper, InjectorCreateInput input, String author) {
     ObjectNode tree = mapper.createObjectNode();
-    tree.put("version", version);
     tree.put("author", author);
     tree.put("payloads", Boolean.TRUE.equals(input.getPayloads()));
     ArrayNode contracts = tree.putArray("contracts");

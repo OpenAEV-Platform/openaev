@@ -28,7 +28,7 @@ import org.hibernate.annotations.Type;
 @Getter
 @Setter
 @Entity
-// A heartbeat writes only what it changed: it never puts back a sync marker another request moved.
+// Writes only the changed columns, so a heartbeat can't overwrite a concurrent sync's hash.
 @DynamicUpdate
 @Table(name = "injectors")
 @EntityListeners({ModelBaseListener.class})
@@ -91,8 +91,7 @@ public class Injector extends BaseConnectorEntity implements TenantIdBase, Audit
   @JsonProperty("injector_commit")
   private String commit;
 
-  // What the last full contract sync received, and when: a registration bringing the same contracts
-  // within the full sync interval skips the sync. Bookkeeping only, never exposed.
+  // Fingerprint and date of the last full contract sync (internal, never exposed).
   @Column(name = "injector_contracts_hash")
   @JsonIgnore
   private String contractsHash;
@@ -179,8 +178,7 @@ public class Injector extends BaseConnectorEntity implements TenantIdBase, Audit
     }
   }
 
-  // Also drops the link from this inverse side (no SQL): a merge of the injector would otherwise
-  // look up the removed link and fail.
+  // Both sides: a later merge of the injector would look up the removed link.
   public void unlinkContract(InjectorContract contract) {
     contract.getInjectorLinks().removeIf(l -> Objects.equals(l.getInjectorId(), this.id));
     this.injectorContractLinks.removeIf(

@@ -1,6 +1,7 @@
 package io.openaev.rest.injector;
 
 import static io.openaev.utils.JsonTestUtils.asJsonString;
+import static io.openaev.utils.fixtures.InjectorFixture.createInjectorCreateInput;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -210,7 +211,7 @@ class InjectorHttpIsolationTest extends IntegrationTest {
   @DisplayName(
       "the same registration under tenant A then tenant B syncs each tenant's own injector, never"
           + " the other")
-  void sameRegistrationUnderAThenBSyncsEachTenantsOwnInjector() throws Exception {
+  void given_sameRegistrationUnderAThenB_should_syncEachTenantsOwnInjector() throws Exception {
     String sharedId = UUID.randomUUID().toString();
     register(tenantA, sharedId, "registered-under-a");
     String[] syncOfA = rawSyncMarker(sharedId, tenantA);
@@ -230,15 +231,10 @@ class InjectorHttpIsolationTest extends IntegrationTest {
   }
 
   private void register(String tenantId, String injectorId, String name) throws Exception {
-    InjectorCreateInput input = new InjectorCreateInput();
-    input.setId(injectorId);
-    // Declared: the author is part of the fingerprint, and would otherwise fall back to the name.
-    input.setAuthor("Isolation publisher");
-    input.setName(name);
-    input.setType("type-shared");
-    input.setContracts(List.of());
-    input.setCustomContracts(false);
-    input.setPayloads(false);
+    // Declared author: the fingerprint would otherwise take the name, which differs per tenant.
+    InjectorCreateInput input =
+        createInjectorCreateInput(
+            injectorId, name, "type-shared", "Isolation publisher", "commit", List.of());
     MockMultipartFile inputPart =
         new MockMultipartFile(
             "input",

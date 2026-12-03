@@ -79,11 +79,7 @@ public class CanonicalContent {
     return sha256(canonical(withoutEmpty(tree)));
   }
 
-  /**
-   * Like {@link #hash}, but keeps empty values: for content stored as it comes, where an empty
-   * value and a missing one read differently (a label {@code ""} shows empty, a missing one falls
-   * back).
-   */
+  /** Like {@link #hash}, keeping empty values: a label {@code ""} differs from a missing one. */
   public static String hashKeepingEmpty(JsonNode tree) {
     return sha256(canonical(tree));
   }

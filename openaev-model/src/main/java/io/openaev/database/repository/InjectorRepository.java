@@ -3,6 +3,7 @@ package io.openaev.database.repository;
 import io.openaev.database.model.ConnectorCompositeId;
 import io.openaev.database.model.Injector;
 import jakarta.validation.constraints.NotNull;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -30,6 +31,17 @@ public interface InjectorRepository
       @Param("type") @NotNull String type, @Param("tenantId") @NotNull String tenantId);
 
   boolean existsByTypeAndTenantId(@NotNull String type, @NotNull String tenantId);
+
+  @Modifying
+  @Query(
+      "UPDATE Injector i SET i.contractsHash = NULL"
+          + " WHERE i.tenantId = :tenantId AND i.id <> :injectorId AND EXISTS ("
+          + " SELECT 1 FROM InjectorInjectorContract l WHERE l.tenantId = i.tenantId"
+          + " AND l.injectorId = i.id AND l.injectorContractId IN :contractIds)")
+  int clearContractsHashOfOtherInjectors(
+      @Param("injectorId") @NotNull String injectorId,
+      @Param("tenantId") @NotNull String tenantId,
+      @Param("contractIds") @NotNull Collection<String> contractIds);
 
   @Query(
       "SELECT i FROM Injector i "

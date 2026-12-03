@@ -2,7 +2,6 @@ package io.openaev.migration;
 
 import static io.openaev.migration.MigrationSessions.awaitLockConflict;
 import static io.openaev.migration.MigrationSessions.backendPid;
-import static io.openaev.migration.MigrationSessions.columnExists;
 import static io.openaev.migration.MigrationSessions.execute;
 import static io.openaev.migration.MigrationSessions.read;
 import static java.util.concurrent.TimeUnit.SECONDS;
@@ -11,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 
 import io.openaev.IntegrationTest;
 import java.sql.Connection;
+import java.sql.SQLException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -23,15 +23,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * The migration against a platform on the earlier version that reads {@code injectors} during a
- * rolling upgrade (an injector registration), on the real database with one connection each. The
- * columns it adds are dropped before each test and added back after it.
+ * The migration against a platform on the earlier version reading {@code injectors}, each on its
+ * own connection, in a schema of its own: the shared test database is never changed.
  */
 @DisplayName("Migration V6_20261202180000000: injector contracts sync marker, concurrent reads")
 class AddContractsSyncMarkerMigrationConcurrencyTest extends IntegrationTest {
 
-  private static final String HASH_COLUMN = "injector_contracts_hash";
-  private static final String SYNCED_AT_COLUMN = "injector_contracts_synced_at";
+  private static final String SCHEMA = "injector_sync_marker_lock";
 
   @Autowired private V6_20261202180000000__Add_contracts_sync_marker_to_injectors migration;
   @Autowired private DataSource dataSource;
@@ -39,23 +37,47 @@ class AddContractsSyncMarkerMigrationConcurrencyTest extends IntegrationTest {
   private JdbcTemplate jdbc;
 
   @BeforeEach
-  void dropMarker() {
+  void createSchema() {
     jdbc = new JdbcTemplate(dataSource);
+    dropSchema();
+    jdbc.execute("CREATE SCHEMA " + SCHEMA);
     jdbc.execute(
-        "ALTER TABLE injectors DROP COLUMN IF EXISTS "
-            + HASH_COLUMN
-            + ", DROP COLUMN IF EXISTS "
-            + SYNCED_AT_COLUMN);
+        "CREATE TABLE "
+            + SCHEMA
+            + ".injectors (injector_id VARCHAR(255), tenant_id VARCHAR(255),"
+            + " PRIMARY KEY (injector_id, tenant_id))");
   }
 
   @AfterEach
-  void restoreMarker() {
-    jdbc.execute(
-        "ALTER TABLE injectors ADD COLUMN IF NOT EXISTS "
-            + HASH_COLUMN
-            + " VARCHAR(64), ADD COLUMN IF NOT EXISTS "
-            + SYNCED_AT_COLUMN
-            + " TIMESTAMP WITH TIME ZONE");
+  void dropSchema() {
+    jdbc.execute("DROP SCHEMA IF EXISTS " + SCHEMA + " CASCADE");
+  }
+
+  private Connection connection() throws SQLException {
+    Connection connection = dataSource.getConnection();
+    execute(connection, "SET search_path TO " + SCHEMA);
+    return connection;
+  }
+
+  // The pool keeps the connection: its search path goes back to the default, outside any
+  // transaction, so a rollback cannot undo the reset.
+  private static void release(Connection connection) throws SQLException {
+    if (!connection.getAutoCommit()) {
+      connection.rollback();
+      connection.setAutoCommit(true);
+    }
+    execute(connection, "RESET search_path");
+  }
+
+  private boolean columnExists(String column) {
+    Long count =
+        jdbc.queryForObject(
+            "SELECT count(*) FROM information_schema.columns"
+                + " WHERE table_schema = ? AND table_name = 'injectors' AND column_name = ?",
+            Long.class,
+            SCHEMA,
+            column);
+    return count != null && count == 1;
   }
 
   @Test
@@ -63,19 +85,19 @@ class AddContractsSyncMarkerMigrationConcurrencyTest extends IntegrationTest {
       "Given the platform holds injectors, should let other reads through, then add the columns")
   void given_platformHoldsInjectors_should_notQueueOtherReadsThenAddTheColumns() throws Exception {
     ExecutorService pool = Executors.newSingleThreadExecutor();
-    try (Connection registration = dataSource.getConnection();
-        Connection page = dataSource.getConnection();
-        Connection upgrade = dataSource.getConnection()) {
+    try (Connection registration = connection();
+        Connection page = connection();
+        Connection upgrade = connection()) {
       registration.setAutoCommit(false);
       page.setAutoCommit(false);
       try {
-        // Arrange: a registration of the earlier version has read injectors, the migration starts.
+        // -- ARRANGE --: a registration of the earlier version has read injectors.
         read(registration, "injectors");
         int upgradePid = backendPid(upgrade);
         Future<?> migrating = pool.submit(() -> MigrationSessions.migrate(migration, upgrade));
         awaitLockConflict(jdbc, upgradePid);
 
-        // Act and Assert: another session reads injectors without waiting behind the migration.
+        // -- ACT & ASSERT --: another session reads injectors without waiting behind it.
         execute(page, "SET LOCAL lock_timeout = '100ms'");
         assertThatCode(() -> read(page, "injectors"))
             .as("the migration must not queue the platform's reads of injectors")
@@ -84,24 +106,38 @@ class AddContractsSyncMarkerMigrationConcurrencyTest extends IntegrationTest {
         registration.commit();
         migrating.get(60, SECONDS);
       } finally {
-        registration.rollback();
-        page.rollback();
+        release(registration);
+        release(page);
+        release(upgrade);
       }
     } finally {
       pool.shutdownNow();
     }
-    assertThat(columnExists(jdbc, "injectors", HASH_COLUMN)).isTrue();
-    assertThat(columnExists(jdbc, "injectors", SYNCED_AT_COLUMN)).isTrue();
+    assertThat(columnExists("injector_contracts_hash")).isTrue();
+    assertThat(columnExists("injector_contracts_synced_at")).isTrue();
   }
 
   @Test
   @DisplayName("Given the columns already exist, should succeed without changing them")
   void given_columnsAlreadyExist_should_succeed() throws Exception {
-    restoreMarker();
-    try (Connection upgrade = dataSource.getConnection()) {
-      MigrationSessions.migrate(migration, upgrade);
+    // -- ARRANGE --
+    jdbc.execute(
+        "ALTER TABLE "
+            + SCHEMA
+            + ".injectors ADD COLUMN injector_contracts_hash VARCHAR(64),"
+            + " ADD COLUMN injector_contracts_synced_at TIMESTAMP WITH TIME ZONE");
+
+    // -- ACT --
+    try (Connection upgrade = connection()) {
+      try {
+        MigrationSessions.migrate(migration, upgrade);
+      } finally {
+        release(upgrade);
+      }
     }
-    assertThat(columnExists(jdbc, "injectors", HASH_COLUMN)).isTrue();
-    assertThat(columnExists(jdbc, "injectors", SYNCED_AT_COLUMN)).isTrue();
+
+    // -- ASSERT --
+    assertThat(columnExists("injector_contracts_hash")).isTrue();
+    assertThat(columnExists("injector_contracts_synced_at")).isTrue();
   }
 }

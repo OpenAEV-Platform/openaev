@@ -488,8 +488,6 @@ public class InjectorContractService implements DependenciesManager {
 
     reconcileExternalInjectorAuthorship(injectorContract);
 
-    // No forced bump of updated_at: it moves with a real change only (@UpdateTimestamp and the
-    // association setters), so a PUT of an unchanged contract writes nothing.
     return injectorContractRepository.save(injectorContract);
   }
 
