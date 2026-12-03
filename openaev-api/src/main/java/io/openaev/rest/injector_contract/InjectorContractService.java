@@ -924,20 +924,6 @@ public class InjectorContractService implements DependenciesManager {
         tuple.get("injector_contract_custom", Boolean.class));
   }
 
-  /**
-   * Ids of one of the contract's collections, read by a subquery: a join would multiply the rows of
-   * the page query by the size of each collection.
-   */
-  private static Expression<String[]> collectionIds(
-      CriteriaBuilder cb,
-      CriteriaQuery<Tuple> cq,
-      Root<InjectorContract> injectorContractRoot,
-      String collection) {
-    Subquery<String[]> ids = cq.subquery(String[].class);
-    Join<InjectorContract, ?> item = ids.correlate(injectorContractRoot).join(collection);
-    return ids.select(((HibernateCriteriaBuilder) cb).arrayAgg(null, item.<String>get("id")));
-  }
-
   /** array_agg over no row gives null, the outputs expect an empty list. */
   private static String[] orEmpty(String[] values) {
     return values == null ? new String[0] : values;
