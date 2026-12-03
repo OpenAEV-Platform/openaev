@@ -3,13 +3,13 @@ plugins {
 }
 
 android {
-    namespace = "com.example.openaev_agent"
+    namespace = "io.openaev.agent"
     compileSdk {
         version = release(37)
     }
 
     defaultConfig {
-        applicationId = "com.example.openaev_agent"
+        applicationId = "io.openaev.agent"
         minSdk = 26
         targetSdk = 37
         versionCode = 1

@@ -150,6 +150,7 @@ are granted, which is the point.
 ./gradlew connectedDebugAndroidTest
 ```
 
+- `applicationId` / namespace: `io.openaev.agent`.
 - `minSdk` 26, `targetSdk` 37, Kotlin. Debug builds trust a self-signed server certificate and
   allow cleartext to a local mock server (`src/debug/`); release builds do not.
 - From the emulator, the host PC is `10.0.2.2`; the default server URL is `https://10.0.2.2:8080`.
@@ -175,5 +176,4 @@ are granted, which is the point.
 - The enrollment link (token included) stays in the Android recent-apps task record until the app is
   removed from recents.
 - Not done yet: iOS, distribution via MDM or a managed Play Store, dropping the
-  debug trust-all, renaming the `applicationId` from `com.example.openaev_agent` to
-  `io.openaev.agent`, and broader test coverage.
+  debug trust-all, and broader test coverage.
