@@ -895,7 +895,8 @@ public class InjectorContractService implements DependenciesManager {
         injectorContractRoot.get("updatedAt").alias("injector_contract_updated_at"),
         ctx.payloadJoin().get("executionArch").alias("payload_execution_arch"),
         ctx.injectorIdsExpression().alias("injector_contract_injector_ids"),
-        ctx.injectorNamesExpression().alias("injector_contract_injector_names"));
+        ctx.injectorNamesExpression().alias("injector_contract_injector_names"),
+        injectorContractRoot.get("custom").alias("injector_contract_custom"));
 
     // GROUP BY
     cq.groupBy(getCommonGroupBy(injectorContractRoot, ctx));
@@ -919,7 +920,8 @@ public class InjectorContractService implements DependenciesManager {
         dedupePreservingOrder(tuple.get("injector_contract_domains", String[].class)),
         tuple.get("injector_contract_updated_at", Instant.class),
         tuple.get("payload_execution_arch", Payload.PAYLOAD_EXECUTION_ARCH.class),
-        injectorNames);
+        injectorNames,
+        tuple.get("injector_contract_custom", Boolean.class));
   }
 
   /**

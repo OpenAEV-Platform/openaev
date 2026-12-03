@@ -88,10 +88,11 @@ const InjectorContracts = () => {
   const { classes } = useStyles();
   const { injectorId } = useParams();
   const { t, tPick, nsdt } = useFormatter();
-  const { injector, attackPatternsMap, killChainPhasesMap } = useHelper(helper => ({
+  const { injector, attackPatternsMap, killChainPhasesMap, domains } = useHelper(helper => ({
     injector: helper.getInjector(injectorId),
     attackPatternsMap: helper.getAttackPatternsMap(),
     killChainPhasesMap: helper.getKillChainPhasesMap(),
+    domains: helper.getDomains(),
   }));
   // Headers
   const headers = [
@@ -332,6 +333,10 @@ const InjectorContracts = () => {
               <InjectorContractPopover
                 injectorContract={injectorContract}
                 onUpdate={result => setInjectorContracts(injectorContracts.map(ic => (ic.injector_contract_id !== result.injector_contract_id ? ic : result)))}
+                onDelete={triggerRefetch}
+                attackPatternsMap={attackPatternsMap}
+                killChainPhasesMap={killChainPhasesMap}
+                domains={domains}
               />
             </ListItemSecondaryAction>
           </ListItem>

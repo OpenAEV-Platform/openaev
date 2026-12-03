@@ -1,19 +1,27 @@
 import { Button, IconButton } from '@filigran/design-system';
 import { MoreVert } from '@mui/icons-material';
 import { Dialog, DialogActions, DialogContent, DialogContentText, Menu, MenuItem } from '@mui/material';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useDispatch } from 'react-redux';
 
 import { deleteInjectorContract, updateInjectorContract, updateInjectorContractMapping } from '../../../../../actions/InjectorContracts.ts';
 import Drawer from '../../../../../components/common/Drawer';
 import Transition from '../../../../../components/common/Transition';
 import { useFormatter } from '../../../../../components/i18n';
+import { attackPatternOptions } from '../../../../../utils/Option';
 import { Can } from '../../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../../utils/permissions/types';
 import InjectorContractCustomForm from './InjectorContractCustomForm';
 import InjectorContractForm from './InjectorContractForm';
 
-const InjectorContractPopover = ({ injectorContract, onUpdate, canDelete = true, canEditCustomForm = true }) => {
+const InjectorContractPopover = ({
+  injectorContract,
+  onUpdate,
+  onDelete,
+  attackPatternsMap,
+  killChainPhasesMap,
+  domains,
+}) => {
   const [openDelete, setOpenDelete] = useState(false);
   const [openEdit, setOpenEdit] = useState(false);
   const [anchorEl, setAnchorEl] = useState(null);
@@ -94,21 +102,34 @@ const InjectorContractPopover = ({ injectorContract, onUpdate, canDelete = true,
   };
   const handleCloseDelete = () => setOpenDelete(false);
   const submitDelete = () => {
-    dispatch(deleteInjectorContract(injectorContract.injector_contract_id));
+    dispatch(deleteInjectorContract(injectorContract.injector_contract_id)).then(() => {
+      if (onDelete) {
+        onDelete(injectorContract.injector_contract_id);
+      }
+    }).catch(() => {}); // the error toast is already shown by delReferential
     handleCloseDelete();
   };
 
-  const initialValues = {
+  const initialValues = useMemo(() => ({
+    injector_contract_attack_patterns: injectorContract.injector_contract_attack_patterns,
+    injector_contract_domains: injectorContract.injector_contract_domains,
+    injector_contract_tags: injectorContract.injector_contract_tags ?? [],
     ...(injectorContract.injector_contract_custom
       ? {
           ...injectorContract,
           injector_contract_name: injectorContract.injector_contract_labels.en,
+          // The custom form fields hold attack pattern options and domain objects, while the contracts search
+          // returns ids (and an updated contract returns domain objects). An id not resolved yet stays an option,
+          // so that saving before the attack patterns are loaded does not drop it.
+          injector_contract_attack_patterns: (injectorContract.injector_contract_attack_patterns ?? [])
+            .map(id => attackPatternOptions([id], attackPatternsMap, killChainPhasesMap)[0] ?? {
+              id,
+              label: id,
+            }),
+          injector_contract_domains: domains.filter(d => injectorContract.injector_contract_domains.some(v => (v.domain_id ?? v) === d.domain_id)),
         }
       : {}),
-    injector_contract_attack_patterns: injectorContract.injector_contract_attack_patterns,
-    injector_contract_domains: injectorContract.injector_contract_domains,
-    injector_contract_tags: injectorContract.injector_contract_tags ?? [],
-  };
+  }), [injectorContract, attackPatternsMap, killChainPhasesMap, domains]);
 
   return (
     <>
@@ -128,14 +149,12 @@ const InjectorContractPopover = ({ injectorContract, onUpdate, canDelete = true,
         onClose={handlePopoverClose}
       >
         <MenuItem onClick={handleOpenEdit}>{t('Update')}</MenuItem>
-        {canDelete && (
-          <MenuItem
-            onClick={handleOpenDelete}
-            disabled={!injectorContract.injector_contract_custom}
-          >
-            {t('Delete')}
-          </MenuItem>
-        )}
+        <MenuItem
+          onClick={handleOpenDelete}
+          disabled={!injectorContract.injector_contract_custom}
+        >
+          {t('Delete')}
+        </MenuItem>
       </Menu>
       <Dialog
         open={openDelete}
@@ -160,7 +179,7 @@ const InjectorContractPopover = ({ injectorContract, onUpdate, canDelete = true,
         handleClose={handleCloseEdit}
         title={t('Update the injector contract')}
       >
-        {canEditCustomForm && injectorContract.injector_contract_custom ? (
+        {injectorContract.injector_contract_custom ? (
           <InjectorContractCustomForm
             initialValues={initialValues}
             editing
