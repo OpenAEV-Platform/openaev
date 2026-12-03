@@ -3565,7 +3565,7 @@
   "Phone number must start with + and contain only digits": "Le numéro de téléphone doit commencer par + et ne contenir que des chiffres",
   "phone_number_tooltip": "Le numéro de téléphone devrait commencer par un signe plus ( + ). Il peut contenir des espaces ou des tirets ( – ) ou des parenthèses.",
   "Physical or virtual machine, server or workstation.": "Machine physique ou virtuelle, serveur ou poste de travail.",
-  "Pick a dial code and use digits only": "Choisissez un code de numérotation et n'utilisez que des chiffres",
+  "Pick a dial code and use digits only": "Choisissez un indicatif et n'utilisez que des chiffres",
   "Pick the assets, asset groups, teams or addresses they run against.": "Choisissez les assets, groupes d'assets, équipes ou adresses qu'ils ciblent.",
   "Pin": "Épingler",
   "Pin or unpin the selected node": "Épingler ou désépingler le nœud sélectionné",
