@@ -830,7 +830,7 @@ public class InjectorContractService implements DependenciesManager {
       Expression<String[]> tagsIdsExpression) {}
 
   private InjectorContractQueryContext buildCommonInjectorContractContext(
-      CriteriaBuilder cb, Root<InjectorContract> injectorContractRoot) {
+      CriteriaBuilder cb, CriteriaQuery<Tuple> cq, Root<InjectorContract> injectorContractRoot) {
     Join<InjectorContract, Payload> payloadJoin = createLeftJoin(injectorContractRoot, "payload");
     Join<Payload, ?> payloadIdentityJoin = payloadJoin.join("identity", JoinType.LEFT);
     Join<?, CollectorType> payloadCollectorTypeJoin =
@@ -839,13 +839,12 @@ public class InjectorContractService implements DependenciesManager {
         injectorContractRoot.join("injectorLinks", JoinType.LEFT).join("injector", JoinType.LEFT);
 
     Expression<String[]> injectorContractDomainsIdsExpression =
-        createJoinArrayAggOnId(cb, injectorContractRoot, "domains");
+        collectionIds(cb, cq, injectorContractRoot, "domains");
 
     Expression<String[]> attackPatternIdsExpression =
-        createJoinArrayAggOnId(cb, injectorContractRoot, "attackPatterns");
+        collectionIds(cb, cq, injectorContractRoot, "attackPatterns");
 
-    Expression<String[]> tagsIdsExpression =
-        createJoinArrayAggOnIdForJoin(cb, injectorContractRoot, "tags");
+    Expression<String[]> tagsIdsExpression = collectionIds(cb, cq, injectorContractRoot, "tags");
 
     Expression<String[]> injectorIdsExpression =
         arrayAggOnId((HibernateCriteriaBuilder) cb, injectorContractInjectorJoin);
@@ -876,7 +875,8 @@ public class InjectorContractService implements DependenciesManager {
       @NotNull final CriteriaQuery<Tuple> cq,
       @NotNull final Root<InjectorContract> injectorContractRoot) {
 
-    InjectorContractQueryContext ctx = buildCommonInjectorContractContext(cb, injectorContractRoot);
+    InjectorContractQueryContext ctx =
+        buildCommonInjectorContractContext(cb, cq, injectorContractRoot);
 
     // SELECT
     cq.multiselect(
@@ -914,33 +914,18 @@ public class InjectorContractService implements DependenciesManager {
         tuple.get("payload_type", String.class),
         tuple.get("collector_type", String.class),
         tuple.get("injector_contract_injector_type", String.class),
-        dedupePreservingOrder(tuple.get("injector_contract_attack_patterns", String[].class)),
-        dedupePreservingOrder(tuple.get("injector_contract_tags", String[].class)),
-        dedupePreservingOrder(tuple.get("injector_contract_domains", String[].class)),
+        orEmpty(tuple.get("injector_contract_attack_patterns", String[].class)),
+        orEmpty(tuple.get("injector_contract_tags", String[].class)),
+        orEmpty(tuple.get("injector_contract_domains", String[].class)),
         tuple.get("injector_contract_updated_at", Instant.class),
         tuple.get("payload_execution_arch", Payload.PAYLOAD_EXECUTION_ARCH.class),
         injectorNames,
         tuple.get("injector_contract_custom", Boolean.class));
   }
 
-  /**
-   * Deduplicates an array of IDs while preserving first-seen order.
-   *
-   * <p>{@code buildCommonInjectorContractContext} aggregates several independent collections
-   * (domains, attack patterns, tags) via parallel LEFT JOINs under a single GROUP BY that doesn't
-   * cover any of them; when a contract has more than one row in one of those collections, the
-   * cartesian product duplicates every value from the others. Deduplicating here is a query-shape
-   * workaround, not a data fix: the underlying rows are correct, only their cartesian-product
-   * expansion isn't.
-   *
-   * @param values the raw (possibly duplicate-laden) array, or {@code null}
-   * @return a deduplicated array, or {@code null} if the input was {@code null}
-   */
-  private static String[] dedupePreservingOrder(String[] values) {
-    if (values == null) {
-      return null;
-    }
-    return Arrays.stream(values).distinct().toArray(String[]::new);
+  /** array_agg over no row gives null, the outputs expect an empty list. */
+  private static String[] orEmpty(String[] values) {
+    return values == null ? new String[0] : values;
   }
 
   /**
@@ -1003,7 +988,8 @@ public class InjectorContractService implements DependenciesManager {
       @NotNull final CriteriaBuilder cb,
       @NotNull final CriteriaQuery<Tuple> cq,
       @NotNull final Root<InjectorContract> injectorContractRoot) {
-    InjectorContractQueryContext ctx = buildCommonInjectorContractContext(cb, injectorContractRoot);
+    InjectorContractQueryContext ctx =
+        buildCommonInjectorContractContext(cb, cq, injectorContractRoot);
 
     // The author is polymorphic (user / organization) and stored both on
     // the contract (built-in => Filigran, custom => creator) and, for payload
@@ -1090,7 +1076,8 @@ public class InjectorContractService implements DependenciesManager {
       @NotNull final CriteriaBuilder cb,
       @NotNull final CriteriaQuery<Tuple> cq,
       @NotNull final Root<InjectorContract> injectorContractRoot) {
-    InjectorContractQueryContext ctx = buildCommonInjectorContractContext(cb, injectorContractRoot);
+    InjectorContractQueryContext ctx =
+        buildCommonInjectorContractContext(cb, cq, injectorContractRoot);
 
     cq.multiselect(
         injectorContractRoot.get("compositeId").get("id").alias("injector_contract_id"),
@@ -1127,15 +1114,15 @@ public class InjectorContractService implements DependenciesManager {
         tuple.get("injector_contract_updated_at", Instant.class),
         tuple.get("injector_contract_labels", Map.class),
         tuple.get("injector_contract_injector_type", String.class),
-        dedupePreservingOrder(tuple.get("injector_contract_domains", String[].class)),
+        orEmpty(tuple.get("injector_contract_domains", String[].class)),
         tuple.get("injector_contract_platforms", Endpoint.PLATFORM_TYPE[].class),
-        dedupePreservingOrder(tuple.get("injector_contract_tags", String[].class)),
+        orEmpty(tuple.get("injector_contract_tags", String[].class)),
         payload,
         tuple.get("payload_version", String.class),
         payloadId != null ? tuple.get("payload_repository", String.class) != null : null,
         payloadId != null ? tuple.get("payload_revoked", Boolean.class) : null,
         payloadId != null ? tuple.get("payload_base", String.class) != null : null,
-        dedupePreservingOrder(tuple.get("injector_contract_attack_patterns", String[].class)),
+        orEmpty(tuple.get("injector_contract_attack_patterns", String[].class)),
         tuple.get("injector_contract_payload_author", String.class),
         tuple.get("injector_contract_payload_author_name", String.class),
         tuple.get("injector_contract_payload_author_type", String.class),
