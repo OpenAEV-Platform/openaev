@@ -651,23 +651,12 @@ public class AssetGroupService implements AssetGroupMembershipResolver {
         .allMatch(filter -> filterableKeys.contains(filter.getKey()));
   }
 
-  public List<FilterUtilsJpa.Option> getOptionsByNameLinkedToFindings(
-      String searchText, String sourceId, Pageable pageable) {
-    String trimmedSearchText = StringUtils.trimToNull(searchText);
-    String trimmedSourceId = StringUtils.trimToNull(sourceId);
-
-    List<Object[]> results;
-
-    if (trimmedSourceId == null) {
-      results = assetGroupRepository.findAllByNameLinkedToFindings(trimmedSearchText, pageable);
-    } else {
-      results =
-          assetGroupRepository.findAllByNameLinkedToFindingsWithContext(
-              trimmedSourceId, trimmedSearchText, pageable);
-    }
-
-    return results.stream()
-        .map(i -> new FilterUtilsJpa.Option((String) i[0], (String) i[1]))
+  @Transactional(readOnly = true)
+  public List<FilterUtilsJpa.Option> getOptionsByName(String searchText, Pageable pageable) {
+    return assetGroupRepository
+        .findAllOptionsByName(StringUtils.trimToNull(searchText), pageable)
+        .stream()
+        .map(row -> new FilterUtilsJpa.Option((String) row[0], (String) row[1]))
         .toList();
   }
 

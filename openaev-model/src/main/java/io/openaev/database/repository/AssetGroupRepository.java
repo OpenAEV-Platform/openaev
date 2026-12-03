@@ -135,39 +135,10 @@ public interface AssetGroupRepository
   List<AssetGroup> findAllAssetGroupsForAtomicTestingsSimulationsAndScenarios();
 
   @Query(
-      value =
-          """
-    SELECT DISTINCT ag.asset_group_id AS id, ag.asset_group_name AS label
-    FROM asset_groups ag
-    WHERE ag.asset_group_id IN (
-        SELECT DISTINCT aga.asset_group_id
-        FROM findings f
-        INNER JOIN findings_assets fa ON fa.finding_id = f.finding_id
-        INNER JOIN asset_groups_assets aga ON aga.asset_id = fa.asset_id
-    ) AND (:name IS NULL OR LOWER(ag.asset_group_name) LIKE LOWER(CONCAT('%', COALESCE(:name, ''), '%')))
-    """,
-      nativeQuery = true)
-  List<Object[]> findAllByNameLinkedToFindings(@Param("name") String name, Pageable pageable);
-
-  @Query(
-      value =
-          """
-    SELECT DISTINCT ag.asset_group_id AS id, ag.asset_group_name AS label
-    FROM asset_groups ag
-    WHERE ag.asset_group_id IN (
-        SELECT DISTINCT aga.asset_group_id
-        FROM findings f
-        INNER JOIN findings_assets fa ON fa.finding_id = f.finding_id
-        INNER JOIN asset_groups_assets aga ON aga.asset_id = fa.asset_id
-        LEFT JOIN finding_occurrences fo ON fo.finding_occurrence_finding_id = f.finding_id
-        LEFT JOIN injects i ON i.inject_id = fo.finding_occurrence_inject_id
-        LEFT JOIN scenarios_exercises se ON se.exercise_id = i.inject_exercise
-        WHERE i.inject_id = :sourceId OR i.inject_exercise = :sourceId OR se.scenario_id = :sourceId OR fa.asset_id = :sourceId
-    ) AND (:name IS NULL OR LOWER(ag.asset_group_name) LIKE LOWER(CONCAT('%', COALESCE(:name, ''), '%')))
-    """,
-      nativeQuery = true)
-  List<Object[]> findAllByNameLinkedToFindingsWithContext(
-      @Param("sourceId") String sourceId, @Param("name") String name, Pageable pageable);
+      "SELECT ag.id, ag.name FROM AssetGroup ag"
+          + " WHERE :name IS NULL OR lower(ag.name) LIKE lower(concat('%', cast(coalesce(:name, '') as string), '%'))"
+          + " ORDER BY ag.name")
+  List<Object[]> findAllOptionsByName(@Param("name") String name, Pageable pageable);
 
   @Query(
       value =

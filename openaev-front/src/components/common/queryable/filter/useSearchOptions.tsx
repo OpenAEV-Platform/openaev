@@ -1,7 +1,7 @@
 import { type AxiosResponse } from 'axios';
 import { useState } from 'react';
 
-import { searchAssetGroupAsOption, searchAssetGroupLinkedToFindingsAsOption } from '../../../../actions/asset_groups/assetgroup-action';
+import { searchAssetGroupAsOption, searchAssetGroupForFindingsAsOption } from '../../../../actions/asset_groups/assetgroup-action';
 import { searchAssetsAsOption, searchEndpointAsOption, searchEndpointLinkedToFindingsAsOption } from '../../../../actions/assets/endpoint-actions';
 import { searchSecurityPlatformAsOption } from '../../../../actions/assets/securityPlatform-actions';
 import { searchAttackPatternsByNameAsOption } from '../../../../actions/AttackPattern';
@@ -163,7 +163,7 @@ const useSearchOptions = () => {
         });
         break;
       case 'finding_asset_groups':
-        searchAssetGroupLinkedToFindingsAsOption(search, contextId).then((response) => {
+        searchAssetGroupForFindingsAsOption(search).then((response) => {
           setOptions(response.data);
         });
         break;

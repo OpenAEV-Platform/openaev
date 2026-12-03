@@ -571,6 +571,40 @@ class AssetGroupApiTest extends IntegrationTest {
   }
 
   @Nested
+  @DisplayName("GET /findings/options")
+  class FindingOptions {
+
+    @Test
+    @DisplayName("Proposes every group of the tenant, a dynamic one without finding included")
+    @WithMockUser(isAdmin = true)
+    void given_staticAndDynamicGroups_should_proposeBoth() throws Exception {
+      // Arrange
+      String name = "Finding options " + java.util.UUID.randomUUID();
+      AssetGroup staticGroup = assetGroupRepository.save(assetGroupOfWriteTenant(name + " static"));
+      AssetGroup dynamicGroup = createAssetGroupOnHostname(name + " dynamic", "no-such-host");
+      dynamicGroup.setTenant(new Tenant(writeTenantId));
+      assetGroupRepository.save(dynamicGroup);
+
+      // Act
+      String response =
+          mvc.perform(
+                  get(TENANT_ASSET_GROUP_URI + "/findings/options", writeTenantId)
+                      .queryParam("searchText", name)
+                      .accept(MediaType.APPLICATION_JSON))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // Assert
+      assertThatJson(response)
+          .inPath("$[*].id")
+          .isArray()
+          .containsExactlyInAnyOrder(staticGroup.getId(), dynamicGroup.getId());
+    }
+  }
+
+  @Nested
   @DisplayName("GET /api/asset-groups - assets resolution")
   class GetAssetGroupsAssets {
 

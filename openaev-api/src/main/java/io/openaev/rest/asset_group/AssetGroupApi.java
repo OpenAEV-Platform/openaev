@@ -341,12 +341,10 @@ public class AssetGroupApi extends RestBehavior {
   @Transactional
   @GetMapping({ASSET_GROUP_URI + "/findings/options", TENANT_ASSET_GROUP_URI + "/findings/options"})
   @AccessControl(actionPerformed = Action.SEARCH, resourceType = ResourceType.ASSET_GROUP)
-  public List<FilterUtilsJpa.Option> optionsByNameLinkedToFindings(
-      TxCtx ctx,
-      @RequestParam(required = false) final String searchText,
-      @RequestParam(required = false) final String sourceId) {
-    return assetGroupService.getOptionsByNameLinkedToFindings(
-        searchText, sourceId, PageRequest.of(0, 50));
+  public List<FilterUtilsJpa.Option> findingOptionsByName(
+      TxCtx ctx, @RequestParam(required = false) final String searchText) {
+    // Every group of the tenant: the members of a dynamic group are only known by resolving it
+    return assetGroupService.getOptionsByName(searchText, PageRequest.of(0, 50));
   }
 
   @LogExecutionTime
