@@ -453,6 +453,16 @@
             ],
             groupName: null,
         },
+        {
+            description: 'Front dependencies whose last update broke the front tests keep their own PR, so they do not hold the front batch',
+            matchDepNames: [
+                // 4.2.x fails to load in the front unit tests
+                '@uiw/react-md-editor',
+                // 7.92.0: the second Threat Arsenal argument never shows up in the E2E tests
+                'react-hook-form',
+            ],
+            groupName: null,
+        },
         // The React version pinned in eslint.config.js (customManagers above) must move in the same
         // PR as react itself. Majors already share the react monorepo group; minors go to the front
         // batch, which only matches the npm manager.

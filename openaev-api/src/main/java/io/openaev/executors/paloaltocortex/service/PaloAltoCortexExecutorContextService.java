@@ -1,13 +1,10 @@
 package io.openaev.executors.paloaltocortex.service;
 
 import static io.openaev.executors.ExecutorHelper.*;
-import static io.openaev.executors.utils.ExecutorUtils.getAgentsFromOS;
 import static io.openaev.integration.impl.executors.paloaltocortex.PaloAltoCortexExecutorIntegration.PALOALTOCORTEX_EXECUTOR_NAME;
 
 import io.openaev.config.OpenAEVConfig;
-import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.database.model.*;
-import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.executors.BatchExecutorContextService;
 import io.openaev.executors.ExecutorHelper;
 import io.openaev.executors.ExecutorService;
@@ -16,12 +13,10 @@ import io.openaev.executors.paloaltocortex.config.PaloAltoCortexExecutorConfig;
 import io.openaev.executors.paloaltocortex.model.PaloAltoCortexAction;
 import io.openaev.executors.paloaltocortex.model.PaloAltoCortexCommand;
 import io.openaev.executors.paloaltocortex.model.PaloAltoCortexCommandList;
-import jakarta.validation.constraints.NotNull;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.regex.Matcher;
 import lombok.RequiredArgsConstructor;
-import org.hibernate.Hibernate;
 import org.springframework.stereotype.Service;
 
 @Service(PaloAltoCortexExecutorContextService.SERVICE_NAME)
@@ -32,92 +27,51 @@ public class PaloAltoCortexExecutorContextService
 
   private final PaloAltoCortexExecutorConfig config;
   private final PaloAltoCortexExecutorClient client;
-  private final EnterpriseEditionService enterpriseEditionService;
-  private final LicenseCacheManager licenseCacheManager;
   private final ExecutorService executorService;
   private final OpenAEVConfig openAEVConfig;
 
-  @Override
-  public void launchExecutorSubprocess(
-      @NotNull final Inject inject,
-      @NotNull final Endpoint assetEndpoint,
-      @NotNull final Agent agent,
-      @NotNull final String token) {
-    // launchBatchExecutorSubprocess is used here for better performances
-  }
+  // -- ACTION --
 
   @Override
-  public List<Agent> launchBatchExecutorSubprocess(
-      Inject inject, Set<Agent> agents, InjectStatus injectStatus, String token) {
-
-    enterpriseEditionService.throwEEExecutorService(
-        licenseCacheManager.getEnterpriseEditionInfo(), SERVICE_NAME, injectStatus);
-
-    List<Agent> paloAltoCortexAgents = new ArrayList<>(agents);
-
-    // Sometimes, assets from agents aren't fetched even with the EAGER property from Hibernate
-    paloAltoCortexAgents.forEach(
-        agent -> agent.setAsset((Asset) Hibernate.unproxy(agent.getAsset())));
-
-    paloAltoCortexAgents =
-        executorService.manageWithoutPlatformAgents(paloAltoCortexAgents, injectStatus);
-
-    Injector injector = inject.getInjector();
-    if (injector == null) {
-      // Fallback for legacy injects without inject_injector populated
-      injector =
-          inject
-              .getInjectorContract()
-              .map(InjectorContract::getFirstInjector)
-              .orElseThrow(
-                  () -> new UnsupportedOperationException("Inject does not have a contract"));
+  protected PaloAltoCortexAction newAction(
+      Injector injector, Inject inject, Agent agent, String token) {
+    Endpoint.PLATFORM_TYPE platform = ((Endpoint) agent.getAsset()).getPlatform();
+    PaloAltoCortexAction action = new PaloAltoCortexAction();
+    action.setAgentExternalReference(agent.getExternalReference());
+    if (platform == Endpoint.PLATFORM_TYPE.Windows) {
+      action.setScriptId(this.config.getWindowsScriptUid());
+      action.setCommandWindows(getWindowsCommand(injector, inject, agent, token));
+    } else {
+      action.setScriptId(this.config.getUnixScriptUid());
+      action.setCommandUnix(getUnixCommand(injector, inject, agent, platform, token));
     }
-
-    List<PaloAltoCortexAction> actions = new ArrayList<>();
-    // Set implant script for each agent
-    actions.addAll(
-        getWindowsActions(
-            getAgentsFromOS(paloAltoCortexAgents, Endpoint.PLATFORM_TYPE.Windows),
-            injector,
-            inject,
-            token));
-    actions.addAll(
-        getUnixActions(
-            getAgentsFromOS(paloAltoCortexAgents, Endpoint.PLATFORM_TYPE.Linux),
-            injector,
-            inject,
-            Endpoint.PLATFORM_TYPE.Linux,
-            token));
-    actions.addAll(
-        getUnixActions(
-            getAgentsFromOS(paloAltoCortexAgents, Endpoint.PLATFORM_TYPE.MacOS),
-            injector,
-            inject,
-            Endpoint.PLATFORM_TYPE.MacOS,
-            token));
-    // Launch payloads with Palo Alto Cortex API
-    executeActions(actions);
-    return paloAltoCortexAgents;
-  }
-
-  // Batches of apiBatchExecutionActionPagination calls, one batch every 5 s: each action calls the
-  // Palo Alto Cortex API to execute the implant, and each implant calls the OpenAEV API to set
-  // traces.
-  public void executeActions(List<PaloAltoCortexAction> actions) {
-    dispatch(actions);
+    return action;
   }
 
   @Override
-  protected void send(PaloAltoCortexAction action) {
+  protected Optional<String> send(PaloAltoCortexAction action) {
     this.client.executeScript(
         action.getAgentExternalReference(),
         action.getScriptId(),
         action.getCommandWindows() != null ? action.getCommandWindows() : action.getCommandUnix());
+    return Optional.empty();
   }
 
   @Override
-  protected String agentReference(PaloAltoCortexAction action) {
+  protected String deviceId(PaloAltoCortexAction action) {
     return action.getAgentExternalReference();
+  }
+
+  // -- SETTINGS --
+
+  @Override
+  protected String executorName() {
+    return SERVICE_NAME;
+  }
+
+  @Override
+  protected ExecutorService executorService() {
+    return executorService;
   }
 
   @Override
@@ -125,112 +79,87 @@ public class PaloAltoCortexExecutorContextService
     return this.config.getApiBatchExecutionActionPagination();
   }
 
-  private List<PaloAltoCortexAction> getWindowsActions(
-      List<Agent> agents, Injector injector, Inject inject, String token) {
-    List<PaloAltoCortexAction> actions = new ArrayList<>();
-    for (Agent agent : agents) {
-      PaloAltoCortexAction actionWindows = new PaloAltoCortexAction();
-      actionWindows.setScriptId(this.config.getWindowsScriptUid());
-      String implantLocation =
-          "$location="
-              + ExecutorHelper.IMPLANT_LOCATION_WINDOWS
-              + ExecutorHelper.IMPLANT_BASE_NAME
-              + UUID.randomUUID()
-              + "\";md $location -ea 0;[Environment]::CurrentDirectory";
-      // x86_64 by default in the register because CS API doesn't provide the platform architecture
-      // (we update this when the download implant script is launched on the endpoint)
-      String executorCommandKey =
-          PALOALTOCORTEX_EXECUTOR_NAME
-              + "."
-              + Endpoint.PLATFORM_TYPE.Windows.name()
-              + "."
-              + Endpoint.PLATFORM_ARCH.x86_64.name();
-      String command = injector.getExecutorCommands().get(executorCommandKey);
-      // The default command to download the openaev implant and execute the attack is modified for
-      // Cortex
-      // - WINDOWS_ARCH: Cortex doesn't know the endpoint architecture so we include it to get the
-      // architecture before downloading the implant and we replace the default x86_64 put before
-      command =
-          WINDOWS_ARCH
-              + command.replace(
-                  Endpoint.PLATFORM_ARCH.x86_64.name(),
-                  ARCH_VARIABLE
-                      + "`"); // Specific for Windows to escape the ? right after in the URL
-      command =
-          replaceArgs(
-              Endpoint.PLATFORM_TYPE.Windows,
-              command,
-              inject.getId(),
-              agent.getId(),
-              inject.getTenant().getId(),
-              token,
-              openAEVConfig.getBaseUrlForAgent(),
-              Integer.toString(openAEVConfig.getLogsMaxSize()),
-              Boolean.toString(openAEVConfig.isUnsecuredCertificate()),
-              Boolean.toString(openAEVConfig.isWithProxy()));
-      command =
-          command.replaceFirst(
-              "\\$?x=.+location=.+;\\[Environment]::CurrentDirectory",
-              Matcher.quoteReplacement(implantLocation));
-      PaloAltoCortexCommandList commandWindows = new PaloAltoCortexCommandList();
-      commandWindows.setCommands_list(
-          List.of(
-              POWERSHELL_CMD
-                  + Base64.getEncoder()
-                      .encodeToString(command.getBytes(StandardCharsets.UTF_16LE))));
-      actionWindows.setCommandWindows(commandWindows);
-      actionWindows.setAgentExternalReference(agent.getExternalReference());
-      actions.add(actionWindows);
-    }
-    return actions;
+  // -- COMMAND --
+
+  private PaloAltoCortexCommandList getWindowsCommand(
+      Injector injector, Inject inject, Agent agent, String token) {
+    String implantLocation =
+        "$location="
+            + ExecutorHelper.IMPLANT_LOCATION_WINDOWS
+            + ExecutorHelper.IMPLANT_BASE_NAME
+            + UUID.randomUUID()
+            + "\";md $location -ea 0;[Environment]::CurrentDirectory";
+    String executorCommandKey =
+        PALOALTOCORTEX_EXECUTOR_NAME
+            + "."
+            + Endpoint.PLATFORM_TYPE.Windows.name()
+            + "."
+            + Endpoint.PLATFORM_ARCH.x86_64.name();
+    String command = injector.getExecutorCommands().get(executorCommandKey);
+    // Cortex does not give the architecture: the command finds it on the device first.
+    command =
+        WINDOWS_ARCH
+            + command.replace(
+                Endpoint.PLATFORM_ARCH.x86_64.name(),
+                // The backtick stops PowerShell from reading "?" as part of the variable name
+                ARCH_VARIABLE + "`");
+    command =
+        replaceArgs(
+            Endpoint.PLATFORM_TYPE.Windows,
+            command,
+            inject.getId(),
+            agent.getId(),
+            inject.getTenant().getId(),
+            token,
+            openAEVConfig.getBaseUrlForAgent(),
+            Integer.toString(openAEVConfig.getLogsMaxSize()),
+            Boolean.toString(openAEVConfig.isUnsecuredCertificate()),
+            Boolean.toString(openAEVConfig.isWithProxy()));
+    command =
+        command.replaceFirst(
+            "\\$?x=.+location=.+;\\[Environment]::CurrentDirectory",
+            Matcher.quoteReplacement(implantLocation));
+    PaloAltoCortexCommandList commandWindows = new PaloAltoCortexCommandList();
+    commandWindows.setCommands_list(
+        List.of(
+            POWERSHELL_CMD
+                + Base64.getEncoder().encodeToString(command.getBytes(StandardCharsets.UTF_16LE))));
+    return commandWindows;
   }
 
-  private List<PaloAltoCortexAction> getUnixActions(
-      List<Agent> agents,
+  private PaloAltoCortexCommand getUnixCommand(
       Injector injector,
       Inject inject,
+      Agent agent,
       Endpoint.PLATFORM_TYPE platform,
       String token) {
-    List<PaloAltoCortexAction> actions = new ArrayList<>();
-    for (Agent agent : agents) {
-      PaloAltoCortexAction actionUnix = new PaloAltoCortexAction();
-      actionUnix.setScriptId(this.config.getUnixScriptUid());
-      String implantLocation =
-          "location="
-              + ExecutorHelper.IMPLANT_LOCATION_UNIX
-              + ExecutorHelper.IMPLANT_BASE_NAME
-              + UUID.randomUUID()
-              + ";mkdir -p $location;filename=";
-      // x86_64 by default in the register because CS API doesn't provide the platform architecture
-      // (we update this when the download implant script is launched on the endpoint)
-      String executorCommandKey = platform.name() + "." + Endpoint.PLATFORM_ARCH.x86_64.name();
-      String command = injector.getExecutorCommands().get(executorCommandKey);
-      // The default command to download the openaev implant and execute the attack is modified for
-      // Cortex
-      // - UNIX_ARCH: Cortex doesn't know the endpoint architecture so we include it to get the
-      // architecture before downloading the implant and we replace the default x86_64 put before
-      command = UNIX_ARCH + command.replace(Endpoint.PLATFORM_ARCH.x86_64.name(), ARCH_VARIABLE);
-      command =
-          replaceArgs(
-              platform,
-              command,
-              inject.getId(),
-              agent.getId(),
-              inject.getTenant().getId(),
-              token,
-              openAEVConfig.getBaseUrlForAgent(),
-              Integer.toString(openAEVConfig.getLogsMaxSize()),
-              Boolean.toString(openAEVConfig.isUnsecuredCertificate()),
-              Boolean.toString(openAEVConfig.isWithProxy()));
-      command =
-          command.replaceFirst(
-              "\\$?x=.+location=.+;filename=", Matcher.quoteReplacement(implantLocation));
-      PaloAltoCortexCommand commandUnix = new PaloAltoCortexCommand();
-      commandUnix.setCommand(Base64.getEncoder().encodeToString(command.getBytes()));
-      actionUnix.setCommandUnix(commandUnix);
-      actionUnix.setAgentExternalReference(agent.getExternalReference());
-      actions.add(actionUnix);
-    }
-    return actions;
+    String implantLocation =
+        "location="
+            + ExecutorHelper.IMPLANT_LOCATION_UNIX
+            + ExecutorHelper.IMPLANT_BASE_NAME
+            + UUID.randomUUID()
+            + ";mkdir -p $location;filename=";
+    String executorCommandKey = platform.name() + "." + Endpoint.PLATFORM_ARCH.x86_64.name();
+    String command = injector.getExecutorCommands().get(executorCommandKey);
+    // Cortex does not give the architecture: the command finds it on the device first.
+    command = UNIX_ARCH + command.replace(Endpoint.PLATFORM_ARCH.x86_64.name(), ARCH_VARIABLE);
+    command =
+        replaceArgs(
+            platform,
+            command,
+            inject.getId(),
+            agent.getId(),
+            inject.getTenant().getId(),
+            token,
+            openAEVConfig.getBaseUrlForAgent(),
+            Integer.toString(openAEVConfig.getLogsMaxSize()),
+            Boolean.toString(openAEVConfig.isUnsecuredCertificate()),
+            Boolean.toString(openAEVConfig.isWithProxy()));
+    command =
+        command.replaceFirst(
+            "\\$?x=.+location=.+;filename=", Matcher.quoteReplacement(implantLocation));
+    PaloAltoCortexCommand commandUnix = new PaloAltoCortexCommand();
+    commandUnix.setCommand(Base64.getEncoder().encodeToString(command.getBytes()));
+    return commandUnix;
   }
 }

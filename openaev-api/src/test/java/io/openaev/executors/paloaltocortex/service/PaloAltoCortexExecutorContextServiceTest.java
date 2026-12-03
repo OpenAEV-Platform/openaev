@@ -7,9 +7,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import io.openaev.config.OpenAEVConfig;
-import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.database.model.*;
-import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.executors.ExecutorService;
 import io.openaev.executors.paloaltocortex.client.PaloAltoCortexExecutorClient;
 import io.openaev.executors.paloaltocortex.config.PaloAltoCortexExecutorConfig;
@@ -19,6 +17,7 @@ import io.openaev.executors.paloaltocortex.model.PaloAltoCortexCommandList;
 import io.openaev.utils.fixtures.AgentFixture;
 import io.openaev.utils.fixtures.EndpointFixture;
 import io.openaev.utils.fixtures.InjectStatusFixture;
+import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -44,8 +43,6 @@ class PaloAltoCortexExecutorContextServiceTest {
 
   @Mock private PaloAltoCortexExecutorConfig config;
   @Mock private PaloAltoCortexExecutorClient client;
-  @Mock private EnterpriseEditionService enterpriseEditionService;
-  @Mock private LicenseCacheManager licenseCacheManager;
   @Mock private ExecutorService executorService;
   @Spy private OpenAEVConfig openAEVConfig = new OpenAEVConfig();
 
@@ -53,12 +50,12 @@ class PaloAltoCortexExecutorContextServiceTest {
 
   @BeforeEach
   void setUp() {
+    lenient().when(executorService.getSendDeadline()).thenReturn(Instant.now().plusSeconds(60));
     service.setScheduler(immediateScheduler());
     when(config.getApiBatchExecutionActionPagination()).thenReturn(1);
     when(config.getWindowsScriptUid()).thenReturn("windows-script");
     when(config.getUnixScriptUid()).thenReturn("unix-script");
     openAEVConfig.setBaseUrl("http://localhost:8080");
-    when(licenseCacheManager.getEnterpriseEditionInfo()).thenReturn(null);
   }
 
   @Test
@@ -107,7 +104,7 @@ class PaloAltoCortexExecutorContextServiceTest {
     // Act
     List<Agent> returned =
         service.launchBatchExecutorSubprocess(
-            inject, new HashSet<>(managedAgents), injectStatus, "token");
+            inject, injectStatus, new HashSet<>(managedAgents), "token");
 
     // Assert
     assertEquals(3, returned.size());
@@ -173,7 +170,7 @@ class PaloAltoCortexExecutorContextServiceTest {
     // Act
     List<Agent> returned =
         service.launchBatchExecutorSubprocess(
-            inject, new HashSet<>(List.of(windowsAgent)), injectStatus, "token");
+            inject, injectStatus, new HashSet<>(List.of(windowsAgent)), "token");
 
     // Assert
     assertEquals(1, returned.size());
@@ -203,12 +200,12 @@ class PaloAltoCortexExecutorContextServiceTest {
             UnsupportedOperationException.class,
             () ->
                 service.launchBatchExecutorSubprocess(
-                    inject, new HashSet<>(List.of(windowsAgent)), injectStatus, "token"));
+                    inject, injectStatus, new HashSet<>(List.of(windowsAgent)), "token"));
     assertEquals("Inject does not have a contract", exception.getMessage());
   }
 
   @Test
-  @DisplayName("executeActions should process paginated windows and unix actions")
+  @DisplayName("dispatchCleanup should process paginated windows and unix actions")
   void given_mixedActions_should_executePaginatedBranches() {
     // Arrange
     PaloAltoCortexAction windowsAction = new PaloAltoCortexAction();
@@ -228,7 +225,7 @@ class PaloAltoCortexExecutorContextServiceTest {
     when(config.getApiBatchExecutionActionPagination()).thenReturn(1);
 
     // Act
-    service.executeActions(List.of(windowsAction, unixAction));
+    service.dispatchCleanup(List.of(windowsAction, unixAction));
 
     // Assert
     verify(client).executeScript("windows-agent", "windows-script", commandList);
@@ -237,7 +234,7 @@ class PaloAltoCortexExecutorContextServiceTest {
   }
 
   @Test
-  @DisplayName("executeActions should dispatch the rest of the page when one agent fails")
+  @DisplayName("dispatchCleanup should dispatch the rest of the page when one agent fails")
   void given_failureOnOneAgentOfAPage_should_stillDispatchTheFollowingAgents() {
     // Arrange: one page of 10 actions, the third agent fails
     when(config.getApiBatchExecutionActionPagination()).thenReturn(10);
@@ -256,7 +253,7 @@ class PaloAltoCortexExecutorContextServiceTest {
         .executeScript(eq("agent-3"), anyString(), any());
 
     // Act
-    assertDoesNotThrow(() -> service.executeActions(actions));
+    assertDoesNotThrow(() -> service.dispatchCleanup(actions));
 
     // Assert: agents 4 to 10 are still dispatched after the failure on agent 3
     for (int i = 1; i <= 10; i++) {
@@ -265,10 +262,10 @@ class PaloAltoCortexExecutorContextServiceTest {
   }
 
   @Test
-  @DisplayName("executeActions should not call client when action list is empty")
+  @DisplayName("dispatchCleanup should not call client when action list is empty")
   void given_noActions_should_notCallClient() {
     // Act
-    service.executeActions(List.of());
+    service.dispatchCleanup(List.of());
 
     // Assert
     verifyNoInteractions(client);

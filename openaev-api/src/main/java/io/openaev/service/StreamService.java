@@ -27,12 +27,15 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.hibernate.Hibernate;
@@ -54,9 +57,20 @@ public class StreamService {
   public static final String EVENT_TYPE_ATTACK_PATH_VERSION = "attack-path-version";
   public static final String X_ACCEL_BUFFERING = "X-Accel-Buffering";
 
+  /**
+   * Most streams one session keeps open on one tenant. A browser shares one stream per tenant
+   * across its tabs, so it needs only a few; the cap bounds the streams whose client left without
+   * the server seeing it (half-open connection), which would otherwise go through every event's
+   * checks.
+   */
+  public static final int MAX_STREAMS_PER_SESSION = 10;
+
   // Mutated from several threads: SSE connect (request thread), disconnect (reactor
   // onDispose) and iteration in the @Async broadcast path, so it must be concurrent.
   private final Map<String, StreamConsumer> consumers = new ConcurrentHashMap<>();
+
+  // Orders the streams of a session, so the cap closes the oldest first.
+  private final AtomicLong streamSequence = new AtomicLong();
 
   // Short-lived per-principal user cache for the broadcast path. listenDatabaseUpdate
   // runs for EVERY database mutation and fans out to EVERY connected consumer; reloading
@@ -366,13 +380,15 @@ public class StreamService {
       return;
     }
     if (lastUpdate.isBefore(Instant.now().minus(5, ChronoUnit.MINUTES))) {
-      log.info(
-          "There are currently {} users connected to the stream. The id of the users connected : {}",
-          consumers.size(),
+      List<String> principalIds =
           consumers.values().stream()
               .map(StreamConsumer::principal)
               .map(OpenAEVPrincipal::getId)
-              .collect(Collectors.joining(", ")));
+              .toList();
+      log.info("Stream: {}", streamsSummary(principalIds));
+      if (log.isDebugEnabled()) {
+        log.debug("Stream users connected: {}", String.join(", ", new TreeSet<>(principalIds)));
+      }
 
       lastUpdate = Instant.now();
     }
@@ -720,23 +736,88 @@ public class StreamService {
     return Flux.create(
         fluxSinkConsumer -> {
           StreamConsumer consumer = new StreamConsumer(currentUser(), tenantId, fluxSinkConsumer);
-          consumers.put(sessionId, consumer);
-          // The stream never ends on its own: a client leaving cancels it instead of terminating
-          // it, so the cleanup must run on dispose (cancel, complete or error).
-          fluxSinkConsumer.onDispose(() -> removeConsumer(sessionId, consumer));
+          // One key per stream, not per session: the tabs of a browser share one session cookie,
+          // and a stream keyed by session alone would replace the one another tab still reads.
+          String key = sessionId + "/" + streamSequence.incrementAndGet();
+          consumers.put(key, consumer);
+          // Registered after the put: a client already gone runs it at once, and it must find the
+          // entry to remove. The stream never ends on its own: a client leaving cancels it
+          // instead of terminating it, so the cleanup must run on dispose.
+          fluxSinkConsumer.onDispose(() -> removeConsumer(key, consumer));
+          closeOldestStreamsBeyondCap(sessionId, tenantId);
         });
   }
 
-  private void removeConsumer(String sessionId, StreamConsumer consumer) {
-    // Conditional remove: a reconnect on the same session may already have replaced it.
-    if (!consumers.remove(sessionId, consumer)) {
-      return;
+  /**
+   * Completes the oldest streams of a session on one tenant beyond {@link
+   * #MAX_STREAMS_PER_SESSION}: a browser keeps one stream per tenant, so the tenants are counted
+   * apart. Completing ends the whole response (see {@link #makeStream}) and runs the cleanup; a
+   * client still reading it reconnects. Two connections racing may close one stream too many:
+   * harmless, it reconnects.
+   */
+  private void closeOldestStreamsBeyondCap(String sessionId, String tenantId) {
+    List<Map.Entry<String, StreamConsumer>> streams =
+        consumers.entrySet().stream()
+            .filter(entry -> sessionId.equals(sessionOf(entry.getKey())))
+            .filter(entry -> tenantId.equals(entry.getValue().tenantId()))
+            .sorted(Comparator.comparingLong(entry -> sequenceOf(entry.getKey())))
+            .toList();
+    for (int i = 0; i < streams.size() - MAX_STREAMS_PER_SESSION; i++) {
+      Map.Entry<String, StreamConsumer> oldest = streams.get(i);
+      // Out of the fan-out and of the count at once: a client that stopped reading would only
+      // complete once its buffer drains, which may never happen.
+      consumers.remove(oldest.getKey(), oldest.getValue());
+      oldest.getValue().fluxSink().complete();
     }
+  }
+
+  // Null for a key not made by makeDataFlux, so it is never counted against a session.
+  private static String sessionOf(String key) {
+    int separator = key.lastIndexOf('/');
+    return separator < 0 ? null : key.substring(0, separator);
+  }
+
+  private static long sequenceOf(String key) {
+    return Long.parseLong(key.substring(key.lastIndexOf('/') + 1));
+  }
+
+  private void removeConsumer(String key, StreamConsumer consumer) {
+    // Each stream has its own key and is disposed once, so nothing else can hold this entry.
+    consumers.remove(key);
     // Drop the cached user once the principal has no stream left open.
     String principalId = consumer.principal().getId();
     if (consumers.values().stream().noneMatch(c -> principalId.equals(c.principal().getId()))) {
       userCache.remove(principalId);
     }
+  }
+
+  /**
+   * The stream a client reads: the database events of its tenant, plus a ping every second. The
+   * pings end with the events, so closing the data stream (the per-session cap) closes the whole
+   * response and the client reconnects, instead of a stream kept alive by pings alone.
+   */
+  public Flux<Object> makeStream(String sessionId, String tenantId) {
+    return makeDataFlux(sessionId, tenantId)
+        .publish(
+            data ->
+                Flux.merge(
+                    data, makePingFlux().takeUntilOther(data.then().thenReturn(Boolean.TRUE))));
+  }
+
+  /**
+   * Counts for the periodic log: streams, distinct users, and the most streams one user holds,
+   * which shows a user opening many streams without printing one id per stream.
+   */
+  static String streamsSummary(List<String> principalIds) {
+    Map<String, Long> streamsPerUser =
+        principalIds.stream().collect(Collectors.groupingBy(id -> id, Collectors.counting()));
+    long largest = streamsPerUser.values().stream().mapToLong(Long::longValue).max().orElse(0);
+    return principalIds.size()
+        + " streams open for "
+        + streamsPerUser.size()
+        + " users, at most "
+        + largest
+        + " for one user";
   }
 
   public Flux<Object> makePingFlux() {

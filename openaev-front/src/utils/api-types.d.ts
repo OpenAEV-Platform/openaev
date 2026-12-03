@@ -8266,6 +8266,8 @@ export interface InjectorContractFullOutput {
    * @minLength 1
    */
   injector_contract_content: string;
+  /** True if the contract was created by a user */
+  injector_contract_custom?: boolean;
   /**
    * Domain IDs
    * @minItems 1
@@ -8436,6 +8438,7 @@ export interface InjectorOutput {
   connector_instance?: ConnectorInstanceOutput;
   existing_injector?: boolean;
   injector_commit?: string;
+  injector_custom_contracts?: boolean;
   injector_external?: boolean;
   /**
    * Injector id
@@ -9350,7 +9353,7 @@ export interface NewsFeedItemOutput {
    */
   news_feed_item_title: string;
   /** Type of the item, absent when OpenAEV no longer knows its type */
-  news_feed_item_type?: "RESOURCE_SCENARIO" | "BLOG_POST";
+  news_feed_item_type?: "RESOURCE_SCENARIO" | "BLOG_POST" | "GITHUB_RELEASE";
   /** Path of the item in XTM Hub, to append to the XTM Hub URL, absent when XTM Hub sent none */
   news_feed_item_url_path?: string;
 }
@@ -9361,18 +9364,30 @@ export interface NewsFeedSettingsInput {
    * @maxItems 50
    * @minItems 0
    */
-  news_feed_settings_subscribed_types: ("RESOURCE_SCENARIO" | "BLOG_POST")[];
+  news_feed_settings_subscribed_types: (
+    | "RESOURCE_SCENARIO"
+    | "BLOG_POST"
+    | "GITHUB_RELEASE"
+  )[];
 }
 
 export interface NewsFeedSettingsOutput {
   /** The news feed types XTM Hub provisions for the tenants in scope that serve the news feed, none when no tenant in scope does */
-  news_feed_settings_available_types: ("RESOURCE_SCENARIO" | "BLOG_POST")[];
+  news_feed_settings_available_types: (
+    | "RESOURCE_SCENARIO"
+    | "BLOG_POST"
+    | "GITHUB_RELEASE"
+  )[];
   /** Whether a tenant in scope is registered on XTM Hub and has not lost its connectivity. A registered tenant that lost it still gets its news feed, but should be invited to reconnect */
   news_feed_settings_hub_connected: boolean;
   /** Whether the news feed is served by XTM Hub, that is a tenant in scope is registered. The preferences can only be changed when it is */
   news_feed_settings_hub_registered: boolean;
   /** The news feed types the current user is subscribed to */
-  news_feed_settings_subscribed_types: ("RESOURCE_SCENARIO" | "BLOG_POST")[];
+  news_feed_settings_subscribed_types: (
+    | "RESOURCE_SCENARIO"
+    | "BLOG_POST"
+    | "GITHUB_RELEASE"
+  )[];
 }
 
 export interface NotificationBulkProcessingInput {

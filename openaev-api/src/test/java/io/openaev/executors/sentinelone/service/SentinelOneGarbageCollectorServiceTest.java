@@ -86,7 +86,7 @@ public class SentinelOneGarbageCollectorServiceTest {
 
       // -- ASSERT --
       ArgumentCaptor<List<SentinelOneAction>> actionsCaptor = ArgumentCaptor.forClass(List.class);
-      verify(sentinelOneExecutorContextService).executeActions(actionsCaptor.capture());
+      verify(sentinelOneExecutorContextService).dispatchCleanup(actionsCaptor.capture());
       assertEquals(1, actionsCaptor.getValue().size());
       SentinelOneAction action = actionsCaptor.getValue().get(0);
       assertEquals("test script", action.getScriptId());
@@ -113,7 +113,7 @@ public class SentinelOneGarbageCollectorServiceTest {
 
       // -- ASSERT --
       ArgumentCaptor<List<SentinelOneAction>> actionsCaptor = ArgumentCaptor.forClass(List.class);
-      verify(sentinelOneExecutorContextService).executeActions(actionsCaptor.capture());
+      verify(sentinelOneExecutorContextService).dispatchCleanup(actionsCaptor.capture());
       assertEquals(1, actionsCaptor.getValue().size());
       SentinelOneAction action = actionsCaptor.getValue().get(0);
       assertEquals("unix script", action.getScriptId());
@@ -133,7 +133,7 @@ public class SentinelOneGarbageCollectorServiceTest {
       sentinelOneGarbageCollectorService.run();
 
       // -- ASSERT --
-      verify(sentinelOneExecutorContextService, never()).executeActions(anyList());
+      verify(sentinelOneExecutorContextService, never()).dispatchCleanup(anyList());
     }
   }
 

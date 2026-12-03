@@ -48,11 +48,11 @@ class GroupPopoverComponent extends Component {
     return this.props
       .updateGroupInformation(this.props.group.group_id, data)
       .then((result) => {
-        if (this.props.onUpdate) {
+        if (result.result && this.props.onUpdate) {
           const groupUpdated = result.entities.groups[result.result];
           this.props.onUpdate(groupUpdated);
         }
-        this.setState({ openEdit: false });
+        return (result.result ? this.setState({ openEdit: false }) : result);
       });
   }
 

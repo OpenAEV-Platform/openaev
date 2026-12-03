@@ -2660,3 +2660,15 @@ Both held MUI X and, with it, the `LocalizationProvider` the rest of the product
 - **Light theme, off state.** The unchecked thumb is grey; the MUI one was white.
 
 **Ask.** A ruling on each of the three: kept as the design, or aligned in the library.
+
+---
+
+## 77. `TabsTrigger asChild` drops the 16px `icon` slot
+
+**Needed.** A route-based tab bar (every trigger `asChild` around a router link) shows an icon before each label, sized like the library's own tabs.
+
+**Today.** `TabsTrigger` renders `icon` (and `badge`) only on its button path. With `asChild` the slot is ignored (Radix `Slot` takes a single child), so the icon is a plain child of the link and keeps its own size. Measured on the installed build: no rule in the trigger sizes a child icon.
+
+**Consequence.** The notification center bar keeps its MUI icons at `fontSize="small"` (20px), like the news feed bar, instead of the 16px slot of a button trigger. Sizing them by hand would copy the slot in the product.
+
+**Ask.** Size a direct child icon in `asChild` mode the way the `icon` slot does (16px), or accept an `icon` prop that `asChild` places inside the child.

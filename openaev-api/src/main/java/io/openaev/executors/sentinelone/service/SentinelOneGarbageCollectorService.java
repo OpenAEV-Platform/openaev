@@ -84,7 +84,7 @@ public class SentinelOneGarbageCollectorService implements Runnable {
                 .encodeToString(UNIX_CLEAN_PAYLOADS_COMMAND.getBytes(StandardCharsets.UTF_8)));
         actions.add(action);
       }
-      sentinelOneExecutorContextService.executeActions(actions);
+      sentinelOneExecutorContextService.dispatchCleanup(actions);
     }
   }
 }

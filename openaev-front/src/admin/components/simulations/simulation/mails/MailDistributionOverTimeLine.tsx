@@ -1,7 +1,9 @@
 import { useTheme } from '@mui/material/styles';
 import { type FunctionComponent } from 'react';
 
+import { type CommunicationHelper } from '../../../../../actions/communications/communication-helper';
 import { fetchExerciseTeams } from '../../../../../actions/Exercise';
+import { type InjectHelper } from '../../../../../actions/injects/inject-helper';
 import { type TeamsHelper } from '../../../../../actions/teams/team-helper';
 import Chart from '../../../../../components/Chart';
 import { useFormatter } from '../../../../../components/i18n';
@@ -13,6 +15,7 @@ import useDataLoader from '../../../../../utils/hooks/useDataLoader';
 import { ascendBy } from '../../../../../utils/Sorting';
 import { getTeamsColors } from '../../../teams/utils';
 import SamplePreview from '../../../workspaces/custom_dashboards/widgets/viz/sample/SamplePreview';
+import { computeTeamsCommunications } from './mailsDistributionUtils';
 import { sampleMailsOverTimeByTeam } from './mailsSampleData';
 
 interface Props { exerciseId: Exercise['exercise_id'] }
@@ -24,17 +27,23 @@ const MailDistributionOverTime: FunctionComponent<Props> = ({ exerciseId }) => {
   const theme = useTheme();
 
   // Fetching data
-  const { teams } = useHelper((helper: TeamsHelper) => ({ teams: helper.getExerciseTeams(exerciseId) }));
+  const { teams, injects, communications } = useHelper((helper: CommunicationHelper & InjectHelper & TeamsHelper) => ({
+    teams: helper.getExerciseTeams(exerciseId),
+    // Loaded by the Mails view (injects) and its sibling charts (communications), not fetched again here
+    injects: helper.getExerciseInjects(exerciseId),
+    communications: helper.getExerciseCommunications(exerciseId),
+  }));
   useDataLoader(() => {
     dispatch(fetchExerciseTeams(exerciseId));
   });
 
   const teamsColors = getTeamsColors(teams);
+  const communicationsByTeam = computeTeamsCommunications(teams, injects, communications);
   // the n-th mail of a team, by reception date, brings its total to n
   const teamsCommunications = (teams as Team[]).map((team: Team) => ({
     name: team.team_name,
     color: teamsColors[team.team_id],
-    data: (team.team_communications || []).toSorted(ascendBy('communication_received_at')).map((c: Communication, index: number) => ({
+    data: (communicationsByTeam[team.team_id] ?? []).toSorted(ascendBy('communication_received_at')).map((c: Communication, index: number) => ({
       x: c.communication_received_at,
       y: index + 1,
     })),

@@ -61,6 +61,7 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
@@ -214,6 +215,37 @@ public class InjectorApiTest extends IntegrationTest {
           .containsExactly(pendingInjectorInstance.getCatalogConnector().getId());
 
       assertThatJson(response).inPath(path + ".is_verified").isArray().containsExactly(true);
+    }
+  }
+
+  @Nested
+  @DisplayName("Retrieve one injector")
+  class GetInjector {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @WithMockUser(
+        withCapabilities = {Capability.ACCESS_TENANT_SETTINGS},
+        autoJoinDefaultTenant = true)
+    @DisplayName("Given an injector, should return whether it allows custom contracts")
+    void given_injector_should_returnCustomContracts(boolean customContracts) throws Exception {
+      // Arrange
+      Injector injector = createDefaultInjector("custom-contracts-injector");
+      injector.setCustomContracts(customContracts);
+      injector = injectorRepository.save(injector);
+
+      // Act
+      String response =
+          mvc.perform(
+                  get(INJECT0R_URI + "/" + injector.getId())
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .accept(MediaType.APPLICATION_JSON))
+              .andExpect(status().is2xxSuccessful())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // Assert
+      assertThatJson(response).inPath("injector_custom_contracts").isEqualTo(customContracts);
     }
   }
 

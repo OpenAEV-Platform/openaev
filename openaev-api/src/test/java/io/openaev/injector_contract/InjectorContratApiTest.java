@@ -222,6 +222,45 @@ class InjectorContratApiTest extends IntegrationTest {
     }
 
     @Nested
+    @DisplayName("Exposing the custom flag of contracts")
+    class ExposingCustomFlagOfContracts {
+
+      private void assertSearchReturnsCustomFlag(boolean custom) throws Exception {
+        // Arrange
+        String label = UUID.randomUUID().toString();
+        InjectorContract contract =
+            InjectorContractFixture.createInjectorContract(Map.of("en", label));
+        contract.setCustom(custom);
+        injectorContractComposer.forInjectorContract(contract).persist();
+        SearchPaginationInput searchPaginationInput =
+            PaginationFixture.getDefault().textSearch(label).build();
+
+        // Act + Assert
+        mvc.perform(
+                post("/api/injector_contracts/search")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(asJsonString(searchPaginationInput))
+                    .with(csrf()))
+            .andExpect(status().is2xxSuccessful())
+            .andExpect(jsonPath("$.totalElements").value(1))
+            .andExpect(jsonPath("$.content.[0].injector_contract_id").value(contract.getId()))
+            .andExpect(jsonPath("$.content.[0].injector_contract_custom").value(custom));
+      }
+
+      @Test
+      @DisplayName("A custom contract is returned with the custom flag set")
+      void given_custom_contract_should_return_custom_flag_true() throws Exception {
+        assertSearchReturnsCustomFlag(true);
+      }
+
+      @Test
+      @DisplayName("A built-in contract is returned with the custom flag unset")
+      void given_builtin_contract_should_return_custom_flag_false() throws Exception {
+        assertSearchReturnsCustomFlag(false);
+      }
+    }
+
+    @Nested
     @DisplayName("Sorting page of contracts")
     class SortingPageOfContracts {
 

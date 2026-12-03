@@ -5,6 +5,7 @@ import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.LogExecutionTime;
 import io.openaev.aop.UserRoleDescription;
+import io.openaev.config.OpenToCallerOfNoTenant;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.CustomDashboard;
@@ -17,6 +18,7 @@ import io.openaev.rest.settings.form.TenantSettingsUpdateInput;
 import io.openaev.rest.settings.form.ThemeInput;
 import io.openaev.rest.settings.response.TenantSettingsOutput;
 import io.openaev.service.settings.TenantSettingsService;
+import io.openaev.utils.TxCtxScopeUtils;
 import io.openaev.utils.es.EntitiesPaginationInput;
 import io.openaev.utils.es.WidgetToEntitiesInput;
 import io.openaev.utils.es.WidgetToEntitiesOutput;
@@ -47,6 +49,7 @@ public class TenantSettingsApi extends RestBehavior {
 
   @GetMapping
   @AccessControl(skipRBAC = true)
+  @OpenToCallerOfNoTenant
   @LogExecutionTime
   @Operation(
       summary = "Get tenant settings",
@@ -54,7 +57,8 @@ public class TenantSettingsApi extends RestBehavior {
   @Transactional
   @ApiResponses(@ApiResponse(responseCode = "200", description = "The tenant settings"))
   public TenantSettingsOutput findSettings(TxCtx ctx, @PathVariable String tenantId) {
-    return tenantSettingsService.findSettings(tenantId);
+    return tenantSettingsService.findSettings(
+        tenantId, TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx).contains(tenantId));
   }
 
   // -- UPDATE --
