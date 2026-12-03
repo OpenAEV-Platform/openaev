@@ -8,7 +8,7 @@ public interface Injection {
 
   Exercise getExercise();
 
-  default Exercise getExerciseOrThrow() {
+  default Exercise requireExercise() {
     Exercise exercise = getExercise();
     if (exercise == null) {
       throw new UnsupportedOperationException("This inject can only be sent inside a simulation");
