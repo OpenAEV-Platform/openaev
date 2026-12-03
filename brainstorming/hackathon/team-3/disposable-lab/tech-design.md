@@ -378,63 +378,277 @@ endpoints list.
 lab VMs is a "lab run". The autonomous engine's plan mode (`AutonomousRunStatus`) also says dry run for an
 attack path designed **without executing** it: a lab dry run does execute, on disposable machines.
 
-## 6. Design (iteration 2) - XTM Composer catalog
+## 6. Design (iteration 2) - the VM page, Lab Collectors and VM Managers (XTM Composer catalog)
 
-**Goal**: the platform no longer runs anything on its host. The "Disposable lab" injector becomes a
-container listed in the catalog, which an admin deploys like any other integration.
+**Goal**: lab VMs become something a user browses and manages, not only something a dry run creates and
+destroys. The user looks through a catalog of **images** of vulnerable machines, deploys one on the
+**provider** of their choice, and finds it afterwards among their **active VMs**. The platform knows no single
+provider and no single source of images: both come from collectors that an admin deploys from the catalog,
+like any other integration.
 
-### 6.1 How the catalog and XTM Composer work today
+> **Replaces the first draft of this section**: a "Disposable lab" injector, a container that XTM Composer
+> runs and that `LabRunJob` calls. That design is dropped. A lab run (§5) still goes through `LabProvider`;
+> what this section adds is **where the images come from** and **where the VMs live between runs**.
+
+### 6.1 The big picture
+
+```mermaid
+flowchart LR
+    subgraph SRC["Image sources"]
+        S["Vulhub, GOAD, Ludus,<br/>Metasploitable, OWASP, VulnHub"]
+    end
+    subgraph COMP["XTM Composer: one container per collector"]
+        LC["Lab Collectors<br/>one per source"]
+        VMM["VM Managers<br/>one per provider"]
+    end
+    subgraph PLAT["Platform"]
+        CAT[("Image catalog")]
+        PAGE["Assets > VMs<br/>Available / Active"]
+        EP["Lab endpoints<br/>tagged lab, with their agent"]
+    end
+    subgraph PROV["Providers"]
+        P["Lima, Filigran,<br/>Azure, GCP, AWS"]
+    end
+    S -- "read" --> LC
+    LC -- "report preconfigured images" --> CAT
+    CAT -- "feeds" --> PAGE
+    PAGE -- "Install on a provider" --> VMM
+    VMM -- "create, provision,<br/>install the agent" --> P
+    P -- "VM runs the agent" --> EP
+    EP -- "lists" --> PAGE
+```
+
+Two collector families, one page, two tabs:
+
+| | **Lab Collector** | **VM Manager** |
+|---|---|---|
+| **Role** | Fills **Available**: reports ready-to-attack images | Fills **Active**: creates and removes the VMs on a provider |
+| **Answers** | *What can I deploy?* | *Where does it run, and how?* |
+| **Catalog use case** | `VM marketplace` | `VM management` |
+| **One per** | Image source | Provider |
+| **In the catalog today** (mockup) | Vulhub, GOAD, Ludus, Metasploitable, OWASP, VulnHub | Lima, Filigran, Azure, GCP, AWS |
+| **Talks to the platform by** | Reporting images to the catalog | Receiving create and delete requests, reporting the state of each VM |
+| **Deployed** | From the connector catalog, run by XTM Composer, like every collector | Same; the Lima one runs next to the developer's machine (§6.5) |
+
+### 6.2 The VM page: Assets > VMs
+
+One page, two tabs, built on the marketplace components that Threat Arsenal and the scenario catalog already
+use (hero, facet sidebar, cards grouped by category, list or grid view).
+
+| | **Available** (`/admin/vms/available`) | **Active** (`/admin/vms`) |
+|---|---|---|
+| **Question** | What can I deploy? | What do I have, and where does it run? |
+| **Content** | The images of the catalog, one card each | The VMs of the tenant, one card per deployment |
+| **Fed by** | The Lab Collectors (§6.3) | An **Install** on a provider, through a VM Manager (§6.4) |
+| **Card** | Category, author, description, platforms, number of VMs, source, CVEs | The same, plus the **provider** and a **status** chip |
+| **Action** | **Install**. Disabled, with a tooltip, when the image needs more VMs than the quota has left | **Remove** (disabled while the VM is being installed) |
+| **Facets** | Category, Platform | Category, Platform, **Provider** |
+| **Hero counters** | Images available | Lab VMs in use, out of the quota |
+
+An image can be installed several times: it stays in Available after an install, and each deployment is its own
+card in Active.
+
+```mermaid
+flowchart LR
+    AV["Available<br/>an image of the catalog"] -- "Install: name, provider, tags" --> ACT["Active<br/>Installing…"]
+    ACT -- "agent registered" --> RUN["Active<br/>Installed"]
+    ACT -- "a step failed" --> FAIL["Active<br/>Failed, the VM is deleted"]
+    RUN -- "Remove" --> GONE["VM deleted<br/>endpoint kept, tagged lab-destroyed"]
+    RUN -. "target of a lab run" .-> LAUNCH["Launch dialog of an atomic testing<br/>Run on lab VMs, §5.3"]
+```
+
+The Active VMs **are** the lab endpoints of §5: endpoints tagged `lab`, with an active agent. This is what the
+"Run on lab VMs" choice of the launch dialog lists, so a VM installed from the page can be targeted by an atomic
+testing with no other step.
+
+### 6.3 Available: images reported by Lab Collectors
+
+A **Lab Collector** reads one source of vulnerable environments and reports each of them to the platform as an
+**image**: a blank VM plus everything that turns it into the target the card describes. "Preconfigured" means
+the user installs a card, not a procedure: nothing is left to set up by hand before an attack runs.
+
+```mermaid
+sequenceDiagram
+    participant SRC as Source (Vulhub, GOAD…)
+    participant LC as Lab Collector
+    participant PLAT as Platform
+    actor U as User
+    LC->>SRC: read the environments (on a schedule)
+    LC->>LC: one preconfigured image per environment
+    LC->>PLAT: report the images (upsert on source + id)
+    U->>PLAT: open Available, search, filter
+    PLAT-->>U: the cards of every deployed Lab Collector
+```
+
+**What a Lab Collector reports for one image**:
+
+| Field | Meaning | Example |
+|---|---|---|
+| `id` | Stable, unique within its source | `vulhub-wordpress-wp2shell` |
+| `name`, `author`, `description` | The card's text | WordPress wp2shell pre-auth admin creation, by Vulhub |
+| `category` | `Active Directory`, `Web application`, `CVE lab` or `Network services` | `CVE lab` |
+| `platforms` | The guest OS of its VMs: `Linux`, `Windows` | `Linux` |
+| `vms` | VMs the image needs: what the **quota** counts | `1` (GOAD: `5`) |
+| `source`, `sourceUrl` | Where it comes from | Vulhub, link to its folder |
+| `cves`, `tags` | What it is vulnerable to | `CVE-2026-63030`, `OWASP Top 10` |
+| **recipe** | The setup that turns the blank VM into the target, and says when it is ready | Vulhub folder pinned to a commit, `docker compose up`, ready when port `8080` answers |
+
+**Rules**:
+
+- **A client never sends a script.** An install names an image by its `id`; the recipe is read from the catalog
+  and run by the platform. Today the recipe lives in the platform (`LabTemplateCatalog`: one Vulhub entry, pinned
+  to a commit so an install always provisions the same code). In iteration 2 it comes with the image, and is as
+  trusted as the Lab Collector an admin chose to deploy.
+- **Ready means the target answers.** The recipe ends by waiting for the target (its ready port), so a card is
+  not **Installed** until the machine can actually be attacked.
+- **Reporting is idempotent**: the same image reported twice updates its card, never duplicates it.
+- **An image that disappears from its source is withdrawn from Available, not deleted from Active**: the VMs
+  already deployed keep working and keep their card.
+- **The starter pack** (OpenAEV Vulnerable Lab v3, `preinstalled`) is an image reported by the Filigran
+  collector, installed in every tenant.
+
+### 6.4 Active: deploy an image on a provider
+
+The user picks a **provider** in the install dialog (with a name and tags; the `lab` tag is always there and
+cannot be removed; the hostname is shown). The platform hands the work to the **VM Manager** of that provider.
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant UI as Assets > VMs
+    participant PLAT as Platform
+    participant VMM as VM Manager
+    participant VM as Lab VM
+    U->>UI: Install (image, provider, name, tags)
+    UI->>PLAT: POST /lab-vm-installs
+    PLAT->>PLAT: provider usable? quota left? VMs can reach the platform?
+    PLAT-->>UI: 201, CREATING
+    PLAT->>VMM: create the VM from the cloud image
+    VMM->>VM: boot
+    PLAT->>VMM: run the image's recipe
+    VMM->>VM: Docker, compose up, wait for the target
+    PLAT->>VMM: install the agent
+    VMM->>VM: the platform's installer, as root
+    VM->>PLAT: the agent registers (hostname = VM name)
+    PLAT->>PLAT: the endpoint takes name, description, tags
+    loop every few seconds
+        UI->>PLAT: GET /lab-vm-installs/{name}
+    end
+    PLAT-->>UI: READY, the card says Installed
+```
+
+The install runs in the background and takes minutes: the card moves to Active at once as **Installing…**, and the
+page polls until the agent has registered.
+
+```mermaid
+stateDiagram-v2
+    [*] --> CREATING: Install
+    CREATING --> PROVISIONING: VM created, the image has a recipe
+    CREATING --> INSTALLING: VM created, no recipe
+    PROVISIONING --> INSTALLING: the target answers
+    INSTALLING --> WAITING_AGENT: agent installed
+    WAITING_AGENT --> READY: agent registered
+    READY --> [*]: Remove
+    CREATING --> FAILED
+    PROVISIONING --> FAILED
+    INSTALLING --> FAILED
+    WAITING_AGENT --> FAILED
+    FAILED --> [*]: the VM is deleted
+```
+
+| Status | Chip on the card | Remove |
+|---|---|---|
+| `CREATING`, `PROVISIONING`, `INSTALLING`, `WAITING_AGENT` | Installing… | Refused (409) |
+| `READY` | Installed | Deletes the VM; its endpoint stays, tagged `lab-destroyed`, its agents `INACTIVE` (§5.6) |
+| `FAILED` | Failed, the error in a tooltip | Removes the card; the failed VM is already deleted |
+
+**Providers**: the same image runs on any of them. The provider is a choice made at install time, and a provider
+whose VM Manager is not deployed is not offered.
+
+| Provider | VM Manager | VMs run on | Guest OS | Status |
+|---|---|---|---|---|
+| **Lima** | Lima VM Manager | The developer's machine | Linux (Ubuntu 24.04) | Built, in the backend (`LimaLabProvider`, §5.4) |
+| **Filigran** | Filigran VM Manager | Infrastructure hosted by Filigran | Linux, Windows | Planned; the default provider of the page |
+| **Azure** | Azure VM Manager | The customer's Azure subscription | Linux, Windows | Iteration 3 (§7.1) |
+| **GCP** | GCP VM Manager | The customer's Google Cloud project | Linux, Windows | Iteration 3 |
+| **AWS** | AWS VM Manager | The customer's AWS account | Linux, Windows | Iteration 3 |
+
+**What every VM Manager does**: the operations of `LabProvider` (§5.4), now reached through a connector instead
+of a Java class.
+
+| Operation | Does | `LabProvider` |
+|---|---|---|
+| Availability | Says why it cannot create VMs (tool missing, system not supported), or that it can | `unavailableReason` |
+| Platforms | The guest OS it can create | `platforms` |
+| Create | VMs **from the cloud image, never cloned** (§4.1); the hostname is the VM name | `create` |
+| Provision | Runs the image's recipe as root | `provision` |
+| Install the agent | Runs the platform's installer, the only thing the platform runs itself in a VM | `installAgent` |
+| Delete | Deletes the VM | `delete` |
+| List | The VMs of a name prefix, to sweep the ones a crash left behind | `list` |
+
+**The quota counts VMs, not cards**: an image of 5 VMs uses 5, whatever the provider, and the tenant's
+installs and open lab runs share it (`openaev.lab.max-vms`).
+
+### 6.5 Packaging: where each collector runs
+
+Both families are `COLLECTOR` entries of the catalog (`catalog-integrators.json`), deployed from Integrations
+and run by XTM Composer as containers, as §6.7 describes.
+
+Lima and Multipass create VMs on the machine they run on, so a container started by XTM Composer cannot drive
+them (nested virtualization, host sockets). A VM Manager therefore depends on how the provider is reached:
+
+| VM Manager | Reaches its provider through | Runs as |
+|---|---|---|
+| **Lima**, Multipass | The machine's own tools | The Python collector started directly on the developer's machine (`python -m …`), or the backend's built-in provider in dev mode |
+| **Azure, GCP, AWS** | The cloud's API, over the network | A container run by XTM Composer |
+| **Filigran** | The API of Filigran's hosting | A container run by XTM Composer |
+| **Proxmox VE, vSphere** (later) | Their REST API, for customers who keep labs in-house | A container run by XTM Composer |
+| **Lab Collectors** (all) | Their source's public API or repository | A container run by XTM Composer |
+
+A Lab Collector needs no hypervisor, so it is deployable anywhere on day one; a VM Manager that a container
+can reach is what makes the page usable outside dev mode.
+
+### 6.6 What is built, what is a mockup, what is left
+
+| | State | Where |
+|---|---|---|
+| The two tabs, facets, cards, install dialog, quota | **Built**, behind the `LAB` flag | `openaev-front/.../assets/vms/` |
+| Install, follow and remove a VM | **Built**: `POST`, `GET` and `DELETE` `/lab-vm-installs`, creation on its own thread, agent installed, endpoint tagged `lab` | `LabVmInstallApi`, `LabVmService` |
+| An image provisioned as a target | **Built for one image** (`vulhub-wordpress-wp2shell`), from a fixed map in the platform | `LabTemplateCatalog` |
+| The catalog of images | **Mockup**: hard-coded in the front, searched in the browser | `labVmCatalog.ts` |
+| The Active list and its statuses | **Mockup**: kept in the browser's local storage; the backend keeps installs in memory | `useInstalledLabVms.ts`, `LabVmService` |
+| The provider chosen in the dialog | **Mockup**: a label, every VM is created with Lima | `labVmEndpoint.ts` |
+| Lab Collectors and VM Managers | **Mockup**: listed in Integrations as deployed and running, with no detail page | `lab-connectors.ts` |
+| The quota | Two values to align: 10 in the front, `openaev.lab.max-vms=3` in the backend | |
+
+What turns the mockup into the design above, in order:
+
+| # | Step | Needs |
+|---|---|---|
+| 1 | **Image catalog in the backend**: a table, a search endpoint with `SearchPaginationInput`, Available reads it | |
+| 2 | **Reporting API and first Lab Collector** (Vulhub), with `pyoaev`; the recipe leaves `LabTemplateCatalog` for the image | 1 |
+| 3 | **Active read from the backend**: installs persisted, VMs listed from the `lab` endpoints, not from local storage | |
+| 4 | **Provider routing**: the install goes to the VM Manager of the chosen provider; a provider with no VM Manager is not offered | 3 |
+| 5 | **Lima VM Manager** as a connector, run on the developer's machine | 4 |
+| 6 | **A VM Manager a container can reach** (Azure first, §7.1): the page works outside dev mode | 4 |
+| 7 | **Packaging**: collector entries in `catalog-integrators.json` with their `config_schema`, deployed by XTM Composer | 2, 6 |
+
+### 6.7 How the catalog and XTM Composer work today
 
 - **The catalog** is a manifest shipped with the platform
   (`openaev-api/src/main/resources/catalog/catalog-integrators.json`, 48 entries on 2026-12-01: 32 collectors,
   16 injectors), loaded at startup (`CatalogConnectorIngestionRunner`) or synchronized from an uploaded
-  manifest (`CatalogSyncApi`). Each entry gives a container image (`openaev/injector-censys`…), a version, a
-  `config_schema` (JSON Schema of the configuration form) and `manager_supported`.
+  manifest (`CatalogSyncApi`). Each entry gives a container image, a version, a `config_schema` (JSON Schema of
+  the configuration form) and `manager_supported`.
 - **A connector instance** is one deployment of a catalog entry: its configuration values, encrypted when
   secret, and a requested status (started, stopped).
 - **XTM Composer** is a separate Filigran service. It registers with the platform
   (`POST /api/xtm-composer/register`), reads the instances it manages
-  (`GET /api/xtm-composer/{id}/connector-instances`: image, configuration, requested status), runs each one
-  as a container, and reports its status and logs back.
-- **An external injector**, once started, registers its contracts with the platform and receives its
-  executions on its own RabbitMQ queue. It reports results through the execution callback
-  (`POST /api/injects/execution/callback/{injectId}`).
-
-### 6.2 What changes from iteration 1
-
-```mermaid
-flowchart LR
-    ADMIN["Admin: catalog > Disposable lab<br/>configure, start"] --> PLAT["Platform"]
-    COMP["XTM Composer"] -- "read instances,<br/>report status" --> PLAT
-    COMP -- "run container" --> INJ["Disposable lab injector<br/>(Python, pyoaev)"]
-    PLAT -- "executions<br/>(RabbitMQ)" --> INJ
-    INJ -- "callback, asset group,<br/>tags (API)" --> PLAT
-    INJ -- "provider API" --> VMS["Lab VMs"]
-    VMS -- "register, jobs" --> PLAT
-```
-
-| | Iteration 1 | Iteration 2 |
-|---|---|---|
-| Provider code | Java, `LimaLabProvider` in `openaev-api` (`io.openaev.lab.provider`) | Python with `pyoaev`, in the `OpenAEV-Platform/injectors` repository (where the other injectors live), image `openaev/injector-disposable-lab` |
-| Contract | The `LabProvider` interface (§5.4) | The same operations, reached through the connector (implementation plan, Chunk 11) |
-| Configuration | `application.properties` | The catalog entry's `config_schema`: provider, provider credentials (secret), the platform URL the VMs use, maximum VMs |
-| Execution | `LabRunJob` in the backend, calling the provider | The job stays in the backend; the provider calls go to the connector |
-| Built-in Lima provider | Behind the `LAB` flag, dev only | Removed, or kept for development (implementation plan, iteration 2 question 4) |
-
-### 6.3 The catch: a container cannot drive Lima or Multipass
-
-Lima and Multipass create VMs on the machine they run on. From inside a container started by XTM Composer,
-they are out of reach (nested virtualization, host sockets). So iteration 2 needs a provider the container
-can reach **over the network**:
-
-- **For development**: run the Python injector directly on the developer's machine
-  (`python -m disposable_lab`), not in a container. Lima and Multipass keep working.
-- **For a deployed instance**: a provider with an API. Either a cloud (iteration 3), or an on-premise
-  hypervisor with a REST API (Proxmox VE, vSphere) for customers who keep labs in-house. The first one built
-  decides when iteration 2 is usable outside dev.
-
-Iterations 2 and 3 can therefore ship together: iteration 2 is the packaging, iteration 3 the first provider a
-container can reach.
+  (`GET /api/xtm-composer/{id}/connector-instances`: image, configuration, requested status), runs each one as
+  a container, and reports its status and logs back.
+- **A collector** is what the Lab Collectors and VM Managers are: it authenticates with its own token and talks
+  to the platform's API, as the 32 existing ones do. The configuration of a VM Manager (provider credentials,
+  the platform URL its VMs use) lives in its `config_schema`, held by XTM Composer, never in the platform.
 
 ## 7. Design (iteration 3) - cloud VMs and GOAD lab v3
 

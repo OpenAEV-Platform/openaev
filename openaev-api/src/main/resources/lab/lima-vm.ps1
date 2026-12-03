@@ -19,6 +19,12 @@ param(
 # Lima writes its logs on stderr: they are output, not errors.
 $ErrorActionPreference = 'Continue'
 
+# QEMU cannot create its PID file under a path with a non-ASCII character (C:\Users\GabrielPEZÉ\.lima),
+# so the VM never starts: keep Lima's home on an ASCII path then, unless the user chose one.
+if ([string]::IsNullOrEmpty($env:LIMA_HOME) -and $env:USERPROFILE -match '[^\x00-\x7F]') {
+    $env:LIMA_HOME = Join-Path $env:SystemDrive 'lima-home'
+}
+
 function Require-Vm {
     if ([string]::IsNullOrEmpty($Vm)) {
         [Console]::Error.WriteLine('Missing VM name')
@@ -37,7 +43,9 @@ try {
         'shell' {
             Require-Vm
             # The installer is a shell script: the VM needs LF line endings and UTF-8 without a byte order mark.
-            $script = [Console]::In.ReadToEnd().Replace("`r`n", "`n")
+            # PowerShell ends what it pipes to a native command with CRLF: the final "#" turns that last
+            # line into a comment, instead of a "\r: not found" error (exit code 127).
+            $script = [Console]::In.ReadToEnd().Replace("`r`n", "`n") + "`n#"
             $OutputEncoding = New-Object System.Text.UTF8Encoding($false)
             $script | & limactl shell --workdir / $Vm sudo sh
         }
