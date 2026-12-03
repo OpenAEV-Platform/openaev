@@ -16,6 +16,7 @@ import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.ExerciseTeamUserRepository;
+import io.openaev.database.repository.InjectExpectationRepository;
 import io.openaev.database.repository.InjectRepository;
 import io.openaev.database.repository.ScenarioRepository;
 import io.openaev.database.repository.ScenarioTeamUserRepository;
@@ -28,6 +29,7 @@ import io.openaev.rest.team.form.UpdateUsersTeamInput;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.ExerciseTeamUserFixture;
+import io.openaev.utils.fixtures.InjectExpectationFixture;
 import io.openaev.utils.fixtures.InjectorContractFixture;
 import io.openaev.utils.fixtures.PaginationFixture;
 import io.openaev.utils.fixtures.ScenarioFixture;
@@ -67,6 +69,7 @@ class TeamApiTest extends IntegrationTest {
   @Autowired private ExerciseService exerciseService;
   @Autowired private ExerciseTeamUserRepository exerciseTeamUserRepository;
   @Autowired private InjectRepository injectRepository;
+  @Autowired private InjectExpectationRepository injectExpectationRepository;
   @Autowired private ScenarioRepository scenarioRepository;
   @Autowired private ScenarioTeamUserRepository scenarioTeamUserRepository;
   @Autowired private TeamRepository teamRepository;
@@ -474,6 +477,35 @@ class TeamApiTest extends IntegrationTest {
     // --ASSERT--
     assertFalse(this.teamRepository.existsById(team.getId()));
     assertTrue(this.injectRepository.findById(inject.getId()).isPresent());
+  }
+
+  @DisplayName("Given a team with expectations, should delete the team and its expectations")
+  @Test
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+  void given_teamWithExpectations_should_deleteTeamAndExpectations() throws Exception {
+    // Arrange
+    Team team = this.teamRepository.save(createTeamWithName(TEAM_NAME + "-expected"));
+    Inject inject = saveInjectWithTeams(List.of(team));
+    String expectationId =
+        injectExpectationRepository
+            .save(
+                InjectExpectationFixture.createManualInjectExpectation(
+                    entityManager.getReference(Team.class, team.getId()),
+                    entityManager.getReference(Inject.class, inject.getId())))
+            .getId();
+    // The deletion must start from a cold session, as in production
+    entityManager.flush();
+    entityManager.clear();
+
+    // Act
+    mvc.perform(delete(TEAM_URI + "/" + team.getId()).with(csrf()))
+        .andExpect(status().is2xxSuccessful());
+
+    // Assert
+    entityManager.flush();
+    entityManager.clear();
+    assertFalse(this.teamRepository.existsById(team.getId()));
+    assertFalse(this.injectExpectationRepository.existsById(expectationId));
   }
 
   @DisplayName("Given teams linked to injects, should bulk delete the teams and keep the injects")
