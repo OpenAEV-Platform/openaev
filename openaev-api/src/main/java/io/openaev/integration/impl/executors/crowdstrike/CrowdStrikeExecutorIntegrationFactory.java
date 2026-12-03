@@ -4,12 +4,10 @@ import static io.openaev.integration.impl.executors.crowdstrike.CrowdStrikeExecu
 
 import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.config.OpenAEVConfig;
-import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.database.model.CatalogConnector;
 import io.openaev.database.model.ConnectorInstance;
 import io.openaev.database.model.ConnectorType;
-import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.executors.ExecutorService;
 import io.openaev.executors.crowdstrike.config.CrowdStrikeExecutorConfig;
 import io.openaev.integration.ComponentRequestEngine;
@@ -37,8 +35,6 @@ public class CrowdStrikeExecutorIntegrationFactory extends IntegrationFactory {
   private final AgentService agentService;
   private final AssetGroupService assetGroupService;
   private final ExecutorService executorService;
-  private final EnterpriseEditionService enterpriseEditionService;
-  private final LicenseCacheManager licenseCacheManager;
   private final ComponentRequestEngine componentRequestEngine;
   private final ThreadPoolTaskScheduler taskScheduler;
   private final CatalogConnectorService catalogConnectorService;
@@ -56,8 +52,6 @@ public class CrowdStrikeExecutorIntegrationFactory extends IntegrationFactory {
       AgentService agentService,
       AssetGroupService assetGroupService,
       ExecutorService executorService,
-      EnterpriseEditionService enterpriseEditionService,
-      LicenseCacheManager licenseCacheManager,
       ComponentRequestEngine componentRequestEngine,
       ThreadPoolTaskScheduler taskScheduler,
       CrowdStrikeExecutorConfigurationMigration crowdStrikeExecutorConfigurationMigration,
@@ -71,8 +65,6 @@ public class CrowdStrikeExecutorIntegrationFactory extends IntegrationFactory {
     this.agentService = agentService;
     this.assetGroupService = assetGroupService;
     this.executorService = executorService;
-    this.enterpriseEditionService = enterpriseEditionService;
-    this.licenseCacheManager = licenseCacheManager;
     this.componentRequestEngine = componentRequestEngine;
     this.taskScheduler = taskScheduler;
     this.catalogConnectorService = catalogConnectorService;
@@ -142,8 +134,6 @@ public class CrowdStrikeExecutorIntegrationFactory extends IntegrationFactory {
         agentService,
         assetGroupService,
         executorService,
-        enterpriseEditionService,
-        licenseCacheManager,
         componentRequestEngine,
         taskScheduler,
         baseIntegrationConfigurationBuilder,

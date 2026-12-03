@@ -5,14 +5,13 @@ import static java.util.Optional.ofNullable;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.config.OpenAEVConfig;
-import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.database.model.ConnectorInstance;
 import io.openaev.database.model.ConnectorType;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Executor;
-import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.executors.ExecutorService;
+import io.openaev.executors.edr.EdrAssetSync;
 import io.openaev.executors.exception.ExecutorException;
 import io.openaev.executors.mde.client.MdeExecutorClient;
 import io.openaev.executors.mde.config.MdeExecutorConfig;
@@ -22,20 +21,17 @@ import io.openaev.integration.ComponentRequestEngine;
 import io.openaev.integration.Integration;
 import io.openaev.integration.annotation.QualifiedComponent;
 import io.openaev.integration.configuration.BaseIntegrationConfigurationBuilder;
-import io.openaev.rest.inject.service.InjectExecutionService;
-import io.openaev.scheduler.TenantScopedJobRunner;
 import io.openaev.service.AgentService;
 import io.openaev.service.AssetGroupService;
 import io.openaev.service.EndpointService;
 import io.openaev.service.connector_instances.ConnectorInstanceService;
-import io.openaev.service.settings.InjectExecutionThresholdService;
+import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ScheduledFuture;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
 @Slf4j
@@ -61,17 +57,12 @@ public class MdeExecutorIntegration extends Integration {
   private final AgentService agentService;
   private final AssetGroupService assetGroupService;
   private final ExecutorService executorService;
-  private final EnterpriseEditionService enterpriseEditionService;
-  private final LicenseCacheManager licenseCacheManager;
   private final ThreadPoolTaskScheduler taskScheduler;
   private final ConnectorInstanceService connectorInstanceService;
   private final HttpClientFactory httpClientFactory;
   private final BaseIntegrationConfigurationBuilder baseIntegrationConfigurationBuilder;
   private final OpenAEVConfig openAEVConfig;
   private final TenantScopedTransaction tenantTx;
-  private final InjectExecutionThresholdService injectExecutionThresholdService;
-  private final TenantScopedJobRunner tenantScopedJobRunner;
-  private final ObjectProvider<InjectExecutionService> injectExecutionService;
 
   public MdeExecutorIntegration(
       ConnectorInstance connectorInstance,
@@ -81,33 +72,23 @@ public class MdeExecutorIntegration extends Integration {
       AgentService agentService,
       AssetGroupService assetGroupService,
       ExecutorService executorService,
-      EnterpriseEditionService enterpriseEditionService,
-      LicenseCacheManager licenseCacheManager,
       ComponentRequestEngine componentRequestEngine,
       ThreadPoolTaskScheduler taskScheduler,
       BaseIntegrationConfigurationBuilder baseIntegrationConfigurationBuilder,
       HttpClientFactory httpClientFactory,
       OpenAEVConfig openAEVConfig,
-      TenantScopedTransaction tenantTx,
-      InjectExecutionThresholdService injectExecutionThresholdService,
-      TenantScopedJobRunner tenantScopedJobRunner,
-      ObjectProvider<InjectExecutionService> injectExecutionService) {
+      TenantScopedTransaction tenantTx) {
     super(componentRequestEngine, connectorInstance, connectorInstanceService, tenantId);
     this.taskScheduler = taskScheduler;
     this.endpointService = endpointService;
     this.agentService = agentService;
     this.assetGroupService = assetGroupService;
     this.executorService = executorService;
-    this.enterpriseEditionService = enterpriseEditionService;
-    this.licenseCacheManager = licenseCacheManager;
     this.connectorInstanceService = connectorInstanceService;
     this.httpClientFactory = httpClientFactory;
     this.baseIntegrationConfigurationBuilder = baseIntegrationConfigurationBuilder;
     this.openAEVConfig = openAEVConfig;
     this.tenantTx = tenantTx;
-    this.injectExecutionThresholdService = injectExecutionThresholdService;
-    this.tenantScopedJobRunner = tenantScopedJobRunner;
-    this.injectExecutionService = injectExecutionService;
 
     try {
       refresh();
@@ -152,26 +133,14 @@ public class MdeExecutorIntegration extends Integration {
 
     client = new MdeExecutorClient(config, httpClientFactory);
     mdeExecutorContextService =
-        new MdeExecutorContextService(
-            config,
-            client,
-            enterpriseEditionService,
-            licenseCacheManager,
-            executorService,
-            openAEVConfig,
-            injectExecutionThresholdService,
-            tenantScopedJobRunner,
-            injectExecutionService);
+        new MdeExecutorContextService(config, client, executorService, openAEVConfig);
     mdeExecutorService =
         new MdeExecutorService(
             executor,
             client,
             config,
-            endpointService,
-            agentService,
-            assetGroupService,
-            tenantTx,
-            executorService);
+            new EdrAssetSync(
+                endpointService, agentService, assetGroupService, executorService, tenantTx));
 
     Integer registerInterval = this.config.getApiRegisterInterval();
     long registerIntervalSeconds =
@@ -201,6 +170,13 @@ public class MdeExecutorIntegration extends Integration {
     timers.clear();
     if (mdeExecutorContextService != null) {
       mdeExecutorContextService.shutdown();
+    }
+    if (client != null) {
+      try {
+        client.close();
+      } catch (IOException e) {
+        log.warn("Could not close the MDE HTTP client: {}", e.getMessage());
+      }
     }
   }
 }

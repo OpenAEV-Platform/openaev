@@ -69,6 +69,9 @@ Docs: <https://silver-doodle-mnyv84e.pages.github.io> (machine-readable: `/llms-
 - Zod for validation, React Hook Form for management
 - Atomic form fields: `TextFieldController`, `SelectFieldController`, etc. (they render the library fields — `TextFieldFds` binds `Input` / `Textarea`)
 - Field `name` = JSON property name from API
+- Form values typed with the API `*Input` of `api-types.d.ts`; the schema is `zodImplement<Input>().with({...})`, so the compiler rejects a missing, extra or wrongly typed field, handed to `zodResolver`
+- A schema with translated messages is built in `useMemo` on `t`, so its messages follow the user's language without being rebuilt on every render
+- Fields are the `*FieldController` of `src/components/fields`, which read the form from `FormProvider`
 - A form hosting a `required` library field sets `noValidate` — the library sets the native `required` attribute, and without it the browser blocks submit before the Zod message shows
 - A form in a `Drawer` submits through `handleSubmitWithoutPropagation`
 - Library field labels only (`SelectLabel`, `ComboboxLabel`) — never a MUI `InputLabel` next to a library field. `Select` renders no wrapper: put label + trigger in a column container when the parent is a row/grid

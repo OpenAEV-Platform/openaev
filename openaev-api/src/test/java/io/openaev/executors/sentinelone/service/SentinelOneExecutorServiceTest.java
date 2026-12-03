@@ -12,10 +12,8 @@ import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import io.openaev.config.OpenAEVConfig;
-import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.database.model.*;
-import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.executors.ExecutorService;
 import io.openaev.executors.model.AgentRegisterInput;
 import io.openaev.executors.sentinelone.client.SentinelOneExecutorClient;
@@ -27,6 +25,7 @@ import io.openaev.service.AssetGroupService;
 import io.openaev.service.EndpointService;
 import io.openaev.utils.fixtures.*;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -44,9 +43,7 @@ public class SentinelOneExecutorServiceTest {
 
   @Mock private SentinelOneExecutorClient client;
   @Mock private SentinelOneExecutorConfig config;
-  @Mock private LicenseCacheManager licenseCacheManager;
   @Mock private AssetGroupService assetGroupService;
-  @Mock private EnterpriseEditionService enterpriseEditionService;
   @Mock private EndpointService endpointService;
   @Mock private AgentService agentService;
   @Mock private ExecutorService executorService;
@@ -63,6 +60,7 @@ public class SentinelOneExecutorServiceTest {
 
   @BeforeEach
   void setUp() {
+    lenient().when(executorService.getSendDeadline()).thenReturn(Instant.now().plusSeconds(60));
     sentinelOneAgent = SentinelOneDeviceFixture.createDefaultSentinelOneAgent();
     sentinelOneExecutor = new Executor();
     sentinelOneExecutor.setName(SENTINELONE_EXECUTOR_NAME);
@@ -165,8 +163,6 @@ public class SentinelOneExecutorServiceTest {
   void test_launchBatchExecutorSubprocess_sentinelone()
       throws JsonProcessingException, InterruptedException {
     // Init datas
-    when(licenseCacheManager.getEnterpriseEditionInfo()).thenReturn(null);
-    doNothing().when(enterpriseEditionService).throwEEExecutorService(any(), any(), any());
     when(config.getApiBatchExecutionActionPagination()).thenReturn(1);
     when(config.getWindowsScriptId()).thenReturn("1234567890");
     Command payloadCommand = PayloadFixture.createCommand("cmd", "whoami", List.of(), "whoami");
@@ -189,7 +185,7 @@ public class SentinelOneExecutorServiceTest {
     when(openAEVConfig.getBaseUrlForAgent()).thenReturn("http://localhost:8080");
     // Run method to test
     sentinelOneExecutorContextService.launchBatchExecutorSubprocess(
-        inject, new HashSet<>(agents), injectStatus, "token");
+        inject, injectStatus, new HashSet<>(agents), "token");
     // Executor scheduled so we have to wait before the execution
     Thread.sleep(1000);
     // Asserts
@@ -212,8 +208,6 @@ public class SentinelOneExecutorServiceTest {
   void test_launchBatchExecutorSubprocess_sentinelone_unix()
       throws JsonProcessingException, InterruptedException {
     // Init datas
-    when(licenseCacheManager.getEnterpriseEditionInfo()).thenReturn(null);
-    doNothing().when(enterpriseEditionService).throwEEExecutorService(any(), any(), any());
     when(config.getApiBatchExecutionActionPagination()).thenReturn(1);
     when(config.getUnixScriptId()).thenReturn("unixScript");
     Command payloadCommand = PayloadFixture.createCommand("cmd", "whoami", List.of(), "whoami");
@@ -240,7 +234,7 @@ public class SentinelOneExecutorServiceTest {
     when(openAEVConfig.getBaseUrlForAgent()).thenReturn("http://localhost:8080");
     // Run method to test
     sentinelOneExecutorContextService.launchBatchExecutorSubprocess(
-        inject, new HashSet<>(agents), injectStatus, "token");
+        inject, injectStatus, new HashSet<>(agents), "token");
     // Executor scheduled so we have to wait before the execution
     Thread.sleep(1000);
     // Asserts
@@ -275,7 +269,7 @@ public class SentinelOneExecutorServiceTest {
         .executeScript(eq("agent-2"), any(), any());
 
     // Act
-    assertDoesNotThrow(() -> sentinelOneExecutorContextService.executeActions(actions));
+    assertDoesNotThrow(() -> sentinelOneExecutorContextService.dispatchCleanup(actions));
 
     // Assert: agent 3 is still dispatched after the failure on agent 2
     for (int i = 1; i <= 3; i++) {
