@@ -41,7 +41,7 @@ class ChannelExecutorTest {
 
   @Test
   @DisplayName("Should fail the execution when the inject is outside a simulation")
-  void given_articleOutsideSimulation_should_failTheExecution() {
+  void given_articleOutsideSimulation_should_failTheExecution() throws Exception {
     // -- ARRANGE --
     InjectorContract contract = new InjectorContract();
     contract.setId(CHANNEL_PUBLISH);

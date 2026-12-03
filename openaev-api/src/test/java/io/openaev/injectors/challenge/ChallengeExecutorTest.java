@@ -41,7 +41,7 @@ class ChallengeExecutorTest {
 
   @Test
   @DisplayName("Should fail the execution when the inject is outside a simulation")
-  void given_challengeOutsideSimulation_should_failTheExecution() {
+  void given_challengeOutsideSimulation_should_failTheExecution() throws Exception {
     // -- ARRANGE --
     InjectorContract contract = new InjectorContract();
     contract.setId(CHALLENGE_PUBLISH);
