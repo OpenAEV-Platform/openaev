@@ -42,6 +42,7 @@ public class LabVmService {
 
   private final LabProvider labProvider;
   private final LabAgentService labAgentService;
+  private final LabTemplateCatalog templateCatalog;
 
   @Value("${openaev.lab.max-vms:3}")
   private int maxVms;
@@ -113,7 +114,7 @@ public class LabVmService {
     String installer = labAgentService.agentInstaller(tenantId);
     LabVmInstall install = new LabVmInstall(name, LabVmInstallStatus.CREATING, details, null, null);
     installs.put(key(tenantId, name), install);
-    executor.submit(() -> create(tenantId, name, installer));
+    executor.submit(() -> create(tenantId, name, installer, details.template()));
     return install;
   }
 
@@ -141,15 +142,24 @@ public class LabVmService {
 
   private static boolean inProgress(LabVmInstall install) {
     return install.status() == LabVmInstallStatus.CREATING
+        || install.status() == LabVmInstallStatus.PROVISIONING
         || install.status() == LabVmInstallStatus.INSTALLING;
   }
 
   // -- Off the request: the provider calls, outside any transaction --
 
-  private void create(String tenantId, String name, String installer) {
+  private void create(String tenantId, String name, String installer, String templateId) {
     String key = key(tenantId, name);
     try {
       labProvider.create(List.of(name));
+      templateCatalog
+          .provisioningScript(templateId)
+          .ifPresent(
+              script -> {
+                installs.computeIfPresent(
+                    key, (k, install) -> install.moveTo(LabVmInstallStatus.PROVISIONING));
+                labProvider.provision(name, script);
+              });
       installs.computeIfPresent(key, (k, install) -> install.moveTo(LabVmInstallStatus.INSTALLING));
       labProvider.installAgent(name, installer);
       installs.computeIfPresent(

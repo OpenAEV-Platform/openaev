@@ -134,6 +134,18 @@ export const LAB_VMS: LabVm[] = [
     cves: ['CVE-2014-0160', 'CVE-2014-6271'],
   },
   {
+    id: 'vulhub-wordpress-wp2shell',
+    name: 'WordPress wp2shell pre-auth admin creation',
+    category: 'CVE lab',
+    author: 'Vulhub',
+    description: 'WordPress 6.9.4 chaining a REST batch route confusion (CVE-2026-63030) with a WP_Query SQL injection (CVE-2026-60137) to create an administrator without authentication.',
+    platforms: ['Linux'],
+    vms: 1,
+    source: 'Vulhub',
+    sourceUrl: `${VULHUB}/wordpress/CVE-2026-63030`,
+    cves: ['CVE-2026-63030', 'CVE-2026-60137'],
+  },
+  {
     id: 'vulhub-log4shell',
     name: 'Apache Log4j2 RCE (Log4Shell)',
     category: 'CVE lab',

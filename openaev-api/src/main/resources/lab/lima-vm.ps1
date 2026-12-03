@@ -1,6 +1,10 @@
 # What LimaLabProvider runs on Windows hosts: one Lima operation per call. lima-vm.sh is its twin for
 # macOS and Linux: keep the two in step.
 #
+# Lab VMs do not forward their guest ports to the host: the vulnerable services a VM provisions stay
+# reachable only from inside it (by the agent), so they never clash with the platform's own ports and
+# are not exposed on the host. Rosetta is macOS-only, so it is set only in the .sh twin.
+#
 #     lima-vm.ps1 version          Lima's version (is it installed?)
 #     lima-vm.ps1 start <vm>       create and start an Ubuntu 24.04 VM from its cloud image
 #     lima-vm.ps1 shell <vm>       run the script read on stdin as root in the VM
@@ -27,7 +31,8 @@ try {
         'version' { & limactl --version }
         'start' {
             Require-Vm
-            & limactl start "--name=$Vm" --cpus=2 --memory=2 --disk=20 --tty=false template:ubuntu-24.04
+            $patch = '.portForwards = [{"guestPortRange": [1, 65535], "ignore": true}]'
+            & limactl start "--name=$Vm" --cpus=2 --memory=2 --disk=20 --tty=false --set $patch template:ubuntu-24.04
         }
         'shell' {
             Require-Vm
