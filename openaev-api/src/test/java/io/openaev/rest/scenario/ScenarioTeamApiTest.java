@@ -31,6 +31,7 @@ import io.openaev.database.model.WorkflowStatus;
 import io.openaev.database.repository.ScenarioRepository;
 import io.openaev.database.repository.ScenarioTeamUserRepository;
 import io.openaev.database.repository.TeamRepository;
+import io.openaev.database.repository.TenantRepository;
 import io.openaev.database.repository.UserRepository;
 import io.openaev.database.repository.WorkflowRepository;
 import io.openaev.rest.exercise.form.ExerciseTeamPlayersEnableInput;
@@ -64,6 +65,7 @@ class ScenarioTeamApiTest extends IntegrationTest {
   @Autowired private ScenarioRepository scenarioRepository;
   @Autowired private ScenarioTeamUserRepository scenarioTeamUserRepository;
   @Autowired private TeamRepository teamRepository;
+  @Autowired private TenantRepository tenantRepository;
   @Autowired private UserRepository userRepository;
   @Autowired private WorkflowRepository workflowRepository;
 
@@ -169,6 +171,7 @@ class ScenarioTeamApiTest extends IntegrationTest {
 
     User user = UserFixture.getUser();
     User userCreated = this.userRepository.save(user);
+    this.tenantRepository.addUserToTenant(userCreated.getId(), teamCreated.getTenant().getId());
 
     ScenarioTeamPlayersEnableInput input = new ScenarioTeamPlayersEnableInput();
     input.setPlayersIds(List.of(userCreated.getId()));

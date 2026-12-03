@@ -2292,6 +2292,9 @@ class V1_DataImporterTest extends IntegrationTest {
     existingMember.setEmail("existing.scope.member@" + UUID.randomUUID() + ".io");
     existingMember = userRepository.save(existingMember);
     String existingMemberEmail = existingMember.getEmail();
+    // An account found by e-mail is bound by a caller who is not an administrator when it is
+    // already a member of the write tenant.
+    tenantRepository.addUserToTenant(existingMember.getId(), Tenant.DEFAULT_TENANT_UUID);
 
     String createdMemberEmail = "new.scope.member@" + UUID.randomUUID() + ".io";
 

@@ -279,6 +279,13 @@ class InjectImportTest extends IntegrationTest {
     entityManager.clear();
   }
 
+  private void makeSeededUsersMembersOfWriteTenant() {
+    for (User seeded : userComposer.generatedItems) {
+      tenantRepository.addUserToTenant(seeded.getId(), Tenant.DEFAULT_TENANT_UUID);
+    }
+    clearEntityManager();
+  }
+
   private byte[] getExportData(
       List<InjectComposer.Composer> wrappers,
       boolean withPlayers,
@@ -1696,6 +1703,7 @@ class InjectImportTest extends IntegrationTest {
       @DisplayName("Existing users are assigned to exercise")
       public void existingUsersAreAssignedToExercise() throws Exception {
         byte[] exportData = getExportData(getInjectFromExerciseWrappers(), true, true, true);
+        makeSeededUsersMembersOfWriteTenant();
         ExerciseComposer.Composer destinationExerciseWrapper = getPersistedExerciseWrapper();
         doImportForSimulation(destinationExerciseWrapper.get().getId(), exportData)
             .andExpect(status().is2xxSuccessful());
@@ -1991,6 +1999,7 @@ class InjectImportTest extends IntegrationTest {
       @DisplayName("Existing users are assigned to scenario")
       public void existingUsersAreAssignedToScenario() throws Exception {
         byte[] exportData = getExportData(getInjectFromScenarioWrappers(), true, true, true);
+        makeSeededUsersMembersOfWriteTenant();
         ScenarioComposer.Composer destinationScenarioWrapper = getPersistedScenarioWrapper();
         doImportForScenario(destinationScenarioWrapper.get().getId(), exportData)
             .andExpect(status().is2xxSuccessful());

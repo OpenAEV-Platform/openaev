@@ -75,6 +75,7 @@ import io.openaev.service.chaining.WorkflowOwnerScope;
 import io.openaev.service.chaining.WorkflowService;
 import io.openaev.service.organization.OrganizationService;
 import io.openaev.service.settings.TenantSettingsService;
+import io.openaev.service.tenants.TenantUserService;
 import io.openaev.service.utils.BulkDeleteExecutor;
 import io.openaev.telemetry.metric_collectors.ActionMetricCollector;
 import io.openaev.utils.FilterUtilsJpa;
@@ -180,6 +181,8 @@ public class ScenarioService {
   // Lazy for the same cycle: PermissionService reaches AutonomousRunService.
   private final org.springframework.beans.factory.ObjectProvider<PermissionService>
       permissionServiceProvider;
+
+  private final TenantUserService tenantUserService;
 
   // -- CREATE --
 
@@ -1343,15 +1346,17 @@ public class ScenarioService {
       @NotBlank final String scenarioId,
       @NotBlank final String teamId,
       @NotNull final List<String> playerIds) {
-    Team team = teamService.teamInScope(ctx, teamId);
-    Iterable<User> teamUsers = userRepository.findAllById(playerIds);
+    Scenario scenario = this.scenario(ctx, scenarioId);
+    String tenantId = scenario.getTenant().getId();
+    Team team = teamService.teamOfTenant(ctx, teamId, tenantId);
+    // Only members of the scenario's tenant are linked: any other id is dropped, as an unknown one.
+    Iterable<User> teamUsers = tenantUserService.findMembers(tenantId, playerIds);
     // Reserved service/connector accounts are system users, never players: silently drop them so
     // team membership stays consistent with the player lists that hide them.
     List<User> playersToAdd = ReservedKeyValidator.excludeReservedUsers(teamUsers);
     team.getUsers().addAll(playersToAdd);
     Team savedTeam = teamRepository.save(team);
-    return this.enablePlayers(
-        ctx, scenarioId, savedTeam, playersToAdd.stream().map(User::getId).toList());
+    return this.enablePlayers(scenario, savedTeam, playersToAdd.stream().map(User::getId).toList());
   }
 
   public Scenario enableAddScenarioTeamPlayer(
@@ -1359,8 +1364,11 @@ public class ScenarioService {
       @NotBlank final String scenarioId,
       @NotBlank final String teamId,
       @NotNull final List<String> playerIds) {
-    Team team = teamService.teamInScope(ctx, teamId);
-    return this.enablePlayers(ctx, scenarioId, team, playerIds);
+    Scenario scenario = this.scenario(ctx, scenarioId);
+    String tenantId = scenario.getTenant().getId();
+    Team team = teamService.teamOfTenant(ctx, teamId, tenantId);
+    tenantUserService.requireMembers(tenantId, playerIds);
+    return this.enablePlayers(scenario, team, playerIds);
   }
 
   public Scenario enablePlayers(

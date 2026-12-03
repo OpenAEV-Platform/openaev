@@ -40,6 +40,7 @@ import jakarta.validation.constraints.NotNull;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.jpa.domain.Specification;
@@ -71,6 +72,7 @@ public class TenantUserService implements DependenciesManager {
     BaseEvent.attributeRequestEventsTo(tenantId, User.class);
     var existingUser = userRepository.findByEmailIgnoreCase(input.email());
     if (existingUser.isPresent()) {
+      assertCallerMayWriteExisting(existingUser.get(), tenantId);
       String userId = existingUser.get().getId();
       attachToTenant(userId, tenantId);
       userService.assignAutoAssignGroups(userId, List.of(tenantId));
@@ -85,6 +87,32 @@ public class TenantUserService implements DependenciesManager {
     // Reload user after @Modifying queries cleared the persistence context
     User reloaded = userRepository.findById(user.getId()).orElseThrow();
     return toOutput(reloaded, tenantId);
+  }
+
+  /**
+   * Whether the caller may write, or attach to the tenant, an existing account found by e-mail: a
+   * platform administrator caller may; any other caller only for a member of the tenant who is not
+   * a platform administrator. The caller is read from its own user, which the principal does not
+   * describe, and only when the account is not a plain member. A context with no authenticated user
+   * (an import run by a job) is not a platform administrator.
+   */
+  public boolean callerMayWriteExisting(@NotNull User existing, @NotBlank String tenantId) {
+    return PrivilegeEscalationValidator.mayWriteExistingAccount(
+        existing,
+        () -> tenantRepository.existsByUserIdAndTenantId(existing.getId(), tenantId),
+        this::callerIsPlatformAdmin);
+  }
+
+  /** Refuses, before any write, an existing account the caller may not write or attach. */
+  public void assertCallerMayWriteExisting(@NotNull User existing, @NotBlank String tenantId) {
+    if (!callerMayWriteExisting(existing, tenantId)) {
+      throw PrivilegeEscalationValidator.accountNotAddable();
+    }
+  }
+
+  private boolean callerIsPlatformAdmin() {
+    User caller = userService.currentUserOrNull();
+    return caller != null && PrivilegeEscalationValidator.isPlatformAdmin(caller);
   }
 
   public void attachToTenant(@NotBlank String userId, @NotBlank String tenantId) {
@@ -117,6 +145,23 @@ public class TenantUserService implements DependenciesManager {
   /** The users among these ids that are members of the tenant. */
   @Transactional(readOnly = true)
   public List<User> findMembers(@NotBlank String tenantId, @NotNull List<String> userIds) {
+    return membersOf(tenantId, userIds);
+  }
+
+  /**
+   * Every id names a member of the tenant, else not found: an unknown id and a user who is not a
+   * member are answered alike.
+   */
+  @Transactional(readOnly = true)
+  public void requireMembers(@NotBlank String tenantId, @NotNull List<String> userIds) {
+    Set<String> memberIds =
+        membersOf(tenantId, userIds).stream().map(User::getId).collect(Collectors.toSet());
+    if (!memberIds.containsAll(userIds)) {
+      throw new ElementNotFoundException();
+    }
+  }
+
+  private List<User> membersOf(String tenantId, List<String> userIds) {
     if (userIds.isEmpty()) {
       return List.of();
     }

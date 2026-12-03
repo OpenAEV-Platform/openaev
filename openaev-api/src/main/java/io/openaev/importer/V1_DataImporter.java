@@ -2954,21 +2954,11 @@ public class V1_DataImporter implements Importer {
   }
 
   /**
-   * A member of the write tenant is bound as it is. A user of the platform who is not a member is
-   * attached only by a caller who may create a player in that tenant, as the player API requires.
+   * An account found by e-mail joins the write tenant through an import only when it is already a
+   * member and is not a platform administrator, or when the caller is a platform administrator.
    */
   private boolean mayJoinWriteTenant(User user, String writeTenant) {
-    if (isMemberOfTenant(user, writeTenant)) {
-      return true;
-    }
-    User caller = userService.currentUserOrNull();
-    return caller != null
-        && permissionService.holdsInTenant(
-            writeTenant,
-            caller,
-            holder ->
-                permissionService.hasCapabilityPermission(
-                    holder, ResourceType.PLAYER, Action.CREATE));
+    return tenantUserService.callerMayWriteExisting(user, writeTenant);
   }
 
   private boolean isMemberOfTenant(User user, String tenantId) {

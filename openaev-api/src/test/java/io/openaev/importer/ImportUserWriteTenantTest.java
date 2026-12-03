@@ -433,8 +433,8 @@ class ImportUserWriteTenantTest extends IntegrationTest {
   class PlayerRight {
 
     @Test
-    @DisplayName("given_callerWithThePlayerRight_should_attachAnExistingPlayerToTheWriteTenant")
-    void given_callerWithThePlayerRight_should_attachAnExistingPlayerToTheWriteTenant()
+    @DisplayName("given_callerWithThePlayerRight_should_bindAnExistingMemberOfTheWriteTenant")
+    void given_callerWithThePlayerRight_should_bindAnExistingMemberOfTheWriteTenant()
         throws Exception {
       // Arrange
       String parentId = saveExercise(tenantA);
@@ -443,6 +443,9 @@ class ImportUserWriteTenantTest extends IntegrationTest {
       tenantHelper.grantCapabilitiesInTenant(
           tenantA, Set.of(Capability.MANAGE_ASSESSMENT, Capability.MANAGE_TEAMS_AND_PLAYERS));
       User existing = saveUser("Pia", "Player", uniqueEmail(), tenantB);
+      // The account found by e-mail is a member of the write tenant, so a caller who is not an
+      // administrator binds it to the team and the rule.
+      tenantHelper.attachUserToTenant(existing.getId(), tenantA);
       String teamName = "import-user-team-" + UUID.randomUUID();
 
       // Act
@@ -473,7 +476,9 @@ class ImportUserWriteTenantTest extends IntegrationTest {
 
       // Assert
       assertThat(membershipsOf(existing.getEmail()))
-          .as("adding a player to a tenant takes the player right, which the caller lacks")
+          .as(
+              "the account is not a member of the write tenant, and the caller lacks the player"
+                  + " right")
           .containsExactly(tenantB);
       assertThat(teamUserEmails(teamName)).isEmpty();
       assertThat(rulesNaming(existing.getId())).isZero();
