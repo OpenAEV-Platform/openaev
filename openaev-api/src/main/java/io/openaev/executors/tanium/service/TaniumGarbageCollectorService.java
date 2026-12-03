@@ -75,7 +75,7 @@ public class TaniumGarbageCollectorService implements Runnable {
             Base64.getEncoder().encodeToString(UNIX_CLEAN_PAYLOADS_COMMAND.getBytes()));
         actions.add(action);
       }
-      taniumExecutorContextService.executeActions(actions);
+      taniumExecutorContextService.dispatchCleanup(actions);
     }
   }
 }

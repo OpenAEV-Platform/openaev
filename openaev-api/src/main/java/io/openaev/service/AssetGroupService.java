@@ -276,6 +276,27 @@ public class AssetGroupService implements AssetGroupMembershipResolver {
     return this.assetGroupRepository.save(assetGroup);
   }
 
+  /**
+   * Finds or creates the group with this external reference. A null description keeps the current
+   * one.
+   */
+  public AssetGroup syncExternalAssetGroup(
+      @NotBlank final String tenantId,
+      final String externalReference,
+      final String name,
+      final String description,
+      final List<Asset> assets) {
+    AssetGroup assetGroup =
+        findByExternalReference(externalReference, tenantId).orElseGet(AssetGroup::new);
+    assetGroup.setExternalReference(externalReference);
+    assetGroup.setName(name);
+    if (description != null) {
+      assetGroup.setDescription(description);
+    }
+    assetGroup.setAssets(assets);
+    return createOrUpdateAssetGroupWithoutDynamicAssets(assetGroup, tenantId);
+  }
+
   // -- ASSET --
 
   @Transactional(readOnly = true)
