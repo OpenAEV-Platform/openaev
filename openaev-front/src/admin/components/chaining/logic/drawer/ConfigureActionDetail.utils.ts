@@ -120,11 +120,15 @@ export const getAutoLinkedFieldKeys = (contractFields: ContractElement[]): Set<s
 };
 
 /** The contract fields, their expectations limited to the ones the platform can create (see enabledExpectations). */
-export const withEnabledExpectations = (fields: ContractElement[], isLoggingEnabled: boolean): ContractElement[] =>
+export const withEnabledExpectations = (
+  fields: ContractElement[],
+  isLoggingEnabled: boolean,
+  isAgentHijackingEnabled = false,
+): ContractElement[] =>
   fields.map(field => (field.type === EXPECTATION_FIELD_TYPE && field.availableExpectations
     ? {
         ...field,
-        availableExpectations: enabledExpectations(field.availableExpectations, isLoggingEnabled),
+        availableExpectations: enabledExpectations(field.availableExpectations, isLoggingEnabled, isAgentHijackingEnabled),
       }
     : field));
 

@@ -127,6 +127,7 @@ const ConfigureActionDetail: FunctionComponent<ConfigureActionDetailProps> = ({
 }) => {
   const { t, tPick } = useFormatter();
   const isLoggingEnabled = isFeatureEnabled('LOGGING_EXPECTATION');
+  const isAgentHijackingEnabled = isFeatureEnabled('AGENT_HIJACKING_EXPECTATION');
 
   const isPayload = !!action?.action_payload;
 
@@ -179,7 +180,7 @@ const ConfigureActionDetail: FunctionComponent<ConfigureActionDetailProps> = ({
       inject_asset_groups: initialData?.inject_asset_groups ?? [],
     });
     setFieldLinks(normalizeFieldLinks(initialData?.inject_field_links));
-    setContractFields(withEnabledExpectations(initialData?.contract_fields ?? [], isLoggingEnabled));
+    setContractFields(withEnabledExpectations(initialData?.contract_fields ?? [], isLoggingEnabled, isAgentHijackingEnabled));
 
     const existingContractId = initialData?.inject_injector_contract;
     const contractId = existingContractId ?? action.injector_contract_id;
@@ -196,7 +197,7 @@ const ConfigureActionDetail: FunctionComponent<ConfigureActionDetailProps> = ({
         if (!res.data?.injector_contract_content) return;
         try {
           const parsed = JSON.parse(res.data.injector_contract_content);
-          const fields = withEnabledExpectations((parsed.fields ?? []) as ContractElement[], isLoggingEnabled);
+          const fields = withEnabledExpectations((parsed.fields ?? []) as ContractElement[], isLoggingEnabled, isAgentHijackingEnabled);
           setContractFields(fields);
           // Use sanitized initial content when editing, otherwise contract defaults.
           const baseContent = initialData?.inject_content ?? buildContractDefaults(fields);
