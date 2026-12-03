@@ -110,7 +110,7 @@ public class FindingService {
    * @param locationExtractor A function to extract the locations (assets or users) of each finding
    *     from the JSON node (used for injector findings).
    */
-  public void generateFindings(
+  public List<Finding> generateFindings(
       ExecutionProcessingContext executionContext,
       ContractOutputContext contractOutputContext,
       JsonNode structuredOutputNode,
@@ -119,7 +119,7 @@ public class FindingService {
       Function<JsonNode, List<LocationIdentity>> locationExtractor) {
     if (structuredOutputNode == null) {
       log.debug("Skipping findings: structuredOutputNode is null");
-      return;
+      return Collections.emptyList();
     }
     List<DetectedFinding> detections =
         executionContext.isAgentExecution()
@@ -137,10 +137,10 @@ public class FindingService {
                 valueExtractor,
                 locationExtractor);
     if (detections.isEmpty()) {
-      return;
+      return Collections.emptyList();
     }
     Inject inject = executionContext.inject();
-    recordWithRetry(TxCtx.forTenant(inject.getTenant().getId()), inject, detections);
+    return recordWithRetry(TxCtx.forTenant(inject.getTenant().getId()), inject, detections);
   }
 
   // Each attempt runs in its own REQUIRES_NEW transaction, so a failed one leaves the next clean

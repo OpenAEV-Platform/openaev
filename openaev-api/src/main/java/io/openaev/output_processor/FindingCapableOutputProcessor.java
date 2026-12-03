@@ -36,7 +36,7 @@ public abstract class FindingCapableOutputProcessor extends AbstractOutputProces
    * matching) without overriding this method entirely.
    */
   @Override
-  public final void process(
+  public void process(
       ExecutionProcessingContext executionContext,
       ContractOutputContext contractOutputContext,
       JsonNode structuredOutputNode) {
