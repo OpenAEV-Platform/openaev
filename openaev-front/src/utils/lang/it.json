@@ -518,6 +518,8 @@
   "asset_tags": "Tag",
   "asset_type": "Tipo",
   "asset_url": "URL",
+  "asset-plural": "risorse",
+  "asset-singular": "risorsa",
   "AssetGroup": "AssetGroup",
   "AssetGroups": "AssetGroups",
   "Assets": "Asset",

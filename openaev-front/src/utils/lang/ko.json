@@ -518,6 +518,8 @@
   "asset_tags": "태그",
   "asset_type": "유형",
   "asset_url": "URL",
+  "asset-plural": "자산",
+  "asset-singular": "자산",
   "AssetGroup": "AssetGroup",
   "AssetGroups": "AssetGroups",
   "Assets": "자산",
