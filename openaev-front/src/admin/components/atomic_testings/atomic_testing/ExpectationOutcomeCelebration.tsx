@@ -1,4 +1,4 @@
-import { type FunctionComponent, useEffect, useRef } from 'react';
+import { type FunctionComponent, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { useFormatter } from '../../../../components/i18n';
@@ -225,17 +225,50 @@ interface Props {
   onClose: () => void;
 }
 
+const isTabVisible = () => document.visibilityState === 'visible';
+
+const useTabVisible = () => {
+  const [visible, setVisible] = useState(isTabVisible);
+  useEffect(() => {
+    const onVisibilityChange = () => setVisible(isTabVisible());
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, []);
+  return visible;
+};
+
 /**
  * Full screen animation shown when the expectations of an inject leave PENDING: fireworks when the
  * defense held, a crying face when the attack got through. A click or five seconds close it.
+ * While the tab is in the background it is held, and the tab title shows an emoji, so it plays
+ * when the user comes back to the tab.
  */
 const ExpectationOutcomeCelebration: FunctionComponent<Props> = ({ outcome, onClose }) => {
   const { t } = useFormatter();
+  const visible = useTabVisible();
 
   useEffect(() => {
+    if (!visible) {
+      return undefined;
+    }
     const timer = setTimeout(onClose, DURATION_MS);
     return () => clearTimeout(timer);
-  }, [onClose]);
+  }, [visible, onClose]);
+
+  useEffect(() => {
+    if (visible) {
+      return undefined;
+    }
+    const title = document.title;
+    document.title = `${outcome === 'success' ? '🎆' : '😭'} ${title}`;
+    return () => {
+      document.title = title;
+    };
+  }, [visible, outcome]);
+
+  if (!visible) {
+    return null;
+  }
 
   return createPortal(
     <div
