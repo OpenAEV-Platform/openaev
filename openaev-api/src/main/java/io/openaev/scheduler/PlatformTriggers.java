@@ -72,7 +72,7 @@ public class PlatformTriggers {
     return newTrigger()
         .forJob(platformJobs.getInjectsExecution())
         .withIdentity("InjectsExecutionTrigger")
-        .withSchedule(cronSchedule("0 0/1 * * * ?")) // Every minute align on clock
+        .withSchedule(cronSchedule("0/10 * * * * ?")) // Every 10 seconds, for the hackathon demo
         .build();
   }
 
