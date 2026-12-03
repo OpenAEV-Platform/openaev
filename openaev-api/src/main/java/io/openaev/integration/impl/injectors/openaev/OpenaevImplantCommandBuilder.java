@@ -249,10 +249,12 @@ final class OpenaevImplantCommandBuilder {
             + " > $location/$filename;chmod +x $location/$filename;$location/$filename --uri"
             + " $server --token $token --unsecured-certificate $unsecured_certificate --with-proxy"
             + " $with_proxy --agent-id #{agent} --inject-id #{inject} --tenant-id #{tenant} & pid=$!;"
+            // The watchdog writes nowhere, or its sleep keeps the EDR session open to the end.
             + "(sleep "
             + timeoutSeconds
             + ";if kill -0 $pid 2>/dev/null;then kill -TERM $pid 2>/dev/null;sleep 5;"
-            + "kill -KILL $pid 2>/dev/null;fi) & watchdog=$!;wait $pid 2>/dev/null;exit_code=$?;"
+            + "kill -KILL $pid 2>/dev/null;fi) >/dev/null 2>&1 & watchdog=$!;wait $pid 2>/dev/null;"
+            + "exit_code=$?;"
             + "kill $watchdog 2>/dev/null;wait $watchdog 2>/dev/null;exit $exit_code");
   }
 
@@ -281,10 +283,12 @@ final class OpenaevImplantCommandBuilder {
             + " > $location/$filename;chmod +x $location/$filename;$location/$filename --uri"
             + " $server --token $token --unsecured-certificate $unsecured_certificate --with-proxy"
             + " $with_proxy --agent-id #{agent} --inject-id #{inject} --tenant-id #{tenant} & pid=$!;"
+            // The watchdog writes nowhere, or its sleep keeps the EDR session open to the end.
             + "(sleep "
             + timeoutSeconds
             + ";if kill -0 $pid 2>/dev/null;then kill -TERM $pid 2>/dev/null;sleep 5;"
-            + "kill -KILL $pid 2>/dev/null;fi) & watchdog=$!;wait $pid 2>/dev/null;exit_code=$?;"
+            + "kill -KILL $pid 2>/dev/null;fi) >/dev/null 2>&1 & watchdog=$!;wait $pid 2>/dev/null;"
+            + "exit_code=$?;"
             + "kill $watchdog 2>/dev/null;wait $watchdog 2>/dev/null;exit $exit_code");
   }
 }
