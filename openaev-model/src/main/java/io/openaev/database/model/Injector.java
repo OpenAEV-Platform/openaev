@@ -179,8 +179,12 @@ public class Injector extends BaseConnectorEntity implements TenantIdBase, Audit
     }
   }
 
+  // Also drops the link from this inverse side (no SQL): a merge of the injector would otherwise
+  // look up the removed link and fail.
   public void unlinkContract(InjectorContract contract) {
     contract.getInjectorLinks().removeIf(l -> Objects.equals(l.getInjectorId(), this.id));
+    this.injectorContractLinks.removeIf(
+        l -> Objects.equals(l.getInjectorContractId(), contract.getId()));
   }
 
   @Override

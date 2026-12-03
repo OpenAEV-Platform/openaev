@@ -521,6 +521,12 @@ public class InjectorService extends AbstractConnectorService<Injector, Injector
             .map(in -> injectorContractService.convertInjectorFromInput(in, injector))
             .peek(contract -> applyContractAuthor(contract, authorOrganization))
             .toList();
+    // Unlink deleted contracts via the join entity first: the native delete below also removes the
+    // links (ON DELETE CASCADE), and a link removed after it would match no row.
+    injector.getContracts().stream()
+        .filter(c -> toDeletes.contains(c.getId()))
+        .toList()
+        .forEach(injector::unlinkContract);
     // Contract deletion cascades to injects at the DB level (ON DELETE CASCADE): de-index the
     // doomed injects explicitly, no JPA lifecycle event fires for them.
     List<String> cascadeDeletedInjectIds =
@@ -532,11 +538,6 @@ public class InjectorService extends AbstractConnectorService<Injector, Injector
     // step -> contract link is only a JSON snapshot in step_data): sweep them for this tenant.
     chainingStepCleanupService.deleteTemplateStepsByInjectorContractIds(
         toDeletes, injector.getTenantId());
-    // Unlink deleted contracts via the join entity
-    injector.getContracts().stream()
-        .filter(c -> toDeletes.contains(c.getId()))
-        .toList()
-        .forEach(injector::unlinkContract);
     toCreates = fromIterable(injectorContractRepository.saveAll(toCreates));
     // Link managed instances returned by saveAll() via the join entity
     toCreates.forEach(injector::linkContract);
