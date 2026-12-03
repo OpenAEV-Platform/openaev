@@ -1,6 +1,6 @@
 import { Box, Typography } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams } from 'react-router';
 
 import { fetchExerciseChallenges } from '../../../../../actions/challenge-action';
@@ -24,6 +24,7 @@ import endpointContextForExercise from '../../../../../utils/context/endpoint/En
 import { useAppDispatch } from '../../../../../utils/hooks';
 import useDataLoader from '../../../../../utils/hooks/useDataLoader';
 import useSearchAndFilter from '../../../../../utils/SortingFiltering';
+import { FIVE_SECONDS } from '../../../../../utils/Time';
 import { ArticleContext, ChallengeContext, TeamContext } from '../../../common/Context';
 import TagsFilter from '../../../common/filters/TagsFilter';
 import UpdateInject from '../../../common/injects/UpdateInject';
@@ -99,6 +100,22 @@ const ExecutionOverview = ({ exerciseId: exerciseIdProp, showMenu = true }: Exec
   // Shared 1-second clock driving every live element of the screen.
   const now = useNowTick();
   const running = exercise?.exercise_status === 'RUNNING';
+
+  // While the simulation runs, refetch its injects and expectations every five seconds so a
+  // dispatched or finished inject moves lanes even when no stream event reaches the page
+  useEffect(() => {
+    if (!running) {
+      return undefined;
+    }
+    const intervalId = setInterval(() => {
+      if (document.visibilityState === 'hidden') {
+        return;
+      }
+      dispatch(reconcileExerciseInjects(exerciseId));
+      dispatch(fetchExerciseInjectExpectations(exerciseId));
+    }, FIVE_SECONDS);
+    return () => clearInterval(intervalId);
+  }, [running, exerciseId, dispatch]);
 
   // Sort
   const searchColumns = ['title', 'description', 'content'];
