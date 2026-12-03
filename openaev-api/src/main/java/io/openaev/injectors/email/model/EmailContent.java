@@ -58,11 +58,15 @@ public class EmailContent extends BaseInjectContent {
   }
 
   public String buildMessage(ExecutableInject injection, String baseUrl) {
-    // The message header (and the runtime internal-info footer) only make sense for time-based
-    // scenarios/simulations, where the operator can actually configure the header/footer. A chained
-    // run (chaining workflow) exposes no header/footer configuration at all, so the values here are
-    // just the non-configurable Exercise defaults ("SIMULATION HEADER" ...) leaking into the mail.
-    // For a chained execution, send the authored content only - no header, no internal footer.
+    // The message header only makes sense for time-based scenarios/simulations, where the operator
+    // can actually configure it. A chained run (chaining workflow) exposes no header configuration
+    // at
+    // all, so the value here is just the non-configurable Exercise default ("SIMULATION HEADER"
+    // ...)
+    // leaking into the mail: for a chained execution, send the authored content only - no header.
+    // The internal [inject_id=...] footer, on the other hand, is a correlation marker (not operator
+    // content): the agent-hijacking collector reads it to match the AI agent trace back to the
+    // inject, so it is emitted for every runtime execution, chained or not.
     boolean chained = injection.isChainingExecution();
     // String footer = inject.getFooter();
     String header = injection.getInjection().getInject().getHeader();
@@ -71,7 +75,7 @@ public class EmailContent extends BaseInjectContent {
       data.append(HEADER_DIV).append(header).append(END_DIV);
     }
     data.append(START_DIV).append(body).append(END_DIV);
-    if (!chained && injection.isRuntime()) {
+    if (injection.isRuntime()) {
       data.append(START_DIV)
           .append("<br/><br/><br/><br/>")
           .append(
