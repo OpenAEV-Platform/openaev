@@ -10,6 +10,7 @@ import io.openaev.rest.inject.service.ExecutionProcessingContext;
 import io.openaev.service.InjectExpectationService;
 import java.util.List;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 @Component
 public class CVEOutputProcessor extends FindingCapableOutputProcessor {
@@ -26,8 +27,10 @@ public class CVEOutputProcessor extends FindingCapableOutputProcessor {
   private final AsmFindingRepository asmFindingRepository;
 
   public CVEOutputProcessor(
-      FindingService findingService, InjectExpectationService injectExpectationService,
-      AsmFindingService asmFindingService, AsmFindingRepository asmFindingRepository) {
+      FindingService findingService,
+      InjectExpectationService injectExpectationService,
+      AsmFindingService asmFindingService,
+      AsmFindingRepository asmFindingRepository) {
     super(
         ContractOutputType.CVE,
         ContractOutputTechnicalType.Object,
@@ -61,27 +64,29 @@ public class CVEOutputProcessor extends FindingCapableOutputProcessor {
   }
 
   @Override
+  @Transactional
   public void process(
       ExecutionProcessingContext executionContext,
       ContractOutputContext contractOutputContext,
       JsonNode structuredOutputNode) {
-    List<Finding> findings = findingService.generateFindings(
-        executionContext,
-        contractOutputContext,
-        structuredOutputNode,
-        this::validate,
-        this::toFindingValue,
-        this::toFindingLocations);
+    List<Finding> findings =
+        findingService.generateFindings(
+            executionContext,
+            contractOutputContext,
+            structuredOutputNode,
+            this::validate,
+            this::toFindingValue,
+            this::toFindingLocations);
 
     for (Finding finding : findings) {
       FindingLocation findingLocation = finding.getLocation();
       if (findingLocation.getAsset() != null) {
         Asset asset = findingLocation.getAsset();
         List<AsmFinding> asmFindings = asset.getAsmFindings();
-        for (AsmFinding asmFinding: asmFindings) {
-         if (asmFinding.getExternalId() == finding.getValue()){
-           asmFinding.setFinding(finding);
-         }
+        for (AsmFinding asmFinding : asmFindings) {
+          if (asmFinding.getExternalId().equals(finding.getValue())) {
+            asmFinding.setFinding(finding);
+          }
         }
         asmFindingRepository.saveAll(asmFindings);
       }

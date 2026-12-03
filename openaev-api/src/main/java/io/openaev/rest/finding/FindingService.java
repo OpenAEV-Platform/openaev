@@ -110,6 +110,7 @@ public class FindingService {
    * @param locationExtractor A function to extract the locations (assets or users) of each finding
    *     from the JSON node (used for injector findings).
    */
+  @Transactional
   public List<Finding> generateFindings(
       ExecutionProcessingContext executionContext,
       ContractOutputContext contractOutputContext,
