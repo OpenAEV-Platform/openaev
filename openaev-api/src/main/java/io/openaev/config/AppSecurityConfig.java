@@ -225,10 +225,12 @@ public class AppSecurityConfig {
                                   http.getSharedObject(ClientRegistrationRepository.class))))
                   .successHandler(
                       new SsoRefererAuthenticationSuccessHandler(
-                          this.auditLogger.orElse(null), this.sessionManager))
+                          this.auditLogger.orElse(null), this.sessionManager, this.openAEVConfig))
                   .failureHandler(
                       new SsoRefererAuthenticationFailureHandler(
-                          this.userEventService, this.auditLogger.orElse(null))));
+                          this.userEventService,
+                          this.auditLogger.orElse(null),
+                          this.openAEVConfig)));
     }
 
     if (openAEVConfig.isAuthSaml2Enable()) {
