@@ -237,7 +237,8 @@ public class ScenarioInjectTestApiTest extends IntegrationTest {
                   .getBodyPart(0)
                   .getContent())
           .isEqualTo(
-              "<div style=\"text-align: center; margin-bottom: 10px;\">SIMULATION HEADER</div><div>%s</div>"
+              ("<div style=\"text-align: center; margin-bottom: 10px;\">SIMULATION HEADER</div><div>%s</div>"
+                      + "<div style=\"text-align: center; margin-top: 10px;\">SIMULATION FOOTER</div>")
                   .formatted(varValue));
     }
 
@@ -281,7 +282,8 @@ public class ScenarioInjectTestApiTest extends IntegrationTest {
                   .getBodyPart(0)
                   .getContent())
           .isEqualTo(
-              "<div style=\"text-align: center; margin-bottom: 10px;\">SIMULATION HEADER</div><div>%s</div>"
+              ("<div style=\"text-align: center; margin-bottom: 10px;\">SIMULATION HEADER</div><div>%s</div>"
+                      + "<div style=\"text-align: center; margin-top: 10px;\">SIMULATION FOOTER</div>")
                   .formatted(testUser.getEmail()));
     }
   }
@@ -431,7 +433,8 @@ public class ScenarioInjectTestApiTest extends IntegrationTest {
                   .getBodyPart(0)
                   .getContent())
           .isEqualTo(
-              "<div style=\"text-align: center; margin-bottom: 10px;\">SIMULATION HEADER</div><div>%s</div>"
+              ("<div style=\"text-align: center; margin-bottom: 10px;\">SIMULATION HEADER</div><div>%s</div>"
+                      + "<div style=\"text-align: center; margin-top: 10px;\">SIMULATION FOOTER</div>")
                   .formatted(varValue));
     }
 
@@ -475,7 +478,8 @@ public class ScenarioInjectTestApiTest extends IntegrationTest {
                   .getBodyPart(0)
                   .getContent())
           .isEqualTo(
-              "<div style=\"text-align: center; margin-bottom: 10px;\">SIMULATION HEADER</div><div>%s</div>"
+              ("<div style=\"text-align: center; margin-bottom: 10px;\">SIMULATION HEADER</div><div>%s</div>"
+                      + "<div style=\"text-align: center; margin-top: 10px;\">SIMULATION FOOTER</div>")
                   .formatted(testUser.getEmail()));
     }
   }
