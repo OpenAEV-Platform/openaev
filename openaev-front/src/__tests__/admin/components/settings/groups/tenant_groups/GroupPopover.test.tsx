@@ -10,7 +10,7 @@ import GroupPopover from '../../../../../../admin/components/settings/groups/ten
 
 const { mockUpdateGroupInformation, submission, GROUP } = vi.hoisted(() => ({
   mockUpdateGroupInformation: vi.fn(),
-  submission: { result: undefined as unknown },
+  submission: { done: Promise.resolve() },
   GROUP: {
     group_id: 'group-1',
     group_name: 'test-group',
@@ -48,14 +48,15 @@ vi.mock('../../../../../../admin/components/settings/groups/GroupManageRoles', (
 vi.mock('../../../../../../admin/components/settings/groups/GroupManageMarkings', () => ({ default: () => null }));
 vi.mock('../../../../../../admin/components/settings/groups/tenant_groups/grants/GroupManageGrants', () => ({ default: () => null }));
 
-// The form is replaced by a button that submits fixed values and keeps what onSubmit returns to the form.
+// The form is replaced by a button that submits fixed values. Like react-hook-form's handleSubmit,
+// it waits for onSubmit and ignores what it returns, but a rejection still surfaces.
 vi.mock('../../../../../../admin/components/settings/groups/tenant_groups/GroupForm', () => ({
   default: ({ onSubmit }: { onSubmit: (data: object) => unknown }) => (
     <button
       type="button"
       aria-label="submit"
       onClick={() => {
-        submission.result = onSubmit({ group_name: GROUP.group_name });
+        submission.done = Promise.resolve(onSubmit({ group_name: GROUP.group_name })).then(() => undefined);
       }}
     />
   ),
@@ -71,12 +72,12 @@ const renderAndSubmit = (onUpdate: () => void) => {
   fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Update' }));
   fireEvent.click(screen.getByRole('button', { name: 'submit' }));
-  return submission.result;
+  return submission.done;
 };
 
 describe('GroupPopover', () => {
   beforeEach(() => {
-    submission.result = undefined;
+    submission.done = Promise.resolve();
     mockUpdateGroupInformation.mockReset();
   });
 
@@ -86,17 +87,15 @@ describe('GroupPopover', () => {
   });
 
   describe('when the update fails', () => {
-    it('given_rejected_update_should_return_errors_to_form_without_calling_onUpdate', async () => {
+    it('given_rejected_update_should_keep_drawer_open_without_calling_onUpdate', async () => {
       // Arrange
-      const formErrors = { [FORM_ERROR]: 'Request failed with status code 400' };
-      mockUpdateGroupInformation.mockReturnValue(() => Promise.resolve(formErrors));
+      mockUpdateGroupInformation.mockReturnValue(() => Promise.resolve({ [FORM_ERROR]: 'Request failed with status code 400' }));
       const onUpdate = vi.fn();
 
       // Act
-      const result = renderAndSubmit(onUpdate);
+      await renderAndSubmit(onUpdate);
 
       // Assert
-      await expect(result).resolves.toEqual(formErrors);
       expect(onUpdate).not.toHaveBeenCalled();
       expect(screen.getByTestId('drawer')).toBeTruthy();
     });
