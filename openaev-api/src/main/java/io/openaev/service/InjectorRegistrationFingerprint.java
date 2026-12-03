@@ -6,11 +6,15 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.rest.injector.form.InjectorCreateInput;
 import io.openaev.rest.injector_contract.form.InjectorContractInput;
-import io.openaev.service.hash.CanonicalContent;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import org.apache.commons.codec.digest.DigestUtils;
+import org.erdtman.jcs.JsonCanonicalizer;
 
 /**
  * Fingerprint of what an external injector registration feeds into the contract sync: its
@@ -27,11 +31,7 @@ final class InjectorRegistrationFingerprint {
   private InjectorRegistrationFingerprint() {}
 
   static String compute(
-      ObjectMapper mapper,
-      CanonicalContent canonicalContent,
-      InjectorCreateInput input,
-      String author,
-      String version) {
+      ObjectMapper mapper, InjectorCreateInput input, String author, String version) {
     ObjectNode tree = mapper.createObjectNode();
     tree.put("version", version);
     tree.put("author", author);
@@ -41,7 +41,18 @@ final class InjectorRegistrationFingerprint {
         .map(contract -> contractTree(mapper, contract))
         .sorted(Comparator.comparing(contract -> contract.path(CONTRACT_ID).asText()))
         .forEach(contracts::add);
-    return canonicalContent.hash(tree);
+    return sha256(tree);
+  }
+
+  // Canonical JSON (RFC 8785) that keeps empty values: the sync writes them as they come, so an
+  // emptied label must change the fingerprint.
+  private static String sha256(ObjectNode tree) {
+    try {
+      String canonical = new JsonCanonicalizer(tree.toString()).getEncodedString();
+      return DigestUtils.sha256Hex(canonical.getBytes(StandardCharsets.UTF_8));
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
   }
 
   private static ObjectNode contractTree(ObjectMapper mapper, InjectorContractInput contract) {

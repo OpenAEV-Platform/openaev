@@ -32,7 +32,6 @@ import io.openaev.service.connectors.AbstractConnectorService;
 import io.openaev.service.connectors.PlatformConnectors;
 import io.openaev.service.exception.ConnectorStatusException;
 import io.openaev.service.exception.InjectorRegistrationException;
-import io.openaev.service.hash.CanonicalContent;
 import io.openaev.service.organization.OrganizationService;
 import io.openaev.utils.mapper.CatalogConnectorMapper;
 import io.openaev.utils.mapper.InjectorMapper;
@@ -94,8 +93,6 @@ public class InjectorService extends AbstractConnectorService<Injector, Injector
 
   private final ChainingStepCleanupService chainingStepCleanupService;
 
-  private final CanonicalContent canonicalContent;
-
   private final String platformVersion;
 
   @Autowired
@@ -116,7 +113,6 @@ public class InjectorService extends AbstractConnectorService<Injector, Injector
       EntityManager entityManager,
       InjectIndexCleanupService injectIndexCleanupService,
       ChainingStepCleanupService chainingStepCleanupService,
-      CanonicalContent canonicalContent,
       @Value("${info.app.version:unknown}") String platformVersion) {
     super(
         ConnectorType.INJECTOR,
@@ -136,7 +132,6 @@ public class InjectorService extends AbstractConnectorService<Injector, Injector
     this.entityManager = entityManager;
     this.injectIndexCleanupService = injectIndexCleanupService;
     this.chainingStepCleanupService = chainingStepCleanupService;
-    this.canonicalContent = canonicalContent;
     this.platformVersion = platformVersion;
   }
 
@@ -285,7 +280,11 @@ public class InjectorService extends AbstractConnectorService<Injector, Injector
     return getConnectorRelationsId(injectorId, tenantId);
   }
 
-  @Transactional
+  /**
+   * Registers an external injector, or refreshes it. Runs in the caller's transaction ({@code
+   * InjectorApi.registerInjector}): a registration bringing the same contracts saves nothing and
+   * relies on that transaction to write the injector's new fields.
+   */
   public InjectorRegistration registerExternalInjector(
       InjectorCreateInput input, Optional<MultipartFile> file, String tenantId) {
     try {
@@ -303,8 +302,7 @@ public class InjectorService extends AbstractConnectorService<Injector, Injector
       // nor mis-attributed to a generic default).
       String author = contractAuthorName(input);
       String fingerprint =
-          InjectorRegistrationFingerprint.compute(
-              mapper, canonicalContent, input, author, platformVersion);
+          InjectorRegistrationFingerprint.compute(mapper, input, author, platformVersion);
       // We need to support upsert for registration
       Injector injector =
           injectorRepository.findByIdAndTenantId(input.getId(), tenantId).orElse(null);

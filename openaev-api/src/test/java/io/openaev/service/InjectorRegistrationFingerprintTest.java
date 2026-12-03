@@ -5,34 +5,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import io.openaev.rest.document.DocumentService;
 import io.openaev.rest.injector.form.InjectorCreateInput;
-import io.openaev.service.hash.CanonicalContent;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.stream.IntStream;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
 
-@ExtendWith(MockitoExtension.class)
 @DisplayName("Fingerprint of what an injector registration brings to the contract sync")
 class InjectorRegistrationFingerprintTest {
 
   private static final String VERSION = "3.261202.0";
 
-  @Mock private DocumentService documentService;
   private final ObjectMapper mapper = new ObjectMapper();
-  private CanonicalContent canonicalContent;
-
-  @BeforeEach
-  void setUp() {
-    canonicalContent = new CanonicalContent(documentService);
-  }
 
   private ObjectNode registration() {
     ObjectNode registration = mapper.createObjectNode();
@@ -70,8 +56,7 @@ class InjectorRegistrationFingerprintTest {
         registration.hasNonNull("injector_author")
             ? registration.get("injector_author").asText()
             : registration.get("injector_name").asText();
-    return InjectorRegistrationFingerprint.compute(
-        mapper, canonicalContent, input, author, version);
+    return InjectorRegistrationFingerprint.compute(mapper, input, author, version);
   }
 
   @Nested
@@ -150,6 +135,19 @@ class InjectorRegistrationFingerprintTest {
   @Nested
   @DisplayName("Changes")
   class Changes {
+
+    @Test
+    @DisplayName("Given an emptied label, should change the fingerprint")
+    void givenEmptiedLabel_shouldChangeTheFingerprint() throws Exception {
+      // -- ARRANGE --
+      ObjectNode withEmptyLabel = registration();
+      ((ObjectNode) withEmptyLabel.get("injector_contracts").get(0).get("contract_labels"))
+          .put("fr", "");
+
+      // -- ACT & ASSERT --
+      assertThat(fingerprint(withEmptyLabel, VERSION))
+          .isNotEqualTo(fingerprint(registration(), VERSION));
+    }
 
     @Test
     @DisplayName("Given a changed contract field, should change the fingerprint")
