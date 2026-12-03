@@ -37,4 +37,17 @@ describe('splitPhoneNumber', () => {
     expect(result.country).toBeUndefined();
     expect(result.nationalNumber).toBe('0612345678');
   });
+
+  it.each([
+    ['a canadian number', 'CAN', '+12685551234', 'CAN', '2685551234'],
+    ['an antiguan number', 'ATG', '+12685551234', 'ATG', '5551234'],
+    ['a number from another country', 'FRA', '+12685551234', 'ATG', '5551234'],
+  ])('given %s and the user country %s should split %s with the dial code of %s', (_, preferred, phone, country, nationalNumber) => {
+    // Act: +1 is shared, +1268 (Antigua) also starts with it
+    const result = splitPhoneNumber(phone, preferred);
+
+    // Assert
+    expect(result.country?.id).toBe(country);
+    expect(result.nationalNumber).toBe(nationalNumber);
+  });
 });

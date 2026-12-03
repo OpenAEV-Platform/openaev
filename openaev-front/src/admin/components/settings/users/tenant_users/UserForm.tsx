@@ -49,7 +49,7 @@ const UserForm: FunctionComponent<UserFormProps> = ({
     .string()
     .refine(
       val => !val || PHONE_REGEX.test(val),
-      t('Phone number must start with + and contain only digits'),
+      t('Pick a dial code and use digits only'),
     )
     .optional();
 

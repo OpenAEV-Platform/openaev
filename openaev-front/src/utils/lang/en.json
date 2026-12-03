@@ -3565,6 +3565,7 @@
   "Phone number must start with + and contain only digits": "Phone number must start with + and contain only digits",
   "phone_number_tooltip": "Phone number should start with a plus sign ( + ). It may contain white spaces or hyphens ( – ) or parenthesis.",
   "Physical or virtual machine, server or workstation.": "Physical or virtual machine, server or workstation.",
+  "Pick a dial code and use digits only": "Pick a dial code and use digits only",
   "Pick the assets, asset groups, teams or addresses they run against.": "Pick the assets, asset groups, teams or addresses they run against.",
   "Pin": "Pin",
   "Pin or unpin the selected node": "Pin or unpin the selected node",

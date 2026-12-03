@@ -137,10 +137,13 @@ export const dialCodeOption = (iso3: string | undefined): DialCodeOption | undef
 
 /**
  * Splits a phone number into its dial code country and its national part.
- * Longest dial codes are matched first so "+1684" wins over "+1".
+ * Dial codes are shared (+1 is the code of Canada, the United States and, followed by an area
+ * code, of Caribbean countries), so the preferred country (the user's own) wins when its dial code
+ * starts the number. Otherwise the longest dial code wins, so "+1684" beats "+1".
  */
 export const splitPhoneNumber = (
   phoneNumber: string | undefined,
+  preferredCountryCode?: string,
 ): {
   country?: DialCodeOption;
   nationalNumber: string;
@@ -148,7 +151,10 @@ export const splitPhoneNumber = (
   if (!phoneNumber) {
     return { nationalNumber: '' };
   }
-  const country = DIAL_CODE_OPTIONS_BY_LENGTH_DESC.find(o => phoneNumber.startsWith(o.dialCode));
+  const preferred = dialCodeOption(preferredCountryCode);
+  const country = preferred && phoneNumber.startsWith(preferred.dialCode)
+    ? preferred
+    : DIAL_CODE_OPTIONS_BY_LENGTH_DESC.find(o => phoneNumber.startsWith(o.dialCode));
   return {
     country,
     nationalNumber: country

@@ -69,7 +69,7 @@ describe('ProfileForm', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Update' }));
 
       // Assert
-      expect(await screen.findByText('Phone number must start with + and contain only digits')).toBeDefined();
+      expect(await screen.findByText('Pick a dial code and use digits only')).toBeDefined();
       expect(onSubmit).not.toHaveBeenCalled();
     });
 

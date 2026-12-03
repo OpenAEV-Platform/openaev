@@ -59,14 +59,15 @@ const PhoneFieldController: FunctionComponent<Props> = ({
   }) as string | undefined;
 
   const value: string = field.value ?? '';
-  const [countryCode, setCountryCode] = useState<string>(() => splitPhoneNumber(value).country?.id ?? '');
+  const [countryCode, setCountryCode] = useState<string>(() => splitPhoneNumber(value, selectedCountryCode).country?.id ?? '');
   const valueRef = useRef(value);
   valueRef.current = value;
 
   // Keep the dial code in sync when the value is set from outside (form reset, initial values).
-  // Dial codes are not unique (+1 is shared), so only resync when the prefix really differs.
+  // Dial codes are not unique (+1 is shared): the user's country breaks the tie, and the dial
+  // code is only resynced when the prefix really differs.
   useEffect(() => {
-    const detected = splitPhoneNumber(value).country;
+    const detected = splitPhoneNumber(value, selectedCountryCode).country;
     if (detected && detected.dialCode !== dialCodeOption(countryCode)?.dialCode) {
       setCountryCode(detected.id);
     }
@@ -85,7 +86,7 @@ const PhoneFieldController: FunctionComponent<Props> = ({
     if (!option) {
       return;
     }
-    const { country: currentCountry, nationalNumber: currentNationalNumber } = splitPhoneNumber(valueRef.current);
+    const { country: currentCountry, nationalNumber: currentNationalNumber } = splitPhoneNumber(valueRef.current, previousOption?.id);
     if (!currentNationalNumber) {
       setCountryCode(option.id);
       return;
