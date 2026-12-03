@@ -3565,6 +3565,7 @@
   "Phone number must start with + and contain only digits": "电话号码必须以 + 开头，且只包含数字",
   "phone_number_tooltip": "电话号码应以加号 ( + )开头. 它可以包含空格、连字符( - ) 或括号.",
   "Physical or virtual machine, server or workstation.": "物理或虚拟机、服务器或工作站。",
+  "Pick a dial code and use digits only": "选择一个拨号代码，且仅使用数字",
   "Pick the assets, asset groups, teams or addresses they run against.": "选择它们所针对的资产、资产组、团队或地址。",
   "Pin": "固定",
   "Pin or unpin the selected node": "固定或取消固定所选节点",

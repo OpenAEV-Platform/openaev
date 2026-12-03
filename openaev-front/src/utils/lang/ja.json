@@ -3565,6 +3565,7 @@
   "Phone number must start with + and contain only digits": "電話番号は+で始まり、数字のみであること",
   "phone_number_tooltip": "電話番号はプラス記号（+）で始まります。空白やハイフン（-）、括弧が含まれていても構いません。",
   "Physical or virtual machine, server or workstation.": "物理または仮想マシン、サーバー、ワークステーション。",
+  "Pick a dial code and use digits only": "ダイヤルコードを1つ選び、数字のみを入力してください",
   "Pick the assets, asset groups, teams or addresses they run against.": "対象となるアセット、アセットグループ、チーム、またはアドレスを選択してください。",
   "Pin": "固定",
   "Pin or unpin the selected node": "選択したノードを固定または固定解除",
