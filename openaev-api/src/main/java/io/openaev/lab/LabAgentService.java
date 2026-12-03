@@ -141,7 +141,7 @@ public class LabAgentService {
     if (endpointIds.isEmpty()) {
       return false;
     }
-    tagLabDestroyed(tenantId, endpointIds);
+    addTag(tenantId, endpointIds, LAB_DESTROYED_TAG, LAB_DESTROYED_TAG_COLOR);
     agentService.deactivateAgentsOfAssets(tenantId, endpointIds);
     return true;
   }
