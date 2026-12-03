@@ -518,6 +518,8 @@
   "asset_tags": "Теги",
   "asset_type": "Тип",
   "asset_url": "URL",
+  "asset-plural": "активы",
+  "asset-singular": "актив",
   "AssetGroup": "AssetGroup",
   "AssetGroups": "AssetGroups",
   "Assets": "Активы",

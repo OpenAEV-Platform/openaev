@@ -518,6 +518,8 @@
   "asset_tags": "標籤",
   "asset_type": "类型",
   "asset_url": "URL",
+  "asset-plural": "资产",
+  "asset-singular": "资产",
   "AssetGroup": "AssetGroup",
   "AssetGroups": "AssetGroups",
   "Assets": "资产组",
