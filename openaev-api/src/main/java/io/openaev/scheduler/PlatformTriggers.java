@@ -81,8 +81,9 @@ public class PlatformTriggers {
     return newTrigger()
         .forJob(platformJobs.getInjectsFinalization())
         .withIdentity("InjectsFinalizationTrigger")
-        // Offset from the dispatch job so the two never contend for the same DB connections
-        .withSchedule(cronSchedule("30 0/1 * * * ?"))
+        // Offset from the dispatch job so the two never contend for the same DB connections.
+        // Every 10 seconds, for the hackathon demo.
+        .withSchedule(cronSchedule("5/10 * * * * ?"))
         .build();
   }
 
