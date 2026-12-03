@@ -224,6 +224,13 @@ The platform renders reports server-side with a headless Chromium browser.
 
 ### Dependencies
 
+!!! note "Outgoing HTTP calls"
+
+    The calls OpenAEV makes to OpenCTI, XTM Hub, Caldera, the remediation detection AI webservice and the JWKS
+    endpoint of XTM tokens give up after 10 seconds to connect and complete the TLS handshake, and after 5 minutes
+    without receiving any data. A long download keeps going as long as data arrives. These bounds are not
+    configurable. The EDR executors and the XTM One calls set their own bounds per call.
+
 #### XTM Suite: OpenCTI
 
 Each OpenCTI connection is scoped to an OpenAEV tenant, identified by its UUID (`{id}`).

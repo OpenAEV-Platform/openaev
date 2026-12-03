@@ -108,6 +108,14 @@ class HttpClientFactoryTest {
     }
   }
 
+  private static void writeOk(Socket socket) throws IOException {
+    OutputStream out = socket.getOutputStream();
+    out.write(
+        "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            .getBytes(StandardCharsets.US_ASCII));
+    out.flush();
+  }
+
   private interface ServerCall<T> {
     T at(String url) throws Exception;
   }
@@ -134,9 +142,14 @@ class HttpClientFactoryTest {
         new HttpClientFactory(jdkTrustManager(), Timeout.ofSeconds(5), Timeout.ofMilliseconds(500));
     Instant start = Instant.now();
 
-    // Act + Assert: the server accepts and never answers
+    // Act + Assert: the server accepts and stays silent for 10 s. A blocked socket read ignores the
+    // test timeout's interrupt, so the late answer is what ends the call if the read bound is lost:
+    // the call then returns a status instead of throwing, and the test fails instead of hanging.
     withServer(
-        socket -> {},
+        socket -> {
+          Thread.sleep(10_000);
+          writeOk(socket);
+        },
         url -> {
           try (CloseableHttpClient httpClient = client.apply(factory)) {
             assertThatThrownBy(
@@ -163,11 +176,7 @@ class HttpClientFactoryTest {
         withServer(
             socket -> {
               Thread.sleep(1000);
-              OutputStream out = socket.getOutputStream();
-              out.write(
-                  "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                      .getBytes(StandardCharsets.US_ASCII));
-              out.flush();
+              writeOk(socket);
             },
             url -> {
               try (CloseableHttpClient httpClient = factory.httpClientCustom()) {
