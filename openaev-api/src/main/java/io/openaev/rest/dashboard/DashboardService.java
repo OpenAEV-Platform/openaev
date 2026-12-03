@@ -1,9 +1,12 @@
 package io.openaev.rest.dashboard;
 
 import static io.openaev.config.SessionHelper.currentUser;
+import static io.openaev.utils.TxCtxScopeUtils.tenantIdsFromHTTPCtx;
 
+import io.openaev.config.EngineConfig;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
+import io.openaev.database.raw.RawGrant;
 import io.openaev.database.raw.RawUserAuth;
 import io.openaev.database.raw.RawUserAuthFlat;
 import io.openaev.database.repository.UserRepository;
@@ -14,17 +17,25 @@ import io.openaev.engine.query.*;
 import io.openaev.rest.custom_dashboard.WidgetService;
 import io.openaev.service.EsAttackPathService;
 import io.openaev.service.EsSecurityDomainService;
+import io.openaev.service.PermissionService;
+import io.openaev.service.UserService;
 import io.openaev.utils.es.WidgetToEntitiesInput;
 import io.openaev.utils.es.WidgetToEntitiesOutput;
 import io.openaev.utils.mapper.RawUserAuthMapper;
 import io.openaev.utils.pagination.Pagination;
 import jakarta.annotation.Nullable;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutionException;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
 @RequiredArgsConstructor
@@ -47,6 +58,10 @@ public class DashboardService {
 
   private final RawUserAuthMapper rawUserAuthMapper;
   private final BaseEntityValidator baseEntityValidator;
+  private final UserService userService;
+  private final EngineConfig engineConfig;
+  // Lazy: PermissionService reaches services that read this one.
+  private final ObjectProvider<PermissionService> permissionServiceProvider;
 
   /**
    * The {@code base_entity} values a widget filter may name: the index names of the engine models.
@@ -415,15 +430,125 @@ public class DashboardService {
   }
 
   /**
-   * Executes a global search query in Elasticsearch for the current user.
+   * Executes a global search query in Elasticsearch for the current user. The scenarios and
+   * simulations it returns, and the documents tied to them, are the ones the scenario and
+   * simulation listings show to the same user: every one in a tenant of the scope where the user
+   * holds the access right, the ones it holds a grant on elsewhere.
    *
    * @param search the search text
    * @return list of {@link EsSearch} search results
    */
   public List<EsSearch> search(TxCtx ctx, final String search) {
-    List<RawUserAuthFlat> usersWithAuthFlat = userRepository.getUserWithAuth(currentUser().getId());
-    RawUserAuth userWithAuth = rawUserAuthMapper.toRawUserAuth(usersWithAuthFlat);
-    return engineService.search(ctx, userWithAuth, search, null);
+    User caller = userService.currentUser();
+    PermissionService.TenantDecision readsEverything =
+        permissionServiceProvider
+            .getObject()
+            .decideInEachTenant(ctx, caller, DashboardService::readsEveryScenarioAndSimulation);
+    if (readsEverything.everywhere()) {
+      return engineService.searchUnscoped(ctx, search, null);
+    }
+    // Where the access right is not held, a grant counts in the tenant of the group that holds it
+    // (or for a platform group): each such tenant is searched with the grants it gives.
+    Set<String> grantedOnly = new LinkedHashSet<>(tenantIdsFromHTTPCtx(ctx));
+    grantedOnly.removeAll(readsEverything.holding());
+    List<EsSearch> found = new ArrayList<>();
+    if (!readsEverything.holding().isEmpty()) {
+      found.addAll(
+          engineService.searchUnscoped(TxCtx.forTenants(readsEverything.holding()), search, null));
+    }
+    PermissionService permissionService = permissionServiceProvider.getObject();
+    if (tenantIdsFromHTTPCtx(ctx).isEmpty()) {
+      found.addAll(
+          engineService.search(
+              ctx, grantsOf(caller, permissionService.platformRightsOf(caller)), search, null));
+    }
+    for (String tenantId : grantedOnly) {
+      found.addAll(
+          engineService.search(
+              TxCtx.forTenant(tenantId),
+              grantsOf(caller, permissionService.rightsIn(caller, tenantId)),
+              search,
+              null));
+    }
+    // Each tenant is searched on its own, then merged by score.
+    Map<String, EsSearch> merged = new LinkedHashMap<>();
+    found.forEach(doc -> merged.merge(doc.getId(), doc, DashboardService::higherScore));
+    return merged.values().stream()
+        .sorted(Comparator.comparingDouble(DashboardService::scoreOf).reversed())
+        .limit(engineConfig.getSearchCap())
+        .toList();
+  }
+
+  /** The grants the caller holds in the tenant of {@code view}, as the engine reads them. */
+  private static RawUserAuth grantsOf(User caller, User view) {
+    Set<RawGrant> grants =
+        view.getResourceGrants().entrySet().stream()
+            .map(
+                entry ->
+                    (RawGrant)
+                        new GrantOfCaller(
+                            caller.getId(),
+                            entry.getKey(),
+                            entry.getValue().grant().name(),
+                            entry.getValue().type()))
+            .collect(Collectors.toSet());
+    return new RawUserAuth() {
+      @Override
+      public String getUser_id() {
+        return caller.getId();
+      }
+
+      @Override
+      public boolean getUser_admin() {
+        return false;
+      }
+
+      @Override
+      public Set<RawGrant> getUser_grants() {
+        return grants;
+      }
+    };
+  }
+
+  private record GrantOfCaller(
+      String userId, String resource, String name, Grant.GRANT_RESOURCE_TYPE type)
+      implements RawGrant {
+    @Override
+    public String getGrant_id() {
+      return resource;
+    }
+
+    @Override
+    public String getGrant_name() {
+      return name;
+    }
+
+    @Override
+    public String getUser_id() {
+      return userId;
+    }
+
+    @Override
+    public String getGrant_resource() {
+      return resource;
+    }
+
+    @Override
+    public Grant.GRANT_RESOURCE_TYPE getGrant_resource_type() {
+      return type;
+    }
+  }
+
+  private static boolean readsEveryScenarioAndSimulation(User user) {
+    return user.isAdminOrBypass() || user.getCapabilities().contains(Capability.ACCESS_ASSESSMENT);
+  }
+
+  private static double scoreOf(EsSearch doc) {
+    return doc.getScore() == null ? 0d : doc.getScore();
+  }
+
+  private static EsSearch higherScore(EsSearch first, EsSearch second) {
+    return scoreOf(second) > scoreOf(first) ? second : first;
   }
 
   private WidgetContext getWidgetContext(String widgetId, Map<String, String> parameters) {

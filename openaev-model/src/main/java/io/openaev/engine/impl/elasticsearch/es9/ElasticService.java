@@ -19,6 +19,7 @@ import io.openaev.config.EngineConfig;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.CustomDashboardParameters;
 import io.openaev.database.model.Filters;
+import io.openaev.database.model.Grant;
 import io.openaev.database.model.IndexingStatus;
 import io.openaev.database.raw.RawGrant;
 import io.openaev.database.raw.RawUserAuth;
@@ -314,6 +315,104 @@ public class ElasticService implements EngineService {
         ._toQuery();
   }
 
+  /**
+   * The grant scope of the global search, for a user who does not read every scenario and
+   * simulation: a scenario or a simulation matches when the user holds a grant of that type on its
+   * own id. An inject, an expectation, a finding or an observation follows the simulation it
+   * belongs to; one that belongs to no simulation follows its scenario; one that belongs to neither
+   * matches. Atomic testings (injects of no scenario and no simulation, and what is tied to them)
+   * are not grant-scoped by the search yet. Other entities are not grant-scoped. An admin user is
+   * not scoped. The user is never null here: the callers that read everything use {@link
+   * #searchUnscoped}.
+   */
+  private Query withSearchGrantScope(RawUserAuth user, Query query) {
+    if (user.getUser_admin()) {
+      return query;
+    }
+    List<FieldValue> scenarios = grantedResources(user, Grant.GRANT_RESOURCE_TYPE.SCENARIO);
+    List<FieldValue> simulations = grantedResources(user, Grant.GRANT_RESOURCE_TYPE.SIMULATION);
+    Query notGrantScoped =
+        BoolQuery.of(
+                b ->
+                    b.mustNot(
+                        termsOnField(
+                            "base_entity.keyword", entityValues(EsBase.GRANT_SCOPED_ENTITIES))))
+            ._toQuery();
+    Query grantedScenario =
+        BoolQuery.of(
+                b ->
+                    b.filter(
+                        termsOnField(
+                            "base_entity.keyword", entityValues(List.of(EsBase.SCENARIO_ENTITY))),
+                        termsOnField("base_id.keyword", scenarios)))
+            ._toQuery();
+    Query grantedSimulation =
+        BoolQuery.of(
+                b ->
+                    b.filter(
+                        termsOnField(
+                            "base_entity.keyword", entityValues(List.of(EsBase.SIMULATION_ENTITY))),
+                        termsOnField("base_id.keyword", simulations)))
+            ._toQuery();
+    Query inScenarioOrNone =
+        BoolQuery.of(
+                b ->
+                    b.should(
+                            notExistsQuery("base_scenario_side.keyword"),
+                            termsOnField("base_scenario_side.keyword", scenarios))
+                        .minimumShouldMatch("1"))
+            ._toQuery();
+    Query followsScenario =
+        BoolQuery.of(
+                b -> b.filter(notExistsQuery("base_simulation_side.keyword"), inScenarioOrNone))
+            ._toQuery();
+    Query tiedRule =
+        BoolQuery.of(
+                b ->
+                    b.should(
+                            termsOnField("base_simulation_side.keyword", simulations),
+                            followsScenario)
+                        .minimumShouldMatch("1"))
+            ._toQuery();
+    Query tiedToScenarioOrSimulation =
+        BoolQuery.of(
+                b ->
+                    b.filter(
+                        termsOnField("base_entity.keyword", entityValues(EsBase.TIED_ENTITIES)),
+                        tiedRule))
+            ._toQuery();
+    Query scope =
+        BoolQuery.of(
+                b ->
+                    b.should(
+                            notGrantScoped,
+                            grantedScenario,
+                            grantedSimulation,
+                            tiedToScenarioOrSimulation)
+                        .minimumShouldMatch("1"))
+            ._toQuery();
+    return BoolQuery.of(b -> b.must(query).filter(scope))._toQuery();
+  }
+
+  private static List<FieldValue> grantedResources(
+      RawUserAuth user, Grant.GRANT_RESOURCE_TYPE resourceType) {
+    return user.getUser_grants().stream()
+        .filter(grant -> grant.getGrant_resource_type() == resourceType)
+        .map(RawGrant::getGrant_resource)
+        .distinct()
+        .map(FieldValue::of)
+        .toList();
+  }
+
+  private static List<FieldValue> entityValues(List<String> entities) {
+    return entities.stream().map(FieldValue::of).toList();
+  }
+
+  private static Query termsOnField(String field, List<FieldValue> values) {
+    return TermsQuery.of(t -> t.field(field).terms(TermsQueryField.of(tq -> tq.value(values))))
+        ._toQuery();
+  }
+
   private Query queryFromSearch(String search) {
     String text = search.trim();
     Query byText =
@@ -351,8 +450,9 @@ public class ElasticService implements EngineService {
       Map<String, CustomDashboardParameters> definitionParameters) {
     BoolQuery.Builder mainQuery = new BoolQuery.Builder();
     List<Query> mainMust = new ArrayList<>();
-    // TODO removing user specific restrictions -> issue/3768 will refactor this logic to have
-    // restriction based on markings
+    // TODO issue/3768: the widget queries built here are not filtered by user. The global search
+    // filters through withSearchGrantScope, and the bulk export through base_restrictions
+    // (buildQueryRestrictions); markings will replace both.
     /*Query restrictionQuery = buildQueryRestrictions(user);
     if (restrictionQuery != null) {
       mainMust.add(restrictionQuery);
@@ -1390,9 +1490,24 @@ public class ElasticService implements EngineService {
     return listConfiguration;
   }
 
+  @Override
   public List<EsSearch> search(
       TxCtx ctx, RawUserAuth user, String search, Filters.FilterGroup filter) {
-    Query query = buildQuery(ctx, user, search, filter, new HashMap<>(), new HashMap<>());
+    if (user == null) {
+      return List.of();
+    }
+    return runSearch(ctx, user, search, filter, true);
+  }
+
+  @Override
+  public List<EsSearch> searchUnscoped(TxCtx ctx, String search, Filters.FilterGroup filter) {
+    return runSearch(ctx, null, search, filter, false);
+  }
+
+  private List<EsSearch> runSearch(
+      TxCtx ctx, RawUserAuth user, String search, Filters.FilterGroup filter, boolean scoped) {
+    Query built = buildQuery(ctx, user, search, filter, new HashMap<>(), new HashMap<>());
+    Query query = scoped ? withSearchGrantScope(user, built) : built;
     try {
       SearchResponse<EsSearch> response =
           elasticClient.search(
