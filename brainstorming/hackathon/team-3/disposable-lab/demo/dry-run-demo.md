@@ -1,85 +1,159 @@
-# Demo: the dry-run feature (iteration 1)
+# Demo: disposable labs — marketplace, VMs, and the three run modes
 
-Chunk 0 of the [implementation plan](../implementation-plan.md). The demo the team plays at the end of the
-hackathon, in the UI, on the Java feature. **Each step is scope**: what it shows gets built, what it does not
-show is out. The second half fixes the contracts the chunks share, so they start in parallel.
+The demo the team plays at the end of the hackathon, in the UI, on the Java feature.
 
-Same loop as [`lab.sh`](./lab.sh), which stays the fallback (Chunk 8 of the plan).
+It walks the whole loop: install the collectors, pick a vulnerable target from the marketplace, provision it on a VM, then run
+a real atomic test against it in each of the three run modes — real asset, existing lab VM, and disposable
+dry-run VM.
 
 ## Setup
 
-- Backend in dev mode on a Mac with `openaev.enabled-dev-features=LAB`,
-  `openaev.lab.max-vms=1` (3 by default: 1 so that step 4 hits the quota),
-  `openaev.agent-url=http://host.lima.internal:8080`.
-- Ubuntu image cached (one `lab.sh create warmup 1`, then `destroy warmup`).
-- **One persistent lab VM** for "Run on lab VMs": `./lab.sh create starter 1`, `install starter`,
-  `wait starter`. It stands for the starter pack of user story 0, out of iteration 1.
-- The payload [`lab-demo-payload.json`](./lab-demo-payload.json) and the atomic testing **EXPOSED
-  SERVICES** that runs it on the Linux VMs (see [The demo test](#the-demo-test)).
-- Windows: platform, Assets > Endpoints. Terminal: `limactl list`.
+- Backend in dev mode on a Mac with `openaev.enabled-dev-features=LAB`, `openaev.lab.max-vms=2` (one VM for
+  the kept marketplace target, one for the dry run), `openaev.agent-url=http://host.lima.internal:8080`.
+- Lima and Rosetta installed; the Ubuntu image cached once (`./lab.sh create warmup 1`, then
+  `./lab.sh destroy warmup` — or raw Lima: `limactl delete --force warmup`, since Lima's subcommand is
+  `delete`, not `destroy`) so the first live VM does not pay the ~600 MB image download (see
+  [the warmup note](#why-warm-up-the-image)).
+- **Collectors installed** (Integrations): **Lima — VM management** (the dev provider) and **Vulhub — VM
+  marketplace** (the target catalog).
+- **The payload in Threat Arsenal**: create it once from
+  [`wordpress-wp2shell-payload.json`](./wordpress-wp2shell-payload.json) so it is listed as a prerequisite
+  (the token is read from `openaev-dev/.env`, never printed):
 
-## The demo test
+  ```bash
+  TOKEN="$(grep -E '^OPENAEV_ADMIN_TOKEN=' openaev-dev/.env | tail -n1 | cut -d= -f2-)"
+  curl -sS --fail-with-body -X POST -H "Authorization: Bearer ${TOKEN}" -H 'Content-Type: application/json' \
+    --data @brainstorming/hackathon/team-3/disposable-lab/demo/wordpress-wp2shell-payload.json \
+    http://localhost:8080/api/tenants/2cffad3a-0001-4078-b0e2-ef74274022c3/payloads | jq -r .payload_id
+  ```
 
-An echo only proves that a VM runs a command. The demo test is one a team would hesitate to run on its real
-machines, and whose results are worth showing.
+- **One real asset** present (any endpoint) to pick as the atomic testing's nominal target in Act 3.
+- A terminal open on `limactl list` to show the VMs appearing and disappearing.
+
+
+## The demo (about 8 minutes)
+
+The story: *a user wants to safely prove a real WordPress exploit — stand up the vulnerable target, run the
+exploit, and choose how disposable that target is.*
+
+### Act 1 — Integrations: two new collector types (1 min)
+
+Open **Integrations**. Two new collector families:
+
+| Collector | What it manages | Options |
+|---|---|---|
+| **VM management** | *Where* lab VMs are created and run | AWS, Azure, GCP, or **Lima** (local dev only) |
+| **VM marketplace** | *What* vulnerable target to provision on a VM | templates: **Vulhub lab**, **GOAD lab**, … |
+
+Say it plainly: one collector says *where* the VM runs, the other says *what* it becomes. For the demo,
+**Lima VM management** is installed (we are on a dev Mac) and we focus on the **Vulhub marketplace**. Open the
+Vulhub entry to show the catalog of targets it brings.
+
+> **Build status:** the collector pages are the marketplace vision (iteration 2 / XTM Composer, PR #10174). In
+> the hackathon build the catalog is served straight to the VMs page — show these pages as the concept, or as
+> a mock, whichever is ready.
+
+### Act 2 — VMs: create and provision a target from the marketplace (1–2 min)
+
+Open **VMs**. The marketplace lists what the Vulhub collector brings. Pick **CVE lab — WordPress wp2shell
+pre-auth admin creation** and create it.
+
+What happens, live: the **Lima** provider creates a VM (dev mode), then provisions it with the **Docker
+recipe** for the vuln — Vulhub's `wordpress/CVE-2026-63030`, pinned, `docker compose up` (PR #10207). Watch the
+status move **CREATING → PROVISIONING → INSTALLING** (agent) **→ READY**. Show `vm-…` in `limactl list` and
+the new endpoint in Assets > Endpoints with the `lab` chip, agent active.
+
+The VM now runs a real, vulnerable WordPress at `http://localhost:8080` *inside itself* — reachable by its
+agent, not exposed on the host (lab VMs forward no ports).
+
+> **Build status: live.** This is the merged provisioning feature. If the image pulls (WordPress + MySQL,
+> ~500 MB) make a live create risky, install this VM a few minutes before the demo and narrate the status
+> instead.
+
+### Act 3 — Threat Arsenal → atomic testing → run on the existing VM (2 min)
+
+#### Step1. Open **Threat Arsenal**: 
+the payload **WordPress wp2shell pre-auth admin creation (CVE-2026-63030 +
+CVE-2026-60137)** is listed (the prerequisite created in Setup).
+
+
+#### Step2. **EXPLAIN the payload:**
+
+An echo only proves that a VM runs a command. The demo test is a real pre-auth exploit chain against a
+WordPress target: one a team would never run on a site it keeps, and whose findings are worth showing. The
+payload runs Vulhub's published PoC for **CVE-2026-63030 + CVE-2026-60137**.
 
 | Part of the payload | What it does | Why it matters in the demo |
 |---|---|---|
-| Prerequisite | Installs a web server (`nginx`) when none is running | It changes the machine before the test even starts: fine on a disposable VM, not on a production server |
-| Command (`bash`, root) | Creates the local account `oaev-demo`, lists the accounts with a login shell and the TCP services listening (`ss -Hltnp`) | A persistence-like change and a discovery, harmless but visible |
-| Output parsers | Two regex rules on the output: accounts as **username** findings, listening services as **portscan** findings (`host:port (service)`) | The run ends with findings on the screen, not just "ran on vm-…-1" |
-| Cleanup | Deletes `oaev-demo` | The question the dry run answers: does the cleanup really undo the test? |
+| Prerequisite | Installs `python3` and `curl` when missing | It changes the machine before the test even starts: fine on a disposable VM, not on a server you keep |
+| Command (`bash`, root) | Fetches the PoC and runs it against the target. Default `run_full_exploit=false`: detection only (`poc.py --check`, a time-based SQL oracle, no account created). `true`: runs the full chain and creates a backdoor administrator | A real pre-auth chain — detection is safe, the full run leaves a backdoor admin behind |
+| Output parsers | Two regex rules: the confirmed CVEs as **cve** findings, the created admin as an **admin_username** finding | The run ends with CVE findings on screen — and, on the full run, the account it created |
+| Cleanup | Removes the PoC file. The backdoor admin lives in the target's WordPress DB, not on the host | Cleanup **cannot** undo the admin — only destroying the VM removes it |
 
-Create the payload once (the token is read from `openaev-dev/.env`, never printed):
+`target_url` defaults to `http://localhost:8080`: the agent hits the WordPress env running on its own VM. Keep
+`run_full_exploit=false` on any VM you are not about to destroy; set it to `true` only on a disposable one.
 
-```bash
-TOKEN="$(grep -E '^OPENAEV_ADMIN_TOKEN=' openaev-dev/.env | tail -n1 | cut -d= -f2-)"
-curl -sS --fail-with-body -X POST -H "Authorization: Bearer ${TOKEN}" -H 'Content-Type: application/json' \
-  --data @brainstorming/hackathon/team-3/disposable-lab/demo/lab-demo-payload.json \
-  http://localhost:8080/api/tenants/2cffad3a-0001-4078-b0e2-ef74274022c3/payloads | jq -r .payload_id
-```
 
-Then, in the UI: Atomic testings > Create, pick **Lab demo: new local account and exposed services**, title it
-**EXPOSED SERVICES** (its VMs are named `vm-exposed-services-<n>`), and target the persistent lab VM so the
-Launch button shows. Add the attack patterns by hand if wanted: T1136.001 (local account), T1087.001 (account
-discovery), T1049 (network connections discovery).
+#### Step3. Create an **atomic testing** 
+with it, and pick a **random real asset** as its nominal target — what you would
+do today. Once it is created, hit **Launch**: the three run options appear.
 
-Check it once on `lab-starter-1` before the demo: the prerequisite takes 20 to 40 s on a fresh VM (`apt-get`).
+1. Run on my real assets
+2. **Run on an existing lab VM** ← pick this
+3. Disposable dry-run VM
 
-## The demo (about 7 minutes)
+#### Step4. Select **option 2** 
+and choose the VM you just installed and provisioned. Set `run_full_exploit=true`. The
+agent runs the PoC against its own WordPress target:
 
-The story: "I'm not sure about this test yet."
+- **findings**: the confirmed CVEs (`CVE-2026-63030` critical, `CVE-2026-60137` high), and the backdoor
+  **admin** the full chain created;
+- the prerequisite, command and cleanup traces. The cleanup cannot undo the admin — it lives in the target's
+  DB, so it is still there after the run.
 
-| # | Step | The user does | The demo shows | Story | Chunks |
-|---|---|---|---|---|---|
-| 1 | The pitch (30 s) | Open EXPOSED SERVICES, show the payload | "This test installs a web server, creates an account and has a cleanup. Before I run it on 500 endpoints, I want to see what it does, what it finds and what it leaves behind. And the shared lab is busy." | — | — |
-| 2 | The dialog (30 s) | **Launch now** | The three choices of the mockup, **Run on my real assets** selected | US1 | 5, 6 |
-| 3 | Dry run (30 s) | **Disposable dry-run VM**, Launch | One VM per platform of the payload (Linux), within the quota. The copy `[dry-run] EXPOSED SERVICES` opens with "Dry run" and a spinner under its title | US1, US2 | 1–7 |
-| 4 | While the VM starts (1 to 2 min) | Switch screens while narrating | `vm-exposed-services-1` in `limactl list` (name Lima here: the tool behind the dev provider), then in Admin > VMs and Assets > Endpoints with the `lab` chip, its agent active. Meanwhile: the quota, by launching a second dry run (refused, with the run that holds the VM) | US1, US3 | 2, 3, 4 |
-| 5 | The results (1 min) | The copy, once executed | The prerequisite and command traces; **findings**: the accounts (`root`, `oaev-demo`…) and the listening services (`0.0.0.0:80 (nginx)`, `0.0.0.0:22 (sshd)`…); the cleanup trace | US1 | 7 |
-| 6 | The end of the dry run (30 s) | `limactl list`, Assets > Endpoints | The VM is gone with everything the test changed; the results and findings stay; the endpoint stays, tagged `lab-destroyed`, agent **inactive** | US1 | 4 |
-| 7 | The confidence step (1 min) | Back on the original: Launch now > **Run on lab VMs**, `lab-starter-1` ticked | The test now runs on a persistent lab VM; launching it again on `lab-starter-1` meanwhile is refused (one run per lab VM). Next stop: real assets | US1, US3 | 5, 6, 7 |
-| 8 | Close (1 min) | — | What is out (below), then the catalog slide | — | — |
+> **Build status: live.** The lab run on an existing VM is the merged feature. Launching the same AT on that
+> VM again while a run holds it is refused (one run per lab VM).
 
-**Relaunch** (decision 2): "Relaunch now" offers the same three choices and deletes the previous results,
-like relaunch today. Not played in the demo.
+### Act 4 — The same test, as a dry run (option 3) (2 min)
 
-**If the VM is slow:** start a dry run of EXPOSED SERVICES just before the demo and come back to it at step 5.
+Now the third option. Launch the atomic testing again and pick **Disposable dry-run VM**. This time the VM
+**and its agent are provisioned from scratch for the run**: created, provisioned with the target, agent
+installed, the payload runs — then the **VM is destroyed**.
 
-### The close: from blank VMs to a catalog of targets
+Show the lifecycle on `limactl list`: a fresh `vm-…` appears while the run executes, the findings land, then
+the VM is gone. The **endpoint stays in OpenAEV** for history (tagged `lab-destroyed`, agent **inactive**) —
+deleting it would delete the test results — but the VM itself is deleted, and the backdoor admin went with
+it.
 
-Iteration 1 creates blank Ubuntu VMs: the test brings its own target state. Iteration 2 (XTM Composer and
-the VM catalog, PR #10174) creates VMs from a catalog entry, so the target is deliberately vulnerable and
-the findings show what a real attack chain would reveal. The PO's candidates:
+The two options side by side are the point: **option 2** keeps a target you provisioned and reuse; **option
+3** is a throwaway, created and destroyed around a single run.
 
-| Catalog entry | What it brings |
+> **Build status: partly mocked.** The disposable VM's create → run → destroy and the kept `lab-destroyed`
+> endpoint are the live dry-run feature. Provisioning the chosen Vulhub target on that *disposable* VM reuses
+> #10207's recipe but is not yet wired to the dry-run path — wire it, or run Act 4 as the lifecycle (with
+> `run_full_exploit=false`) and let Act 2 + Act 3 carry the findings.
+
+### The close: where this goes next
+
+Today's demo already stands up a vulnerable target from the marketplace, on Lima. What grows from here:
+
+| Next | What it adds |
 |---|---|
-| Vulhub, OWASP projects, VulnHub | One vulnerable application or machine per entry |
-| Metasploitable 3 (Rapid7) | A full vulnerable Linux or Windows machine |
-| GOAD (Orange Cyberdefense), Ludus (Bad Sector Labs) | Multi-VM Active Directory ranges: the AD finding types already exist (`admin_username`, `group`, `computer`, `password_policy`, `delegation`) |
+| More marketplace templates | Vulhub, OWASP, VulnHub (one app or machine each); Metasploitable 3 (a full vulnerable host); GOAD, Ludus (multi-VM AD ranges — the AD finding types already exist: `admin_username`, `group`, `computer`, `password_policy`, `delegation`) |
+| More VM-management providers | Lima on the dev machine today; AWS, Azure, GCP for shared or cloud labs; Multipass for Windows hosts |
+| Dry-run provisioning | Wire the disposable dry-run VM to the marketplace recipe, so option 3 provisions the chosen target from scratch, not only a blank VM |
 
-The providers change how the VMs are created, not the run: Lima on the developer's machine today, then
-Multipass for Windows hosts, Ludus (Proxmox) or a cloud.
+The provider changes *where* the VM runs; the marketplace changes *what* it becomes; the run mode changes
+*how disposable* it is. The three axes are independent.
+
+### Why warm up the image
+
+The very first `limactl start` on a machine downloads the Ubuntu 24.04 cloud image (~600 MB) and sets up
+Lima's first-run plumbing; every VM afterwards reuses the cached image and starts in ~40 s. Without the
+warmup, the first *live* create pays that cost and can exceed `LimaLabProvider.CREATE_TIMEOUT` (15 min) — which
+is the "first VM creation always fails, the second works" you have seen. The warmup (`create warmup 1`, then
+`destroy warmup`) pays it once, before the demo. A real fix (pre-pull on startup, or a longer first-create
+timeout) is tracked separately.
 
 ## In scope, out of scope
 
