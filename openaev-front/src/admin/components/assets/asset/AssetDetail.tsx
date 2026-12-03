@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 
 import { type AsmCoverageResult, coverAsmFindingsOnAsset } from '../../../../actions/asm/asm-coverage-actions';
+import { searchAsmFindingsOnAsset } from '../../../../actions/asm/asm-finding-actions';
 import { fetchAssetOverview, searchInjectsForAsset } from '../../../../actions/assets/endpoint-actions';
 import { searchFindingsOnEndpoint } from '../../../../actions/findings/finding-actions';
 import { type UserHelper } from '../../../../actions/helper';
@@ -151,6 +152,10 @@ const AssetDetail = () => {
     (input: SearchPaginationInput) => searchFindingsOnEndpoint(id, input),
     [id],
   ));
+  const asmFindingsTotal = useSearchTotal(useCallback(
+    (input: SearchPaginationInput) => searchAsmFindingsOnAsset(id, input),
+    [id],
+  ));
   const injectsTotal = useSearchTotal(fetchInjectsPlayed);
   const posture = useExpectationPosture('base_asset_side', id);
 
@@ -235,7 +240,7 @@ const AssetDetail = () => {
                 type="button"
                 priority="primary"
                 startIcon={<GppGoodOutlined fontSize="small" />}
-                disabled={covering}
+                disabled={covering || !asmFindingsTotal}
                 onClick={handleCoverAsmFindings}
               >
                 {t('Validate ASM findings')}
