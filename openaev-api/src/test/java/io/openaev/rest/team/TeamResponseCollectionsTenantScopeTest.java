@@ -371,6 +371,8 @@ class TeamResponseCollectionsTenantScopeTest extends IntegrationTest {
     String userId =
         inTenantScope(tenant, () -> userRepository.save(getUser("Team", "Player", email)).getId());
     seededUsers.add(userId);
+    // A team takes the players who are members of its tenant.
+    tenantHelper.attachUserToTenant(userId, tenant);
     link("users_teams", "team_id", teamId, "user_id", userId);
     return userId;
   }

@@ -32,6 +32,7 @@ import io.openaev.service.InjectSearchService;
 import io.openaev.service.TeamService;
 import io.openaev.service.UserService;
 import io.openaev.service.account.ReservedKeyValidator;
+import io.openaev.service.tenants.TenantUserService;
 import io.openaev.utils.FilterUtilsJpa;
 import io.openaev.utils.InputFilterOptions;
 import io.openaev.utils.pagination.SearchPaginationInput;
@@ -79,7 +80,7 @@ public class TeamApi extends RestBehavior {
   private final ExerciseRepository exerciseRepository;
   private final ScenarioRepository scenarioRepository;
   private final TeamRepository teamRepository;
-  private final UserRepository userRepository;
+  private final TenantUserService tenantUserService;
   private final OrganizationRepository organizationRepository;
   private final TagRepository tagRepository;
   private final TeamService teamService;
@@ -319,7 +320,8 @@ public class TeamApi extends RestBehavior {
     Team team = teamService.teamInScope(ctx, teamId);
     List<String> nextUserIds =
         input.getUserIds() == null ? Collections.emptyList() : input.getUserIds();
-    Iterable<User> teamUsers = userRepository.findAllById(nextUserIds);
+    // Only members of the team's tenant are linked: any other id is dropped, as an unknown one.
+    Iterable<User> teamUsers = tenantUserService.findMembers(team.getTenant().getId(), nextUserIds);
     // Reserved service/connector accounts are system users, never players: silently drop them so
     // team membership stays consistent with the player lists that hide them.
     List<User> nextTeamUsers = ReservedKeyValidator.excludeReservedUsers(teamUsers);

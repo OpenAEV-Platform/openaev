@@ -54,6 +54,7 @@ import io.openaev.service.chaining.WorkflowOwnerScope;
 import io.openaev.service.chaining.WorkflowService;
 import io.openaev.service.scenario.ScenarioService;
 import io.openaev.service.settings.TenantSettingsService;
+import io.openaev.service.tenants.TenantUserService;
 import io.openaev.utils.FilterUtilsJpa;
 import io.openaev.utils.InjectExpectationResultUtils.ExpectationResultsByType;
 import io.openaev.utils.TxCtxScopeUtils;
@@ -137,6 +138,7 @@ public class ExerciseApi extends RestBehavior {
   private final TenantWriteScopeResolver writeScopeResolver;
   private final LicenseCacheManager licenseCacheManager;
   private final FaithfulCopyTransaction faithfulCopy;
+  private final TenantUserService tenantUserService;
 
   // endregion
 
@@ -448,7 +450,9 @@ public class ExerciseApi extends RestBehavior {
       @PathVariable String exerciseId,
       @PathVariable String teamId,
       @Valid @RequestBody ExerciseTeamPlayersEnableInput input) {
-    Team team = teamService.teamInScope(ctx, teamId);
+    String tenantId = exerciseService.exercise(ctx, exerciseId).getTenant().getId();
+    Team team = teamService.teamOfTenant(ctx, teamId, tenantId);
+    tenantUserService.requireMembers(tenantId, input.getPlayersIds());
     return hydrateForResponse(
         exerciseService.enablePlayers(ctx, exerciseId, team, input.getPlayersIds()));
   }
@@ -494,8 +498,11 @@ public class ExerciseApi extends RestBehavior {
       @PathVariable String exerciseId,
       @PathVariable String teamId,
       @Valid @RequestBody ExerciseTeamPlayersEnableInput input) {
-    Team team = teamService.teamInScope(ctx, teamId);
-    Iterable<User> teamUsers = userRepository.findAllById(input.getPlayersIds());
+    String tenantId = exerciseService.exercise(ctx, exerciseId).getTenant().getId();
+    Team team = teamService.teamOfTenant(ctx, teamId, tenantId);
+    // Only members of the simulation's tenant are linked: any other id is dropped, as an unknown
+    // one.
+    Iterable<User> teamUsers = tenantUserService.findMembers(tenantId, input.getPlayersIds());
     // Reserved service/connector accounts are system users, never players: silently drop them so
     // team membership stays consistent with the player lists that hide them.
     List<User> playersToAdd = ReservedKeyValidator.excludeReservedUsers(teamUsers);

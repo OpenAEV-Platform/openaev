@@ -223,6 +223,7 @@ public class PlayerService {
     BaseEvent.attributeRequestEventsTo(tenantId, User.class);
     var existingUser = userRepository.findByEmailIgnoreCase(input.getEmail());
     if (existingUser.isPresent()) {
+      tenantUserService.assertCallerMayWriteExisting(existingUser.get(), tenantId);
       String userId = existingUser.get().getId();
       tenantUserService.attachToTenant(userId, tenantId);
       // Attaching the user ran a query that cleared the persistence context: reload it.
@@ -244,6 +245,7 @@ public class PlayerService {
     BaseEvent.attributeRequestEventsTo(tenantId, User.class);
     Optional<User> user = userRepository.findByEmailIgnoreCase(input.getEmail());
     if (user.isPresent()) {
+      tenantUserService.assertCallerMayWriteExisting(user.get(), tenantId);
       if (!requireUpdate(user.get(), input, tenantId)) {
         return forTenant(user.get(), tenantId);
       }

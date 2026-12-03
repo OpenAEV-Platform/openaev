@@ -38,6 +38,7 @@ import io.openaev.service.chaining.WorkflowOwnerScope;
 import io.openaev.service.chaining.WorkflowService;
 import io.openaev.service.scenario.ScenarioService;
 import io.openaev.service.settings.TenantSettingsService;
+import io.openaev.service.tenants.TenantUserService;
 import io.openaev.service.utils.BulkDeleteExecutor;
 import io.openaev.telemetry.metric_collectors.ActionMetricCollector;
 import io.openaev.utils.TenantIsolationTestHelper;
@@ -117,6 +118,7 @@ class ScenarioServiceTest extends IntegrationTest {
   @Mock private InjectService injectService;
   @Mock private TagRuleService tagRuleService;
   @Mock private UserService userService;
+  @Mock private TenantUserService tenantUserService;
   @Mock private AuthorService authorService;
   @Mock private TenantSettingsService tenantSettingsService;
   @Mock private CustomDashboardService customDashboardService;
@@ -180,7 +182,8 @@ class ScenarioServiceTest extends IntegrationTest {
         workflowExportInitializer,
         bulkDeleteExecutor,
         autonomousRunServiceProvider,
-        permissionServiceProvider);
+        permissionServiceProvider,
+        tenantUserService);
   }
 
   @AfterAll

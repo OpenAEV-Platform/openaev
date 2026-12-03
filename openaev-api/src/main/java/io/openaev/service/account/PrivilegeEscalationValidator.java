@@ -21,6 +21,11 @@ import java.util.stream.Collectors;
  */
 public final class PrivilegeEscalationValidator {
 
+  private static final String TARGET_NOT_WRITABLE =
+      "This user can only be written by a platform administrator";
+  private static final String ACCOUNT_NOT_ADDABLE =
+      "This account can only be added to this tenant or changed by a platform administrator.";
+
   private PrivilegeEscalationValidator() {}
 
   // -- ADMIN FLAG --
@@ -61,8 +66,46 @@ public final class PrivilegeEscalationValidator {
   public static void assertCanWriteUser(
       @NotNull final User target, @NotNull final BooleanSupplier callerIsPlatformAdmin) {
     if (isPlatformAdmin(target) && !callerIsPlatformAdmin.getAsBoolean()) {
-      throw new ForbiddenException("This user can only be written by a platform administrator");
+      throw new ForbiddenException(TARGET_NOT_WRITABLE);
     }
+  }
+
+  /**
+   * Whether an existing account found by e-mail may be written, or attached to the tenant, by this
+   * caller: a platform administrator caller is not restricted; any other caller needs the account
+   * to be a member of that tenant and not a platform administrator. The caller is read only when
+   * the account is not a plain member.
+   *
+   * @param target the account the request addresses
+   * @param targetIsMember whether the account is a member of the tenant the request writes in
+   * @param callerIsPlatformAdmin whether the caller is a platform administrator
+   */
+  public static boolean mayWriteExistingAccount(
+      @NotNull final User target,
+      @NotNull final BooleanSupplier targetIsMember,
+      @NotNull final BooleanSupplier callerIsPlatformAdmin) {
+    if (!targetIsMember.getAsBoolean()) {
+      return callerIsPlatformAdmin.getAsBoolean();
+    }
+    return !isPlatformAdmin(target) || callerIsPlatformAdmin.getAsBoolean();
+  }
+
+  /**
+   * Refuses, with one message for both cases, an account that {@link #mayWriteExistingAccount} does
+   * not allow.
+   */
+  public static void assertCanWriteExistingAccount(
+      @NotNull final User target,
+      @NotNull final BooleanSupplier targetIsMember,
+      @NotNull final BooleanSupplier callerIsPlatformAdmin) {
+    if (!mayWriteExistingAccount(target, targetIsMember, callerIsPlatformAdmin)) {
+      throw accountNotAddable();
+    }
+  }
+
+  /** The refusal of an account that {@link #mayWriteExistingAccount} does not allow. */
+  public static ForbiddenException accountNotAddable() {
+    return new ForbiddenException(ACCOUNT_NOT_ADDABLE);
   }
 
   // -- CAPABILITIES --

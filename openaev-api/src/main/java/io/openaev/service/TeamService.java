@@ -81,6 +81,20 @@ public class TeamService {
   }
 
   /**
+   * Loads a team inside the request's tenant scope, provided it belongs to the given tenant (the
+   * tenant of the simulation or scenario the route addresses); a team of another tenant is answered
+   * as not found, like an unknown one.
+   */
+  public Team teamOfTenant(
+      @NotNull final TxCtx ctx, @NotNull final String teamId, @NotNull final String tenantId) {
+    Team team = teamInScope(ctx, teamId);
+    if (!tenantId.equals(team.getTenant().getId())) {
+      throw new ElementNotFoundException();
+    }
+    return team;
+  }
+
+  /**
    * Loads a team in scope with the collections its raw response serializes, see {@link
    * #withResponseCollections}.
    */

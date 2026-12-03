@@ -8,6 +8,7 @@ import io.openaev.database.model.Organization;
 import io.openaev.database.model.Tag;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
+import io.openaev.database.repository.TenantRepository;
 import io.openaev.rest.user.form.player.PlayerInput;
 import io.openaev.utils.fixtures.OrganizationFixture;
 import io.openaev.utils.fixtures.TagFixture;
@@ -32,6 +33,7 @@ class PlayerServiceTest extends IntegrationTest {
   }
 
   @Autowired private PlayerService playerService;
+  @Autowired private TenantRepository tenantRepository;
   @Autowired private UserComposer userComposer;
   @Autowired private TagComposer tagComposer;
   @Autowired private OrganizationComposer organizationComposer;
@@ -54,6 +56,7 @@ class PlayerServiceTest extends IntegrationTest {
       User existingUser = UserFixture.getUserWithDefaultEmail();
       existingUser.setFirstname("newUser");
       userComposer.forUser(existingUser).persist();
+      tenantRepository.addUserToTenant(existingUser.getId(), Tenant.DEFAULT_TENANT_UUID);
 
       PlayerInput playerInput = new PlayerInput();
       playerInput.setFirstname("newUser");
@@ -74,6 +77,7 @@ class PlayerServiceTest extends IntegrationTest {
       User existingUser = UserFixture.getUserWithDefaultEmail();
       existingUser.setFirstname("oldName");
       userComposer.forUser(existingUser).persist();
+      tenantRepository.addUserToTenant(existingUser.getId(), Tenant.DEFAULT_TENANT_UUID);
 
       PlayerInput playerInput = new PlayerInput();
       playerInput.setFirstname("newName");
@@ -95,6 +99,7 @@ class PlayerServiceTest extends IntegrationTest {
 
       User existingUser = UserFixture.getUserWithDefaultEmail();
       userComposer.forUser(existingUser).persist();
+      tenantRepository.addUserToTenant(existingUser.getId(), Tenant.DEFAULT_TENANT_UUID);
 
       PlayerInput playerInput = new PlayerInput();
       playerInput.setEmail(existingUser.getEmail());
@@ -116,6 +121,7 @@ class PlayerServiceTest extends IntegrationTest {
 
       User existingUser = UserFixture.getUserWithDefaultEmail();
       userComposer.forUser(existingUser).withTag(tagComposer.forTag(tag)).persist();
+      tenantRepository.addUserToTenant(existingUser.getId(), Tenant.DEFAULT_TENANT_UUID);
 
       PlayerInput playerInput = new PlayerInput();
       playerInput.setEmail(existingUser.getEmail());
@@ -140,6 +146,7 @@ class PlayerServiceTest extends IntegrationTest {
 
       User existingUser = UserFixture.getUserWithDefaultEmail();
       userComposer.forUser(existingUser).withOrganization(oldOrg).persist();
+      tenantRepository.addUserToTenant(existingUser.getId(), Tenant.DEFAULT_TENANT_UUID);
 
       PlayerInput playerInput = new PlayerInput();
       playerInput.setEmail(existingUser.getEmail());
@@ -164,6 +171,7 @@ class PlayerServiceTest extends IntegrationTest {
       User existingUser = UserFixture.getUserWithDefaultEmail();
       existingUser.setFirstname("ExistingPlayer");
       userComposer.forUser(existingUser).persist();
+      tenantRepository.addUserToTenant(existingUser.getId(), Tenant.DEFAULT_TENANT_UUID);
 
       PlayerInput playerInput = new PlayerInput();
       playerInput.setEmail(existingUser.getEmail());

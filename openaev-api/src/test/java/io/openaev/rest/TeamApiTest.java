@@ -20,6 +20,7 @@ import io.openaev.database.repository.InjectRepository;
 import io.openaev.database.repository.ScenarioRepository;
 import io.openaev.database.repository.ScenarioTeamUserRepository;
 import io.openaev.database.repository.TeamRepository;
+import io.openaev.database.repository.TenantRepository;
 import io.openaev.database.repository.UserRepository;
 import io.openaev.rest.exercise.service.ExerciseService;
 import io.openaev.rest.team.form.TeamBulkProcessingInput;
@@ -70,6 +71,7 @@ class TeamApiTest extends IntegrationTest {
   @Autowired private ScenarioRepository scenarioRepository;
   @Autowired private ScenarioTeamUserRepository scenarioTeamUserRepository;
   @Autowired private TeamRepository teamRepository;
+  @Autowired private TenantRepository tenantRepository;
   @Autowired private UserRepository userRepository;
   @Autowired private InjectorContractFixture injectorContractFixture;
   @Autowired private TenantIsolationTestHelper tenantIsolationHelper;
@@ -264,6 +266,7 @@ class TeamApiTest extends IntegrationTest {
     Team team = createTeamWithName("team-audience-sync");
     team.setUsers(new ArrayList<>(List.of(keptUser, removedUser)));
     team = this.teamRepository.save(team);
+    this.tenantRepository.addUserToTenant(keptUser.getId(), team.getTenant().getId());
     this.tenantIsolationHelper.grantCapabilitiesInTenant(
         team.getTenant().getId(),
         Set.of(Capability.MANAGE_TEAMS_AND_PLAYERS, Capability.ACCESS_TEAMS_AND_PLAYERS));
