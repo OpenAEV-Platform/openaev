@@ -71,10 +71,12 @@ const useInjectResultPolling = (
   }, [injectId, setCurrent]);
 
   const clearOutcome = useCallback(() => setOutcome(undefined), []);
+  const celebrate = useCallback((replayed: ExpectationOutcome) => setOutcome(replayed), []);
 
   return {
     outcome,
     clearOutcome,
+    celebrate,
   };
 };
 

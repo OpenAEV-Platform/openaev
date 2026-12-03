@@ -13,6 +13,7 @@ import useDataLoader from '../../../../../utils/hooks/useDataLoader';
 import { INHERITED_CONTEXT } from '../../../../../utils/permissions/types';
 import useSimulationPermissions from '../../../../../utils/permissions/useSimulationPermissions';
 import AtomicTestingRoutes from '../../../atomic_testings/atomic_testing/AtomicTestingRoutes';
+import CelebrationContext from '../../../atomic_testings/atomic_testing/CelebrationContext';
 import ExpectationOutcomeCelebration from '../../../atomic_testings/atomic_testing/ExpectationOutcomeCelebration';
 import useInjectResultPolling from '../../../atomic_testings/atomic_testing/useInjectResultPolling';
 import { InjectResultOverviewOutputContext } from '../../../atomic_testings/InjectResultOverviewOutputContext';
@@ -37,7 +38,7 @@ const InjectIndexComponent: FunctionComponent<{
     setInjectResultOverviewOutput(newData);
   };
 
-  const { outcome, clearOutcome } = useInjectResultPolling(injectResult.inject_id, injectResultOverviewOutput, setInjectResultOverviewOutput);
+  const { outcome, clearOutcome, celebrate } = useInjectResultPolling(injectResult.inject_id, injectResultOverviewOutput, setInjectResultOverviewOutput);
 
   return (
     <InjectResultOverviewOutputContext.Provider value={{
@@ -46,10 +47,12 @@ const InjectIndexComponent: FunctionComponent<{
     }}
     >
       <PermissionsContext.Provider value={permissionsContext}>
-        <InjectIndexHeader injectResultOverview={injectResultOverviewOutput} exercise={exercise} />
-        <Suspense fallback={<Loader />}>
-          <AtomicTestingRoutes injectResultOverview={injectResultOverviewOutput} />
-        </Suspense>
+        <CelebrationContext.Provider value={{ celebrate }}>
+          <InjectIndexHeader injectResultOverview={injectResultOverviewOutput} exercise={exercise} />
+          <Suspense fallback={<Loader />}>
+            <AtomicTestingRoutes injectResultOverview={injectResultOverviewOutput} />
+          </Suspense>
+        </CelebrationContext.Provider>
         {outcome && <ExpectationOutcomeCelebration outcome={outcome} onClose={clearOutcome} />}
       </PermissionsContext.Provider>
     </InjectResultOverviewOutputContext.Provider>

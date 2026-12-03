@@ -19,6 +19,7 @@ import { PermissionsContext } from '../../../common/Context';
 import { expectationTypeIcon } from '../../../common/ExpectationIconByType';
 import type { InjectExpectationsStore } from '../../../common/injects/expectations/Expectation';
 import { isAgentExpectation, isAssetExpectation, isAssetGroupExpectation, isManualExpectation, isPlayerExpectation, isTechnicalExpectation, useIsManuallyUpdatable } from '../../../common/injects/expectations/ExpectationUtils';
+import toAgentHijackingOutcome from '../agentHijackingOutcome';
 import InjectExpectationContext from '../context/InjectExpectationContext';
 import ExpirationChip from '../ExpirationChip';
 import InjectExpectationAggregatedAgentsView from './InjectExpectationAggregatedAgentsView';
@@ -202,6 +203,7 @@ const InjectExpectationCard = ({ inject, injectExpectation, isAgentless, target 
             <StatusPill
               label={t(statusResult)}
               status={injectExpectation.inject_expectation_status}
+              celebration={injectExpectation.inject_expectation_type === 'AGENT_HIJACKING' ? toAgentHijackingOutcome(statusResult) : undefined}
             />
           )}
           {investigateAssetKey && (

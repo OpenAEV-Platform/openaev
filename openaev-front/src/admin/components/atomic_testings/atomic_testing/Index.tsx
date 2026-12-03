@@ -10,6 +10,7 @@ import { TeamContext } from '../../common/Context';
 import { InjectResultOverviewOutputContext } from '../InjectResultOverviewOutputContext';
 import AtomicTestingHeader from './AtomicTestingHeader';
 import AtomicTestingRoutes from './AtomicTestingRoutes';
+import CelebrationContext from './CelebrationContext';
 import teamContextForAtomicTesting from './context/TeamContextForAtomicTesting';
 import ExpectationOutcomeCelebration from './ExpectationOutcomeCelebration';
 import useInjectResultPolling from './useInjectResultPolling';
@@ -32,7 +33,7 @@ const Index = () => {
     });
   }, [injectId]);
 
-  const { outcome, clearOutcome } = useInjectResultPolling(injectId, injectResultOverviewOutput, setInjectResultOverviewOutput);
+  const { outcome, clearOutcome, celebrate } = useInjectResultPolling(injectId, injectResultOverviewOutput, setInjectResultOverviewOutput);
 
   const updateInjectResultOverviewOutput = () => {
     fetchInjectResultOverviewOutput(injectId).then((result: { data: InjectResultOverviewOutput }) => {
@@ -58,10 +59,12 @@ const Index = () => {
         updateInjectResultOverviewOutput,
       }}
       >
-        <AtomicTestingHeader injectResultOverview={injectResultOverviewOutput} setInjectResultOverview={setInjectResultOverviewOutput} />
-        <Suspense fallback={<Loader />}>
-          <AtomicTestingRoutes injectResultOverview={injectResultOverviewOutput} />
-        </Suspense>
+        <CelebrationContext.Provider value={{ celebrate }}>
+          <AtomicTestingHeader injectResultOverview={injectResultOverviewOutput} setInjectResultOverview={setInjectResultOverviewOutput} />
+          <Suspense fallback={<Loader />}>
+            <AtomicTestingRoutes injectResultOverview={injectResultOverviewOutput} />
+          </Suspense>
+        </CelebrationContext.Provider>
         {outcome && <ExpectationOutcomeCelebration outcome={outcome} onClose={clearOutcome} />}
       </InjectResultOverviewOutputContext.Provider>
     </TeamContext.Provider>

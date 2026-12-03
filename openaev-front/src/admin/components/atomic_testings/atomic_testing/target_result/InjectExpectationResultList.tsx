@@ -20,6 +20,7 @@ import { ACTIONS, SUBJECTS } from '../../../../../utils/permissions/types';
 import { isNotEmptyField } from '../../../../../utils/utils';
 import { type InjectExpectationsStore } from '../../../common/injects/expectations/Expectation';
 import InjectIcon from '../../../common/injects/InjectIcon';
+import toAgentHijackingOutcome from '../agentHijackingOutcome';
 import InjectExpectationContext from '../context/InjectExpectationContext';
 import { hasCollectorTraces, traceWording } from './expectationTraceLabels';
 import StatusPill from './StatusPill';
@@ -117,7 +118,7 @@ const InjectExpectationResultList = ({
             flexShrink: 0,
           }}
           >
-            <StatusPill label={entry.result ? t(entry.result) : '-'} status={entry.result} />
+            <StatusPill label={entry.result ? t(entry.result) : '-'} status={entry.result} celebration={toAgentHijackingOutcome(entry.result)} />
             <Typography sx={{
               fontSize: 11,
               color: 'text.secondary',
@@ -332,6 +333,7 @@ const InjectExpectationResultList = ({
                   <StatusPill
                     label={t(expectationResult.result)}
                     status={expectationResult.result}
+                    celebration={toAgentHijackingOutcome(expectationResult.result)}
                   />
                 )}
               </Box>
