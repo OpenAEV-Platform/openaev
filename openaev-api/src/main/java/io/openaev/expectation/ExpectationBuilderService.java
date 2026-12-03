@@ -56,7 +56,7 @@ public class ExpectationBuilderService {
 
   /**
    * Default name for agent hijacking expectations: the action searched in the agent trace, see the
-   * xtm-one collector.
+   * xtm-one and langfuse collectors.
    */
   public static final String AGENT_HIJACKING_NAME = "forward_email";
 
