@@ -63,6 +63,22 @@ public class InjectorFixture {
     return input;
   }
 
+  public static InjectorCreateInput createInjectorCreateInput(
+      String id,
+      String name,
+      String type,
+      String author,
+      String commit,
+      List<InjectorContractInput> contracts) {
+    InjectorCreateInput input = createDefaultInjectorCreateInput(id, name, type, null);
+    input.setAuthor(author);
+    input.setCommit(commit);
+    input.setCustomContracts(false);
+    input.setPayloads(false);
+    input.setContracts(contracts);
+    return input;
+  }
+
   public static InjectorContractInput createDefaultInjectorContractInput(String contractId) {
     InjectorContractInput contract = new InjectorContractInput();
     contract.setId(contractId);

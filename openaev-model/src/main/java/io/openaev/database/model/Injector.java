@@ -22,11 +22,14 @@ import java.util.*;
 import java.util.stream.Collectors;
 import lombok.Getter;
 import lombok.Setter;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.Type;
 
 @Getter
 @Setter
 @Entity
+// Writes only the changed columns, so a heartbeat can't overwrite a concurrent sync's hash.
+@DynamicUpdate
 @Table(name = "injectors")
 @EntityListeners({ModelBaseListener.class})
 @IdClass(ConnectorCompositeId.class)
@@ -87,6 +90,15 @@ public class Injector extends BaseConnectorEntity implements TenantIdBase, Audit
   @Column(name = "injector_commit")
   @JsonProperty("injector_commit")
   private String commit;
+
+  // Fingerprint and date of the last full contract sync (internal, never exposed).
+  @Column(name = "injector_contracts_hash")
+  @JsonIgnore
+  private String contractsHash;
+
+  @Column(name = "injector_contracts_synced_at")
+  @JsonIgnore
+  private Instant contractsSyncedAt;
 
   @Column(name = "injector_created_at")
   @JsonProperty("injector_created_at")
@@ -166,8 +178,11 @@ public class Injector extends BaseConnectorEntity implements TenantIdBase, Audit
     }
   }
 
+  // Both sides: a later merge of the injector would look up the removed link.
   public void unlinkContract(InjectorContract contract) {
     contract.getInjectorLinks().removeIf(l -> Objects.equals(l.getInjectorId(), this.id));
+    this.injectorContractLinks.removeIf(
+        l -> Objects.equals(l.getInjectorContractId(), contract.getId()));
   }
 
   @Override

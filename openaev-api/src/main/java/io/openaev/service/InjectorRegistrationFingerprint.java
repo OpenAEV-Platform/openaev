@@ -1,0 +1,52 @@
+package io.openaev.service;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.openaev.rest.injector.form.InjectorCreateInput;
+import io.openaev.rest.injector_contract.form.InjectorContractInput;
+import io.openaev.service.hash.CanonicalContent;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Optional;
+
+/** What a registration feeds the contract sync, in an order-free form, hashed. */
+final class InjectorRegistrationFingerprint {
+
+  private static final String CONTRACT_ID = "contract_id";
+  private static final String CONTRACT_DOMAINS = "contract_domains";
+  private static final String CONTRACT_ATTACK_PATTERNS = "contract_attack_patterns_external_ids";
+
+  private InjectorRegistrationFingerprint() {}
+
+  static String compute(ObjectMapper mapper, InjectorCreateInput input, String author) {
+    ObjectNode tree = mapper.createObjectNode();
+    tree.put("author", author);
+    tree.put("payloads", Boolean.TRUE.equals(input.getPayloads()));
+    ArrayNode contracts = tree.putArray("contracts");
+    Optional.ofNullable(input.getContracts()).orElse(List.of()).stream()
+        .map(contract -> contractTree(mapper, contract))
+        .sorted(Comparator.comparing(contract -> contract.path(CONTRACT_ID).asText()))
+        .forEach(contracts::add);
+    return CanonicalContent.hashKeepingEmpty(tree);
+  }
+
+  private static ObjectNode contractTree(ObjectMapper mapper, InjectorContractInput contract) {
+    ObjectNode tree = mapper.valueToTree(contract);
+    sortArray(mapper, tree, CONTRACT_DOMAINS);
+    sortArray(mapper, tree, CONTRACT_ATTACK_PATTERNS);
+    return tree;
+  }
+
+  // The sync reads these arrays as sets: their order means nothing.
+  private static void sortArray(ObjectMapper mapper, ObjectNode tree, String field) {
+    if (tree.get(field) instanceof ArrayNode array) {
+      List<JsonNode> sorted = new ArrayList<>();
+      array.forEach(sorted::add);
+      sorted.sort(Comparator.comparing(JsonNode::toString));
+      tree.set(field, mapper.createArrayNode().addAll(sorted));
+    }
+  }
+}

@@ -488,7 +488,6 @@ public class InjectorContractService implements DependenciesManager {
 
     reconcileExternalInjectorAuthorship(injectorContract);
 
-    injectorContract.setUpdatedAt(Instant.now());
     return injectorContractRepository.save(injectorContract);
   }
 
