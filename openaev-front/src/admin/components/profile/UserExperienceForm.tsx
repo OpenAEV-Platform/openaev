@@ -1,7 +1,7 @@
 import { Button } from '@filigran/design-system';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useTheme } from '@mui/material/styles';
-import { type FunctionComponent, type SyntheticEvent, useEffect } from 'react';
+import { type FunctionComponent, type SyntheticEvent, useEffect, useMemo } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { z } from 'zod';
 
@@ -9,7 +9,7 @@ import CustomDashboardAutocompleteFieldController from '../../../components/fiel
 import SelectFieldController from '../../../components/fields/SelectFieldController';
 import { useFormatter } from '../../../components/i18n';
 import { type UpdateProfileInput } from '../../../utils/api-types';
-import { zodImplement } from '../../../utils/Zod';
+import { optionalText, zodImplement } from '../../../utils/Zod';
 import { langItems, themeItems } from '../utils/OptionItems';
 
 export type UserExperienceFormInput = Pick<
@@ -29,15 +29,16 @@ const UserExperienceForm: FunctionComponent<UserExperienceFormProps> = ({
   const { t } = useFormatter();
   const theme = useTheme();
 
+  // No home dashboard is sent as absent, so the API stores null rather than ''.
+  const schema = useMemo(() => zodImplement<UserExperienceFormInput>().with({
+    user_theme: z.string().min(1, { message: t('Should not be empty') }),
+    user_lang: z.string().min(1, { message: t('Should not be empty') }),
+    user_home_dashboard: optionalText(),
+  }), [t]);
+
   const methods = useForm<UserExperienceFormInput>({
     mode: 'onTouched',
-    resolver: zodResolver(
-      zodImplement<UserExperienceFormInput>().with({
-        user_theme: z.string().min(1, { message: t('Should not be empty') }),
-        user_lang: z.string().min(1, { message: t('Should not be empty') }),
-        user_home_dashboard: z.string().optional(),
-      }),
-    ),
+    resolver: zodResolver(schema),
     defaultValues: initialValues,
   });
 

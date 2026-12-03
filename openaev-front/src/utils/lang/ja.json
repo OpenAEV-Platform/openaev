@@ -3562,7 +3562,6 @@
   "Phone number": "電話番号",
   "Phone number (landline)": "電話番号（固定）",
   "Phone number (mobile)": "電話番号（携帯）",
-  "Phone number must start with + and contain only digits": "電話番号は+で始まり、数字のみであること",
   "phone_number_tooltip": "電話番号はプラス記号（+）で始まります。空白やハイフン（-）、括弧が含まれていても構いません。",
   "Physical or virtual machine, server or workstation.": "物理または仮想マシン、サーバー、ワークステーション。",
   "Pick a dial code and use digits only": "国番号を1つ選び、数字のみを入力してください",

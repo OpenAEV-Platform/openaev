@@ -3562,7 +3562,6 @@
   "Phone number": "Номер телефона",
   "Phone number (landline)": "Номер телефона (стационарный)",
   "Phone number (mobile)": "Номер телефона (мобильный)",
-  "Phone number must start with + and contain only digits": "Номер телефона должен начинаться с + и содержать только цифры",
   "phone_number_tooltip": "Номер телефона должен начинаться со знака плюс ( + ). Он может содержать пробелы, дефисы ( - ) или круглые скобки.",
   "Physical or virtual machine, server or workstation.": "Физическая или виртуальная машина, сервер или рабочая станция.",
   "Pick a dial code and use digits only": "Выберите телефонный код и используйте только цифры",

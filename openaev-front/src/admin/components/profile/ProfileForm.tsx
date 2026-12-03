@@ -11,7 +11,7 @@ import PhoneFieldController from '../../../components/fields/PhoneFieldControlle
 import TextFieldController from '../../../components/fields/TextFieldController';
 import { useFormatter } from '../../../components/i18n';
 import type { UpdateProfileInput, UpdateUserInfoInput, User } from '../../../utils/api-types';
-import { PHONE_REGEX, zodImplement } from '../../../utils/Zod';
+import { optionalText, PHONE_REGEX, zodImplement } from '../../../utils/Zod';
 
 export type ProfileFormInput = Pick<
   UpdateProfileInput,
@@ -30,14 +30,6 @@ const ProfileForm: FunctionComponent<ProfileFormProps> = ({
   const { t } = useFormatter();
   const theme = useTheme();
 
-  const phoneValidation = z
-    .string()
-    .refine(
-      val => !val || PHONE_REGEX.test(val),
-      t('Pick a dial code and use digits only'),
-    )
-    .optional();
-
   const defaultValues: ProfileFormInput = useMemo(() => ({
     user_firstname: initialValues.user_firstname ?? '',
     user_lastname: initialValues.user_lastname ?? '',
@@ -48,19 +40,28 @@ const ProfileForm: FunctionComponent<ProfileFormProps> = ({
     user_pgp_key: initialValues.user_pgp_key ?? '',
   }), [initialValues]);
 
+  // Only a number the user typed must carry a dial code: a number saved before the dial code
+  // picker (e.g. "0612345678") stays valid, so it does not block a change of name or country.
+  // An empty value is sent as absent, so the API stores null rather than ''.
+  const schema = useMemo(() => {
+    const phone = (savedNumber: string | undefined) => optionalText().refine(
+      value => !value || value === savedNumber || PHONE_REGEX.test(value),
+      { error: t('Pick a dial code and use digits only') },
+    );
+    return zodImplement<ProfileFormInput>().with({
+      user_firstname: z.string().min(1, { message: t('Should not be empty') }),
+      user_lastname: z.string().min(1, { message: t('Should not be empty') }),
+      user_organization: z.string().optional(),
+      user_country: z.string().optional(),
+      user_phone: phone(defaultValues.user_phone),
+      user_phone2: phone(defaultValues.user_phone2),
+      user_pgp_key: optionalText(),
+    });
+  }, [t, defaultValues.user_phone, defaultValues.user_phone2]);
+
   const methods = useForm<ProfileFormInput>({
     mode: 'onTouched',
-    resolver: zodResolver(
-      zodImplement<ProfileFormInput>().with({
-        user_firstname: z.string().min(1, { message: t('Should not be empty') }),
-        user_lastname: z.string().min(1, { message: t('Should not be empty') }),
-        user_organization: z.string().optional(),
-        user_country: z.string().optional(),
-        user_phone: phoneValidation,
-        user_phone2: phoneValidation,
-        user_pgp_key: z.string().optional(),
-      }),
-    ),
+    resolver: zodResolver(schema),
     defaultValues,
   });
 

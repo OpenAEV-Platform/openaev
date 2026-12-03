@@ -3562,7 +3562,6 @@
   "Phone number": "电话号码",
   "Phone number (landline)": "电话号码(有线)",
   "Phone number (mobile)": "电话号码(移动)",
-  "Phone number must start with + and contain only digits": "电话号码必须以 + 开头，且只包含数字",
   "phone_number_tooltip": "电话号码应以加号 ( + )开头. 它可以包含空格、连字符( - ) 或括号.",
   "Physical or virtual machine, server or workstation.": "物理或虚拟机、服务器或工作站。",
   "Pick a dial code and use digits only": "选择一个国家代码，且仅使用数字",

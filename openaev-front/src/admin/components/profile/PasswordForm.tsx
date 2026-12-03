@@ -1,13 +1,14 @@
 import { Button } from '@filigran/design-system';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useTheme } from '@mui/material/styles';
-import { type FunctionComponent, type SyntheticEvent } from 'react';
+import { type FunctionComponent, type SyntheticEvent, useMemo } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { z } from 'zod';
 
 import TextFieldController from '../../../components/fields/TextFieldController';
 import { useFormatter } from '../../../components/i18n';
 import type { UpdateMePasswordInput } from '../../../utils/api-types';
+import { zodImplement } from '../../../utils/Zod';
 
 // password_confirmation only lives in the form, it is never sent to the API
 export type PasswordFormInput = UpdateMePasswordInput & { password_confirmation: string };
@@ -27,8 +28,8 @@ const PasswordForm: FunctionComponent<PasswordFormProps> = ({ onSubmit }) => {
   const { t } = useFormatter();
   const theme = useTheme();
 
-  const schema = z
-    .object({
+  const schema = useMemo(() => zodImplement<PasswordFormInput>()
+    .with({
       user_current_password: z.string().min(1, { message: t('Should not be empty') }),
       user_plain_password: z.string().min(1, { message: t('Should not be empty') }),
       password_confirmation: z.string().min(1, { message: t('Should not be empty') }),
@@ -36,7 +37,7 @@ const PasswordForm: FunctionComponent<PasswordFormProps> = ({ onSubmit }) => {
     .refine(data => data.user_plain_password === data.password_confirmation, {
       path: ['password_confirmation'],
       message: t('Passwords do no match'),
-    });
+    }), [t]);
 
   const methods = useForm<PasswordFormInput>({
     mode: 'onTouched',

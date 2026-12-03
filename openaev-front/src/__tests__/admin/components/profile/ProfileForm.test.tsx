@@ -19,12 +19,12 @@ const user = {
   user_phone: '+33612345678',
 } as User;
 
-const renderForm = () => {
+const renderForm = (initialValues: User = user) => {
   const onSubmit = vi.fn();
   render(
     <ThemeProvider theme={createTheme()}>
       <TooltipProvider>
-        <ProfileForm onSubmit={onSubmit} initialValues={user} />
+        <ProfileForm onSubmit={onSubmit} initialValues={initialValues} />
       </TooltipProvider>
     </ThemeProvider>,
   );
@@ -73,7 +73,7 @@ describe('ProfileForm', () => {
       expect(onSubmit).not.toHaveBeenCalled();
     });
 
-    it('given an emptied number should submit an empty value', async () => {
+    it('given an emptied number should submit it as absent', async () => {
       // Arrange
       const onSubmit = renderForm();
 
@@ -83,7 +83,26 @@ describe('ProfileForm', () => {
 
       // Assert
       await waitFor(() => expect(onSubmit).toHaveBeenCalled());
-      expect(onSubmit.mock.calls[0][0].user_phone).toBe('');
+      expect(onSubmit.mock.calls[0][0].user_phone).toBeUndefined();
+    });
+
+    it('given a saved number without dial code should still save a new name', async () => {
+      // Arrange: saved before the dial code picker existed
+      const onSubmit = renderForm({
+        ...user,
+        user_phone: '0612345678',
+      });
+
+      // Act
+      fireEvent.change(screen.getByDisplayValue('Jane'), { target: { value: 'Janet' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+
+      // Assert
+      await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+      expect(onSubmit.mock.calls[0][0]).toMatchObject({
+        user_firstname: 'Janet',
+        user_phone: '0612345678',
+      });
     });
   });
 

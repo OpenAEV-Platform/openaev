@@ -1,19 +1,20 @@
 import { Button, Paper, Text } from '@filigran/design-system';
 import { useTheme } from '@mui/material/styles';
-import { FORM_ERROR } from 'final-form';
-import { useEffect, useMemo, useRef } from 'react';
+import { useMemo } from 'react';
 
 import type { UserHelper } from '../../../actions/helper';
-import { meTokens, renewToken, updateMeEmail, updateMeInformation, updateMePassword, updateMeProfile } from '../../../actions/users/User';
+import { meTokens, renewToken, updateMeEmail, updateMePassword } from '../../../actions/users/User';
 import { useFormatter } from '../../../components/i18n';
 import { useHelper } from '../../../store';
-import { type UpdateMeEmailInput, type UpdateProfileInput, type User } from '../../../utils/api-types';
+import { isReferentialError } from '../../../utils/Action';
+import { type UpdateMeEmailInput, type User } from '../../../utils/api-types';
 import { useAppDispatch } from '../../../utils/hooks';
 import useDataLoader from '../../../utils/hooks/useDataLoader';
 import { countryOption } from '../../../utils/Option';
 import EmailForm from './EmailForm';
 import PasswordForm, { type PasswordFormInput } from './PasswordForm';
-import ProfileForm, { type ProfileFormInput } from './ProfileForm';
+import ProfileForm from './ProfileForm';
+import useProfileSave from './useProfileSave';
 import UserExperienceForm, { type UserExperienceFormInput } from './UserExperienceForm';
 import XtmOneMcpAccess from './XtmOneMcpAccess';
 
@@ -47,66 +48,14 @@ const Index = () => {
     user_home_dashboard: user.user_home_dashboard ?? '',
   }), [user.user_lang, user.user_theme, user.user_home_dashboard]);
 
-  // putReferential resolves on error too, with the error bag keyed by FORM_ERROR.
-  const succeeded = (result: unknown) => !(result && typeof result === 'object' && FORM_ERROR in result);
-
-  // /api/me/profile overwrites every attribute it declares and requires the mandatory ones,
-  // so each card completes its payload with the values it does not display. Both cards write it:
-  // their saves are queued and completed with the last saved values, so a save sent before the
-  // previous one returns cannot restore the values that one replaced.
-  const storedProfile: UpdateProfileInput = useMemo(() => ({
-    user_firstname: userValues.user_firstname ?? '',
-    user_lastname: userValues.user_lastname ?? '',
-    user_organization: userValues.user_organization,
-    user_country: userValues.user_country,
-    ...experienceValues,
-  }), [userValues, experienceValues]);
-  const savedProfile = useRef(storedProfile);
-  useEffect(() => {
-    savedProfile.current = storedProfile;
-  }, [storedProfile]);
-  const profileQueue = useRef<Promise<unknown>>(Promise.resolve());
-  const saveProfile = (data: Partial<UpdateProfileInput>, notifySuccess = true) => {
-    const save = profileQueue.current.then(async () => {
-      const payload = {
-        ...savedProfile.current,
-        ...data,
-      };
-      const result = await dispatch(updateMeProfile(payload, notifySuccess));
-      if (succeeded(result)) {
-        savedProfile.current = payload;
-      }
-      return result;
-    });
-    profileQueue.current = save.catch(() => undefined);
-    return save;
-  };
-
+  const { onUpdateProfile, onUpdateExperience } = useProfileSave(userValues, experienceValues);
   const onRenew = (tokenId: string) => dispatch(renewToken(tokenId));
-  // The contact fields go to /me/information, only once the identity is saved.
-  const onUpdateProfile = async ({
-    user_phone,
-    user_phone2,
-    user_pgp_key,
-    ...identity
-  }: ProfileFormInput) => {
-    const result = await saveProfile(identity, false);
-    if (!succeeded(result)) {
-      return result;
-    }
-    return dispatch(updateMeInformation({
-      user_phone,
-      user_phone2,
-      user_pgp_key,
-    }));
-  };
-  const onUpdateExperience = (data: UserExperienceFormInput) => saveProfile(data);
   const onUpdatePassword = (data: PasswordFormInput) => dispatch(
     updateMePassword(data.user_current_password, data.user_plain_password),
-  ).then(succeeded);
+  ).then((result: unknown) => !isReferentialError(result));
   const onUpdateEmail = (data: UpdateMeEmailInput) => dispatch(
     updateMeEmail(data.user_current_password, data.user_email),
-  ).then(succeeded);
+  ).then((result: unknown) => !isReferentialError(result));
 
   const userToken = tokens.length > 0 ? tokens[0] : undefined;
 

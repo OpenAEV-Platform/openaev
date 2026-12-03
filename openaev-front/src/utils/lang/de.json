@@ -3562,7 +3562,6 @@
   "Phone number": "Telefonnummer",
   "Phone number (landline)": "Telefonnummer (Festnetz)",
   "Phone number (mobile)": "Telefonnummer (mobil)",
-  "Phone number must start with + and contain only digits": "Die Telefonnummer muss mit + beginnen und darf nur Ziffern enthalten",
   "phone_number_tooltip": "Die Rufnummer sollte mit einem Pluszeichen ( + ) beginnen. Sie kann Leerzeichen oder Bindestriche ( - ) oder Klammern enthalten.",
   "Physical or virtual machine, server or workstation.": "Physische oder virtuelle Maschine, Server oder Workstation.",
   "Pick a dial code and use digits only": "Wählen Sie eine Vorwahl aus und verwenden Sie ausschließlich Ziffern",

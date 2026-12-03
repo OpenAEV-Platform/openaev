@@ -1,7 +1,7 @@
 import { Button } from '@filigran/design-system';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useTheme } from '@mui/material/styles';
-import { type FunctionComponent, type SyntheticEvent, useEffect } from 'react';
+import { type FunctionComponent, type SyntheticEvent, useEffect, useMemo } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { z } from 'zod';
 
@@ -23,14 +23,14 @@ const EmailForm: FunctionComponent<EmailFormProps> = ({
   const { t } = useFormatter();
   const theme = useTheme();
 
+  const schema = useMemo(() => zodImplement<UpdateMeEmailInput>().with({
+    user_email: z.email(t('Should be a valid email address')).min(1, { message: t('Should not be empty') }),
+    user_current_password: z.string().min(1, { message: t('Should not be empty') }),
+  }), [t]);
+
   const methods = useForm<UpdateMeEmailInput>({
     mode: 'onTouched',
-    resolver: zodResolver(
-      zodImplement<UpdateMeEmailInput>().with({
-        user_email: z.email(t('Should be a valid email address')).min(1, { message: t('Should not be empty') }),
-        user_current_password: z.string().min(1, { message: t('Should not be empty') }),
-      }),
-    ),
+    resolver: zodResolver(schema),
     defaultValues: {
       user_email: email,
       user_current_password: '',

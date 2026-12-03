@@ -3562,7 +3562,6 @@
   "Phone number": "Número de teléfono",
   "Phone number (landline)": "Número de teléfono (fijo)",
   "Phone number (mobile)": "Número de teléfono (móvil)",
-  "Phone number must start with + and contain only digits": "El número de teléfono debe empezar por + y contener solo dígitos",
   "phone_number_tooltip": "El número de teléfono debe empezar por el signo más ( + ). Puede contener espacios en blanco o guiones ( - ) o paréntesis.",
   "Physical or virtual machine, server or workstation.": "Máquina física o virtual, servidor o estación de trabajo.",
   "Pick a dial code and use digits only": "Elige un prefijo telefónico y utiliza solo dígitos",
