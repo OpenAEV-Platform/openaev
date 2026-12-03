@@ -227,11 +227,11 @@ class BatchExecutorContextServiceTest {
   }
 
   @Test
-  @DisplayName("Ends the agent in error when its action failed on the device, then sends the next")
-  void given_failedAction_should_reportAndSendNext() {
+  @DisplayName("Ends the agent in error when its action ended without the payload, then sends next")
+  void given_notRunAction_should_reportAndSendNext() {
     // Arrange
     executor.followActions = true;
-    executor.failedActions.add("device-1#a");
+    executor.notRunActions.add("device-1#a");
 
     // Act
     executor.dispatch(inject(), List.of(agentAction("device-1#a"), agentAction("device-1#b")));
@@ -240,8 +240,24 @@ class BatchExecutorContextServiceTest {
     ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
     verify(executor.executorService, timeout(5000))
         .saveErrorTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1#a"), message.capture());
-    assertThat(message.getValue()).contains("ended Failed");
+    assertThat(message.getValue()).contains("without running the payload");
     await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#b"));
+  }
+
+  @Test
+  @DisplayName("Sends the next action at once when the EDR does not let us read the previous one")
+  void given_unreadableAction_should_sendNextWithoutError() {
+    // Arrange
+    executor.followActions = true;
+    executor.unreadableActions.add("device-1#a");
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1#a"), agentAction("device-1#b")));
+
+    // Assert
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#b"));
+    verify(executor.executorService, never())
+        .saveErrorTrace(anyString(), anyString(), anyString(), anyString());
   }
 
   @Test
@@ -377,7 +393,8 @@ class BatchExecutorContextServiceTest {
     private volatile String heldDevice;
     private final CountDownLatch release = new CountDownLatch(1);
     private final Set<String> finished = ConcurrentHashMap.newKeySet();
-    private final Set<String> failedActions = ConcurrentHashMap.newKeySet();
+    private final Set<String> notRunActions = ConcurrentHashMap.newKeySet();
+    private final Set<String> unreadableActions = ConcurrentHashMap.newKeySet();
 
     private final Map<String, Integer> busyLeft = new ConcurrentHashMap<>();
     private final Map<String, AtomicInteger> attempts = new ConcurrentHashMap<>();
@@ -430,11 +447,14 @@ class BatchExecutorContextServiceTest {
     }
 
     @Override
-    protected boolean isFinished(String edrActionId) {
-      if (failedActions.contains(edrActionId)) {
-        throw new ExecutorRefusedException("ended Failed", edrActionId, "fake");
+    protected ActionState actionState(String edrActionId) {
+      if (unreadableActions.contains(edrActionId)) {
+        throw refused(edrActionId);
       }
-      return finished.contains(edrActionId);
+      if (notRunActions.contains(edrActionId)) {
+        return ActionState.NOT_RUN;
+      }
+      return finished.contains(edrActionId) ? ActionState.ENDED : ActionState.RUNNING;
     }
 
     // "device-1#a" is the action "a" on the device "device-1".

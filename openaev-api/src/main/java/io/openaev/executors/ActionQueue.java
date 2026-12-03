@@ -40,6 +40,7 @@ class ActionQueue<A> {
   private static final String TOO_LATE =
       "The payload could not be sent before the inject execution threshold";
   private static final String STOPPED = "The executor stopped before the payload was sent";
+  private static final String NOT_RUN = " ended the action without running the payload";
 
   private final BatchExecutorContextService<A> edr;
   private final ErrorTraceWriter errorTraces;
@@ -164,12 +165,21 @@ class ActionQueue<A> {
   private boolean isDone(Task<A> task, String actionId) {
     String deviceId = edr.deviceId(task.action());
     try {
-      if (edr.isFinished(actionId)) {
+      boolean ended =
+          switch (edr.actionState(actionId)) {
+            case ENDED -> true;
+            case NOT_RUN -> {
+              log.error("EDR action {} on device {} ended without the payload", actionId, deviceId);
+              writeErrorTrace(task, edr.executorName() + NOT_RUN);
+              yield true;
+            }
+            case RUNNING -> false;
+          };
+      if (ended) {
         return true;
       }
     } catch (ExecutorRefusedException e) {
-      log.error("EDR action {} on device {} failed: {}", actionId, deviceId, e.getMessage());
-      writeErrorTrace(task, e.getReason());
+      log.warn("Cannot follow EDR action {} on device {}: {}", actionId, deviceId, e.getMessage());
       return true;
     } catch (RuntimeException e) {
       log.warn("Could not read EDR action {} on device {}: {}", actionId, deviceId, e.getMessage());

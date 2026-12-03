@@ -8,7 +8,6 @@ import io.openaev.database.model.*;
 import io.openaev.executors.BatchExecutorContextService;
 import io.openaev.executors.ExecutorHelper;
 import io.openaev.executors.ExecutorService;
-import io.openaev.executors.exception.ExecutorRefusedException;
 import io.openaev.executors.sentinelone.client.SentinelOneExecutorClient;
 import io.openaev.executors.sentinelone.config.SentinelOneExecutorConfig;
 import io.openaev.executors.sentinelone.model.SentinelOneAction;
@@ -16,18 +15,20 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.regex.Matcher;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 @Service(SentinelOneExecutorContextService.SERVICE_NAME)
 @RequiredArgsConstructor
-@Slf4j
 public class SentinelOneExecutorContextService
     extends BatchExecutorContextService<SentinelOneAction> {
   public static final String SERVICE_NAME = SENTINELONE_EXECUTOR_NAME;
-  private static final Set<String> ENDED_STATUSES =
-      Set.of("completed", "partially_completed", "failed");
-  private static final Set<String> NOT_RUN_STATUSES = Set.of("canceled", "expired");
+  private static final Map<String, ActionState> STATES =
+      Map.of(
+          "completed", ActionState.ENDED,
+          "partially_completed", ActionState.ENDED,
+          "failed", ActionState.ENDED,
+          "canceled", ActionState.NOT_RUN,
+          "expired", ActionState.NOT_RUN);
 
   private final SentinelOneExecutorConfig config;
   private final SentinelOneExecutorClient client;
@@ -60,24 +61,13 @@ public class SentinelOneExecutorContextService
         action.getAgentExternalReference(), action.getScriptId(), action.getCommandEncoded());
   }
 
-  // A failed script may still have run the payload: the implant report decides.
+  // A task SentinelOne does not know holds nothing: the device is free.
   @Override
-  protected boolean isFinished(String taskId) {
-    Optional<String> status;
-    try {
-      status = this.client.scriptStatus(taskId);
-    } catch (ExecutorRefusedException e) {
-      log.warn(
-          "Cannot follow SentinelOne task {}, the next script goes now: {}",
-          taskId,
-          e.getMessage());
-      return true;
-    }
-    if (status.filter(NOT_RUN_STATUSES::contains).isPresent()) {
-      throw new ExecutorRefusedException(
-          "script task ended " + status.get() + ", the payload did not run", taskId, SERVICE_NAME);
-    }
-    return status.map(ENDED_STATUSES::contains).orElse(true);
+  protected ActionState actionState(String taskId) {
+    return client
+        .scriptStatus(taskId)
+        .map(status -> STATES.getOrDefault(status, ActionState.RUNNING))
+        .orElse(ActionState.ENDED);
   }
 
   @Override

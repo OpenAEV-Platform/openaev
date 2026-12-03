@@ -105,9 +105,20 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
   /** Sends one action. Returns its EDR id when the device must finish it before the next one. */
   protected abstract Optional<String> send(A action);
 
-  /** Throws {@link ExecutorRefusedException} when the action ended without running the payload. */
-  protected boolean isFinished(String actionId) {
-    return true;
+  /** Where an action stands on its device. */
+  protected enum ActionState {
+    RUNNING,
+    // Whether or not the payload ran: the implant report decides.
+    ENDED,
+    NOT_RUN
+  }
+
+  /**
+   * Where the action stands. Throws {@link ExecutorRefusedException} when the EDR does not let us
+   * read it: the device is then freed.
+   */
+  protected ActionState actionState(String actionId) {
+    return ActionState.ENDED;
   }
 
   protected abstract String deviceId(A action);
