@@ -5,6 +5,7 @@ import static io.openaev.service.FileService.INJECTORS_IMAGES_BASE_PATH;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.context.TxCtx;
+import io.openaev.database.audit.AuditLogContext;
 import io.openaev.database.audit.AuditLoggedService;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.AttackPatternRepository;
@@ -31,6 +32,7 @@ import io.openaev.service.connectors.AbstractConnectorService;
 import io.openaev.service.connectors.PlatformConnectors;
 import io.openaev.service.exception.ConnectorStatusException;
 import io.openaev.service.exception.InjectorRegistrationException;
+import io.openaev.service.hash.CanonicalContent;
 import io.openaev.service.organization.OrganizationService;
 import io.openaev.utils.mapper.CatalogConnectorMapper;
 import io.openaev.utils.mapper.InjectorMapper;
@@ -38,12 +40,14 @@ import jakarta.annotation.Resource;
 import jakarta.persistence.EntityManager;
 import jakarta.validation.constraints.NotBlank;
 import java.io.InputStream;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -62,6 +66,14 @@ public class InjectorService extends AbstractConnectorService<Injector, Injector
   // Built-in injectors (Email, Manual, HTTP query, ...) are shipped by the
   // platform, so their contracts are authored by Filigran.
   private static final String BUILTIN_INJECTOR_AUTHOR = "Filigran";
+
+  // A registration bringing the contracts of the last full sync skips the sync, but a full sync
+  // still runs this often: it links techniques imported after the contracts, and restores contracts
+  // edited or deleted in the platform.
+  private static final Duration CONTRACTS_FULL_SYNC_INTERVAL = Duration.ofMinutes(15);
+  // Each injector adds its own share of this to the interval, so the injectors that all synced at a
+  // restart drift apart instead of syncing together every interval.
+  private static final Duration CONTRACTS_FULL_SYNC_SPREAD = Duration.ofMinutes(5);
 
   private final InjectorRepository injectorRepository;
   private final InjectorContractRepository injectorContractRepository;
@@ -82,6 +94,10 @@ public class InjectorService extends AbstractConnectorService<Injector, Injector
 
   private final ChainingStepCleanupService chainingStepCleanupService;
 
+  private final CanonicalContent canonicalContent;
+
+  private final String platformVersion;
+
   @Autowired
   public InjectorService(
       InjectorRepository injectorRepository,
@@ -99,7 +115,9 @@ public class InjectorService extends AbstractConnectorService<Injector, Injector
       RabbitmqService rabbitmqService,
       EntityManager entityManager,
       InjectIndexCleanupService injectIndexCleanupService,
-      ChainingStepCleanupService chainingStepCleanupService) {
+      ChainingStepCleanupService chainingStepCleanupService,
+      CanonicalContent canonicalContent,
+      @Value("${info.app.version:unknown}") String platformVersion) {
     super(
         ConnectorType.INJECTOR,
         connectorInstanceConfigurationRepository,
@@ -118,6 +136,8 @@ public class InjectorService extends AbstractConnectorService<Injector, Injector
     this.entityManager = entityManager;
     this.injectIndexCleanupService = injectIndexCleanupService;
     this.chainingStepCleanupService = chainingStepCleanupService;
+    this.canonicalContent = canonicalContent;
+    this.platformVersion = platformVersion;
   }
 
   @Override
@@ -265,6 +285,7 @@ public class InjectorService extends AbstractConnectorService<Injector, Injector
     return getConnectorRelationsId(injectorId, tenantId);
   }
 
+  @Transactional
   public InjectorRegistration registerExternalInjector(
       InjectorCreateInput input, Optional<MultipartFile> file, String tenantId) {
     try {
@@ -280,12 +301,22 @@ public class InjectorService extends AbstractConnectorService<Injector, Injector
       // organization: the source-declared author when provided, otherwise the
       // injector's own name (so a connector's content is never left authorless
       // nor mis-attributed to a generic default).
-      Organization authorOrganization =
-          resolveInjectorAuthor(input.getAuthor(), input.getName(), tenantId);
+      String author = contractAuthorName(input);
+      String fingerprint =
+          InjectorRegistrationFingerprint.compute(
+              mapper, canonicalContent, input, author, platformVersion);
       // We need to support upsert for registration
-      Injector injector = injectorRepository.findByInjectorId(input.getId()).orElse(null);
-      if (injector != null) {
-        // Capture significant state before mutation
+      Injector injector =
+          injectorRepository.findByIdAndTenantId(input.getId(), tenantId).orElse(null);
+      if (injector == null) {
+        createExternalInjector(
+            input, resolveInjectorAuthor(author, tenantId), fingerprint, tenantId);
+      } else if (isContractSyncUpToDate(injector, fingerprint)) {
+        refreshExternalInjector(injector, input);
+      } else {
+        // The significant state does not see the contracts: only a periodic sync of the same
+        // contracts may drop the audit event.
+        boolean sameContracts = fingerprint.equals(injector.getContractsHash());
         Map<String, Object> before = injector.significantState(mapper);
         injector.setCommit(input.getCommit());
         updateExistingExternalInjector(
@@ -298,40 +329,123 @@ public class InjectorService extends AbstractConnectorService<Injector, Injector
             input.getExecutorCommands(),
             input.getExecutorClearCommands(),
             input.getPayloads(),
-            authorOrganization);
-        // Suppress audit logging for heartbeat-only updates (no significant change)
-        suppressAuditIfUnchanged(before, injector.significantState(mapper));
-      } else {
-        // save the injector
-        Injector newInjector = new Injector();
-        newInjector.setId(input.getId());
-        newInjector.setExternal(true);
-        newInjector.setName(input.getName());
-        newInjector.setType(input.getType());
-        newInjector.setCategory(input.getCategory());
-        newInjector.setCustomContracts(input.getCustomContracts());
-        newInjector.setExecutorCommands(input.getExecutorCommands());
-        newInjector.setExecutorClearCommands(input.getExecutorClearCommands());
-        newInjector.setPayloads(input.getPayloads());
-        newInjector.setCommit(input.getCommit());
-        newInjector.setTenantId(tenantId);
-        Injector savedInjector = injectorRepository.save(newInjector);
-        // Save the contracts
-        List<InjectorContract> injectorContracts =
-            input.getContracts().stream()
-                .map(in -> injectorContractService.convertInjectorFromInput(in, savedInjector))
-                .peek(contract -> applyContractAuthor(contract, authorOrganization))
-                .toList();
-        injectorContracts = fromIterable(injectorContractRepository.saveAll(injectorContracts));
-        // Link managed instances returned by saveAll() via the join entity. Contracts imported by
-        // the starter pack before this registration are merged by id and adopted here.
-        injectorContracts.forEach(savedInjector::linkContract);
-        injectorRepository.save(savedInjector);
+            resolveInjectorAuthor(author, tenantId));
+        markContractsSynced(injector, fingerprint);
+        if (sameContracts) {
+          suppressAuditIfUnchanged(before, injector.significantState(mapper));
+        }
       }
       return new InjectorRegistration(rabbitmqService.getConnectionInfo(), queueName);
     } catch (Exception e) {
       throw new RuntimeException(e);
     }
+  }
+
+  private void createExternalInjector(
+      InjectorCreateInput input,
+      Organization authorOrganization,
+      String fingerprint,
+      String tenantId) {
+    Injector newInjector = new Injector();
+    newInjector.setId(input.getId());
+    newInjector.setExternal(true);
+    newInjector.setName(input.getName());
+    newInjector.setType(input.getType());
+    newInjector.setCategory(input.getCategory());
+    newInjector.setCustomContracts(input.getCustomContracts());
+    newInjector.setExecutorCommands(input.getExecutorCommands());
+    newInjector.setExecutorClearCommands(input.getExecutorClearCommands());
+    newInjector.setPayloads(input.getPayloads());
+    newInjector.setCommit(input.getCommit());
+    newInjector.setTenantId(tenantId);
+    markContractsSynced(newInjector, fingerprint);
+    Injector savedInjector = injectorRepository.save(newInjector);
+    // Save the contracts
+    List<InjectorContract> injectorContracts =
+        input.getContracts().stream()
+            .map(in -> injectorContractService.convertInjectorFromInput(in, savedInjector))
+            .peek(contract -> applyContractAuthor(contract, authorOrganization))
+            .toList();
+    injectorContracts = fromIterable(injectorContractRepository.saveAll(injectorContracts));
+    // Link managed instances returned by saveAll() via the join entity. Contracts imported by
+    // the starter pack before this registration are merged by id and adopted here.
+    injectorContracts.forEach(savedInjector::linkContract);
+    injectorRepository.save(savedInjector);
+  }
+
+  private static boolean isContractSyncUpToDate(Injector injector, String fingerprint) {
+    return fingerprint.equals(injector.getContractsHash())
+        && injector.getContractsSyncedAt() != null
+        && injector
+            .getContractsSyncedAt()
+            .isAfter(Instant.now().minus(fullSyncInterval(injector.getId())));
+  }
+
+  // Stable per injector: between 15 and 20 minutes.
+  public static Duration fullSyncInterval(String injectorId) {
+    long spreadSeconds = CONTRACTS_FULL_SYNC_SPREAD.toSeconds();
+    return CONTRACTS_FULL_SYNC_INTERVAL.plusSeconds(
+        Math.floorMod(injectorId.hashCode(), spreadSeconds));
+  }
+
+  /**
+   * Refreshes the injector's own fields without reading its contracts. Never reads the significant
+   * state nor saves: both would load every contract link of the injector.
+   */
+  private void refreshExternalInjector(Injector injector, InjectorCreateInput input) {
+    List<Object> before = injectorFields(injector);
+    applyExternalInjectorFields(
+        injector,
+        input.getType(),
+        input.getName(),
+        input.getCustomContracts(),
+        input.getCategory(),
+        input.getExecutorCommands(),
+        input.getExecutorClearCommands(),
+        input.getPayloads());
+    injector.setCommit(input.getCommit());
+    if (before.equals(injectorFields(injector))) {
+      AuditLogContext.setEnabled(false);
+    }
+  }
+
+  // The fields a registration writes on the injector itself, as the significant state sees them.
+  private static List<Object> injectorFields(Injector injector) {
+    return Arrays.asList(
+        injector.getName(),
+        injector.getType(),
+        injector.getCategory(),
+        injector.isExternal(),
+        injector.isCustomContracts(),
+        injector.getExecutorCommands(),
+        injector.getExecutorClearCommands(),
+        injector.isPayloads(),
+        injector.getCommit());
+  }
+
+  private static void markContractsSynced(Injector injector, String fingerprint) {
+    injector.setContractsHash(fingerprint);
+    injector.setContractsSyncedAt(Instant.now());
+  }
+
+  private static void applyExternalInjectorFields(
+      Injector injector,
+      String type,
+      String name,
+      Boolean customContracts,
+      String category,
+      Map<String, String> executorCommands,
+      Map<String, String> executorClearCommands,
+      Boolean payloads) {
+    injector.setUpdatedAt(Instant.now());
+    injector.setType(type);
+    injector.setName(name);
+    injector.setExternal(true);
+    injector.setCustomContracts(customContracts);
+    injector.setCategory(category);
+    injector.setExecutorCommands(executorCommands);
+    injector.setExecutorClearCommands(executorClearCommands);
+    injector.setPayloads(payloads);
   }
 
   public Injector updateExistingExternalInjector(
@@ -345,15 +459,17 @@ public class InjectorService extends AbstractConnectorService<Injector, Injector
       Map<String, String> executorClearCommands,
       Boolean payloads,
       Organization authorOrganization) {
-    injector.setUpdatedAt(Instant.now());
-    injector.setType(type);
-    injector.setName(name);
-    injector.setExternal(true);
-    injector.setCustomContracts(customContracts);
-    injector.setCategory(category);
-    injector.setExecutorCommands(executorCommands);
-    injector.setExecutorClearCommands(executorClearCommands);
-    injector.setPayloads(payloads);
+    applyExternalInjectorFields(
+        injector,
+        type,
+        name,
+        customContracts,
+        category,
+        executorCommands,
+        executorClearCommands,
+        payloads);
+    // The next registration runs a full sync: what it brings may differ from this update.
+    injector.setContractsHash(null);
     List<String> existing = new ArrayList<>();
     List<String> toDeletes = new ArrayList<>();
     injector
@@ -431,11 +547,13 @@ public class InjectorService extends AbstractConnectorService<Injector, Injector
    * Resolves the publisher organization for an injector's contracts: the source-declared author
    * when present, otherwise the injector name (never a generic default).
    */
-  private Organization resolveInjectorAuthor(
-      String declaredAuthor, String injectorName, String tenantId) {
-    String author =
-        declaredAuthor != null && !declaredAuthor.isBlank() ? declaredAuthor : injectorName;
+  private Organization resolveInjectorAuthor(String author, String tenantId) {
     return organizationService.findOrCreateByName(author, tenantId);
+  }
+
+  private static String contractAuthorName(InjectorCreateInput input) {
+    String declaredAuthor = input.getAuthor();
+    return declaredAuthor != null && !declaredAuthor.isBlank() ? declaredAuthor : input.getName();
   }
 
   /**

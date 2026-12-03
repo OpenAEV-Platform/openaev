@@ -22,11 +22,14 @@ import java.util.*;
 import java.util.stream.Collectors;
 import lombok.Getter;
 import lombok.Setter;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.Type;
 
 @Getter
 @Setter
 @Entity
+// A heartbeat writes only what it changed: it never puts back a sync marker another request moved.
+@DynamicUpdate
 @Table(name = "injectors")
 @EntityListeners({ModelBaseListener.class})
 @IdClass(ConnectorCompositeId.class)
@@ -87,6 +90,16 @@ public class Injector extends BaseConnectorEntity implements TenantIdBase, Audit
   @Column(name = "injector_commit")
   @JsonProperty("injector_commit")
   private String commit;
+
+  // What the last full contract sync received, and when: a registration bringing the same contracts
+  // within the full sync interval skips the sync. Bookkeeping only, never exposed.
+  @Column(name = "injector_contracts_hash")
+  @JsonIgnore
+  private String contractsHash;
+
+  @Column(name = "injector_contracts_synced_at")
+  @JsonIgnore
+  private Instant contractsSyncedAt;
 
   @Column(name = "injector_created_at")
   @JsonProperty("injector_created_at")
