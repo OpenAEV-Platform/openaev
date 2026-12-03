@@ -36,24 +36,7 @@ dry-run VM.
 The story: *a user wants to safely prove a real WordPress exploit — stand up the vulnerable target, run the
 exploit, and choose how disposable that target is.*
 
-### Act 1 — Integrations: two new collector types (1 min)
-
-Open **Integrations**. Two new collector families:
-
-| Collector | What it manages | Options |
-|---|---|---|
-| **VM management** | *Where* lab VMs are created and run | AWS, Azure, GCP, or **Lima** (local dev only) |
-| **VM marketplace** | *What* vulnerable target to provision on a VM | templates: **Vulhub lab**, **GOAD lab**, … |
-
-Say it plainly: one collector says *where* the VM runs, the other says *what* it becomes. For the demo,
-**Lima VM management** is installed (we are on a dev Mac) and we focus on the **Vulhub marketplace**. Open the
-Vulhub entry to show the catalog of targets it brings.
-
-> **Build status:** the collector pages are the marketplace vision (iteration 2 / XTM Composer, PR #10174). In
-> the hackathon build the catalog is served straight to the VMs page — show these pages as the concept, or as
-> a mock, whichever is ready.
-
-### Act 2 — VMs: create and provision a target from the marketplace (1–2 min)
+### Act 1 — VMs: create and provision a target from the marketplace (1–2 min)
 
 Open **VMs**. The marketplace lists what the Vulhub collector brings. Pick **CVE lab — WordPress wp2shell
 pre-auth admin creation** and create it.
@@ -70,7 +53,8 @@ agent, not exposed on the host (lab VMs forward no ports).
 > ~500 MB) make a live create risky, install this VM a few minutes before the demo and narrate the status
 > instead.
 
-### Act 3 — Threat Arsenal → atomic testing → run on the existing VM (2 min)
+
+### Act 2 — Threat Arsenal → atomic testing → run on the existing VM (2 min)
 
 #### Step1. Open **Threat Arsenal**: 
 the payload **WordPress wp2shell pre-auth admin creation (CVE-2026-63030 +
@@ -113,6 +97,25 @@ agent runs the PoC against its own WordPress target:
 
 > **Build status: live.** The lab run on an existing VM is the merged feature. Launching the same AT on that
 > VM again while a run holds it is refused (one run per lab VM).
+
+### Act 3 — Integrations: two new collector types (1 min)
+
+Open **Integrations**. Two new collector families:
+
+| Collector | What it manages | Options |
+|---|---|---|
+| **VM management** | *Where* lab VMs are created and run | AWS, Azure, GCP, or **Lima** (local dev only) |
+| **VM marketplace** | *What* vulnerable target to provision on a VM | templates: **Vulhub lab**, **GOAD lab**, … |
+
+Say it plainly: one collector says *where* the VM runs, the other says *what* it becomes. For the demo,
+**Lima VM management** is installed (we are on a dev Mac) and we focus on the **Vulhub marketplace**. Open the
+Vulhub entry to show the catalog of targets it brings.
+
+> **Build status:** the collector pages are the marketplace vision (iteration 2 / XTM Composer, PR #10174). In
+> the hackathon build the catalog is served straight to the VMs page — show these pages as the concept, or as
+> a mock, whichever is ready.
+
+
 
 ### Act 4 — The same test, as a dry run (option 3) (2 min)
 
