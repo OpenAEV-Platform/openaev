@@ -10,6 +10,8 @@ import { capitalize } from '../../../../utils/String';
 import { tint } from '../../../../utils/tint';
 import { expectationTypeIcon } from '../../common/ExpectationIconByType';
 import { expectationResultTypes } from '../../common/injects/expectations/Expectation';
+import PendingDots from './PendingDots';
+import pendingPulseSx from './pendingPulseSx';
 
 interface Props { expectationResultsByTypes: ExpectationResultsByType[] | null | undefined }
 
@@ -52,6 +54,7 @@ const InjectScoreTiles: FunctionComponent<Props> = ({ expectationResultsByTypes 
         const statusColor = isUnknown
           ? theme.palette.text.disabled
           : getStatusColor(theme, statusLabel);
+        const isPending = !isUnknown && entry.avgResult === 'PENDING';
         const total = hasDistribution
           ? entry.distribution.reduce((sum, item) => sum + (item.value ?? 0), 0)
           : 0;
@@ -78,6 +81,7 @@ const InjectScoreTiles: FunctionComponent<Props> = ({ expectationResultsByTypes 
               <Box
                 aria-hidden
                 sx={{
+                  ...(isPending ? pendingPulseSx : {}),
                   width: 28,
                   height: 28,
                   flexShrink: 0,
@@ -120,6 +124,7 @@ const InjectScoreTiles: FunctionComponent<Props> = ({ expectationResultsByTypes 
                   }}
                 >
                   {statusText}
+                  {isPending && <PendingDots />}
                 </Typography>
               </div>
             </div>

@@ -3,6 +3,8 @@ import { type FunctionComponent } from 'react';
 
 import { computeStatusStyle } from '../../../../../utils/statusUtils';
 import { tint } from '../../../../../utils/tint';
+import PendingDots from '../PendingDots';
+import pendingPulseSx from '../pendingPulseSx';
 
 interface Props {
   label: string;
@@ -13,10 +15,12 @@ interface Props {
 // so we do not restyle the shared ItemStatus component.
 const StatusPill: FunctionComponent<Props> = ({ label, status }) => {
   const statusColor = computeStatusStyle(status).color;
+  const isPending = status === 'PENDING';
   return (
     <Box
       component="span"
       sx={{
+        ...(isPending ? pendingPulseSx : {}),
         display: 'inline-flex',
         alignItems: 'center',
         paddingInline: 1,
@@ -34,6 +38,7 @@ const StatusPill: FunctionComponent<Props> = ({ label, status }) => {
       }}
     >
       {label}
+      {isPending && <PendingDots />}
     </Box>
   );
 };
