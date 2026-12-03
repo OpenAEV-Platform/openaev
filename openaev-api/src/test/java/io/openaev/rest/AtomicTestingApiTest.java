@@ -1,5 +1,6 @@
 package io.openaev.rest;
 
+import static io.openaev.injectors.challenge.ChallengeContract.CHALLENGE_PUBLISH;
 import static io.openaev.rest.atomic_testing.AtomicTestingApi.ATOMIC_TESTING_URI;
 import static io.openaev.rest.atomic_testing.AtomicTestingApi.TENANT_ATOMIC_TESTING_URI;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
@@ -234,6 +235,23 @@ public class AtomicTestingApiTest extends IntegrationTest {
     assertEquals("test2", JsonPath.read(response, "$.inject_title"));
     documentIds = JsonPath.read(response, "$.injects_documents");
     assertEquals(0, documentIds.size());
+  }
+
+  @Test
+  @DisplayName("Should refuse an atomic testing on a contract made for simulations only")
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+  void given_simulationOnlyContract_should_refuseTheAtomicTesting() throws Exception {
+    // -- ARRANGE --
+    AtomicTestingInput input = InjectFixture.createAtomicTesting("challenge", null);
+    input.setInjectorContract(CHALLENGE_PUBLISH);
+
+    // -- ACT & ASSERT --
+    mvc.perform(
+            post(ATOMIC_TESTING_URI)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(asJsonString(input))
+                .with(csrf()))
+        .andExpect(status().isBadRequest());
   }
 
   @Test
