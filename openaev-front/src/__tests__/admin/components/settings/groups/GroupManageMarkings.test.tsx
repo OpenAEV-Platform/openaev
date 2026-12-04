@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import GroupManageMarkings from '../../../../../admin/components/settings/groups/GroupManageMarkings';
 
-const { MARKINGS } = vi.hoisted(() => ({
+const { MARKINGS, flags } = vi.hoisted(() => ({
+  flags: { marking: true },
   MARKINGS: {
     'marking-high': {
       marking_definition_id: 'marking-high',
@@ -31,6 +32,11 @@ vi.mock('../../../../../components/i18n', () => ({
     t: (value: string, values: Record<string, string> = {}) => Object.entries(values)
       .reduce((text, [key, replacement]) => text.replace(`{${key}}`, replacement), value),
   }),
+}));
+
+vi.mock('../../../../../utils/utils', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  isFeatureEnabled: () => flags.marking,
 }));
 
 vi.mock('../../../../../utils/permissions/permissionsContext', () => ({ useAbility: () => ({ can: () => true }) }));
@@ -69,6 +75,7 @@ const clickUpdate = () => fireEvent.click(screen.getByRole('button', { name: 'Up
 describe('GroupManageMarkings', () => {
   afterEach(() => {
     cleanup();
+    flags.marking = true;
   });
 
   describe('when a marking the group has is unticked', () => {
@@ -100,6 +107,22 @@ describe('GroupManageMarkings', () => {
       // Assert
       expect(screen.queryByRole('dialog', { name: 'Remove QATEST:HIGH?' })).toBeNull();
       expect(onSubmit).toHaveBeenCalledWith(['marking-high'], false);
+    });
+  });
+
+  describe('when the MARKING feature flag is off', () => {
+    it('given_marking_unticked_should_remove_it_without_confirmation', () => {
+      // Arrange
+      flags.marking = false;
+      const onSubmit = renderDrawer(['marking-high']);
+
+      // Act
+      clickRow('QATEST:HIGH');
+      clickUpdate();
+
+      // Assert
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(onSubmit).toHaveBeenCalledWith([], false);
     });
   });
 

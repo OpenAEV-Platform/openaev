@@ -11,6 +11,7 @@ import { type MarkingDefinitionOutput } from '../../../../utils/api-types';
 import { sortMarkings } from '../../../../utils/markings';
 import { useAbility } from '../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../utils/permissions/types';
+import { isFeatureEnabled } from '../../../../utils/utils';
 
 interface Props {
   initialState: string[];
@@ -46,6 +47,7 @@ const GroupManageMarkings: FunctionComponent<Props> = ({
   const [markingToRemove, setMarkingToRemove] = useState<MarkingDefinitionOutput | null>(null);
   const ability = useAbility();
   const canAssignMarking = ability.can(ACTIONS.MANAGE, SUBJECTS.MARKING_ASSIGNMENT);
+  const isMarkingEnabled = isFeatureEnabled('MARKING');
 
   useEffect(() => {
     if (open) {
@@ -57,7 +59,7 @@ const GroupManageMarkings: FunctionComponent<Props> = ({
   const toggleMarking = (markingId: string, marking: MarkingDefinitionOutput) => {
     // Removing a marking the group has takes its members' access away, so it is confirmed first.
     // Ticking, or unticking a marking ticked in this same session, is applied right away.
-    if (selectedIds.includes(markingId) && initialState.includes(markingId)) {
+    if (isMarkingEnabled && selectedIds.includes(markingId) && initialState.includes(markingId)) {
       setMarkingToRemove(marking);
       return;
     }
