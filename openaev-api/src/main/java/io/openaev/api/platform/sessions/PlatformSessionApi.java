@@ -51,15 +51,17 @@ public class PlatformSessionApi extends RestBehavior {
     return sessionMapper.toSessionOutputs(sessionManager.findAllSessions());
   }
 
-  @DeleteMapping("/{sessionId}")
+  @DeleteMapping("/{sessionReference}")
   @Transactional
   @AccessControl(
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.PLATFORM_SESSION,
       isEnterpriseEdition = true)
-  @Operation(summary = "Kill a platform session", description = "Kill a single session by id")
-  public ResponseEntity<Void> killSession(TxCtx ctx, @PathVariable String sessionId) {
-    return sessionManager.invalidateSession(sessionId)
+  @Operation(
+      summary = "Kill a platform session",
+      description = "Kill a single session by its listed reference")
+  public ResponseEntity<Void> killSession(TxCtx ctx, @PathVariable String sessionReference) {
+    return sessionManager.invalidateSessionByReference(sessionReference)
         ? ResponseEntity.ok().build()
         : ResponseEntity.notFound().build();
   }

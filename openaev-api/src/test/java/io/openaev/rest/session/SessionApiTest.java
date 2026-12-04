@@ -140,7 +140,9 @@ public class SessionApiTest extends IntegrationTest {
             .perform(get(uri).contentType(MediaType.APPLICATION_JSON).with(csrf()))
             .andExpect(status().isOk())
             .andExpect(
-                jsonPath("$[?(@.session_id == '%s')].session_user_name".formatted(sessionId))
+                jsonPath(
+                        "$[?(@.session_reference == '%s')].session_user_name"
+                            .formatted(referenceOf(sessionId)))
                     .value(hasItem(me.getNameOrEmail())));
       }
 
@@ -278,8 +280,11 @@ public class SessionApiTest extends IntegrationTest {
       mockMvc
           .perform(onRoute(route, get(uri(route))))
           .andExpect(status().isOk())
-          .andExpect(jsonPath("$[*].session_id").value(hasItem(sessionOfTenantB)))
-          .andExpect(jsonPath("$[*].session_id").value(not(hasItem(sessionOfTheDefaultTenant))));
+          .andExpect(
+              jsonPath("$[*].session_reference").value(hasItem(referenceOf(sessionOfTenantB))))
+          .andExpect(
+              jsonPath("$[*].session_reference")
+                  .value(not(hasItem(referenceOf(sessionOfTheDefaultTenant)))));
     }
 
     @ParameterizedTest(name = "{0} route")
@@ -329,6 +334,15 @@ public class SessionApiTest extends IntegrationTest {
         String route, MockHttpServletRequestBuilder request) {
       return HEADER_ROUTE.equals(route) ? request.header(TENANT_HEADER, tenantB) : request;
     }
+  }
+
+  /** The reference of a session: the primary key of its stored row, read by SQL. */
+  private String referenceOf(String sessionId) {
+    return (String)
+        entityManager
+            .createNativeQuery("select primary_id from spring_session where session_id = ?")
+            .setParameter(1, sessionId)
+            .getSingleResult();
   }
 
   private String persistSessionFor(User user) {
