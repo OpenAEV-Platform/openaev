@@ -51,8 +51,7 @@ public class TenantRoleApi extends RestBehavior {
         @ApiResponse(responseCode = "200", description = "Role created"),
         @ApiResponse(responseCode = "409", description = "Role already exists")
       })
-  public RoleOutput create(
-      @RequireTenantSelector TxCtx ctx, @Valid @RequestBody final RoleInput input) {
+  public RoleOutput create(TxCtx ctx, @Valid @RequestBody final RoleInput input) {
     return toOutput(
         tenantRoleService.createRole(
             writeScopeResolver.tenantForWrite(ctx, null),

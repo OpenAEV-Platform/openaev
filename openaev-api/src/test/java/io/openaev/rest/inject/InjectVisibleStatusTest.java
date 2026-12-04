@@ -17,7 +17,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.ExecutionStatus;
@@ -28,6 +27,7 @@ import io.openaev.database.model.Group;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectStatus;
 import io.openaev.database.model.MarkingDefinition;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.GroupRepository;
 import io.openaev.rest.settings.PreviewFeature;
@@ -138,7 +138,7 @@ class InjectVisibleStatusTest extends IntegrationTest {
     redEndpoints.clear();
     greenEndpoints.clear();
 
-    tenantId = TenantContext.getCurrentTenant();
+    tenantId = Tenant.DEFAULT_TENANT_UUID;
     User user = testUserHolder.get();
     userId = user.getId();
     tenantRepository.addUserToTenant(userId, tenantId);

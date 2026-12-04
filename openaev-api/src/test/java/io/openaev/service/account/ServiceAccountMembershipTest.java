@@ -4,7 +4,7 @@ import static io.openaev.database.model.Tenant.DEFAULT_TENANT_UUID;
 import static io.openaev.service.account.AbstractPrivilegeService.getUUIDFromName;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.openaev.ProductionTablesIntegrationTest;
+import io.openaev.IntegrationTest;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.audit.BaseEvent;
@@ -46,7 +46,7 @@ import org.springframework.test.context.event.RecordApplicationEvents;
 @RecordApplicationEvents
 @WithMockUser(isAdmin = true)
 @DisplayName("A service account holds exactly its well-known group once provisioned")
-class ServiceAccountMembershipTest extends ProductionTablesIntegrationTest {
+class ServiceAccountMembershipTest extends IntegrationTest {
 
   private static final String PEER_EMAIL = "opencrq@xtm.openaev.filigran.io";
 
@@ -96,9 +96,9 @@ class ServiceAccountMembershipTest extends ProductionTablesIntegrationTest {
   void cleanup() {
     List<String> emails =
         List.of(
-            ReservedServiceAccount.AGENT.emailPattern().formatted(tenantA),
+            ReservedServiceAccount.AGENT.emailFor(tenantA),
             CatalogConnectorPrivilegeService.accountEmail(tenantA),
-            ReservedServiceAccount.OPENCTI_CONNECTOR.emailPattern().formatted(connector.getId()),
+            ReservedServiceAccount.OPENCTI_CONNECTOR.emailFor(connector.getId()),
             PEER_EMAIL);
     for (String email : emails) {
       for (String userId : accountIdOf(email)) {
@@ -134,10 +134,10 @@ class ServiceAccountMembershipTest extends ProductionTablesIntegrationTest {
 
   private String emailOf(Family family) {
     return switch (family) {
-      case AGENT -> ReservedServiceAccount.AGENT.emailPattern().formatted(tenantA);
+      case AGENT -> ReservedServiceAccount.AGENT.emailFor(tenantA);
       case CATALOG_CONNECTOR -> CatalogConnectorPrivilegeService.accountEmail(tenantA);
       case OPENCTI_CONNECTOR ->
-          ReservedServiceAccount.OPENCTI_CONNECTOR.emailPattern().formatted(connector.getId());
+          ReservedServiceAccount.OPENCTI_CONNECTOR.emailFor(connector.getId());
       case XTM_PEER -> PEER_EMAIL;
     };
   }

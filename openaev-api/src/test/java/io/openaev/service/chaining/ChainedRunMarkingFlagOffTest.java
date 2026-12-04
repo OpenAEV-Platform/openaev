@@ -9,7 +9,6 @@ import io.openaev.api.chaining.WorkflowConfigurationMapper;
 import io.openaev.api.chaining.dto.WorkflowScopeRuleOutput;
 import io.openaev.config.MarkedTables;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Endpoint;
@@ -127,8 +126,9 @@ class ChainedRunMarkingFlagOffTest extends IntegrationTest {
                       UserFixture.getUser(
                           "Restricted", "user", "restricted-" + UUID.randomUUID() + "@openaev.io"))
                   .withGroup(
-                      tenantGroupComposer.forGroup(
-                          TenantGroupFixture.getGroup("marking-off-" + UUID.randomUUID())))
+                      tenantGroupComposer
+                          .forGroup(TenantGroupFixture.getGroup("marking-off-" + UUID.randomUUID()))
+                          .withTenant(new Tenant(tenantId)))
                   .persist()
                   .get();
           return null;
@@ -146,7 +146,6 @@ class ChainedRunMarkingFlagOffTest extends IntegrationTest {
     tenantHelper.deleteCommittedTenants(tenantId);
     jdbc.update("DELETE FROM users WHERE user_id = ?", restricted.getId());
     clearanceCache.evictForUser(restricted.getId());
-    TenantContext.clearCurrentTenant();
   }
 
   @Test
@@ -220,28 +219,22 @@ class ChainedRunMarkingFlagOffTest extends IntegrationTest {
     Authentication previous = SecurityContextHolder.getContext().getAuthentication();
     SecurityContextHolder.getContext()
         .setAuthentication(UserService.buildAuthenticationToken(user));
-    TenantContext.setCurrentTenant(tenantId);
     try {
       return requestOf.run(TxCtx.forTenant(tenantId), work);
     } finally {
       SecurityContextHolder.getContext().setAuthentication(previous);
-      TenantContext.clearCurrentTenant();
     }
   }
 
   private <T> T inTenant(Supplier<T> work) {
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      return tenantTx.execute(TxCtx.forTenant(tenantId), work);
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    return tenantTx.execute(TxCtx.forTenant(tenantId), work);
   }
 
   private Endpoint endpoint(String name) {
     return endpointComposer
         .forEndpoint(
             EndpointFixture.createEndpoint("marking-off-" + name + "-" + UUID.randomUUID()))
+        .withTenant(new Tenant(tenantId))
         .persist()
         .get();
   }
@@ -253,7 +246,9 @@ class ChainedRunMarkingFlagOffTest extends IntegrationTest {
               workflowComposer
                   .forWorkflow(WorkflowFixture.getDefaultWorkflowExecution(WorkflowStatus.RUN))
                   .withSimulation(
-                      exerciseComposer.forExercise(ExerciseFixture.createDefaultExercise()))
+                      exerciseComposer
+                          .forExercise(ExerciseFixture.createDefaultExercise())
+                          .withTenant(new Tenant(tenantId)))
                   .persist()
                   .get();
           for (Endpoint asset : assets) {

@@ -2,7 +2,6 @@ import { Button, IconButton } from '@filigran/design-system';
 import { MoreVert } from '@mui/icons-material';
 import { Dialog, DialogActions, DialogContent, DialogContentText, Menu, MenuItem } from '@mui/material';
 import * as PropTypes from 'prop-types';
-import * as R from 'ramda';
 import { Component } from 'react';
 import { connect } from 'react-redux';
 
@@ -47,11 +46,11 @@ class TagPopoverComponent extends Component {
     return this.props
       .updateTag(this.props.tag.tag_id, data)
       .then((result) => {
-        if (this.props.onUpdate) {
+        if (result.result && this.props.onUpdate) {
           const tagUpdated = result.entities.tags[result.result];
           this.props.onUpdate(tagUpdated);
         }
-        this.handleCloseEdit();
+        return (result.result ? this.handleCloseEdit() : result);
       });
   }
 
@@ -153,13 +152,9 @@ TagPopoverComponent.propTypes = {
   onDelete: PropTypes.func,
 };
 
-const TagPopover = R.compose(
-  connect(null, {
-    updateTag,
-    deleteTag,
-  }),
-  inject18n,
-  withAbility,
-)(TagPopoverComponent);
+const TagPopover = connect(null, {
+  updateTag,
+  deleteTag,
+})(inject18n(withAbility(TagPopoverComponent)));
 
 export default TagPopover;

@@ -8,8 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.database.model.Setting;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.TenantSettingKeys;
@@ -18,7 +17,6 @@ import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.xtmone.XtmOneClient;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -38,7 +36,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 @WithMockUser(isAdmin = true)
 @DisplayName("autonomous default agents resolve their tenant from the request scope")
-class AutonomousDefaultAgentsTenantRoutesTest extends ProductionTablesIntegrationTest {
+class AutonomousDefaultAgentsTenantRoutesTest extends IntegrationTest {
 
   private static final String PATH = "/default-agents";
   private static final String SCOPED = TENANT_PREFIX + "/autonomous-runs" + PATH;
@@ -60,11 +58,6 @@ class AutonomousDefaultAgentsTenantRoutesTest extends ProductionTablesIntegratio
   void createTwoTenantsNeitherOfThemTheDefault() throws Exception {
     tenantA = tenantHelper.createTenantWithCurrentUser("default-agents-a").getId();
     tenantB = tenantHelper.createTenantWithCurrentUser("default-agents-b").getId();
-  }
-
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   private String storedValue(String tenantId) {
@@ -105,10 +98,6 @@ class AutonomousDefaultAgentsTenantRoutesTest extends ProductionTablesIntegratio
     @Test
     @DisplayName("given_headerNamingB_should_storeTenantBsRowNotTheDefaultTenants")
     void given_headerNamingB_should_storeTenantBsRowNotTheDefaultTenants() throws Exception {
-      // Arrange: production reaches the non-prefixed route with an empty thread-local
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.hasCurrentTenant()).isFalse();
-
       // Act
       mvc.perform(
               put(PLAIN)
@@ -127,7 +116,6 @@ class AutonomousDefaultAgentsTenantRoutesTest extends ProductionTablesIntegratio
     @DisplayName("given_headerNamingB_should_readTenantBsRow")
     void given_headerNamingB_should_readTenantBsRow() throws Exception {
       // Arrange
-      TenantContext.clearCurrentTenant();
       Setting row = new Setting(KEY, "[\"agent-of-b\"]");
       row.setTenant(entityManager.getReference(Tenant.class, tenantB));
       settingRepository.save(row);
@@ -146,9 +134,6 @@ class AutonomousDefaultAgentsTenantRoutesTest extends ProductionTablesIntegratio
     @Test
     @DisplayName("given_twoTenantsAndNoSelector_should_refuseTheWriteAndCreateNoRow")
     void given_twoTenantsAndNoSelector_should_refuseTheWriteAndCreateNoRow() throws Exception {
-      // Arrange
-      TenantContext.clearCurrentTenant();
-
       // Act + Assert: the caller belongs to A and B but not to the default tenant
       mvc.perform(put(PLAIN).contentType(MediaType.APPLICATION_JSON).content(BODY).with(csrf()))
           .andExpect(status().isBadRequest());
@@ -163,8 +148,6 @@ class AutonomousDefaultAgentsTenantRoutesTest extends ProductionTablesIntegratio
     void given_aCallerOfTheDefaultTenantAndNoSelector_should_storeTheDefaultTenantsRow()
         throws Exception {
       // Arrange: the caller belongs to A, B and the default tenant, and names none
-      TenantContext.clearCurrentTenant();
-
       // Act
       mvc.perform(put(PLAIN).contentType(MediaType.APPLICATION_JSON).content(BODY).with(csrf()))
           .andExpect(status().isOk());
@@ -178,9 +161,6 @@ class AutonomousDefaultAgentsTenantRoutesTest extends ProductionTablesIntegratio
     @Test
     @DisplayName("given_aHeaderNamingTwoTenants_should_refuseTheReadAsAMissingSelector")
     void given_aHeaderNamingTwoTenants_should_refuseTheReadAsAMissingSelector() throws Exception {
-      // Arrange
-      TenantContext.clearCurrentTenant();
-
       // Act + Assert: a read is refused as a read, never as a create
       mvc.perform(
               get(PLAIN)
@@ -193,9 +173,6 @@ class AutonomousDefaultAgentsTenantRoutesTest extends ProductionTablesIntegratio
     @Test
     @DisplayName("given_twoTenantsAndNoSelector_should_refuseTheReadAsAMissingSelector")
     void given_twoTenantsAndNoSelector_should_refuseTheReadAsAMissingSelector() throws Exception {
-      // Arrange
-      TenantContext.clearCurrentTenant();
-
       // Act + Assert: the caller belongs to A and B but not to the default tenant
       mvc.perform(get(PLAIN).accept(MediaType.APPLICATION_JSON))
           .andExpect(status().isBadRequest())
@@ -205,9 +182,6 @@ class AutonomousDefaultAgentsTenantRoutesTest extends ProductionTablesIntegratio
     @Test
     @DisplayName("given_aHeaderNamingTwoTenants_should_refuseTheWriteAndCreateNoRow")
     void given_aHeaderNamingTwoTenants_should_refuseTheWriteAndCreateNoRow() throws Exception {
-      // Arrange
-      TenantContext.clearCurrentTenant();
-
       // Act + Assert
       mvc.perform(
               put(PLAIN)

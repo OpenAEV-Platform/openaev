@@ -15,8 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.collectors.expectations_expiration_manager.ExpectationsExpirationManagerCollector;
-import io.openaev.context.TenantContext;
+import io.openaev.database.model.Tenant;
 import io.openaev.engine.model.log.LogEvent;
 import io.openaev.injectors.email.service.ImapService;
 import io.openaev.integration.impl.injectors.email.EmailInjectorIntegrationFactory;
@@ -69,9 +68,6 @@ class PayloadAtomicTestingAuditLogLifecycleTest extends IntegrationTest {
 
   @MockitoBean private ImapService imapService;
 
-  @MockitoBean
-  private ExpectationsExpirationManagerCollector expectationsExpirationManagerCollector;
-
   @MockitoSpyBean private AuditLogger auditLogger;
 
   @MockitoSpyBean private LogService logService;
@@ -102,9 +98,9 @@ class PayloadAtomicTestingAuditLogLifecycleTest extends IntegrationTest {
       // Register built-in injector under the active mock user context for deterministic tenant
       // scope.
       builtinConnectorRegistration.register(
-          emailInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+          emailInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
       builtinConnectorRegistration.register(
-          openaevInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+          openaevInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
 
       // Use unique labels to avoid collisions with existing data in integration environments.
       String uniqueSuffix = UUID.randomUUID().toString().substring(0, 8);

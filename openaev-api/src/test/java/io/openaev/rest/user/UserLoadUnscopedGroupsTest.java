@@ -6,9 +6,10 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import io.openaev.ProductionTablesIntegrationTest;
+import io.openaev.IntegrationTest;
+import io.openaev.config.ExpectsEmptyScopeReads;
+import io.openaev.config.WaivesUnscopedReads;
 import io.openaev.config.cache.TenantMembershipCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Group;
@@ -16,6 +17,7 @@ import io.openaev.database.model.User;
 import io.openaev.database.repository.UserRepository;
 import io.openaev.service.UserService;
 import io.openaev.service.user_events.UserEventService;
+import io.openaev.utils.AdminSessionTestHelper;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.UserFixture;
 import io.openaev.utilstest.WithoutTenantScope;
@@ -57,7 +59,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @WithoutTenantScope
 @DisplayName("Loads of a user with no scope, with groups active")
-class UserLoadUnscopedGroupsTest extends ProductionTablesIntegrationTest {
+class UserLoadUnscopedGroupsTest extends IntegrationTest {
 
   @MockitoBean private UserEventService userEventService;
 
@@ -65,6 +67,7 @@ class UserLoadUnscopedGroupsTest extends ProductionTablesIntegrationTest {
   @Autowired private TenantIsolationTestHelper tenantHelper;
   @Autowired private TenantScopedTransaction tenantTx;
   @Autowired private UserService userService;
+  @Autowired private AdminSessionTestHelper adminSession;
   @Autowired private UserRepository userRepository;
   @Autowired private TenantMembershipCacheManager membershipCache;
   @Autowired private JdbcTemplate jdbc;
@@ -76,12 +79,11 @@ class UserLoadUnscopedGroupsTest extends ProductionTablesIntegrationTest {
 
   @BeforeAll
   void seed() throws Exception {
-    userService.createAdminSession();
+    adminSession.open();
     try {
       tenantA = tenantHelper.createTenant("user-load-groups").getId();
     } finally {
       SecurityContextHolder.clearContext();
-      TenantContext.clearCurrentTenant();
     }
     member =
         userRepository.save(
@@ -107,7 +109,6 @@ class UserLoadUnscopedGroupsTest extends ProductionTablesIntegrationTest {
     jdbc.update(
         "INSERT INTO users_tenants (user_id, tenant_id) VALUES (?, ?)", member.getId(), tenantA);
     membershipCache.evict(member.getId(), tenantA);
-    TenantContext.clearCurrentTenant();
   }
 
   @AfterAll
@@ -117,7 +118,6 @@ class UserLoadUnscopedGroupsTest extends ProductionTablesIntegrationTest {
     jdbc.update("DELETE FROM users_tenants WHERE user_id = ?", member.getId());
     jdbc.update("DELETE FROM users WHERE user_id = ?", member.getId());
     tenantHelper.deleteCommittedTenants(tenantA);
-    TenantContext.clearCurrentTenant();
   }
 
   private String insertGroup(String tenantId) {
@@ -140,6 +140,7 @@ class UserLoadUnscopedGroupsTest extends ProductionTablesIntegrationTest {
   @DisplayName("the load the callers run with no scope")
   class UnscopedLoad {
 
+    @ExpectsEmptyScopeReads("the unscoped load is the subject: only the platform group is loaded")
     @Test
     @DisplayName("given_noScope_should_loadThePlatformGroupOfTheUserAndNotItsTenantGroup")
     void given_noScope_should_loadThePlatformGroupOfTheUserAndNotItsTenantGroup() {
@@ -198,6 +199,18 @@ class UserLoadUnscopedGroupsTest extends ProductionTablesIntegrationTest {
     }
 
     @Test
+    @WaivesUnscopedReads(
+        value =
+            "an operator of no tenant updates the profile with an empty scope: the reload of the"
+                + " user reads none of its tags, teams and organizations, nor its tenant group in the"
+                + " tag replacement, and the test asserts that the tenant group stays linked",
+        reads = {
+          "io.openaev.service.UserService.replaceTags tables=groups,tags",
+          "io.openaev.service.UserService.loadStreamedAssociations tables=tags,teams",
+          "io.openaev.database.model.User.loadOrganizations tables=organizations",
+          "io.openaev.database.model.User.organizationOfTenant tables=organizations",
+          "io.openaev.helper.MultiIdListSerializer.serialize tables=teams"
+        })
     @DisplayName("given_anOperatorOfNoTenant_should_keepTheTenantGroupWhenOnlyTheProfileChanges")
     void given_anOperatorOfNoTenant_should_keepTheTenantGroupWhenOnlyTheProfileChanges() {
       // Arrange: the user stays in its tenant, so no group is attached or detached

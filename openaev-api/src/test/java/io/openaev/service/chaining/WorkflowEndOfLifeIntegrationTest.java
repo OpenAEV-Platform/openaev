@@ -7,7 +7,6 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.AssetAgentJobRepository;
 import io.openaev.database.repository.ExerciseRepository;
@@ -250,42 +249,30 @@ class WorkflowEndOfLifeIntegrationTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "given a non-default-tenant simulation with a wrong ambient TenantContext, the asset"
-            + " agent job is still deleted (regression: the X-Tenant-Ids header route never sets"
-            + " TenantContext, so this used to silently delete zero rows for any non-default"
-            + " tenant - see WorkflowEndService#manageWorkflowEnd)")
-    void given_nonDefaultTenantSimulationAndWrongTenantContext_should_stillDeleteAssetAgentJob()
-        throws Exception {
+        "given a non-default-tenant simulation, the asset agent job is deleted under the"
+            + " simulation's own tenant (see WorkflowEndService#manageWorkflowEnd)")
+    void given_nonDefaultTenantSimulation_should_deleteAssetAgentJob() throws Exception {
       // -------- Arrange --------
       Tenant otherTenant = tenantHelper.createTenantWithCurrentUser("WorkflowEndOfLife-Other");
-      TenantContext.setCurrentTenant(otherTenant.getId());
-      Workflow workflowRun;
-      String assetAgentJobId;
-      try {
-        workflowRun = createPersistedRunWorkflow();
-        workflowRun.getSimulation().setStatus(ExerciseStatus.CANCELED);
-        exerciseRepository.save(workflowRun.getSimulation());
-        Inject inject = createPersistedActiveInject(workflowRun.getSimulation());
+      Workflow workflowRun = createPersistedRunWorkflow(otherTenant);
+      workflowRun.getSimulation().setStatus(ExerciseStatus.CANCELED);
+      exerciseRepository.save(workflowRun.getSimulation());
+      Inject inject = createPersistedActiveInject(workflowRun.getSimulation());
 
-        Endpoint endpoint = EndpointFixture.createEndpoint("WorkflowEndOfLife-Other-Endpoint");
-        endpoint.setTenant(otherTenant);
-        endpoint = entityManager.merge(endpoint);
-        Agent agent = AgentFixture.createAgent(endpoint, "workflow-end-of-life-other");
-        agent.setTenant(otherTenant);
-        agent = entityManager.merge(agent);
+      Endpoint endpoint = EndpointFixture.createEndpoint("WorkflowEndOfLife-Other-Endpoint");
+      endpoint.setTenant(otherTenant);
+      endpoint = entityManager.merge(endpoint);
+      Agent agent = AgentFixture.createAgent(endpoint, "workflow-end-of-life-other");
+      agent.setTenant(otherTenant);
+      agent = entityManager.merge(agent);
 
-        AssetAgentJob job = new AssetAgentJob();
-        job.setCommand("whoami");
-        job.setAgent(agent);
-        job.setInject(inject);
-        job.setTenant(otherTenant);
-        job.setCreatedAt(Instant.now());
-        assetAgentJobId = assetAgentJobRepository.save(job).getId();
-      } finally {
-        // The regression this pins: the header route never sets TenantContext at all, so the
-        // ambient value here is wrong (or absent) by the time manageWorkflowEnd runs, on purpose.
-        TenantContext.setCurrentTenant(Tenant.DEFAULT_TENANT_UUID);
-      }
+      AssetAgentJob job = new AssetAgentJob();
+      job.setCommand("whoami");
+      job.setAgent(agent);
+      job.setInject(inject);
+      job.setTenant(otherTenant);
+      job.setCreatedAt(Instant.now());
+      String assetAgentJobId = assetAgentJobRepository.save(job).getId();
 
       // -------- Act --------
       workflowService.cancelSimulationEndWorkflowRun(List.of(workflowRun));
@@ -297,8 +284,7 @@ class WorkflowEndOfLifeIntegrationTest extends IntegrationTest {
       entityManager.clear();
       assertTrue(
           assetAgentJobRepository.findById(assetAgentJobId).isEmpty(),
-          "the asset agent job must be deleted from the simulation's own tenant, regardless of"
-              + " what the ambient TenantContext happens to be");
+          "the asset agent job must be deleted from the simulation's own tenant");
     }
   }
 
@@ -418,12 +404,16 @@ class WorkflowEndOfLifeIntegrationTest extends IntegrationTest {
   // ========================================================================
 
   private Workflow createPersistedRunWorkflow() {
+    return createPersistedRunWorkflow(new Tenant(Tenant.DEFAULT_TENANT_UUID));
+  }
+
+  private Workflow createPersistedRunWorkflow(Tenant tenant) {
     Workflow workflowRun = WorkflowFixture.getDefaultWorkflowExecution(WorkflowStatus.RUN);
     workflowRun.setTimeoutEnabled(true);
     workflowRun.setTimeoutSeconds(3600L);
 
     ExerciseComposer.Composer simComposer =
-        exerciseComposer.forExercise(ExerciseFixture.createDefaultExercise());
+        exerciseComposer.forExercise(ExerciseFixture.createDefaultExercise()).withTenant(tenant);
 
     return workflowComposer.forWorkflow(workflowRun).withSimulation(simComposer).persist().get();
   }
@@ -461,6 +451,7 @@ class WorkflowEndOfLifeIntegrationTest extends IntegrationTest {
 
   private Inject createPersistedActiveInject(Exercise simulation) {
     Inject inject = InjectFixture.getDefaultInject();
+    inject.setTenant(simulation.getTenant());
     return injectComposer
         .forInject(inject)
         .withExercise(exerciseComposer.forExercise(simulation))

@@ -3,7 +3,6 @@ package io.openaev.datapack;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Tenant;
@@ -36,7 +35,7 @@ public class V20260914DefaultTenantMarkingsTest extends IntegrationTest {
 
   @AfterEach
   void cleanup() {
-    Tenant tenant = new Tenant(TenantContext.getCurrentTenant());
+    Tenant tenant = new Tenant(Tenant.DEFAULT_TENANT_UUID);
     tenantTx.execute(
         TxCtx.forTenant(tenant.getId()),
         () -> {
@@ -58,7 +57,7 @@ public class V20260914DefaultTenantMarkingsTest extends IntegrationTest {
       "given_oneSeedAlreadyPresentFromAFailedRun_should_completeRemainingSeedsAndRegisterPack")
   void given_oneSeedAlreadyPresentFromAFailedRun_should_completeRemainingSeedsAndRegisterPack()
       throws Exception {
-    Tenant tenant = new Tenant(TenantContext.getCurrentTenant());
+    Tenant tenant = new Tenant(Tenant.DEFAULT_TENANT_UUID);
 
     // Arrange: simulate a prior partial run that inserted the first seed (TLP:CLEAR), then
     // crashed before the pack could be registered as processed (so the next startup retries it).

@@ -22,7 +22,6 @@ import io.openaev.api.graph.dto.GraphOverviewGroupOutput;
 import io.openaev.api.graph.dto.GraphOverviewOutput;
 import io.openaev.api.graph.dto.GraphResult;
 import io.openaev.api.graph.dto.GraphStartingPointOutput;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Asset;
@@ -33,6 +32,7 @@ import io.openaev.database.model.Filters;
 import io.openaev.database.model.Finding;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.Scenario;
+import io.openaev.database.model.Tenant;
 import io.openaev.service.AssetGroupService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.AssetGroupFixture;
@@ -65,7 +65,7 @@ import org.springframework.transaction.annotation.Transactional;
  * group, finding, inject, simulation, scenario), the landing view, the path search, the
  * per-relation caps and the resource gate of simulations, scenarios and atomic testings.
  *
- * <p>Seed, in the ambient tenant: endpoint {@code e1} in group {@code g}; simulation {@code x} of
+ * <p>Seed, in the default tenant: endpoint {@code e1} in group {@code g}; simulation {@code x} of
  * scenario {@code s} holds inject {@code i1}, which failed a prevention expectation on {@code e1},
  * passed a detection expectation on {@code g} and produced findings {@code f1} and {@code f2} on
  * {@code e1}; atomic testing {@code i2} failed on endpoint {@code e2}.
@@ -116,7 +116,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
     exerciseComposer.reset();
     scenarioComposer.reset();
     landingCache.clear();
-    tenant = TenantContext.getCurrentTenant();
+    tenant = Tenant.DEFAULT_TENANT_UUID;
     scope = List.of(tenant);
     tenantHelper.attachCurrentUserToTenant(tenant);
 
@@ -180,7 +180,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   }
 
   /** Scopes the test's own transaction for the direct service reads (no HTTP handler here). */
-  private void scopeToAmbientTenant() {
+  private void scopeToSeedTenant() {
     tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(tenant));
   }
 
@@ -205,7 +205,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("an asset expands to its group, its findings and the injects that targeted it")
   void assetRing() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     GraphOutput out = ring(GraphNodeType.ASSET, e1.getId());
 
     assertThat(out.focus()).isEqualTo(id(GraphNodeType.ASSET, e1.getId()));
@@ -226,7 +226,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("an asset ring narrowed to one relation and capped at 1 is truncated")
   void assetRingNarrowedAndCapped() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     GraphOutput out =
         service.neighbourhood(
             scope,
@@ -266,7 +266,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @DisplayName("an asset matched by a dynamic group filter expands to that group")
   void assetRingResolvesDynamicGroups() {
     AssetGroup dyn = dynamicGroupOnPlatformOf(e2);
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
 
     GraphOutput out = ring(GraphNodeType.ASSET, e2.getId());
 
@@ -285,7 +285,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @DisplayName("a dynamic group expands to the assets its filter matches, static ones kept")
   void dynamicGroupRingListsMatchedAssets() {
     AssetGroup dyn = dynamicGroupOnPlatformOf(e2);
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
 
     GraphOutput out = ring(GraphNodeType.ASSET_GROUP, dyn.getId());
 
@@ -297,7 +297,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @DisplayName("a dynamic group ring is capped and says it was truncated")
   void dynamicGroupRingCapped() {
     AssetGroup dyn = dynamicGroupOnPlatformOf(e2);
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
 
     GraphOutput out =
         service.neighbourhood(
@@ -337,7 +337,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @DisplayName(
       "a link between two assets is a LINKED_TO edge seen from both ends, in its direction")
   void linkedAssetsBothWays() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     linkAssets(e2.getId(), e1.getId(), "RUNS_ON");
     linkAssets(e2.getId(), e1.getId(), "DEPENDS_ON");
     String from = id(GraphNodeType.ASSET, e2.getId());
@@ -368,7 +368,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("the identity linked to an asset is a person node, dropped without the people right")
   void identityOfIsGatedByPeopleRight() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     linkPerson(e1.getId(), testUserHolder.get().getId());
     String person = id(GraphNodeType.PERSON, testUserHolder.get().getId());
 
@@ -398,7 +398,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("a person expands back to the assets it is the identity of")
   void personRing() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     linkPerson(e1.getId(), testUserHolder.get().getId());
 
     GraphOutput out = ring(GraphNodeType.PERSON, testUserHolder.get().getId());
@@ -431,7 +431,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @DisplayName(
       "an attack-path step is an ATTACK_STEP edge from both assets and from its simulation")
   void attackStepsFromAssetAndSimulation() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     insertStep(e1.getId(), e2.getId(), "Not Prevented");
     String from = id(GraphNodeType.ASSET, e1.getId());
     String to = id(GraphNodeType.ASSET, e2.getId());
@@ -470,7 +470,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("a step drawn only by a simulation the caller cannot read is dropped")
   void attackStepGatedBySimulation() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     insertStep(e1.getId(), e2.getId(), "Prevented");
 
     GraphOutput hidden =
@@ -488,7 +488,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("asset links and steps are invisible from a tenant scope that does not hold them")
   void linksAndStepsStayInTheirTenant() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     linkAssets(e2.getId(), e1.getId(), "RUNS_ON");
     insertStep(e1.getId(), e2.getId(), "Not Prevented");
     List<String> otherTenant = List.of(UUID.randomUUID().toString());
@@ -509,7 +509,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("the landing ring carries the attack-path steps between hot assets")
   void hotPathsCarryAttackSteps() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     insertStep(e1.getId(), e2.getId(), "Not Prevented");
 
     GraphOutput out = service.hotPaths(scope, 15, GraphVisibility.ALL);
@@ -549,7 +549,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("an asset group expands to its members and the injects that targeted it")
   void assetGroupRing() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     GraphOutput out = ring(GraphNodeType.ASSET_GROUP, g.getId());
 
     assertThat(out.focus()).isEqualTo(id(GraphNodeType.ASSET_GROUP, g.getId()));
@@ -564,7 +564,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("a finding expands to the assets it was found on and the inject that produced it")
   void findingRing() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     GraphOutput out = ring(GraphNodeType.FINDING, f1.getId());
 
     assertThat(out.focus()).isEqualTo(id(GraphNodeType.FINDING, f1.getId()));
@@ -576,7 +576,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("an inject expands to its targets, its findings and its simulation")
   void injectRing() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     GraphOutput out = ring(GraphNodeType.INJECT, i1.getId());
 
     assertThat(out.focus()).isEqualTo(id(GraphNodeType.INJECT, i1.getId()));
@@ -594,7 +594,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("an inject's targets capped at 1 pair stop at the cap and say so")
   void injectTargetsCapped() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     GraphOutput out =
         service.neighbourhood(
             scope,
@@ -611,7 +611,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("a simulation expands to its injects and its scenario")
   void simulationRing() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     GraphOutput out = ring(GraphNodeType.SIMULATION, x.getId());
 
     assertThat(out.focus()).isEqualTo(id(GraphNodeType.SIMULATION, x.getId()));
@@ -623,7 +623,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("a scenario expands to its simulations")
   void scenarioRing() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     GraphOutput out = ring(GraphNodeType.SCENARIO, s.getId());
 
     assertThat(out.focus()).isEqualTo(id(GraphNodeType.SCENARIO, s.getId()));
@@ -634,7 +634,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("an unknown entity of any type is an empty slice, not an error")
   void unknownEntitiesAreEmpty() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     String unknown = UUID.randomUUID().toString();
     for (GraphNodeType type : GraphNodeType.values()) {
       GraphOutput out = ring(type, unknown);
@@ -649,7 +649,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("a simulation the caller cannot read is an empty slice, its injects dropped too")
   void hiddenSimulation() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     GraphVisibility noSimulation = visibility(false, true, true);
 
     GraphOutput focusHidden =
@@ -668,7 +668,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("a scenario or an atomic testing the caller cannot read is dropped with its edges")
   void hiddenScenarioAndAtomicTesting() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     GraphOutput simulation =
         service.neighbourhood(
             scope,
@@ -698,7 +698,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("every node carries its relations in the data per type, drawn or not")
   void relationCountsOfASlice() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     // Only the group is drawn around the asset: its findings and injects are counted all the same.
     GraphOutput narrow =
         service.neighbourhood(
@@ -725,7 +725,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("a relation to a grant-managed end is not counted for a caller without every grant")
   void relationCountsLeaveGrantManagedEndsOut() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     GraphVisibility restricted = visibility(true, true, true);
     GraphOutput out =
         relationCounter.counted(
@@ -742,7 +742,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("a relation count never crosses the caller's tenants")
   void relationCountsStayInScope() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     GraphOutput ring = ring(GraphNodeType.ASSET, e1.getId());
     GraphOutput out = relationCounter.counted(ring, List.of("no-such-tenant"), GraphVisibility.ALL);
 
@@ -784,7 +784,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("the story is the worst attack path, one connected subgraph under its budget")
   void storyFollowsWorstAttackPath() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     insertStep(e1.getId(), e2.getId(), "Not Prevented");
 
     GraphOutput out = landing.story(scope, GraphVisibility.ALL);
@@ -800,7 +800,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("without attack path, the story is the most exposed asset and its ring")
   void storyFallsBackToMostExposedAsset() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
 
     GraphOutput out = landing.story(scope, GraphVisibility.ALL);
 
@@ -812,7 +812,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("an attack path of a simulation the caller cannot read never becomes the story")
   void storySkipsUnreadableAttackPath() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     insertStep(e1.getId(), e2.getId(), "Not Prevented");
 
     GraphOutput out = landing.story(scope, visibility(false, true, true));
@@ -833,7 +833,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("the overview aggregates groups, the ungrouped bucket and the simulations")
   void overviewAggregatesGroups() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
 
     GraphOverviewOutput out = landing.overview(scope, GraphVisibility.ALL);
 
@@ -866,10 +866,10 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("the overview counts the members a dynamic group filter matches, out of ungrouped")
   void overviewCountsDynamicGroupMembers() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     long ungroupedBefore = ungroupedCount(landing.overview(scope, GraphVisibility.ALL));
     AssetGroup dyn = dynamicGroupOnPlatformOf(e2);
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     landingCache.clear();
 
     GraphOverviewOutput out = landing.overview(scope, GraphVisibility.ALL);
@@ -927,7 +927,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("the overview keeps the counts but drops the links to unreadable simulations")
   void overviewGatesSimulationLinks() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
 
     GraphOverviewOutput out = landing.overview(scope, visibility(false, true, true));
 
@@ -938,7 +938,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("the overview is served from the cache until it is cleared")
   void overviewIsCached() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     GraphOverviewOutput first = landing.overview(scope, GraphVisibility.ALL);
     entityManager
         .createNativeQuery("DELETE FROM asset_groups_assets WHERE asset_group_id = :g")
@@ -958,7 +958,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("the rail ranks exposed assets, findings, simulations and attack paths")
   void startingPoints() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     insertStep(e1.getId(), e2.getId(), "Not Prevented");
 
     List<GraphStartingPointOutput> points =
@@ -988,7 +988,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("the rail drops attack paths, simulations and persons the caller cannot read")
   void startingPointsGated() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     insertStep(e1.getId(), e2.getId(), "Not Prevented");
     linkPerson(e1.getId(), testUserHolder.get().getId());
 
@@ -1004,7 +1004,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("the rail names the person behind an exposed identity asset")
   void startingPointsExposedPerson() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     String person = testUserHolder.get().getId();
     linkPerson(e1.getId(), person);
 
@@ -1036,7 +1036,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @DisplayName(
       "two readers of different marking clearance get different landings, within the cache TTL")
   void landingCacheIsKeyedByClearance() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     String red = "graph-landing-tlp-red-" + UUID.randomUUID();
     // Cleared for the marking first, so the write predicate lets the marking through.
     setClearance(red);
@@ -1064,7 +1064,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("a TLP-marked asset drops its asset links and attack-path steps from the slices")
   void markedAssetDropsItsLinksAndSteps() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     String red = "graph-slice-tlp-red-" + UUID.randomUUID();
     setClearance(red);
     linkAssets(e2.getId(), e1.getId(), "RUNS_ON");
@@ -1109,7 +1109,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("the landing view holds the assets with failed expectations and their ring")
   void hotPaths() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     GraphOutput out = service.hotPaths(scope, 25, GraphVisibility.ALL);
 
     assertThat(out.focus()).isNull();
@@ -1134,7 +1134,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("the landing view capped at one asset says there is more")
   void hotPathsCapped() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     GraphOutput out = service.hotPaths(scope, 1, GraphVisibility.ALL);
 
     assertThat(out.truncated()).isTrue();
@@ -1146,7 +1146,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("the path from an asset to its scenario goes through the inject and the simulation")
   void pathAssetToScenario() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     GraphOutput out =
         service.path(
             scope,
@@ -1171,7 +1171,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("the path from a node to itself is that node alone")
   void pathToItself() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     GraphOutput out =
         service.path(
             scope,
@@ -1187,7 +1187,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Test
   @DisplayName("no path to an entity outside the graph")
   void noPath() {
-    scopeToAmbientTenant();
+    scopeToSeedTenant();
     GraphOutput out =
         service.path(
             scope,

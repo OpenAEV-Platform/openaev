@@ -32,9 +32,17 @@ public class AuthorService {
     if (user == null) {
       return false;
     }
+    authorBy(authored, user);
+    return true;
+  }
+
+  /**
+   * Makes {@code user} the author, in place of any organization: for a path that may run with no
+   * user acting, where the caller resolved the user beforehand.
+   */
+  public void authorBy(Authored authored, User user) {
     authored.setAuthorUser(user);
     authored.setAuthorOrganization(null);
-    return true;
   }
 
   /** Distinct authors of the visible content, as filter options. */

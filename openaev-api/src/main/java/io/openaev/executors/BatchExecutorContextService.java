@@ -1,38 +1,122 @@
 package io.openaev.executors;
 
+import static io.openaev.utils.InjectUtils.injectorOf;
+
 import com.google.common.annotations.VisibleForTesting;
-import io.openaev.executors.exception.ExecutorBusyException;
+import io.openaev.database.model.Agent;
+import io.openaev.database.model.Asset;
+import io.openaev.database.model.Endpoint;
+import io.openaev.database.model.Inject;
+import io.openaev.database.model.InjectStatus;
+import io.openaev.database.model.Injector;
+import io.openaev.executors.ActionQueue.Task;
+import io.openaev.executors.ErrorTraceWriter.InjectAgent;
+import io.openaev.executors.exception.ExecutorRefusedException;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.Executors;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
-import lombok.extern.slf4j.Slf4j;
+import org.hibernate.Hibernate;
 
 /**
- * Sends the implant through an EDR API in paced batches. Subclasses only say how to send one
- * action; a busy device ({@link ExecutorBusyException}) is retried, any other failure is logged
- * without stopping the rest of the batch.
+ * Sends the implant to the devices of an EDR. Each EDR only says how to build and send one action:
+ * {@link ActionQueue} sends them, and {@link ErrorTraceWriter} writes an error on the inject when
+ * one did not leave.
  */
-@Slf4j
 public abstract class BatchExecutorContextService<A> extends ExecutorContextService {
 
   private static final Duration DEFAULT_BATCH_INTERVAL = Duration.ofSeconds(5);
   private static final Duration RETRY_DELAY = Duration.ofSeconds(30);
-  // 14 retries of 30 s stay under the 10 minutes after which an agent that never started times out.
-  static final int MAX_ATTEMPTS = 15;
-  static final int DEFAULT_BATCH_SIZE = 100;
+  private static final int DEFAULT_BATCH_SIZE = 100;
+  private static final Set<Endpoint.PLATFORM_TYPE> SUPPORTED_PLATFORMS =
+      Set.of(
+          Endpoint.PLATFORM_TYPE.Windows,
+          Endpoint.PLATFORM_TYPE.Linux,
+          Endpoint.PLATFORM_TYPE.MacOS);
 
-  private ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
+  private final ActionQueue<A> queue = new ActionQueue<>(this);
 
-  protected abstract void send(A action);
+  record AgentAction<A>(Agent agent, A action) {}
 
-  protected abstract String agentReference(A action);
+  // -- LAUNCH: one action per agent of the inject --
+
+  protected abstract String executorName();
+
+  protected abstract ExecutorService executorService();
+
+  /** Builds the action that runs the implant of this inject on one agent. */
+  protected abstract A newAction(Injector injector, Inject inject, Agent agent, String token);
+
+  @Override
+  public final List<Agent> launchBatchExecutorSubprocess(
+      Inject inject, InjectStatus injectStatus, Set<Agent> agents, String token) {
+    executorService().checkLicense(executorName(), injectStatus);
+    List<Agent> launched = new ArrayList<>(agents);
+    // Hibernate does not always load the asset, even when it should.
+    launched.forEach(agent -> agent.setAsset((Asset) Hibernate.unproxy(agent.getAsset())));
+    launched = executorService().manageWithoutPlatformAgents(launched, injectStatus);
+    Injector injector = injectorOf(inject);
+    List<AgentAction<A>> actions = new ArrayList<>();
+    for (Agent agent : launched) {
+      if (SUPPORTED_PLATFORMS.contains(((Endpoint) agent.getAsset()).getPlatform())) {
+        actions.add(new AgentAction<>(agent, newAction(injector, inject, agent, token)));
+      }
+    }
+    dispatch(inject, actions);
+    return launched;
+  }
+
+  // Every agent is launched with the batch.
+  @Override
+  public final void launchExecutorSubprocess(
+      Inject inject, Endpoint assetEndpoint, Agent agent, String token) {}
+
+  // -- DISPATCH: add the actions to the queue, with their time limit --
+
+  /** Sends the implant of this inject: an error puts the agent in error on the inject. */
+  final void dispatch(Inject inject, List<AgentAction<A>> actions) {
+    String tenantId = inject.getTenant().getId();
+    Instant deadline = executorService().getSendDeadline();
+    List<Task<A>> tasks = new ArrayList<>();
+    for (AgentAction<A> agentAction : actions) {
+      InjectAgent injectAgent =
+          new InjectAgent(tenantId, inject.getId(), agentAction.agent().getId());
+      tasks.add(new Task<>(agentAction.action(), Optional.of(injectAgent), deadline));
+    }
+    queue.add(tasks);
+  }
+
+  /** Sends the implant cleanup: it belongs to no inject, so an error is only logged. */
+  public final void dispatchCleanup(List<A> actions) {
+    // Its time limit starts with its batch: a large fleet is cleaned to the end.
+    Duration pacing = batchInterval().multipliedBy(actions.size() / effectiveBatchSize() + 1);
+    Instant deadline = executorService().getSendDeadline().plus(pacing);
+    queue.add(
+        actions.stream()
+            .map(action -> new Task<>(action, Optional.<InjectAgent>empty(), deadline))
+            .toList());
+  }
+
+  // -- SEND: how the EDR sends one action and tells when it is done --
+
+  /** Sends one action. Returns its EDR id when the device must finish it before the next one. */
+  protected abstract Optional<String> send(A action);
+
+  /** Throws {@link ExecutorRefusedException} when the action ended without running the payload. */
+  protected boolean isFinished(String actionId) {
+    return true;
+  }
+
+  protected abstract String deviceId(A action);
+
+  // -- PACE: batch size, time between batches and between tries --
 
   /**
-   * The configured number of actions per batch. {@code null} or a value under 1 falls back to
-   * {@link #defaultBatchSize()}: an absent connector config key is deserialized as {@code null} and
-   * overrides the field default.
+   * The batch size set in the connector. {@code null} or less than 1 uses {@link
+   * #defaultBatchSize()}: a missing setting is read as {@code null}.
    */
   protected abstract Integer batchSize();
 
@@ -40,61 +124,28 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
     return DEFAULT_BATCH_SIZE;
   }
 
-  protected Duration batchInterval() {
-    return DEFAULT_BATCH_INTERVAL;
-  }
-
-  protected Duration retryDelay() {
-    return RETRY_DELAY;
-  }
-
   final int effectiveBatchSize() {
     Integer configured = batchSize();
     return configured != null && configured > 0 ? configured : defaultBatchSize();
   }
 
-  protected final void dispatch(List<A> actions) {
-    int size = effectiveBatchSize();
-    for (int from = 0; from < actions.size(); from += size) {
-      List<A> batch = actions.subList(from, Math.min(from + size, actions.size()));
-      schedule(
-          () -> batch.forEach(action -> trySend(action, 1)),
-          batchInterval().multipliedBy(from / size));
-    }
+  protected Duration batchInterval() {
+    return DEFAULT_BATCH_INTERVAL;
   }
+
+  Duration retryDelay() {
+    return RETRY_DELAY;
+  }
+
+  // -- LIFECYCLE --
 
   @Override
   public void shutdown() {
-    scheduler.shutdown();
+    queue.shutdown();
   }
 
   @VisibleForTesting
   public void setScheduler(ScheduledExecutorService scheduler) {
-    this.scheduler = scheduler;
-  }
-
-  private void trySend(A action, int attempt) {
-    try {
-      send(action);
-    } catch (ExecutorBusyException e) {
-      if (attempt < MAX_ATTEMPTS) {
-        log.warn(
-            "{} on agent {}, retry {}/{} in {}s",
-            e.getMessage(),
-            agentReference(action),
-            attempt,
-            MAX_ATTEMPTS - 1,
-            retryDelay().toSeconds());
-        schedule(() -> trySend(action, attempt + 1), retryDelay());
-        return;
-      }
-      log.error("Gave up on agent {}: {}", agentReference(action), e.getMessage(), e);
-    } catch (RuntimeException e) {
-      log.error("Sending to agent {} failed: {}", agentReference(action), e.getMessage(), e);
-    }
-  }
-
-  private void schedule(Runnable task, Duration delay) {
-    scheduler.schedule(task, delay.toMillis(), TimeUnit.MILLISECONDS);
+    queue.setScheduler(scheduler);
   }
 }

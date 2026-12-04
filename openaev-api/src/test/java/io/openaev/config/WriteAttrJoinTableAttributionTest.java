@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.openaev.IntegrationTest;
 import io.openaev.config.WriteAttrDetectorRecorder.Violation;
-import io.openaev.context.TenantContext;
 import io.openaev.service.UserService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.UserFixture;
@@ -73,7 +72,6 @@ class WriteAttrJoinTableAttributionTest extends IntegrationTest {
 
   @AfterEach
   void clear() {
-    TenantContext.clearCurrentTenant();
     WriteAttrDetectorRecorder.stop();
   }
 
@@ -86,7 +84,6 @@ class WriteAttrJoinTableAttributionTest extends IntegrationTest {
         "Given the link rows flushed later from a test frame, should attribute them to the method")
     void given_joinRowsFlushedFromTestFrame_should_attributeToTheUpdater() {
       // Arrange
-      TenantContext.clearCurrentTenant();
       WriteAttrDetectorRecorder.start();
       setScope(tenantB);
 

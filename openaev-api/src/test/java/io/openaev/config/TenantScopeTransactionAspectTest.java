@@ -13,11 +13,15 @@ import io.openaev.context.MarkingScopeSupplier;
 import io.openaev.context.TxCtx;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
+import java.util.ArrayList;
 import java.util.List;
 import org.aspectj.lang.ProceedingJoinPoint;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @DisplayName("TenantScopeTransactionAspect — TxCtx detection in method arguments")
 class TenantScopeTransactionAspectTest {
@@ -28,6 +32,22 @@ class TenantScopeTransactionAspectTest {
       "SELECT coalesce(current_setting('app.current_tenants', true), '')";
   private static final String SET_MARKING_SQL =
       "SELECT set_config('app.current_markings', :scope, true)";
+
+  // The aspect writes the scope inside a transaction only: these tests run the advised method in
+  // one, and the test of the method that runs in none says so.
+  @BeforeEach
+  void inATransaction() {
+    TransactionSynchronizationManager.initSynchronization();
+    TransactionSynchronizationManager.setActualTransactionActive(true);
+  }
+
+  @AfterEach
+  void outOfTheTransaction() {
+    // The scope the aspect writes is pinned on the transaction as a bound resource
+    new ArrayList<>(TransactionSynchronizationManager.getResourceMap().keySet())
+        .forEach(TransactionSynchronizationManager::unbindResourceIfPossible);
+    TransactionSynchronizationManager.clear();
+  }
 
   /**
    * The aspect with no marking supplier wired — the model-only arrangement. Marking scope is then
@@ -232,5 +252,23 @@ class TenantScopeTransactionAspectTest {
     // -- ASSERT --
     // A method that opted out of tenant scope is not silently opted in to marking scope either.
     verifyNoInteractions(entityManager);
+  }
+
+  @Test
+  @DisplayName("a TxCtx argument and no transaction: nothing is written and the method proceeds")
+  void withTxCtxAndNoTransactionNeitherSettingIsWritten() throws Throwable {
+    // -- ARRANGE --
+    TransactionSynchronizationManager.setActualTransactionActive(false);
+    EntityManager entityManager = mock(EntityManager.class);
+    ProceedingJoinPoint joinPoint = joinPointWith(TxCtx.forTenant("t1"));
+
+    // -- ACT --
+    aspect(entityManager, MarkingCtx.forMarkings(List.of("m-green"))).applyScope(joinPoint);
+
+    // -- ASSERT --
+    // The settings are transaction-local: outside a transaction they would end with their own
+    // statement, and the queries that write them would hold a connection of the pool.
+    verifyNoInteractions(entityManager);
+    verify(joinPoint).proceed();
   }
 }

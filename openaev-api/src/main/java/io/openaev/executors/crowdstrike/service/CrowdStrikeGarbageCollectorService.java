@@ -78,7 +78,7 @@ public class CrowdStrikeGarbageCollectorService implements Runnable {
                 .encodeToString(UNIX_CLEAN_PAYLOADS_COMMAND.getBytes(StandardCharsets.UTF_8)));
         actions.add(action);
       }
-      crowdStrikeExecutorContextService.executeActions(actions);
+      crowdStrikeExecutorContextService.dispatchCleanup(actions);
     }
   }
 }

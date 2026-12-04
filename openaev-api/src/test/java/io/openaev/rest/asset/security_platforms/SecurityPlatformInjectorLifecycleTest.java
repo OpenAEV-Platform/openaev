@@ -12,7 +12,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Injector;
 import io.openaev.database.model.SecurityPlatform;
 import io.openaev.database.model.Tenant;
@@ -28,7 +27,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -49,10 +47,7 @@ import org.springframework.transaction.annotation.Transactional;
 @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
 @DisplayName("Injector-registered security platforms follow the managed lifecycle")
 // upsertOnAForeignTenantPlatformLinksNoInjector asserts that a foreign tenant's platform is not
-// resolved by the upsert. That isolation is v2 now, so the table has to be active in this context:
-// the test profile declares no active-tables, and without this the assertion rode on the v1 @Filter
-// the activation removed, then started resolving the foreign row.
-@TestPropertySource(properties = "openaev.tenant.active-tables=assets")
+// resolved by the upsert: the statement inspector gates the table, which is what refuses it.
 class SecurityPlatformInjectorLifecycleTest extends IntegrationTest {
 
   private static final String INJECTOR_TYPE = "openaev_nuclei_lifecycle_test";
@@ -83,6 +78,7 @@ class SecurityPlatformInjectorLifecycleTest extends IntegrationTest {
     String response =
         mvc.perform(
                 post(SECURITY_PLATFORM_URI + "/upsert")
+                    .header("X-Tenant-Ids", Tenant.DEFAULT_TENANT_UUID)
                     .content(asJsonString(input))
                     .contentType(MediaType.APPLICATION_JSON)
                     .accept(MediaType.APPLICATION_JSON)
@@ -112,7 +108,7 @@ class SecurityPlatformInjectorLifecycleTest extends IntegrationTest {
         2,
         injectorRepository
             .findBySecurityPlatformExternalReferenceByTenantId(
-                duplicateType, TenantContext.getCurrentTenant())
+                duplicateType, Tenant.DEFAULT_TENANT_UUID)
             .size());
   }
 
@@ -153,7 +149,7 @@ class SecurityPlatformInjectorLifecycleTest extends IntegrationTest {
     Injector linked =
         injectorRepository
             .findBySecurityPlatformExternalReferenceByTenantId(
-                INJECTOR_TYPE, TenantContext.getCurrentTenant())
+                INJECTOR_TYPE, Tenant.DEFAULT_TENANT_UUID)
             .stream()
             .findFirst()
             .orElseThrow();
@@ -187,9 +183,7 @@ class SecurityPlatformInjectorLifecycleTest extends IntegrationTest {
    * caller's tenant scope, so an external reference that another tenant's platform also carries
    * must not resolve that foreign row: the caller gets a platform in their own tenant and the
    * injector links to that row. The injector lookup itself is scoped by the tenant of the platform
-   * row the upsert actually touched - not the {@code TenantContext} thread-local, whose
-   * default-tenant fallback would be the wrong scope for any caller reaching the upsert without a
-   * request-bound tenant.
+   * row the upsert actually touched.
    */
   @Test
   @DisplayName("an upsert never links across tenants: the foreign platform stays untouched")
@@ -213,7 +207,7 @@ class SecurityPlatformInjectorLifecycleTest extends IntegrationTest {
     Injector reloaded =
         injectorRepository
             .findBySecurityPlatformExternalReferenceByTenantId(
-                INJECTOR_TYPE, TenantContext.getCurrentTenant())
+                INJECTOR_TYPE, Tenant.DEFAULT_TENANT_UUID)
             .stream()
             .findFirst()
             .orElseThrow();

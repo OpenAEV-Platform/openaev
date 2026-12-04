@@ -6,6 +6,7 @@ import static io.openaev.database.model.User.ROLE_USER;
 import static org.springframework.security.saml2.provider.service.authentication.OpenSaml5AuthenticationProvider.createDefaultResponseAuthenticationConverter;
 
 import io.openaev.aop.audit_log.AuditLogger;
+import io.openaev.config.OpenAEVConfig;
 import io.openaev.config.OpenAEVSaml2User;
 import io.openaev.config.SessionManager;
 import io.openaev.database.model.User;
@@ -53,6 +54,7 @@ public class OpenSamlConfig {
 
   private final UserEventService userEventService;
   private final Optional<AuditLogger> auditLogger;
+  private final OpenAEVConfig openAEVConfig;
 
   public void addOpenSamlConfig(@NotNull final HttpSecurity http) throws Exception {
     if (this.relyingPartyRegistrationRepository == null) {
@@ -73,7 +75,9 @@ public class OpenSamlConfig {
                     .authenticationManager(new ProviderManager(authenticationProvider))
                     .successHandler(
                         new SsoRefererAuthenticationSuccessHandler(
-                            this.auditLogger.orElse(null), this.sessionManager)));
+                            this.auditLogger.orElse(null),
+                            this.sessionManager,
+                            this.openAEVConfig)));
   }
 
   // -- PRIVATE --

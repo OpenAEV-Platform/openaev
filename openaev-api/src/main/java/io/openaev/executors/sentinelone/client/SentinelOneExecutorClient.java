@@ -1,11 +1,18 @@
 package io.openaev.executors.sentinelone.client;
 
+import static io.openaev.executors.utils.EdrHttpUtils.EDR_QUERY_TIMEOUT;
+import static io.openaev.executors.utils.EdrHttpUtils.EDR_SEND_TIMEOUT;
+import static io.openaev.executors.utils.EdrHttpUtils.edrHttpClient;
+import static io.openaev.executors.utils.EdrHttpUtils.errorCodes;
+import static io.openaev.executors.utils.EdrHttpUtils.failOnErrorStatus;
+import static io.openaev.executors.utils.EdrHttpUtils.loggable;
 import static io.openaev.integration.impl.executors.sentinelone.SentinelOneExecutorIntegration.SENTINELONE_EXECUTOR_NAME;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.executors.exception.ExecutorException;
+import io.openaev.executors.exception.ExecutorRefusedException;
 import io.openaev.executors.sentinelone.config.SentinelOneExecutorConfig;
 import io.openaev.executors.sentinelone.model.*;
 import jakarta.validation.constraints.NotBlank;
@@ -19,6 +26,7 @@ import org.apache.hc.client5.http.classic.methods.HttpGet;
 import org.apache.hc.client5.http.classic.methods.HttpPost;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.core5.http.ClassicHttpResponse;
+import org.apache.hc.core5.http.HttpStatus;
 import org.apache.hc.core5.http.ParseException;
 import org.apache.hc.core5.http.io.entity.EntityUtils;
 import org.apache.hc.core5.http.io.entity.StringEntity;
@@ -68,7 +76,8 @@ public class SentinelOneExecutorClient {
     String pageFilter = cursor == null ? filter : filter + CURSOR_PARAM + cursor;
     ResponseAgent responseAgent = getSentinelOneAgents(pageFilter);
     if (responseAgent.getErrors() != null && !responseAgent.getErrors().isEmpty()) {
-      logErrors(responseAgent.getErrors(), "uri: " + AGENTS_URI + pageFilter);
+      log.error(
+          loggable(describeErrors(responseAgent.getErrors(), "uri: " + AGENTS_URI + pageFilter)));
     } else {
       if (responseAgent.getData() != null) {
         agents.addAll(responseAgent.getData());
@@ -96,7 +105,7 @@ public class SentinelOneExecutorClient {
     }
   }
 
-  private void logErrors(List<SentinelOneError> errors, String message) {
+  private static String describeErrors(List<SentinelOneError> errors, String message) {
     StringBuilder msg =
         new StringBuilder(
             "Error occurred while targeting SentinelOne API request: " + message + ".");
@@ -109,7 +118,7 @@ public class SentinelOneExecutorClient {
           .append(error.getDetail())
           .append(".");
     }
-    log.error(msg.toString());
+    return msg.toString();
   }
 
   /**
@@ -133,30 +142,36 @@ public class SentinelOneExecutorClient {
       ResponseScriptExecute response =
           this.objectMapper.readValue(jsonResponse, new TypeReference<>() {});
       if (response.getErrors() != null && !response.getErrors().isEmpty()) {
-        logErrors(response.getErrors(), "uri: " + EXECUTE_SCRIPT_URI + " body: " + bodyCommand);
+        throw new ExecutorRefusedException(
+            "refused the script (code "
+                + errorCodes(response.getErrors(), SentinelOneError::getCode)
+                + ")",
+            describeErrors(
+                response.getErrors(),
+                "uri: " + EXECUTE_SCRIPT_URI + " agent: " + agentExternalReference),
+            SENTINELONE_EXECUTOR_NAME);
       }
     } catch (IOException e) {
-      log.error(
-          String.format(
-              "Error occurred during SentinelOne executeScript API request. Error: %s",
-              e.getMessage()),
-          e);
       throw new ExecutorException(e, e.getMessage(), SENTINELONE_EXECUTOR_NAME);
     }
   }
 
   private String handleResponse(ClassicHttpResponse response, String target)
       throws IOException, ParseException {
-    if (response.getCode() == 401) {
-      log.error("SentinelOne authentication failed: API key is invalid or expired (HTTP 401).");
-      throw new ClientProtocolException(
-          "SentinelOne authentication failed on: " + target + " (HTTP 401)");
+    if (response.getCode() == HttpStatus.SC_UNAUTHORIZED) {
+      throw new ExecutorRefusedException(
+          "authentication failed (HTTP 401)",
+          "the API key is invalid or expired, on " + target,
+          SENTINELONE_EXECUTOR_NAME);
     }
-    return EntityUtils.toString(response.getEntity());
+    String body = EntityUtils.toString(response.getEntity());
+    failOnErrorStatus(
+        response.getCode(), "on " + target + ": " + loggable(body), SENTINELONE_EXECUTOR_NAME);
+    return body;
   }
 
   private String get(@NotBlank final String uri) throws IOException {
-    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom()) {
+    try (CloseableHttpClient httpClient = edrHttpClient(httpClientFactory, EDR_QUERY_TIMEOUT)) {
       HttpGet httpGet = new HttpGet(this.config.getApiUrl() + uri);
       // Headers
       httpGet.addHeader("Authorization", "Bearer " + this.config.getApiKey());
@@ -169,7 +184,7 @@ public class SentinelOneExecutorClient {
 
   private String post(@NotBlank final String uri, @NotNull final Map<String, Object> body)
       throws IOException {
-    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom()) {
+    try (CloseableHttpClient httpClient = edrHttpClient(httpClientFactory, EDR_SEND_TIMEOUT)) {
       HttpPost httpPost = new HttpPost(this.config.getApiUrl() + uri);
       // Headers
       httpPost.addHeader("Authorization", "Bearer " + this.config.getApiKey());

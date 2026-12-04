@@ -13,14 +13,15 @@ description: "Frontend React/TypeScript conventions: components, Filigran Design
 
 ## TypeScript
 
-- Use auto-generated `api-types.d.ts` — prefer over manual types
-- Migrate `.js`/`.jsx` → `.ts`/`.tsx` when touching files
+- Use auto-generated `api-types.d.ts` — prefer over manual types; what the generator does not cover goes in `api-types-custom.d.ts`
+- **No new `.js` / `.jsx` file under `src`**: write `.ts` / `.tsx` (enforced by `no-restricted-syntax` in `eslint.config.js`). The JavaScript files that still exist are listed in `legacyJsFiles` in `eslint.config.js`. Never add a file to that list: a file renamed to `.ts` / `.tsx` leaves it
+- Migrate `.js`/`.jsx` → `.ts`/`.tsx` when touching files: rename with `git mv` first (a pure rename), then add the types in a separate commit, with no change of logic
 - TypeScript strict mode, annotate API responses with generated types
 - No `any` types, no `@ts-ignore` without explanatory comment
 - Props defined via explicit `interface Props` (not inline); no prop that no call site passes; over 8 props → split the component or use a context
 - Prefer a default export for a module's main component; helpers, constants and hooks modules may use named exports
 - Never export a mutable binding (`export let` / `export var`): export a `const`, or a getter/setter function (enforced by `custom-rules/no-mutable-exports`)
-- No Ramda: write native JavaScript (array methods, spread, optional chaining). Ramda is being removed; the files that still import it are listed in `legacyRamdaFiles` in `eslint.config.js`. Never add a file to that list: a cleaned file leaves it
+- No Ramda: write native JavaScript (array methods, spread, optional chaining). Ramda has been removed: never add the dependency or a `ramda` import back (blocked by `no-restricted-imports`)
 
 ## Design System & Layout
 
@@ -69,6 +70,9 @@ Docs: <https://silver-doodle-mnyv84e.pages.github.io> (machine-readable: `/llms-
 - Zod for validation, React Hook Form for management
 - Atomic form fields: `TextFieldController`, `SelectFieldController`, etc. (they render the library fields — `TextFieldFds` binds `Input` / `Textarea`)
 - Field `name` = JSON property name from API
+- Form values typed with the API `*Input` of `api-types.d.ts`; the schema is `zodImplement<Input>().with({...})`, so the compiler rejects a missing, extra or wrongly typed field, handed to `zodResolver`
+- A schema with translated messages is built in `useMemo` on `t`, so its messages follow the user's language without being rebuilt on every render
+- Fields are the `*FieldController` of `src/components/fields`, which read the form from `FormProvider`
 - A form hosting a `required` library field sets `noValidate` — the library sets the native `required` attribute, and without it the browser blocks submit before the Zod message shows
 - A form in a `Drawer` submits through `handleSubmitWithoutPropagation`
 - Library field labels only (`SelectLabel`, `ComboboxLabel`) — never a MUI `InputLabel` next to a library field. `Select` renders no wrapper: put label + trigger in a column container when the parent is a row/grid

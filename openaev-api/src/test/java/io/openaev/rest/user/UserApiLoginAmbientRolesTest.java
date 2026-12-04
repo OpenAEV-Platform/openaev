@@ -6,9 +6,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import io.openaev.ProductionTablesIntegrationTest;
+import io.openaev.IntegrationTest;
 import io.openaev.config.cache.TenantMembershipCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
@@ -20,8 +19,8 @@ import io.openaev.database.repository.GroupRepository;
 import io.openaev.database.repository.RoleRepository;
 import io.openaev.database.repository.UserRepository;
 import io.openaev.rest.user.form.login.LoginUserInput;
-import io.openaev.service.UserService;
 import io.openaev.service.user_events.UserEventService;
+import io.openaev.utils.AdminSessionTestHelper;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.UserFixture;
 import java.util.List;
@@ -50,7 +49,7 @@ import org.springframework.test.web.servlet.MockMvc;
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @DisplayName("Login response with roles active")
-class UserApiLoginAmbientRolesTest extends ProductionTablesIntegrationTest {
+class UserApiLoginAmbientRolesTest extends IntegrationTest {
 
   /** A capability held only through a role of the default tenant. */
   private static final Capability DEFAULT_TENANT_CAPABILITY = Capability.ACCESS_ASSESSMENT;
@@ -63,7 +62,7 @@ class UserApiLoginAmbientRolesTest extends ProductionTablesIntegrationTest {
   @Autowired private MockMvc mvc;
   @Autowired private TenantIsolationTestHelper tenantHelper;
   @Autowired private TenantScopedTransaction tenantTx;
-  @Autowired private UserService userService;
+  @Autowired private AdminSessionTestHelper adminSession;
   @Autowired private UserRepository userRepository;
   @Autowired private RoleRepository roleRepository;
   @Autowired private GroupRepository groupRepository;
@@ -77,12 +76,11 @@ class UserApiLoginAmbientRolesTest extends ProductionTablesIntegrationTest {
 
   @BeforeAll
   void seed() throws Exception {
-    userService.createAdminSession();
+    adminSession.open();
     try {
       tenantA = tenantHelper.createTenant("login-roles-a").getId();
     } finally {
       SecurityContextHolder.clearContext();
-      TenantContext.clearCurrentTenant();
     }
     member =
         userRepository.save(
@@ -108,7 +106,6 @@ class UserApiLoginAmbientRolesTest extends ProductionTablesIntegrationTest {
           () -> tenantRepository.addUserToTenant(member.getId(), tenantId));
       membershipCache.evict(member.getId(), tenantId);
     }
-    TenantContext.clearCurrentTenant();
   }
 
   @AfterAll
@@ -125,7 +122,6 @@ class UserApiLoginAmbientRolesTest extends ProductionTablesIntegrationTest {
     jdbc.update("DELETE FROM users_tenants WHERE user_id = ?", member.getId());
     jdbc.update("DELETE FROM users WHERE user_id = ?", member.getId());
     tenantHelper.deleteCommittedTenants(tenantA);
-    TenantContext.clearCurrentTenant();
   }
 
   private Group tenantGroup(String tenantId, Capability capability) {

@@ -86,7 +86,7 @@ public class PaloAltoCortexGarbageCollectorService implements Runnable {
         action.setCommandUnix(commandUnix);
         actions.add(action);
       }
-      paloAltoCortexExecutorContextService.executeActions(actions);
+      paloAltoCortexExecutorContextService.dispatchCleanup(actions);
     }
   }
 }

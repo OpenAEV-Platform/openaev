@@ -13,7 +13,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
@@ -27,7 +26,6 @@ import jakarta.persistence.EntityManager;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -118,6 +116,9 @@ public class SessionApiTest extends IntegrationTest {
 
       @Test
       @DisplayName("Can read all specific user active sessions")
+      @WithMockUser(
+          withCapabilities = {Capability.MANAGE_SESSIONS},
+          autoJoinDefaultTenant = true)
       void canReadSpecificUserActiveSessions() throws Exception {
         User me = testUserHolder.get();
         mockMvc
@@ -159,11 +160,14 @@ public class SessionApiTest extends IntegrationTest {
 
       @Test
       @DisplayName("Given no active session, then can not find user sessions to delete")
+      @WithMockUser(
+          withCapabilities = {Capability.MANAGE_SESSIONS},
+          autoJoinDefaultTenant = true)
       void given_noActiveSession_then_canNotFindUserSessionsToDelete() throws Exception {
-        User me = testUserHolder.get();
+        User userWithNoSession = userComposer.forUser(UserFixture.getUser()).persist().get();
         mockMvc
             .perform(
-                delete(SESSION_URI + "/user/" + me.getId())
+                delete(SESSION_URI + "/user/" + userWithNoSession.getId())
                     .contentType(MediaType.APPLICATION_JSON)
                     .with(csrf()))
             .andExpect(status().isNotFound());
@@ -263,15 +267,6 @@ public class SessionApiTest extends IntegrationTest {
       sessionOfTheDefaultTenant = persistSessionFor(userOfTheDefaultTenant);
       entityManager.flush();
       entityManager.clear();
-      // The ambient tenant falls back to the default one: a site reading it sees the default
-      // tenant's users, the request's scope names tenant B only.
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
-    }
-
-    @AfterEach
-    void clearAmbientTenant() {
-      TenantContext.clearCurrentTenant();
     }
 
     @ParameterizedTest(name = "{0} route")

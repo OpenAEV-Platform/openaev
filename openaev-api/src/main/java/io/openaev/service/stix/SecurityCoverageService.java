@@ -14,8 +14,8 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.aop.lock.Lock;
 import io.openaev.aop.lock.LockResourceType;
 import io.openaev.config.OpenAEVConfig;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
+import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.ScenarioRepository;
 import io.openaev.database.repository.SecurityCoverageRepository;
@@ -100,6 +100,9 @@ public class SecurityCoverageService {
    * @param bundle the full bundle, also containing the security coverage SDO
    * @param ctx the scope of this transaction, and the sole source of the tenant every row written
    *     here is attributed to
+   * @param caller the user who submitted the bundle, recorded as author of a new scenario and as
+   *     scheduler when the coverage sets a recurrence; never read from the security context, which
+   *     a background worker lacks
    * @throws ParsingException if the STIX bundle is malformed
    * @throws BundleValidationError if the STIX bundle is obsolete or already stored
    * @throws ConnectorError there was an issue communicating with the connector
@@ -108,7 +111,11 @@ public class SecurityCoverageService {
   @Lock(type = LockResourceType.SECURITY_COVERAGE, key = "#securityCoverageStixId")
   @Transactional
   public Scenario handleSecurityCoverageProcessing(
-      TxCtx ctx, String securityCoverageStixId, ObjectBase securityCoverageObj, Bundle bundle)
+      TxCtx ctx,
+      String securityCoverageStixId,
+      ObjectBase securityCoverageObj,
+      Bundle bundle,
+      User caller)
       throws ParsingException, BundleValidationError, ConnectorError, IOException {
     // The transaction's scope and the tenant of the rows written here are one value; taking both
     // from the caller let them disagree, and the coverage row would then be inserted for one tenant
@@ -130,36 +137,23 @@ public class SecurityCoverageService {
                       + " security_coverages.tenant_id is NOT NULL. The caller must resolve a"
                       + " single tenant for this bundle.");
         };
-    // The scenario takes its coverage's tenant explicitly. TenantBaseListener stamps a row written
-    // with no tenant from TenantContext, which TenantInterceptor sets only on the
-    // /api/tenants/{tenantId}/ route: the resolved tenant is set on TenantContext for this
-    // transaction, so a row of the bundle written with no tenant takes it on both routes. Removing
-    // the bridge belongs to the v1 exit.
-    String previousTenant =
-        TenantContext.hasCurrentTenant() ? TenantContext.getCurrentTenant() : null;
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      // Telemetry: one CTI security coverage bundle processed (attempts semantics).
-      resultsMetricCollector.recordSecurityCoverageProcessed();
-      String bundleHash = md5Hex(bundle.toStix(objectMapper).toString());
+    // Every row of the bundle names this tenant. The request's entity events take it too: on the
+    // non-prefixed route the thread's tenant is the default one.
+    BaseEvent.attributeRequestEventsTo(tenantId, Base.class);
+    // Telemetry: one CTI security coverage bundle processed (attempts semantics).
+    resultsMetricCollector.recordSecurityCoverageProcessed();
+    String bundleHash = md5Hex(bundle.toStix(objectMapper).toString());
 
-      SecurityCoverage securityCoverage =
-          buildSecurityCoverageFromStix(
-              securityCoverageObj, bundle, securityCoverageStixId, bundleHash, tenantId);
-      Scenario scenario = buildScenarioFromSecurityCoverage(ctx, securityCoverage);
-      // Telemetry: a scenario was generated from the coverage.
-      resultsMetricCollector.recordCoverageScenarioGenerated();
+    SecurityCoverage securityCoverage =
+        buildSecurityCoverageFromStix(
+            securityCoverageObj, bundle, securityCoverageStixId, bundleHash, tenantId);
+    Scenario scenario = buildScenarioFromSecurityCoverage(ctx, securityCoverage, caller);
+    // Telemetry: a scenario was generated from the coverage.
+    resultsMetricCollector.recordCoverageScenarioGenerated();
 
-      // FIXME: extract this behaviour into an async worker
-      pushSecurityCoverageBundleWithExternalURI(scenario);
-      return scenario;
-    } finally {
-      if (previousTenant == null) {
-        TenantContext.clearCurrentTenant();
-      } else {
-        TenantContext.setCurrentTenant(previousTenant);
-      }
-    }
+    // FIXME: extract this behaviour into an async worker
+    pushSecurityCoverageBundleWithExternalURI(scenario);
+    return scenario;
   }
 
   /**
@@ -395,10 +389,12 @@ public class SecurityCoverageService {
    * delegating to the {@code securityCoverageInjectService}.
    *
    * @param securityCoverage the source coverage
+   * @param caller the user who submitted the bundle: author of a new scenario, and its scheduler
    * @return the created or updated {@link Scenario}
    */
-  public Scenario buildScenarioFromSecurityCoverage(TxCtx ctx, SecurityCoverage securityCoverage) {
-    Scenario scenario = updateOrCreateScenarioFromSecurityCoverage(ctx, securityCoverage);
+  public Scenario buildScenarioFromSecurityCoverage(
+      TxCtx ctx, SecurityCoverage securityCoverage, User caller) {
+    Scenario scenario = updateOrCreateScenarioFromSecurityCoverage(ctx, securityCoverage, caller);
     securityCoverage.setScenario(scenario);
     Set<Inject> injects =
         securityCoverageInjectService.createdInjectsForScenarioAndSecurityCoverage(
@@ -460,34 +456,38 @@ public class SecurityCoverageService {
    * associated with the coverage.
    *
    * @param securityCoverage the {@link SecurityCoverage}
+   * @param caller the user who submitted the bundle: author of a new scenario, and its scheduler
    * @return the updated or newly created {@link Scenario}
    */
   public Scenario updateOrCreateScenarioFromSecurityCoverage(
-      TxCtx ctx, SecurityCoverage securityCoverage) {
+      TxCtx ctx, SecurityCoverage securityCoverage, User caller) {
     if (securityCoverage.getScenario() != null) {
       return scenarioRepository
           .findById(securityCoverage.getScenario().getId())
-          .map(existing -> updateScenarioFromSecurityCoverage(ctx, existing, securityCoverage))
-          .orElseGet(() -> createAndInitializeScenario(ctx, securityCoverage));
+          .map(
+              existing ->
+                  updateScenarioFromSecurityCoverage(ctx, existing, securityCoverage, caller))
+          .orElseGet(() -> createAndInitializeScenario(ctx, securityCoverage, caller));
     }
-    return createAndInitializeScenario(ctx, securityCoverage);
+    return createAndInitializeScenario(ctx, securityCoverage, caller);
   }
 
-  private Scenario createAndInitializeScenario(TxCtx ctx, SecurityCoverage securityCoverage) {
+  private Scenario createAndInitializeScenario(
+      TxCtx ctx, SecurityCoverage securityCoverage, User caller) {
     Scenario scenario = new Scenario();
     scenario.setTenant(securityCoverage.getTenant());
-    updatePropertiesFromSecurityCoverage(ctx, scenario, securityCoverage);
-    return scenarioService.createScenario(scenario);
+    updatePropertiesFromSecurityCoverage(ctx, scenario, securityCoverage, caller);
+    return scenarioService.createScenario(scenario, caller);
   }
 
   private Scenario updateScenarioFromSecurityCoverage(
-      TxCtx ctx, Scenario scenario, SecurityCoverage securityCoverage) {
-    updatePropertiesFromSecurityCoverage(ctx, scenario, securityCoverage);
+      TxCtx ctx, Scenario scenario, SecurityCoverage securityCoverage, User caller) {
+    updatePropertiesFromSecurityCoverage(ctx, scenario, securityCoverage, caller);
     return scenarioService.updateScenario(scenario);
   }
 
   private void updatePropertiesFromSecurityCoverage(
-      TxCtx ctx, Scenario scenario, SecurityCoverage sa) {
+      TxCtx ctx, Scenario scenario, SecurityCoverage sa, User caller) {
     scenario.setSecurityCoverage(sa);
     scenario.setName(sa.getName());
     scenario.setDescription(sa.getDescription());
@@ -496,7 +496,7 @@ public class SecurityCoverageService {
     scenario.setMainFocus(Scenario.MAIN_FOCUS_INCIDENT_RESPONSE);
     scenario.setExternalUrl(sa.getExternalUrl());
     scenario.setCategory(ATTACK_SCENARIO);
-    setRecurrence(scenario, sa);
+    setRecurrence(scenario, sa, caller);
     scenario.setTags(
         tagService.findOrCreateTagsFromNames(
             ctx,
@@ -507,12 +507,10 @@ public class SecurityCoverageService {
 
   /**
    * Set recurrence for the scenario coming from OpenCTI. The scenario will start immediately after
-   * the save
-   *
-   * @param scenario
-   * @param securityCoverage
+   * the save. {@code caller}, the OpenCTI connector's service account, is recorded as scheduler:
+   * its clearance is the one the scheduled simulations run with.
    */
-  private void setRecurrence(Scenario scenario, SecurityCoverage securityCoverage) {
+  private void setRecurrence(Scenario scenario, SecurityCoverage securityCoverage, User caller) {
     if (scenario.getRecurrence() == null) {
       // schedule first start in 2 minutes
       // so that it is picked up soon after setting it up
@@ -525,6 +523,7 @@ public class SecurityCoverageService {
       if (!StringUtils.isBlank(securityCoverage.getScheduling())) {
         scenario.setRecurrenceStart(start);
         scenario.setRecurrence(securityCoverage.getScheduling());
+        scenario.setScheduledBy(caller);
         if (!StringUtils.isBlank(securityCoverage.getDuration())) {
           scenario.setRecurrenceEnd(
               TimeUtils.incrementInstant(
@@ -542,9 +541,12 @@ public class SecurityCoverageService {
    * also pushes bundles to OpenCTI over HTTP): holding a pooled JDBC connection across external
    * network calls exhausted the Hikari pool in production. Jobs may arrive detached, so the
    * simulation is re-read within this transaction before navigating its lazy associations.
+   *
+   * @param ctx the scope the simulations of the send jobs are read in
    */
   @Transactional(readOnly = true)
-  public Bundle createBundleFromSendJobs(List<SecurityCoverageSendJob> securityCoverageSendJobs)
+  public Bundle createBundleFromSendJobs(
+      TxCtx ctx, List<SecurityCoverageSendJob> securityCoverageSendJobs)
       throws ParsingException, JsonProcessingException {
     List<ObjectBase> objects = new ArrayList<>();
     for (SecurityCoverageSendJob securityCoverageSendJob : securityCoverageSendJobs) {
@@ -554,7 +556,7 @@ public class SecurityCoverageService {
       // Re-attach: the job entity may come from a closed session (the scheduler loads jobs
       // outside a transaction). Lazy navigation on a detached Exercise would throw.
       Exercise simulation =
-          exerciseService.exercise(securityCoverageSendJob.getSimulation().getId());
+          exerciseService.exercise(ctx, securityCoverageSendJob.getSimulation().getId());
       if (simulation.getSecurityCoverage() == null) {
         continue;
       }

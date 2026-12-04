@@ -23,9 +23,12 @@ public class TagHelper {
                     team.getUsers().stream()
                         .flatMap(
                             user ->
-                                user.getOrganization() == null
+                                user.organizationOfTenant(exercise.getTenant().getId()) == null
                                     ? null
-                                    : user.getOrganization().getTags().stream()
+                                    : user
+                                        .organizationOfTenant(exercise.getTenant().getId())
+                                        .getTags()
+                                        .stream()
                                         .filter(Objects::nonNull)))
             .toList());
     tags.addAll(
@@ -63,9 +66,12 @@ public class TagHelper {
                     team.getUsers().stream()
                         .flatMap(
                             user ->
-                                user.getOrganization() == null
+                                user.organizationOfTenant(scenario.getTenant().getId()) == null
                                     ? null
-                                    : user.getOrganization().getTags().stream()
+                                    : user
+                                        .organizationOfTenant(scenario.getTenant().getId())
+                                        .getTags()
+                                        .stream()
                                         .filter(Objects::nonNull)))
             .toList());
     tags.addAll(
@@ -110,9 +116,14 @@ public class TagHelper {
                     team.getUsers().stream()
                         .flatMap(
                             user ->
-                                user.getOrganization() == null
+                                user.organizationOfTenant(injects.getFirst().getTenant().getId())
+                                        == null
                                     ? null
-                                    : user.getOrganization().getTags().stream()
+                                    : user
+                                        .organizationOfTenant(
+                                            injects.getFirst().getTenant().getId())
+                                        .getTags()
+                                        .stream()
                                         .filter(Objects::nonNull)))
             .toList());
     tags.addAll(

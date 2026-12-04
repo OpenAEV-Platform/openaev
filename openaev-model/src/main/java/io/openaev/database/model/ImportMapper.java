@@ -21,7 +21,7 @@ import org.hibernate.annotations.UuidGenerator;
 @Entity
 @Table(name = "import_mappers")
 @EntityListeners(ModelBaseListener.class)
-// import_mappers is fully on v2 (inspector + can_access_tenant); no v1 @Filter (PR #6255).
+// import_mappers is scoped by the statement inspector (can_access_tenant).
 public class ImportMapper implements TenantBase {
 
   @Id

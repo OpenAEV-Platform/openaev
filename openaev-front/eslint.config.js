@@ -15,44 +15,7 @@ checkNodeVersion();
 // imported once the version is checked: an older Node fails to load its TypeScript sources
 const { default: customRules } = await import('eslint-plugin-custom-rules');
 
-// Ramda is being removed, one pull request per family of functions. Files that still import it are
-// listed here: a pull request that cleans a file removes it from the list, so no new import comes in.
-const legacyRamdaFiles = [
-  'src/admin/components/common/injects/InjectDistributionByTeam.tsx',
-  'src/admin/components/common/injects/InjectDistributionByType.tsx',
-  'src/admin/components/integrations/injectors/injector_contracts/CreateInjectorContract.jsx',
-  'src/admin/components/settings/attack_patterns/CreateAttackPattern.jsx',
-  'src/admin/components/settings/groups/tenant_groups/GroupPopover.jsx',
-  'src/admin/components/settings/tags/CreateTag.jsx',
-  'src/admin/components/settings/tags/TagPopover.jsx',
-  'src/admin/components/simulations/simulation/injects/QuickInject.jsx',
-  'src/admin/components/simulations/simulation/logs/LogPopover.jsx',
-  'src/admin/components/simulations/simulation/mails/MailDistributionByInject.tsx',
-  'src/admin/components/simulations/simulation/mails/MailDistributionByPlayer.tsx',
-  'src/admin/components/simulations/simulation/mails/MailDistributionByTeam.tsx',
-  'src/admin/components/simulations/simulation/mails/MailDistributionOverTimeChart.tsx',
-  'src/admin/components/simulations/simulation/mails/MailDistributionOverTimeLine.tsx',
-  'src/admin/components/simulations/simulation/overview/DistributionUtils.ts',
-  'src/admin/components/simulations/simulation/overview/ExerciseDistributionScoreByTeamInPercentage.tsx',
-  'src/admin/components/simulations/simulation/overview/ExerciseDistributionScoreOverTimeByInjectorContract.tsx',
-  'src/admin/components/simulations/simulation/overview/ExerciseDistributionScoreOverTimeByTeam.tsx',
-  'src/admin/components/simulations/simulation/overview/ExerciseDistributionScoreOverTimeByTeamInPercentage.tsx',
-  'src/admin/components/simulations/simulation/validation/Validations.jsx',
-  'src/admin/components/teams/organizations/OrganizationPopover.jsx',
-  'src/admin/components/teams/utils.ts',
-  'src/components/CountryField.jsx',
-  'src/components/ItemBoolean.jsx',
-  'src/components/ItemNumberDifference.jsx',
-  'src/components/KillChainPhaseField.jsx',
-  'src/components/OldAttackPatternField.jsx',
-  'src/components/OrganizationField.jsx',
-  'src/components/TagField.jsx',
-  'src/store.ts',
-  'src/utils/Action.ts',
-  'src/utils/BrowserLanguage.ts',
-];
-
-const restrictedImports = ({ allowRamda, extraPaths = [] }) => [
+const restrictedImports = ({ extraPaths = [] } = {}) => [
   'error', {
     patterns: [
       {
@@ -69,15 +32,103 @@ const restrictedImports = ({ allowRamda, extraPaths = [] }) => [
         importNames: ['*'],
         message: 'Do not use `import * as React from \'react\'`. Use `import {...} from \'react\'` instead.',
       },
-      ...(allowRamda
-        ? []
-        : [{
-            name: 'ramda',
-            message: 'Ramda is being removed: use native JavaScript instead.',
-          }]),
+      {
+        name: 'ramda',
+        message: 'Ramda is being removed: use native JavaScript instead.',
+      },
       ...extraPaths,
     ],
   },
+];
+
+// The code is moving from JavaScript to TypeScript, one pull request per folder. The `.js` and `.jsx`
+// files that still exist under `src` are listed here: a pull request that renames a file to `.ts` or
+// `.tsx` removes it from the list, so no new JavaScript file comes in. Never add a file to this list.
+const legacyJsFiles = [
+  'src/actions/AskAI.js',
+  'src/actions/Collector.js',
+  'src/actions/Comcheck.js',
+  'src/actions/Communication.js',
+  'src/actions/Evaluation.js',
+  'src/actions/Grant.js',
+  'src/actions/Group.js',
+  'src/actions/KillChainPhase.js',
+  'src/actions/Lessons.js',
+  'src/actions/Log.js',
+  'src/actions/Objective.js',
+  'src/actions/Organization.js',
+  'src/actions/Schema.js',
+  'src/actions/channels/article-action.js',
+  'src/actions/channels/channel-action.js',
+  'src/actions/users/User.js',
+  'src/admin/components/common/injects/InjectorContract.jsx',
+  'src/admin/components/components/channels/ChannelIcon.jsx',
+  'src/admin/components/components/documents/Documents.jsx',
+  'src/admin/components/integrations/injectors/InjectorContracts.jsx',
+  'src/admin/components/integrations/injectors/InjectorHeader.jsx',
+  'src/admin/components/integrations/injectors/injector_contracts/CreateInjectorContract.jsx',
+  'src/admin/components/integrations/injectors/injector_contracts/InjectorContractCustomForm.jsx',
+  'src/admin/components/integrations/injectors/injector_contracts/InjectorContractPopover.jsx',
+  'src/admin/components/profile/Index.jsx',
+  'src/admin/components/profile/PasswordForm.jsx',
+  'src/admin/components/profile/ProfileForm.jsx',
+  'src/admin/components/settings/attack_patterns/AttackPatternForm.jsx',
+  'src/admin/components/settings/attack_patterns/AttackPatternPopover.jsx',
+  'src/admin/components/settings/attack_patterns/AttackPatterns.jsx',
+  'src/admin/components/settings/attack_patterns/CreateAttackPattern.jsx',
+  'src/admin/components/settings/groups/Groups.jsx',
+  'src/admin/components/settings/groups/tenant_groups/GroupPopover.jsx',
+  'src/admin/components/settings/tags/CreateTag.jsx',
+  'src/admin/components/settings/tags/TagForm.jsx',
+  'src/admin/components/settings/tags/TagPopover.jsx',
+  'src/admin/components/settings/tags/Tags.jsx',
+  'src/admin/components/simulations/simulation/chat/Chat.jsx',
+  'src/admin/components/simulations/simulation/injects/QuickInject.jsx',
+  'src/admin/components/simulations/simulation/logs/LogForm.jsx',
+  'src/admin/components/simulations/simulation/logs/LogPopover.jsx',
+  'src/admin/components/simulations/simulation/logs/Logs.jsx',
+  'src/admin/components/simulations/simulation/mails/Communication.jsx',
+  'src/admin/components/simulations/simulation/mails/CommunicationForm.jsx',
+  'src/admin/components/simulations/simulation/mails/Mails.jsx',
+  'src/admin/components/simulations/simulation/validation/Validations.jsx',
+  'src/admin/components/teams/organizations/OrganizationForm.jsx',
+  'src/admin/components/teams/organizations/OrganizationPopover.jsx',
+  'src/components/Autocomplete.jsx',
+  'src/components/CheckboxField.jsx',
+  'src/components/CountryField.jsx',
+  'src/components/CustomTooltip.jsx',
+  'src/components/DeprecatedColorPickerField.jsx',
+  'src/components/Empty.jsx',
+  'src/components/FileField.jsx',
+  'src/components/ItemBoolean.jsx',
+  'src/components/ItemNumberDifference.jsx',
+  'src/components/ItemTags.jsx',
+  'src/components/KillChainPhaseField.jsx',
+  'src/components/Message.jsx',
+  'src/components/OldAttackPatternField.jsx',
+  'src/components/OrganizationField.jsx',
+  'src/components/TagField.jsx',
+  'src/components/TruncatedText.jsx',
+  'src/components/common/Accordion.jsx',
+  'src/components/fields/OldRichTextField.jsx',
+  'src/components/fields/OldSelectField.jsx',
+  'src/components/fields/OldSwitchField.jsx',
+  'src/components/fields/OldTextField.jsx',
+  'src/components/fields/SelectField.jsx',
+  'src/components/fields/SimpleRichTextField.jsx',
+  'src/components/fields/SliderField.jsx',
+  'src/public/components/channels/Channel.jsx',
+  'src/public/components/channels/ChannelMicroblogging.jsx',
+  'src/public/components/channels/ChannelNewspaper.jsx',
+  'src/public/components/channels/ChannelPlayer.jsx',
+  'src/public/components/channels/ChannelPreview.jsx',
+  'src/public/components/channels/ChannelTvChannel.jsx',
+  'src/public/components/comcheck/Comcheck.jsx',
+  'src/public/components/lessons/LessonsPlayer.jsx',
+  'src/public/components/lessons/LessonsPreview.jsx',
+  'src/public/components/login/Reset.jsx',
+  'src/reducers/App.js',
+  'src/utils/SortingFiltering.jsx',
 ];
 
 export default [
@@ -183,7 +234,7 @@ export default [
           ignoreTemplateLiterals: true,
         },
       ],
-      'no-restricted-imports': restrictedImports({ allowRamda: false }),
+      'no-restricted-imports': restrictedImports(),
     },
     files: ['**/*.js', '**/*.ts', '**/*.jsx', '**/*.tsx'],
     languageOptions: {
@@ -194,12 +245,6 @@ export default [
         process: true,
       },
     },
-  },
-
-  // files that still import Ramda (a later config replaces the rule's options, it does not merge them)
-  {
-    files: legacyRamdaFiles,
-    rules: { 'no-restricted-imports': restrictedImports({ allowRamda: true }) },
   },
 
   // unit tests config
@@ -230,13 +275,28 @@ export default [
     files: ['tests_e2e/tests/**/*'],
     rules: {
       'no-restricted-imports': restrictedImports({
-        allowRamda: false,
         extraPaths: [{
           name: '@playwright/test',
           importNames: ['test'],
           message: 'Import `test` from tests_e2e/fixtures: its persona fixture logs the test in (admin by default).',
         }],
       }),
+    },
+  },
+
+  // no new JavaScript file under `src`: a later config replaces the rule's options, it does not merge them,
+  // and no other config sets `no-restricted-syntax`, so this one stands for every file it matches
+  {
+    files: ['src/**/*.js', 'src/**/*.jsx'],
+    ignores: legacyJsFiles,
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'Program',
+          message: 'New JavaScript files are not allowed in src: write the file in TypeScript (.ts or .tsx).',
+        },
+      ],
     },
   },
 

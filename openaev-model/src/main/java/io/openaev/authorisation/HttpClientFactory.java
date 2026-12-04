@@ -3,7 +3,6 @@ package io.openaev.authorisation;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.X509TrustManager;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.hc.client5.http.config.ConnectionConfig;
 import org.apache.hc.client5.http.config.TlsConfig;
@@ -15,18 +14,41 @@ import org.apache.hc.client5.http.io.HttpClientConnectionManager;
 import org.apache.hc.client5.http.ssl.ClientTlsStrategyBuilder;
 import org.apache.hc.client5.http.ssl.TlsSocketStrategy;
 import org.apache.hc.core5.util.Timeout;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 @Service
 @Slf4j
-@RequiredArgsConstructor
 public class HttpClientFactory {
 
+  /**
+   * Bounds of a client built without explicit ones: the TCP connect and the TLS handshake, then the
+   * wait for each read of the response. A request's own response timeout replaces the read bound
+   * for that request (the XTM One chat stream sets 40 minutes).
+   */
+  static final Timeout DEFAULT_CONNECT_TIMEOUT = Timeout.ofSeconds(10);
+
+  static final Timeout DEFAULT_READ_TIMEOUT = Timeout.ofMinutes(5);
+
   private final X509TrustManager trustManager;
+  private final Timeout defaultConnectTimeout;
+  private final Timeout defaultReadTimeout;
+
+  @Autowired
+  public HttpClientFactory(X509TrustManager trustManager) {
+    this(trustManager, DEFAULT_CONNECT_TIMEOUT, DEFAULT_READ_TIMEOUT);
+  }
+
+  HttpClientFactory(
+      X509TrustManager trustManager, Timeout defaultConnectTimeout, Timeout defaultReadTimeout) {
+    this.trustManager = trustManager;
+    this.defaultConnectTimeout = defaultConnectTimeout;
+    this.defaultReadTimeout = defaultReadTimeout;
+  }
 
   /** Create default httpClient for all the app with extra trusted certs */
   private CloseableHttpClient httpClientBuilder(
-      boolean disableAutomaticRetries, Timeout connectionTimeout) {
+      boolean disableAutomaticRetries, Timeout connectTimeout, Timeout readTimeout) {
     HttpClientBuilder custom = HttpClients.custom();
     if (disableAutomaticRetries) {
       custom.disableAutomaticRetries();
@@ -36,38 +58,37 @@ public class HttpClientFactory {
       sslContext.init(null, new TrustManager[] {trustManager}, null);
       TlsSocketStrategy tlsStrategy =
           ClientTlsStrategyBuilder.create().setSslContext(sslContext).buildClassic();
-      return custom.setConnectionManager(connectionManager(tlsStrategy, connectionTimeout)).build();
+      return custom
+          .setConnectionManager(connectionManager(tlsStrategy, connectTimeout, readTimeout))
+          .build();
     } catch (Exception e) {
       log.error("Unable to load the custom ssl context", e);
-      if (connectionTimeout != null) {
-        custom.setConnectionManager(connectionManager(null, connectionTimeout));
-      }
-      return custom.build();
+      return custom
+          .setConnectionManager(connectionManager(null, connectTimeout, readTimeout))
+          .build();
     }
   }
 
   private static HttpClientConnectionManager connectionManager(
-      TlsSocketStrategy tlsStrategy, Timeout connectionTimeout) {
+      TlsSocketStrategy tlsStrategy, Timeout connectTimeout, Timeout readTimeout) {
     PoolingHttpClientConnectionManagerBuilder builder =
         PoolingHttpClientConnectionManagerBuilder.create();
     if (tlsStrategy != null) {
       builder.setTlsSocketStrategy(tlsStrategy);
     }
-    if (connectionTimeout != null) {
-      builder
-          .setDefaultConnectionConfig(
-              ConnectionConfig.custom()
-                  .setConnectTimeout(connectionTimeout)
-                  .setSocketTimeout(connectionTimeout)
-                  .build())
-          .setDefaultTlsConfig(TlsConfig.custom().setHandshakeTimeout(connectionTimeout).build());
-    }
-    return builder.build();
+    return builder
+        .setDefaultConnectionConfig(
+            ConnectionConfig.custom()
+                .setConnectTimeout(connectTimeout)
+                .setSocketTimeout(readTimeout)
+                .build())
+        .setDefaultTlsConfig(TlsConfig.custom().setHandshakeTimeout(connectTimeout).build())
+        .build();
   }
 
   /** Create default httpClient for all the app with extra trusted certs */
   public CloseableHttpClient httpClientCustom() {
-    return httpClientBuilder(false, null);
+    return httpClientBuilder(false, defaultConnectTimeout, defaultReadTimeout);
   }
 
   /**
@@ -76,15 +97,22 @@ public class HttpClientFactory {
    * synchronous calls appear stuck for hours.
    */
   public CloseableHttpClient httpClientNoRetry() {
-    return httpClientBuilder(true, null);
+    return httpClientBuilder(true, defaultConnectTimeout, defaultReadTimeout);
   }
 
   /**
-   * {@link #httpClientNoRetry()} whose connection is bounded too: the TCP connect, the TLS
-   * handshake and every socket read give up after {@code connectionTimeout}, where the client
-   * otherwise waits minutes on an unreachable host.
+   * {@link #httpClientNoRetry()} with its own bound instead of the default ones: the TCP connect,
+   * the TLS handshake and every socket read give up after {@code connectionTimeout}.
    */
   public CloseableHttpClient httpClientNoRetry(Timeout connectionTimeout) {
-    return httpClientBuilder(true, connectionTimeout);
+    return httpClientBuilder(true, connectionTimeout, connectionTimeout);
+  }
+
+  /**
+   * Like {@link #httpClientNoRetry(Timeout)}, but gives up sooner on connecting than on reading: a
+   * host that does not answer fails fast.
+   */
+  public CloseableHttpClient httpClientNoRetry(Timeout connectTimeout, Timeout readTimeout) {
+    return httpClientBuilder(true, connectTimeout, readTimeout);
   }
 }

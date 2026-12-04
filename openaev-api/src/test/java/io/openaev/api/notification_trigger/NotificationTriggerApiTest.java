@@ -64,9 +64,9 @@ public class NotificationTriggerApiTest extends IntegrationTest {
     notificationTriggerRepository.deleteAll();
   }
 
-  // Explicit tenant rather than TenantContext: notifiers is v2-active, so the built-ins are
-  // provisioned and read for a named tenant, inside that tenant's scope. The test method itself
-  // holds no transaction, so a read outside the runner would see no row.
+  // Explicit tenant: notifiers is v2-active, so the built-ins are provisioned and read for a named
+  // tenant, inside that tenant's scope. The test method itself holds no transaction, so a read
+  // outside the runner would see no row.
   private String uiNotifierId() {
     return tenantScopedJobRunner.supplyInTenant(
         Tenant.DEFAULT_TENANT_UUID,
@@ -287,7 +287,7 @@ public class NotificationTriggerApiTest extends IntegrationTest {
     otherTrigger.setWatchedResourceType(ResourceType.SCENARIO);
     otherTrigger.setEventTypes(List.of(NotificationTriggerEventType.CREATE));
     otherTrigger.setOwner(otherUser);
-    // Attributed explicitly: TenantBaseListener no longer stamps notification_triggers, and the
+    // Attributed explicitly: nothing stamps notification_triggers, and the
     // mock user of this test belongs to the default tenant (autoJoinDefaultTenant).
     otherTrigger.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     String otherTriggerId = notificationTriggerRepository.save(otherTrigger).getId();

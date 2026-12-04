@@ -3,8 +3,7 @@ package io.openaev.helper;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
 
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Agent;
@@ -14,6 +13,7 @@ import io.openaev.database.model.ExecutionStatus;
 import io.openaev.database.model.InjectStatus;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.UserRepository;
+import io.openaev.database.model.Tenant;
 import io.openaev.execution.ExecutableInject;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.AgentFixture;
@@ -51,7 +51,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 @WithMockUser(isAdmin = true)
 @TestInstance(PER_CLASS)
 @DisplayName("Inject to run reloaded in its own tenant")
-class InjectHelperTenantReloadTest extends ProductionTablesIntegrationTest {
+class InjectHelperTenantReloadTest extends IntegrationTest {
 
   private record Seeded(String injectId, String endpointId, String agentId) {}
 
@@ -106,7 +106,8 @@ class InjectHelperTenantReloadTest extends ProductionTablesIntegrationTest {
     void given_endpointWithAgentOfAnotherTenant_should_reloadWithOwnAgentOnly() {
       // Arrange
       Seeded seeded = seedAtomicTesting(ExecutionStatus.QUEUING);
-      String foreignAgentId = inTenant(otherTenantId, () -> addInactiveAgent(seeded.endpointId()));
+      String foreignAgentId =
+          inTenant(otherTenantId, () -> addInactiveAgent(seeded.endpointId(), otherTenantId));
 
       // Act
       List<InjectToRun> polled = injectHelper.getInjectsToRun();
@@ -176,13 +177,19 @@ class InjectHelperTenantReloadTest extends ProductionTablesIntegrationTest {
         () -> {
           InjectStatus status = new InjectStatus();
           status.setName(statusName);
-          AgentComposer.Composer agent =
-              agentComposer.forAgent(AgentFixture.createDefaultAgentService());
+          Tenant owner = new Tenant(injectTenantId);
+          Agent agentEntity = AgentFixture.createDefaultAgentService();
+          agentEntity.setTenant(owner);
+          AgentComposer.Composer agent = agentComposer.forAgent(agentEntity);
           EndpointComposer.Composer endpoint =
-              endpointComposer.forEndpoint(EndpointFixture.createEndpoint()).withAgent(agent);
+              endpointComposer
+                  .forEndpoint(EndpointFixture.createEndpoint())
+                  .withTenant(owner)
+                  .withAgent(agent);
           InjectComposer.Composer inject =
               injectComposer
                   .forInject(InjectFixture.getDefaultInject())
+                  .withTenant(owner)
                   .withInjectStatus(injectStatusComposer.forInjectStatus(status))
                   .withEndpoint(endpoint)
                   .persist();
@@ -220,8 +227,9 @@ class InjectHelperTenantReloadTest extends ProductionTablesIntegrationTest {
         firstName, "Player", firstName.toLowerCase() + "-" + UUID.randomUUID() + "@test.invalid");
   }
 
-  private String addInactiveAgent(String endpointId) {
+  private String addInactiveAgent(String endpointId, String tenantId) {
     Agent agent = AgentFixture.createInactiveAgent();
+    agent.setTenant(new Tenant(tenantId));
     agent.setAsset(entityManager.getReference(Asset.class, endpointId));
     // persist, not save: a merge would read the endpoint, which this tenant cannot see
     entityManager.persist(agent);
@@ -237,11 +245,6 @@ class InjectHelperTenantReloadTest extends ProductionTablesIntegrationTest {
   }
 
   private <T> T inTenant(String tenantId, Supplier<T> work) {
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      return tenantTx.execute(TxCtx.forTenant(tenantId), work);
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    return tenantTx.execute(TxCtx.forTenant(tenantId), work);
   }
 }

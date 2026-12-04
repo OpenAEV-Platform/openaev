@@ -9,8 +9,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Document;
 import io.openaev.database.model.Payload;
@@ -33,7 +32,6 @@ import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -59,7 +57,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 @WithMockUser(isAdmin = true)
 @DisplayName("A Document-type payload argument resolves its default value in the payload's tenant")
-class PayloadArgumentDocumentLinkTenantTest extends ProductionTablesIntegrationTest {
+class PayloadArgumentDocumentLinkTenantTest extends IntegrationTest {
 
   private static final String TENANT_HEADER = "X-Tenant-Ids";
   private static final String ARGUMENT_KEY = "file";
@@ -88,13 +86,6 @@ class PayloadArgumentDocumentLinkTenantTest extends ProductionTablesIntegrationT
 
     documentInOther = saveDocument(otherTenant);
     documentInDefault = saveDocument(Tenant.DEFAULT_TENANT_UUID);
-
-    TenantContext.clearCurrentTenant();
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -253,10 +244,7 @@ class PayloadArgumentDocumentLinkTenantTest extends ProductionTablesIntegrationT
     return documentRepository.save(document).getId();
   }
 
-  /**
-   * Each seeded row carries the tenant the scenario relies on, then the ambient tenant is reset to
-   * the default one the request thread of the header route carries.
-   */
+  /** Each seeded row carries the tenant the scenario relies on. */
   private void armRequest() {
     assertThat(
             column(
@@ -264,7 +252,5 @@ class PayloadArgumentDocumentLinkTenantTest extends ProductionTablesIntegrationT
                 "SELECT tenant_id FROM documents WHERE document_id = ?",
                 documentInOther))
         .containsExactly(otherTenant);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 }

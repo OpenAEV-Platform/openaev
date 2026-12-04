@@ -11,10 +11,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import com.jayway.jsonpath.JsonPath;
-import io.openaev.ProductionTablesIntegrationTest;
+import io.openaev.IntegrationTest;
 import io.openaev.architecture.CoversTenantIsolation;
 import io.openaev.config.TenantUriUtils;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Tenant;
 import io.openaev.integration.impl.injectors.manual.ManualInjectorIntegrationFactory;
@@ -46,15 +45,15 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  * succeed.
  *
  * <p>The caller is a non-admin member of tenant A with {@code ACCESS_THREAT_ARSENALS} through a
- * group of A. On the non-prefixed route the access gate also reads the caller's rights in the
- * ambient tenant, the default one, so that route gives the caller a membership of the default
- * tenant and the same capability through a default-tenant group. Deliberately NOT
- * {@code @Transactional}: each HTTP call runs in its own transaction with its own tenant scope.
+ * group of A. On the non-prefixed route the caller is also given a membership of the default
+ * tenant, the one the fixtures stamp, and the same capability through a default-tenant group.
+ * Deliberately NOT {@code @Transactional}: each HTTP call runs in its own transaction with its own
+ * tenant scope.
  */
 @DisplayName("A caller of one tenant and a contract held by another tenant")
 @CoversTenantIsolation("injectors_contracts")
 @WithMockUser
-class InjectorContractCrossTenantRefusalTest extends ProductionTablesIntegrationTest {
+class InjectorContractCrossTenantRefusalTest extends IntegrationTest {
 
   private static final String LABEL_PREFIX = "refusal-copy-";
 
@@ -74,7 +73,7 @@ class InjectorContractCrossTenantRefusalTest extends ProductionTablesIntegration
 
   /** How the request names tenant A. */
   enum Route {
-    /** The non-prefixed route with {@code X-Tenant-Ids: A}: the ambient tenant is the default. */
+    /** The non-prefixed route with {@code X-Tenant-Ids: A}: the scope is the header's tenant. */
     HEADER,
     /** {@code /api/tenants/{A}/...}. */
     PREFIXED
@@ -130,9 +129,6 @@ class InjectorContractCrossTenantRefusalTest extends ProductionTablesIntegration
 
   private MockHttpServletRequestBuilder request(
       MockHttpServletRequestBuilder builder, Route route) {
-    // a fixture leaves a tenant on the test thread: production's thread starts with none
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     return route == Route.HEADER ? builder.header("X-Tenant-Ids", tenantA) : builder;
   }
 

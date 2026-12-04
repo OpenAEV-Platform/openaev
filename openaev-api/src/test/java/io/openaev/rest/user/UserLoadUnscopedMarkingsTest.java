@@ -9,11 +9,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import io.openaev.ProductionTablesIntegrationTest;
+import io.openaev.IntegrationTest;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
 import io.openaev.config.cache.TenantMembershipCacheManager;
 import io.openaev.context.MarkingCtx;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Group;
@@ -30,6 +29,7 @@ import io.openaev.service.MailingService;
 import io.openaev.service.UserService;
 import io.openaev.service.tenants.TenantUserService;
 import io.openaev.service.user_events.UserEventService;
+import io.openaev.utils.AdminSessionTestHelper;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.MarkingDefinitionFixture;
 import io.openaev.utils.fixtures.TenantGroupFixture;
@@ -75,7 +75,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @WithoutTenantScope
 @DisplayName("Loads of a user with no scope, with marking_definitions active")
-class UserLoadUnscopedMarkingsTest extends ProductionTablesIntegrationTest {
+class UserLoadUnscopedMarkingsTest extends IntegrationTest {
 
   @MockitoBean private UserEventService userEventService;
   @MockitoBean private MailingService mailingService;
@@ -84,6 +84,7 @@ class UserLoadUnscopedMarkingsTest extends ProductionTablesIntegrationTest {
   @Autowired private TenantIsolationTestHelper tenantHelper;
   @Autowired private TenantScopedTransaction tenantTx;
   @Autowired private UserService userService;
+  @Autowired private AdminSessionTestHelper adminSession;
   @Autowired private TenantUserService tenantUserService;
   @Autowired private CacheManager cacheManager;
   @Autowired private UserRepository userRepository;
@@ -103,13 +104,12 @@ class UserLoadUnscopedMarkingsTest extends ProductionTablesIntegrationTest {
 
   @BeforeAll
   void seed() throws Exception {
-    userService.createAdminSession();
+    adminSession.open();
     try {
       tenantA = tenantHelper.createTenant("user-load-markings").getId();
       tenantB = tenantHelper.createTenant("user-load-markings-other").getId();
     } finally {
       SecurityContextHolder.clearContext();
-      TenantContext.clearCurrentTenant();
     }
     markingId =
         tenantTx.execute(
@@ -149,7 +149,6 @@ class UserLoadUnscopedMarkingsTest extends ProductionTablesIntegrationTest {
     Token token = TokenFixture.getTokenWithValue("token-" + UUID.randomUUID());
     token.setUser(member);
     tokenValue = tokenRepository.save(token).getValue();
-    TenantContext.clearCurrentTenant();
   }
 
   @AfterAll
@@ -161,7 +160,6 @@ class UserLoadUnscopedMarkingsTest extends ProductionTablesIntegrationTest {
     jdbc.update("DELETE FROM users_tenants WHERE user_id = ?", member.getId());
     jdbc.update("DELETE FROM users WHERE user_id = ?", member.getId());
     tenantHelper.deleteCommittedTenants(tenantA, tenantB);
-    TenantContext.clearCurrentTenant();
   }
 
   private int storedMarkingLinks() {
@@ -400,7 +398,6 @@ class UserLoadUnscopedMarkingsTest extends ProductionTablesIntegrationTest {
             () -> tenantRepository.addUserToTenant(leaver.getId(), tenant));
         membershipCache.evict(leaver.getId(), tenant);
       }
-      TenantContext.clearCurrentTenant();
     }
 
     private String saveTenantGroup(String tenantId) {
@@ -431,7 +428,6 @@ class UserLoadUnscopedMarkingsTest extends ProductionTablesIntegrationTest {
       jdbc.update(
           "DELETE FROM marking_definitions WHERE marking_definition_id = ?", markingOfGroupOfA);
       clearanceCache.evict(leaver.getId(), tenantA);
-      TenantContext.clearCurrentTenant();
     }
 
     private List<String> groupsOf(String userId) {

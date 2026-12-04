@@ -5,11 +5,11 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.api.url_access_token.UrlAccessTokenService;
 import io.openaev.config.OpenAEVPrincipal;
 import io.openaev.config.SessionHelper;
 import io.openaev.config.cache.LicenseCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.*;
@@ -95,6 +95,7 @@ class ExerciseServiceUnitTest {
   @Mock private WorkflowOwnerScope workflowOwnerScope;
   @Mock private LessonsService lessonsService;
   @Mock private ApplicationEventPublisher eventPublisher;
+  @Mock private ObjectMapper mapper;
   @Mock private EntityManager entityManager;
   @Mock private PauseExerciseService pauseExerciseService;
   @Mock private UrlAccessTokenService urlAccessTokenService;
@@ -147,9 +148,6 @@ class ExerciseServiceUnitTest {
       org.springframework.test.util.ReflectionTestUtils.setField(
           mockedExerciseService, "entityManager", entityManager);
 
-      // The non-prefixed route never sets the ambient TenantContext: it falls back to the default
-      // tenant, whatever tenant the request's TxCtx actually names.
-      TenantContext.clearCurrentTenant();
       TransactionSynchronizationManager.initSynchronization();
 
       // Act - the request scope names the simulation's own tenant (e.g. via X-Tenant-Ids)
@@ -159,10 +157,9 @@ class ExerciseServiceUnitTest {
           .forEach(org.springframework.transaction.support.TransactionSynchronization::afterCommit);
 
       // Assert - the directory is removed from both the simulation's own tenant path and the
-      // default tenant's prefix, never the ambient (1-arg) method.
+      // default tenant's prefix.
       verify(fileService).deleteDirectory(eq(owningTenantId), eq(exerciseId));
       verify(fileService).deleteDirectory(eq(Tenant.DEFAULT_TENANT_UUID), eq(exerciseId));
-      verify(fileService, never()).deleteDirectory(anyString());
     }
 
     @Test
@@ -192,7 +189,6 @@ class ExerciseServiceUnitTest {
       org.springframework.test.util.ReflectionTestUtils.setField(
           mockedExerciseService, "entityManager", entityManager);
 
-      TenantContext.clearCurrentTenant();
       TransactionSynchronizationManager.initSynchronization();
 
       // Act
@@ -203,7 +199,6 @@ class ExerciseServiceUnitTest {
 
       // Assert - a single delete, not a second one for the same path
       verify(fileService, times(1)).deleteDirectory(eq(Tenant.DEFAULT_TENANT_UUID), eq(exerciseId));
-      verify(fileService, never()).deleteDirectory(anyString());
     }
   }
 
@@ -481,10 +476,10 @@ class ExerciseServiceUnitTest {
   }
 
   /* ============================================================
-   * findById
+   * exercise
    * ============================================================ */
   @Nested
-  class FindById {
+  class FindInScope {
 
     private Exercise exercise;
 
@@ -495,25 +490,22 @@ class ExerciseServiceUnitTest {
 
     @Test
     void shouldReturnExerciseWhenFound() {
-      try (MockedStatic<TenantContext> tc = mockStatic(TenantContext.class)) {
-        tc.when(TenantContext::getCurrentTenant).thenReturn("tenant-1");
-        when(exerciseRepository.findByIdAndTenantId("id", "tenant-1"))
-            .thenReturn(Optional.of(exercise));
+      when(exerciseRepository.findByIdAndTenantIdIn("id", Set.of("tenant-1")))
+          .thenReturn(Optional.of(exercise));
 
-        Exercise result = mockedExerciseService.findById("id");
+      Exercise result = mockedExerciseService.exercise(TxCtx.forTenant("tenant-1"), "id");
 
-        assertEquals(exercise, result);
-      }
+      assertEquals(exercise, result);
     }
 
     @Test
     void shouldThrowWhenNotFound() {
-      try (MockedStatic<TenantContext> tc = mockStatic(TenantContext.class)) {
-        tc.when(TenantContext::getCurrentTenant).thenReturn("tenant-1");
-        when(exerciseRepository.findByIdAndTenantId("id", "tenant-1")).thenReturn(Optional.empty());
+      when(exerciseRepository.findByIdAndTenantIdIn("id", Set.of("tenant-1")))
+          .thenReturn(Optional.empty());
 
-        assertThrows(ElementNotFoundException.class, () -> mockedExerciseService.findById("id"));
-      }
+      assertThrows(
+          ElementNotFoundException.class,
+          () -> mockedExerciseService.exercise(TxCtx.forTenant("tenant-1"), "id"));
     }
   }
 
@@ -549,38 +541,37 @@ class ExerciseServiceUnitTest {
 
     @Test
     void deleteById_shouldCheckTenantAndDelegate() throws Exception {
-      try (MockedStatic<TenantContext> tc = mockStatic(TenantContext.class);
-          MockedStatic<SessionHelper> sh = mockStatic(SessionHelper.class)) {
+      try (MockedStatic<SessionHelper> sh = mockStatic(SessionHelper.class)) {
         // Arrange
-        tc.when(TenantContext::getCurrentTenant).thenReturn("tenant-1");
-        when(exerciseRepository.findByIdAndTenantId("id", "tenant-1"))
+        when(exerciseRepository.findByIdAndTenantIdIn("id", Set.of("tenant-1")))
             .thenReturn(Optional.of(exercise));
         when(exercise.getId()).thenReturn("id");
+        when(exercise.getTenant()).thenReturn(new Tenant("tenant-1"));
         runScopedWorkInPlace();
         OpenAEVPrincipal principal = mock(OpenAEVPrincipal.class);
         when(principal.getId()).thenReturn("user-1");
         sh.when(SessionHelper::currentUser).thenReturn(principal);
 
         // Act
-        mockedExerciseService.deleteById("id");
+        mockedExerciseService.deleteById(TxCtx.forTenant("tenant-1"), "id");
 
         // Assert
-        verify(exerciseRepository).findByIdAndTenantId("id", "tenant-1");
+        verify(exerciseRepository).findByIdAndTenantIdIn("id", Set.of("tenant-1"));
         verify(exerciseRepository).deleteById("id");
       }
     }
 
     @Test
     void deleteById_shouldThrowWhenExerciseNotInTenant() {
-      try (MockedStatic<TenantContext> tc = mockStatic(TenantContext.class)) {
-        // Arrange
-        tc.when(TenantContext::getCurrentTenant).thenReturn("tenant-1");
-        when(exerciseRepository.findByIdAndTenantId("id", "tenant-1")).thenReturn(Optional.empty());
+      // Arrange
+      when(exerciseRepository.findByIdAndTenantIdIn("id", Set.of("tenant-1")))
+          .thenReturn(Optional.empty());
 
-        // Act & Assert
-        assertThrows(ElementNotFoundException.class, () -> mockedExerciseService.deleteById("id"));
-        verify(exerciseRepository, never()).deleteById(anyString());
-      }
+      // Act & Assert
+      assertThrows(
+          ElementNotFoundException.class,
+          () -> mockedExerciseService.deleteById(TxCtx.forTenant("tenant-1"), "id"));
+      verify(exerciseRepository, never()).deleteById(anyString());
     }
   }
 

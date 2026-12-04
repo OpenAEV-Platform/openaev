@@ -16,7 +16,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.AiAttack;
 import io.openaev.database.model.Document;
 import io.openaev.database.model.Payload;
@@ -50,35 +49,31 @@ public class PayloadApiSearchTest extends IntegrationTest {
 
   @BeforeAll
   void beforeAll() {
-    // @BeforeAll runs before the per-test mock-user listener sets an ambient tenant, and the
-    // listener no longer stamps an unattributed write, so this class-wide fixture stamps the
-    // default tenant explicitly on each row and saves it in the default tenant's scope.
-    try {
-      rowTenantScope.write(
-          Tenant.DEFAULT_TENANT_UUID,
-          () -> {
-            Payload command = createDefaultCommand();
-            command.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
-            Payload commandSaved = this.payloadRepository.save(command);
-            PAYLOAD_COMMAND_IDS.add(commandSaved.getId());
+    // @BeforeAll runs before the per-test mock-user listener opens the test transaction's ambient
+    // scope, so this class-wide fixture stamps the default tenant explicitly on each row and saves
+    // it in the default tenant's scope.
+    rowTenantScope.write(
+        Tenant.DEFAULT_TENANT_UUID,
+        () -> {
+          Payload command = createDefaultCommand();
+          command.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
+          Payload commandSaved = this.payloadRepository.save(command);
+          PAYLOAD_COMMAND_IDS.add(commandSaved.getId());
 
-            Payload dnsResolution = createDefaultDnsResolution();
-            dnsResolution.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
-            Payload dnsResolutionSaved = this.payloadRepository.save(dnsResolution);
-            PAYLOAD_COMMAND_IDS.add(dnsResolutionSaved.getId());
+          Payload dnsResolution = createDefaultDnsResolution();
+          dnsResolution.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
+          Payload dnsResolutionSaved = this.payloadRepository.save(dnsResolution);
+          PAYLOAD_COMMAND_IDS.add(dnsResolutionSaved.getId());
 
-            Document document = DocumentFixture.getDocumentJpeg();
-            document.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
-            Document documentSaved = this.documentRepository.save(document);
+          Document document = DocumentFixture.getDocumentJpeg();
+          document.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
+          Document documentSaved = this.documentRepository.save(document);
 
-            Payload executable = createDefaultExecutable(documentSaved);
-            executable.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
-            Payload executableSaved = this.payloadRepository.save(executable);
-            PAYLOAD_COMMAND_IDS.add(executableSaved.getId());
-          });
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+          Payload executable = createDefaultExecutable(documentSaved);
+          executable.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
+          Payload executableSaved = this.payloadRepository.save(executable);
+          PAYLOAD_COMMAND_IDS.add(executableSaved.getId());
+        });
   }
 
   @AfterAll

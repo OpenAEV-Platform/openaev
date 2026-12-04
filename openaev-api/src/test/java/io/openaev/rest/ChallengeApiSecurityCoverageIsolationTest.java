@@ -9,7 +9,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.architecture.CoversTenantIsolation;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
@@ -33,11 +32,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 @CoversTenantIsolation("challenges")
-@TestPropertySource(properties = "openaev.tenant.active-tables=security_coverages,challenges")
 @WithMockUser(isAdmin = true)
 @DisplayName("ChallengeApi tenant isolation when security_coverages is v2-active")
 class ChallengeApiSecurityCoverageIsolationTest extends IntegrationTest {
@@ -54,7 +51,6 @@ class ChallengeApiSecurityCoverageIsolationTest extends IntegrationTest {
   @AfterEach
   void cleanUpTenants() {
     tenantIsolationHelper.deleteCommittedTenants(tenantAId, tenantBId);
-    TenantContext.clearCurrentTenant();
   }
 
   @Test
@@ -100,7 +96,13 @@ class ChallengeApiSecurityCoverageIsolationTest extends IntegrationTest {
     tenantBId = tenantB.getId();
 
     Exercise exerciseA =
-        inTenant(tenantAId, () -> exerciseRepository.save(ExerciseFixture.createDefaultExercise()));
+        inTenant(
+            tenantAId,
+            () -> {
+              Exercise exercise = ExerciseFixture.createDefaultExercise();
+              exercise.setTenant(new Tenant(tenantAId));
+              return exerciseRepository.save(exercise);
+            });
     Challenge challengeA =
         inTenant(
             tenantAId,
@@ -150,17 +152,6 @@ class ChallengeApiSecurityCoverageIsolationTest extends IntegrationTest {
   }
 
   private <T> T inTenant(String tenantId, Supplier<T> work) {
-    String previousTenant =
-        TenantContext.hasCurrentTenant() ? TenantContext.getCurrentTenant() : null;
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      return tenantTx.execute(TxCtx.forTenant(tenantId), work);
-    } finally {
-      if (previousTenant == null) {
-        TenantContext.clearCurrentTenant();
-      } else {
-        TenantContext.setCurrentTenant(previousTenant);
-      }
-    }
+    return tenantTx.execute(TxCtx.forTenant(tenantId), work);
   }
 }

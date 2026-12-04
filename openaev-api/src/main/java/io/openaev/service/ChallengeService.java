@@ -73,7 +73,7 @@ public class ChallengeService {
     challenge.setScenarioIds(scenarioIds);
     // challenge_documents is a lazy @ManyToMany serialized open-in-view: force it inside this
     // scoped transaction so it does not fail-closed to an empty array once documents is v2-active
-    // (the challenge read endpoints return the raw entity). See the activate-tenant-table skill.
+    // (the challenge read endpoints return the raw entity). See the tenant isolation guide.
     // Callers enriching several challenges fetch-join the documents, which makes this a no-op
     // instead of one SELECT per challenge.
     Hibernate.initialize(challenge.getDocuments());

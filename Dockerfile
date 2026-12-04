@@ -14,7 +14,7 @@ ADD --checksum=sha256:eae1d3aa50c48fb23b8cbdf4e369d0910dfc538566bfd09df89a774aa8
 
 FROM tini-${TARGETARCH} AS tini
 
-FROM node:24.22.3-alpine3.24 AS front-builder
+FROM node:24.23.0-alpine3.24 AS front-builder
 
 WORKDIR /opt/openaev-build/openaev-front
 COPY openaev-front/packages ./packages
@@ -25,7 +25,7 @@ RUN yarn install
 COPY openaev-front /opt/openaev-build/openaev-front
 RUN yarn build
 
-FROM maven:3.10.0-eclipse-temurin-21-noble AS api-builder
+FROM maven:3.10.2-eclipse-temurin-21-noble AS api-builder
 
 WORKDIR /opt/openaev-build/openaev
 COPY openaev-build-services ./openaev-build-services
@@ -121,6 +121,11 @@ RUN set -eu; \
     rm -f /usr/local/sbin/apt-fallback-mirror; \
     rm -rf /var/lib/apt/lists/*; \
     chmod -R a+rX /ms-playwright
+# The renderer uses only the Chromium installed above. Without this, Playwright.create() runs
+# Playwright's bare "install" at the first report, which downloads every browser (Firefox and
+# WebKit included) and fails the render on a platform without Internet access. Set after the
+# install step on purpose: the image must never be built without its Chromium.
+ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 
 # Set by CI to the built commit, exposed in the platform settings
 ARG OPENAEV_COMMIT

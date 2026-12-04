@@ -117,6 +117,9 @@ final class HandledErrorRollbackRules {
               "ConnectorInstanceService#deleteById -> ManagerCreator.createManager",
               "rethrows as ConnectorStatusException"),
           entry(
+              "ExecutorApi#getExecutor -> ManagerCreator.createManager",
+              "the manager creation failure is caught in ConnectorInstanceService"),
+          entry(
               "InjectExecutionStep#run -> AssetGroupService.assetsFromAssetGroup",
               "rethrows as ChainingException; the UnexecutableInjectException catch returns empty only"
                   + " while the transaction is not rollback-only"),
@@ -186,6 +189,10 @@ final class HandledErrorRollbackRules {
           entry(
               "SimulationInjectApi#executeInject -> ManagerCreator.createManager",
               "known defect, reported by the #8102 sweep"),
+          entry(
+              "SimulationInjectApi#executeInject -> AgentServiceAccountPrivilegeService.findTokenUserServiceAccountByTenant",
+              "known defect, same catch of the executor launch as the entries above, reported by the"
+                  + " #8102 sweep"),
           entry(
               "BatchingInjectStatusService#processTenantCallbacks -> InjectRepository.updateUpdatedAt",
               "known defect, reported by the #8102 sweep; queue ack semantics are the inject team's call"),

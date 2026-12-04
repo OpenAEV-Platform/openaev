@@ -8,7 +8,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.openaev.IntegrationTest;
 import io.openaev.architecture.CoversTenantIsolation;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.utils.TenantIsolationTestHelper;
@@ -17,14 +16,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.hibernate.Session;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,15 +40,14 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>Before this table was activated the endpoint returned every tenant's templates to any
  * authenticated caller, and the lazy seed decided "already seeded" from a cross-tenant lookup, so
  * the second tenant to open the gallery was served the first tenant's catalog and never got its
- * own. Both are pinned here: every cross-tenant assertion below goes red when the table is removed
- * from the armed list.
+ * own. Both are pinned here: every cross-tenant assertion below goes red when the statement
+ * inspector leaves the table ungated.
  *
  * <p>Rows belonging to another tenant are seeded with a raw native INSERT carrying an explicit
- * tenant_id, never through the ambient tenant.
+ * tenant_id, not through the tenant the fixtures stamp.
  */
 @CoversTenantIsolation("autonomous_objective_templates")
 @Transactional
-@TestPropertySource(properties = "openaev.tenant.active-tables=autonomous_objective_templates")
 @WithMockUser(isAdmin = true)
 @DisplayName("autonomous objective template isolation through the real gallery endpoint")
 class AutonomousObjectiveTemplateHttpIsolationTest extends IntegrationTest {
@@ -85,11 +81,6 @@ class AutonomousObjectiveTemplateHttpIsolationTest extends IntegrationTest {
     customTemplateB = seedTemplate(tenantB, "iso-custom-b");
   }
 
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-  }
-
   @Nested
   @DisplayName("reads, on both routes")
   class Reads {
@@ -116,12 +107,7 @@ class AutonomousObjectiveTemplateHttpIsolationTest extends IntegrationTest {
         "given the X-Tenant-Ids header naming tenant B, when listing, then A's templates are absent")
     void given_the_header_route_when_listing_for_tenant_b_then_tenant_a_templates_are_absent()
         throws Exception {
-      // Arrange: production reaches the non-prefixed route with an empty thread-local, which the
-      // fixtures do not leave behind, so clear it and pin that before asserting anything.
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.hasCurrentTenant())
-          .as("the header route must run with no ambient tenant, as it does in production")
-          .isFalse();
+      // Arrange: the non-prefixed route names tenant B with the header only
 
       // Act
       String response = listUnderHeader(tenantB);
@@ -183,20 +169,13 @@ class AutonomousObjectiveTemplateHttpIsolationTest extends IntegrationTest {
     @Test
     @DisplayName(
         "given the X-Tenant-Ids header naming tenant B, when the gallery seeds a built-in, then it"
-            + " belongs to B and not to the ambient tenant")
+            + " belongs to B and not to the default tenant")
     void given_the_header_route_when_the_gallery_seeds_a_builtin_then_it_belongs_to_header_tenant()
         throws Exception {
-      // Arrange
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.hasCurrentTenant())
-          .as("the header route must run with no ambient tenant, as it does in production")
-          .isFalse();
-
       // Act
       listUnderHeader(tenantB);
 
-      // Assert: the write follows the header scope, not the default-tenant fallback the v1 listener
-      // stamped on this route.
+      // Assert: the write follows the header scope, not the default tenant of this route.
       assertThat(tenantIdsHoldingKey(BUILTIN_KEY))
           .as("a built-in seeded on the header route must be stamped with the header tenant only")
           .containsExactly(tenantB);
@@ -211,7 +190,6 @@ class AutonomousObjectiveTemplateHttpIsolationTest extends IntegrationTest {
       // Arrange: production attaches every user to the default tenant, which is what makes the
       // single-tenant fallback available to a multi-tenant caller.
       tenantHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);
-      TenantContext.clearCurrentTenant();
 
       // Act
       mvc.perform(get(PLAIN_GALLERY).accept(MediaType.APPLICATION_JSON).with(csrf()))
@@ -231,7 +209,6 @@ class AutonomousObjectiveTemplateHttpIsolationTest extends IntegrationTest {
     void given_no_selector_and_no_default_tenant_membership_then_the_gallery_is_refused()
         throws Exception {
       // Arrange: the mock user holds tenants A and B only, so no single tenant can be inferred.
-      TenantContext.clearCurrentTenant();
 
       // Act + Assert
       mvc.perform(get(PLAIN_GALLERY).accept(MediaType.APPLICATION_JSON).with(csrf()))

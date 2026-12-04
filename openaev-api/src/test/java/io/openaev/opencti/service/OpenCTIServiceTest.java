@@ -14,7 +14,6 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Group;
 import io.openaev.database.model.Role;
 import io.openaev.database.model.Tenant;
@@ -82,7 +81,7 @@ public class OpenCTIServiceTest extends IntegrationTest {
 
   private String tenantScopedId(String id) {
     return UUID.nameUUIDFromBytes(
-            (UUID.fromString(id) + ":" + TenantContext.getCurrentTenant()).getBytes())
+            (UUID.fromString(id) + ":" + Tenant.DEFAULT_TENANT_UUID).getBytes())
         .toString();
   }
 
@@ -441,8 +440,7 @@ public class OpenCTIServiceTest extends IntegrationTest {
         entityManager.clear();
 
         Optional<Role> role =
-            tenantRoleService.findByIdAndTenant(
-                tenantScopedRoleId(), TenantContext.getCurrentTenant());
+            tenantRoleService.findByIdAndTenant(tenantScopedRoleId(), Tenant.DEFAULT_TENANT_UUID);
 
         assertThat(role).isNotEmpty();
         assertThat(role.orElseThrow().getCapabilities())
@@ -476,8 +474,7 @@ public class OpenCTIServiceTest extends IntegrationTest {
         entityManager.clear();
 
         Optional<Role> role =
-            tenantRoleService.findByIdAndTenant(
-                tenantScopedRoleId(), TenantContext.getCurrentTenant());
+            tenantRoleService.findByIdAndTenant(tenantScopedRoleId(), Tenant.DEFAULT_TENANT_UUID);
 
         assertThat(role).isNotEmpty();
         assertThat(role.get().getCapabilities())
@@ -501,8 +498,7 @@ public class OpenCTIServiceTest extends IntegrationTest {
         entityManager.clear();
 
         Optional<Group> group =
-            tenantGroupService.findByIdAndTenant(
-                tenantScopedGroupId(), TenantContext.getCurrentTenant());
+            tenantGroupService.findByIdAndTenant(tenantScopedGroupId(), Tenant.DEFAULT_TENANT_UUID);
 
         assertThat(group).isNotEmpty();
         assertThat(group.get().getName()).isEqualTo(OPENCTI_CONNECTOR.access().groupName());
@@ -536,8 +532,7 @@ public class OpenCTIServiceTest extends IntegrationTest {
         entityManager.clear();
 
         Optional<Group> group =
-            tenantGroupService.findByIdAndTenant(
-                tenantScopedGroupId(), TenantContext.getCurrentTenant());
+            tenantGroupService.findByIdAndTenant(tenantScopedGroupId(), Tenant.DEFAULT_TENANT_UUID);
 
         assertThat(group).isNotEmpty();
         assertThat(group.get().getName()).isEqualTo(OPENCTI_CONNECTOR.access().groupName());
@@ -562,11 +557,11 @@ public class OpenCTIServiceTest extends IntegrationTest {
 
         Optional<User> user =
             userService.findByTokenAndTenantId(
-                testConnector.getToken(), TenantContext.getCurrentTenant());
+                testConnector.getToken(), Tenant.DEFAULT_TENANT_UUID);
 
         assertThat(user).isNotEmpty();
         assertThat(user.get().getEmail())
-            .isEqualTo(OPENCTI_CONNECTOR.emailPattern().formatted(testConnector.getId()));
+            .isEqualTo(OPENCTI_CONNECTOR.emailFor(testConnector.getId()));
         assertThat(user.get().getFirstname()).isEqualTo("Security Coverage");
         assertThat(user.get().getUnscopedGroups().stream().map(Group::getId).toList())
             .isEqualTo(List.of(tenantScopedGroupId()));
@@ -602,11 +597,11 @@ public class OpenCTIServiceTest extends IntegrationTest {
 
         Optional<User> user =
             userService.findByTokenAndTenantId(
-                testConnector.getToken(), TenantContext.getCurrentTenant());
+                testConnector.getToken(), Tenant.DEFAULT_TENANT_UUID);
 
         assertThat(user).isNotEmpty();
         assertThat(user.get().getEmail())
-            .isEqualTo(OPENCTI_CONNECTOR.emailPattern().formatted(testConnector.getId()));
+            .isEqualTo(OPENCTI_CONNECTOR.emailFor(testConnector.getId()));
         assertThat(user.get().getFirstname()).isEqualTo("Security Coverage");
         assertThat(user.get().getUnscopedGroups().stream().map(Group::getId).toList())
             .isEqualTo(List.of(tenantScopedGroupId()));
@@ -631,8 +626,7 @@ public class OpenCTIServiceTest extends IntegrationTest {
         entityManager.clear();
 
         Optional<Role> role =
-            tenantRoleService.findByIdAndTenant(
-                tenantScopedRoleId(), TenantContext.getCurrentTenant());
+            tenantRoleService.findByIdAndTenant(tenantScopedRoleId(), Tenant.DEFAULT_TENANT_UUID);
 
         assertThat(role).isNotEmpty();
         assertThat(role.get().getCapabilities())
@@ -666,8 +660,7 @@ public class OpenCTIServiceTest extends IntegrationTest {
         entityManager.clear();
 
         Optional<Role> role =
-            tenantRoleService.findByIdAndTenant(
-                tenantScopedRoleId(), TenantContext.getCurrentTenant());
+            tenantRoleService.findByIdAndTenant(tenantScopedRoleId(), Tenant.DEFAULT_TENANT_UUID);
 
         assertThat(role).isNotEmpty();
         assertThat(role.get().getCapabilities())
@@ -691,8 +684,7 @@ public class OpenCTIServiceTest extends IntegrationTest {
         entityManager.clear();
 
         Optional<Group> group =
-            tenantGroupService.findByIdAndTenant(
-                tenantScopedGroupId(), TenantContext.getCurrentTenant());
+            tenantGroupService.findByIdAndTenant(tenantScopedGroupId(), Tenant.DEFAULT_TENANT_UUID);
 
         assertThat(group).isNotEmpty();
         assertThat(group.get().getName()).isEqualTo(OPENCTI_CONNECTOR.access().groupName());
@@ -726,8 +718,7 @@ public class OpenCTIServiceTest extends IntegrationTest {
         entityManager.clear();
 
         Optional<Group> group =
-            tenantGroupService.findByIdAndTenant(
-                tenantScopedGroupId(), TenantContext.getCurrentTenant());
+            tenantGroupService.findByIdAndTenant(tenantScopedGroupId(), Tenant.DEFAULT_TENANT_UUID);
 
         assertThat(group).isNotEmpty();
         assertThat(group.get().getName()).isEqualTo(OPENCTI_CONNECTOR.access().groupName());
@@ -752,11 +743,11 @@ public class OpenCTIServiceTest extends IntegrationTest {
 
         Optional<User> user =
             userService.findByTokenAndTenantId(
-                testConnector.getToken(), TenantContext.getCurrentTenant());
+                testConnector.getToken(), Tenant.DEFAULT_TENANT_UUID);
 
         assertThat(user).isNotEmpty();
         assertThat(user.get().getEmail())
-            .isEqualTo(OPENCTI_CONNECTOR.emailPattern().formatted(testConnector.getId()));
+            .isEqualTo(OPENCTI_CONNECTOR.emailFor(testConnector.getId()));
         assertThat(user.get().getFirstname()).isEqualTo("Security Coverage");
         assertThat(user.get().getUnscopedGroups().stream().map(Group::getId).toList())
             .isEqualTo(List.of(tenantScopedGroupId()));
@@ -792,11 +783,11 @@ public class OpenCTIServiceTest extends IntegrationTest {
 
         Optional<User> user =
             userService.findByTokenAndTenantId(
-                testConnector.getToken(), TenantContext.getCurrentTenant());
+                testConnector.getToken(), Tenant.DEFAULT_TENANT_UUID);
 
         assertThat(user).isNotEmpty();
         assertThat(user.get().getEmail())
-            .isEqualTo(OPENCTI_CONNECTOR.emailPattern().formatted(testConnector.getId()));
+            .isEqualTo(OPENCTI_CONNECTOR.emailFor(testConnector.getId()));
         assertThat(user.get().getFirstname()).isEqualTo("Security Coverage");
         assertThat(user.get().getUnscopedGroups().stream().map(Group::getId).toList())
             .isEqualTo(List.of(tenantScopedGroupId()));

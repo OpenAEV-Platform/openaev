@@ -3,7 +3,6 @@ package io.openaev.rest.injector_contract;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.helper.InjectorContractRepositoryHelper;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.InjectorContract;
@@ -20,7 +19,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -57,13 +55,7 @@ class InjectorContractIdJoinTenantTest extends IntegrationTest {
     tenantB = tenantHelper.createTenant("Contract id join tenant B");
     DefaultTenantScopeTestListener.setAmbientScope(
         entityManager, tenantA.getId() + "," + tenantB.getId());
-    TenantContext.setCurrentTenant(tenantA.getId());
     contractId = UUID.randomUUID().toString();
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -324,12 +316,10 @@ class InjectorContractIdJoinTenantTest extends IntegrationTest {
 
     private String simulationId;
 
-    // The injects table still carries the v1 tenant filter, which fixes the tenant of the test
-    // transaction when it starts: switch it to the simulation's tenant, so that only the join to
-    // the contract decides which copy of the contract id is read.
-    private void readAsTenantA() {
+    // The seeded rows are flushed first, so that only the join to the contract decides which copy
+    // of the contract id is read.
+    private void flushSeededRows() {
       entityManager.flush();
-      tenantHelper.switchToTenantNoFlush(tenantA.getId());
     }
 
     @BeforeEach
@@ -356,7 +346,7 @@ class InjectorContractIdJoinTenantTest extends IntegrationTest {
     void given_sameContractIdWithOtherPlatformsInOtherTenant_should_readOwnPlatformsOnly() {
       // Arrange
       insertContract(tenantB, null, "Container");
-      readAsTenantA();
+      flushSeededRows();
 
       // Act
       List<Endpoint.PLATFORM_TYPE[]> platforms =
@@ -371,7 +361,7 @@ class InjectorContractIdJoinTenantTest extends IntegrationTest {
     @DisplayName("the platforms of the simulation's own contract are read")
     void given_contractOnlyInOwnTenant_should_readItsPlatforms() {
       // Arrange
-      readAsTenantA();
+      flushSeededRows();
 
       // Act
       List<Endpoint.PLATFORM_TYPE[]> platforms =

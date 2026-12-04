@@ -20,8 +20,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.config.ProductionActiveTables;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Scenario;
@@ -42,8 +40,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -55,18 +51,17 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>The caller holds the rights {@code @WithMockUser} grants in the default tenant, and is a
  * member of tenant B, where it holds only what a test grants there. The requests name both tenants
- * in the {@code X-Tenant-Ids} header while the ambient tenant stays the default one: a row of the
- * default tenant is listed, a row of B that the caller holds no grant on is not. The member
- * contrast grants the right in B and reads B's rows on B's tenant route.
+ * in the {@code X-Tenant-Ids} header while the fixtures stamp the default tenant on their rows: a
+ * row of the default tenant is listed, a row of B that the caller holds no grant on is not. The
+ * member contrast grants the right in B and reads B's rows on B's tenant route.
  *
  * <p>Each request also pins the scope its decisions are taken on: {@code assertDecidedIn} reads the
  * tenants {@link PermissionService} received for every row decision of the request, the two of the
- * header route and the single one of B's tenant route. Now that {@code exercises} and {@code
- * scenarios} are isolated, a list read spans every tenant of the request scope, so the rows a
- * member reads are the rows the per-tenant decision keeps and nothing narrows them beforehand. The
- * decision itself is pinned by {@code PermissionServiceTenantDecisionTest}, on rows of both
- * tenants, and the list sites by the simulation and scenario service tests, on stubbed rows of both
- * tenants.
+ * header route and the single one of B's tenant route. A list read spans every tenant of the
+ * request scope, so the rows a member reads are the rows the per-tenant decision admits and nothing
+ * narrows them beforehand. The decision itself is pinned by {@code
+ * PermissionServiceTenantDecisionTest}, on rows of both tenants, and the list sites by the
+ * simulation and scenario service tests, on stubbed rows of both tenants.
  */
 @TestInstance(PER_CLASS)
 @Transactional
@@ -74,12 +69,6 @@ import org.springframework.transaction.annotation.Transactional;
 class SimulationScenarioListDecisionTenantTest extends IntegrationTest {
 
   private static final String TENANT_IDS_HEADER = "X-Tenant-Ids";
-
-  @DynamicPropertySource
-  static void activeTables(DynamicPropertyRegistry registry) {
-    registry.add(
-        "openaev.tenant.active-tables", () -> String.join(",", ProductionActiveTables.names()));
-  }
 
   @Autowired private MockMvc mvc;
   @MockitoSpyBean private PermissionService permissionService;
@@ -392,14 +381,8 @@ class SimulationScenarioListDecisionTenantTest extends IntegrationTest {
     return "$.content[?(@." + idField + " == '" + id + "')]";
   }
 
-  /**
-   * The non-prefixed route naming the default tenant and B. The ambient tenant is cleared first:
-   * fixtures leave one on the test thread, and the request must see production's fallback to the
-   * default tenant.
-   */
+  /** The non-prefixed route naming the default tenant and B. */
   private MockHttpServletRequestBuilder inBothTenants(MockHttpServletRequestBuilder request) {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     return request
         .header(TENANT_IDS_HEADER, Tenant.DEFAULT_TENANT_UUID + "," + tenantB)
         .contentType(MediaType.APPLICATION_JSON)
@@ -408,7 +391,6 @@ class SimulationScenarioListDecisionTenantTest extends IntegrationTest {
 
   /** B's tenant route. */
   private MockHttpServletRequestBuilder inB(MockHttpServletRequestBuilder request) {
-    TenantContext.clearCurrentTenant();
     return request.contentType(MediaType.APPLICATION_JSON).with(csrf());
   }
 

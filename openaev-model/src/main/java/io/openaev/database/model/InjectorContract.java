@@ -13,7 +13,6 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.hypersistence.utils.hibernate.type.array.StringArrayType;
 import io.hypersistence.utils.hibernate.type.basic.PostgreSQLHStoreType;
 import io.openaev.annotation.Queryable;
-import io.openaev.context.TenantContext;
 import io.openaev.database.audit.ModelBaseListener;
 import io.openaev.database.converter.ContentConverter;
 import io.openaev.database.model.author.Authored;
@@ -38,14 +37,12 @@ import org.hibernate.annotations.UpdateTimestamp;
 @Setter
 @Entity
 @Table(name = "injectors_contracts")
-// injectors_contracts and its link tables are fully on v2 (statement inspector +
-// can_access_tenant). The v1 @Filter and TenantBaseListener are gone and must not come back: the
-// filter's thread-local predicate ANDs with the inspector's and returns nothing off the
-// tenant-prefixed route, and the listener would silently re-attribute an unattributed write to the
-// default tenant instead of failing. Reads are scoped by the request scope, writes are attributed
-// explicitly (TenantWriteScopeResolver, or the owning row's tenant for a dependent write).
+// injectors_contracts and its link tables are scoped by the statement inspector
+// (can_access_tenant) from the request scope. An unattributed write fails on the NOT NULL column;
+// writes are attributed explicitly (TenantWriteScopeResolver, or the owning row's tenant for a
+// dependent write).
 @EntityListeners({ModelBaseListener.class, InjectorContractDeleteGuard.class})
-public class InjectorContract implements TenantBase, CompositeIdResolvableI, Authored {
+public class InjectorContract implements TenantBase, CompositeIdResolvableI, Authored, Cloneable {
 
   public static final String ID_FIELD_NAME = "id";
   public static final String COMPOSITE_ID_FIELD_NAME = "compositeId";
@@ -398,7 +395,7 @@ public class InjectorContract implements TenantBase, CompositeIdResolvableI, Aut
       },
       inverseJoinColumns = @JoinColumn(name = "domain_id"))
   @JsonProperty("injector_contract_domains")
-  @Queryable(filterable = true, dynamicValues = true, paths = "domains.id")
+  @Queryable(filterable = true, dynamicValues = true, path = "domains.id")
   @JsonSerialize(using = MultiIdSetSerializer.class)
   @JsonDeserialize(contentUsing = MonoIdDeserializerHelper.class)
   private Set<Domain> domains = new HashSet<>();
@@ -652,10 +649,9 @@ public class InjectorContract implements TenantBase, CompositeIdResolvableI, Aut
 
   @Override
   public Object resolveCompositeId(String rawId, DeserializationContext ctxt) {
-    String tenantId = TenantContext.getCurrentTenant();
     InjectorContractId compositeId = new InjectorContractId();
     compositeId.setId(rawId);
-    compositeId.setTenantId(tenantId);
+    compositeId.setTenantId(CompositeIdResolvableI.namedTenant(ctxt, InjectorContract.class));
     return compositeId;
   }
 
@@ -687,6 +683,10 @@ public class InjectorContract implements TenantBase, CompositeIdResolvableI, Aut
   public static final String CONTRACT_ELEMENT_CONTENT_KEY_TARGETED_ASSET_SEPARATOR =
       "targeted-asset-separator";
 
+  public static final String CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS_TYPE = "expectation_type";
+  public static final String CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS_EXPIRATION_TIME =
+      "expectation_expiration_time";
+
   public static final String CONTRACT_ELEMENT_CONTENT_TYPE_ASSET = "asset";
   public static final String CONTRACT_ELEMENT_CONTENT_TYPE_ASSET_GROUP = "asset-group";
   public static final String CONTRACT_ELEMENT_CONTENT_TYPE_TEAM = "team";
@@ -699,4 +699,15 @@ public class InjectorContract implements TenantBase, CompositeIdResolvableI, Aut
           CONTRACT_ELEMENT_CONTENT_KEY_ARTICLES,
           CONTRACT_ELEMENT_CONTENT_KEY_CHALLENGES,
           CONTRACT_ELEMENT_CONTENT_KEY_ATTACHMENTS);
+
+  @Override
+  public InjectorContract clone() {
+    try {
+      InjectorContract clone = (InjectorContract) super.clone();
+      // TODO: copy mutable state here, so the clone can't change the internals of the original
+      return clone;
+    } catch (CloneNotSupportedException e) {
+      throw new AssertionError();
+    }
+  }
 }

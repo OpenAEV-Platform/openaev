@@ -18,7 +18,8 @@ description: >-
 
 ### Step 2 — Check tenant isolation
 
-- All `TenantBase` entities must have `@Filter(name = "tenantFilter")`
+- No entity declares a Hibernate `@Filter`: a tenant table is scoped by the statement inspector, and `TenantFilterRemovedArchTest` fails the build on a filter
+- An entrypoint that reaches a gated tenant table declares a `TxCtx`: [multi-tenancy › Read Isolation](../../../.github/instructions/multi-tenancy.instructions.md#read-isolation-the-statement-inspector)
 - Search for any native `@Query`:
   ```bash
   grep -rn "nativeQuery = true" openaev-model/ openaev-api/

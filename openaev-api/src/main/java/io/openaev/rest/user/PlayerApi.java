@@ -58,8 +58,7 @@ public class PlayerApi extends RestBehavior {
   @Transactional(rollbackFor = Exception.class)
   public Iterable<RawPlayer> players(TxCtx ctx) {
     // Read the roster in the caller's resolved tenant scope, so it answers from the tenants the
-    // caller belongs to and not the ambient default tenant the non-prefixed route falls back to. An
-    // empty scope (no tenant resolved) reads nothing (fail closed).
+    // caller belongs to. An empty scope (no tenant resolved) reads nothing.
     Set<String> scope = TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
     if (scope.isEmpty()) {
       return List.of();
@@ -103,16 +102,14 @@ public class PlayerApi extends RestBehavior {
   @PostMapping({PLAYER_URI, TENANT_PLAYER_URI})
   @AccessControl(actionPerformed = Action.CREATE, resourceType = ResourceType.PLAYER)
   @Transactional(rollbackFor = Exception.class)
-  public User createPlayer(
-      @RequireTenantSelector TxCtx ctx, @Valid @RequestBody PlayerInput input) {
+  public User createPlayer(TxCtx ctx, @Valid @RequestBody PlayerInput input) {
     return hydrateUserForResponse(playerService.createPlayer(ctx, input));
   }
 
   @PostMapping({PLAYER_URI + "/upsert", TENANT_PLAYER_URI + "/upsert"})
   @AccessControl(actionPerformed = Action.CREATE, resourceType = ResourceType.PLAYER)
   @Transactional(rollbackFor = Exception.class)
-  public User upsertPlayer(
-      @RequireTenantSelector TxCtx ctx, @Valid @RequestBody PlayerInput input) {
+  public User upsertPlayer(TxCtx ctx, @Valid @RequestBody PlayerInput input) {
     return hydrateUserForResponse(playerService.upsertPlayer(ctx, input));
   }
 

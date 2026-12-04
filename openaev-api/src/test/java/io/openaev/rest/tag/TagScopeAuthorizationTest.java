@@ -6,7 +6,6 @@ import static io.openaev.utils.fixtures.TagFixture.getTagWithText;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -15,8 +14,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 import com.jayway.jsonpath.JsonPath;
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Tag;
 import io.openaev.database.model.Tenant;
@@ -27,7 +25,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
 import org.hibernate.Session;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -56,7 +53,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 @WithMockUser
 @DisplayName("Tag update and delete by id are authorized in every tenant of the request scope")
-class TagScopeAuthorizationTest extends ProductionTablesIntegrationTest {
+class TagScopeAuthorizationTest extends IntegrationTest {
 
   private static final String DEFAULT_TENANT = Tenant.DEFAULT_TENANT_UUID;
   private static final String TENANT_IDS_HEADER = "X-Tenant-Ids";
@@ -89,11 +86,6 @@ class TagScopeAuthorizationTest extends ProductionTablesIntegrationTest {
   @BeforeEach
   void resetComposers() {
     tagComposer.reset();
-  }
-
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -136,7 +128,7 @@ class TagScopeAuthorizationTest extends ProductionTablesIntegrationTest {
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(Mutation.class)
-    @DisplayName("A header naming B refuses the change")
+    @DisplayName("A header naming B refuses the change, the right being held in no tenant of it")
     void given_headerNamingTenantWithoutTheRight_should_refuseTheChange(Mutation mutation)
         throws Exception {
       // Arrange
@@ -148,7 +140,13 @@ class TagScopeAuthorizationTest extends ProductionTablesIntegrationTest {
           perform(nonPrefixed(mutation.request(tagId)).header(TENANT_IDS_HEADER, tenantB));
 
       // Assert
-      assertRefusedInScopeAndUntouched(response, tagId);
+      assertAll(
+          () -> assertEquals(HttpStatus.FORBIDDEN.value(), response.getStatus(), "refused"),
+          () ->
+              assertFalse(
+                  response.getContentAsString().contains("TENANT_SCOPE_FORBIDDEN"),
+                  "no scope rule in the body"),
+          () -> assertEquals(NAME, storedName(tagId), "the tag is untouched"));
     }
 
     @ParameterizedTest(name = "{0}, tenant without the right sorts first: {1}")
@@ -230,9 +228,9 @@ class TagScopeAuthorizationTest extends ProductionTablesIntegrationTest {
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(Mutation.class)
-    @DisplayName("No header: the ambient refusal keeps its own body")
-    void given_noHeaderAndNoRightInAmbientTenant_should_refuseWithoutTheScopeRule(Mutation mutation)
-        throws Exception {
+    @DisplayName("No header: the scope holds the default tenant too, so the change is refused")
+    void given_noHeaderAndNoRightInDefaultTenant_should_requireTheRightInEveryScopeTenant(
+        Mutation mutation) throws Exception {
       // Arrange
       String tagId = seedTagInTenantB(READ_RIGHT, WRITE_RIGHTS);
 
@@ -240,18 +238,25 @@ class TagScopeAuthorizationTest extends ProductionTablesIntegrationTest {
       MockHttpServletResponse response = perform(nonPrefixed(mutation.request(tagId)));
 
       // Assert
-      assertAll(
-          () -> assertEquals(HttpStatus.FORBIDDEN.value(), response.getStatus(), "refused"),
-          () -> assertNotNull(response.getErrorMessage(), "the ambient refusal reason"),
-          () ->
-              assertTrue(
-                  response.getErrorMessage().startsWith("Access denied for user"),
-                  "the ambient refusal reason"),
-          () ->
-              assertFalse(
-                  response.getContentAsString().contains("TENANT_SCOPE_FORBIDDEN"),
-                  "no scope rule in the body"),
-          () -> assertEquals(NAME, storedName(tagId), "the tag is untouched"));
+      assertRefusedInScopeAndUntouched(response, tagId);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Mutation.class)
+    @DisplayName("A header naming B: the change is applied")
+    void given_headerNamingTenantWithTheRight_should_applyTheChange(Mutation mutation)
+        throws Exception {
+      // Arrange
+      String tagId = seedTagInTenantB(READ_RIGHT, WRITE_RIGHTS);
+      String tenantB = tenantOf(tagId);
+
+      // Act
+      int status =
+          perform(nonPrefixed(mutation.request(tagId)).header(TENANT_IDS_HEADER, tenantB))
+              .getStatus();
+
+      // Assert
+      assertApplied(mutation, status, tagId);
     }
   }
 
@@ -314,10 +319,6 @@ class TagScopeAuthorizationTest extends ProductionTablesIntegrationTest {
   }
 
   private MockHttpServletRequestBuilder nonPrefixed(MockHttpServletRequestBuilder request) {
-    // The non-prefixed route never sets the ambient tenant: reproduce production's empty
-    // thread-local instead of inheriting what the fixtures left on the test thread.
-    TenantContext.clearCurrentTenant();
-    assertFalse(TenantContext.hasCurrentTenant(), "precondition: no ambient tenant");
     return request.with(csrf());
   }
 

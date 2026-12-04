@@ -63,7 +63,7 @@ public class InjectExpectationTraceApi extends RestBehavior {
   @Transactional
   @AccessControl(actionPerformed = Action.WRITE, resourceType = ResourceType.SIMULATION)
   public InjectExpectationTrace createInjectExpectationTraceForCollector(
-      @RequireTenantSelector TxCtx ctx, @Valid @RequestBody InjectExpectationTraceInput input) {
+      TxCtx ctx, @Valid @RequestBody InjectExpectationTraceInput input) {
 
     // Call the service directly (not the sibling endpoint below): a self-invocation would bypass
     // the Spring proxy and its own @Transactional, silently relying on this method's transaction
@@ -103,8 +103,7 @@ public class InjectExpectationTraceApi extends RestBehavior {
   @Transactional
   @AccessControl(actionPerformed = Action.WRITE, resourceType = ResourceType.SIMULATION)
   public void bulkInsertInjectExpectationTraceForCollector(
-      @RequireTenantSelector TxCtx ctx,
-      @Valid @RequestBody @NotNull InjectExpectationTraceBulkInsertInput inputs) {
+      TxCtx ctx, @Valid @RequestBody @NotNull InjectExpectationTraceBulkInsertInput inputs) {
     if (inputs.getExpectationTraces().isEmpty()) {
       return;
     }

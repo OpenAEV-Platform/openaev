@@ -14,14 +14,13 @@ import { useFormatter } from '../../../../../../components/i18n';
 import Loader from '../../../../../../components/Loader';
 import { type PropertySchemaDTO } from '../../../../../../utils/api-types';
 import { type Option } from '../../../../../../utils/Option';
+import BASE_ENTITIES from './BaseEntities';
 
 interface Props {
   value: string | null;
   onChange: (value: string | null) => void;
   error?: boolean;
 }
-
-const ENTITIES = ['expectation-inject', 'finding', 'asset', 'vulnerable-endpoint', 'inject', 'scenario', 'simulation'];
 
 const FilterFieldBaseEntity: FunctionComponent<Props> = ({
   value,
@@ -38,7 +37,7 @@ const FilterFieldBaseEntity: FunctionComponent<Props> = ({
     engineSchemas().then((response: { data: PropertySchemaDTO[] }) => {
       const entities = Array.from(new Set(
         response.data.map(d => d.schema_property_entity),
-      )).filter(e => ENTITIES.includes(e));
+      )).filter(e => BASE_ENTITIES.includes(e));
       setEntityOptions(entities.map(entity => ({
         id: entity,
         label: t(entity),

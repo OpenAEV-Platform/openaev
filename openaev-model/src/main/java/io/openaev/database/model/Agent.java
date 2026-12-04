@@ -102,8 +102,11 @@ public class Agent implements TenantBase, AuditStateCapturable {
   @JsonProperty("agent_version")
   private String version;
 
-  /** Used for Caldera only */
-  @ManyToOne(fetch = FetchType.EAGER)
+  /**
+   * Used for Caldera only. Lazy so that every endpoint load does not load it: outside a
+   * transaction, read only its id.
+   */
+  @ManyToOne(fetch = FetchType.LAZY)
   @JsonSerialize(using = MonoIdSerializer.class)
   @JoinColumn(name = "agent_parent")
   @JsonProperty("agent_parent")
@@ -111,8 +114,11 @@ public class Agent implements TenantBase, AuditStateCapturable {
   @AuditStateIgnore
   private Agent parent;
 
-  /** Used for Caldera only */
-  @OneToOne(fetch = FetchType.EAGER)
+  /**
+   * Used for Caldera only. Lazy so that every endpoint load does not load its inject graph: outside
+   * a transaction, read only its id.
+   */
+  @OneToOne(fetch = FetchType.LAZY)
   @JsonSerialize(using = MonoIdSerializer.class)
   @JoinColumn(name = "agent_inject")
   @JsonProperty("agent_inject")

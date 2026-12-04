@@ -14,7 +14,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 
 /**
  * The product inventory gauges are deliberately platform-wide: telemetry is per-instance, not
@@ -23,18 +22,14 @@ import org.springframework.test.context.TestPropertySource;
  * never enabled.
  *
  * <p>That reasoning is v1-specific and v2 falsifies it. {@code TenantStatementInspector} does not
- * care whether a transaction is active: with the table in {@code openaev.tenant.active-tables} and
- * {@code app.current_tenants} unset, {@code can_access_tenant} returns false and the count is zero.
- * The gauge keeps reporting, it just reports nothing, which is worse than failing.
+ * care whether a transaction is active: on a gated table with {@code app.current_tenants} unset,
+ * {@code can_access_tenant} returns false and the count is zero. The gauge reports, but it reports
+ * nothing, which is worse than failing.
  *
  * <p>This test pins the asset-group gauge across the {@code asset_groups} activation (#6435). The
  * class is not {@code @Transactional}: the scoped primitive refuses to open inside an active
  * transaction, so seeding goes through an auto-committing {@link JdbcTemplate}.
  */
-@TestPropertySource(
-    properties =
-        "openaev.tenant.active-tables=asset_groups,assets,import_mappers,findings,documents,teams,"
-            + "scenarios,injects,workflows")
 @DisplayName("product inventory gauges keep counting across tenants once a table is v2-active")
 class ProductInventoryTenantScopeTest extends IntegrationTest {
 

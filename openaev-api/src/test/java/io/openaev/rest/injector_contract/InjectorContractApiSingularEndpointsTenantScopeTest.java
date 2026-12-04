@@ -8,8 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 import com.jayway.jsonpath.JsonPath;
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.database.model.Tenant;
 import io.openaev.injectors.manual.ManualContract;
 import io.openaev.integration.impl.injectors.manual.ManualInjectorIntegrationFactory;
@@ -45,7 +44,7 @@ import org.springframework.test.web.servlet.MvcResult;
 @DisplayName(
     "InjectorContractApi singular endpoints resolve a single tenant for a two-tenant caller")
 @WithMockUser(isAdmin = true)
-class InjectorContractApiSingularEndpointsTenantScopeTest extends ProductionTablesIntegrationTest {
+class InjectorContractApiSingularEndpointsTenantScopeTest extends IntegrationTest {
 
   private static final String URL = INJECTOR_CONTRACT_URL;
   private static final String DEFAULT_LABEL = "default-tenant-copy";
@@ -182,9 +181,7 @@ class InjectorContractApiSingularEndpointsTenantScopeTest extends ProductionTabl
   void given_headerSelectedUpdateWithNewDomain_should_createTheDomainInTheContractTenant()
       throws Exception {
     // -- ARRANGE --
-    // The ambient tenant of the non-prefixed route is the default one; the header selects the
-    // other tenant, whose copy of the contract is the one updated.
-    TenantContext.clearCurrentTenant();
+    // The header selects the other tenant, whose copy of the contract is the one updated.
     String domainName = "ic-update-domain-" + UUID.randomUUID();
     InjectorContractUpdateInput input = new InjectorContractUpdateInput();
     input.setContent("{\"fields\":[]}");

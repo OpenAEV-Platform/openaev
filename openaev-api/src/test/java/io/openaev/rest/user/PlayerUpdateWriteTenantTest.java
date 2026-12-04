@@ -7,8 +7,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.database.model.Organization;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
@@ -22,7 +21,6 @@ import io.openaev.utils.fixtures.composers.UserComposer;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -42,7 +40,7 @@ import org.springframework.transaction.annotation.Transactional;
 @TestInstance(PER_CLASS)
 @Transactional
 @DisplayName("Player update in the tenant of the request")
-public class PlayerUpdateWriteTenantTest extends ProductionTablesIntegrationTest {
+public class PlayerUpdateWriteTenantTest extends IntegrationTest {
 
   /** Production's active tables: the handler reads and writes tables the inspector gates. */
   @Autowired private MockMvc mvc;
@@ -62,11 +60,6 @@ public class PlayerUpdateWriteTenantTest extends ProductionTablesIntegrationTest
     Organization organization = OrganizationFixture.createDefaultOrganisation();
     organization.setTenant(new Tenant(tenantB));
     organizationOfB = organizationRepository.save(organization);
-  }
-
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   private User memberOf(String tenantId) {

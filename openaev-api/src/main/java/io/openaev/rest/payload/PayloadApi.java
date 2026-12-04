@@ -5,6 +5,7 @@ import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 import io.openaev.aop.AccessControl;
 import io.openaev.api.asset.dto.SecurityPlatformSimpleOutput;
 import io.openaev.config.RequireTenantSelector;
+import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.raw.RawDocument;
@@ -45,6 +46,7 @@ public class PayloadApi extends RestBehavior {
   private final DocumentService documentService;
   private final DetectionRemediationService detectionRemediationService;
   private final PayloadMapper payloadMapper;
+  private final TenantWriteScopeResolver writeScopeResolver;
 
   @PostMapping({PAYLOAD_URI + "/search", TENANT_PAYLOAD_URI + "/search"})
   @Transactional
@@ -80,9 +82,9 @@ public class PayloadApi extends RestBehavior {
       // resolves the tenant the new payload is attributed to, and signals the transaction
       // aspect so the read of the v2-scoped `injectors` table inside
       // PayloadService#synchroniseInjectorContractBasedOnPayload (via
-      // InjectorRepository#findAllByPayloads) resolves the caller's tenant scope. With no selector,
-      // the caller's single tenant, or the default tenant for a caller of several tenants.
-      @RequireTenantSelector TxCtx ctx, @Valid @RequestBody PayloadCreateInput input) {
+      // InjectorRepository#findAllByPayloads) resolves the caller's tenant scope. A caller of
+      // several tenants names the tenant to write in.
+      TxCtx ctx, @Valid @RequestBody PayloadCreateInput input) {
     PayloadCreationService.PayloadInjectorContractCreationResult result =
         this.payloadCreationService.createPayload(ctx, input);
     ContractOutputElementInitializer.initializeFromPayload(result.payload());
@@ -115,9 +117,10 @@ public class PayloadApi extends RestBehavior {
       actionPerformed = Action.DUPLICATE,
       resourceType = ResourceType.PAYLOAD)
   @Transactional(rollbackFor = Exception.class)
-  public PayloadOutput duplicatePayload(
-      // unused directly: same reason as createPayload.
-      TxCtx ctx, @NotBlank @PathVariable final String payloadId) {
+  public PayloadOutput duplicatePayload(TxCtx ctx, @NotBlank @PathVariable final String payloadId) {
+    // The copy takes the tenant of its origin, read in the request scope. The resolver refuses a
+    // scope of several tenants, so a copy never lands in a tenant the caller did not choose.
+    writeScopeResolver.tenantForWrite(ctx, null);
     PayloadCreationService.PayloadInjectorContractCreationResult result =
         this.payloadService.duplicate(payloadId);
     ContractOutputElementInitializer.initializeFromPayload(result.payload());
@@ -128,9 +131,8 @@ public class PayloadApi extends RestBehavior {
   @AccessControl(actionPerformed = Action.CREATE, resourceType = ResourceType.PAYLOAD)
   @Transactional(rollbackFor = Exception.class)
   public Payload upsertPayload(
-      // with no selector (collectors), the caller's single tenant, or the default tenant for a
-      // caller of several tenants
-      @RequireTenantSelector TxCtx ctx, @Valid @RequestBody PayloadUpsertInput input) {
+      // the caller's single tenant; a caller of several tenants names one
+      TxCtx ctx, @Valid @RequestBody PayloadUpsertInput input) {
     Payload payload = this.payloadUpsertService.upsertPayload(ctx, input);
     ContractOutputElementInitializer.initializeFromPayload(payload);
     return payload;

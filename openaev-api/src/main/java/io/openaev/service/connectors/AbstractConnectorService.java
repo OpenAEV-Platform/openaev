@@ -1,5 +1,8 @@
 package io.openaev.service.connectors;
 
+import static io.openaev.utils.TxCtxScopeUtils.tenantIdsFromHTTPCtx;
+
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.ConnectorInstanceConfigurationRepository;
 import io.openaev.rest.catalog_connector.dto.ConnectorIds;
@@ -13,7 +16,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 public abstract class AbstractConnectorService<
     T extends BaseConnectorEntity & TenantIdBase, Output> {
@@ -75,17 +77,18 @@ public abstract class AbstractConnectorService<
         .orElse(null);
   }
 
-  private Map<String, ConnectorInstance> mapInstancesByConnectorId(
-      List<ConnectorInstance> instances) {
-    Map<String, ConnectorInstance> map = new HashMap<>();
-    instances.forEach(
-        instance -> {
-          String connectorId = getConnectorIdFromInstance(instance);
-          if (connectorId != null) {
-            map.put(connectorId, instance);
-          }
-        });
-    return map;
+  /**
+   * A connector of one tenant: a built-in connector has the same id in every tenant, so the id
+   * alone names several connectors when a request spans several tenants.
+   */
+  private record TenantConnector(String tenantId, String connectorId) {}
+
+  private void putInstance(
+      Map<TenantConnector, ConnectorInstance> map, String tenantId, ConnectorInstance instance) {
+    String connectorId = getConnectorIdFromInstance(instance);
+    if (connectorId != null) {
+      map.put(new TenantConnector(tenantId, connectorId), instance);
+    }
   }
 
   private Output toConnectorOutput(T connector, ConnectorInstance instance) {
@@ -108,8 +111,10 @@ public abstract class AbstractConnectorService<
   }
 
   private Output toExistingConnectorOutput(
-      T connector, Map<String, ConnectorInstance> instanceMap) {
-    return toConnectorOutput(connector, instanceMap.get(connector.getId()));
+      T connector, Map<TenantConnector, ConnectorInstance> instanceMap) {
+    return toConnectorOutput(
+        connector,
+        instanceMap.get(new TenantConnector(connector.getTenantId(), connector.getId())));
   }
 
   private T createExternalConnector(String collectorId, ConnectorInstancePersisted instance) {
@@ -145,15 +150,17 @@ public abstract class AbstractConnectorService<
         .findFirst();
   }
 
-  private Map<String, ConnectorInstance> buildInstanceMap() {
-    List<ConnectorInstancePersisted> instancesPersisted =
-        this.connectorInstanceService.getAllConnectorInstancesPersistedByConnectorType(
-            connectorType);
-    List<ConnectorInstanceInMemory> instancesInMemory =
-        this.connectorInstanceService.getConnectorInstancesInMemoryByConnectorType(connectorType);
-    return mapInstancesByConnectorId(
-        Stream.concat(instancesPersisted.stream(), instancesInMemory.stream())
-            .collect(Collectors.toList()));
+  private Map<TenantConnector, ConnectorInstance> buildInstanceMap(Collection<String> tenantIds) {
+    Map<TenantConnector, ConnectorInstance> map = new HashMap<>();
+    this.connectorInstanceService
+        .getAllConnectorInstancesPersistedByConnectorType(connectorType)
+        .forEach(instance -> putInstance(map, instance.getTenant().getId(), instance));
+    tenantIds.forEach(
+        tenantId ->
+            this.connectorInstanceService
+                .getConnectorInstancesInMemoryByConnectorType(connectorType, tenantId)
+                .forEach(instance -> putInstance(map, tenantId, instance)));
+    return map;
   }
 
   /**
@@ -175,7 +182,8 @@ public abstract class AbstractConnectorService<
 
   private ConnectorInstance findInstanceForConnector(String connectorId, String tenantId) {
     for (ConnectorInstanceInMemory instance :
-        connectorInstanceService.getConnectorInstancesInMemoryByConnectorType(connectorType)) {
+        connectorInstanceService.getConnectorInstancesInMemoryByConnectorType(
+            connectorType, tenantId)) {
       if (connectorId.equals(getConnectorIdFromInstance(instance))) {
         return instance;
       }
@@ -195,44 +203,48 @@ public abstract class AbstractConnectorService<
    * XTMComposer we first create a connector_instance but the connector hasn't completed
    * initialization.
    *
+   * @param ctx the request scope: the in-memory instances are read in each of its tenants
    * @param includeNext Include or not pending connector
    * @return list of connectors
    */
-  public Iterable<Output> getConnectorsOutput(boolean includeNext) {
-    return buildConnectorsOutput(getAllConnectors(), includeNext);
+  public Iterable<Output> getConnectorsOutput(TxCtx ctx, boolean includeNext) {
+    return buildConnectorsOutput(tenantIdsFromHTTPCtx(ctx), getAllConnectors(), includeNext);
   }
 
   /**
    * Builds the output DTOs from an already-resolved connector list. Split out from {@link
-   * #getConnectorsOutput(boolean)} so callers that resolve the tenant scope explicitly (e.g. from
-   * an authorized {@link io.openaev.context.TxCtx}) can supply the connectors themselves instead of
-   * relying on the ambient transaction scope.
+   * #getConnectorsOutput(TxCtx, boolean)} so callers that resolve the tenant scope explicitly (e.g.
+   * from an authorized {@link io.openaev.context.TxCtx}) can supply the connectors themselves.
    *
+   * @param tenantIds the tenants whose in-memory instances describe the connectors
    * @param connectors the connectors to expose (already scoped to the caller's authorized tenants)
    * @param includeNext Include or not pending connector
    * @return list of connector outputs
    */
-  protected Iterable<Output> buildConnectorsOutput(List<T> connectors, boolean includeNext) {
-    Map<String, ConnectorInstance> instancesByConnectorIdMap = buildInstanceMap();
+  protected Iterable<Output> buildConnectorsOutput(
+      Collection<String> tenantIds, List<T> connectors, boolean includeNext) {
+    Map<TenantConnector, ConnectorInstance> instancesByConnectorMap = buildInstanceMap(tenantIds);
 
     List<Output> result = new ArrayList<>();
 
     // Add existing collectors
     connectors.forEach(
-        connector -> result.add(toExistingConnectorOutput(connector, instancesByConnectorIdMap)));
+        connector -> result.add(toExistingConnectorOutput(connector, instancesByConnectorMap)));
 
     if (includeNext) {
       // Add new connectors from instances, these collectors are waiting to be deployed
-      Set<String> existingConnectorsIds =
-          connectors.stream().map(BaseConnectorEntity::getId).collect(Collectors.toSet());
-      instancesByConnectorIdMap.entrySet().stream()
-          .filter(
-              entry -> entry.getKey() != null && !existingConnectorsIds.contains(entry.getKey()))
+      Set<TenantConnector> existingConnectors =
+          connectors.stream()
+              .map(connector -> new TenantConnector(connector.getTenantId(), connector.getId()))
+              .collect(Collectors.toSet());
+      instancesByConnectorMap.entrySet().stream()
+          .filter(entry -> !existingConnectors.contains(entry.getKey()))
           .filter(entry -> entry.getValue() instanceof ConnectorInstancePersisted)
           .map(entry -> Map.entry(entry.getKey(), (ConnectorInstancePersisted) entry.getValue()))
           .forEach(
               entry -> {
-                T newConnector = createExternalConnector(entry.getKey(), entry.getValue());
+                T newConnector =
+                    createExternalConnector(entry.getKey().connectorId(), entry.getValue());
                 result.add(
                     mapToOutput(
                         newConnector,
@@ -295,10 +307,8 @@ public abstract class AbstractConnectorService<
   /**
    * Tenant-scoped variant of {@link #getConnectorRelationsId(String)}.
    *
-   * <p>Tenant safety: {@code connector_instances}/{@code connector_instance_configurations} are now
-   * on v2 isolation (activated #6408). This variant still passes {@code tenantId} explicitly to the
-   * lookup on purpose, not as a leftover v1 workaround: this method is also called with a specific
-   * connector's OWN tenant while iterating a broader ambient scope (see {@code
+   * <p>This variant passes {@code tenantId} explicitly to the lookup on purpose: this method is
+   * also called with a specific connector's OWN tenant while iterating a broader scope (see {@code
    * CalderaSettingsService#getCalderaSettings}, which loops over {@code executors()} and resolves
    * each executor's tenant independently) - the automatic inspector scoping alone would not narrow
    * to that one tenant in that case.

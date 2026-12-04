@@ -26,6 +26,9 @@ public class InjectorOutput extends ConnectorOutput {
   @JsonProperty("injector_external")
   private boolean external = false;
 
+  @JsonProperty("injector_custom_contracts")
+  private boolean customContracts;
+
   @JsonProperty("existing_injector")
   private boolean existing;
 
