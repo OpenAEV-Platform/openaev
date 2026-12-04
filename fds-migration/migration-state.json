@@ -881,7 +881,7 @@
         "openaev-front/src/public/components/lessons/LessonsPreview.jsx",
         "openaev-front/src/public/components/login/LoginForm.tsx",
         "openaev-front/src/public/components/login/LoginSSOButton.tsx",
-        "openaev-front/src/public/components/login/Reset.jsx",
+        "openaev-front/src/public/components/login/Reset.tsx",
         "openaev-front/src/public/components/trialbanners/LicenseBanner.tsx",
         "openaev-front/src/public/components/trialbanners/TopBanner.tsx",
         "openaev-front/src/utils/ai/ResponseDialog.tsx",
