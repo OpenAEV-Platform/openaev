@@ -7,10 +7,12 @@ import io.openaev.database.model.User;
 import io.openaev.database.repository.ExerciseRepository;
 import io.openaev.database.repository.ExerciseTeamUserRepository;
 import io.openaev.database.repository.TeamRepository;
+import io.openaev.service.tenants.TenantUserService;
 import jakarta.validation.constraints.NotNull;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -22,6 +24,7 @@ public class ExerciseTeamUserService {
   private final ExerciseTeamUserRepository exerciseTeamUserRepository;
   private final ExerciseRepository exerciseRepository;
   private final TeamRepository teamRepository;
+  private final TenantUserService tenantUserService;
 
   // -- CRUD --
 
@@ -70,7 +73,7 @@ public class ExerciseTeamUserService {
    * chaining {@code InjectExecutionStep} can reuse it without forming a Spring bean cycle ({@code
    * InjectExecutionStep -> ExerciseService -> StepService -> InjectExecutionStep}). Best-effort and
    * idempotent: already-enabled links are skipped, and a team-less (asset-only) step targets
-   * nothing here.
+   * nothing here. Only members of the simulation's tenant are enabled, whatever the teams hold.
    *
    * @param simulationId the simulation whose audience must carry the targeted teams' players
    * @param teamIds the ids of the teams targeted by a chained/authored step
@@ -105,7 +108,9 @@ public class ExerciseTeamUserService {
         continue;
       }
       List<User> members =
-          team.getUsers().stream().distinct().filter(m -> !excluded.contains(m.getId())).toList();
+          getTenantMembers(simulation, team).stream()
+              .filter(m -> !excluded.contains(m.getId()))
+              .toList();
       if (members.isEmpty()) {
         continue;
       }
@@ -123,5 +128,17 @@ public class ExerciseTeamUserService {
         exerciseTeamUserRepository.insertIfAbsent(simulationId, teamId, member.getId());
       }
     }
+  }
+
+  private List<User> getTenantMembers(Exercise simulation, Team team) {
+    List<String> memberIds = team.getUsers().stream().map(User::getId).distinct().toList();
+    Set<String> tenantMemberIds =
+        tenantUserService.findMembers(simulation.getTenant().getId(), memberIds).stream()
+            .map(User::getId)
+            .collect(Collectors.toSet());
+    return team.getUsers().stream()
+        .distinct()
+        .filter(member -> tenantMemberIds.contains(member.getId()))
+        .toList();
   }
 }

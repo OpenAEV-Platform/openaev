@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
  * memberships. The team search documents do not hold the players, so no re-feed is needed.
  */
 @Component
-public class V6_20261127100000000__Remove_team_players_outside_team_tenant
+public class V6_20261204100000000__Remove_team_players_outside_team_tenant
     extends BaseJavaMigration {
 
   @Override
