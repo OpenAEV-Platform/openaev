@@ -822,6 +822,7 @@ public class ScenarioApi extends RestBehavior {
       description = "Get all channels used by articles for a given scenario")
   @Transactional
   public Iterable<Channel> channels(TxCtx ctx, @PathVariable String scenarioId) {
+    scenarioService.findByIdInScope(ctx, scenarioId).orElseThrow(ElementNotFoundException::new);
     return this.channelService.channelsForScenario(scenarioId);
   }
 
