@@ -332,6 +332,83 @@ class TeamApiTest extends IntegrationTest {
             scenario.getId(), team.getId(), removedUser.getId()));
   }
 
+  @DisplayName(
+      "Given a submitted player who is a member of another tenant only, should keep them out of the"
+          + " team and of its simulation and scenario audiences")
+  @Test
+  @WithMockUser(
+      withCapabilities = {Capability.MANAGE_TEAMS_AND_PLAYERS, Capability.ACCESS_TEAMS_AND_PLAYERS})
+  void given_submittedPlayerOfAnotherTenantOnly_should_excludeThemFromTeamAndAudiences()
+      throws Exception {
+    // -- PREPARE --
+    User member = this.userRepository.save(UserFixture.getUserWithDefaultEmail());
+    User outsider = this.userRepository.save(UserFixture.getUserWithDefaultEmail());
+    Team team = createTeamWithName("team-players-outsider");
+    team.setUsers(new ArrayList<>(List.of(member, outsider)));
+    team = this.teamRepository.save(team);
+    String teamTenantId = team.getTenant().getId();
+    String otherTenantId = this.tenantIsolationHelper.createTenant("team-players-other").getId();
+    this.tenantIsolationHelper.attachUserToTenant(member.getId(), teamTenantId);
+    this.tenantIsolationHelper.attachUserToTenant(outsider.getId(), otherTenantId);
+    this.tenantIsolationHelper.grantCapabilitiesInTenant(
+        teamTenantId,
+        Set.of(Capability.MANAGE_TEAMS_AND_PLAYERS, Capability.ACCESS_TEAMS_AND_PLAYERS));
+
+    Exercise exercise =
+        this.exerciseService.createExercise(ExerciseFixture.getExercise(List.of(team)));
+    Scenario scenario =
+        this.scenarioRepository.save(ScenarioFixture.getScenario(List.of(team), null));
+    for (User user : List.of(member, outsider)) {
+      ExerciseTeamUser exerciseTeamUser =
+          ExerciseTeamUserFixture.createExerciseTeamUser(exercise, team, user);
+      exerciseTeamUser.getCompositeId().setExerciseId(exercise.getId());
+      exerciseTeamUser.getCompositeId().setTeamId(team.getId());
+      exerciseTeamUser.getCompositeId().setUserId(user.getId());
+      this.exerciseTeamUserRepository.save(exerciseTeamUser);
+      ScenarioTeamUser scenarioTeamUser = new ScenarioTeamUser();
+      scenarioTeamUser.setScenario(scenario);
+      scenarioTeamUser.setTeam(team);
+      scenarioTeamUser.setUser(user);
+      scenarioTeamUser.getCompositeId().setScenarioId(scenario.getId());
+      scenarioTeamUser.getCompositeId().setTeamId(team.getId());
+      scenarioTeamUser.getCompositeId().setUserId(user.getId());
+      this.scenarioTeamUserRepository.save(scenarioTeamUser);
+    }
+
+    UpdateUsersTeamInput input = new UpdateUsersTeamInput();
+    input.setUserIds(List.of(member.getId(), outsider.getId()));
+
+    // -- EXECUTE --
+    mvc.perform(
+            put("/api/tenants/" + teamTenantId + "/teams/" + team.getId() + "/players")
+                .content(asJsonString(input))
+                .contentType(MediaType.APPLICATION_JSON)
+                .accept(MediaType.APPLICATION_JSON)
+                .with(csrf()))
+        .andExpect(status().is2xxSuccessful());
+
+    // -- ASSERT --
+    entityManager.flush();
+    List<?> teamUserIds =
+        entityManager
+            .createNativeQuery("SELECT user_id FROM users_teams WHERE team_id = :teamId")
+            .setParameter("teamId", team.getId())
+            .getResultList();
+    assertEquals(List.of(member.getId()), teamUserIds);
+    assertTrue(
+        this.exerciseTeamUserRepository.existsByExerciseIdAndTeamIdAndUserId(
+            exercise.getId(), team.getId(), member.getId()));
+    assertFalse(
+        this.exerciseTeamUserRepository.existsByExerciseIdAndTeamIdAndUserId(
+            exercise.getId(), team.getId(), outsider.getId()));
+    assertTrue(
+        this.scenarioTeamUserRepository.existsByScenarioIdAndTeamIdAndUserId(
+            scenario.getId(), team.getId(), member.getId()));
+    assertFalse(
+        this.scenarioTeamUserRepository.existsByScenarioIdAndTeamIdAndUserId(
+            scenario.getId(), team.getId(), outsider.getId()));
+  }
+
   @DisplayName("Given valid team ID and input, should upsert team successfully")
   @Test
   @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
