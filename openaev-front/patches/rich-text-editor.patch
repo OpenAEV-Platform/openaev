@@ -1,0 +1,56 @@
+diff --git a/dist/index.cjs b/dist/index.cjs
+index 843bde8247c1b95f97057c003f73c4c8d462c506..f2cec3ba7a07bb5877167db7f06a26791ca73aca 100644
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -9662,9 +9662,9 @@ var TiptapEditorToolbar = ({
+         anchorOrigin: { vertical: "bottom", horizontal: "left" },
+         children: [
+           /* @__PURE__ */ jsxRuntime$1.jsx(material.Box, { sx: { p: 1, borderBottom: 1, borderColor: "divider", display: "flex", justifyContent: "center" }, children: /* @__PURE__ */ jsxRuntime$1.jsx(
+-            material.MenuItem,
++            material.Button,
+             {
+-              sx: { borderRadius: 1, typography: "body2", py: 0.5, flexGrow: 1, justifyContent: "center" },
++              size: "small", sx: { flexGrow: 1 },
+               onClick: () => {
+                 editor.chain().focus().unsetColor().run();
+                 setTextColorAnchor(null);
+@@ -9693,9 +9693,9 @@ var TiptapEditorToolbar = ({
+         anchorOrigin: { vertical: "bottom", horizontal: "left" },
+         children: [
+           /* @__PURE__ */ jsxRuntime$1.jsx(material.Box, { sx: { p: 1, borderBottom: 1, borderColor: "divider", display: "flex", justifyContent: "center" }, children: /* @__PURE__ */ jsxRuntime$1.jsx(
+-            material.MenuItem,
++            material.Button,
+             {
+-              sx: { borderRadius: 1, typography: "body2", py: 0.5, flexGrow: 1, justifyContent: "center" },
++              size: "small", sx: { flexGrow: 1 },
+               onClick: () => {
+                 editor.chain().focus().unsetBackgroundColor().run();
+                 setBgColorAnchor(null);
+diff --git a/dist/index.js b/dist/index.js
+index 0f9ff2513e032e1c692b5eb3d9485826794a998f..cde71a1eb7e35809b18d9d77ec616ca98ad99cef 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -9656,9 +9656,9 @@ var TiptapEditorToolbar = ({
+         anchorOrigin: { vertical: "bottom", horizontal: "left" },
+         children: [
+           /* @__PURE__ */ jsx$1(Box, { sx: { p: 1, borderBottom: 1, borderColor: "divider", display: "flex", justifyContent: "center" }, children: /* @__PURE__ */ jsx$1(
+-            MenuItem,
++            Button,
+             {
+-              sx: { borderRadius: 1, typography: "body2", py: 0.5, flexGrow: 1, justifyContent: "center" },
++              size: "small", sx: { flexGrow: 1 },
+               onClick: () => {
+                 editor.chain().focus().unsetColor().run();
+                 setTextColorAnchor(null);
+@@ -9687,9 +9687,9 @@ var TiptapEditorToolbar = ({
+         anchorOrigin: { vertical: "bottom", horizontal: "left" },
+         children: [
+           /* @__PURE__ */ jsx$1(Box, { sx: { p: 1, borderBottom: 1, borderColor: "divider", display: "flex", justifyContent: "center" }, children: /* @__PURE__ */ jsx$1(
+-            MenuItem,
++            Button,
+             {
+-              sx: { borderRadius: 1, typography: "body2", py: 0.5, flexGrow: 1, justifyContent: "center" },
++              size: "small", sx: { flexGrow: 1 },
+               onClick: () => {
+                 editor.chain().focus().unsetBackgroundColor().run();
+                 setBgColorAnchor(null);

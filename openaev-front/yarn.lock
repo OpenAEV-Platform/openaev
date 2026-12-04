@@ -625,7 +625,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@filigran/rich-text-editor@npm:@filigran/rich-text-editor@1.2.2":
+"@filigran/rich-text-editor@npm:1.2.2":
   version: 1.2.2
   resolution: "@filigran/rich-text-editor@npm:1.2.2"
   dependencies:
@@ -639,6 +639,23 @@ __metadata:
     react-color: ">=2"
     react-dom: ">=18"
   checksum: 10c0/55cfca181ace6345d1e83814130c1e9956bbd4fe2bae70f3501f5dc5fa7e522f12ec1019ee6a204c4aecd2fbb9be844df41ded2298287a091be2891d92f5954c
+  languageName: node
+  linkType: hard
+
+"@filigran/rich-text-editor@patch:@filigran/rich-text-editor@npm%3A1.2.2#./patches/rich-text-editor.patch::locator=openaev-front%40workspace%3A.":
+  version: 1.2.2
+  resolution: "@filigran/rich-text-editor@patch:@filigran/rich-text-editor@npm%3A1.2.2#./patches/rich-text-editor.patch::version=1.2.2&hash=2981f2&locator=openaev-front%40workspace%3A."
+  dependencies:
+    "@tiptap/core": "npm:3.30.5"
+    "@tiptap/pm": "npm:3.30.5"
+    "@tiptap/react": "npm:3.30.5"
+  peerDependencies:
+    "@mui/icons-material": ">=5"
+    "@mui/material": ">=5"
+    react: ">=18"
+    react-color: ">=2"
+    react-dom: ">=18"
+  checksum: 10c0/b2c2817b8e612896fd9f59cf67cfe613a12080ac0ecf907bd3a719b2046b9b9e5e4f1397a45851e086c647e98e38a7f6e4af3b2a214824b943f3d43076309989
   languageName: node
   linkType: hard
 
@@ -9756,7 +9773,7 @@ __metadata:
     "@faker-js/faker": "npm:10.6.0"
     "@filigran/chatbot": "npm:7.0.0"
     "@filigran/design-system": "npm:1.14.0"
-    "@filigran/rich-text-editor": "npm:@filigran/rich-text-editor@1.2.2"
+    "@filigran/rich-text-editor": "patch:@filigran/rich-text-editor@npm%3A1.2.2#./patches/rich-text-editor.patch"
     "@fontsource/geologica": "npm:5.3.0"
     "@fontsource/ibm-plex-sans": "npm:5.3.0"
     "@hello-pangea/dnd": "npm:18.0.1"
