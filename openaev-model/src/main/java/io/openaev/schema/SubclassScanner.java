@@ -1,6 +1,9 @@
 package io.openaev.schema;
 
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
 import org.springframework.core.type.filter.AssignableTypeFilter;
@@ -16,6 +19,10 @@ import org.springframework.core.type.filter.AssignableTypeFilter;
  */
 public class SubclassScanner {
 
+  private record ScanKey(String basePackage, Class<?> clazz) {}
+
+  private static final Map<ScanKey, Set<Class<?>>> CACHE = new ConcurrentHashMap<>();
+
   private SubclassScanner() {
     // Utility class - prevent instantiation
   }
@@ -29,9 +36,15 @@ public class SubclassScanner {
    *
    * @param basePackage the package to scan (e.g., "io.openaev.database.model")
    * @param clazz the parent class or interface to find subclasses of
-   * @return a set of all found subclasses, may contain nulls if class loading fails
+   * @return a set of all found subclasses
    */
   public static Set<Class<?>> getSubclasses(String basePackage, Class<?> clazz) {
+    return CACHE.computeIfAbsent(new ScanKey(basePackage, clazz), SubclassScanner::scan);
+  }
+
+  private static Set<Class<?>> scan(ScanKey key) {
+    String basePackage = key.basePackage();
+    Class<?> clazz = key.clazz();
     ClassPathScanningCandidateComponentProvider provider =
         new ClassPathScanningCandidateComponentProvider(false);
     provider.addIncludeFilter(new AssignableTypeFilter(clazz));
@@ -44,6 +57,7 @@ public class SubclassScanner {
                 return null;
               }
             })
-        .collect(Collectors.toSet());
+        .filter(Objects::nonNull)
+        .collect(Collectors.toUnmodifiableSet());
   }
 }
