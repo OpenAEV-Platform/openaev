@@ -1,7 +1,7 @@
 package io.openaev.migration;
 
 import static io.openaev.database.model.Tenant.DEFAULT_TENANT_UUID;
-import static io.openaev.migration.MigrationSessions.columnExists;
+import static io.openaev.migration.MigrationTestHelper.columnExists;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
@@ -90,7 +90,7 @@ class DropReadOnlyMarkerAndCoverageReadOnlyFirstMigrationTest extends Integratio
 
   private void runMigration() throws Exception {
     try (Connection connection = dataSource.getConnection()) {
-      MigrationSessions.migrate(migration, connection);
+      MigrationTestHelper.migrate(migration, connection);
     }
   }
 }

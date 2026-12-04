@@ -19,6 +19,7 @@ import io.openaev.database.model.Scenario;
 import io.openaev.database.model.SecurityCoverage;
 import io.openaev.database.model.SecurityCoverageSendJob;
 import io.openaev.database.model.Tenant;
+import io.openaev.database.model.User;
 import io.openaev.database.repository.ExerciseRepository;
 import io.openaev.database.repository.SecurityCoverageRepository;
 import io.openaev.database.repository.SecurityCoverageSendJobRepository;
@@ -225,10 +226,12 @@ class SecurityCoverageTenantAttributionTest extends IntegrationTest {
         throws Exception {
       // Arrange
       String bundle = coverageBundle();
+      User caller = testUserHolder.get();
 
       // Act
       AtomicReference<Scenario> scenario = new AtomicReference<>();
-      onBareThread(() -> scenario.set(stixService.processBundle(TxCtx.forTenant(tenantB), bundle)));
+      onBareThread(
+          () -> scenario.set(stixService.processBundle(TxCtx.forTenant(tenantB), bundle, caller)));
 
       // Assert
       assertWrittenInTenantB(scenario.get().getId());
@@ -242,6 +245,7 @@ class SecurityCoverageTenantAttributionTest extends IntegrationTest {
         throws Exception {
       // Arrange
       String bundle = coverageBundle();
+      User caller = testUserHolder.get();
 
       // Act
       AtomicReference<Scenario> scenario = new AtomicReference<>();
@@ -251,7 +255,7 @@ class SecurityCoverageTenantAttributionTest extends IntegrationTest {
                 new ServletRequestAttributes(
                     new MockHttpServletRequest("POST", "/api/stix/process-bundle")));
             try {
-              scenario.set(stixService.processBundle(TxCtx.forTenant(tenantB), bundle));
+              scenario.set(stixService.processBundle(TxCtx.forTenant(tenantB), bundle, caller));
             } finally {
               RequestContextHolder.resetRequestAttributes();
             }

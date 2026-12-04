@@ -1,9 +1,9 @@
 package io.openaev.migration;
 
-import static io.openaev.migration.MigrationSessions.awaitLockConflict;
-import static io.openaev.migration.MigrationSessions.backendPid;
-import static io.openaev.migration.MigrationSessions.execute;
-import static io.openaev.migration.MigrationSessions.read;
+import static io.openaev.migration.MigrationTestHelper.awaitLockConflict;
+import static io.openaev.migration.MigrationTestHelper.backendPid;
+import static io.openaev.migration.MigrationTestHelper.execute;
+import static io.openaev.migration.MigrationTestHelper.read;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -94,7 +94,7 @@ class AddContractsSyncMarkerMigrationConcurrencyTest extends IntegrationTest {
         // -- ARRANGE --: a registration of the earlier version has read injectors.
         read(registration, "injectors");
         int upgradePid = backendPid(upgrade);
-        Future<?> migrating = pool.submit(() -> MigrationSessions.migrate(migration, upgrade));
+        Future<?> migrating = pool.submit(() -> MigrationTestHelper.migrate(migration, upgrade));
         awaitLockConflict(jdbc, upgradePid);
 
         // -- ACT & ASSERT --: another session reads injectors without waiting behind it.
@@ -130,7 +130,7 @@ class AddContractsSyncMarkerMigrationConcurrencyTest extends IntegrationTest {
     // -- ACT --
     try (Connection upgrade = connection()) {
       try {
-        MigrationSessions.migrate(migration, upgrade);
+        MigrationTestHelper.migrate(migration, upgrade);
       } finally {
         release(upgrade);
       }

@@ -80,7 +80,7 @@ public class V20260518_Service_AccountTest extends IntegrationTest {
     entityManager.clear();
 
     // Assert — still only one user with one token
-    String expectedEmail = AGENT.emailPattern().formatted(Tenant.DEFAULT_TENANT_UUID);
+    String expectedEmail = AGENT.emailFor(Tenant.DEFAULT_TENANT_UUID);
     var user = userService.findByEmailIgnoreCase(expectedEmail);
     assertThat(user).isPresent();
     assertThat(user.get().getTokens()).hasSize(1);
