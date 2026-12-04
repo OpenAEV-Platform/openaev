@@ -347,6 +347,13 @@ public class AttackPathGraphService {
         e.getStepId() == null
             ? null
             : stepRepository.findInjectIdByStepId(e.getStepId()).orElse(null);
+    // Same resolution as the graph feed's (see applyExecutionStatuses), for the single row here:
+    // the status as the reader sees it, and whether they get the inject's global traces, which a
+    // reconstructed injector command line is read from.
+    InjectStatus injectStatus =
+        injectId == null ? null : injectStatusRepository.findByInjectId(injectId).orElse(null);
+    InjectVisibleStatusService.VisibleStatus visible =
+        injectStatus == null ? null : injectVisibleStatusService.visibleStatus(injectStatus);
     return new AttackPathExecutionDetailDTO(
         e.getPayloadName(),
         e.getStepId(),
@@ -364,27 +371,20 @@ public class AttackPathGraphService {
         e.getDetectionStatus(),
         e.getVulnerabilityStatus(),
         e.getLoggingStatus(),
-        // Same resolution as the graph feed's (see applyExecutionStatuses), for the single row
-        // here: the status as the reader sees it.
-        injectId == null
-            ? null
-            : injectStatusRepository
-                .findByInjectId(injectId)
-                .map(injectVisibleStatusService::visibleStatus)
-                .map(InjectVisibleStatusService.VisibleStatus::status)
-                .map(Enum::name)
-                .orElse(null),
+        visible == null ? null : visible.status().name(),
         e.getExecutedAt() == null ? null : e.getExecutedAt().toString(),
         findings,
         securityPlatformResolver.resolve(e.getId(), e.getTenant().getId()),
         maskSecrets(e.getCommand(), secrets),
         maskSecrets(e.getTerminalOutput(), secrets),
         // A network injector (NetExec, Nmap…) never has its own `command` snapshot; reconstruct one
-        // server-side instead of leaving the client to fetch the raw inject content itself.
-        (injectId != null
+        // server-side instead of leaving the client to fetch the raw inject content itself. Not for
+        // a reader who misses a target: the command line names every target.
+        (visible != null
+                && visible.showsGlobalTraces()
                 && e.getPayloadId() == null
                 && (e.getCommand() == null || e.getCommand().isBlank()))
-            ? maskSecrets(injectorCommandLine(injectId), secrets)
+            ? maskSecrets(injectorCommandLine(injectId, injectStatus), secrets)
             : null);
   }
 
@@ -398,15 +398,9 @@ public class AttackPathGraphService {
    *
    * @return null when there is no matching trace or nothing to unmask
    */
-  private String injectorCommandLine(String injectId) {
+  private String injectorCommandLine(String injectId, InjectStatus injectStatus) {
     List<ExecutionTrace> traces =
-        injectStatusRepository
-            .findByInjectId(injectId)
-            .map(InjectStatus::getTraces)
-            .orElse(List.of())
-            .stream()
-            .filter(ExecutionTrace::isGlobal)
-            .toList();
+        injectStatus.getTraces().stream().filter(ExecutionTrace::isGlobal).toList();
     String rawCommandLine = findCommandTraceMessage(traces);
     if (rawCommandLine == null) {
       return null;
