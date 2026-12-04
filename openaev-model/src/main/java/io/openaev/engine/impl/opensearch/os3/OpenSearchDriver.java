@@ -495,6 +495,18 @@ public class OpenSearchDriver {
   public <T extends EsBase> OpenSearchClient opensearchClient() throws Exception {
     log.info("Creating OpensearchClient");
     OpenSearchClient openClient = getOpensearchClient();
+    try {
+      prepareEngine(openClient);
+    } catch (Throwable failure) {
+      // The client runs its own I/O threads: left open after a failed startup, they keep the JVM
+      // alive with no web server.
+      closeAfterFailure(openClient, failure);
+      throw failure;
+    }
+    return openClient;
+  }
+
+  private <T extends EsBase> void prepareEngine(OpenSearchClient openClient) throws Exception {
     // Try to client configuration
     try {
       InfoResponse info = openClient.info();
@@ -560,7 +572,14 @@ public class OpenSearchDriver {
             "Error while setting up index " + modelName + " with Opensearch", e);
       }
     }
-    return openClient;
+  }
+
+  private static void closeAfterFailure(OpenSearchClient client, Throwable failure) {
+    try {
+      client._transport().close();
+    } catch (Exception closeFailure) {
+      failure.addSuppressed(closeFailure);
+    }
   }
 
   /**
