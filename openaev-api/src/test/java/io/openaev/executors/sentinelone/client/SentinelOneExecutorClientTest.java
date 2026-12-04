@@ -17,6 +17,7 @@ import io.openaev.executors.sentinelone.config.SentinelOneExecutorConfig;
 import io.openaev.executors.sentinelone.model.SentinelOneAgent;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
@@ -168,6 +169,46 @@ class SentinelOneExecutorClientTest {
     // Act & Assert
     assertThatThrownBy(() -> client.executeScript("agent-1", "script-1", "whoami"))
         .isInstanceOf(ExecutorBusyException.class);
+  }
+
+  @Test
+  @DisplayName("Returns the task SentinelOne opened for the script")
+  void given_acceptedScript_should_returnTaskId() throws Exception {
+    // Arrange
+    givenReplies(httpClient, reply(200, "{\"data\":{\"parentTaskId\":\"task-1\"}}"));
+
+    // Act & Assert
+    assertEquals(Optional.of("task-1"), client.executeScript("agent-1", "script-1", "whoami"));
+  }
+
+  @Test
+  @DisplayName("Reads the status of a script task")
+  void given_knownTask_should_returnStatus() throws Exception {
+    // Arrange
+    givenReplies(httpClient, reply(200, "{\"data\":[{\"status\":\"completed\"}]}"));
+
+    // Act & Assert
+    assertEquals(Optional.of("completed"), client.scriptStatus("task-1"));
+  }
+
+  @Test
+  @DisplayName("Returns no status for a task SentinelOne does not know")
+  void given_unknownTask_should_returnNoStatus() throws Exception {
+    // Arrange
+    givenReplies(httpClient, reply(200, "{\"data\":[]}"));
+
+    // Act & Assert
+    assertEquals(Optional.empty(), client.scriptStatus("task-1"));
+  }
+
+  @Test
+  @DisplayName("Does not call an unreadable status a refusal")
+  void given_unreadableStatus_should_notRefuse() throws Exception {
+    // Arrange
+    givenReplies(httpClient, reply(200, "not json"));
+
+    // Act & Assert
+    assertNotRefused(() -> client.scriptStatus("task-1"));
   }
 
   private static int countOccurrences(String input, String token) {
