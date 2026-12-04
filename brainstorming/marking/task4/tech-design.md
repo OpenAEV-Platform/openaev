@@ -983,11 +983,17 @@ agents, the status recomputed from the visible COMPLETE traces, or `NOT_VISIBLE`
 At dispatch, an agentless inject (Nmap, Nuclei…) writes one COMPLETE `INFO` "Sent to the injector" trace per asset and sets E to their number; a trace naming a hidden asset in `execution_context_identifiers` is hidden (Chunk 4, [#9902](https://github.com/OpenAEV-Platform/openaev/issues/9902)), so a reader who misses one target gets `NOT_VISIBLE`.
 That reader also loses the global traces ("Resolved targets", the command line, the summary), whose text covers every target, from the start of the run: in the execution details, the inject JSON and the stream.
 
-> **NOTE:** agentless injects (Nmap, Nuclei…) run before this release keep showing their execution status and
-> their global execution traces to lower-clearance users, even when one of their targets is marked RED afterwards
-> (their per-host traces are hidden). Every inject run from this release on, through agents or agentless, hides its
-> execution status and execution traces from lower-clearance users as soon as one of its targets is marked above
-> their clearance. This applies equally to time-based and chained scenarios.
+> **NOTE:** agentless injects (Nmap, Nuclei…) run before this version keep showing their stored execution status
+> and their global execution traces to lower-clearance users, even when one of their targets is marked above their
+> clearance (their per-host traces are hidden). The exception is old agentless runs whose traces were purged or
+> disagree with their verdict (E = 1 from the backfill): they show `NOT_VISIBLE` to every user.
+>
+> From this version on:
+> - an agentless inject shows `NOT_VISIBLE`, with no global traces, to any user who can't see all of its targets;
+> - an inject run through agents shows a status recomputed from the agents the user can see, and hides the other
+>   agents' traces.
+>
+> This applies equally to time-based and chained scenarios.
 
 ### Write path: unchanged
 
