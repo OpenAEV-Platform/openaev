@@ -76,6 +76,7 @@ Docs: <https://silver-doodle-mnyv84e.pages.github.io> (machine-readable: `/llms-
 - A form hosting a `required` library field sets `noValidate` — the library sets the native `required` attribute, and without it the browser blocks submit before the Zod message shows
 - A form in a `Drawer` submits through `handleSubmitWithoutPropagation`
 - Library field labels only (`SelectLabel`, `ComboboxLabel`) — never a MUI `InputLabel` next to a library field. `Select` renders no wrapper: put label + trigger in a column container when the parent is a row/grid
+- Migrating a final-form form: list how main shows each server refusal — a toast, a message under a field (final-form reads the error bag `onSubmit` returns and `OldTextField` renders `meta.submitError`), a status `ErrorHandler` silences (401, 404), a field the API names differently from the form — and write one test per case. React Hook Form ignores what `onSubmit` returns, so a case left out shows the user nothing, and the diff does not show it
 
 ## Permissions (CASL)
 
