@@ -141,6 +141,19 @@ public interface AssetGroupRepository
   List<Object[]> findAllOptionsByName(@Param("name") String name, Pageable pageable);
 
   @Query(
+      "SELECT count(i) > 0 FROM Inject i"
+          + " WHERE i.id = :contextId OR i.exercise.id = :contextId OR i.scenario.id = :contextId")
+  boolean existsInjectInContext(@Param("contextId") String contextId);
+
+  @Query(
+      "SELECT DISTINCT ag.id, ag.name FROM Inject i JOIN i.assetGroups ag"
+          + " WHERE (i.id = :contextId OR i.exercise.id = :contextId OR i.scenario.id = :contextId)"
+          + " AND (:name IS NULL OR lower(ag.name) LIKE lower(concat('%', cast(coalesce(:name, '') as string), '%')))"
+          + " ORDER BY ag.name")
+  List<Object[]> findAllTargetedOptionsByContextAndName(
+      @Param("contextId") String contextId, @Param("name") String name, Pageable pageable);
+
+  @Query(
       value =
           "SELECT ag.asset_group_id, ag.asset_group_name, ag.asset_group_updated_at, ag.asset_group_created_at, ag.tenant_id "
               + "FROM asset_groups ag "

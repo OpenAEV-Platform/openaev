@@ -87,8 +87,12 @@ export const searchAssetGroupAsOption = (searchText: string = '', sourceId: stri
   return simpleCall(`${ASSET_GROUP_URI}/options`, { params });
 };
 
-export const searchAssetGroupForFindingsAsOption = (searchText: string = '') => {
-  return simpleCall(`${ASSET_GROUP_URI}/findings/options`, { params: { searchText } });
+export const searchAssetGroupForFindingsAsOption = (searchText: string = '', sourceId: string = '') => {
+  const params = {
+    searchText,
+    sourceId,
+  };
+  return simpleCall(`${ASSET_GROUP_URI}/findings/options`, { params });
 };
 
 export const searchAssetGroupByIdAsOption = (ids: string[]) => {

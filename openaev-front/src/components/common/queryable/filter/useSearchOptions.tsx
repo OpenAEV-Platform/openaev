@@ -163,7 +163,7 @@ const useSearchOptions = () => {
         });
         break;
       case 'finding_asset_groups':
-        searchAssetGroupForFindingsAsOption(search).then((response) => {
+        searchAssetGroupForFindingsAsOption(search, contextId).then((response) => {
           setOptions(response.data);
         });
         break;

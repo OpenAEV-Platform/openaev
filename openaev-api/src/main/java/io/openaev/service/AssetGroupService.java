@@ -652,10 +652,16 @@ public class AssetGroupService implements AssetGroupMembershipResolver {
   }
 
   @Transactional(readOnly = true)
-  public List<FilterUtilsJpa.Option> getOptionsByName(String searchText, Pageable pageable) {
-    return assetGroupRepository
-        .findAllOptionsByName(StringUtils.trimToNull(searchText), pageable)
-        .stream()
+  public List<FilterUtilsJpa.Option> getFindingOptionsByName(
+      String searchText, String contextId, Pageable pageable) {
+    String name = StringUtils.trimToNull(searchText);
+    String context = StringUtils.trimToNull(contextId);
+    // Inject, simulation or scenario: the groups its injects target. Any other page: every group
+    List<Object[]> rows =
+        context != null && assetGroupRepository.existsInjectInContext(context)
+            ? assetGroupRepository.findAllTargetedOptionsByContextAndName(context, name, pageable)
+            : assetGroupRepository.findAllOptionsByName(name, pageable);
+    return rows.stream()
         .map(row -> new FilterUtilsJpa.Option((String) row[0], (String) row[1]))
         .toList();
   }
