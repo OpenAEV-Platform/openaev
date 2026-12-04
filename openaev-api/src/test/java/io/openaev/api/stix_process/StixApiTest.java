@@ -467,6 +467,34 @@ class StixApiTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("Should record the caller as scheduler of a scheduled scenario that has none")
+    void given_scheduledScenarioWithoutScheduler_should_recordCallerAsScheduler() throws Exception {
+      // Arrange
+      String callerId = currentUser().getId();
+      String scenarioId = getScenarioIdResponse(mapper.writeValueAsString(stixSecurityCoverage));
+      Scenario scenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      scenario.setScheduledBy(null);
+      scenarioRepository.save(scenario);
+      entityManager.flush();
+      entityManager.clear();
+      JsonNode newerCoverage =
+          updateStixObjectField(
+              stixSecurityCoverage,
+              CommonProperties.MODIFIED.toString(),
+              Instant.now().toString(),
+              emptyList(),
+              0);
+
+      // Act
+      getScenarioIdResponse(mapper.writeValueAsString(newerCoverage));
+
+      // Assert
+      Scenario updatedScenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      assertThat(updatedScenario.getRecurrence()).isNotNull();
+      assertThat(updatedScenario.getScheduledBy()).extracting(User::getId).isEqualTo(callerId);
+    }
+
+    @Test
     @DisplayName("Should return 200 OK even when security coverage is already saved")
     void shouldReturn200OKEvenWhenSecurityCoverageIsAlreadySaved() throws Exception {
       mvc.perform(processBundleRequest(mapper.writeValueAsString(stixSecurityCoverage)))

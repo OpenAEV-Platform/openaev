@@ -140,6 +140,7 @@ public class LessonsTemplateApi extends RestBehavior {
       resourceType = ResourceType.LESSON_LEARNED)
   public Iterable<LessonsTemplateCategory> lessonsTemplateCategories(
       TxCtx ctx, @PathVariable String lessonsTemplateId) {
+    templateInScope(lessonsTemplateId);
     return lessonsTemplateCategoryRepository.findAll(
         LessonsTemplateCategorySpecification.fromTemplate(lessonsTemplateId));
   }
@@ -195,6 +196,7 @@ public class LessonsTemplateApi extends RestBehavior {
       resourceType = ResourceType.LESSON_LEARNED)
   public Iterable<LessonsTemplateQuestion> lessonsTemplateQuestions(
       TxCtx ctx, @PathVariable String lessonsTemplateId) {
+    templateInScope(lessonsTemplateId);
     return lessonsTemplateCategoryRepository
         .findAll(LessonsTemplateCategorySpecification.fromTemplate(lessonsTemplateId))
         .stream()
@@ -242,8 +244,10 @@ public class LessonsTemplateApi extends RestBehavior {
       TxCtx ctx,
       @PathVariable String lessonsTemplateId,
       @PathVariable String lessonsTemplateCategoryId) {
+    LessonsTemplateCategory lessonsTemplateCategory =
+        categoryOfTemplate(lessonsTemplateId, lessonsTemplateCategoryId);
     return lessonsTemplateQuestionRepository.findAll(
-        LessonsTemplateQuestionSpecification.fromCategory(lessonsTemplateCategoryId));
+        LessonsTemplateQuestionSpecification.fromCategory(lessonsTemplateCategory.getId()));
   }
 
   @PutMapping({
