@@ -9,7 +9,6 @@ import static io.openaev.executors.utils.EdrHttpUtils.loggable;
 import static io.openaev.integration.impl.executors.sentinelone.SentinelOneExecutorIntegration.SENTINELONE_EXECUTOR_NAME;
 
 import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.executors.exception.ExecutorException;
@@ -160,9 +159,12 @@ public class SentinelOneExecutorClient {
    */
   public Optional<String> scriptStatus(String parentTaskId) {
     try {
-      JsonNode status =
-          objectMapper.readTree(get(SCRIPT_STATUS_URI + parentTaskId)).path("data").path(0);
-      return Optional.ofNullable(status.path("status").asText(null));
+      ResponseScriptStatus response =
+          objectMapper.readValue(get(SCRIPT_STATUS_URI + parentTaskId), ResponseScriptStatus.class);
+      return Optional.ofNullable(response.getData()).stream()
+          .flatMap(List::stream)
+          .findFirst()
+          .map(SentinelOneScriptStatus::getStatus);
     } catch (IOException e) {
       throw new ExecutorException(e, e.getMessage(), SENTINELONE_EXECUTOR_NAME);
     }
