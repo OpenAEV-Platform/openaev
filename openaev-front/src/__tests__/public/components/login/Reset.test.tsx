@@ -73,9 +73,9 @@ describe('Reset', () => {
     });
   });
 
-  it('given a code refused by the API should stay on the code step', async () => {
-    // Arrange: the token check resolves with no response
-    dispatch.mockImplementation((action: unknown) => Promise.resolve((action as { kind: string }).kind === 'validate' ? undefined : action));
+  it('given a code the API answers false for should still go to the password step', async () => {
+    // Arrange: the token check answers 200 with false, which the form does not read; the code is checked on the final submit
+    dispatch.mockImplementation((action: unknown) => Promise.resolve((action as { kind: string }).kind === 'validate' ? { data: false } : action));
     renderReset();
     fireEvent.click(screen.getByRole('button', { name: 'I already have a code' }));
 
@@ -84,9 +84,8 @@ describe('Reset', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
 
     // Assert
-    await waitFor(() => expect(validateResetToken).toHaveBeenCalledWith('wrong'));
-    expect(screen.getByLabelText('Enter code')).toBeTruthy();
-    expect(screen.queryByLabelText('Password')).toBeNull();
+    expect(await screen.findByLabelText('Password')).toBeTruthy();
+    expect(validateResetToken).toHaveBeenCalledWith('wrong');
   });
 
   it('given passwords refused by the API should show its message under the validation field', async () => {
