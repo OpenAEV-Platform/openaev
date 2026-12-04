@@ -22,6 +22,13 @@ import org.springframework.stereotype.Service;
 public class SentinelOneExecutorContextService
     extends BatchExecutorContextService<SentinelOneAction> {
   public static final String SERVICE_NAME = SENTINELONE_EXECUTOR_NAME;
+  private static final Map<String, ActionState> STATES =
+      Map.of(
+          "completed", ActionState.ENDED,
+          "partially_completed", ActionState.ENDED,
+          "failed", ActionState.NOT_RUN,
+          "canceled", ActionState.NOT_RUN,
+          "expired", ActionState.NOT_RUN);
 
   private final SentinelOneExecutorConfig config;
   private final SentinelOneExecutorClient client;
@@ -50,9 +57,17 @@ public class SentinelOneExecutorContextService
 
   @Override
   protected Optional<String> send(SentinelOneAction action) {
-    this.client.executeScript(
+    return this.client.executeScript(
         action.getAgentExternalReference(), action.getScriptId(), action.getCommandEncoded());
-    return Optional.empty();
+  }
+
+  // A task SentinelOne does not know holds nothing: the device is free.
+  @Override
+  protected ActionStatus actionStatus(String taskId) {
+    return client
+        .scriptStatus(taskId)
+        .map(status -> ActionStatus.of(status, STATES))
+        .orElse(ActionStatus.ENDED);
   }
 
   @Override

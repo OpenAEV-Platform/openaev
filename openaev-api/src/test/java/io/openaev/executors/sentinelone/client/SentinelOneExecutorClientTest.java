@@ -17,6 +17,7 @@ import io.openaev.executors.sentinelone.config.SentinelOneExecutorConfig;
 import io.openaev.executors.sentinelone.model.SentinelOneAgent;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
@@ -167,6 +168,78 @@ class SentinelOneExecutorClientTest {
 
     // Act & Assert
     assertThatThrownBy(() -> client.executeScript("agent-1", "script-1", "whoami"))
+        .isInstanceOf(ExecutorBusyException.class);
+  }
+
+  @Test
+  @DisplayName("Returns the task SentinelOne opened for the script")
+  void given_acceptedScript_should_returnTaskId() throws Exception {
+    // Arrange
+    givenReplies(httpClient, reply(200, "{\"data\":{\"parentTaskId\":\"task-1\"}}"));
+
+    // Act & Assert
+    assertEquals(Optional.of("task-1"), client.executeScript("agent-1", "script-1", "whoami"));
+  }
+
+  @Test
+  @DisplayName("Reads the status of a script task")
+  void given_knownTask_should_returnStatus() throws Exception {
+    // Arrange
+    givenReplies(httpClient, reply(200, "{\"data\":[{\"status\":\"completed\"}]}"));
+
+    // Act & Assert
+    assertEquals(Optional.of("completed"), client.scriptStatus("task-1"));
+  }
+
+  @Test
+  @DisplayName("Returns no status for a task SentinelOne does not know")
+  void given_unknownTask_should_returnNoStatus() throws Exception {
+    // Arrange
+    givenReplies(httpClient, reply(200, "{\"data\":[]}"));
+
+    // Act & Assert
+    assertEquals(Optional.empty(), client.scriptStatus("task-1"));
+  }
+
+  @Test
+  @DisplayName("Does not call an unreadable status a refusal")
+  void given_unreadableStatus_should_notRefuse() throws Exception {
+    // Arrange
+    givenReplies(httpClient, reply(200, "not json"));
+
+    // Act & Assert
+    assertNotRefused(() -> client.scriptStatus("task-1"));
+  }
+
+  @ParameterizedTest(name = "HTTP {0}")
+  @CsvSource({"401", "403"})
+  @DisplayName("Refuses a status the API key may not read")
+  void given_deniedStatus_should_refuse(int status) throws Exception {
+    // Arrange
+    givenReplies(httpClient, reply(status, "{}"));
+
+    // Act & Assert
+    assertRefused(() -> client.scriptStatus("task-1"));
+  }
+
+  @Test
+  @DisplayName("Does not call a server error on a status a refusal")
+  void given_statusServerError_should_notRefuse() throws Exception {
+    // Arrange
+    givenReplies(httpClient, reply(503, "{}"));
+
+    // Act & Assert
+    assertNotRefused(() -> client.scriptStatus("task-1"));
+  }
+
+  @Test
+  @DisplayName("Treats a rate limit on a status as a busy device")
+  void given_statusRateLimit_should_beBusy() throws Exception {
+    // Arrange
+    givenReplies(httpClient, reply(429, ""));
+
+    // Act & Assert
+    assertThatThrownBy(() -> client.scriptStatus("task-1"))
         .isInstanceOf(ExecutorBusyException.class);
   }
 
