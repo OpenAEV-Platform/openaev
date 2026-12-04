@@ -240,7 +240,7 @@ class BatchExecutorContextServiceTest {
     ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
     verify(executor.executorService, timeout(5000))
         .saveErrorTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1#a"), message.capture());
-    assertThat(message.getValue()).contains("without running the payload");
+    assertThat(message.getValue()).contains("without running the payload (expired)");
     await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#b"));
   }
 
@@ -447,14 +447,15 @@ class BatchExecutorContextServiceTest {
     }
 
     @Override
-    protected ActionState actionState(String edrActionId) {
+    protected ActionStatus actionStatus(String edrActionId) {
       if (unreadableActions.contains(edrActionId)) {
         throw refused(edrActionId);
       }
       if (notRunActions.contains(edrActionId)) {
-        return ActionState.NOT_RUN;
+        return new ActionStatus(ActionState.NOT_RUN, "expired");
       }
-      return finished.contains(edrActionId) ? ActionState.ENDED : ActionState.RUNNING;
+      return new ActionStatus(
+          finished.contains(edrActionId) ? ActionState.ENDED : ActionState.RUNNING, null);
     }
 
     // "device-1#a" is the action "a" on the device "device-1".

@@ -165,12 +165,17 @@ class ActionQueue<A> {
   private boolean isDone(Task<A> task, String actionId) {
     String deviceId = edr.deviceId(task.action());
     try {
+      BatchExecutorContextService.ActionStatus status = edr.actionStatus(actionId);
       boolean ended =
-          switch (edr.actionState(actionId)) {
+          switch (status.state()) {
             case ENDED -> true;
             case NOT_RUN -> {
-              log.error("EDR action {} on device {} ended without the payload", actionId, deviceId);
-              writeErrorTrace(task, edr.executorName() + NOT_RUN);
+              log.error(
+                  "EDR action {} on device {} ended {} without the payload",
+                  actionId,
+                  deviceId,
+                  status.edrStatus());
+              writeErrorTrace(task, edr.executorName() + NOT_RUN + " (" + status.edrStatus() + ")");
               yield true;
             }
             case RUNNING -> false;

@@ -30,7 +30,7 @@ class SentinelOneActionStateTest {
   @CsvSource({
     "completed, ENDED",
     "partially_completed, ENDED",
-    "failed, ENDED",
+    "failed, NOT_RUN",
     "canceled, NOT_RUN",
     "expired, NOT_RUN",
     "in_progress, RUNNING"
@@ -41,7 +41,7 @@ class SentinelOneActionStateTest {
     when(client.scriptStatus("task-1")).thenReturn(Optional.of(status));
 
     // Act & Assert
-    assertEquals(expected, edr.actionState("task-1"));
+    assertEquals(expected, edr.actionStatus("task-1").state());
   }
 
   @Test
@@ -51,6 +51,6 @@ class SentinelOneActionStateTest {
     when(client.scriptStatus("task-1")).thenReturn(Optional.empty());
 
     // Act & Assert
-    assertEquals(ActionState.ENDED, edr.actionState("task-1"));
+    assertEquals(ActionState.ENDED, edr.actionStatus("task-1").state());
   }
 }

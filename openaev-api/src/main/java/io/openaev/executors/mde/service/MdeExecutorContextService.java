@@ -75,10 +75,8 @@ public class MdeExecutorContextService extends BatchExecutorContextService<MdeAc
   }
 
   @Override
-  protected ActionState actionState(String actionId) {
-    return Optional.ofNullable(client.getMachineActionStatus(actionId))
-        .map(status -> STATES.getOrDefault(status, ActionState.RUNNING))
-        .orElse(ActionState.RUNNING);
+  protected ActionStatus actionStatus(String actionId) {
+    return ActionStatus.of(client.getMachineActionStatus(actionId), STATES);
   }
 
   @Override

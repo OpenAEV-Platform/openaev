@@ -26,7 +26,7 @@ public class SentinelOneExecutorContextService
       Map.of(
           "completed", ActionState.ENDED,
           "partially_completed", ActionState.ENDED,
-          "failed", ActionState.ENDED,
+          "failed", ActionState.NOT_RUN,
           "canceled", ActionState.NOT_RUN,
           "expired", ActionState.NOT_RUN);
 
@@ -63,11 +63,11 @@ public class SentinelOneExecutorContextService
 
   // A task SentinelOne does not know holds nothing: the device is free.
   @Override
-  protected ActionState actionState(String taskId) {
+  protected ActionStatus actionStatus(String taskId) {
     return client
         .scriptStatus(taskId)
-        .map(status -> STATES.getOrDefault(status, ActionState.RUNNING))
-        .orElse(ActionState.ENDED);
+        .map(status -> ActionStatus.of(status, STATES))
+        .orElse(ActionStatus.ENDED);
   }
 
   @Override
