@@ -34,6 +34,9 @@ public class SchemaUtils {
   private static final ConcurrentHashMap<Class<?>, List<PropertySchema>> cacheMap =
       new ConcurrentHashMap<>();
 
+  private static final ConcurrentHashMap<Class<?>, List<PropertySchema>> withSubtypesCacheMap =
+      new ConcurrentHashMap<>();
+
   // Boolean properties have a closed value set: exposing it lets clients render a
   // select instead of a free-text input (the JPA filter engine already parses
   // "true"/"false" strings for boolean paths).
@@ -46,6 +49,10 @@ public class SchemaUtils {
   // -- SCHEMA --
   public static List<PropertySchema> schemaWithSubtypes(@NotNull Class<?> clazz)
       throws ClassNotFoundException {
+    return withSubtypesCacheMap.computeIfAbsent(clazz, SchemaUtils::computeSchemaWithSubtypes);
+  }
+
+  private static List<PropertySchema> computeSchemaWithSubtypes(Class<?> clazz) {
     List<List<PropertySchema>> propertySchemasAll = new ArrayList<>();
     propertySchemasAll.add(schema(clazz));
     propertySchemasAll.addAll(
