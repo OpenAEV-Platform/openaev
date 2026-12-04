@@ -37,8 +37,6 @@ import org.springframework.stereotype.Service;
 public class ExecutionExecutorService {
 
   private static final String ASSET_NOT_TARGETED_MESSAGE = "Asset not targeted";
-  static final String SENT_TO_INJECTOR_MESSAGE = "Sent to the injector";
-
   private final ManagerFactory managerFactory;
   private final ExecutionTraceRepository executionTraceRepository;
   private final InjectStatusRepository injectStatusRepository;
@@ -307,7 +305,10 @@ public class ExecutionExecutorService {
     injectStatus.setExpectedAgentCount(clearedAssets.size());
     injectStatusRepository.save(injectStatus);
     saveAssetTraces(
-        clearedAssets, injectStatus, ExecutionTraceStatus.INFO, asset -> SENT_TO_INJECTOR_MESSAGE);
+        clearedAssets,
+        injectStatus,
+        ExecutionTraceStatus.INFO,
+        asset -> ExecutionTrace.SENT_TO_INJECTOR_MESSAGE);
     saveAssetsWithoutClearanceTraces(resolvedAssets.withoutClearance(), injectStatus);
   }
 

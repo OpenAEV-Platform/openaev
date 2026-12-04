@@ -52,14 +52,18 @@ public class InjectStatusUtils {
   }
 
   /**
-   * A COMPLETE trace as the status rule needs it: its status, its agent (null for none) and the
-   * targets it names.
+   * A COMPLETE trace as the status rule needs it: its status, its agent (null for none), the
+   * targets it names, and whether the platform wrote it for an asset sent to the injector ({@link
+   * ExecutionTrace#SENT_TO_INJECTOR_MESSAGE}).
    */
   public record CompleteTrace(
-      ExecutionTraceStatus status, @Nullable String agentId, List<String> identifiers) {
+      ExecutionTraceStatus status,
+      @Nullable String agentId,
+      List<String> identifiers,
+      boolean sentToInjector) {
 
     public CompleteTrace(ExecutionTraceStatus status, @Nullable String agentId) {
-      this(status, agentId, List.of());
+      this(status, agentId, List.of(), false);
     }
   }
 
@@ -158,13 +162,17 @@ public class InjectStatusUtils {
   }
 
   /**
-   * The assets named by the platform's INFO trace for each asset sent to the injector. The verdicts
-   * an injector reports, those of the email and SMS injectors, which name users, and the traces of
-   * the assets refused to the launcher are left out.
+   * The assets named by the platform's INFO trace for each asset sent to the injector. The traces
+   * an injector reports, whatever they name (users, teams, AI targets), and the traces of the
+   * assets refused to the launcher are left out.
    */
   private static long visibleAssets(List<CompleteTrace> visibleCompleteTraces) {
     return visibleCompleteTraces.stream()
-        .filter(trace -> trace.agentId() == null && trace.status() == ExecutionTraceStatus.INFO)
+        .filter(
+            trace ->
+                trace.sentToInjector()
+                    && trace.agentId() == null
+                    && trace.status() == ExecutionTraceStatus.INFO)
         .flatMap(trace -> trace.identifiers().stream())
         .distinct()
         .count();
