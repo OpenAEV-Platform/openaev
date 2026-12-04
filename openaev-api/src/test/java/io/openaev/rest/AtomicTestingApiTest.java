@@ -1,6 +1,5 @@
 package io.openaev.rest;
 
-import static io.openaev.injectors.challenge.ChallengeContract.CHALLENGE_PUBLISH;
 import static io.openaev.rest.atomic_testing.AtomicTestingApi.ATOMIC_TESTING_URI;
 import static io.openaev.rest.atomic_testing.AtomicTestingApi.TENANT_ATOMIC_TESTING_URI;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
@@ -243,7 +242,8 @@ public class AtomicTestingApiTest extends IntegrationTest {
   void given_simulationOnlyContract_should_refuseTheAtomicTesting() throws Exception {
     // -- ARRANGE --
     AtomicTestingInput input = InjectFixture.createAtomicTesting("challenge", null);
-    input.setInjectorContract(CHALLENGE_PUBLISH);
+    input.setInjectorContract(
+        injectorContractFixture.getWellKnownChallengePublishContract().getId());
 
     // -- ACT & ASSERT --
     mvc.perform(
