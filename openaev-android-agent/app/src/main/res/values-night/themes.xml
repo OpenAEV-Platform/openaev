@@ -1,0 +1,20 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Same OpenAEV dark look in night mode. -->
+    <style name="Theme.OpenAEV_agent" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/oaev_primary</item>
+        <item name="colorPrimaryVariant">@color/oaev_primary_variant</item>
+        <item name="colorOnPrimary">@color/oaev_on_primary</item>
+        <item name="colorSecondary">@color/oaev_secondary</item>
+        <item name="colorSecondaryVariant">@color/oaev_secondary</item>
+        <item name="colorOnSecondary">@color/oaev_on_primary</item>
+
+        <item name="android:colorBackground">@color/oaev_background</item>
+        <item name="colorSurface">@color/oaev_surface</item>
+        <item name="colorOnBackground">@color/oaev_on_surface</item>
+        <item name="colorOnSurface">@color/oaev_on_surface</item>
+
+        <item name="android:statusBarColor">@color/oaev_background</item>
+        <item name="android:navigationBarColor">@color/oaev_background</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

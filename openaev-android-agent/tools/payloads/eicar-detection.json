@@ -1,0 +1,15 @@
+{
+  "payload_type": "Command",
+  "payload_name": "Android - EICAR anti-malware detection test",
+  "payload_description": "Drops the benign EICAR anti-malware test file into Downloads, named after the OpenAEV implant signature (oaev-implant-<injectId>-agent-<agentId>). A mobile scanner such as Microsoft Defender for Endpoint raises a detection/prevention alert on it, which the microsoft-defender collector correlates back to this inject by the file name. Runs on the Android agent, in-process, through the oaev://detection/eicar marker (no shell). EICAR is the industry-standard test string, not real malware.",
+  "payload_source": "MANUAL",
+  "payload_status": "VERIFIED",
+  "payload_platforms": ["Android"],
+  "payload_execution_arch": "ALL_ARCHITECTURES",
+  "payload_expectations": ["DETECTION", "PREVENTION"],
+  "command_executor": "sh",
+  "command_content": "oaev://detection/eicar",
+  "payload_attack_patterns": [],
+  "payload_tags": [],
+  "payload_domains": []
+}

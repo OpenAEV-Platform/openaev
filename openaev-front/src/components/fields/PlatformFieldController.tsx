@@ -15,6 +15,7 @@ import { Controller, useFormContext } from 'react-hook-form';
 import { makeStyles } from 'tss-react/mui';
 
 import { type Option } from '../../utils/Option';
+import { isFeatureEnabled } from '../../utils/utils';
 import { useFormatter } from '../i18n';
 import PlatformIcon from '../PlatformIcon';
 import RequiredMark from './RequiredMark';
@@ -42,6 +43,7 @@ const PlatformFieldController: FunctionComponent<Props> = ({
   const { classes } = useStyles();
   const { t } = useFormatter();
   const { control } = useFormContext();
+  const isAndroidAgentEnabled = isFeatureEnabled('ANDROID_AGENT');
 
   const platformsOptions: Option[] = [
     {
@@ -56,6 +58,12 @@ const PlatformFieldController: FunctionComponent<Props> = ({
       id: 'MacOS',
       label: 'MacOS',
     },
+    ...(isAndroidAgentEnabled
+      ? [{
+          id: 'Android',
+          label: 'Android',
+        }]
+      : []),
   ];
 
   return (

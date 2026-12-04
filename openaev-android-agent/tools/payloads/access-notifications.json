@@ -1,0 +1,20 @@
+{
+  "payload_type": "Command",
+  "payload_name": "Android - Access Notifications: this app's access (T1517)",
+  "payload_description": "Reports whether this app itself holds notification-listener access (capability proof). ATT&CK Mobile T1517 Access Notifications.",
+  "payload_source": "MANUAL",
+  "payload_status": "VERIFIED",
+  "payload_platforms": [
+    "Android"
+  ],
+  "payload_execution_arch": "ALL_ARCHITECTURES",
+  "payload_expectations": [
+    "DETECTION",
+    "PREVENTION"
+  ],
+  "command_executor": "sh",
+  "command_content": "oaev://access/notifications",
+  "payload_attack_patterns": [],
+  "payload_tags": [],
+  "payload_domains": []
+}

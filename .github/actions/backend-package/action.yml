@@ -8,6 +8,10 @@ inputs:
     description: Whether to download the release-assets artifact
     required: false
     default: "false"
+  download-android-agent-apk:
+    description: Whether to download the openaev-android-agent-apk artifact and bundle it in the JAR
+    required: false
+    default: "false"
   no-cache:
     description: "true bypasses every cache in this action; set by Nightly, which must not consume the shared cache quota"
     required: false
@@ -53,6 +57,12 @@ runs:
       with:
         name: release-assets
         path: openaev-api/src/main/resources
+    - name: Download Android agent APK
+      if: ${{ inputs.download-android-agent-apk == 'true' }}
+      uses: ./.github/actions/download-artifact-retry
+      with:
+        name: openaev-android-agent-apk
+        path: openaev-api/src/main/resources/android-agent
     - name: Verify downloaded artifacts
       run: |
         # Verify frontend build

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- OpenAEV / Filigran palette, from the frontend dark theme (ThemeDark.ts / FDS tokens). -->
+<resources>
+    <color name="oaev_background">#FF070D18</color>    <!-- bg-elevation-default-layer-0 -->
+    <color name="oaev_surface">#FF0D172B</color>       <!-- bg-elevation-default-layer-1 -->
+    <color name="oaev_primary">#FF42CAFF</color>       <!-- color-filigran-brand-primary -->
+    <color name="oaev_primary_variant">#FF3A5BBB</color> <!-- border-elevation-default-layer-0 -->
+    <color name="oaev_secondary">#FF00F0BC</color>     <!-- color-filigran-tonic-primary -->
+    <color name="oaev_on_primary">#FF070D18</color>
+    <color name="oaev_on_surface">#FFF2F2F3</color>    <!-- text-default-primary -->
+    <color name="oaev_text_secondary">#FF7A9CD6</color> <!-- border-elevation-default-layer-1 -->
+    <color name="oaev_border">#FF24344F</color>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+</resources>

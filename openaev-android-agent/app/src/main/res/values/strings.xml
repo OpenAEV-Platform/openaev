@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">OpenAEV Agent</string>
+    <string name="app_subtitle">Breach &amp; Attack Simulation</string>
+    <string name="activity_log">Activity</string>
+    <string name="server_url">Server base URL</string>
+    <string name="agent_token">Agent token</string>
+    <string name="agent_token_saved">Agent token saved (type a new one to replace it)</string>
+    <string name="start_agent">Start agent</string>
+    <string name="stop_agent">Stop agent</string>
+    <string name="notification_channel_name">OpenAEV agent</string>
+    <string name="notification_text">OpenAEV test agent running</string>
+    <string name="enroll_title">Enrol this device?</string>
+    <string name="enroll_message">Connect this agent to %1$s?\n\nThat server will be able to run commands on this device.</string>
+    <string name="enroll_replace_message">Connect this agent to %1$s?\n\nThis replaces the current server, %2$s. The new server will be able to run commands on this device.</string>
+    <string name="enroll_confirm">Enrol</string>
+    <string name="enroll_cancel">Cancel</string>
+</resources>

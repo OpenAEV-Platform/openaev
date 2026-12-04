@@ -64,6 +64,7 @@ public class OpenAEVExecutorIntegrationTest {
   @Autowired private FileService fileService;
   @Autowired private InjectorService injectorService;
   @Autowired private PlatformSettingsService platformSettingsService;
+  @Autowired private PreviewFeatureService previewFeatureService;
 
   private OpenAEVExecutorIntegrationFactory getFactory() {
     return new OpenAEVExecutorIntegrationFactory(
@@ -74,7 +75,8 @@ public class OpenAEVExecutorIntegrationTest {
         assetAgentJobRepository,
         httpClientFactory,
         agentServiceAccountPrivilegeService,
-        openAEVConfig);
+        openAEVConfig,
+        previewFeatureService);
   }
 
   @Test

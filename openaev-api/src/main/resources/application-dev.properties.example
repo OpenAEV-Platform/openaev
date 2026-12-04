@@ -221,6 +221,12 @@ executor.openaev.binaries.origin=repository
 # default: the OpenAEV instance's version
 executor.openaev.binaries.version=latest
 
+# Android agent (preview feature ANDROID_AGENT)
+# APK served by GET /api/agent/android/apk. CI bundles one in the jar; a local backend has none,
+# so point at your build (./gradlew assembleDebug in openaev-android-agent). A relative path is
+# resolved from the backend's working directory: use an absolute one if that is not the repo root.
+openaev.android-agent.apk-path=openaev-android-agent/app/build/outputs/apk/debug/app-debug.apk
+
 #############
 # INJECTORS #
 #############

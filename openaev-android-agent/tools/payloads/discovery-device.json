@@ -1,0 +1,20 @@
+{
+  "payload_type": "Command",
+  "payload_name": "Android - System Information Discovery (T1426)",
+  "payload_description": "Collects device, OS and identifier information (manufacturer, model, ABIs, Android release and security patch, android_id, adb/developer flags, emulator heuristic). ATT&CK Mobile T1426 System Information Discovery.",
+  "payload_source": "MANUAL",
+  "payload_status": "VERIFIED",
+  "payload_platforms": [
+    "Android"
+  ],
+  "payload_execution_arch": "ALL_ARCHITECTURES",
+  "payload_expectations": [
+    "DETECTION",
+    "PREVENTION"
+  ],
+  "command_executor": "sh",
+  "command_content": "oaev://discovery/device",
+  "payload_attack_patterns": [],
+  "payload_tags": [],
+  "payload_domains": []
+}

@@ -30,7 +30,8 @@ public enum PreviewFeature {
   EXPLORATION_GRAPH("EXPLORATION_GRAPH"),
   // The cross-product counterparts (the XTM One emblem and its surface): the /xtm routes and every
   // outbound counterpart call. Separate from EXPLORATION_GRAPH (Sam, 23 Nov 2026).
-  XTM_COUNTERPARTS("XTM_COUNTERPARTS");
+  XTM_COUNTERPARTS("XTM_COUNTERPARTS"),
+  ANDROID_AGENT("ANDROID_AGENT");
 
   private final String value;
 

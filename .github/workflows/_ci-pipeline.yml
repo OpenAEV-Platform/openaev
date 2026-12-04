@@ -430,13 +430,14 @@ jobs:
 
   backend-package:
     name: "📦 Backend Package (glibc)"
-    needs: [frontend-build, backend-compile, prepare-bundled-assets]
+    needs: [frontend-build, backend-compile, prepare-bundled-assets, android-agent-build]
     timeout-minutes: 15
     if: >-
       ${{
         !cancelled() &&
         needs.frontend-build.result == 'success' &&
         needs.backend-compile.result == 'success' &&
+        needs.android-agent-build.result == 'success' &&
         (needs.prepare-bundled-assets.result == 'success' || needs.prepare-bundled-assets.result == 'skipped')
       }}
     runs-on: ubuntu-24.04
@@ -445,6 +446,7 @@ jobs:
       - uses: ./.github/actions/backend-package
         with:
           download-release-assets: ${{ needs.prepare-bundled-assets.result == 'success' }}
+          download-android-agent-apk: "true"
           no-cache: ${{ inputs.no-cache }}
 
   backend-package-musl:
@@ -458,6 +460,18 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/backend-package-musl
 
+  # Debug APK of the Android agent, uploaded as the `openaev-android-agent-apk` artifact and bundled
+  # in the backend JAR by backend-package and docker-build.
+  android-agent-build:
+    name: "📱 Android Agent Build"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/android-agent-build
+        with:
+          no-cache: ${{ inputs.no-cache }}
+
   # ════════════════════════════════════════════════════════════════════
   # Docker
   # ════════════════════════════════════════════════════════════════════
@@ -466,8 +480,11 @@ jobs:
   docker-build:
     name: "🐳 Docker Build (${{ matrix.variant }} ${{ matrix.arch }})"
     if: ${{ !cancelled() }}
-    timeout-minutes: 25
+    timeout-minutes: 30
     runs-on: ${{ matrix.runner }}
+    env:
+      # Read by wait-for-artifacts, which waits for the Android agent APK.
+      GH_TOKEN: ${{ github.token }}
     strategy:
       fail-fast: false
       matrix:
@@ -510,6 +527,19 @@ jobs:
             tags: openaev-ubi9:ci-${{ github.run_id }}
     steps:
       - uses: actions/checkout@v7
+      # Waited for through the artifact rather than `needs`, so the job starts at once. Kept out of
+      # the docker-build action, which the feature deploy also runs on untrusted PR code.
+      - name: Wait for Android agent APK
+        uses: ./.github/actions/wait-for-artifacts
+        with:
+          artifact-names: openaev-android-agent-apk
+          producer-job-names: Android Agent Build
+          wait-seconds: "1200"
+      - name: Download Android agent APK into the backend resources
+        uses: ./.github/actions/download-artifact-retry
+        with:
+          name: openaev-android-agent-apk
+          path: openaev-api/src/main/resources/android-agent
       - uses: ./.github/actions/docker-build
         with:
           dockerfile: ${{ matrix.dockerfile }}
@@ -593,6 +623,7 @@ jobs:
       - api-types-check
       - backend-package
       - backend-package-musl
+      - android-agent-build
       - docker-build
       - docker-merge
       - aikido-image-scan

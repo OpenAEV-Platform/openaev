@@ -1,0 +1,20 @@
+{
+  "payload_type": "Command",
+  "payload_name": "Android - Access Notifications surface (T1517)",
+  "payload_description": "Lists the enabled notification listeners - the surface used to read every notification. Reports which listeners are enabled, not their content. ATT&CK Mobile T1517 Access Notifications.",
+  "payload_source": "MANUAL",
+  "payload_status": "VERIFIED",
+  "payload_platforms": [
+    "Android"
+  ],
+  "payload_execution_arch": "ALL_ARCHITECTURES",
+  "payload_expectations": [
+    "DETECTION",
+    "PREVENTION"
+  ],
+  "command_executor": "sh",
+  "command_content": "oaev://discovery/notifications",
+  "payload_attack_patterns": [],
+  "payload_tags": [],
+  "payload_domains": []
+}

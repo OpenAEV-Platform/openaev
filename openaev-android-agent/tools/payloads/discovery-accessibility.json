@@ -1,0 +1,20 @@
+{
+  "payload_type": "Command",
+  "payload_name": "Android - Input Capture surface (T1417)",
+  "payload_description": "Lists the enabled accessibility services - the surface an attacker abuses to read and inject input (keylogging). Reports which services are enabled, not their content. ATT&CK Mobile T1417 Input Capture.",
+  "payload_source": "MANUAL",
+  "payload_status": "VERIFIED",
+  "payload_platforms": [
+    "Android"
+  ],
+  "payload_execution_arch": "ALL_ARCHITECTURES",
+  "payload_expectations": [
+    "DETECTION",
+    "PREVENTION"
+  ],
+  "command_executor": "sh",
+  "command_content": "oaev://discovery/accessibility",
+  "payload_attack_patterns": [],
+  "payload_tags": [],
+  "payload_domains": []
+}

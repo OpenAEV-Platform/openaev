@@ -9,3 +9,6 @@ swagger.json
 # Auto-DB — copied by openaev-dev/setup-auto-db.sh (source of truth: openaev-dev/test-containers/)
 src/main/java/io/openaev/config/DevDatabaseEnvironmentPostProcessor.java
 src/main/resources/META-INF/spring.factories
+
+# Android agent APK, bundled by CI (android-agent-build); never committed
+src/main/resources/android-agent/

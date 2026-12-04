@@ -1,0 +1,83 @@
+name: Android Agent Build
+description: >
+  Build the Android agent debug APK (openaev-android-agent), run its JVM unit
+  tests, and upload the APK as the `openaev-android-agent-apk` artifact, named
+  openaev-agent.apk. backend-package and docker-build put it in the backend jar
+  (resources/android-agent/), which serves it from
+  GET /api/tenants/{tenantId}/agent/android/apk.
+
+inputs:
+  no-cache:
+    description: "true bypasses the Gradle cache; set by Nightly, which must not consume the shared cache quota"
+    required: false
+    default: "false"
+
+outputs:
+  apk-size:
+    description: Size of the built APK in bytes
+    value: ${{ steps.verify-apk.outputs.apk_size }}
+
+runs:
+  using: composite
+  steps:
+    # The Gradle daemon asks for a JDK 25 toolchain (gradle/gradle-daemon-jvm.properties);
+    # installing it here saves Gradle from downloading it from foojay on every run.
+    - name: Set up Java 25
+      uses: actions/setup-java@v6
+      with:
+        java-version: "25"
+        distribution: temurin
+
+    # Also validates the checksum of the committed gradle-wrapper.jar. The cache is written
+    # on the default branch only and read everywhere else.
+    - name: Set up Gradle
+      uses: gradle/actions/setup-gradle@v6
+      with:
+        cache-disabled: ${{ inputs.no-cache == 'true' }}
+
+    # The Android SDK is preinstalled on the runner (ANDROID_HOME); the Android Gradle plugin
+    # downloads the platform and build tools the project asks for when they are missing.
+    - name: Build debug APK and run unit tests
+      shell: bash
+      working-directory: openaev-android-agent
+      run: ./gradlew --console=plain assembleDebug testDebugUnitTest
+
+    - name: Verify APK
+      id: verify-apk
+      shell: bash
+      working-directory: openaev-android-agent
+      run: |
+        APK=app/build/outputs/apk/debug/app-debug.apk
+        if [ ! -f "$APK" ]; then
+          echo "❌ $APK was not produced"
+          ls -la app/build/outputs/apk/ 2>/dev/null || echo "  outputs/apk/ directory does not exist"
+          exit 1
+        fi
+        APK_SIZE=$(stat --format=%s "$APK")
+        if [ "$APK_SIZE" -lt 10000 ]; then
+          echo "❌ $APK is suspiciously small ($APK_SIZE bytes)"
+          exit 1
+        fi
+        echo "✅ app-debug.apk produced ($APK_SIZE bytes)"
+        echo "apk_size=$APK_SIZE" >> "$GITHUB_OUTPUT"
+        # The artifact carries the name the backend looks the APK up with
+        # (AndroidAgentApi.BUNDLED_APK_RESOURCE), so consumers drop it in place as is.
+        mkdir -p app/build/dist
+        cp "$APK" app/build/dist/openaev-agent.apk
+
+    - name: Upload APK artifact
+      uses: actions/upload-artifact@v7
+      with:
+        name: openaev-android-agent-apk
+        path: openaev-android-agent/app/build/dist/openaev-agent.apk
+        if-no-files-found: error
+        # An APK is already a zip.
+        compression-level: 0
+
+    - name: Upload unit test reports
+      if: ${{ failure() }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: openaev-android-agent-test-reports
+        path: openaev-android-agent/app/build/reports/tests/
+        if-no-files-found: ignore

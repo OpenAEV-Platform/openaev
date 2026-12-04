@@ -1,0 +1,20 @@
+{
+  "payload_type": "Command",
+  "payload_name": "Android - System Network Configuration Discovery (T1422)",
+  "payload_description": "Lists network interfaces and their addresses. ATT&CK Mobile T1422 System Network Configuration Discovery.",
+  "payload_source": "MANUAL",
+  "payload_status": "VERIFIED",
+  "payload_platforms": [
+    "Android"
+  ],
+  "payload_execution_arch": "ALL_ARCHITECTURES",
+  "payload_expectations": [
+    "DETECTION",
+    "PREVENTION"
+  ],
+  "command_executor": "sh",
+  "command_content": "oaev://discovery/network",
+  "payload_attack_patterns": [],
+  "payload_tags": [],
+  "payload_domains": []
+}

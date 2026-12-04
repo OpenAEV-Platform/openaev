@@ -12,6 +12,7 @@ import useFacetFilterToggle from '../../../../components/common/facets/useFacetF
 import { type FilterHelpers } from '../../../../components/common/queryable/filter/FilterHelpers';
 import { useFormatter } from '../../../../components/i18n';
 import { type SearchPaginationInput } from '../../../../utils/api-types';
+import { isFeatureEnabled } from '../../../../utils/utils';
 import { type IconBarElement } from '../../common/domains/IconBar-model';
 import { type ThreatArsenalFacetCounts } from '../useThreatArsenalFacetCounts';
 
@@ -31,6 +32,7 @@ interface Props {
 // Each row toggles a search filter; the "Add filter" bar handles the other properties.
 const ThreatArsenalSidebar = ({ domainElements, authorOptions, facetCounts, searchPaginationInput, filterHelpers }: Props) => {
   const { t } = useFormatter();
+  const androidEnabled = isFeatureEnabled('ANDROID_AGENT');
 
   const filters = useMemo(
     () => searchPaginationInput.filterGroup?.filters ?? [],
@@ -57,7 +59,8 @@ const ThreatArsenalSidebar = ({ domainElements, authorOptions, facetCounts, sear
       onToggle: element.function,
     }));
 
-    const platformRows: FacetRow[] = FACET_PLATFORMS.map(platform => ({
+    const platforms = androidEnabled ? [...FACET_PLATFORMS, 'Android'] : FACET_PLATFORMS;
+    const platformRows: FacetRow[] = platforms.map(platform => ({
       value: platform,
       label: t(platform),
       count: facetCounts ? facetCounts.platforms[platform] ?? 0 : undefined,
@@ -104,7 +107,7 @@ const ThreatArsenalSidebar = ({ domainElements, authorOptions, facetCounts, sear
         rows: authorRows,
       },
     ].filter(section => section.rows.length > 0);
-  }, [domainElements, authorOptions, facetCounts, platformValues, statusValues, authorValues, noAuthorActive, toggle, toggleAuthorValue, toggleNoAuthor, t]);
+  }, [domainElements, authorOptions, facetCounts, platformValues, statusValues, authorValues, noAuthorActive, toggle, toggleAuthorValue, toggleNoAuthor, t, androidEnabled]);
 
   return <FacetSidebar sections={sections} />;
 };

@@ -7,6 +7,7 @@ import io.openaev.executors.openaev.service.OpenAEVExecutorContextService;
 import io.openaev.integration.ComponentRequestEngine;
 import io.openaev.integration.Integration;
 import io.openaev.integration.annotation.QualifiedComponent;
+import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.account.AgentServiceAccountPrivilegeService;
 import io.openaev.service.connector_instances.ConnectorInstanceService;
 
@@ -25,6 +26,7 @@ public class OpenAEVExecutorIntegration extends Integration {
 
   private final AgentServiceAccountPrivilegeService agentServiceAccountPrivilegeService;
   private final OpenAEVConfig openAEVConfig;
+  private final PreviewFeatureService previewFeatureService;
 
   public OpenAEVExecutorIntegration(
       ConnectorInstance connectorInstance,
@@ -33,11 +35,13 @@ public class OpenAEVExecutorIntegration extends Integration {
       AssetAgentJobRepository assetAgentJobRepository,
       ComponentRequestEngine componentRequestEngine,
       AgentServiceAccountPrivilegeService agentServiceAccountPrivilegeService,
-      OpenAEVConfig openAEVConfig) {
+      OpenAEVConfig openAEVConfig,
+      PreviewFeatureService previewFeatureService) {
     super(componentRequestEngine, connectorInstance, connectorInstanceService, tenantId);
     this.assetAgentJobRepository = assetAgentJobRepository;
     this.agentServiceAccountPrivilegeService = agentServiceAccountPrivilegeService;
     this.openAEVConfig = openAEVConfig;
+    this.previewFeatureService = previewFeatureService;
   }
 
   @Override
@@ -45,7 +49,10 @@ public class OpenAEVExecutorIntegration extends Integration {
 
     this.openAEVExecutorContextService =
         new OpenAEVExecutorContextService(
-            assetAgentJobRepository, agentServiceAccountPrivilegeService, openAEVConfig);
+            assetAgentJobRepository,
+            agentServiceAccountPrivilegeService,
+            openAEVConfig,
+            previewFeatureService);
   }
 
   @Override

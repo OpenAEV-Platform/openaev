@@ -17,6 +17,10 @@ import lombok.NoArgsConstructor;
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class OpenaevImplantCommandBuilder {
+  // The Android agent ignores the job command: it runs its embedded implant from the job's inject
+  // and agent ids. The marker only names what the job is for.
+  static final String ANDROID_IMPLANT_MARKER = "oaev-android-implant";
+
   /**
    * Record to group all command variables.
    *
@@ -62,6 +66,12 @@ final class OpenaevImplantCommandBuilder {
     // --- MACOS ---
     buildGenericMacOSCommand(Endpoint.PLATFORM_ARCH.x86_64, commands, vars, timeoutSeconds);
     buildGenericMacOSCommand(Endpoint.PLATFORM_ARCH.arm64, commands, vars, timeoutSeconds);
+    // --- ANDROID ---
+    // The marker does not depend on the CPU: every arch gets it, including Unknown (a 32-bit phone
+    // reports an arch the platform has no value for).
+    for (Endpoint.PLATFORM_ARCH arch : Endpoint.PLATFORM_ARCH.values()) {
+      commands.put(Endpoint.PLATFORM_TYPE.Android.name() + "." + arch, ANDROID_IMPLANT_MARKER);
+    }
     return commands;
   }
 
