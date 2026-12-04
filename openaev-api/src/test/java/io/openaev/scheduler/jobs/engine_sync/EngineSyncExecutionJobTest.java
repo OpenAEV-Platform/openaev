@@ -126,11 +126,10 @@ class EngineSyncExecutionJobTest {
   }
 
   @Test
-  @DisplayName("Registers one staggered job per model and starts the scheduler")
+  @DisplayName("Registers one staggered job per model")
   void given_models_should_registerOneStaggeredJobPerModel() throws Exception {
     List<EsModel<EsBase>> models = mockModels(5);
     when(engineContext.getModels()).thenReturn(models);
-    when(scheduler.isStarted()).thenReturn(false);
     EngineSyncExecutionJob job = buildJob();
 
     job.register();
@@ -165,7 +164,6 @@ class EngineSyncExecutionJobTest {
       // Each trigger carries a distinct priority so simultaneous fires are broken fairly.
       assertEquals(i, triggers.get(i).getPriority());
     }
-    verify(scheduler).start();
   }
 
   @Test
@@ -174,7 +172,7 @@ class EngineSyncExecutionJobTest {
     when(scheduler.isStarted()).thenReturn(true);
     EngineSyncExecutionJob job = buildJob();
 
-    job.register();
+    job.start();
 
     verify(scheduler, never()).start();
   }
