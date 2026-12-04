@@ -145,9 +145,9 @@ public final class StreamVisibility {
             stored, expectedAgentCount, throughAgents, visibleCompleteTraces);
     status.put("status_name", visible.name());
     if (!InjectStatusUtils.showsGlobalTraces(
-        visible, expectedAgentCount, throughAgents, visibleCompleteTraces)) {
-      keepOnly(
-          filtered, "inject_status.status_traces", trace -> !ExecutionTraceUtils.isGlobal(trace));
+            visible, expectedAgentCount, throughAgents, visibleCompleteTraces)
+        && status.get("status_traces") instanceof ArrayNode traces) {
+      ExecutionTraceUtils.removeGlobalTraces(traces);
     }
   }
 
