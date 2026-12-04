@@ -1,14 +1,14 @@
 import { TooltipProvider } from '@filigran/design-system';
 import { createTheme, ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { FORM_ERROR } from 'final-form';
 import { IntlProvider } from 'react-intl';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import LoginForm from '../../../../public/components/login/LoginForm';
 import en from '../../../../utils/lang/en.json';
 
-const renderForm = () => {
-  const onSubmit = vi.fn();
+const renderForm = (onSubmit = vi.fn()) => {
   const onResetPassword = vi.fn();
   render(
     <ThemeProvider theme={createTheme()}>
@@ -66,6 +66,22 @@ describe('LoginForm', () => {
       login: 'admin@example.com',
       password: 'secret',
     });
+  });
+
+  it('given credentials refused by the API should show its message under the login field', async () => {
+    // Arrange: the API answers with its error bag, keyed by the backend name of the login field
+    renderForm(vi.fn(() => Promise.resolve({
+      username: 'Invalid user or password',
+      [FORM_ERROR]: 'AUTHENTICATION_FAILED',
+    })));
+
+    // Act
+    fireEvent.change(screen.getByLabelText('Login'), { target: { value: 'admin@example.com' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'wrong' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    // Assert
+    expect(await screen.findByText('Invalid user or password')).toBeTruthy();
   });
 
   it('given a click on forgot password should call onResetPassword', () => {
