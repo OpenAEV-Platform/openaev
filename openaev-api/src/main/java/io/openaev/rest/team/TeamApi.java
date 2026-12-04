@@ -20,6 +20,7 @@ import io.openaev.database.repository.*;
 import io.openaev.rest.atomic_testing.form.InjectResultOutput;
 import io.openaev.rest.exception.AlreadyExistingException;
 import io.openaev.rest.exception.BadRequestException;
+import io.openaev.rest.exception.ForbiddenException;
 import io.openaev.rest.exception.ResourceInUseException;
 import io.openaev.rest.helper.RestBehavior;
 import io.openaev.rest.helper.TeamHelper;
@@ -29,6 +30,7 @@ import io.openaev.rest.team.form.TeamUpdateInput;
 import io.openaev.rest.team.form.UpdateUsersTeamInput;
 import io.openaev.rest.team.output.TeamOutput;
 import io.openaev.service.InjectSearchService;
+import io.openaev.service.PermissionService;
 import io.openaev.service.TeamService;
 import io.openaev.service.UserService;
 import io.openaev.service.account.ReservedKeyValidator;
@@ -86,6 +88,7 @@ public class TeamApi extends RestBehavior {
   private final UserService userService;
   private final InjectSearchService injectSearchService;
   private final TenantWriteScopeResolver writeScopeResolver;
+  private final PermissionService permissionService;
 
   @LogExecutionTime
   @GetMapping({TEAM_URI, TENANT_TEAM_URI})
@@ -193,16 +196,19 @@ public class TeamApi extends RestBehavior {
   @Operation(description = "Create a new team", summary = "Create team")
   public Team createTeam(TxCtx ctx, @Valid @RequestBody TeamCreateInput input) {
     String writeTenant = writeScopeResolver.tenantForWrite(ctx, null);
+    Set<Exercise> exercises =
+        iterableToSet(exerciseRepository.findAllByIdInTenant(input.getExerciseIds(), writeTenant));
+    Set<Scenario> scenarios =
+        iterableToSet(scenarioRepository.findAllByIdInTenant(input.getScenarioIds(), writeTenant));
+    requireUpdateRightOnLinkedContexts(writeTenant, exercises, scenarios);
     isTeamAlreadyExists(writeTenant, input);
     Team team = new Team();
     team.setTenant(new Tenant(writeTenant));
     team.setUpdateAttributes(input);
     team.setOrganization(organizationInTenant(input.getOrganizationId(), writeTenant));
     team.setTags(iterableToSet(tagRepository.findAllByIdInTenant(input.getTagIds(), writeTenant)));
-    team.setExercises(
-        iterableToSet(exerciseRepository.findAllByIdInTenant(input.getExerciseIds(), writeTenant)));
-    team.setScenarios(
-        iterableToSet(scenarioRepository.findAllByIdInTenant(input.getScenarioIds(), writeTenant)));
+    team.setExercises(exercises);
+    team.setScenarios(scenarios);
     return teamService.withResponseCollections(teamRepository.save(team));
   }
 
@@ -228,20 +234,50 @@ public class TeamApi extends RestBehavior {
       existingTeam.setOrganization(organizationInTenant(input.getOrganizationId(), writeTenant));
       return teamService.withResponseCollections(teamRepository.save(existingTeam));
     } else {
+      Set<Exercise> exercises =
+          iterableToSet(
+              exerciseRepository.findAllByIdInTenant(input.getExerciseIds(), writeTenant));
+      Set<Scenario> scenarios =
+          iterableToSet(
+              scenarioRepository.findAllByIdInTenant(input.getScenarioIds(), writeTenant));
+      requireUpdateRightOnLinkedContexts(writeTenant, exercises, scenarios);
       Team newTeam = new Team();
       newTeam.setTenant(new Tenant(writeTenant));
       newTeam.setUpdateAttributes(input);
       newTeam.setOrganization(organizationInTenant(input.getOrganizationId(), writeTenant));
       newTeam.setTags(
           iterableToSet(tagRepository.findAllByIdInTenant(input.getTagIds(), writeTenant)));
-      newTeam.setExercises(
-          iterableToSet(
-              exerciseRepository.findAllByIdInTenant(input.getExerciseIds(), writeTenant)));
-      newTeam.setScenarios(
-          iterableToSet(
-              scenarioRepository.findAllByIdInTenant(input.getScenarioIds(), writeTenant)));
+      newTeam.setExercises(exercises);
+      newTeam.setScenarios(scenarios);
       return teamService.withResponseCollections(teamRepository.save(newTeam));
     }
+  }
+
+  /**
+   * A new team linked to simulations or scenarios needs the update right on each of them, as the
+   * team routes of the simulation or the scenario do.
+   */
+  private void requireUpdateRightOnLinkedContexts(
+      String writeTenant, Set<Exercise> exercises, Set<Scenario> scenarios) {
+    if (exercises.isEmpty() && scenarios.isEmpty()) {
+      return;
+    }
+    boolean allowed =
+        permissionService.holdsInTenant(
+            writeTenant,
+            userService.currentUser(),
+            caller ->
+                exercises.stream()
+                        .allMatch(e -> holdsWrite(caller, e.getId(), ResourceType.SIMULATION))
+                    && scenarios.stream()
+                        .allMatch(s -> holdsWrite(caller, s.getId(), ResourceType.SCENARIO)));
+    if (!allowed) {
+      throw new ForbiddenException("Missing the update right on a simulation or a scenario");
+    }
+  }
+
+  private boolean holdsWrite(User caller, String id, ResourceType type) {
+    return permissionService.hasPermission(caller, Optional.empty(), id, type, Action.WRITE);
   }
 
   @DeleteMapping({"/api/teams/{teamId}", TENANT_TEAM_URI + "/{teamId}"})
