@@ -394,16 +394,25 @@ class UserServiceTest extends IntegrationTest {
     // -- ASSERT --
     entityManager.flush();
     entityManager.clear();
-    assertThat(teamRepository.findById(leftTeam.getId()).orElseThrow().getUsers())
-        .extracting(User::getId)
-        .doesNotContain(created.getId());
+    assertThat(playerIdsOf(leftTeam)).doesNotContain(created.getId());
     assertThat(
             exerciseTeamUserRepository.existsByExerciseIdAndTeamIdAndUserId(
                 leftSimulation.getId(), leftTeam.getId(), created.getId()))
         .isFalse();
-    assertThat(teamRepository.findById(keptTeam.getId()).orElseThrow().getUsers())
-        .extracting(User::getId)
-        .contains(created.getId());
+    assertThat(playerIdsOf(keptTeam)).contains(created.getId());
+  }
+
+  /**
+   * Read in the link table, which has no tenant: the teams of these tenants lie outside the scope
+   * of the test transaction.
+   */
+  private List<String> playerIdsOf(Team team) {
+    return ((List<?>)
+            entityManager
+                .createNativeQuery("SELECT user_id FROM users_teams WHERE team_id = :teamId")
+                .setParameter("teamId", team.getId())
+                .getResultList())
+        .stream().map(Object::toString).toList();
   }
 
   private Team teamOfTenant(String name, Tenant tenant, User player) {

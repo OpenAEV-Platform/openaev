@@ -243,28 +243,43 @@ class InjectHelperTenantReloadTest extends IntegrationTest {
   }
 
   private SeededPlayers seedAtomicTestingTargetingTeam() {
-    return inTenant(
-        injectTenantId,
+    SeededPlayers seeded =
+        inTenant(
+            injectTenantId,
+            () -> {
+              InjectStatus status = new InjectStatus();
+              status.setName(ExecutionStatus.QUEUING);
+              UserComposer.Composer member = userComposer.forUser(uniqueUser("Member"));
+              UserComposer.Composer outsider = userComposer.forUser(uniqueUser("Outsider"));
+              TeamComposer.Composer team =
+                  teamComposer
+                      .forTeam(TeamFixture.getEmptyTeam())
+                      .withUser(member)
+                      .withUser(outsider);
+              InjectComposer.Composer inject =
+                  injectComposer
+                      .forInject(InjectFixture.getDefaultInject())
+                      .withTenant(new Tenant(injectTenantId))
+                      .withInjectStatus(injectStatusComposer.forInjectStatus(status))
+                      .withTeam(team)
+                      .persist();
+              String memberId = member.get().getId();
+              String outsiderId = outsider.get().getId();
+              createdUserIds.addAll(List.of(memberId, outsiderId));
+              tenantHelper.attachUserToTenant(memberId, injectTenantId);
+              return new SeededPlayers(inject.get().getId(), memberId, outsiderId);
+            });
+    attachToOtherTenant(seeded.outsiderId());
+    return seeded;
+  }
+
+  /** In a transaction of the other tenant: a membership is written in the scope of its tenant. */
+  private void attachToOtherTenant(String userId) {
+    inTenant(
+        otherTenantId,
         () -> {
-          InjectStatus status = new InjectStatus();
-          status.setName(ExecutionStatus.QUEUING);
-          UserComposer.Composer member = userComposer.forUser(uniqueUser("Member"));
-          UserComposer.Composer outsider = userComposer.forUser(uniqueUser("Outsider"));
-          TeamComposer.Composer team =
-              teamComposer.forTeam(TeamFixture.getEmptyTeam()).withUser(member).withUser(outsider);
-          InjectComposer.Composer inject =
-              injectComposer
-                  .forInject(InjectFixture.getDefaultInject())
-                  .withTenant(new Tenant(injectTenantId))
-                  .withInjectStatus(injectStatusComposer.forInjectStatus(status))
-                  .withTeam(team)
-                  .persist();
-          String memberId = member.get().getId();
-          String outsiderId = outsider.get().getId();
-          createdUserIds.addAll(List.of(memberId, outsiderId));
-          tenantHelper.attachUserToTenant(memberId, injectTenantId);
-          tenantHelper.attachUserToTenant(outsiderId, otherTenantId);
-          return new SeededPlayers(inject.get().getId(), memberId, outsiderId);
+          tenantHelper.attachUserToTenant(userId, otherTenantId);
+          return null;
         });
   }
 
@@ -275,32 +290,34 @@ class InjectHelperTenantReloadTest extends IntegrationTest {
   private ExportedAtomicTesting exportAtomicTestingWithPlayerOfOtherTenant() {
     InjectorContract emailContract =
         injectorContractFixture.getWellKnownSingleEmailContract(injectTenantId);
-    return inTenant(
-        injectTenantId,
-        () -> {
-          Tenant owner = new Tenant(injectTenantId);
-          UserComposer.Composer player = userComposer.forUser(uniqueUser("Imported"));
-          TeamComposer.Composer team =
-              teamComposer
-                  .forTeam(TeamFixture.createTeamWithName("imported-team-" + UUID.randomUUID()))
-                  .withTenant(owner)
-                  .withUser(player);
-          Inject source = InjectFixture.getInjectForEmailContract(emailContract);
-          source.setTitle("imported-inject-" + UUID.randomUUID());
-          Inject inject =
-              injectComposer.forInject(source).withTenant(owner).withTeam(team).persist().get();
-          String playerId = player.get().getId();
-          createdUserIds.add(playerId);
-          tenantHelper.attachUserToTenant(playerId, otherTenantId);
-          try {
-            byte[] zip =
-                injectExportService.exportInjectsToZip(
-                    List.of(inject), ExportOptions.mask(true, true, false));
-            return new ExportedAtomicTesting(inject.getId(), inject.getTitle(), playerId, zip);
-          } catch (Exception e) {
-            throw new IllegalStateException(e);
-          }
-        });
+    ExportedAtomicTesting exported =
+        inTenant(
+            injectTenantId,
+            () -> {
+              Tenant owner = new Tenant(injectTenantId);
+              UserComposer.Composer player = userComposer.forUser(uniqueUser("Imported"));
+              TeamComposer.Composer team =
+                  teamComposer
+                      .forTeam(TeamFixture.createTeamWithName("imported-team-" + UUID.randomUUID()))
+                      .withTenant(owner)
+                      .withUser(player);
+              Inject source = InjectFixture.getInjectForEmailContract(emailContract);
+              source.setTitle("imported-inject-" + UUID.randomUUID());
+              Inject inject =
+                  injectComposer.forInject(source).withTenant(owner).withTeam(team).persist().get();
+              String playerId = player.get().getId();
+              createdUserIds.add(playerId);
+              try {
+                byte[] zip =
+                    injectExportService.exportInjectsToZip(
+                        List.of(inject), ExportOptions.mask(true, true, false));
+                return new ExportedAtomicTesting(inject.getId(), inject.getTitle(), playerId, zip);
+              } catch (Exception e) {
+                throw new IllegalStateException(e);
+              }
+            });
+    attachToOtherTenant(exported.playerId());
+    return exported;
   }
 
   private String importedInjectId(ExportedAtomicTesting exported) {

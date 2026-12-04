@@ -311,8 +311,11 @@ class TenantUserServiceTest extends IntegrationTest {
     void given_detachedUser_should_leaveTenantTeamsAndAudiences() {
       // -- ARRANGE --
       User user = persistedUserInTenant("Team", "Player", "team-player-detach@test.invalid");
-      Team team = teamRepository.save(TeamFixture.getTeam(user, "Detach team", false));
+      Team detachTeam = TeamFixture.getTeam(user, "Detach team", false);
+      detachTeam.setTenant(tenant);
+      Team team = teamRepository.save(detachTeam);
       Exercise simulation = ExerciseFixture.createDefaultCrisisExercise();
+      simulation.setTenant(tenant);
       simulation.setTeams(new ArrayList<>(List.of(team)));
       simulation = exerciseRepository.save(simulation);
       exerciseTeamUserRepository.save(
