@@ -27,6 +27,7 @@ import io.openaev.utils.fixtures.tenants.TenantComposer;
 import io.openaev.utils.fixtures.tenants.TenantFixture;
 import io.openaev.utils.mockUser.TestUserHolder;
 import io.openaev.utils.mockUser.WithMockUser;
+import io.openaev.utilstest.DefaultTenantScopeTestListener;
 import io.openaev.utilstest.GroupFixtureWriter;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -373,6 +374,9 @@ class UserServiceTest extends IntegrationTest {
                 "secureP@ss1",
                 List.of(kept.getId(), left.getId())),
             UserCreationScope.PLATFORM);
+    // The teams and the simulation are written in the two tenants of the user.
+    DefaultTenantScopeTestListener.setAmbientScope(
+        entityManager, kept.getId() + "," + left.getId());
     Team keptTeam = teamOfTenant("Kept team", kept, created);
     Team leftTeam = teamOfTenant("Left team", left, created);
     Exercise leftSimulation = ExerciseFixture.createDefaultCrisisExercise();
