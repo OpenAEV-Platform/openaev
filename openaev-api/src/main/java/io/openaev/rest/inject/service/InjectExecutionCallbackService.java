@@ -16,6 +16,7 @@ import io.openaev.service.inject.BatchingInjectStatusService;
 import io.openaev.service.queue.BatchQueueService;
 import jakarta.annotation.Nullable;
 import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.concurrent.TimeoutException;
@@ -58,6 +59,13 @@ public class InjectExecutionCallbackService {
               DEFAULT_TENANT_UUID);
       // Share the queue with the batching service so it can requeue delayed callbacks
       batchingInjectStatusService.setInjectTraceQueueService(injectTraceQueueService);
+    }
+  }
+
+  @PreDestroy
+  public void stopQueue() throws IOException, TimeoutException {
+    if (injectTraceQueueService != null) {
+      injectTraceQueueService.stop();
     }
   }
 
