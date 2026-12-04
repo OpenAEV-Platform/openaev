@@ -7,6 +7,7 @@ import { z } from 'zod';
 
 import TextFieldController from '../../../components/fields/TextFieldController';
 import { useFormatter } from '../../../components/i18n';
+import { isReferentialError } from '../../../utils/Action';
 import { type LoginUserInput } from '../../../utils/api-types';
 import { zodImplement } from '../../../utils/Zod';
 
@@ -36,11 +37,22 @@ const LoginForm = ({ onSubmit, onResetPassword }: LoginFormProps) => {
       password: '',
     },
   });
-  const { handleSubmit, formState: { isDirty, isSubmitting } } = methods;
+  const { handleSubmit, setError, formState: { isDirty, isSubmitting } } = methods;
+
+  // A refused login resolves with the API error bag, which names the login field `username`
+  const submit = (values: LoginFormValues) => Promise.resolve(onSubmit(values)).then((result) => {
+    if (!isReferentialError(result)) {
+      return;
+    }
+    const message = (result as Record<string, unknown>).username;
+    if (typeof message === 'string') {
+      setError('login', { message: t(message) });
+    }
+  });
 
   return (
     <FormProvider {...methods}>
-      <form noValidate onSubmit={handleSubmit(values => onSubmit(values))}>
+      <form noValidate onSubmit={handleSubmit(submit)}>
         <TextFieldController
           required
           name="login"
