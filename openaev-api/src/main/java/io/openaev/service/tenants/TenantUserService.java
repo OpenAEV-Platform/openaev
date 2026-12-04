@@ -169,6 +169,7 @@ public class TenantUserService implements DependenciesManager {
             .findOne(spec)
             .orElseThrow(() -> new ElementNotFoundException("User not found with id: " + userId));
     ReservedKeyValidator.validateUserEmailPattern(existing.getEmail());
+    assertCallerMayWrite(existing);
     PrivilegeEscalationValidator.assertAdminFlagUnchanged(input.admin(), existing.isAdmin());
     userService.applyProfile(existing, input);
     applyOrganization(existing, input.organizationId(), tenantId);
@@ -191,6 +192,15 @@ public class TenantUserService implements DependenciesManager {
     userRepository.assignOrganization(user, tenantId, organization);
   }
 
+  /**
+   * Writing a platform administrator takes a platform administrator. The caller is read from its
+   * own user, which the principal does not describe.
+   */
+  private void assertCallerMayWrite(User target) {
+    PrivilegeEscalationValidator.assertCanWriteUser(
+        target, () -> PrivilegeEscalationValidator.isPlatformAdmin(userService.currentUser()));
+  }
+
   // -- OUTPUT --
 
   // Only the request's tenant's organization is exposed: a user may belong to another tenant's.
@@ -211,6 +221,11 @@ public class TenantUserService implements DependenciesManager {
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     User user = userService.user(userId);
     ReservedKeyValidator.validateUserEmailPattern(user.getEmail());
+    // A user who is not a member of the write tenant has nothing to detach: the answer is the same
+    // for every target.
+    if (tenantRepository.existsByUserIdAndTenantId(userId, tenantId)) {
+      assertCallerMayWrite(user);
+    }
     // Before the membership row goes away, so the groups it granted go with it.
     userService.revokeTenantGroups(userId, List.of(tenantId));
     tenantRepository.removeUserFromTenant(userId, tenantId);
