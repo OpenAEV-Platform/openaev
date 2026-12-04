@@ -507,11 +507,13 @@ public class SecurityCoverageService {
 
   /**
    * Set recurrence for the scenario coming from OpenCTI. The scenario will start immediately after
-   * the save. {@code caller}, the OpenCTI connector's service account, is recorded as scheduler:
-   * its clearance is the one the scheduled simulations run with.
+   * the save. {@code caller}, the OpenCTI connector's service account, is recorded as scheduler of
+   * a scheduled scenario that has none: its clearance is the one the scheduled simulations run
+   * with. A scheduler already recorded is kept, so a manual reschedule is not overwritten.
    */
   private void setRecurrence(Scenario scenario, SecurityCoverage securityCoverage, User caller) {
-    if (scenario.getRecurrence() == null) {
+    if (scenario.getRecurrence() == null
+        && !StringUtils.isBlank(securityCoverage.getScheduling())) {
       // schedule first start in 2 minutes
       // so that it is picked up soon after setting it up
       Instant start =
@@ -520,17 +522,16 @@ public class SecurityCoverageService {
               .atZone(ZoneId.of("UTC"))
               .truncatedTo(ChronoUnit.SECONDS)
               .toInstant();
-      if (!StringUtils.isBlank(securityCoverage.getScheduling())) {
-        scenario.setRecurrenceStart(start);
-        scenario.setRecurrence(securityCoverage.getScheduling());
-        scenario.setScheduledBy(caller);
-        if (!StringUtils.isBlank(securityCoverage.getDuration())) {
-          scenario.setRecurrenceEnd(
-              TimeUtils.incrementInstant(
-                  start,
-                  TimeUtils.ISO8601PeriodToTemporalIncrement(securityCoverage.getDuration())));
-        }
+      scenario.setRecurrenceStart(start);
+      scenario.setRecurrence(securityCoverage.getScheduling());
+      if (!StringUtils.isBlank(securityCoverage.getDuration())) {
+        scenario.setRecurrenceEnd(
+            TimeUtils.incrementInstant(
+                start, TimeUtils.ISO8601PeriodToTemporalIncrement(securityCoverage.getDuration())));
       }
+    }
+    if (scenario.getRecurrence() != null && scenario.getScheduledBy() == null) {
+      scenario.setScheduledBy(caller);
     }
   }
 
