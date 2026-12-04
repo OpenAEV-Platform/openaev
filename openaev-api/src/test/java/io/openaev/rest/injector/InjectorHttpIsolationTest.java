@@ -1,8 +1,11 @@
 package io.openaev.rest.injector;
 
 import static io.openaev.utils.JsonTestUtils.asJsonString;
+import static io.openaev.utils.fixtures.InjectorFixture.createInjectorCreateInput;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -202,6 +205,84 @@ class InjectorHttpIsolationTest extends IntegrationTest {
                 .with(csrf()))
         .andExpect(status().isOk());
     assertEquals(0L, rawCount(injectorA), "A's injector must have been deleted");
+  }
+
+  @Test
+  @DisplayName(
+      "the same registration under tenant A then tenant B syncs each tenant's own injector, never"
+          + " the other")
+  void given_sameRegistrationUnderAThenB_should_syncEachTenantsOwnInjector() throws Exception {
+    String sharedId = UUID.randomUUID().toString();
+    register(tenantA, sharedId, "registered-under-a");
+    String[] syncOfA = rawSyncMarker(sharedId, tenantA);
+    assertNotNull(syncOfA[0], "the registration under A must store A's fingerprint");
+
+    // Same id and same contracts: a lookup that ignored the tenant would find A's injector with the
+    // same fingerprint, skip, and never create B's.
+    register(tenantB, sharedId, "registered-under-b");
+
+    assertEquals("registered-under-a", rawName(sharedId, tenantA), "A's injector left alone");
+    assertArrayEquals(syncOfA, rawSyncMarker(sharedId, tenantA), "A's sync marker must not move");
+    assertEquals("registered-under-b", rawName(sharedId, tenantB), "B gets its own injector");
+    assertEquals(
+        syncOfA[0],
+        rawSyncMarker(sharedId, tenantB)[0],
+        "B's own full sync stores its fingerprint");
+  }
+
+  private void register(String tenantId, String injectorId, String name) throws Exception {
+    // Declared author: the fingerprint would otherwise take the name, which differs per tenant.
+    InjectorCreateInput input =
+        createInjectorCreateInput(
+            injectorId, name, "type-shared", "Isolation publisher", "commit", List.of());
+    MockMultipartFile inputPart =
+        new MockMultipartFile(
+            "input",
+            "",
+            MediaType.APPLICATION_JSON_VALUE,
+            asJsonString(input).getBytes(StandardCharsets.UTF_8));
+    mvc.perform(
+            multipart("/api/tenants/{tenantId}/injectors", tenantId).file(inputPart).with(csrf()))
+        .andExpect(status().isOk());
+  }
+
+  private String[] rawSyncMarker(String injectorId, String tenantId) {
+    entityManager.flush();
+    return entityManager
+        .unwrap(Session.class)
+        .doReturningWork(
+            connection -> {
+              try (PreparedStatement stmt =
+                  connection.prepareStatement(
+                      "SELECT injector_contracts_hash, injector_contracts_synced_at::text FROM"
+                          + " injectors WHERE injector_id = ? AND tenant_id = ?")) {
+                stmt.setString(1, injectorId);
+                stmt.setString(2, tenantId);
+                try (ResultSet rs = stmt.executeQuery()) {
+                  return rs.next()
+                      ? new String[] {rs.getString(1), rs.getString(2)}
+                      : new String[] {null, null};
+                }
+              }
+            });
+  }
+
+  private String rawName(String injectorId, String tenantId) {
+    entityManager.flush();
+    return entityManager
+        .unwrap(Session.class)
+        .doReturningWork(
+            connection -> {
+              try (PreparedStatement stmt =
+                  connection.prepareStatement(
+                      "SELECT injector_name FROM injectors WHERE injector_id = ? AND tenant_id = ?")) {
+                stmt.setString(1, injectorId);
+                stmt.setString(2, tenantId);
+                try (ResultSet rs = stmt.executeQuery()) {
+                  return rs.next() ? rs.getString(1) : null;
+                }
+              }
+            });
   }
 
   private String rawTenantId(String injectorId) {

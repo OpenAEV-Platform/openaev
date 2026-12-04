@@ -2,6 +2,7 @@ package io.openaev.utils.fixtures;
 
 import io.openaev.database.model.Asset;
 import io.openaev.database.model.AssetGroup;
+import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Filters;
 import io.openaev.database.model.Tenant;
 import io.openaev.rest.asset_group.form.AssetGroupInput;
@@ -67,6 +68,22 @@ public class AssetGroupFixture {
                         .key("asset_hostname")
                         .operator(Filters.FilterOperator.eq)
                         .values(List.of(hostname))
+                        .build()))
+            .build());
+  }
+
+  /** A dynamic group whose members are the endpoints of this platform. */
+  public static AssetGroup createAssetGroupOnPlatform(
+      @NotNull final String name, @NotNull final Endpoint.PLATFORM_TYPE platform) {
+    return createAssetGroupWithDynamicFilter(
+        name,
+        Filters.FilterGroup.builder()
+            .filters(
+                List.of(
+                    Filters.Filter.builder()
+                        .key("endpoint_platform")
+                        .operator(Filters.FilterOperator.eq)
+                        .values(List.of(platform.name()))
                         .build()))
             .build());
   }

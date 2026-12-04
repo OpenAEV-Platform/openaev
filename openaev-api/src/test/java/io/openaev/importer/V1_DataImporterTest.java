@@ -2169,6 +2169,8 @@ class V1_DataImporterTest extends IntegrationTest {
     existingPlayer.setLastname("Player");
     existingPlayer.setEmail("scope.player@" + UUID.randomUUID().toString().substring(0, 8) + ".io");
     existingPlayer = userRepository.save(existingPlayer);
+    // A player is found by its name among the members of the write tenant.
+    tenantRepository.addUserToTenant(existingPlayer.getId(), Tenant.DEFAULT_TENANT_UUID);
 
     ObjectMapper om = new ObjectMapper();
     ObjectNode workflowNode = om.createObjectNode();
@@ -2277,7 +2279,7 @@ class V1_DataImporterTest extends IntegrationTest {
 
   @Test
   @Transactional
-  @WithMockUser
+  @WithMockUser(withCapabilities = Capability.MANAGE_TEAMS_AND_PLAYERS)
   void given_chainedWorkflowScopeRuleWithTeamMembers_when_importing_should_recreateTeamMembership()
       throws Exception {
     // -- Arrange --

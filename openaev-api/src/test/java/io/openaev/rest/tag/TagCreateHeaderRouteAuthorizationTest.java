@@ -63,8 +63,8 @@ class TagCreateHeaderRouteAuthorizationTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("No header writes in the default tenant")
-    void given_noHeader_should_writeInDefaultTenant() throws Exception {
+    @DisplayName("No header writes no row")
+    void given_noHeader_should_refuseTheCreate() throws Exception {
       // Arrange
       createInDefaultReadOnlyInNewTenant();
 
@@ -72,7 +72,8 @@ class TagCreateHeaderRouteAuthorizationTest extends IntegrationTest {
       int status = perform(createTag());
 
       // Assert
-      assertWrittenIn(status, DEFAULT_TENANT);
+      // With no header the scope holds both tenants, and the caller lacks the right in B.
+      assertRefusedWithoutRow(status);
     }
 
     @Test

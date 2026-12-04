@@ -1,6 +1,9 @@
 name: "[OpenAEV] Check Signed Commits in PR"
+# Runs on `pull_request`, not `pull_request_target`: GitHub blocks the latter by default on
+# public repositories. On fork PRs the token is read-only, so the check still fails on an unsigned
+# commit but cannot post its explanatory comment. The merge itself is enforced by the ruleset.
 on:
-  pull_request_target:
+  pull_request:
     branches: [ main ]
 permissions:
   contents: read

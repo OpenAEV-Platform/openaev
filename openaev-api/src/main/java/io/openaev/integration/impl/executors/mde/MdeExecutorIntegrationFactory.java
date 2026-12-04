@@ -4,12 +4,10 @@ import static io.openaev.integration.impl.executors.mde.MdeExecutorIntegration.M
 
 import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.config.OpenAEVConfig;
-import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.database.model.CatalogConnector;
 import io.openaev.database.model.ConnectorInstance;
 import io.openaev.database.model.ConnectorType;
-import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.executors.ExecutorService;
 import io.openaev.executors.mde.config.MdeExecutorConfig;
 import io.openaev.integration.ComponentRequestEngine;
@@ -37,8 +35,6 @@ public class MdeExecutorIntegrationFactory extends IntegrationFactory {
   private final AgentService agentService;
   private final AssetGroupService assetGroupService;
   private final ExecutorService executorService;
-  private final EnterpriseEditionService enterpriseEditionService;
-  private final LicenseCacheManager licenseCacheManager;
   private final ComponentRequestEngine componentRequestEngine;
   private final ThreadPoolTaskScheduler taskScheduler;
   private final CatalogConnectorService catalogConnectorService;
@@ -55,8 +51,6 @@ public class MdeExecutorIntegrationFactory extends IntegrationFactory {
       AgentService agentService,
       AssetGroupService assetGroupService,
       ExecutorService executorService,
-      EnterpriseEditionService enterpriseEditionService,
-      LicenseCacheManager licenseCacheManager,
       ComponentRequestEngine componentRequestEngine,
       ThreadPoolTaskScheduler taskScheduler,
       FileService fileService,
@@ -69,8 +63,6 @@ public class MdeExecutorIntegrationFactory extends IntegrationFactory {
     this.agentService = agentService;
     this.assetGroupService = assetGroupService;
     this.executorService = executorService;
-    this.enterpriseEditionService = enterpriseEditionService;
-    this.licenseCacheManager = licenseCacheManager;
     this.componentRequestEngine = componentRequestEngine;
     this.taskScheduler = taskScheduler;
     this.catalogConnectorService = catalogConnectorService;
@@ -143,8 +135,6 @@ With the MDE executor, register your endpoints in OpenAEV and enable execution o
         agentService,
         assetGroupService,
         executorService,
-        enterpriseEditionService,
-        licenseCacheManager,
         componentRequestEngine,
         taskScheduler,
         baseIntegrationConfigurationBuilder,

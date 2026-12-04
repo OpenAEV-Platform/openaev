@@ -215,15 +215,13 @@ class TenantRoleScopeApiTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName(
-        "given a create with no selector, should store the role in the default tenant the caller"
-            + " belongs to")
-    void given_createWithNoSelector_should_storeTheRoleInTheDefaultTenant() throws Exception {
+    @DisplayName("given a create with no selector, should refuse it and store nothing")
+    void given_createWithNoSelector_should_refuseAndStoreNothing() throws Exception {
       // Act
-      String response = createOnHeader(null, "created-without-selector", 200);
+      createOnHeader(null, "created-without-selector", 400);
 
       // Assert
-      assertEquals(Tenant.DEFAULT_TENANT_UUID, rawTenantOf(JsonPath.read(response, "$.role_id")));
+      assertEquals(0L, rawCountByName("created-without-selector"));
     }
 
     @Test

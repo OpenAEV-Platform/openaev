@@ -5,43 +5,26 @@ import io.openaev.database.model.*;
 import io.openaev.database.raw.RawScenario;
 import io.openaev.rest.document.form.RelatedEntityOutput;
 import io.openaev.rest.kill_chain_phase.response.KillChainPhaseOutput;
-import io.openaev.rest.scenario.form.ScenarioSimple;
 import io.openaev.rest.scenario.response.ScenarioOutput;
 import io.openaev.rest.scenario.response.ScenarioTeamUserOutput;
-import jakarta.validation.constraints.NotNull;
 import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Component;
 
 /**
  * Mapper component for converting Scenario entities to output DTOs.
  *
- * <p>Provides methods for transforming scenario domain objects and raw database results into API
- * response objects, including simple representations and full output formats.
+ * <p>Builds the scenario output, article and inject views from entities and raw rows.
  *
  * @see io.openaev.database.model.Scenario
- * @see io.openaev.rest.scenario.form.ScenarioSimple
  * @see io.openaev.rest.scenario.response.ScenarioOutput
  */
 @RequiredArgsConstructor
 @Component
 @Slf4j
 public class ScenarioMapper {
-
-  /**
-   * Converts a scenario entity to a simplified DTO.
-   *
-   * @param scenario the scenario to convert (must not be null)
-   * @return the simplified scenario DTO
-   */
-  public ScenarioSimple toScenarioSimple(@NotNull final Scenario scenario) {
-    ScenarioSimple simple = new ScenarioSimple();
-    BeanUtils.copyProperties(scenario, simple);
-    return simple;
-  }
 
   /**
    * Converts a set of articles to related entity outputs with scenario context.

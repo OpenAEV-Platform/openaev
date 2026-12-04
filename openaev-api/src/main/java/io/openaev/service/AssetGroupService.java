@@ -276,6 +276,27 @@ public class AssetGroupService implements AssetGroupMembershipResolver {
     return this.assetGroupRepository.save(assetGroup);
   }
 
+  /**
+   * Finds or creates the group with this external reference. A null description keeps the current
+   * one.
+   */
+  public AssetGroup syncExternalAssetGroup(
+      @NotBlank final String tenantId,
+      final String externalReference,
+      final String name,
+      final String description,
+      final List<Asset> assets) {
+    AssetGroup assetGroup =
+        findByExternalReference(externalReference, tenantId).orElseGet(AssetGroup::new);
+    assetGroup.setExternalReference(externalReference);
+    assetGroup.setName(name);
+    if (description != null) {
+      assetGroup.setDescription(description);
+    }
+    assetGroup.setAssets(assets);
+    return createOrUpdateAssetGroupWithoutDynamicAssets(assetGroup, tenantId);
+  }
+
   // -- ASSET --
 
   @Transactional(readOnly = true)
@@ -335,19 +356,28 @@ public class AssetGroupService implements AssetGroupMembershipResolver {
   }
 
   /**
-   * The asset groups that contain at least one of the given assets, static and dynamic: the asset
-   * groups of a finding are those of its assets (see {@link AssetGroupMembershipResolver}).
+   * The asset groups of each given asset, static and dynamic: the asset groups of a finding are
+   * those of its assets (see {@link AssetGroupMembershipResolver}). One membership resolution and
+   * one group read for all the assets, so a page of findings does not resolve them once per row.
    */
   @Transactional(readOnly = true)
-  public List<AssetGroup> assetGroupsOfAssets(@NotNull final Collection<String> assetIds) {
+  public Map<String, List<AssetGroup>> assetGroupsByAssetId(
+      @NotNull final Collection<String> assetIds) {
+    Map<String, Set<String>> groupIdsByAssetId = membershipsOfAssets(assetIds);
     Set<String> groupIds =
-        membershipsOfAssets(assetIds).values().stream()
-            .flatMap(Set::stream)
-            .collect(Collectors.toSet());
+        groupIdsByAssetId.values().stream().flatMap(Set::stream).collect(Collectors.toSet());
     if (groupIds.isEmpty()) {
-      return List.of();
+      return Map.of();
     }
-    return fromIterable(this.assetGroupRepository.findAllById(groupIds));
+    Map<String, AssetGroup> groupsById =
+        fromIterable(this.assetGroupRepository.findAllById(groupIds)).stream()
+            .collect(Collectors.toMap(AssetGroup::getId, group -> group));
+    Map<String, List<AssetGroup>> groupsByAssetId = new HashMap<>();
+    groupIdsByAssetId.forEach(
+        (assetId, ids) ->
+            groupsByAssetId.put(
+                assetId, ids.stream().map(groupsById::get).filter(Objects::nonNull).toList()));
+    return groupsByAssetId;
   }
 
   /**
@@ -410,16 +440,16 @@ public class AssetGroupService implements AssetGroupMembershipResolver {
    */
   private Set<String> dynamicMembersAmong(
       final AssetGroup group, final Collection<String> assetIds) {
-    Set<String> members = new HashSet<>();
     Specification<Endpoint> endpointFilter = computeFilterGroupJpa(group.getDynamicFilter());
     Specification<Endpoint> endpointIdIn = (root, query, cb) -> root.get("id").in(assetIds);
-    this.endpointService
-        .endpoints(
-            endpointFilter
-                .and(endpointsOfTenantOf(group))
-                .and(EndpointSpecification.findEndpointsForInjectionOrAgentlessEndpoints())
-                .and(endpointIdIn))
-        .forEach(endpoint -> members.add(endpoint.getId()));
+    Set<String> members =
+        new HashSet<>(
+            idsOf(
+                Endpoint.class,
+                endpointFilter
+                    .and(endpointsOfTenantOf(group))
+                    .and(EndpointSpecification.findEndpointsForInjectionOrAgentlessEndpoints())
+                    .and(endpointIdIn)));
     if (isFilterResolvableForBaseAssets(group.getDynamicFilter())) {
       String tenantId = group.getTenant().getId();
       Specification<Asset> assetFilter = computeFilterGroupJpa(group.getDynamicFilter());
@@ -429,9 +459,7 @@ public class AssetGroupService implements AssetGroupMembershipResolver {
                   cb.notEqual(root.get("type"), AssetType.Values.ENDPOINT_TYPE),
                   cb.equal(root.get("tenant").get("id"), tenantId),
                   root.get("id").in(assetIds));
-      this.assetService
-          .assets(assetFilter.and(nonEndpointOfTenant))
-          .forEach(asset -> members.add(asset.getId()));
+      members.addAll(idsOf(Asset.class, assetFilter.and(nonEndpointOfTenant)));
     }
     return members;
   }
@@ -447,7 +475,7 @@ public class AssetGroupService implements AssetGroupMembershipResolver {
               .and(endpointsOfTenantOf(assetGroup))
               .and(EndpointSpecification.findEndpointsForInjectionOrAgentlessEndpoints())
               .and((root, query, cb) -> cb.equal(root.get("id"), asset.getId()));
-      return !this.endpointService.endpoints(specification).isEmpty();
+      return !idsOf(Endpoint.class, specification).isEmpty();
     }
     // Same eager key validation as resolveDynamicNonEndpointAssets: endpoint-only filter keys
     // cannot match non-endpoint assets and would fail the base-Asset query.
@@ -457,7 +485,7 @@ public class AssetGroupService implements AssetGroupMembershipResolver {
     Specification<Asset> filterSpecification = computeFilterGroupJpa(assetGroup.getDynamicFilter());
     Specification<Asset> specification =
         filterSpecification.and((root, query, cb) -> cb.equal(root.get("id"), asset.getId()));
-    return !this.assetService.assets(specification).isEmpty();
+    return !idsOf(Asset.class, specification).isEmpty();
   }
 
   /**

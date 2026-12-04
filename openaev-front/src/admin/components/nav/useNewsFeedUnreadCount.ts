@@ -13,9 +13,11 @@ import { NEWS_FEED_STREAM_BATCH_MS, parseNewsFeedItemStreamEvent } from './newsF
  * the user whatever tenant they browse, so the stream alone cannot tell whether they show here), when the
  * news feed page marked the items read, and when the stream reconnects, since the events missed meanwhile
  * are not replayed. A failed refresh keeps the last known count.
+ * A tab whose type XTM Hub does not provision is hidden, so it passes `available` as false: nothing is fetched
+ * and the count is 0.
  */
-const useNewsFeedUnreadCount = (category?: NewsFeedCategory): number => {
-  const enabled = isFeatureEnabled('XTM_HUB_NEWS_FEED');
+const useNewsFeedUnreadCount = (category?: NewsFeedCategory, available = true): number => {
+  const enabled = isFeatureEnabled('XTM_HUB_NEWS_FEED') && available;
   const [count, setCount] = useState(0);
 
   useEffect(() => {

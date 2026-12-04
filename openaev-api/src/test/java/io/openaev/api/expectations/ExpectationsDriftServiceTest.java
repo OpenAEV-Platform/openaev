@@ -6,8 +6,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -24,6 +27,8 @@ import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.repository.ExerciseRepository;
 import io.openaev.database.repository.InjectRepository;
+import io.openaev.database.repository.InjectRepository.ContractContent;
+import io.openaev.database.repository.InjectRepository.InjectContractRef;
 import io.openaev.database.repository.ScenarioRepository;
 import io.openaev.expectation.ExpectationPropertiesConfig;
 import io.openaev.helper.ObjectMapperHelper;
@@ -31,10 +36,11 @@ import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.service.utils.BulkDeleteChunkRunner;
 import io.openaev.service.utils.BulkOperationMonitor;
 import io.openaev.utils.injector_contract.InjectorContractContentUtils;
-import java.util.LinkedHashSet;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,6 +48,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -143,9 +150,54 @@ class ExpectationsDriftServiceTest {
     return inject;
   }
 
+  /** The light read of an inject the drift report walks, built from the inject fixture. */
+  private record ContractRef(String id, ObjectNode content, String contractId)
+      implements InjectContractRef {
+    @Override
+    public String getId() {
+      return id;
+    }
+
+    @Override
+    public ObjectNode getContent() {
+      return content;
+    }
+
+    @Override
+    public String getContractId() {
+      return contractId;
+    }
+  }
+
+  private record RawContract(String id, String content) implements ContractContent {
+    @Override
+    public String getId() {
+      return id;
+    }
+
+    @Override
+    public String getContent() {
+      return content;
+    }
+  }
+
+  /** Stubs the light read of the scenario injects: their content and contract id, and contracts. */
   private void stubScenarioInjects(Inject... injects) {
-    Set<Inject> set = new LinkedHashSet<>(List.of(injects));
-    when(injectRepository.findByScenarioId(SCENARIO_ID)).thenReturn(set);
+    List<InjectContractRef> refs = new ArrayList<>();
+    Map<String, ContractContent> contracts = new LinkedHashMap<>();
+    for (Inject inject : injects) {
+      InjectorContract contract = inject.getInjectorContract().orElse(null);
+      refs.add(
+          new ContractRef(
+              inject.getId(), inject.getContent(), contract == null ? null : contract.getId()));
+      if (contract != null) {
+        contracts.put(contract.getId(), new RawContract(contract.getId(), contract.getContent()));
+      }
+    }
+    lenient().when(injectRepository.findContractRefsByScenarioId(SCENARIO_ID)).thenReturn(refs);
+    lenient()
+        .when(injectRepository.findContractContentsByScenarioId(SCENARIO_ID))
+        .thenReturn(List.copyOf(contracts.values()));
     Scenario scenario = new Scenario();
     scenario.setId(SCENARIO_ID);
     lenient().when(scenarioRepository.findById(SCENARIO_ID)).thenReturn(Optional.of(scenario));
@@ -279,6 +331,76 @@ class ExpectationsDriftServiceTest {
   }
 
   @Test
+  @DisplayName("Injects without a contract are excluded from the report")
+  void injectWithoutContractIsExcluded() {
+    InjectorContract contract =
+        contractWithExpectations(expectationNode("PREVENTION", false, 100, true));
+    Inject drifted = injectWith(contract, expectationNode("DETECTION", false, 100, true));
+    Inject contractless = injectWith(null, expectationNode("DETECTION", false, 100, true));
+    stubScenarioInjects(drifted, contractless);
+
+    ExpectationsDriftOutput output = service.scenarioDrift(SCENARIO_ID);
+
+    assertThat(output.driftedInjectCount()).isEqualTo(1);
+    assertThat(output.totalInjectCount()).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName("A contract field without a key does not break the report")
+  void contractFieldWithoutKeyIsSkipped() {
+    ObjectNode keyless = MAPPER.createObjectNode().put("type", "text");
+    ObjectNode content =
+        (ObjectNode)
+            contractWithExpectations(expectationNode("PREVENTION", false, 100, true))
+                .getConvertedContent();
+    ((ArrayNode) content.get("fields")).insert(0, keyless);
+    InjectorContract contract = contractWithContent(content);
+    Inject drifted = injectWith(contract, expectationNode("DETECTION", false, 100, true));
+    stubScenarioInjects(drifted);
+
+    ExpectationsDriftOutput output = service.scenarioDrift(SCENARIO_ID);
+
+    assertThat(output.driftedInjectCount()).isEqualTo(1);
+    assertThat(output.totalInjectCount()).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName("A contract shared by several injects is parsed once per report")
+  void sharedContractIsParsedOnce() {
+    InjectorContractContentUtils contentUtils =
+        spy(
+            new InjectorContractContentUtils(
+                ObjectMapperHelper.openAEVJsonMapper(), new ExpectationPropertiesConfig()));
+    service =
+        new ExpectationsDriftService(
+            injectRepository,
+            scenarioRepository,
+            exerciseRepository,
+            contentUtils,
+            bulkOperationMonitor,
+            chunkRunner,
+            MAPPER);
+    InjectorContract contract =
+        contractWithExpectations(
+            expectationNode("PREVENTION", false, 100, true),
+            expectationNode("DETECTION", false, 100, true));
+    stubScenarioInjects(
+        injectWith(contract, expectationNode("PREVENTION", false, 100, true)),
+        injectWith(
+            contract,
+            expectationNode("PREVENTION", false, 100, true),
+            expectationNode("DETECTION", false, 100, true)),
+        injectWith(contract, expectationNode("DETECTION", false, 100, true)));
+
+    ExpectationsDriftOutput output = service.scenarioDrift(SCENARIO_ID);
+
+    assertThat(output.driftedInjectCount()).isEqualTo(2);
+    assertThat(output.totalInjectCount()).isEqualTo(3);
+    verify(contentUtils, times(1)).readContent(anyString());
+    verify(contentUtils, times(1)).getPredefinedExpectationNodes(any(JsonNode.class));
+  }
+
+  @Test
   @DisplayName("Drift report on a missing inject fails with element not found")
   void injectDriftThrowsWhenInjectMissing() {
     when(injectRepository.findById("missing")).thenReturn(Optional.empty());
@@ -312,16 +434,17 @@ class ExpectationsDriftServiceTest {
 
     assertThat(output.realignedInjectCount()).isEqualTo(1);
     // Only the drifted inject's content is written, with its realigned expectations.
-    verify(injectRepository)
-        .updateContent(drifted.getId(), drifted.getContent(), drifted.getUpdatedAt());
+    ArgumentCaptor<ObjectNode> written = ArgumentCaptor.forClass(ObjectNode.class);
+    verify(injectRepository).updateContent(eq(drifted.getId()), written.capture(), any());
     verify(injectRepository, never()).updateContent(eq(aligned.getId()), any(), any());
-    JsonNode expectations = drifted.getContent().get("expectations");
+    JsonNode expectations = written.getValue().get("expectations");
     assertThat(expectations).hasSize(2);
     expectations.forEach(
         expectation -> assertThat(expectation.get("expectation_score").asInt()).isEqualTo(100));
     // The already-aligned inject is untouched.
     assertThat(aligned.getContent()).isEqualTo(alignedContentBefore);
     // Realigned injects no longer drift.
+    drifted.setContent(written.getValue());
     assertThat(service.hasDrift(drifted)).isFalse();
     verify(bulkOperationMonitor).start(TxCtx.missing(), "realign", "inject expectations", 1);
     verify(bulkOperationMonitor).progress("op-1", 1);
@@ -370,6 +493,37 @@ class ExpectationsDriftServiceTest {
     assertThat(content.getValue().get("expectations")).hasSize(2);
     verify(injectRepository, never()).saveAll(any());
     verify(injectRepository, never()).save(any(Inject.class));
+  }
+
+  @Test
+  @DisplayName(
+      "Realign of an atomic testing saves the inject with its realigned content and no dismissal")
+  void given_dismissedDriftedInject_should_saveItRealignedAndNoLongerDismissed() {
+    // Arrange
+    InjectorContract contract =
+        contractWithExpectations(
+            expectationNode("PREVENTION", false, 100, true),
+            expectationNode("DETECTION", false, 100, true));
+    Inject drifted = injectWith(contract, expectationNode("PREVENTION", false, 100, true));
+    drifted.setExpectationsDriftDismissed(true);
+    when(injectRepository.findById(drifted.getId())).thenReturn(Optional.of(drifted));
+    when(injectRepository.save(any(Inject.class))).thenAnswer(inv -> inv.getArgument(0));
+    stubChunkRunnerPassthrough();
+    when(bulkOperationMonitor.start(any(), anyString(), anyString(), anyInt())).thenReturn("op-1");
+    when(injectRepository.updateContent(anyString(), any(), any())).thenReturn(1);
+
+    // Act
+    ExpectationsRealignOutput output = service.realignInject(TxCtx.missing(), drifted.getId());
+
+    // Assert
+    assertThat(output.realignedInjectCount()).isEqualTo(1);
+    ArgumentCaptor<ObjectNode> written = ArgumentCaptor.forClass(ObjectNode.class);
+    InOrder order = inOrder(injectRepository);
+    order.verify(injectRepository).updateContent(eq(drifted.getId()), written.capture(), any());
+    order.verify(injectRepository).save(drifted);
+    assertThat(drifted.getContent()).isEqualTo(written.getValue());
+    assertThat(drifted.isExpectationsDriftDismissed()).isFalse();
+    assertThat(service.hasDrift(drifted)).isFalse();
   }
 
   @Test

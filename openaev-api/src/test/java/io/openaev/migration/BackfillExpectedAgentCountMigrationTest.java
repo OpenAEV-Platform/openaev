@@ -4,12 +4,17 @@ import static io.openaev.database.model.Tenant.DEFAULT_TENANT_UUID;
 import static io.openaev.migration.V6_20261120120000000__Backfill_expected_agent_count_on_closed_inject_statuses.UNKNOWN_DENSITY_PAGES_PER_BATCH;
 import static io.openaev.migration.V6_20261120120000000__Backfill_expected_agent_count_on_closed_inject_statuses.pagesPerBatch;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 import io.openaev.IntegrationTest;
 import io.openaev.database.model.ExecutionStatus;
 import io.openaev.database.model.ExecutionTraceStatus;
 import io.openaev.utils.InjectStatusUtils;
 import io.openaev.utils.InjectStatusUtils.CompleteTrace;
+import io.openaev.utils.migration.WalLagPacer;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -244,7 +249,49 @@ class BackfillExpectedAgentCountMigrationTest extends IntegrationTest {
     assertThat(pagesPerBatch(50_000, 1_000, 10_000)).isEqualTo(200);
   }
 
+  @Test
+  @DisplayName(
+      "The WAL pacer is awaited before the first range, after each committed range and after the"
+          + " final pass")
+  void given_walk_should_awaitThePacerBeforeTheFirstRangeAfterEachRangeAndTheFinalPass()
+      throws SQLException {
+    // Arrange
+    String status = seedStatus("EXECUTED", null);
+    seedTrace(status, agentA, "COMPLETE", "EXECUTED");
+    long ranges = pagesOnDisk();
+    WalLagPacer pacer = mock(WalLagPacer.class);
+    List<Integer> countsSeenByTheWait = new ArrayList<>();
+    doAnswer(
+            call -> {
+              countsSeenByTheWait.add(expectedAgentCount(status));
+              return null;
+            })
+        .when(pacer)
+        .await();
+    V6_20261120120000000__Backfill_expected_agent_count_on_closed_inject_statuses paced =
+        new V6_20261120120000000__Backfill_expected_agent_count_on_closed_inject_statuses(
+            1L, 0, "200ms", 50, ignored -> pacer);
+
+    // Act
+    paced.migrate(connection);
+
+    // Assert: one wait before any write, one per range of one page, one after the final pass
+    verify(pacer, times((int) ranges + 2)).await();
+    assertThat(countsSeenByTheWait).hasSize((int) ranges + 2).endsWith(1);
+    assertThat(countsSeenByTheWait.get(0)).isNull();
+  }
+
   // -- HELPERS --
+
+  private long pagesOnDisk() throws SQLException {
+    try (Statement statement = connection.createStatement();
+        ResultSet row =
+            statement.executeQuery(
+                "SELECT pg_relation_size('injects_statuses') / current_setting('block_size')::bigint")) {
+      row.next();
+      return row.getLong(1);
+    }
+  }
 
   private String seedAgent() throws SQLException {
     String id = UUID.randomUUID().toString();

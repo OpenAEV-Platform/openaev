@@ -1,11 +1,14 @@
 package io.openaev.rest.stream;
 
+import static io.openaev.config.SessionHelper.currentUser;
 import static io.openaev.config.TenantUriUtils.TENANT_ID_PATH_VARIABLE;
 import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 import static io.openaev.service.StreamService.X_ACCEL_BUFFERING;
 
 import io.openaev.annotation.NoTenantScope;
 import io.openaev.aop.AccessControl;
+import io.openaev.config.OpenToCallerOfNoTenant;
+import io.openaev.config.cache.TenantMembershipCacheManager;
 import io.openaev.database.model.Tenant;
 import io.openaev.rest.helper.RestBehavior;
 import io.openaev.service.StreamService;
@@ -33,6 +36,7 @@ public class StreamApi extends RestBehavior {
   public static final String TENANT_STREAM_URI = TENANT_PREFIX + "/stream";
 
   private final StreamService streamService;
+  private final TenantMembershipCacheManager tenantMembershipCacheManager;
 
   /** Create a flux for current user & session */
   @GetMapping(
@@ -48,22 +52,30 @@ public class StreamApi extends RestBehavior {
   // this method, so TenantScopeTransactionAspect's set_config(..., true) would have no
   // transaction to scope (a silent no-op at best). The method also touches no v2-active table -
   // it only merges in-memory event fluxes - so there is nothing here that needs scoping.
+  // TenantInterceptor passes a caller of no tenant on this marker only: the method answers it with
+  // the ping alone, and the membership of the route bounds every other caller.
+  @OpenToCallerOfNoTenant
   @Transactional(
       propagation = Propagation.NEVER) // Don't start a transaction for the stream, it will be async
   public ResponseEntity<Flux<Object>> streamFlux(
       @PathVariable(name = TENANT_ID_PATH_VARIABLE, required = false) String tenantId) {
+    // On both routes, a caller of no tenant gets the ping the front waits for, and no event of
+    // any tenant, the default one included.
+    if (tenantMembershipCacheManager.findTenantIdsByUserId(currentUser().getId()).isEmpty()) {
+      return stream(streamService.makePingFlux());
+    }
     String sessionId = RequestContextHolder.currentRequestAttributes().getSessionId();
     // The tenant of the route, whose membership TenantInterceptor checks before this method. The
     // route without a tenant streams the default tenant, whatever X-Tenant-Ids names.
     String consumerTenantId = tenantId != null ? tenantId : Tenant.DEFAULT_TENANT_UUID;
-    // Build the database event flux.
-    Flux<Object> dataFlux = streamService.makeDataFlux(sessionId, consumerTenantId);
-    // Build the health check flux.
-    Flux<Object> ping = streamService.makePingFlux();
-    // Merge the 2 flux to create the final one.
+    // The database events of the tenant, plus the ping (see StreamService#makeStream).
+    return stream(streamService.makeStream(sessionId, consumerTenantId));
+  }
+
+  private static ResponseEntity<Flux<Object>> stream(Flux<Object> flux) {
     return ResponseEntity.ok()
         .header(HttpHeaders.CACHE_CONTROL, "no-cache")
         .header(X_ACCEL_BUFFERING, "no")
-        .body(Flux.merge(dataFlux, ping));
+        .body(flux);
   }
 }

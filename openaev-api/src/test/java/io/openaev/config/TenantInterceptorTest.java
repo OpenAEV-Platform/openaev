@@ -9,9 +9,12 @@ import static org.mockito.Mockito.when;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.config.cache.TenantMembershipCacheManager;
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.ResourceType;
 import io.openaev.rest.exception.TenantAccessDeniedException;
 import io.openaev.utils.RequestUtils;
+import java.lang.reflect.Method;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
@@ -51,10 +54,29 @@ class TenantInterceptorTest {
 
     @AccessControl(resourceType = ResourceType.SCENARIO)
     public void onAScenario() {}
+
+    @AccessControl(skipRBAC = true)
+    public void openWithAScope(TxCtx ctx) {}
+
+    @AccessControl(skipRBAC = true)
+    public void openWithNoScope() {}
+
+    @AccessControl(skipRBAC = true)
+    @OpenToCallerOfNoTenant
+    public void openAndMarked() {}
+
+    @AccessControl(resourceType = ResourceType.SCENARIO)
+    @OpenToCallerOfNoTenant
+    public void guardedAndMarked() {}
   }
 
   private static HandlerMethod handler(String method) throws NoSuchMethodException {
-    return new HandlerMethod(new Handlers(), Handlers.class.getMethod(method));
+    Method target =
+        Arrays.stream(Handlers.class.getMethods())
+            .filter(candidate -> candidate.getName().equals(method))
+            .findFirst()
+            .orElseThrow(NoSuchMethodException::new);
+    return new HandlerMethod(new Handlers(), target);
   }
 
   private static MockHttpServletRequest tenantScopedRequest() {
@@ -125,6 +147,104 @@ class TenantInterceptorTest {
       // Assert
       assertThat(proceeds).isTrue();
       verifyNoInteractions(tenantMembershipCacheManager);
+    }
+  }
+
+  @Nested
+  @DisplayName("a caller of no tenant on the tenant-prefixed route")
+  class CallerOfNoTenant {
+
+    @BeforeEach
+    void callerWithNoMembership() {
+      authenticateAsMember();
+      when(tenantMembershipCacheManager.existsByUserIdAndTenantId(USER_ID, TENANT_ID))
+          .thenReturn(false);
+      when(tenantMembershipCacheManager.findTenantIdsByUserId(USER_ID)).thenReturn(List.of());
+    }
+
+    @Test
+    @DisplayName("given_anOpenHandlerWithAScopeAndNoMarker_should_refuseTheRequest")
+    void given_anOpenHandlerWithAScopeAndNoMarker_should_refuseTheRequest() throws Exception {
+      // Arrange
+      HandlerMethod target = handler("openWithAScope");
+
+      // Act + Assert
+      assertThatThrownBy(
+              () ->
+                  interceptor.preHandle(
+                      tenantScopedRequest(), new MockHttpServletResponse(), target))
+          .isInstanceOf(TenantAccessDeniedException.class);
+    }
+
+    @Test
+    @DisplayName("given_anOpenHandlerWithNoScope_should_refuseTheRequest")
+    void given_anOpenHandlerWithNoScope_should_refuseTheRequest() throws Exception {
+      // Arrange
+      HandlerMethod target = handler("openWithNoScope");
+
+      // Act + Assert
+      assertThatThrownBy(
+              () ->
+                  interceptor.preHandle(
+                      tenantScopedRequest(), new MockHttpServletResponse(), target))
+          .isInstanceOf(TenantAccessDeniedException.class);
+    }
+
+    @Test
+    @DisplayName("given_anOpenMarkedHandler_should_letTheRequestProceed")
+    void given_anOpenMarkedHandler_should_letTheRequestProceed() throws Exception {
+      // Act
+      boolean proceeds =
+          interceptor.preHandle(
+              tenantScopedRequest(), new MockHttpServletResponse(), handler("openAndMarked"));
+
+      // Assert
+      assertThat(proceeds).isTrue();
+    }
+
+    @Test
+    @DisplayName("given_aGuardedMarkedHandler_should_refuseTheRequest")
+    void given_aGuardedMarkedHandler_should_refuseTheRequest() throws Exception {
+      // Arrange
+      HandlerMethod target = handler("guardedAndMarked");
+
+      // Act + Assert
+      assertThatThrownBy(
+              () ->
+                  interceptor.preHandle(
+                      tenantScopedRequest(), new MockHttpServletResponse(), target))
+          .isInstanceOf(TenantAccessDeniedException.class);
+    }
+
+    @Test
+    @DisplayName("given_aMemberOfAnotherTenantOnAnOpenMarkedHandler_should_refuseTheRequest")
+    void given_aMemberOfAnotherTenantOnAnOpenMarkedHandler_should_refuseTheRequest()
+        throws Exception {
+      // Arrange
+      when(tenantMembershipCacheManager.findTenantIdsByUserId(USER_ID))
+          .thenReturn(List.of("another-tenant"));
+      HandlerMethod target = handler("openAndMarked");
+
+      // Act + Assert
+      assertThatThrownBy(
+              () ->
+                  interceptor.preHandle(
+                      tenantScopedRequest(), new MockHttpServletResponse(), target))
+          .isInstanceOf(TenantAccessDeniedException.class);
+    }
+
+    @Test
+    @DisplayName("given_aGuardedHandlerWithAScope_should_refuseTheRequest")
+    void given_aGuardedHandlerWithAScope_should_refuseTheRequest() throws Exception {
+      // Arrange
+      HandlerMethod target = handler("onAScenario");
+
+      // Act + Assert
+      assertThatThrownBy(
+              () ->
+                  interceptor.preHandle(
+                      tenantScopedRequest(), new MockHttpServletResponse(), target))
+          .isInstanceOf(TenantAccessDeniedException.class);
     }
   }
 

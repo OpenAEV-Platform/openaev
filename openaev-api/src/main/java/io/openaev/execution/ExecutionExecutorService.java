@@ -151,7 +151,7 @@ public class ExecutionExecutorService {
                 .orElseThrow(() -> new UnsupportedOperationException("Token not found"));
         List<Agent> agentsProcessed =
             executorContextService.launchBatchExecutorSubprocess(
-                inject, agents, injectStatus, token);
+                inject, injectStatus, agents, token);
         List<Agent> remainingAgents = new ArrayList<>(agents);
         remainingAgents.removeAll(agentsProcessed);
         // Also handle individual execution for executor context services whose batch

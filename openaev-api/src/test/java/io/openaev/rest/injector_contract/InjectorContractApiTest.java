@@ -43,10 +43,13 @@ import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import jakarta.persistence.EntityManager;
 import java.sql.BatchUpdateException;
+import java.time.Instant;
 import java.util.*;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import net.javacrumbs.jsonunit.core.Option;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -421,6 +424,245 @@ public class InjectorContractApiTest extends IntegrationTest {
         Vulnerability vulnerability = VulnerabilityFixture.createVulnerabilityInput(externalId);
         vulnerability.setTenant(tenant);
         return vulnerabilityComposer.forVulnerability(vulnerability).persist().get();
+      }
+
+      @Nested
+      @DisplayName("When an injector sends the same update again")
+      class WhenAnInjectorSendsTheSameUpdateAgain {
+
+        private String contractId() {
+          return injectorContractComposer.generatedItems.getFirst().getId();
+        }
+
+        private InjectorContractUpdateInput update(String content, List<String> cveIds) {
+          InjectorContractUpdateInput input = new InjectorContractUpdateInput();
+          input.setLabels(Map.of("en", "Synced contract"));
+          input.setContent(content);
+          input.setVulnerabilityExternalIds(cveIds);
+          return input;
+        }
+
+        private void sendUpdate(InjectorContractUpdateInput input) throws Exception {
+          mvc.perform(
+                  put(INJECTOR_CONTRACT_URL + "/" + contractId())
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .content(mapper.writeValueAsString(input))
+                      .with(csrf()))
+              .andExpect(status().isOk());
+          em.flush();
+          em.clear();
+        }
+
+        private InjectorContract reloadContract() {
+          return injectorContractRepository
+              .findByIdOrExternalId(contractId(), contractId())
+              .orElseThrow();
+        }
+
+        private Statistics contractStatistics() {
+          Statistics statistics =
+              em.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+          statistics.setStatisticsEnabled(true);
+          statistics.clear();
+          return statistics;
+        }
+
+        private long contractUpdates(Statistics statistics) {
+          return statistics.getEntityStatistics(InjectorContract.class.getName()).getUpdateCount();
+        }
+
+        @Test
+        @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+        @DisplayName("Given an unchanged update, should write nothing and keep the update date")
+        void given_unchangedUpdate_should_writeNothingAndKeepTheUpdateDate() throws Exception {
+          // -- ARRANGE --
+          InjectorContractUpdateInput input = update("{\"fields\":[]}", List.of());
+          sendUpdate(input);
+          Instant updatedAt = reloadContract().getUpdatedAt();
+          em.clear();
+          Statistics statistics = contractStatistics();
+
+          // -- ACT --
+          try {
+            sendUpdate(input);
+
+            // -- ASSERT --
+            assertThat(contractUpdates(statistics)).isZero();
+          } finally {
+            statistics.setStatisticsEnabled(false);
+          }
+          assertThat(reloadContract().getUpdatedAt()).isEqualTo(updatedAt);
+        }
+
+        @Test
+        @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+        @DisplayName(
+            "Given an unchanged update with attack patterns, domains, CVEs and platforms, should"
+                + " write nothing")
+        void given_unchangedUpdateWithLinks_should_writeNothing() throws Exception {
+          // -- ARRANGE --
+          AttackPattern attackPattern =
+              attackPatternComposer
+                  .forAttackPattern(AttackPatternFixture.createDefaultAttackPattern())
+                  .persist()
+                  .get();
+          String cveId = VulnerabilityFixture.getRandomExternalVulnerabilityId();
+          persistVulnerability(cveId);
+          em.flush();
+          Set<Domain> domains =
+              domainComposer.forDomain(DomainFixture.getRandomDomain()).persist().getSet();
+          InjectorContractUpdateInput input =
+              update("{\"fields\":[{\"key\":\"target\"}]}", List.of(cveId));
+          input.setAttackPatternsIds(List.of(attackPattern.getId()));
+          input.setDomains(
+              domains.stream()
+                  .map(InjectorContractDomainDTO::fromDomain)
+                  .collect(Collectors.toSet()));
+          input.setPlatforms(new String[] {"Windows", "Linux"});
+          sendUpdate(input);
+          Instant updatedAt = reloadContract().getUpdatedAt();
+          em.clear();
+          Statistics statistics = contractStatistics();
+
+          // -- ACT --
+          try {
+            sendUpdate(input);
+
+            // -- ASSERT --
+            assertThat(contractUpdates(statistics)).isZero();
+            assertThat(statistics.getCollectionRecreateCount()).isZero();
+            assertThat(statistics.getCollectionRemoveCount()).isZero();
+            assertThat(statistics.getCollectionUpdateCount()).isZero();
+          } finally {
+            statistics.setStatisticsEnabled(false);
+          }
+          InjectorContract contract = reloadContract();
+          assertThat(contract.getUpdatedAt()).isEqualTo(updatedAt);
+          assertThat(contract.getAttackPatterns()).hasSize(1);
+          assertThat(contract.getDomains()).hasSize(1);
+          assertThat(contract.getVulnerabilities()).hasSize(1);
+        }
+
+        @Test
+        @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+        @DisplayName("Given a changed label only, should write it and move the update date")
+        void given_changedLabelOnly_should_writeItAndMoveTheUpdateDate() throws Exception {
+          // -- ARRANGE --
+          InjectorContractUpdateInput input = update("{\"fields\":[]}", List.of());
+          sendUpdate(input);
+          Instant updatedAt = reloadContract().getUpdatedAt();
+          em.clear();
+
+          // -- ACT --
+          input.setLabels(Map.of("en", "Renamed contract"));
+          sendUpdate(input);
+
+          // -- ASSERT --
+          InjectorContract contract = reloadContract();
+          assertThat(contract.getLabels()).containsEntry("en", "Renamed contract");
+          assertThat(contract.getUpdatedAt()).isAfter(updatedAt);
+        }
+
+        @Test
+        @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+        @DisplayName("Given a new domain only, should link it and move the update date")
+        void given_newDomainOnly_should_linkItAndMoveTheUpdateDate() throws Exception {
+          // -- ARRANGE --
+          Set<Domain> domains =
+              domainComposer.forDomain(DomainFixture.getRandomDomain()).persist().getSet();
+          em.flush();
+          InjectorContractUpdateInput input = update("{\"fields\":[]}", List.of());
+          sendUpdate(input);
+          Instant updatedAt = reloadContract().getUpdatedAt();
+          em.clear();
+
+          // -- ACT --
+          input.setDomains(
+              domains.stream()
+                  .map(InjectorContractDomainDTO::fromDomain)
+                  .collect(Collectors.toSet()));
+          sendUpdate(input);
+
+          // -- ASSERT --
+          InjectorContract contract = reloadContract();
+          assertThat(contract.getDomains())
+              .extracting(Domain::getId)
+              .containsExactlyElementsOf(domains.stream().map(Domain::getId).toList());
+          assertThat(contract.getUpdatedAt()).isAfter(updatedAt);
+        }
+
+        @Test
+        @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+        @DisplayName("Given a changed content, should write it and move the update date")
+        void given_changedContent_should_writeItAndMoveTheUpdateDate() throws Exception {
+          // -- ARRANGE --
+          sendUpdate(update("{\"fields\":[]}", List.of()));
+          Instant updatedAt = reloadContract().getUpdatedAt();
+          em.clear();
+
+          // -- ACT --
+          sendUpdate(update("{\"fields\":[],\"changed\":true}", List.of()));
+
+          // -- ASSERT --
+          InjectorContract contract = reloadContract();
+          assertThat(contract.getContent()).contains("changed");
+          assertThat(contract.getUpdatedAt()).isAfter(updatedAt);
+        }
+
+        @Test
+        @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+        @DisplayName("Given a new attack pattern only, should link it and move the update date")
+        void given_newAttackPatternOnly_should_linkItAndMoveTheUpdateDate() throws Exception {
+          // -- ARRANGE --
+          AttackPattern attackPattern =
+              attackPatternComposer
+                  .forAttackPattern(AttackPatternFixture.createDefaultAttackPattern())
+                  .persist()
+                  .get();
+          InjectorContractUpdateInput input = update("{\"fields\":[]}", List.of());
+          sendUpdate(input);
+          Instant updatedAt = reloadContract().getUpdatedAt();
+          em.clear();
+
+          // -- ACT --
+          input.setAttackPatternsIds(List.of(attackPattern.getId()));
+          sendUpdate(input);
+
+          // -- ASSERT --
+          InjectorContract contract = reloadContract();
+          assertThat(contract.getAttackPatterns())
+              .extracting(AttackPattern::getId)
+              .containsExactly(attackPattern.getId());
+          assertThat(contract.getUpdatedAt()).isAfter(updatedAt);
+        }
+
+        @Test
+        @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+        @DisplayName(
+            "Given a CVE created after the first sync, should link it at the next same update")
+        void given_cveCreatedAfterTheFirstSync_should_linkItAtTheNextSameUpdate() throws Exception {
+          // -- ARRANGE --
+          String cveId = VulnerabilityFixture.getRandomExternalVulnerabilityId();
+          InjectorContractUpdateInput input = update("{\"fields\":[]}", List.of(cveId));
+          sendUpdate(input);
+          InjectorContract firstSync = reloadContract();
+          assertThat(firstSync.getVulnerabilities()).isEmpty();
+          Instant updatedAt = firstSync.getUpdatedAt();
+          em.clear();
+          Vulnerability cve = persistVulnerability(cveId);
+          em.flush();
+          em.clear();
+
+          // -- ACT --
+          sendUpdate(input);
+
+          // -- ASSERT --
+          InjectorContract contract = reloadContract();
+          assertThat(contract.getVulnerabilities())
+              .extracting(Vulnerability::getId)
+              .containsExactly(cve.getId());
+          assertThat(contract.getUpdatedAt()).isAfter(updatedAt);
+        }
       }
     }
 

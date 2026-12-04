@@ -297,6 +297,17 @@ public class InjectUtils {
         .collect(Collectors.toList());
   }
 
+  /** The injector of the inject, or the first one of its contract for old injects without one. */
+  public static Injector injectorOf(Inject inject) {
+    if (inject.getInjector() != null) {
+      return inject.getInjector();
+    }
+    return inject
+        .getInjectorContract()
+        .map(InjectorContract::getFirstInjector)
+        .orElseThrow(() -> new UnsupportedOperationException("Inject does not have a contract"));
+  }
+
   /**
    * Checks if an Excel row is empty or contains only blank cells.
    *

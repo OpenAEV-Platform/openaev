@@ -6,7 +6,7 @@ import static org.mockito.Mockito.when;
 
 import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.collectors.expectations_expiration_manager.config.ExpectationsExpirationManagerConfig;
-import io.openaev.collectors.expectations_expiration_manager.service.ExpectationsExpirationManagerService;
+import io.openaev.collectors.expectations_expiration_manager.service.ExpirationManagerTenants;
 import io.openaev.database.model.ConnectorInstance;
 import io.openaev.database.model.ConnectorType;
 import io.openaev.database.model.Tenant;
@@ -16,7 +16,6 @@ import io.openaev.integration.IntegrationFactory;
 import io.openaev.integration.impl.collectors.expiration_manager.ExpirationManagerIntegration;
 import io.openaev.integration.impl.collectors.expiration_manager.ExpirationManagerIntegrationFactory;
 import io.openaev.rest.collector.service.CollectorService;
-import io.openaev.scheduler.TenantScopedJobRunner;
 import io.openaev.service.catalog_connectors.CatalogConnectorService;
 import io.openaev.service.connector_instances.ConnectorInstanceService;
 import io.openaev.utilstest.RabbitMQTestListener;
@@ -27,7 +26,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.test.context.TestExecutionListeners;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,23 +42,19 @@ public class ExpirationManagerIntegrationTest {
   @Autowired private CatalogConnectorService catalogConnectorService;
   @Autowired private ConnectorInstanceService connectorInstanceService;
   @Autowired private HttpClientFactory httpClientFactory;
-  @Autowired private ThreadPoolTaskScheduler threadPoolTaskScheduler;
   @Autowired private CollectorService collectorService;
-  @Autowired private ExpectationsExpirationManagerService expectationsExpirationManagerService;
   @MockitoSpyBean private ExpectationsExpirationManagerConfig expectationsExpirationManagerConfig;
-  @Autowired private TenantScopedJobRunner tenantScopedJobRunner;
+  @Autowired private ExpirationManagerTenants expirationManagerTenants;
 
   private ExpirationManagerIntegrationFactory getFactory() {
     return new ExpirationManagerIntegrationFactory(
         connectorInstanceService,
         catalogConnectorService,
         httpClientFactory,
-        threadPoolTaskScheduler,
         componentRequestEngine,
         collectorService,
-        expectationsExpirationManagerService,
         expectationsExpirationManagerConfig,
-        tenantScopedJobRunner);
+        expirationManagerTenants);
   }
 
   @Nested

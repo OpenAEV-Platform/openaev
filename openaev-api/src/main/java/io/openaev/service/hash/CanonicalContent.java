@@ -79,6 +79,11 @@ public class CanonicalContent {
     return sha256(canonical(withoutEmpty(tree)));
   }
 
+  /** Like {@link #hash}, keeping empty values: a label {@code ""} differs from a missing one. */
+  public static String hashKeepingEmpty(JsonNode tree) {
+    return sha256(canonical(tree));
+  }
+
   private String fileEntry(Document document, Files files) {
     return files == Files.BY_ID ? document.getId() : fileHash(document);
   }

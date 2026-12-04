@@ -35,10 +35,10 @@ public class StepEventService implements StepEventHandler, ExternalUpdateEventHa
   private final QueueChainingService queueChainingService;
 
   /**
-   * MT v2 background transaction primitive (activate-tenant-table skill, Phase 5b). The chaining
-   * queue consumers run on worker threads that carry no tenant scope; they open a per-event
-   * tenant-scoped transaction through this primitive rather than {@code @Transactional} or a raw
-   * {@code TransactionTemplate}. This sets the v2 GUC ({@code app.current_tenants}), scoping the
+   * MT v2 background transaction primitive (tenant isolation guide). The chaining queue consumers
+   * run on worker threads that carry no tenant scope; they open a per-event tenant-scoped
+   * transaction through this primitive rather than {@code @Transactional} or a raw {@code
+   * TransactionTemplate}. This sets the v2 GUC ({@code app.current_tenants}), scoping the
    * tenant-active tables the run writes (e.g. {@code attackpath_execution}).
    *
    * <p>Each consumer runs its event in a transaction scoped to the run's tenant: every row it

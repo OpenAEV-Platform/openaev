@@ -515,10 +515,13 @@ public class User implements Base {
     return !isAdmin() && !isManager();
   }
 
+  /**
+   * Checks BYPASS granted only via a group, since {@link #capabilitiesOf} always expands it away.
+   */
   @JsonProperty("user_is_admin_or_bypass")
   @Schema(description = "True if the user is admin or has bypass capa")
   public boolean isAdminOrBypass() {
-    return isAdmin() || getCapabilities().contains(Capability.BYPASS);
+    return isAdmin() || hasPlatformBypass() || hasTenantBypass();
   }
 
   /**

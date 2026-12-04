@@ -501,7 +501,7 @@ public class EndpointService implements AuditLoggedService {
                           && ag.getPrivilege().equals(privilege))
               .findFirst();
       if (existingAgent.isPresent()) {
-        agent = updateExistingAgent(existingAgent.get(), agentInput);
+        agent = updateExistingAgentAndEndpoint(existingAgent.get(), agentInput);
       } else {
         agent =
             updateExistingEndpointAndCreateAgent(
@@ -715,18 +715,28 @@ public class EndpointService implements AuditLoggedService {
     return agent;
   }
 
-  private Agent updateExistingAgent(Agent agent, AgentRegisterInput input) {
+  private Agent updateExistingAgentAndEndpoint(Agent agent, AgentRegisterInput input) {
     Endpoint endpoint = (Endpoint) agent.getAsset();
     // Capture significant state before mutation
     Map<String, Object> before = endpoint.significantState(objectMapper);
+    Instant lastSeenBefore = endpoint.getLastSeen();
 
     setUpdatedEndpointAttributes(endpoint, input);
     addSourceTagToEndpoint(endpoint, input);
     setUpdatedAgentAttributes(agent, input, endpoint);
-    updateEndpoint(endpoint);
+
+    Map<String, Object> after = endpoint.significantState(objectMapper);
+    // Both entities are managed, so the transaction flushes whatever changed on them. The agent
+    // row (last seen, status, version) is written on every heartbeat. asset_updated_at is the
+    // search-engine watermark of the endpoint, so it moves only when the endpoint changed: its
+    // host data, or its last seen, which markSeen moves at most once per SEEN_THROTTLE. Moving it
+    // on every heartbeat would re-index the endpoint every few minutes per agent.
+    if (!before.equals(after) || !Objects.equals(lastSeenBefore, endpoint.getLastSeen())) {
+      updateEndpoint(endpoint);
+    }
 
     // Suppress audit logging for heartbeat-only updates (no significant endpoint change)
-    suppressAuditIfUnchanged(before, endpoint.significantState(objectMapper));
+    suppressAuditIfUnchanged(before, after);
 
     return agent;
   }

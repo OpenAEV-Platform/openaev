@@ -224,6 +224,13 @@ The platform renders reports server-side with a headless Chromium browser.
 
 ### Dependencies
 
+!!! note "Outgoing HTTP calls"
+
+    The calls OpenAEV makes to OpenCTI, XTM Hub, Caldera, the remediation detection AI webservice and the JWKS
+    endpoint of XTM tokens give up after 10 seconds to connect and complete the TLS handshake, and after 5 minutes
+    without receiving any data. A long download keeps going as long as data arrives. These bounds are not
+    configurable. The EDR executors and the XTM One calls set their own bounds per call.
+
 #### XTM Suite: OpenCTI
 
 Each OpenCTI connection is scoped to an OpenAEV tenant, identified by its UUID (`{id}`).
@@ -279,6 +286,9 @@ OpenAEV and XTM One sign their requests to each other with short-lived tokens:
 | spring.datasource.username | SPRING_DATASOURCE_USERNAME | openaev               | Login for the database                                                                     |
 | spring.datasource.password | SPRING_DATASOURCE_PASSWORD | openaev               | Password for the database                                                                  |
 | spring.datasource.hikari.maximum-pool-size | SPRING_DATASOURCE_HIKARI_MAXIMUM-POOL-SIZE | 20 | Maximum number of database connections in the pool                                  |
+| spring.datasource.hikari.data-source-properties.options | SPRING_DATASOURCE_HIKARI_DATASOURCEPROPERTIES_OPTIONS | -c idle_in_transaction_session_timeout=20min | PostgreSQL settings sent when a connection opens. By default, PostgreSQL ends a transaction that stays open without sending a statement for more than 20 minutes, which releases its locks. Behind PgBouncer, startup options do not reach PostgreSQL: add `options` to its `ignore_startup_parameters`, and set the timeout on the database role instead (`ALTER ROLE openaev SET idle_in_transaction_session_timeout = '20min'`) |
+| spring.datasource.hikari.data-source-properties.socketTimeout | - | 1200 | Seconds a statement waits for the answer of PostgreSQL before it fails, so a lost connection is not held forever. To change it, add `socketTimeout=<seconds>` to `SPRING_DATASOURCE_URL`: parameters of the URL take precedence. Migrations use `spring.flyway.url`, which defaults to the same URL: set `SPRING_FLYWAY_URL` without `socketTimeout` so a long migration is not cut |
+| spring.datasource.hikari.data-source-properties.tcpKeepAlive | - | true | Sends TCP keepalive probes on database connections, so a connection dropped by the network is detected. To change it, add `tcpKeepAlive=false` to `SPRING_DATASOURCE_URL` |
 
 #### Engine
 

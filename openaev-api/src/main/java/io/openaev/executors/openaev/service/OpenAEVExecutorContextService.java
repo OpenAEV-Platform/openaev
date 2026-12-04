@@ -2,6 +2,7 @@ package io.openaev.executors.openaev.service;
 
 import static io.openaev.executors.ExecutorHelper.replaceArgs;
 import static io.openaev.integration.impl.executors.openaev.OpenAEVExecutorIntegration.OPENAEV_EXECUTOR_NAME;
+import static io.openaev.utils.InjectUtils.injectorOf;
 import static java.time.Instant.now;
 
 import io.openaev.config.OpenAEVConfig;
@@ -10,9 +11,6 @@ import io.openaev.database.repository.AssetAgentJobRepository;
 import io.openaev.executors.ExecutorContextService;
 import io.openaev.service.account.AgentServiceAccountPrivilegeService;
 import jakarta.validation.constraints.NotNull;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -32,16 +30,7 @@ public class OpenAEVExecutorContextService extends ExecutorContextService {
       Endpoint.PLATFORM_TYPE platform,
       Endpoint.PLATFORM_ARCH arch,
       String token) {
-    Injector injector = inject.getInjector();
-    if (injector == null) {
-      // Fallback for legacy injects without inject_injector populated
-      injector =
-          inject
-              .getInjectorContract()
-              .map(InjectorContract::getFirstInjector)
-              .orElseThrow(
-                  () -> new UnsupportedOperationException("Inject does not have a contract"));
-    }
+    Injector injector = injectorOf(inject);
 
     return switch (platform) {
       case Windows, Linux, MacOS -> {
@@ -80,10 +69,5 @@ public class OpenAEVExecutorContextService extends ExecutorContextService {
     assetAgentJob.setTenant(inject.getTenant());
     assetAgentJob.setCreatedAt(now());
     assetAgentJobRepository.save(assetAgentJob);
-  }
-
-  public List<Agent> launchBatchExecutorSubprocess(
-      Inject inject, Set<Agent> agents, InjectStatus injectStatus, String token) {
-    return new ArrayList<>();
   }
 }

@@ -14,6 +14,7 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
 import io.openaev.api.url_access_token.UrlAccessTokenService;
 import io.openaev.config.cache.LicenseCacheManager;
@@ -126,6 +127,7 @@ class ExerciseServiceIntegrationTest extends IntegrationTest {
   @Autowired private WorkflowRepository workflowRepository;
   @Autowired private io.openaev.healthcheck.utils.HealthCheckUtils healthCheckUtils;
   @Autowired private ApplicationEventPublisher eventPublisher;
+  @Autowired private ObjectMapper mapper;
   @Autowired private AttackPathExecutionIngestionService attackPathExecutionService;
   @Autowired private AutonomousRunRepository autonomousRunRepository;
   @Autowired private BulkDeleteExecutor bulkDeleteExecutor;
@@ -187,6 +189,7 @@ class ExerciseServiceIntegrationTest extends IntegrationTest {
         fileService,
         healthCheckUtils,
         eventPublisher,
+        mapper,
         autonomousRunRepository,
         permissionServiceProvider);
   }

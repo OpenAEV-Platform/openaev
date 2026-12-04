@@ -169,10 +169,9 @@ public class MapperApi extends RestBehavior {
   @Operation(summary = "Duplicate XLS mapper by id")
   // TxCtx scopes the lookup of the source mapper to the caller's tenants; the copy inherits the
   // source's tenant. A source outside the scope is not found, so a cross-tenant duplicate cannot
-  // reach it. The handler does not use it directly.
-  public ImportMapper duplicateMapper(
-      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
-      @PathVariable @NotBlank final String mapperId) {
+  // reach it. The resolver refuses a scope of several tenants: the caller names the tenant.
+  public ImportMapper duplicateMapper(TxCtx ctx, @PathVariable @NotBlank final String mapperId) {
+    writeScopeResolver.tenantForWrite(ctx, null);
     return mapperService.getDuplicateImportMapper(mapperId);
   }
 
@@ -252,9 +251,7 @@ public class MapperApi extends RestBehavior {
   @LogExecutionTime
   @Transactional(rollbackFor = Exception.class)
   public void importEndpoints(
-      @RequireTenantSelector TxCtx ctx,
-      @RequestParam CsvType csvType,
-      @RequestPart("file") @NotNull MultipartFile file)
+      TxCtx ctx, @RequestParam CsvType csvType, @RequestPart("file") @NotNull MultipartFile file)
       throws Exception {
     mapperService.importMappersCsv(ctx, file, csvType);
   }
