@@ -906,3 +906,23 @@ in filigran-design-system).
   under `asChild` (LIBRARY-FEEDBACK #77).
 - No site held. Notifications.tsx and Triggers.tsx render the component and
   need no change.
+
+## 2026-12-03 — Spinner: CircularProgress on button, panel and loader sites
+
+- Branch: fds/spinner-20261203
+- Changed: Loader.tsx (payloads), DocumentForm.tsx, CustomDomainInstructionsPanel.tsx,
+  ReportingGenerationsTab.tsx, EntityReportsPanel.tsx, CredentialForm.tsx,
+  ThreatArsenalScenarioUpdateComponent.tsx; new `libComponentUsage` entry `Spinner`
+  (guards `imported-from-library`, `no-hardcoded-padding`).
+- Mapping: 14px and 16px -> `sm` (16px), 18px and 20px -> `md` (20px), 24px -> `lg`
+  (24px); MUI `color="inherit"` -> `tone="inherit"`, default colour -> `tone="brand"`
+  (library default). The `thickness={1}` of the payloads loader is dropped (the
+  library stroke is fixed). The CredentialForm margin moves from `sx` to `style`
+  (`theme.spacing(1)`, 8px).
+- Visual change accepted by the product: 14 -> 16px, 18 -> 20px, thin ring -> library
+  glyph. The library spinner is decorative (`aria-hidden`, where MUI rendered an
+  unnamed `progressbar`); the button sites keep their disabled state and text, the
+  reports panel keeps its visible "Generating report..." text.
+- No site held. Left for later batches: LoaderDialog.tsx (200px), ImportUploader.tsx
+  (colour mapping), InstructionSelector.tsx, AttackPathHeader.tsx; ReportingPage.tsx
+  and AutonomousReasoningPanel.tsx keep `fds:keep-mui`.

@@ -1,6 +1,5 @@
-import { Button } from '@filigran/design-system';
+import { Button, Spinner } from '@filigran/design-system';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { CircularProgress } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { type BaseSyntheticEvent, type FunctionComponent, type SyntheticEvent, useEffect, useMemo, useState } from 'react';
 import {
@@ -444,10 +443,10 @@ const CredentialForm: FunctionComponent<Props> = ({
           </Button>
           <Button type="submit" disabled={isSubmitting || !isDirty}>
             {isSubmitting && (
-              <CircularProgress
-                size={16}
-                color="inherit"
-                sx={{ marginRight: theme.spacing(1) }}
+              <Spinner
+                size="sm"
+                tone="inherit"
+                style={{ marginRight: theme.spacing(1) }}
               />
             )}
             {editing ? t('Update') : t('Create')}

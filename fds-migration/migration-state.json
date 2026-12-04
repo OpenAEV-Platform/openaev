@@ -1167,6 +1167,24 @@
         "openaev-front/src/admin/components/integrations/injectors/injector_contracts/InjectorContractCustomForm.jsx",
         "openaev-front/src/admin/components/chaining/logic/drawer/FieldOutputLink.tsx"
       ]
+    },
+    {
+      "component": "Spinner",
+      "importFrom": "@filigran/design-system",
+      "guards": [
+        "imported-from-library",
+        "no-hardcoded-padding"
+      ],
+      "reason": "Spinner replaces MUI CircularProgress on button, panel and loader sites. Sizes snap to the library steps (sm 16px, md 20px, lg 24px): 14px and 18px sites move up to 16px and 20px, and the thickness prop is dropped; both changes were explicitly accepted. MUI color inherit maps to tone inherit.",
+      "files": [
+        "openaev-front/src/admin/components/payloads/Loader.tsx",
+        "openaev-front/src/admin/components/components/documents/DocumentForm.tsx",
+        "openaev-front/src/admin/components/settings/custom_domains/CustomDomainInstructionsPanel.tsx",
+        "openaev-front/src/admin/components/reporting/ReportingGenerationsTab.tsx",
+        "openaev-front/src/admin/components/reporting/EntityReportsPanel.tsx",
+        "openaev-front/src/admin/components/assets/credentials/CredentialForm.tsx",
+        "openaev-front/src/admin/components/threat_arsenal/bulk/ThreatArsenalScenarioUpdateComponent.tsx"
+      ]
     }
   ],
   "migratedZones": [
