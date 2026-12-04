@@ -42,11 +42,13 @@ const LoginForm = ({ onSubmit, onResetPassword }: LoginFormProps) => {
     <FormProvider {...methods}>
       <form noValidate onSubmit={handleSubmit(values => onSubmit(values))}>
         <TextFieldController
+          required
           name="login"
           type="text"
           label={t('Login')}
         />
         <TextFieldController
+          required
           name="password"
           type="password"
           label={t('Password')}
