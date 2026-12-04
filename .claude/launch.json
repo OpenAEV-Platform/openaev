@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "oasm-mock",
+      "runtimeExecutable": "C:/Python312/python.exe",
+      "runtimeArgs": ["-m", "http.server", "8765", "--bind", "127.0.0.1", "--directory", "C:/Users/GaëtanSantucci/AppData/Local/Temp/claude/891018d51f5de0f4/07901430-55d8-4276-a704-eb93d29b7531/scratchpad"],
+      "port": 8765
+    }
+  ]
+}

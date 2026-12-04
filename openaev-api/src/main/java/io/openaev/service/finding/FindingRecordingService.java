@@ -67,7 +67,7 @@ public class FindingRecordingService {
    *
    * @return the findings, found or created
    */
-  @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
+  @Transactional(propagation = Propagation.REQUIRED, rollbackFor = Exception.class)
   public List<Finding> recordFindingsByInject(
       @NotNull final TxCtx ctx,
       @NotNull final Inject inject,
