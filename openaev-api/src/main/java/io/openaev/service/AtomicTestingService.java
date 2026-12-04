@@ -274,10 +274,13 @@ public class AtomicTestingService {
   }
 
   public InjectResultOverviewOutput launch(TxCtx ctx, String id) {
-    Inject inject = findInject(ctx, id);
+    throwIfNotRunnable(findInject(ctx, id));
+    return injectService.launch(id);
+  }
+
+  private void throwIfNotRunnable(Inject inject) {
     inject.getInjectorContract().ifPresent(AtomicTestingService::throwIfNotForAtomicTesting);
     throwIfMandatoryFieldsMissing(inject);
-    return injectService.launch(id);
   }
 
   private static void throwIfNotForAtomicTesting(InjectorContract injectorContract) {
@@ -326,8 +329,7 @@ public class AtomicTestingService {
    */
   public void throwIfNotLaunchable(TxCtx ctx, String id) {
     Inject inject = findInject(ctx, id);
-    inject.getInjectorContract().ifPresent(AtomicTestingService::throwIfNotForAtomicTesting);
-    throwIfMandatoryFieldsMissing(inject);
+    throwIfNotRunnable(inject);
     injectService.throwIfInjectNotLaunchable(inject);
   }
 
