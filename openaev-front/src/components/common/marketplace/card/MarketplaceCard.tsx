@@ -6,8 +6,9 @@ import {
   CardInfo,
   CardInfoGroup,
   CardOverview,
+  CardTags,
   CardTitle,
-  Text,
+  Chip,
   Thumbnail,
 } from '@filigran/design-system';
 import { Box } from '@mui/material';
@@ -20,7 +21,7 @@ interface Props {
   overline?: string;
   subtitle?: string;
   description?: string;
-  chips?: ReactNode;
+  tags?: string[];
   banner?: ReactNode;
   /** Label and value pairs under the description. */
   info?: {
@@ -35,16 +36,14 @@ interface Props {
   testId?: string;
 }
 
-const NO_TEXT = ' ';
-
-// A marketplace item in the card grid, on the design system Card. An empty slot keeps its place, so every card has the same height.
+// A marketplace item in the card grid, on the design system Card.
 const MarketplaceCard: FunctionComponent<Props> = ({
   icon,
   title,
   overline,
   subtitle,
   description,
-  chips,
+  tags,
   banner,
   info,
   footerStart,
@@ -72,30 +71,20 @@ const MarketplaceCard: FunctionComponent<Props> = ({
       </Thumbnail>
     )}
     >
-      <CardOverview>{overline ?? NO_TEXT}</CardOverview>
-      <CardTitle>
-        <span className="line-clamp-2" style={{ minHeight: '2lh' }}>{title}</span>
-      </CardTitle>
+      {overline && <CardOverview>{overline}</CardOverview>}
+      <CardTitle>{title}</CardTitle>
     </CardHeader>
-    <CardInfoGroup>
-      <CardInfo value={subtitle ?? NO_TEXT} />
-    </CardInfoGroup>
-    {/* FDS-WORKAROUND: Card's tags slot (Figma only), chips 8px apart — remove when the DS Card ships it — see fds-migration/LIBRARY-FEEDBACK.md #75 */}
-    <div style={{
-      display: 'flex',
-      alignItems: 'center',
-      flexWrap: 'wrap',
-      gap: 'calc(var(--spacing) * 2)',
-      minWidth: 0,
-      minHeight: 'calc(var(--spacing) * 6)',
-    }}
-    >
-      {chips}
-    </div>
-    {/* FDS-WORKAROUND: a style on CardDescription replaces its 3-line clamp, so the wrapper reserves the 3 lines */}
-    <Text as="div" variant="content-base" style={{ minHeight: '3lh' }}>
-      <CardDescription>{description}</CardDescription>
-    </Text>
+    {subtitle && (
+      <CardInfoGroup>
+        <CardInfo value={subtitle} />
+      </CardInfoGroup>
+    )}
+    {tags && tags.length > 0 && (
+      <CardTags>
+        {tags.map(tag => <Chip key={tag} label={tag} />)}
+      </CardTags>
+    )}
+    {description && <CardDescription>{description}</CardDescription>}
     {info && (
       <CardInfoGroup type="block">
         {info.map(item => <CardInfo key={item.label} label={item.label} value={item.value} />)}
