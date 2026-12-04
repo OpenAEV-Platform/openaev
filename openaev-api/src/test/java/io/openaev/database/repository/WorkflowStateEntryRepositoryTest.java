@@ -262,7 +262,8 @@ class WorkflowStateEntryRepositoryTest extends IntegrationTest {
               workflowState.getId(),
               new String[] {"IPv4", "IPv4"},
               new String[] {"10.0.0.1", "10.0.0.2"},
-              new String[0]);
+              new String[0],
+              false);
 
       // Assert
       assertThat(inserted).isEqualTo(1);
@@ -280,9 +281,9 @@ class WorkflowStateEntryRepositoryTest extends IntegrationTest {
           .getMarkingIds();
     }
 
-    private void insertPort(String value, String... markingIds) {
-      workflowStateEntryRepository.insertInputs(
-          workflowState.getId(), new String[] {"Port"}, new String[] {value}, markingIds);
+    private int insertPort(String value, String... markingIds) {
+      return workflowStateEntryRepository.insertInputs(
+          workflowState.getId(), new String[] {"Port"}, new String[] {value}, markingIds, true);
     }
 
     @Test
@@ -298,49 +299,67 @@ class WorkflowStateEntryRepositoryTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("a value stored unmarked and found again by a marked step takes the marking")
-    void given_unmarkedValue_when_foundByMarkedStep_should_becomeMarked() {
+    @DisplayName("a value stored unmarked stays unmarked when a marked step finds it again")
+    void given_unmarkedValue_when_foundByMarkedStep_should_stayUnmarked() {
       // Arrange
       insertPort("445");
 
       // Act
-      insertPort("445", "red");
+      int rewritten = insertPort("445", "red");
 
       // Assert
-      assertThat(markingOfPort("445")).containsExactly("red");
+      assertThat(rewritten).isZero();
+      assertThat(markingOfPort("445")).isNull();
     }
 
     @Test
-    @DisplayName("a marked value found again by an unmarked step keeps its marking")
-    void given_markedValue_when_foundUnmarked_should_keepTheMarking() {
+    @DisplayName("a marked value found again by an unmarked step becomes unmarked")
+    void given_markedValue_when_foundUnmarked_should_dropTheMarking() {
       // Arrange
       insertPort("445", "red");
 
       // Act
-      insertPort("445");
+      int rewritten = insertPort("445");
 
       // Assert
-      assertThat(markingOfPort("445")).containsExactly("red");
+      assertThat(rewritten).isEqualTo(1);
+      assertThat(markingOfPort("445")).isNull();
     }
 
     @Test
-    @DisplayName("two markings merge by union, sorted and without duplicates")
-    void given_twoMarkings_should_storeTheirUnion() {
+    @DisplayName("a marked value found again under a strict subset of its marking takes the subset")
+    void given_markedValue_when_foundUnderSubset_should_takeTheSubset() {
       // Arrange
       insertPort("445", "red", "amber");
 
       // Act
-      insertPort("445", "amber", "black");
+      insertPort("445", "amber");
 
       // Assert
-      assertThat(markingOfPort("445")).containsExactly("amber", "black", "red");
+      assertThat(markingOfPort("445")).containsExactly("amber");
     }
 
     @Test
-    @DisplayName("a replay under a marking already held rewrites nothing")
-    void given_markingAlreadyHeld_should_notRewriteTheRow() {
+    @DisplayName("a wider or an incomparable marking never replaces the stored one")
+    void given_widerOrIncomparableMarking_should_keepTheStoredOne() {
       // Arrange
-      insertPort("445", "red", "amber");
+      insertPort("445", "red");
+
+      // Act
+      int wider = insertPort("445", "red", "amber");
+      int incomparable = insertPort("445", "amber");
+      int same = insertPort("445", "red");
+
+      // Assert
+      assertThat(wider + incomparable + same).isZero();
+      assertThat(markingOfPort("445")).containsExactly("red");
+    }
+
+    @Test
+    @DisplayName("a writer that does not track markings leaves the stored marking alone")
+    void given_untrackedWriter_should_keepTheStoredMarking() {
+      // Arrange
+      insertPort("445", "red");
 
       // Act
       int rewritten =
@@ -348,24 +367,26 @@ class WorkflowStateEntryRepositoryTest extends IntegrationTest {
               workflowState.getId(),
               new String[] {"Port"},
               new String[] {"445"},
-              new String[] {"red"});
+              new String[0],
+              false);
 
       // Assert
       assertThat(rewritten).isZero();
+      assertThat(markingOfPort("445")).containsExactly("red");
     }
 
     @Test
-    @DisplayName("insertCorrelated merges the marking of a tuple field by union")
-    void given_tupleFieldFoundByMarkedStep_should_takeTheMarking() {
+    @DisplayName("insertCorrelated lowers the marking of a tuple field like insertInputs")
+    void given_tupleFieldFoundByUnmarkedStep_should_dropTheMarking() {
       // Arrange
-      String[] noMarking = new String[0];
       workflowStateEntryRepository.insertCorrelated(
           workflowState.getId(),
           new String[] {"IPv4", "Port"},
           new String[] {"10.0.0.1", "445"},
           new String[] {CORRELATION_HASH, CORRELATION_HASH},
           new String[] {"PortsScan", "PortsScan"},
-          noMarking);
+          new String[] {"red"},
+          true);
 
       // Act
       workflowStateEntryRepository.insertCorrelated(
@@ -374,7 +395,8 @@ class WorkflowStateEntryRepositoryTest extends IntegrationTest {
           new String[] {"10.0.0.1", "445"},
           new String[] {CORRELATION_HASH, CORRELATION_HASH},
           new String[] {"PortsScan", "PortsScan"},
-          new String[] {"red"});
+          new String[0],
+          true);
 
       // Assert
       assertThat(
@@ -382,7 +404,7 @@ class WorkflowStateEntryRepositoryTest extends IntegrationTest {
                   .findCorrelatedByHashes(workflowState.getId(), new String[] {CORRELATION_HASH})
                   .stream()
                   .map(RawWorkflowStateEntry::getMarkingIds))
-          .containsOnly("red");
+          .containsOnlyNulls();
     }
 
     @Test

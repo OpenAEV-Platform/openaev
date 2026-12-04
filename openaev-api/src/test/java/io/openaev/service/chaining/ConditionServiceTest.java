@@ -417,7 +417,7 @@ public class ConditionServiceTest {
     }
 
     @Test
-    void given_oneMarkedValueOfTwo_should_markOnlyTheBatchThatConsumesIt() {
+    void given_oneMarkedValueOfTwo_should_markAndHashOnlyTheBatchThatConsumesIt() {
       // -------- Arrange --------
       Step stepTemplate = mock(Step.class);
       Workflow workflowRun = mock(Workflow.class);
@@ -441,9 +441,11 @@ public class ConditionServiceTest {
         boolean marked = inputJson(batch).get("IPv4").getAsString().equals("10.0.0.1");
         assertEquals(
             marked ? List.of("red") : List.of(), ChainingMarkings.fromJson(batch.inputString()));
-        // The marking never enters the anti-replay hash: the step still runs once per value.
+        // The marking is part of the anti-replay hash, so a value whose marking drops runs again
+        // under the lower one; an unmarked combination keeps the hash it always had.
+        Map<String, String> combo = Map.of("mapper#0", inputJson(batch).get("IPv4").getAsString());
         assertEquals(
-            hashCombo(Map.of("mapper#0", inputJson(batch).get("IPv4").getAsString())),
+            marked ? ChainingHashUtils.hashCombo(combo, List.of("red")) : hashCombo(combo),
             batch.hash());
       }
     }

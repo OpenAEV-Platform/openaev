@@ -259,6 +259,130 @@ class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
     assertThat(inRequestOf(redReader, () -> detailOf(rows[2]))).isNotNull();
   }
 
+  /** A consumer that ran on the first marking of a value, and its run after the marking dropped. */
+  private record Rerun(Step first, Step again, String hashBefore, String hashAfter) {}
+
+  @Test
+  @DisplayName(
+      "a port found by a RED then a GREEN asset makes the consumer run again under the lower"
+          + " marking, and a GREEN reader sees that run only")
+  void given_portFoundByRedThenGreen_should_runTheConsumerAgainVisibleToAGreenReader() {
+    // Arrange: RED finds 445, the consumer runs on the GREEN asset under {RED, GREEN}; then the
+    // GREEN asset finds the same port.
+    Rerun rerun =
+        inTenant(
+            () -> {
+              Workflow run = workflow();
+              Step redDiscovery = ready(run, "red-discovery", red, List.of(noInput()));
+              syncPortUnder(redDiscovery, run);
+
+              Step template = template("consumer");
+              List<ConditionService.ExecutionBatch> before = consumingAPort(template, run);
+              Step first = ready(run, template, green, before);
+
+              Step greenDiscovery = ready(run, "green-discovery", green, List.of(noInput()));
+              syncPortUnder(greenDiscovery, run);
+
+              List<ConditionService.ExecutionBatch> after = consumingAPort(template, run);
+              Step again = ready(run, template, green, after);
+              return new Rerun(first, again, before.getFirst().hash(), after.getFirst().hash());
+            });
+
+    // Act
+    String[] rows =
+        inTenant(() -> new String[] {record(rerun.first(), green), record(rerun.again(), green)});
+
+    // Assert
+    assertThat(
+            inTenant(
+                () ->
+                    workflowStateService
+                        .loadGlobalEntries(workflow(), List.of("Port"), false)
+                        .markingOf("Port", PORT)))
+        .as("the value takes the less restrictive marking of the two producers")
+        .containsExactly(tlpGreen);
+    assertThat(rerun.hashAfter())
+        .as("the combination is new, so the engine runs the consumer again")
+        .isNotEqualTo(rerun.hashBefore());
+    assertThat(ChainingMarkings.fromJson(rerun.first().getData()))
+        .containsExactlyInAnyOrder(tlpRed, tlpGreen);
+    assertThat(ChainingMarkings.fromJson(rerun.again().getData()))
+        .as("only its GREEN asset and the GREEN port")
+        .containsExactly(tlpGreen);
+    assertThat(inRequestOf(greenReader, () -> detailOf(rows[0])))
+        .as("the first run stays hidden")
+        .isNull();
+    assertThat(inRequestOf(greenReader, () -> detailOf(rows[1])))
+        .as("the run under the lower marking is the one a GREEN reader sees")
+        .isNotNull();
+    assertThat(inRequestOf(redReader, () -> detailOf(rows[0]))).isNotNull();
+  }
+
+  @Test
+  @DisplayName(
+      "a port found by a GREEN then a RED asset keeps the GREEN marking, with no second run")
+  void given_portFoundByGreenThenRed_should_keepOneRunVisibleToAGreenReader() {
+    // Arrange
+    Rerun rerun =
+        inTenant(
+            () -> {
+              Workflow run = workflow();
+              Step greenDiscovery = ready(run, "green-discovery", green, List.of(noInput()));
+              syncPortUnder(greenDiscovery, run);
+
+              Step template = template("consumer");
+              List<ConditionService.ExecutionBatch> before = consumingAPort(template, run);
+              Step first = ready(run, template, green, before);
+
+              Step redDiscovery = ready(run, "red-discovery", red, List.of(noInput()));
+              syncPortUnder(redDiscovery, run);
+
+              List<ConditionService.ExecutionBatch> after = consumingAPort(template, run);
+              return new Rerun(first, first, before.getFirst().hash(), after.getFirst().hash());
+            });
+
+    // Act
+    String row = inTenant(() -> record(rerun.first(), green));
+
+    // Assert
+    assertThat(
+            inTenant(
+                () ->
+                    workflowStateService
+                        .loadGlobalEntries(workflow(), List.of("Port"), false)
+                        .markingOf("Port", PORT)))
+        .as("a later, more restricted producer never raises the marking")
+        .containsExactly(tlpGreen);
+    assertThat(rerun.hashAfter())
+        .as("same combination: no second run")
+        .isEqualTo(rerun.hashBefore());
+    assertThat(inRequestOf(greenReader, () -> detailOf(row))).isNotNull();
+  }
+
+  @Test
+  @DisplayName("marking_set_covers follows the marking scale: RED covers GREEN, not the reverse")
+  void given_markingScale_should_coverTheLowerMarkingsOfTheSameType() {
+    // Act / Assert
+    assertThat(covers(new String[] {tlpRed}, new String[] {tlpGreen}))
+        .as("a reader holding RED holds GREEN")
+        .isTrue();
+    assertThat(covers(new String[] {tlpGreen}, new String[] {tlpRed})).isFalse();
+    assertThat(covers(new String[] {tlpGreen}, new String[0]))
+        .as("every reader holds the empty set")
+        .isTrue();
+    assertThat(covers(new String[0], new String[] {tlpGreen})).isFalse();
+    assertThat(covers(new String[] {tlpRed}, new String[] {tlpRed, tlpGreen})).isTrue();
+    assertThat(covers(new String[] {tlpRed}, new String[] {"unknown-id"}))
+        .as("an id that is no definition only covers itself")
+        .isFalse();
+  }
+
+  private boolean covers(String[] holder, String[] required) {
+    return Boolean.TRUE.equals(
+        jdbc.queryForObject(
+            "SELECT marking_set_covers(?::text[], ?::text[])", Boolean.class, holder, required));
+  }
+
   @Test
   @DisplayName("a reset by a GREEN user removes the rows that inherited a RED marking")
   void given_greenUserResettingTheSimulation_should_removeTheRowsTheyCannotSee() {

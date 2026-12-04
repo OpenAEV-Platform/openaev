@@ -35,14 +35,18 @@ public class WorkflowStateService {
    */
   public void syncState(
       JsonElement dataToSync, Map<String, ChainingMappedType> typeMappings, Workflow workflowRun) {
-    syncState(dataToSync, typeMappings, workflowRun, List.of());
+    syncState(dataToSync, typeMappings, workflowRun, null);
   }
 
   /**
    * Same as {@link #syncState(JsonElement, Map, Workflow)} for the output of a step holding {@code
    * markingIds}: every entry of the global delta and of the local deltas is stamped with them, and
-   * an entry already stored takes the union. All the values of one call come from one producing
-   * step, so one marking covers the whole call.
+   * an entry already stored takes them only when they are less restrictive. All the values of one
+   * call come from one producing step, so one marking covers the whole call.
+   *
+   * @param markingIds the marking of the producing step; empty = unmarked, which lowers a stored
+   *     marking; {@code null} = markings are not tracked (feature off), stored markings are left
+   *     alone
    */
   public void syncState(
       JsonElement dataToSync,
@@ -66,9 +70,9 @@ public class WorkflowStateService {
     propagateToLocalStates(ingestion, workflowRun, markingIds);
   }
 
-  /** Appends a delta; an unmarked one takes the plain append, as before markings existed. */
+  /** Appends a delta; an untracked one takes the plain append, as before markings existed. */
   private void append(String stateId, WorkflowStateEntries delta, List<String> markingIds) {
-    if (markingIds.isEmpty()) {
+    if (markingIds == null) {
       workflowStateStore.append(stateId, delta);
     } else {
       workflowStateStore.append(stateId, delta, markingIds);

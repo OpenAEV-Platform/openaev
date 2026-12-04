@@ -7,6 +7,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.TreeSet;
 
 /**
  * Deterministic fingerprints used by the chaining engine state (ADR-011): MurmurHash3, 128-bit,
@@ -29,10 +30,29 @@ public final class ChainingHashUtils {
    * for the whole life of a run.
    */
   public static String hashCombo(Map<String, String> combo) {
+    return murmur3(canonical(combo).toString());
+  }
+
+  /**
+   * Same as {@link #hashCombo(Map)} for a combination consumed under {@code markings}. An unmarked
+   * combination keeps the hash it always had. A marked one gets another: when a value's marking
+   * drops, its combination is new and the step runs again under the lower marking, while the run
+   * made under the higher one stays as it was.
+   */
+  public static String hashCombo(Map<String, String> combo, Collection<String> markings) {
+    if (markings == null || markings.isEmpty()) {
+      return hashCombo(combo);
+    }
+    StringBuilder sb = canonical(combo);
+    sb.append("markings=").append(String.join(",", new TreeSet<>(markings))).append("|");
+    return murmur3(sb.toString());
+  }
+
+  private static StringBuilder canonical(Map<String, String> combo) {
     // Canonicalize key order so hash is stable regardless of map implementation.
     StringBuilder sb = new StringBuilder();
     new TreeMap<>(combo).forEach((k, v) -> sb.append(k).append("=").append(v).append("|"));
-    return murmur3(sb.toString());
+    return sb;
   }
 
   /**

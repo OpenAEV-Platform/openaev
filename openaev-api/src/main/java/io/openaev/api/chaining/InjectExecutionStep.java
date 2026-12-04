@@ -591,9 +591,14 @@ public class InjectExecutionStep implements ActionStep {
     Workflow workflowRun = stepRun.getWorkflow();
     Map<String, ChainingMappedType> outputTypeMappings = buildTypeMappingsFromInject(inject);
     // Sync global state with execution output values mapped to chaining primitive/complex types,
-    // under the marking this step inherited.
+    // under the marking this step inherited (not tracked at all when the MARKING feature is off).
     workflowStateService.syncState(
-        outputData, outputTypeMappings, workflowRun, ChainingMarkings.fromJson(stepRun.getData()));
+        outputData,
+        outputTypeMappings,
+        workflowRun,
+        previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)
+            ? ChainingMarkings.fromJson(stepRun.getData())
+            : null);
   }
 
   /** Extracts structured "parsed" output entries into normalized arrays by key. */
