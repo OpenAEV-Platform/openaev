@@ -77,6 +77,35 @@ describe('useProfileSave', () => {
     expect(returned).toEqual(profileResult === refused ? refused : {});
   });
 
+  it('given a name refused by the API should not send it again with the next save', async () => {
+    // Arrange
+    dispatch.mockImplementation(async (action: Request) => (action.request === 'profile' && action.payload.user_firstname === 'Janet'
+      ? refused
+      : {}));
+    const { result } = renderHook(() => useProfileSave(userValues, experienceValues));
+
+    // Act
+    await result.current.onUpdateProfile({
+      user_firstname: 'Janet',
+      user_lastname: 'Doe',
+      user_organization: '',
+      user_country: 'FRA',
+      ...contact,
+    });
+    await result.current.onUpdateExperience({
+      ...experienceValues,
+      user_lang: 'fr',
+    });
+
+    // Assert
+    const profileSaves = requests().filter(({ request }) => request === 'profile');
+    expect(profileSaves).toHaveLength(2);
+    expect(profileSaves[1].payload).toMatchObject({
+      user_firstname: 'Jane',
+      user_lang: 'fr',
+    });
+  });
+
   it('given a language saved before the name save returns should keep the new name', async () => {
     // Arrange: the name save waits for the API until the test releases it
     let releaseNameSave: (value: unknown) => void = () => {};
