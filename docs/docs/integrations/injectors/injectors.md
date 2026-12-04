@@ -21,8 +21,11 @@ These Injectors reach Players: emails, SMS, media pressure articles, challenges,
 
 Other Injectors act on third-party systems, for example HTTP requests, network scans or an OpenCTI platform for [Scenario generation from security coverage](../../usage/build/scenario/security-coverage.md).
 
+The [TLS and post-quantum readiness Injector](tls-pqc.md) checks the TLS versions and the hybrid post-quantum key exchange your endpoints negotiate, and attaches each Finding to its Asset.
+
 ## What's next?
 
 - [Built-in Injectors](injects-builtin.md) -- Injectors available without deployment
 - [Deploy Injectors](deploy-injectors.md) -- Deploy and configure external Injectors
+- [TLS and post-quantum readiness Injector](tls-pqc.md) -- Check the post-quantum readiness of your TLS endpoints
 - [OpenAEV agent](../agents/openaev-agent.md) -- Install the agent on your endpoints
