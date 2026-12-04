@@ -8,10 +8,15 @@ import static io.openaev.utils.pagination.PaginationUtils.buildPaginationCriteri
 import static io.openaev.utils.pagination.SearchUtilsJpa.computeSearchJpa;
 import static io.openaev.utils.pagination.SortUtilsCriteriaBuilder.toSortCriteriaBuilder;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.api.users.dto.UserMapper;
 import io.openaev.context.TxCtx;
+import io.openaev.database.audit.BaseEvent;
+import io.openaev.database.audit.IndexEvent;
+import io.openaev.database.audit.ModelBaseListener;
 import io.openaev.database.model.Tag;
 import io.openaev.database.model.Team;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.database.raw.RawTeamIndexing;
 import io.openaev.database.repository.ExerciseTeamUserRepository;
@@ -20,7 +25,6 @@ import io.openaev.database.repository.TeamRepository;
 import io.openaev.database.specification.SpecificationUtils;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ElementNotFoundException;
-import io.openaev.rest.exception.ResourceInUseException;
 import io.openaev.rest.team.form.TeamBulkProcessingInput;
 import io.openaev.rest.team.output.TeamOutput;
 import io.openaev.service.utils.BulkDeleteExecutor;
@@ -41,8 +45,7 @@ import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.function.TriFunction;
 import org.hibernate.Hibernate;
-import org.hibernate.TransientObjectException;
-import org.springframework.dao.InvalidDataAccessApiUsageException;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
@@ -60,6 +63,8 @@ public class TeamService {
   private final ExerciseTeamUserRepository exerciseTeamUserRepository;
   private final ScenarioTeamUserRepository scenarioTeamUserRepository;
   private final BulkDeleteExecutor bulkDeleteExecutor;
+  private final ApplicationEventPublisher eventPublisher;
+  private final ObjectMapper mapper;
 
   /** Tenant ids a request may read teams from, taken from its resolved scope. */
   public Set<String> readScope(@NotNull final TxCtx ctx) {
@@ -152,8 +157,7 @@ public class TeamService {
    * @param input the bulk processing input
    * @return the ids of the deleted teams
    */
-  public List<String> bulkDelete(TxCtx ctx, @NotNull final TeamBulkProcessingInput input)
-      throws ResourceInUseException {
+  public List<String> bulkDelete(TxCtx ctx, @NotNull final TeamBulkProcessingInput input) {
     if ((CollectionUtils.isEmpty(input.getTeamIdsToProcess())
             && input.getSearchPaginationInput() == null)
         || (!CollectionUtils.isEmpty(input.getTeamIdsToProcess())
@@ -184,24 +188,32 @@ public class TeamService {
               }
               return teamRepository.findAll(specification).stream().map(Team::getId).toList();
             });
-    try {
-      return bulkDeleteExecutor.deleteInChunks(
-          ctx,
-          "teams",
-          teamIdsToDelete,
-          chunk -> deleteAllDetachingInjects(teamRepository.findAllById(chunk)));
-    } catch (InvalidDataAccessApiUsageException | TransientObjectException ex) {
-      throw new ResourceInUseException(
-          "Cannot delete these teams because at least one of them is still in use. Please remove their dependencies first.",
-          ex);
-    }
+    return bulkDeleteExecutor.deleteInChunks(
+        ctx, "teams", teamIdsToDelete, chunk -> deleteAll(teamRepository.findAllById(chunk)));
   }
 
-  // injects_teams is owning on both the Team and the Inject side, and Inject.teams is EAGER:
-  // without this detach, loaded inject collections still reference the team at flush time.
-  public void deleteAllDetachingInjects(@NotNull final Iterable<Team> teams) {
-    teams.forEach(team -> team.getInjects().forEach(inject -> inject.getTeams().remove(team)));
-    teamRepository.deleteAll(teams);
+  /**
+   * Deletes the teams in the database, which cascades to their links and expectations, then
+   * publishes the stream and index events a session delete would. A session delete serializes each
+   * team for its event, which loads every expectation of the team into the session, and the flush
+   * then refuses them as they still point at the removed team.
+   */
+  public void deleteAll(@NotNull final List<Team> teams) {
+    teamRepository.deleteAllByIds(teams.stream().map(Team::getId).toList());
+    teams.forEach(
+        team -> {
+          eventPublisher.publishEvent(
+              new BaseEvent(ModelBaseListener.DATA_DELETE, deletedTeamOf(team), mapper));
+          eventPublisher.publishEvent(new IndexEvent(ModelBaseListener.DATA_DELETE, team.getId()));
+        });
+  }
+
+  // Built from the id and the tenant only: serializing the loaded team reads its expectations.
+  private static Team deletedTeamOf(Team team) {
+    Team deleted = new Team();
+    deleted.setId(team.getId());
+    deleted.setTenant(new Tenant(team.getTenant().getId()));
+    return deleted;
   }
 
   /** The teams among the given ids that belong to the given tenant. */

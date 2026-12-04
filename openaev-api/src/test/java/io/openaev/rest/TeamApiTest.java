@@ -1,5 +1,6 @@
 package io.openaev.rest;
 
+import static io.openaev.database.audit.ModelBaseListener.DATA_DELETE;
 import static io.openaev.rest.team.TeamApi.TEAM_URI;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static io.openaev.utils.fixtures.InjectFixture.getInjectForEmailContract;
@@ -14,8 +15,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
+import io.openaev.database.audit.BaseEvent;
+import io.openaev.database.audit.IndexEvent;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.ExerciseTeamUserRepository;
+import io.openaev.database.repository.InjectExpectationRepository;
 import io.openaev.database.repository.InjectRepository;
 import io.openaev.database.repository.ScenarioRepository;
 import io.openaev.database.repository.ScenarioTeamUserRepository;
@@ -28,6 +32,7 @@ import io.openaev.rest.team.form.UpdateUsersTeamInput;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.ExerciseTeamUserFixture;
+import io.openaev.utils.fixtures.InjectExpectationFixture;
 import io.openaev.utils.fixtures.InjectorContractFixture;
 import io.openaev.utils.fixtures.PaginationFixture;
 import io.openaev.utils.fixtures.ScenarioFixture;
@@ -53,11 +58,14 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 @TestInstance(PER_CLASS)
 @Transactional
+@RecordApplicationEvents
 class TeamApiTest extends IntegrationTest {
 
   private static final String SEARCH_INPUT = "search input";
@@ -67,6 +75,7 @@ class TeamApiTest extends IntegrationTest {
   @Autowired private ExerciseService exerciseService;
   @Autowired private ExerciseTeamUserRepository exerciseTeamUserRepository;
   @Autowired private InjectRepository injectRepository;
+  @Autowired private InjectExpectationRepository injectExpectationRepository;
   @Autowired private ScenarioRepository scenarioRepository;
   @Autowired private ScenarioTeamUserRepository scenarioTeamUserRepository;
   @Autowired private TeamRepository teamRepository;
@@ -74,6 +83,7 @@ class TeamApiTest extends IntegrationTest {
   @Autowired private InjectorContractFixture injectorContractFixture;
   @Autowired private TenantIsolationTestHelper tenantIsolationHelper;
   @Autowired private EntityManager entityManager;
+  @Autowired private ApplicationEvents applicationEvents;
 
   @DisplayName("Given valid team input, should create a team successfully")
   @Test
@@ -474,6 +484,47 @@ class TeamApiTest extends IntegrationTest {
     // --ASSERT--
     assertFalse(this.teamRepository.existsById(team.getId()));
     assertTrue(this.injectRepository.findById(inject.getId()).isPresent());
+  }
+
+  @DisplayName("Given a team with expectations, should delete the team and its expectations")
+  @Test
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+  void given_teamWithExpectations_should_deleteTeamAndExpectations() throws Exception {
+    // Arrange
+    Team team = this.teamRepository.save(createTeamWithName(TEAM_NAME + "-expected"));
+    Inject inject = saveInjectWithTeams(List.of(team));
+    String expectationId =
+        injectExpectationRepository
+            .save(
+                InjectExpectationFixture.createManualInjectExpectation(
+                    entityManager.getReference(Team.class, team.getId()),
+                    entityManager.getReference(Inject.class, inject.getId())))
+            .getId();
+    // The deletion must start from a cold session, as in production
+    entityManager.flush();
+    entityManager.clear();
+    applicationEvents.clear();
+
+    // Act
+    mvc.perform(delete(TEAM_URI + "/" + team.getId()).with(csrf()))
+        .andExpect(status().is2xxSuccessful());
+
+    // Assert
+    entityManager.flush();
+    entityManager.clear();
+    assertFalse(this.teamRepository.existsById(team.getId()));
+    assertFalse(this.injectExpectationRepository.existsById(expectationId));
+    assertEquals(
+        1,
+        applicationEvents.stream(BaseEvent.class)
+            .filter(event -> DATA_DELETE.equals(event.getType()))
+            .filter(event -> team.getId().equals(event.getInstance().getId()))
+            .count());
+    assertEquals(
+        1,
+        applicationEvents.stream(IndexEvent.class)
+            .filter(event -> team.getId().equals(event.getId()))
+            .count());
   }
 
   @DisplayName("Given teams linked to injects, should bulk delete the teams and keep the injects")

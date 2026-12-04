@@ -13,6 +13,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -137,4 +138,12 @@ public interface TeamRepository
   Optional<Team> findByIdAndTenantIdIn(@NotNull String id, @NotNull Collection<String> tenantIds);
 
   boolean existsByIdAndTenantId(@NotNull String id, @NotNull String tenantId);
+
+  /**
+   * Bulk delete: the database cascades to the links and the expectations of the teams. It skips the
+   * listener chain, so the caller publishes the index and stream events of the teams.
+   */
+  @Modifying
+  @Query("DELETE FROM Team t WHERE t.id IN :teamIds")
+  void deleteAllByIds(@Param("teamIds") @NotNull Collection<String> teamIds);
 }
