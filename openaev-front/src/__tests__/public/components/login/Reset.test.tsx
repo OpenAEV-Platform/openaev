@@ -42,6 +42,7 @@ describe('Reset', () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+    dispatch.mockImplementation((action: unknown) => Promise.resolve(action));
   });
 
   it('given the three steps should send the login, the code then the passwords', async () => {
@@ -69,6 +70,41 @@ describe('Reset', () => {
       password: 'newpass',
       password_validation: 'newpass',
     });
+  });
+
+  it('given a code refused by the API should stay on the code step', async () => {
+    // Arrange: the token check resolves with no response
+    dispatch.mockImplementation((action: unknown) => Promise.resolve((action as { kind: string }).kind === 'validate' ? undefined : action));
+    renderReset();
+    fireEvent.click(screen.getByRole('button', { name: 'I already have a code' }));
+
+    // Act
+    fireEvent.change(await screen.findByLabelText('Enter code'), { target: { value: 'wrong' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+    // Assert
+    await waitFor(() => expect(validateResetToken).toHaveBeenCalledWith('wrong'));
+    expect(screen.getByLabelText('Enter code')).toBeTruthy();
+    expect(screen.queryByLabelText('Password')).toBeNull();
+  });
+
+  it('given passwords refused by the API should show its message under the validation field', async () => {
+    // Arrange: the API answers with its error bag, keyed by field
+    dispatch.mockImplementation((action: unknown) => Promise.resolve((action as { kind: string }).kind === 'reset'
+      ? { password_validation: 'Bad password validation' }
+      : action));
+    renderReset();
+    fireEvent.click(screen.getByRole('button', { name: 'I already have a code' }));
+    fireEvent.change(await screen.findByLabelText('Enter code'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+    // Act
+    fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'newpass' } });
+    fireEvent.change(screen.getByLabelText('Password validation'), { target: { value: 'other' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Change your password' }));
+
+    // Assert
+    expect(await screen.findByText('Bad password validation')).toBeTruthy();
   });
 
   it('given an empty login should show the required error and not call the API', async () => {
