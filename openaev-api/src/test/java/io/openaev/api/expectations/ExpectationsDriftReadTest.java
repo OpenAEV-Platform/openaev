@@ -163,6 +163,7 @@ class ExpectationsDriftReadTest extends IntegrationTest {
     try {
       stats.clear();
       T result = work.get();
+      entityManager.flush();
       long graphLoads =
           INJECT_GRAPH.stream()
               .mapToLong(type -> stats.getEntityStatistics(type.getName()).getLoadCount())
