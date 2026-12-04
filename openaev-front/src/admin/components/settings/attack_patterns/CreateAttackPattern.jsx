@@ -23,12 +23,8 @@ class CreateAttackPatternComponent extends Component {
   }
 
   onSubmit(data) {
-    const inputValues = {
-      ...data,
-      attack_pattern_kill_chain_phases: data.attack_pattern_kill_chain_phases.map(item => item.id),
-    };
     return this.props
-      .addAttackPattern(inputValues)
+      .addAttackPattern(data)
       .then((result) => {
         if (result.result && this.props.onCreate) {
           const attackPatternCreated = result.entities.attackpatterns[result.result];

@@ -49,8 +49,6 @@ interface Props {
   required?: boolean;
 }
 
-type AttackPatternCreateInputForm = Omit<AttackPatternCreateInput, 'attack_pattern_kill_chain_phases'> & { attack_pattern_kill_chain_phases?: Option[] };
-
 const AttackPatternFieldController = ({ name, label, hideAddButton = false, required = false }: Props) => {
   const { control } = useFormContext();
   const { classes } = useStyles();
@@ -74,12 +72,8 @@ const AttackPatternFieldController = ({ name, label, hideAddButton = false, requ
     setAttackPatternCreation(false);
   };
 
-  const onSubmit = (data: AttackPatternCreateInputForm, values: string[], onChange: (id: string[]) => void) => {
-    const inputValues: AttackPatternCreateInput = {
-      ...data,
-      attack_pattern_kill_chain_phases: data.attack_pattern_kill_chain_phases?.map(k => k.id),
-    };
-    dispatch(addAttackPattern(inputValues)).then((result: {
+  const onSubmit = (data: AttackPatternCreateInput, values: string[], onChange: (id: string[]) => void) => {
+    dispatch(addAttackPattern(data)).then((result: {
       result: string;
       entities: { attackpatterns: Record<string, AttackPattern> };
     }) => {
@@ -170,7 +164,7 @@ const AttackPatternFieldController = ({ name, label, hideAddButton = false, requ
               <DialogTitle>{t('Create a new attack pattern')}</DialogTitle>
               <DialogContent>
                 <AttackPatternForm
-                  onSubmit={(data: AttackPatternCreateInputForm) => onSubmit(data, value ?? [], onChange)}
+                  onSubmit={(data: AttackPatternCreateInput) => onSubmit(data, value ?? [], onChange)}
                   handleClose={handleCloseAttackPatternCreation}
                   initialValues={{ attack_pattern_kill_chain_phases: [] }}
                 />

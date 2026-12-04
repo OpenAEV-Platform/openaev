@@ -31,11 +31,7 @@ const AttackPatternPopover = ({ attackPattern, killChainPhasesMap, onUpdate, onD
   };
   const handleCloseEdit = () => setOpenEdit(false);
   const onSubmitEdit = (data) => {
-    const inputValues = {
-      ...data,
-      attack_pattern_kill_chain_phases: data.attack_pattern_kill_chain_phases.map(item => item.id),
-    };
-    return dispatch(updateAttackPattern(attackPattern.attack_pattern_id, inputValues)).then((result) => {
+    return dispatch(updateAttackPattern(attackPattern.attack_pattern_id, data)).then((result) => {
       if (result.result && onUpdate) {
         const attackPatternUpdated = result.entities.attackpatterns[result.result];
         onUpdate(attackPatternUpdated);
@@ -59,7 +55,8 @@ const AttackPatternPopover = ({ attackPattern, killChainPhasesMap, onUpdate, onD
     );
     handleCloseDelete();
   };
-  const attackPatternKillChainPhases = killChainPhaseOptions(attackPattern.attack_pattern_kill_chain_phases, killChainPhasesMap);
+  // Only the phases the store knows, like the options the field used to be filled with.
+  const attackPatternKillChainPhases = killChainPhaseOptions(attackPattern.attack_pattern_kill_chain_phases, killChainPhasesMap).map(option => option.id);
   const initialValues = {
     ...pick(attackPattern, [
       'attack_pattern_external_id',
