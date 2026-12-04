@@ -110,8 +110,10 @@ public interface InjectRepository
   @Query("SELECT i.id AS id, i.content AS content FROM Inject i WHERE i.id IN :ids")
   List<InjectContent> findContentsByIds(@Param("ids") Collection<String> ids);
 
-  /** An inject's content and the id of its injector contract, null when it has none. */
+  /** An inject's id, content and the id of its injector contract, null when it has none. */
   interface InjectContractRef {
+    String getId();
+
     ObjectNode getContent();
 
     String getContractId();
@@ -193,7 +195,8 @@ public interface InjectRepository
    * inject entity eagerly pulls its contract, status, execution traces, expectations and more.
    */
   @Query(
-      "SELECT i.content AS content, ic.compositeId.id AS contractId FROM Inject i"
+      "SELECT i.id AS id, i.content AS content, ic.compositeId.id AS contractId"
+          + " FROM Inject i"
           + " LEFT JOIN i.injectorContract ic WHERE i.exercise.id = :exerciseId")
   List<InjectContractRef> findContractRefsByExerciseId(
       @Param("exerciseId") @NotNull String exerciseId);
@@ -225,7 +228,8 @@ public interface InjectRepository
 
   /** The scenario counterpart of {@link #findContractRefsByExerciseId(String)}. */
   @Query(
-      "SELECT i.content AS content, ic.compositeId.id AS contractId FROM Inject i"
+      "SELECT i.id AS id, i.content AS content, ic.compositeId.id AS contractId"
+          + " FROM Inject i"
           + " LEFT JOIN i.injectorContract ic WHERE i.scenario.id = :scenarioId")
   List<InjectContractRef> findContractRefsByScenarioId(
       @Param("scenarioId") @NotNull String scenarioId);
