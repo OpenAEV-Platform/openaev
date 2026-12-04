@@ -4,6 +4,8 @@ import static io.openaev.rest.asset.security_platforms.SecurityPlatformApi.SECUR
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -13,13 +15,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.database.model.Collector;
+import io.openaev.database.model.Injector;
 import io.openaev.database.model.SecurityPlatform;
 import io.openaev.database.model.Tag;
 import io.openaev.database.repository.CollectorRepository;
+import io.openaev.database.repository.InjectorRepository;
 import io.openaev.database.repository.SecurityPlatformRepository;
 import io.openaev.rest.asset.security_platforms.form.SecurityPlatformInput;
 import io.openaev.rest.asset.security_platforms.form.SecurityPlatformUpsertInput;
 import io.openaev.utils.fixtures.CollectorFixture;
+import io.openaev.utils.fixtures.InjectorFixture;
 import io.openaev.utils.fixtures.SecurityPlatformFixture;
 import io.openaev.utils.fixtures.TagFixture;
 import io.openaev.utils.fixtures.composers.CollectorComposer;
@@ -56,6 +61,7 @@ class SecurityPlatformApiTest extends IntegrationTest {
   @Autowired private TagComposer tagComposer;
   @Autowired private SecurityPlatformRepository securityPlatformRepository;
   @Autowired private CollectorRepository collectorRepository;
+  @Autowired private InjectorRepository injectorRepository;
   @Autowired private EntityManager entityManager;
 
   @BeforeEach
@@ -305,6 +311,43 @@ class SecurityPlatformApiTest extends IntegrationTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.asset_external_reference").value("legacy-collector-ref"))
         .andExpect(jsonPath("$.security_platform_collectors").isEmpty());
+  }
+
+  @DisplayName(
+      "Given a platform with a collector, should delete the platform and keep its collector and injector")
+  @Test
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+  void given_platformWithCollectorAndInjector_should_deletePlatformAndKeepThem() throws Exception {
+    // Arrange
+    SecurityPlatformComposer.Composer platformWrapper =
+        securityPlatformComposer.forSecurityPlatform(
+            SecurityPlatformFixture.createDefault(
+                "PlatformToDelete", SecurityPlatform.SECURITY_PLATFORM_TYPE.SIEM.name()));
+    Collector collector = CollectorFixture.createDefaultCollector("collector_of_deleted_platform");
+    collectorComposer.forCollector(collector).withSecurityPlatform(platformWrapper).persist();
+    Injector injector = InjectorFixture.createDefaultInjector("injector of deleted platform");
+    injector.setSecurityPlatform(platformWrapper.get());
+    injectorRepository.save(injector);
+    String platformId = platformWrapper.get().getId();
+    // The deletion must start from a cold session, as in production
+    entityManager.flush();
+    entityManager.clear();
+
+    // Act
+    mvc.perform(delete(SECURITY_PLATFORM_URI + "/" + platformId).with(csrf()))
+        .andExpect(status().is2xxSuccessful());
+
+    // Assert
+    entityManager.flush();
+    entityManager.clear();
+    assertFalse(securityPlatformRepository.existsById(platformId));
+    assertNull(
+        collectorRepository
+            .findByCollectorId(collector.getId())
+            .orElseThrow()
+            .getSecurityPlatform());
+    assertNull(
+        injectorRepository.findByInjectorId(injector.getId()).orElseThrow().getSecurityPlatform());
   }
 
   // Options tests
