@@ -72,7 +72,11 @@ class InjectStatusUtilsTest {
     }
 
     private static CompleteTrace naming(String targetId, ExecutionTraceStatus status) {
-      return new CompleteTrace(status, null, List.of(targetId));
+      return new CompleteTrace(status, null, List.of(targetId), false);
+    }
+
+    private static CompleteTrace sentToInjector(String assetId) {
+      return new CompleteTrace(INFO, null, List.of(assetId), true);
     }
 
     @Test
@@ -197,7 +201,7 @@ class InjectStatusUtilsTest {
               false,
               List.of(
                   of(null, ERROR),
-                  naming(GREEN_ASSET, INFO),
+                  sentToInjector(GREEN_ASSET),
                   naming(RED_ASSET, ASSET_CLEARANCE_RESTRICTED)));
 
       // -- ASSERT --
@@ -210,13 +214,14 @@ class InjectStatusUtilsTest {
             + " both")
     void given_oneInjectorTargetHidden_should_returnNotVisible() {
       // -- ACT --
-      // The RED asset's trace is hidden; a verdict naming a user does not stand for it
+      // The RED asset's trace is hidden; an INFO trace the injector reports naming a user does not
+      // stand for it
       ExecutionStatus result =
           InjectStatusUtils.visibleStatus(
               ExecutionStatus.EXECUTED,
               2,
               false,
-              List.of(of(null, EXECUTED), naming(GREEN_ASSET, INFO), naming("user", EXECUTED)));
+              List.of(of(null, EXECUTED), sentToInjector(GREEN_ASSET), naming("user", INFO)));
 
       // -- ASSERT --
       assertThat(result).isEqualTo(ExecutionStatus.NOT_VISIBLE);

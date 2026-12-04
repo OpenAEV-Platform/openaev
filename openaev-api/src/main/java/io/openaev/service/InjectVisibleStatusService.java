@@ -6,6 +6,7 @@ import static java.util.stream.Collectors.mapping;
 import static java.util.stream.Collectors.toList;
 
 import io.openaev.database.model.ExecutionStatus;
+import io.openaev.database.model.ExecutionTrace;
 import io.openaev.database.model.ExecutionTraceStatus;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectStatus;
@@ -66,7 +67,8 @@ public class InjectVisibleStatusService {
                     new CompleteTrace(
                         trace.getStatus(),
                         trace.getAgent() == null ? null : trace.getAgent().getId(),
-                        trace.getIdentifiers()))
+                        trace.getIdentifiers(),
+                        ExecutionTrace.SENT_TO_INJECTOR_MESSAGE.equals(trace.getMessage())))
             .toList();
     ExecutionStatus visible =
         InjectStatusUtils.visibleStatus(
@@ -123,7 +125,8 @@ public class InjectVisibleStatusService {
                             new CompleteTrace(
                                 (ExecutionTraceStatus) row[1],
                                 (String) row[2],
-                                row[3] == null ? List.of() : List.of((String[]) row[3])),
+                                row[3] == null ? List.of() : List.of((String[]) row[3]),
+                                (Boolean) row[4]),
                         toList())));
     dependOnTheReader.forEach(
         injectId -> {

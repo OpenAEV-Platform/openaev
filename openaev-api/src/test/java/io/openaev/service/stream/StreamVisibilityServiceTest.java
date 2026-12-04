@@ -615,6 +615,7 @@ class StreamVisibilityServiceTest {
       ExecutionTrace trace = namingTrace(id, assetId);
       trace.setAction(ExecutionTraceAction.COMPLETE);
       trace.setStatus(ExecutionTraceStatus.INFO);
+      trace.setMessage(ExecutionTrace.SENT_TO_INJECTOR_MESSAGE);
       return trace;
     }
   }

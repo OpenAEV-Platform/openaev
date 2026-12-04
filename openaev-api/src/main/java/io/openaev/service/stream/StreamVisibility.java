@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.node.TextNode;
 import io.openaev.config.MarkedTable;
 import io.openaev.context.MarkingCtx;
 import io.openaev.database.model.ExecutionStatus;
+import io.openaev.database.model.ExecutionTrace;
 import io.openaev.database.model.ExecutionTraceAction;
 import io.openaev.database.model.ExecutionTraceStatus;
 import io.openaev.service.stream.StreamMarkingRules.EmbeddedRule;
@@ -170,7 +171,9 @@ public final class StreamVisibility {
                     new InjectStatusUtils.CompleteTrace(
                         ExecutionTraceStatus.fromName(trace.get("execution_status").asText()),
                         trace.hasNonNull("agent") ? trace.get("agent").asText() : null,
-                        identifiers));
+                        identifiers,
+                        ExecutionTrace.SENT_TO_INJECTOR_MESSAGE.equals(
+                            trace.path("execution_message").asText())));
               }
             });
     return traces;
