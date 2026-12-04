@@ -103,3 +103,4 @@ V6_20261112060000000__Add_tenant_id_to_execution_traces | released | paces with 
 V6_20261112130000000__Rename_default_vulnerability_expectations | released | shipped before the rule, found UPDATE injects
 V6_20261126100000000__Fix_inject_status_sent_date_precision | released | raises the precision of a timestamp column, which PostgreSQL does without rewriting the table
 V6_20261130100000000__Move_legacy_admins_to_admin_groups | bounded | deletes only the sessions of the users that held the legacy admin flag, a handful of accounts
+V6_20261204100000000__Remove_team_players_outside_team_tenant | bounded | deletes only the audience and team links of players who are not members of their team's tenant, a handful of rows per team
