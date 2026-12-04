@@ -15,13 +15,12 @@ import { AddOutlined, RouteOutlined } from '@mui/icons-material';
 import { Dialog, DialogContent, DialogTitle } from '@mui/material';
 import { type CSSProperties, useState } from 'react';
 import { Controller, useFormContext } from 'react-hook-form';
-import { makeStyles } from 'tss-react/mui';
 
 import { type KillChainPhaseHelper } from '../../actions/kill_chain_phases/killchainphase-helper';
 import { addKillChainPhase } from '../../actions/KillChainPhase';
 import KillChainPhaseForm from '../../admin/components/settings/kill_chain_phases/KillChainPhaseForm';
 import { useHelper } from '../../store';
-import { type KillChainPhase } from '../../utils/api-types';
+import { type KillChainPhase, type KillChainPhaseCreateInput } from '../../utils/api-types';
 import { useAppDispatch } from '../../utils/hooks';
 import { Can } from '../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../utils/permissions/types';
@@ -31,18 +30,6 @@ type KillChainPhaseOption = {
   id: string;
   label: string;
 };
-
-const useStyles = makeStyles()(theme => ({
-  icon: {
-    paddingTop: 4,
-    display: 'inline-block',
-  },
-  text: {
-    display: 'inline-block',
-    flexGrow: 1,
-    marginLeft: theme.spacing(1),
-  },
-}));
 
 interface Props {
   name: string;
@@ -63,7 +50,6 @@ const toOption = (phase: KillChainPhase): KillChainPhaseOption => ({
  */
 const KillChainPhaseFieldController = ({ name, label, style = {}, required = false, disabled = false }: Props) => {
   const { control } = useFormContext();
-  const { classes } = useStyles();
   const { t } = useFormatter();
   const dispatch = useAppDispatch();
 
@@ -81,7 +67,7 @@ const KillChainPhaseFieldController = ({ name, label, style = {}, required = fal
       render={({ field: { onChange, value }, fieldState: { error } }) => {
         const ids: string[] = value ?? [];
 
-        const onSubmit = (data: unknown) => dispatch(addKillChainPhase(data)).then((result: {
+        const onSubmit = (data: KillChainPhaseCreateInput) => dispatch(addKillChainPhase(data)).then((result: {
           result?: string;
           entities?: { killchainphases: Record<string, KillChainPhase> };
         }) => {
@@ -113,10 +99,21 @@ const KillChainPhaseFieldController = ({ name, label, style = {}, required = fal
               error={!!error}
               renderOption={option => (
                 <>
-                  <div className={classes.icon}>
+                  <div style={{
+                    paddingTop: 4,
+                    display: 'inline-block',
+                  }}
+                  >
                     <RouteOutlined />
                   </div>
-                  <div className={classes.text}>{option.label}</div>
+                  <div style={{
+                    display: 'inline-block',
+                    flexGrow: 1,
+                    marginLeft: 8,
+                  }}
+                  >
+                    {option.label}
+                  </div>
                 </>
               )}
             >
