@@ -236,8 +236,13 @@ public class StreamMarkingRules {
     if (marked.namedAssetsColumn() == null) {
       return own;
     }
+    // Unlike a missing parent, a declared column with no property is a mapping error: fail closed
     return own.namingAssets(
-        propertyWith(entity, Column.class, marked.namedAssetsColumn()).orElse(null));
+        propertyWith(entity, Column.class, marked.namedAssetsColumn())
+            .orElseThrow(
+                () ->
+                    new IllegalStateException(
+                        entity.getName() + " has no property for " + marked.namedAssetsColumn())));
   }
 
   private RowRule ownRowRuleOf(Class<?> entity, String table, MarkedTable marked) {
