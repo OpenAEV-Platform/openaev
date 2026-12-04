@@ -7758,7 +7758,10 @@ export interface InjectInput {
   inject_city?: string;
   inject_content?: object;
   inject_country?: string;
-  /** @format int64 */
+  /**
+   * @format int64
+   * @min 0
+   */
   inject_depends_duration?: number;
   inject_depends_on?: InjectDependencyInput[];
   inject_description?: string;

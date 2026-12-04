@@ -7,6 +7,7 @@ import io.openaev.database.model.Inject;
 import io.openaev.database.model.Injector;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Tenant;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.util.ArrayList;
@@ -38,6 +39,7 @@ public class InjectInput implements DataInputStep {
   @JsonProperty("inject_depends_on")
   private List<InjectDependencyInput> dependsOn = new ArrayList<>();
 
+  @Min(value = 0L, message = "The value must be positive")
   @JsonProperty("inject_depends_duration")
   private Long dependsDuration;
 
