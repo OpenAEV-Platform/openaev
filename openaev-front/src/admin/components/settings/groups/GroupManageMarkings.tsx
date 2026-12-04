@@ -1,4 +1,4 @@
-import { Switch } from '@filigran/design-system';
+import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, Switch } from '@filigran/design-system';
 import { LensOutlined } from '@mui/icons-material';
 import { Box } from '@mui/material';
 import { type FunctionComponent, useEffect, useMemo, useState } from 'react';
@@ -42,6 +42,8 @@ const GroupManageMarkings: FunctionComponent<Props> = ({
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [autoNewMarking, setAutoNewMarking] = useState(false);
+  // A marking the group already has, unticked and waiting for confirmation.
+  const [markingToRemove, setMarkingToRemove] = useState<MarkingDefinitionOutput | null>(null);
   const ability = useAbility();
   const canAssignMarking = ability.can(ACTIONS.MANAGE, SUBJECTS.MARKING_ASSIGNMENT);
 
@@ -52,8 +54,21 @@ const GroupManageMarkings: FunctionComponent<Props> = ({
     }
   }, [open, initialState, initialAutoNewMarking]);
 
-  const toggleMarking = (markingId: string) => {
+  const toggleMarking = (markingId: string, marking: MarkingDefinitionOutput) => {
+    // Removing a marking the group has takes its members' access away, so it is confirmed first.
+    // Ticking, or unticking a marking ticked in this same session, is applied right away.
+    if (selectedIds.includes(markingId) && initialState.includes(markingId)) {
+      setMarkingToRemove(marking);
+      return;
+    }
     setSelectedIds(prev => (prev.includes(markingId) ? prev.filter(id => id !== markingId) : [...prev, markingId]));
+  };
+
+  const confirmRemoval = () => {
+    if (markingToRemove) {
+      setSelectedIds(prev => prev.filter(id => id !== markingToRemove.marking_definition_id));
+    }
+    setMarkingToRemove(null);
   };
 
   const elements: SelectListPickerElements<MarkingDefinitionOutput> = useMemo(() => ({
@@ -95,6 +110,7 @@ const GroupManageMarkings: FunctionComponent<Props> = ({
 
   const handleClose = () => {
     setSelectedIds([]);
+    setMarkingToRemove(null);
     onClose();
   };
 
@@ -104,24 +120,47 @@ const GroupManageMarkings: FunctionComponent<Props> = ({
   };
 
   return (
-    <SelectListPicker<MarkingDefinitionOutput>
-      open={open}
-      onClose={handleClose}
-      onSubmit={handleSubmit}
-      title={title ?? t('Manage markings for group: {groupName}', { groupName })}
-      headerComponent={canAssignMarking ? (
-        <Switch
-          checked={autoNewMarking}
-          onCheckedChange={checked => setAutoNewMarking(checked === true)}
-          label={t('Auto assign new markings')}
-        />
-      ) : undefined}
-      values={markingValues}
-      elements={elements}
-      selectedIds={selectedIds}
-      onToggle={toggleMarking}
-      getId={element => element.marking_definition_id}
-    />
+    <>
+      <SelectListPicker<MarkingDefinitionOutput>
+        open={open}
+        onClose={handleClose}
+        onSubmit={handleSubmit}
+        title={title ?? t('Manage markings for group: {groupName}', { groupName })}
+        headerComponent={canAssignMarking ? (
+          <Switch
+            checked={autoNewMarking}
+            onCheckedChange={checked => setAutoNewMarking(checked === true)}
+            label={t('Auto assign new markings')}
+          />
+        ) : undefined}
+        values={markingValues}
+        elements={elements}
+        selectedIds={selectedIds}
+        onToggle={toggleMarking}
+        getId={element => element.marking_definition_id}
+        // The confirmation renders outside the drawer: the drawer must not pull the focus back.
+        disableEnforceFocus={markingToRemove !== null}
+      />
+      <Dialog
+        open={markingToRemove !== null}
+        onOpenChange={(next) => {
+          if (!next) setMarkingToRemove(null);
+        }}
+      >
+        <DialogContent>
+          <DialogTitle>
+            {t('Remove {markingName}?', { markingName: markingToRemove?.marking_definition_definition ?? '' })}
+          </DialogTitle>
+          <DialogDescription>
+            {t('Members of {groupName} will lose access to the assets with this marking.', { groupName })}
+          </DialogDescription>
+          <DialogFooter>
+            <Button type="button" priority="secondary" onClick={() => setMarkingToRemove(null)}>{t('Cancel')}</Button>
+            <Button type="button" variant="destructive" onClick={confirmRemoval}>{t('Remove')}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 };
 
