@@ -117,10 +117,10 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
   /** The state of an action, with the EDR status it was read from. */
   protected record ActionStatus(ActionState state, String edrStatus) {
 
-    static final ActionStatus ENDED = new ActionStatus(ActionState.ENDED, null);
+    public static final ActionStatus ENDED = new ActionStatus(ActionState.ENDED, null);
 
     /** A missing status, or one not listed in the states, is still running. */
-    static ActionStatus of(String edrStatus, Map<String, ActionState> states) {
+    public static ActionStatus of(String edrStatus, Map<String, ActionState> states) {
       ActionState state =
           edrStatus == null
               ? ActionState.RUNNING
