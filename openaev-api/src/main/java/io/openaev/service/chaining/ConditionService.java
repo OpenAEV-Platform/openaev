@@ -1593,7 +1593,21 @@ public class ConditionService {
       return;
     }
 
-    String hash = ChainingHashUtils.hashCombo(comboIdentity(comboPairs));
+    // The step holds the marking of every entry it consumes: it only exists through that data.
+    List<String> consumedMarkings =
+        ChainingMarkings.union(
+            comboPairs.stream()
+                .filter(pair -> pair.value() != null)
+                .flatMap(
+                    pair ->
+                        Stream.of(localEntries, globalEntries)
+                            .filter(Objects::nonNull)
+                            .map(entries -> entries.markingOf(pair.key(), pair.value())))
+                .toList());
+
+    // The marking is part of the combination: when an entry's marking drops (a less restricted
+    // producer found the same value), the combination is new and runs again under the lower one.
+    String hash = ChainingHashUtils.hashCombo(comboIdentity(comboPairs), consumedMarkings);
     if (localEntries.getHashExecution().contains(hash) || pendingHashes.contains(hash)) {
       return;
     }
@@ -1606,17 +1620,6 @@ public class ConditionService {
             .map(template -> toResolvedMapper(template, preparation.dynamicMappers(), comboPairs))
             .collect(Collectors.toList());
 
-    // The step holds the marking of every entry it consumes: it only exists through that data.
-    List<String> consumedMarkings =
-        ChainingMarkings.union(
-            comboPairs.stream()
-                .filter(pair -> pair.value() != null)
-                .flatMap(
-                    pair ->
-                        Stream.of(localEntries, globalEntries)
-                            .filter(Objects::nonNull)
-                            .map(entries -> entries.markingOf(pair.key(), pair.value())))
-                .toList());
     batches.add(
         new ConditionService.ExecutionBatch(
             ChainingMarkings.addToJson(gson.toJson(fullInput), consumedMarkings),

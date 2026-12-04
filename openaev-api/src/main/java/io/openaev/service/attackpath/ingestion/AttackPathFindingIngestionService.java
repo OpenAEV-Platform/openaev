@@ -12,6 +12,8 @@ import io.openaev.database.model.User;
 import io.openaev.database.model.attackpath.AttackPathExecution;
 import io.openaev.database.repository.FindingRepository;
 import io.openaev.database.repository.attackpath.AttackPathExecutionRepository;
+import io.openaev.rest.settings.PreviewFeature;
+import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.attackpath.AttackPathIds;
 import io.openaev.service.attackpath.ingestion.AttackPathFindingWriter.FindingRow;
 import io.openaev.service.attackpath.ingestion.AttackPathFindingWriter.Link;
@@ -53,6 +55,7 @@ public class AttackPathFindingIngestionService {
   private final FindingRepository findingRepository;
   private final AttackPathFindingWriter findingWriter;
   private final AttackPathVersionService versionService;
+  private final PreviewFeatureService previewFeatureService;
 
   public void copyFindings(Inject inject, Step step) {
     if (inject.getExercise() == null) {
@@ -66,8 +69,15 @@ public class AttackPathFindingIngestionService {
         () -> copy(inject.getId(), step.getId(), simulationId, tenantId, markingIds));
   }
 
-  /** The marking the step inherited, stamped on every finding row it copies. */
-  private static String[] markingIdsOf(Step step) {
+  /**
+   * The marking the step inherited, stamped on every finding row it copies: empty when unmarked
+   * (which lowers a finding a restricted path stored first), {@code null} when the MARKING feature
+   * is off (the stored marking is left alone).
+   */
+  private String[] markingIdsOf(Step step) {
+    if (!previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)) {
+      return null;
+    }
     return ChainingMarkings.fromJson(step.getData()).toArray(String[]::new);
   }
 

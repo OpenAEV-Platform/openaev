@@ -134,36 +134,65 @@ class AttackPathFindingWriterTest extends IntegrationTest {
   }
 
   @Test
-  @DisplayName("a finding reached by a restricted path after an unrestricted one takes the marking")
-  void aFindingRediscoveredUnderAMarkingBecomesMarked() {
+  @DisplayName("a finding reached by a restricted path after an unrestricted one stays unmarked")
+  void aFindingRediscoveredUnderAMarkingStaysUnmarked() {
     String id = AttackPathIds.findingRow(SIM, "port", "text_field", "445", "asset-1");
     insertCopy(id, "445");
 
     insertCopy(id, "445", "red");
 
-    assertThat(markingOf(id)).isEqualTo("red");
+    assertThat(markingOf(id)).isNull();
   }
 
   @Test
-  @DisplayName("an unmarked copy never erases a marking already stored")
-  void anUnmarkedCopyNeverErasesAMarking() {
+  @DisplayName("a finding reached by an unmarked path after a restricted one becomes unmarked")
+  void anUnmarkedCopyLowersAMarking() {
     String id = AttackPathIds.findingRow(SIM, "port", "text_field", "445", "asset-1");
     insertCopy(id, "445", "red");
 
     insertCopy(id, "445");
 
-    assertThat(markingOf(id)).isEqualTo("red");
+    assertThat(markingOf(id)).isNull();
   }
 
   @Test
-  @DisplayName("two markings merge by union, sorted and without duplicates")
-  void twoMarkingsMergeByUnion() {
+  @DisplayName("a strict subset of the stored marking replaces it; a wider or incomparable one not")
+  void aSubsetLowersAMarkingAndOthersKeepIt() {
     String id = AttackPathIds.findingRow(SIM, "port", "text_field", "445", "asset-1");
-    insertCopy(id, "445", "red", "amber");
+    insertCopy(id, "445", "amber", "red");
 
-    insertCopy(id, "445", "amber", "black");
+    insertCopy(id, "445", "black");
+    assertThat(markingOf(id)).isEqualTo("amber,red");
 
-    assertThat(markingOf(id)).isEqualTo("amber,black,red");
+    insertCopy(id, "445", "amber", "black", "red");
+    assertThat(markingOf(id)).isEqualTo("amber,red");
+
+    insertCopy(id, "445", "amber");
+    assertThat(markingOf(id)).isEqualTo("amber");
+  }
+
+  @Test
+  @DisplayName("a copy that does not track markings never touches the stored one")
+  void anUntrackedCopyKeepsTheMarking() {
+    String id = AttackPathIds.findingRow(SIM, "port", "text_field", "445", "asset-1");
+    insertCopy(id, "445", "red");
+
+    findingWriter.insertFindings(
+        List.of(
+            new FindingRow(
+                id,
+                tenant.getId(),
+                SIM,
+                "port",
+                "text_field",
+                "445",
+                "asset-1",
+                null,
+                "asset-1",
+                true)),
+        1L);
+
+    assertThat(markingOf(id)).isEqualTo("red");
   }
 
   @Test
@@ -239,7 +268,7 @@ class AttackPathFindingWriterTest extends IntegrationTest {
   /** The marking ids of a finding row joined by a comma, or null when it is unmarked. */
   private String markingOf(String findingId) {
     return jdbc.queryForObject(
-        "SELECT array_to_string(marking_ids, ',') FROM attackpath_finding"
+        "SELECT NULLIF(array_to_string(marking_ids, ','), '') FROM attackpath_finding"
             + " WHERE attackpath_finding_id = ?",
         String.class,
         findingId);
