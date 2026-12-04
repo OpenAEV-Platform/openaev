@@ -255,19 +255,11 @@ public class InjectMapper {
                 statusJson.put("status_name", visible.status().name());
                 if (!visible.showsGlobalTraces()
                     && statusJson.get("status_traces") instanceof ArrayNode traces) {
-                  removeGlobalTraces(traces);
+                  ExecutionTraceUtils.removeGlobalTraces(traces);
                 }
               }
             });
     return json;
-  }
-
-  private static void removeGlobalTraces(ArrayNode traces) {
-    for (int i = traces.size() - 1; i >= 0; i--) {
-      if (ExecutionTraceUtils.isGlobal(traces.get(i))) {
-        traces.remove(i);
-      }
-    }
   }
 
   /**
