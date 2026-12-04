@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { askReset, resetPassword, validateResetToken } from '../../../actions/Application';
 import TextFieldController from '../../../components/fields/TextFieldController';
 import { useFormatter } from '../../../components/i18n';
+import { isReferentialError } from '../../../utils/Action';
 import { type ChangePasswordInput, type ResetUserInput } from '../../../utils/api-types';
 import { useAppDispatch } from '../../../utils/hooks';
 import { zodImplement } from '../../../utils/Zod';
@@ -67,9 +68,12 @@ const Reset = ({ onCancel }: Props) => {
       setStep(STEP_RESET_PASSWORD);
     }
   });
+  // A refused reset resolves with the API error bag, whose field errors go under their field
   const onSubmitValidatePassword = (data: ChangePasswordInput) => dispatch(resetPassword(token ?? '', data)).then((result: unknown) => {
-    // Server-side validation errors come back keyed by field name
-    const errors = (result ?? {}) as Record<string, unknown>;
+    if (!isReferentialError(result)) {
+      return;
+    }
+    const errors = result as Record<string, unknown>;
     (['password', 'password_validation'] as const).forEach((field) => {
       const message = errors[field];
       if (typeof message === 'string') {
@@ -92,6 +96,7 @@ const Reset = ({ onCancel }: Props) => {
             <FormProvider {...askForm}>
               <form noValidate onSubmit={askForm.handleSubmit(onSubmitAskToken)}>
                 <TextFieldController
+                  required
                   name="login"
                   type="text"
                   label={t('Email address')}
@@ -118,6 +123,7 @@ const Reset = ({ onCancel }: Props) => {
             <FormProvider {...tokenForm}>
               <form noValidate onSubmit={tokenForm.handleSubmit(onSubmitValidateToken)}>
                 <TextFieldController
+                  required
                   name="code"
                   type="text"
                   label={t('Enter code')}
@@ -133,12 +139,14 @@ const Reset = ({ onCancel }: Props) => {
             <FormProvider {...passwordForm}>
               <form noValidate onSubmit={passwordForm.handleSubmit(onSubmitValidatePassword)}>
                 <TextFieldController
+                  required
                   name="password"
                   type="password"
                   label={t('Password')}
                   style={{ marginTop: 5 }}
                 />
                 <TextFieldController
+                  required
                   name="password_validation"
                   type="password"
                   label={t('Password validation')}

@@ -1,6 +1,7 @@
 import { TooltipProvider } from '@filigran/design-system';
 import { createTheme, ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { FORM_ERROR } from 'final-form';
 import { IntlProvider } from 'react-intl';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -91,7 +92,10 @@ describe('Reset', () => {
   it('given passwords refused by the API should show its message under the validation field', async () => {
     // Arrange: the API answers with its error bag, keyed by field
     dispatch.mockImplementation((action: unknown) => Promise.resolve((action as { kind: string }).kind === 'reset'
-      ? { password_validation: 'Bad password validation' }
+      ? {
+          password_validation: 'Bad password validation',
+          [FORM_ERROR]: 'Bad password validation',
+        }
       : action));
     renderReset();
     fireEvent.click(screen.getByRole('button', { name: 'I already have a code' }));
