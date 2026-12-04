@@ -28,7 +28,7 @@ import org.springframework.stereotype.Component;
  */
 @Slf4j
 @Component
-public class V6_20261130170000000__Add_marking_ids_to_attack_path_and_workflow_state_entries
+public class V6_20261204090000000__Add_marking_ids_to_attack_path_and_workflow_state_entries
     extends BaseJavaMigration {
 
   private static final String[] TABLES = {
