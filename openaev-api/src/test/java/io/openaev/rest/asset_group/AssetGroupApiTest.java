@@ -628,7 +628,8 @@ class AssetGroupApiTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("With a context that is not an inject, a simulation or a scenario, proposes every group")
+    @DisplayName(
+        "With a context that is not an inject, a simulation or a scenario, proposes every group")
     @WithMockUser(isAdmin = true)
     void given_otherContext_should_proposeEveryGroup() throws Exception {
       // Arrange
