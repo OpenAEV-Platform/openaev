@@ -249,13 +249,7 @@ final class OpenaevImplantCommandBuilder {
             + " > $location/$filename;chmod +x $location/$filename;$location/$filename --uri"
             + " $server --token $token --unsecured-certificate $unsecured_certificate --with-proxy"
             + " $with_proxy --agent-id #{agent} --inject-id #{inject} --tenant-id #{tenant} & pid=$!;"
-            // The watchdog writes nowhere, or its sleep keeps the EDR session open to the end.
-            + "(sleep "
-            + timeoutSeconds
-            + ";if kill -0 $pid 2>/dev/null;then kill -TERM $pid 2>/dev/null;sleep 5;"
-            + "kill -KILL $pid 2>/dev/null;fi) >/dev/null 2>&1 & watchdog=$!;wait $pid 2>/dev/null;"
-            + "exit_code=$?;"
-            + "kill $watchdog 2>/dev/null;wait $watchdog 2>/dev/null;exit $exit_code");
+            + waitForImplant(timeoutSeconds));
   }
 
   private static void buildGenericMacOSCommand(
@@ -283,12 +277,22 @@ final class OpenaevImplantCommandBuilder {
             + " > $location/$filename;chmod +x $location/$filename;$location/$filename --uri"
             + " $server --token $token --unsecured-certificate $unsecured_certificate --with-proxy"
             + " $with_proxy --agent-id #{agent} --inject-id #{inject} --tenant-id #{tenant} & pid=$!;"
-            // The watchdog writes nowhere, or its sleep keeps the EDR session open to the end.
-            + "(sleep "
-            + timeoutSeconds
-            + ";if kill -0 $pid 2>/dev/null;then kill -TERM $pid 2>/dev/null;sleep 5;"
-            + "kill -KILL $pid 2>/dev/null;fi) >/dev/null 2>&1 & watchdog=$!;wait $pid 2>/dev/null;"
-            + "exit_code=$?;"
-            + "kill $watchdog 2>/dev/null;wait $watchdog 2>/dev/null;exit $exit_code");
+            + waitForImplant(timeoutSeconds));
+  }
+
+  /**
+   * Waits for the implant started as {@code $pid}, stops it past {@code timeoutSeconds}, and exits
+   * with its exit code. Killing the watchdog subshell would orphan its {@code sleep}, which keeps
+   * the script output open: an EDR waits for that output to close, so the script would run until
+   * the threshold. The trap kills the {@code sleep}, and the redirect keeps a leftover off the
+   * output. No single quote: the OpenAEV agent and Caldera get the command as is.
+   */
+  private static String waitForImplant(int timeoutSeconds) {
+    return "(sleep "
+        + timeoutSeconds
+        + " & s=$!;trap \"kill $s 2>/dev/null;exit 0\" TERM;wait $s;"
+        + "if kill -0 $pid 2>/dev/null;then kill -TERM $pid 2>/dev/null;sleep 5;"
+        + "kill -KILL $pid 2>/dev/null;fi) >/dev/null 2>&1 & watchdog=$!;wait $pid 2>/dev/null;"
+        + "exit_code=$?;kill $watchdog 2>/dev/null;wait $watchdog 2>/dev/null;exit $exit_code";
   }
 }
