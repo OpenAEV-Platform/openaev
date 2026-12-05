@@ -234,8 +234,8 @@ public interface EndpointRepository
    * held. {@code EndpointService} calls this before creating an endpoint that no lookup matched, so
    * two transactions creating the same host in a tenant serialise and the second one finds the
    * first one's endpoint. The lock auto-releases at commit or rollback and holds across API nodes.
-   * Must run inside a transaction. Native because JPQL cannot call {@code
-   * pg_advisory_xact_lock}; it reads and writes no row.
+   * Must run inside a transaction. Native because JPQL cannot call {@code pg_advisory_xact_lock};
+   * it reads and writes no row.
    */
   @Query(value = "SELECT 1 FROM (SELECT pg_advisory_xact_lock(:key)) AS locked", nativeQuery = true)
   Integer lockEndpointCreation(@Param("key") long key);
