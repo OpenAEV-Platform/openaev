@@ -15,6 +15,7 @@ import Loader from '../../../../components/Loader';
 import type { RoleInput } from '../../../../utils/api-types';
 import useCapabilities from '../../../../utils/hooks/useCapabilities';
 import useCapabilityGrants from '../../../../utils/hooks/useCapabilityGrants';
+import { CAPABILITY_SCOPES } from '../../../../utils/permissions/types';
 import CapabilitiesTab from './CapabilitiesTab';
 import { useRoleScope } from './RoleScopeContext';
 
@@ -48,16 +49,18 @@ const RoleForm: FunctionComponent<Props> = ({
         role_description: z.string().optional(),
         role_capabilities: z.string().array().superRefine((values, ctx) => {
           const restricted = missingCapabilities(values);
+          const restrictedLabels = restricted.map(capability => t(capability)).join(', ');
           if (restricted.length > 0) {
             ctx.addIssue({
               code: 'custom',
-              message: t('The current user must remove the restricted capabilities before saving: {capabilities}',
-                { capabilities: restricted.map(capability => t(capability)).join(', ') }),
+              message: scope === CAPABILITY_SCOPES.TENANT
+                ? t('The current user does not hold these capabilities, so this role cannot be updated: {capabilities}', { capabilities: restrictedLabels })
+                : t('The current user must remove the restricted capabilities before saving: {capabilities}', { capabilities: restrictedLabels }),
             });
           }
         }),
       }),
-    [t, missingCapabilities],
+    [t, missingCapabilities, scope],
   );
 
   type FormInput = z.infer<typeof schema>;
