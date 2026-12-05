@@ -12,7 +12,7 @@ import org.springframework.stereotype.Component;
  * platform reads both tables meanwhile.
  */
 @Component
-public class V6_20261205150000000__Add_execution_threshold_overrides extends BaseJavaMigration {
+public class V6_20261205210000000__Add_execution_threshold_overrides extends BaseJavaMigration {
 
   @Override
   public void migrate(Context context) throws Exception {
