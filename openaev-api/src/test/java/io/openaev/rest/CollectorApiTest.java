@@ -342,6 +342,9 @@ public class CollectorApiTest extends IntegrationTest {
       Collector collector = getCollector("CS-collector");
       ConnectorInstancePersisted instance =
           getCollectorInstance(collector.getId(), collector.getName());
+      // A registered collector reads its instance through its relation, set at registration.
+      collector.setConnectorInstance(instance);
+      collectorRepository.save(collector);
       String response =
           mvc.perform(
                   get(tenantUri(TENANT_COLLECTOR_URI + "/" + collector.getId() + "/related-ids"))
@@ -404,6 +407,41 @@ public class CollectorApiTest extends IntegrationTest {
       assertThatJson(response).inPath("catalog_connector_id").isEqualTo(null);
       assertThatJson(response).inPath("connector_registered").isEqualTo(true);
     }
+
+    @Test
+    @DisplayName(
+        "Given collector deployed but not registered yet, should return its instance ID and catalog ID through the instance configuration")
+    void givenPendingCollector_shouldReturnInstanceAndCatalogIdNotRegistered() throws Exception {
+      String pendingCollectorId = "pending-collector-id";
+      ConnectorInstancePersisted instance =
+          getCollectorInstance(pendingCollectorId, "Pending Collector");
+      String response =
+          mvc.perform(
+                  get(tenantUri(TENANT_COLLECTOR_URI + "/" + pendingCollectorId + "/related-ids"))
+                      .with(csrf())
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .accept(MediaType.APPLICATION_JSON))
+              .andExpect(status().is2xxSuccessful())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+      assertThatJson(response).inPath("connector_instance_id").isEqualTo(instance.getId());
+      assertThatJson(response)
+          .inPath("catalog_connector_id")
+          .isEqualTo(instance.getCatalogConnector().getId());
+      assertThatJson(response).inPath("connector_registered").isEqualTo(false);
+    }
+
+    @Test
+    @DisplayName("Given unknown collector with no instance naming it, should return 404")
+    void givenUnknownCollector_shouldReturnNotFound() throws Exception {
+      mvc.perform(
+              get(tenantUri(TENANT_COLLECTOR_URI + "/unknown-collector-id/related-ids"))
+                  .with(csrf())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .accept(MediaType.APPLICATION_JSON))
+          .andExpect(status().isNotFound());
+    }
   }
 
   @Nested
@@ -444,6 +482,36 @@ public class CollectorApiTest extends IntegrationTest {
       assertThat(persisted).isPresent();
       assertThat(persisted.get().isExternal()).isTrue();
       assertThat(persisted.get().getPeriod()).isEqualTo(input.getPeriod());
+    }
+
+    @Test
+    @DisplayName(
+        "Should link a collector deployed through the Integration Manager to its connector instance, and keep the link on re-registration")
+    void shouldLinkRegisteredCollectorToItsConnectorInstance() throws Exception {
+      String collectorId = "managed-collector-id";
+      ConnectorInstancePersisted instance = getCollectorInstance(collectorId, "Managed Collector");
+
+      CollectorCreateInput input = new CollectorCreateInput();
+      input.setId(collectorId);
+      input.setType("openaev_managed_type");
+      input.setName("Managed Collector");
+      input.setPeriod(60);
+
+      for (int registration = 0; registration < 2; registration++) {
+        mvc.perform(
+                multipart(tenantUri(TENANT_COLLECTOR_URI))
+                    .file(buildInputPart(input))
+                    .file(buildEmptyIconPart())
+                    .accept(MediaType.APPLICATION_JSON)
+                    .with(csrf()))
+            .andExpect(status().is2xxSuccessful());
+
+        Optional<Collector> persisted =
+            collectorRepository.findByIdAndTenantId(collectorId, Tenant.DEFAULT_TENANT_UUID);
+        assertThat(persisted).isPresent();
+        assertThat(persisted.get().getConnectorInstance()).isNotNull();
+        assertThat(persisted.get().getConnectorInstance().getId()).isEqualTo(instance.getId());
+      }
     }
 
     @Test

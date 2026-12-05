@@ -108,6 +108,16 @@ public class Collector extends BaseConnectorEntity implements TenantIdBase, Audi
   private SecurityPlatform securityPlatform;
 
   /**
+   * The connector instance the Integration Manager deployed this collector from, set when the
+   * collector registers. Null for a collector not deployed through the Integration Manager.
+   */
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "collector_connector_instance")
+  @JsonIgnore
+  @AuditStateIgnore
+  private ConnectorInstancePersisted connectorInstance;
+
+  /**
    * Expectation types the collector declared it answers, replaced at every registration. Null when
    * it declared none: it then answers {@link #LEGACY_SUPPORTED_EXPECTATION_TYPES}.
    */

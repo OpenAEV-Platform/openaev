@@ -489,8 +489,7 @@ public class ScopeSnapshotService {
   private List<WorkflowScopeRule> buildSecurityPlatformRules(
       Workflow workflowRun, String tenantId) {
     return collectorRepository
-        .findAllActiveByTenantIdAndSecurityPlatformIsNotNull(
-            tenantId, ConnectorType.COLLECTOR.getIdKeyName())
+        .findAllActiveByTenantIdAndSecurityPlatformIsNotNull(tenantId)
         .stream()
         .map(Collector::getSecurityPlatform)
         .filter(java.util.Objects::nonNull)
