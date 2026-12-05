@@ -1,17 +1,20 @@
 import { Button } from '@filigran/design-system';
+import { zodResolver } from '@hookform/resolvers/zod';
 import { Stack } from '@mui/material';
-import { Form } from 'react-final-form';
+import { useMemo } from 'react';
+import { FormProvider, useForm } from 'react-hook-form';
+import { z } from 'zod';
 
-import OldTextField from '../../../components/fields/OldTextField';
+import TextFieldController from '../../../components/fields/TextFieldController';
 import { useFormatter } from '../../../components/i18n';
+import { isReferentialError } from '../../../utils/Action';
+import { type LoginUserInput } from '../../../utils/api-types';
+import { zodImplement } from '../../../utils/Zod';
 
-interface LoginFormValues {
-  username: string;
-  password: string;
-}
+export type LoginFormValues = Omit<LoginUserInput, 'tenantId'>;
 
 interface LoginFormProps {
-  onSubmit: (values: LoginFormValues) => void;
+  onSubmit: (values: LoginFormValues) => void | Promise<unknown>;
   onResetPassword: () => void;
 }
 
@@ -21,50 +24,65 @@ interface LoginFormProps {
 const LoginForm = ({ onSubmit, onResetPassword }: LoginFormProps) => {
   const { t } = useFormatter();
 
-  const validate = (values: LoginFormValues) => {
-    const errors: Partial<Record<keyof LoginFormValues, string>> = {};
-    const requiredFields: (keyof LoginFormValues)[] = ['username', 'password'];
-    requiredFields.forEach((field) => {
-      if (!values[field]) {
-        errors[field] = t('This field is required.');
-      }
-    });
-    return errors;
-  };
+  const schema = useMemo(() => zodImplement<LoginFormValues>().with({
+    login: z.string().min(1, { message: t('This field is required.') }),
+    password: z.string().min(1, { message: t('This field is required.') }),
+  }), [t]);
+
+  const methods = useForm<LoginFormValues>({
+    mode: 'onTouched',
+    resolver: zodResolver(schema),
+    defaultValues: {
+      login: '',
+      password: '',
+    },
+  });
+  const { handleSubmit, setError, formState: { isDirty, isSubmitting } } = methods;
+
+  // A refused login resolves with the API error bag, which names the login field `username`
+  const submit = (values: LoginFormValues) => Promise.resolve(onSubmit(values)).then((result) => {
+    if (!isReferentialError(result)) {
+      return;
+    }
+    const message = (result as Record<string, unknown>).username;
+    if (typeof message === 'string') {
+      setError('login', { message: t(message) });
+    }
+  });
 
   return (
-    <Form onSubmit={onSubmit} validate={validate}>
-      {({ handleSubmit, submitting, pristine }) => (
-        <form onSubmit={handleSubmit}>
-          <OldTextField
-            name="username"
-            type="text"
-            label={t('Login')}
-          />
-          <OldTextField
-            name="password"
-            type="password"
-            label={t('Password')}
-            style={{ marginTop: 16 }}
-          />
-          <Stack
-            direction="row"
-            sx={{
-              mt: 3,
-              alignItems: 'center',
-              justifyContent: 'space-between',
-            }}
-          >
-            <Button type="button" priority="tertiary" onClick={onResetPassword} style={{ marginLeft: -1 }}>
-              {t('I forgot my password')}
-            </Button>
-            <Button type="submit" disabled={pristine || submitting}>
-              {t('Sign in')}
-            </Button>
-          </Stack>
-        </form>
-      )}
-    </Form>
+    <FormProvider {...methods}>
+      <form noValidate onSubmit={handleSubmit(submit)}>
+        <TextFieldController
+          required
+          name="login"
+          type="text"
+          label={t('Login')}
+        />
+        <TextFieldController
+          required
+          name="password"
+          type="password"
+          label={t('Password')}
+          style={{ marginTop: 16 }}
+        />
+        <Stack
+          direction="row"
+          sx={{
+            mt: 3,
+            alignItems: 'center',
+            justifyContent: 'space-between',
+          }}
+        >
+          <Button type="button" priority="tertiary" onClick={onResetPassword} style={{ marginLeft: -1 }}>
+            {t('I forgot my password')}
+          </Button>
+          <Button type="submit" disabled={!isDirty || isSubmitting}>
+            {t('Sign in')}
+          </Button>
+        </Stack>
+      </form>
+    </FormProvider>
   );
 };
 
