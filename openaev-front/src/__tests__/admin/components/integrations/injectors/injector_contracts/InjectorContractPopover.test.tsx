@@ -7,8 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import InjectorContractPopover from '../../../../../../admin/components/integrations/injectors/injector_contracts/InjectorContractPopover';
 
-const { mockUpdateInjectorContract, mockDeleteInjectorContract, DOMAIN, ATTACK_PATTERN } = vi.hoisted(() => ({
+const { mockUpdateInjectorContract, mockDeleteInjectorContract, mockDirectFetchInjectorContract, DOMAIN, ATTACK_PATTERN } = vi.hoisted(() => ({
   mockUpdateInjectorContract: vi.fn(),
+  mockDirectFetchInjectorContract: vi.fn(),
   mockDeleteInjectorContract: vi.fn(),
   DOMAIN: {
     domain_id: 'domain-1',
@@ -26,8 +27,11 @@ const { mockUpdateInjectorContract, mockDeleteInjectorContract, DOMAIN, ATTACK_P
 vi.mock('../../../../../../actions/InjectorContracts.ts', () => ({
   updateInjectorContract: mockUpdateInjectorContract,
   deleteInjectorContract: mockDeleteInjectorContract,
+  directFetchInjectorContract: mockDirectFetchInjectorContract,
   updateInjectorContractMapping: vi.fn(),
 }));
+
+vi.mock('../../../../../../components/Loader', () => ({ default: () => <div data-testid="loader" /> }));
 
 vi.mock('../../../../../../components/i18n', () => ({ useFormatter: () => ({ t: (value: string) => value }) }));
 
@@ -90,6 +94,8 @@ describe('InjectorContractPopover', () => {
     mockUpdateInjectorContract.mockReturnValue(() => Promise.resolve({}));
     mockDeleteInjectorContract.mockReset();
     mockDeleteInjectorContract.mockReturnValue(() => Promise.resolve({}));
+    mockDirectFetchInjectorContract.mockReset();
+    mockDirectFetchInjectorContract.mockResolvedValue({ data: { injector_contract_execution_threshold_minutes: null } });
   });
 
   afterEach(() => {
@@ -159,7 +165,7 @@ describe('InjectorContractPopover', () => {
 
       // Act
       fireEvent.click(screen.getByRole('menuitem', { name: 'Update' }));
-      fireEvent.click(screen.getByRole('button', { name: 'submit custom form' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'submit custom form' }));
 
       // Assert
       await waitFor(() => expect(mockUpdateInjectorContract).toHaveBeenCalledWith('contract-1', expect.objectContaining({
@@ -175,10 +181,50 @@ describe('InjectorContractPopover', () => {
 
       // Act
       fireEvent.click(screen.getByRole('menuitem', { name: 'Update' }));
-      fireEvent.click(screen.getByRole('button', { name: 'submit custom form' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'submit custom form' }));
 
       // Assert
       await waitFor(() => expect(mockUpdateInjectorContract).toHaveBeenCalledWith('contract-1', expect.objectContaining({ contract_attack_patterns_ids: [ATTACK_PATTERN.attack_pattern_id] })));
+    });
+
+    it('given_custom_contract_stored_with_60_should_load_it_and_submit_60_unchanged', async () => {
+      // Arrange: the contracts search row carries no execution threshold, the contract by id does
+      mockDirectFetchInjectorContract.mockResolvedValue({ data: { injector_contract_execution_threshold_minutes: 60 } });
+      renderPopover(true);
+
+      // Act
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Update' }));
+      expect(screen.getByTestId('loader')).toBeTruthy();
+      fireEvent.click(await screen.findByRole('button', { name: 'submit custom form' }));
+
+      // Assert: the stored default is kept, never wiped to null
+      expect(mockDirectFetchInjectorContract).toHaveBeenCalledWith('contract-1');
+      await waitFor(() => expect(mockUpdateInjectorContract).toHaveBeenCalledWith('contract-1', expect.objectContaining({ contract_execution_threshold_minutes: 60 })));
+    });
+
+    it('given_custom_contract_with_no_default_should_submit_null', async () => {
+      // Arrange: beforeEach stores no default
+      renderPopover(true);
+
+      // Act
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Update' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'submit custom form' }));
+
+      // Assert
+      await waitFor(() => expect(mockUpdateInjectorContract).toHaveBeenCalledWith('contract-1', expect.objectContaining({ contract_execution_threshold_minutes: null })));
+    });
+
+    it('given_contract_load_failure_should_not_open_the_custom_form', async () => {
+      // Arrange: a form opened without the stored value would save it back as empty
+      mockDirectFetchInjectorContract.mockRejectedValue(new Error('not found'));
+      renderPopover(true);
+
+      // Act
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Update' }));
+
+      // Assert
+      await waitFor(() => expect(screen.queryByTestId('drawer')).toBeNull());
+      expect(mockUpdateInjectorContract).not.toHaveBeenCalled();
     });
   });
 });

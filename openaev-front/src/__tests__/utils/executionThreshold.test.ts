@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { isValidExecutionThresholdMinutes, parseExecutionThresholdMinutes } from '../../utils/executionThreshold';
+import {
+  executionThresholdFieldValue,
+  isValidExecutionThresholdMinutes,
+  parseExecutionThresholdMinutes,
+} from '../../utils/executionThreshold';
 
 describe('Execution threshold utils', () => {
   describe('Function: parseExecutionThresholdMinutes()', () => {
@@ -14,6 +18,17 @@ describe('Execution threshold utils', () => {
     it('given typed minutes, should return the number', () => {
       expect(parseExecutionThresholdMinutes('60')).toBe(60);
       expect(parseExecutionThresholdMinutes(1440)).toBe(1440);
+    });
+  });
+
+  describe('Function: executionThresholdFieldValue()', () => {
+    it('given no stored value, should return an empty field', () => {
+      expect(executionThresholdFieldValue(null)).toBe('');
+      expect(executionThresholdFieldValue(undefined)).toBe('');
+    });
+
+    it('given stored minutes, should return them', () => {
+      expect(executionThresholdFieldValue(60)).toBe(60);
     });
   });
 
