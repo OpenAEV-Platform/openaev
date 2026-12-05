@@ -66,14 +66,36 @@ To deploy the Injector, see [Deploy Injectors](deploy-injectors.md). Its paramet
       URL are dropped, and a target with a port keeps its own port. A manual target has no Asset, so its Findings
       carry no Asset.
 4. Set **TLS ports to check** (comma-separated, default `443`) and, if needed, **Timeout per handshake**.
-5. Optionally add the **Post-quantum ready** manual expectation.
-6. Launch the Inject.
+5. Optionally set **Scope domains** and **Out-of-scope hosts confirmed** (see [Scope guard](#scope-guard)).
+6. Optionally add the **Post-quantum ready** manual expectation.
+7. Launch the Inject.
 
 !!! example
 
     Target the Asset group of your public web servers with ports `443, 8443`. Each server that still negotiates
     `X25519` only gets a Finding "hybrid post-quantum key exchange X25519MLKEM768 not negotiated" on its Asset. After
     the fix, replay the same Inject: the Finding is not detected again.
+
+## Scope guard
+
+Two optional fields keep the Injector from probing hosts outside your perimeter:
+
+| Field | Description |
+|---|---|
+| **Scope domains** | Comma-separated domains. When set, only these domains and their subdomains are probed. Empty: every target is probed. |
+| **Out-of-scope hosts confirmed** | Comma-separated host names or IPs you confirmed: probed even outside the scope domains. |
+
+With scope domains set, an endpoint is probed only when its host is a scope domain or one of their subdomains, when
+the Asset it stands for has such a hostname (an Asset targeted by its IP), or when the host is listed among the
+confirmed out-of-scope hosts. A look-alike such as `example.com.evil.io` or `notexample.com` is not in scope of
+`example.com`. Every other endpoint is held back: it is never probed, it is named in the execution message
+(`N held back out of scope (not probed): host:port, ...`) and in `action_output` (`out_of_scope`), and the Inject ends
+`WARNING`. When every target is out of scope, nothing is probed and the Inject ends `ERROR`.
+
+The guard pairs with the [Censys Domain discovery](censys.md#domain-discovery) contract: the Assets it creates carry
+the tag `pqc-scope:in-scope` or `pqc-scope:to-confirm`. Target a dynamic Asset group on the first tag (plus the Assets
+you add by hand) and repeat the seed domain in **Scope domains**, so an Asset from another source or a mistagged one is
+still not probed outside the seed domain.
 
 ## Findings
 
@@ -99,7 +121,7 @@ A post-quantum ready endpoint is not a problem, so it never creates a Finding. I
 |---|---|---|---|
 | `findings` | vulnerability | Yes | One entry per problem: `asset_id`, `host`, `name` (the Finding line), `status` (its kind) and `details` (negotiated version and group, accepted versions). |
 | `pqc_ready_endpoints` | text | No | The endpoints that passed every check. |
-| `action_output` | action output | No | The full JSON report: per endpoint, the versions, group, cipher, chain and Finding lines, and `by_asset`, the inventory per Asset. |
+| `action_output` | action output | No | The full JSON report: per endpoint, the versions, group, cipher, chain and Finding lines, `by_asset`, the inventory per Asset, and `out_of_scope`, the endpoints held back by the [Scope guard](#scope-guard). |
 
 The `by_asset` object of the report lists, for each Asset ID (an empty key for manual targets), the endpoints that are
 ready, not ready and not checked:
@@ -133,4 +155,5 @@ none answered.
 
 - [Deploy Injectors](deploy-injectors.md) -- Deploy and configure external Injectors
 - [Injectors](injectors.md) -- Main types of Injectors
+- [Censys Injector](censys.md) -- Discover the hosts of a domain and create them as Assets
 - [TLS and post-quantum readiness Injector README](https://github.com/OpenAEV-Platform/injectors/tree/main/tls-pqc) -- Parameters and manual deployment
