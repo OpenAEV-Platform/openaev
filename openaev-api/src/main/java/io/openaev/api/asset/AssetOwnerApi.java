@@ -9,6 +9,7 @@ import io.openaev.aop.LogExecutionTime;
 import io.openaev.aop.RequirePreviewFeature;
 import io.openaev.api.asset.dto.AssetOwnerInput;
 import io.openaev.api.asset.dto.AssetOwnerOutput;
+import io.openaev.config.RequireTenantSelector;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.ResourceType;
@@ -81,7 +82,7 @@ public class AssetOwnerApi extends RestBehavior {
         @ApiResponse(responseCode = "404", description = "Asset or team not found")
       })
   public AssetOwnerOutput addAssetOwner(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable @NotBlank final String assetId,
       @Valid @RequestBody final AssetOwnerInput input) {
     return assetOwnerService.addOwner(assetId, input);
@@ -104,7 +105,7 @@ public class AssetOwnerApi extends RestBehavior {
         @ApiResponse(responseCode = "404", description = "Asset or owner not found")
       })
   public void deleteAssetOwner(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable @NotBlank final String assetId,
       @PathVariable @NotBlank final String ownerId) {
     assetOwnerService.deleteOwner(assetId, ownerId);
