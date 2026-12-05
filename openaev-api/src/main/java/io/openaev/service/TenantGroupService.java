@@ -230,7 +230,9 @@ public class TenantGroupService {
       throw new EntityNotFoundException("One or more Role not found in: " + uniqueRoleIds);
     }
     roles.forEach(role -> ReservedKeyValidator.validateRoleId(role.getId(), tenantId));
-    assertCanAssignInTenant(tenantId, capabilitiesOf(roles));
+    Set<Capability> touched = new HashSet<>(capabilitiesOfRolesOf(group));
+    touched.addAll(capabilitiesOf(roles));
+    assertCanAssignInTenant(tenantId, touched);
     group.setRoles(new ArrayList<>(roles));
     return groupRepository.save(group);
   }
@@ -462,6 +464,7 @@ public class TenantGroupService {
 
   public void delete(@NotBlank final String tenantId, @NotBlank final String groupId) {
     Group group = this.findByIdAndTenantForWrite(groupId, tenantId);
+    assertCanAssignInTenant(tenantId, capabilitiesOfRolesOf(group));
     List<String> members = group.getUsers().stream().map(User::getId).toList();
     publishAccessRevoked(tenantId, group.getGrants(), new LinkedHashSet<>(members));
     // User.groups is EAGER, so loading group.getUsers() above already pulled each member's own

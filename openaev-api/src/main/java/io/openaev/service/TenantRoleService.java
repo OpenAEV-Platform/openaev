@@ -144,8 +144,11 @@ public class TenantRoleService {
       @NotBlank final String roleDescription,
       @NotNull final Set<Capability> capabilities) {
     Set<Capability> scopedCapabilities = Capability.filterForTenantRole(capabilities);
-    assertCanAssignInTenant(tenantId, scopedCapabilities);
+    Role current = loadInTenants(roleId, List.of(tenantId));
     ReservedKeyValidator.validateRoleId(roleId, tenantId);
+    Set<Capability> touched = new HashSet<>(storedCapabilitiesOf(current));
+    touched.addAll(Capability.resolveWithParents(scopedCapabilities));
+    assertCanAssignInTenant(tenantId, touched);
     return updateRoleInternal(roleId, roleName, roleDescription, scopedCapabilities, tenantId);
   }
 
@@ -181,8 +184,24 @@ public class TenantRoleService {
   public void delete(@NotBlank final String tenantId, @NotBlank final String roleId) {
     Role role = loadInTenants(roleId, List.of(tenantId));
     ReservedKeyValidator.validateRoleId(role.getId(), tenantId);
+    assertCanAssignInTenant(tenantId, storedCapabilitiesOf(role));
+    deleteInternal(tenantId, roleId);
+  }
+
+  /**
+   * Internal method for system callers with no user; never call from a request path, the caller
+   * must already be authorised.
+   */
+  public void deleteInternal(@NotBlank final String tenantId, @NotBlank final String roleId) {
+    Role role = loadInTenants(roleId, List.of(tenantId));
+    ReservedKeyValidator.validateRoleId(role.getId(), tenantId);
     groupRepository.findAllByRoles(role).forEach(group -> group.getRoles().remove(role));
     roleRepository.delete(role);
+  }
+
+  /** The tenant-scoped capabilities a role stores, platform-only ones left out. */
+  private static Set<Capability> storedCapabilitiesOf(Role role) {
+    return Capability.filterForTenantRole(role.getCapabilities());
   }
 
   private List<Role> oldestFirst(String tenantId, String name) {
