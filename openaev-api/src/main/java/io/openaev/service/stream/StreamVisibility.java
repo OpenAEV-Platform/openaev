@@ -4,14 +4,17 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
+import io.openaev.config.MarkedTable;
 import io.openaev.context.MarkingCtx;
 import io.openaev.database.model.ExecutionStatus;
+import io.openaev.database.model.ExecutionTrace;
 import io.openaev.database.model.ExecutionTraceAction;
 import io.openaev.database.model.ExecutionTraceStatus;
 import io.openaev.service.stream.StreamMarkingRules.EmbeddedRule;
 import io.openaev.service.stream.StreamMarkingRules.EntityRule;
 import io.openaev.service.stream.StreamMarkingRules.ListingRule;
 import io.openaev.service.stream.StreamMarkingRules.RowRule;
+import io.openaev.utils.ExecutionTraceUtils;
 import io.openaev.utils.InjectStatusUtils;
 import jakarta.annotation.Nullable;
 import java.util.ArrayList;
@@ -33,7 +36,7 @@ public final class StreamVisibility {
 
   /** An event the marking rules do not apply to: sent to every reader as it is. */
   public static final StreamVisibility UNFILTERED =
-      new StreamVisibility(null, null, null, null, null);
+      new StreamVisibility(null, null, null, null, null, false);
 
   /** Stands for markings that could not be read: no clearance but the unrestricted one holds it. */
   private static final Set<String> UNRESOLVED = Set.of("unresolved-marking");
@@ -43,25 +46,30 @@ public final class StreamVisibility {
   private final ObjectNode payload;
   private final Map<String, Map<String, Set<String>>> markingsByTable;
 
-  /** The expected agent count of an inject's status: never serialized, so never sent. */
+  /** The expected target count of an inject's status: never serialized, so never sent. */
   private final Integer expectedAgentCount;
+
+  /** Whether the inject is dispatched to agents rather than to an injector. */
+  private final boolean throughAgents;
 
   StreamVisibility(
       StreamMarkingRules rules,
       EntityRule rule,
       ObjectNode payload,
       Map<String, Map<String, Set<String>>> markingsByTable,
-      @Nullable Integer expectedAgentCount) {
+      @Nullable Integer expectedAgentCount,
+      boolean throughAgents) {
     this.rules = rules;
     this.rule = rule;
     this.payload = payload;
     this.markingsByTable = markingsByTable;
     this.expectedAgentCount = expectedAgentCount;
+    this.throughAgents = throughAgents;
   }
 
   /** An event whose visibility could not be computed: sent only to unrestricted readers. */
   public static StreamVisibility unresolved() {
-    return new StreamVisibility(null, null, null, Map.of(), null);
+    return new StreamVisibility(null, null, null, Map.of(), null, false);
   }
 
   public boolean isUnfiltered() {
@@ -122,8 +130,9 @@ public final class StreamVisibility {
    * InjectStatusUtils#visibleStatus}): recomputed once the traces are pruned, against the persisted
    * expected agent count, as the REST path does. Not the agents of the payload's COMPLETE traces:
    * deleting an agent deletes its traces, and a count read from them would drop with it, showing a
-   * reader the stored verdict that includes the deleted agent's outcome. No-op on a payload that is
-   * not an inject.
+   * reader the stored verdict that includes the deleted agent's outcome. The global traces are kept
+   * only for a reader who gets them ({@link InjectStatusUtils#showsGlobalTraces}), as on the REST
+   * path. No-op on a payload that is not an inject.
    */
   private void showVisibleInjectStatus(ObjectNode filtered) {
     if (!(filtered.get("inject_status") instanceof ObjectNode status)
@@ -131,10 +140,16 @@ public final class StreamVisibility {
       return;
     }
     ExecutionStatus stored = ExecutionStatus.fromName(status.get("status_name").asText());
-    status.put(
-        "status_name",
-        InjectStatusUtils.visibleStatus(stored, expectedAgentCount, completeTraces(filtered))
-            .name());
+    List<InjectStatusUtils.CompleteTrace> visibleCompleteTraces = completeTraces(filtered);
+    ExecutionStatus visible =
+        InjectStatusUtils.visibleStatus(
+            stored, expectedAgentCount, throughAgents, visibleCompleteTraces);
+    status.put("status_name", visible.name());
+    if (!InjectStatusUtils.showsGlobalTraces(
+            visible, expectedAgentCount, throughAgents, visibleCompleteTraces)
+        && status.get("status_traces") instanceof ArrayNode traces) {
+      ExecutionTraceUtils.removeGlobalTraces(traces);
+    }
   }
 
   private static List<InjectStatusUtils.CompleteTrace> completeTraces(JsonNode injectPayload) {
@@ -148,10 +163,17 @@ public final class StreamVisibility {
                       .name()
                       .equals(trace.path("execution_action").asText())
                   && trace.hasNonNull("execution_status")) {
+                List<String> identifiers = new ArrayList<>();
+                trace
+                    .path("execution_context_identifiers")
+                    .forEach(identifier -> identifiers.add(identifier.asText()));
                 traces.add(
                     new InjectStatusUtils.CompleteTrace(
                         ExecutionTraceStatus.fromName(trace.get("execution_status").asText()),
-                        trace.hasNonNull("agent") ? trace.get("agent").asText() : null));
+                        trace.hasNonNull("agent") ? trace.get("agent").asText() : null,
+                        identifiers,
+                        ExecutionTrace.SENT_TO_INJECTOR_MESSAGE.equals(
+                            trace.path("execution_message").asText())));
               }
             });
     return traces;
@@ -174,7 +196,17 @@ public final class StreamVisibility {
   }
 
   private static void collect(RowRule row, JsonNode node, Map<String, Set<String>> ids) {
-    if (row == null || row.parentProperty() == null) {
+    if (row == null) {
+      return;
+    }
+    if (row.namedAssetsProperty() != null) {
+      node.path(row.namedAssetsProperty())
+          .forEach(
+              id ->
+                  ids.computeIfAbsent(MarkedTable.NAMED_ASSETS_TABLE, t -> new HashSet<>())
+                      .add(id.asText()));
+    }
+    if (row.parentProperty() == null) {
       return;
     }
     JsonNode parent = node.path(row.parentProperty());
@@ -187,6 +219,31 @@ public final class StreamVisibility {
   }
 
   private boolean rowVisible(RowRule row, JsonNode node, MarkingCtx clearance) {
+    return ownRowVisible(row, node, clearance) && namedAssetsVisible(row, node, clearance);
+  }
+
+  /**
+   * Like the SQL: an id found among the assets must be visible, any other (a user, a team, an asset
+   * deleted since) changes nothing. Assets not read at all fail closed.
+   */
+  private boolean namedAssetsVisible(RowRule row, JsonNode node, MarkingCtx clearance) {
+    if (row == null || row.namedAssetsProperty() == null) {
+      return true;
+    }
+    JsonNode named = node.path(row.namedAssetsProperty());
+    if (named.isEmpty()) {
+      return true;
+    }
+    Map<String, Set<String>> assets = markingsByTable.get(MarkedTable.NAMED_ASSETS_TABLE);
+    if (assets == null) {
+      return false;
+    }
+    return StreamSupport.stream(named.spliterator(), false)
+        .map(id -> assets.get(id.asText()))
+        .allMatch(markings -> markings == null || allows(clearance, markings));
+  }
+
+  private boolean ownRowVisible(RowRule row, JsonNode node, MarkingCtx clearance) {
     if (row == null) {
       return true;
     }

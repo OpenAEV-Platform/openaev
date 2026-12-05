@@ -1,5 +1,7 @@
 package io.openaev.utils;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import io.openaev.database.model.*;
 import io.openaev.rest.inject.form.InjectExecutionAction;
 import java.util.List;
@@ -60,6 +62,19 @@ public class ExecutionTraceUtils {
   }
 
   // -- QUERY --
+
+  /** Removes, from serialized traces, the ones {@link ExecutionTrace#isGlobal} accepts. */
+  public static void removeGlobalTraces(ArrayNode traces) {
+    for (int i = traces.size() - 1; i >= 0; i--) {
+      if (isGlobal(traces.get(i))) {
+        traces.remove(i);
+      }
+    }
+  }
+
+  private static boolean isGlobal(JsonNode trace) {
+    return !trace.hasNonNull("agent") && trace.path("execution_context_identifiers").isEmpty();
+  }
 
   /** Returns the COMPLETE traces, which close the execution of an agent or of the inject. */
   public static Stream<ExecutionTrace> completeTraces(List<ExecutionTrace> traces) {

@@ -33,6 +33,7 @@ import io.openaev.database.model.Finding;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectStatus;
 import io.openaev.database.model.Injector;
+import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.ManualInjectExpectation;
 import io.openaev.database.model.PreventionInjectExpectation;
 import io.openaev.database.model.SecurityPlatform;
@@ -42,6 +43,7 @@ import io.openaev.utils.fixtures.AssetGroupFixture;
 import io.openaev.utils.fixtures.CollectorFixture;
 import io.openaev.utils.fixtures.FindingFixture;
 import io.openaev.utils.fixtures.InjectFixture;
+import io.openaev.utils.fixtures.InjectorContractFixture;
 import io.openaev.utils.fixtures.InjectorFixture;
 import io.openaev.utils.fixtures.ScenarioFixture;
 import io.openaev.utils.fixtures.SecurityPlatformFixture;
@@ -243,6 +245,24 @@ class StreamVisibilityServiceTest {
     }
 
     @Test
+    @DisplayName("a trace is hidden with an asset it names, not with the ids of other rows")
+    void given_traceNamingAssets_should_followTheNamedAssets() {
+      // Act
+      StreamVisibility namingRed = visibilityOf(namingTrace("trace-r", "r"));
+      StreamVisibility namingUser = visibilityOf(namingTrace("trace-user", "user-id"));
+      StreamVisibility unread =
+          service.visibilityOf(
+              new BaseEvent(DATA_UPDATE, namingTrace("trace-g", "g"), mapper), null);
+
+      // Assert
+      assertThat(namingRed.visibleUnder(AMBER)).isFalse();
+      assertThat(namingRed.visibleUnder(RED)).isTrue();
+      assertThat(namingUser.visibleUnder(AMBER)).isTrue();
+      assertThat(unread.visibleUnder(RED)).isFalse();
+      assertThat(unread.visibleUnder(MarkingCtx.all())).isTrue();
+    }
+
+    @Test
     @DisplayName("with no tenant to read in, a row reaches only unrestricted readers")
     void given_noTenant_should_failClosed() {
       // Act
@@ -410,7 +430,7 @@ class StreamVisibilityServiceTest {
               completeTrace("trace-on-g", agentOn("agent-on-g", green), ExecutionTraceStatus.ERROR),
               completeTrace(
                   "trace-on-r", agentOn("agent-on-r", red), ExecutionTraceStatus.EXECUTED)));
-      Inject inject = InjectFixture.getDefaultInject();
+      Inject inject = injectThroughAgents();
       inject.setId("inject-id");
       inject.setAssets(List.of(green, red));
       inject.setStatus(status);
@@ -441,7 +461,7 @@ class StreamVisibilityServiceTest {
                   "trace-on-r", agentOn("agent-on-r", red), ExecutionTraceStatus.EXECUTED),
               completeTrace(
                   "trace-on-r2", agentOn("agent-on-r2", red), ExecutionTraceStatus.EXECUTED)));
-      Inject inject = InjectFixture.getDefaultInject();
+      Inject inject = injectThroughAgents();
       inject.setId("inject-id");
       inject.setAssets(List.of(red));
       inject.setStatus(status);
@@ -471,7 +491,7 @@ class StreamVisibilityServiceTest {
           List.of(
               completeTrace(
                   "trace-on-g", agentOn("agent-on-g", green), ExecutionTraceStatus.ERROR)));
-      Inject inject = InjectFixture.getDefaultInject();
+      Inject inject = injectThroughAgents();
       inject.setId("inject-id");
       inject.setAssets(List.of(green));
       inject.setStatus(status);
@@ -498,7 +518,7 @@ class StreamVisibilityServiceTest {
       status.setName(ExecutionStatus.EXECUTED);
       status.setExpectedAgentCount(1);
       status.setTraces(List.of());
-      Inject inject = InjectFixture.getDefaultInject();
+      Inject inject = injectThroughAgents();
       inject.setId("inject-id");
       inject.setAssets(List.of(green));
       inject.setStatus(status);
@@ -510,6 +530,113 @@ class StreamVisibilityServiceTest {
       assertThat(visibility.payloadFor(AMBER).at("/inject_status/status_name").asText())
           .isEqualTo("NOT_VISIBLE");
     }
+  }
+
+  @Nested
+  @DisplayName("An inject dispatched to an injector")
+  class InjectorTargets {
+
+    @Test
+    @DisplayName(
+        "each reader keeps the traces of the targets they see; NOT_VISIBLE and no global trace if"
+            + " not all")
+    void given_injectorScanOfAHiddenAsset_should_hideItsTracesAndVerdict() {
+      // Arrange: the injector scanned GREEN and RED, and reported one verdict for both
+      ExecutionTrace verdict = new ExecutionTrace();
+      verdict.setId("trace-global");
+      verdict.setAction(ExecutionTraceAction.COMPLETE);
+      verdict.setStatus(ExecutionTraceStatus.EXECUTED);
+      InjectStatus status = new InjectStatus();
+      status.setId("status-id");
+      status.setName(ExecutionStatus.EXECUTED);
+      status.setExpectedAgentCount(2);
+      status.setTraces(
+          List.of(
+              verdict,
+              sentToInjector("sent-to-g", "g"),
+              sentToInjector("sent-to-r", "r"),
+              namingTrace("scan-of-r", "r")));
+      Inject inject = InjectFixture.getDefaultInject();
+      inject.setInjectorContract(InjectorContractFixture.createDefaultInjectorContract());
+      inject.setId("inject-id");
+      inject.setAssets(List.of(endpoint("g"), endpoint("r")));
+      inject.setStatus(status);
+
+      // Act
+      StreamVisibility visibility = visibilityOf(inject);
+
+      // Assert
+      JsonNode amber = visibility.payloadFor(AMBER);
+      assertThat(idsAt(amber, "inject_status.status_traces", "execution_trace_id"))
+          .containsExactly("sent-to-g");
+      assertThat(amber.at("/inject_status/status_name").asText()).isEqualTo("NOT_VISIBLE");
+      JsonNode redPayload = visibility.payloadFor(RED);
+      assertThat(idsAt(redPayload, "inject_status.status_traces", "execution_trace_id"))
+          .containsExactly("trace-global", "sent-to-g", "sent-to-r", "scan-of-r");
+      assertThat(redPayload.at("/inject_status/status_name").asText()).isEqualTo("EXECUTED");
+    }
+
+    @Test
+    @DisplayName("a reader who misses a target gets no global trace while the injector runs")
+    void given_injectorRunningOnAHiddenAsset_should_hideItsOutputSoFar() {
+      // Arrange: the injector reported the resolved targets, its verdict is not in yet
+      ExecutionTrace resolvedTargets = new ExecutionTrace();
+      resolvedTargets.setId("trace-global");
+      resolvedTargets.setAction(ExecutionTraceAction.EXECUTION);
+      resolvedTargets.setStatus(ExecutionTraceStatus.INFO);
+      InjectStatus status = new InjectStatus();
+      status.setId("status-id");
+      status.setName(ExecutionStatus.PENDING);
+      status.setExpectedAgentCount(2);
+      status.setTraces(
+          List.of(
+              resolvedTargets, sentToInjector("sent-to-g", "g"), sentToInjector("sent-to-r", "r")));
+      Inject inject = InjectFixture.getDefaultInject();
+      inject.setInjectorContract(InjectorContractFixture.createDefaultInjectorContract());
+      inject.setId("inject-id");
+      inject.setAssets(List.of(endpoint("g"), endpoint("r")));
+      inject.setStatus(status);
+
+      // Act
+      StreamVisibility visibility = visibilityOf(inject);
+
+      // Assert
+      JsonNode amber = visibility.payloadFor(AMBER);
+      assertThat(idsAt(amber, "inject_status.status_traces", "execution_trace_id"))
+          .containsExactly("sent-to-g");
+      assertThat(amber.at("/inject_status/status_name").asText()).isEqualTo("PENDING");
+      assertThat(
+              idsAt(
+                  visibility.payloadFor(RED), "inject_status.status_traces", "execution_trace_id"))
+          .containsExactly("trace-global", "sent-to-g", "sent-to-r");
+    }
+
+    private static ExecutionTrace sentToInjector(String id, String assetId) {
+      ExecutionTrace trace = namingTrace(id, assetId);
+      trace.setAction(ExecutionTraceAction.COMPLETE);
+      trace.setStatus(ExecutionTraceStatus.INFO);
+      trace.setMessage(ExecutionTrace.SENT_TO_INJECTOR_MESSAGE);
+      return trace;
+    }
+  }
+
+  /** A trace with no agent naming one row, as an injector's per-target result or an email's. */
+  private static ExecutionTrace namingTrace(String id, String namedId) {
+    ExecutionTrace trace = new ExecutionTrace();
+    trace.setId(id);
+    trace.setAction(ExecutionTraceAction.EXECUTION);
+    trace.setStatus(ExecutionTraceStatus.INFO);
+    trace.setIdentifiers(new String[] {namedId});
+    return trace;
+  }
+
+  /** An inject whose contract dispatches it to agents. */
+  private static Inject injectThroughAgents() {
+    InjectorContract contract = InjectorContractFixture.createDefaultInjectorContract();
+    contract.setNeedsExecutor(true);
+    Inject inject = InjectFixture.getDefaultInject();
+    inject.setInjectorContract(contract);
+    return inject;
   }
 
   private static ExecutionTrace completeTrace(String id, Agent agent, ExecutionTraceStatus status) {

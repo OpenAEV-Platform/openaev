@@ -4852,9 +4852,9 @@ class TenantActiveTableAccessArchTest {
               // Autonomous attack path step narrative, reading inside the scoped transaction the
               // autonomous run's own TxCtx-carrying entrypoint opened:
               AutonomousRunService.class,
-              // injectorCommandLine (executionDetail's private helper) takes the method reference
-              // to reconstruct a network injector's command line, inside the read transaction of
-              // AttackPathApi#executionDetail, which carries TxCtx:
+              // injectorCommandLine (executionDetail's private helper) reads the traces of the
+              // status executionDetail loaded to reconstruct a network injector's command line,
+              // inside the read transaction of AttackPathApi#executionDetail, which carries TxCtx:
               AttackPathGraphService.class,
               // hasOnlyValidTraces takes the method reference to refuse an agent with an
               // error/inactive trace. Reached only from InjectExpectationService

@@ -101,7 +101,7 @@ const injectStatusTooltipMap: Record<string, string> = {
   QUEUING: 'The inject is queued and waiting to be dispatched. Execution will begin based on scheduling order.',
   EXECUTING: 'The inject is currently being executed across target.',
   PENDING: 'The inject has been scheduled but execution has not started yet. The platform is waiting for the execution window or for agent availability before dispatching.',
-  NOT_VISIBLE: 'No target of this inject is visible to you: your marking clearance does not cover them, or they were deleted.',
+  NOT_VISIBLE: 'A target of this inject is not visible to you: your marking clearance does not cover it.',
 };
 
 export const getInjectStatusTooltip = (status: string): string => {
