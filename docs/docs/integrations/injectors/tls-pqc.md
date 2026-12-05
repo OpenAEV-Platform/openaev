@@ -67,14 +67,30 @@ To deploy the Injector, see [Deploy Injectors](deploy-injectors.md). Its paramet
       carry no Asset.
 4. Set **TLS ports to check** (comma-separated, default `443`) and, if needed, **Timeout per handshake**.
 5. Optionally set **Scope domains** and **Out-of-scope hosts confirmed** (see [Scope guard](#scope-guard)).
-6. Optionally add the **Post-quantum ready** manual expectation.
+6. Keep the **Post-quantum ready** expectation, selected by default: a vulnerability expectation scored per target
+   (see [Verdict](#verdict)).
 7. Launch the Inject.
 
 !!! example
 
     Target the Asset group of your public web servers with ports `443, 8443`. Each server that still negotiates
-    `X25519` only gets a Finding "hybrid post-quantum key exchange X25519MLKEM768 not negotiated" on its Asset. After
-    the fix, replay the same Inject: the Finding is not detected again.
+    `X25519` only gets a high Finding `TLS-PQC-CLASSICAL-KEY-EXCHANGE` on its Asset and fails its expectation. After
+    the fix, replay the same Inject: the Finding is not detected again and the expectation succeeds.
+
+## Verdict
+
+A weak TLS posture is a vulnerability proven by a probe, so each target Asset is scored with a vulnerability
+expectation (success means not vulnerable), never a manual one:
+
+- **Vulnerable:** the key exchange is classical only (no hybrid `X25519MLKEM768`, exposed to harvest now, decrypt
+  later), or a protocol older than TLS 1.2 is accepted. Each is a **high** Finding, sent in the `exposures` output.
+- **Not vulnerable:** the hybrid key exchange is negotiated and only TLS 1.2 or later is accepted.
+- Certificate Findings (a key below the RSA 3072 transition floor, a CA on ECDSA P-256) and TLS 1.3 missing are
+  **medium** Findings: migration debt, they never fail the expectation.
+- An endpoint whose handshake failed, or that the scan time limit left unchecked, gets no verdict.
+
+Each Asset gets its own execution trace, naming the verdict and, per endpoint, the negotiated protocol, the key
+exchange group and the certificate chain keys.
 
 ## Scope guard
 
@@ -105,8 +121,8 @@ a replay matches the same Finding. Its kind is shown in brackets.
 
 | Kind | Finding line | Meaning |
 |---|---|---|
-| no hybrid key exchange | `<host>:<port>: hybrid post-quantum key exchange X25519MLKEM768 not negotiated (group <group>): traffic is exposed to harvest now, decrypt later` | The server negotiated a classical group only. Recorded traffic can be decrypted by a future quantum computer. |
-| legacy protocol | `<host>:<port>: legacy protocol TLSv1.0 accepted` (or TLSv1.1) | The server still accepts a deprecated protocol version. |
+| no hybrid key exchange | `TLS-PQC-CLASSICAL-KEY-EXCHANGE` (high, `exposures` output) | The server negotiated a classical group only. Recorded traffic can be decrypted by a future quantum computer. Fails the expectation. |
+| legacy protocol | `TLS-PQC-LEGACY-PROTOCOL` (high, `exposures` output) | The server still accepts TLS 1.0 or 1.1. Fails the expectation. |
 | no TLS 1.3 | `<host>:<port>: TLS 1.3 not supported` | The hybrid key exchange needs TLS 1.3. |
 | CA on P-256 | `<host>:<port>: CA certificate '<subject>' uses an ECDSA P-256 key, distrusted by Chrome from 15 March 2027` | A CA certificate of the chain will no longer be trusted by Chrome. |
 | key below transition floor | `<host>:<port>: certificate '<subject>' key <algorithm> <bits> bits is below the <floor> transition floor` | A classical key below RSA 3072 or P-384, the interim floor before post-quantum certificates. |
@@ -120,12 +136,13 @@ A post-quantum ready endpoint is not a problem, so it never creates a Finding. I
 
 | Output | Type | Finding | Content |
 |---|---|---|---|
-| `findings` | vulnerability | Yes | One entry per problem: `asset_id`, `host`, `name` (the Finding line), `status` (its kind) and `details` (negotiated version and group, accepted versions). |
+| `findings` | vulnerability | Yes | One entry per medium problem: `asset_id`, `host`, `name` (the Finding line), `status` (its kind), `severity` (`medium`) and `details` (negotiated version and group, accepted versions). |
+| `exposures` | cve | Yes | One high entry per endpoint and exposure: `id` (`TLS-PQC-CLASSICAL-KEY-EXCHANGE` or `TLS-PQC-LEGACY-PROTOCOL`), `host`, `severity`, `asset_id`. It fails the vulnerability expectation of its Asset. |
 | `pqc_ready_endpoints` | text | No | The endpoints that passed every check. |
 | `action_output` | action output | No | The full JSON report: per endpoint, the versions, group, cipher, chain and Finding lines, `by_asset`, the inventory per Asset, and `out_of_scope`, the endpoints held back by the [Scope guard](#scope-guard). |
 
 The `by_asset` object of the report lists, for each Asset ID (an empty key for manual targets), the endpoints that are
-ready, not ready and not checked:
+ready, not ready, not checked, vulnerable and unreachable, with a detail line per endpoint:
 
 ```json
 {
@@ -133,7 +150,10 @@ ready, not ready and not checked:
     "<asset_id>": {
       "ready": ["www.example.com:443"],
       "not_ready": ["mail.example.com:443"],
-      "not_checked": []
+      "not_checked": [],
+      "vulnerable": ["mail.example.com:443"],
+      "unreachable": [],
+      "details": ["www.example.com:443 TLSv1.3, group X25519MLKEM768, chain RSA 2048, RSA 2048"]
     }
   }
 }
