@@ -13,8 +13,7 @@ import org.springframework.stereotype.Component;
  * instance clears the relation. A rerun changes nothing.
  */
 @Component
-public class V6_20261205150000000__Link_collectors_to_connector_instance
-    extends BaseJavaMigration {
+public class V6_20261205150000000__Link_collectors_to_connector_instance extends BaseJavaMigration {
 
   @Override
   public void migrate(Context context) throws Exception {
