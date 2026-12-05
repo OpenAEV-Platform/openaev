@@ -80,7 +80,7 @@ public class EndpointService implements AuditLoggedService {
    * High 32 bits of the endpoint creation advisory-lock key, so it never collides with another
    * advisory lock of the platform ("EP" = endpoint).
    */
-  static final long CREATION_LOCK_NAMESPACE = 0x4550_0001L;
+  public static final long CREATION_LOCK_NAMESPACE = 0x4550_0001L;
 
   public static final String OPENAEV_INSTALL_DIR_WINDOWS_SERVICE =
       "C:\\Program Files (x86)\\Filigran\\OAEV Agent";
@@ -1336,7 +1336,7 @@ public class EndpointService implements AuditLoggedService {
    * a hostname it is the external reference. A hash collision only serialises two unrelated
    * creations.
    */
-  static long creationLockKey(final String tenantId, final EndpointInput input) {
+  public static long creationLockKey(final String tenantId, final EndpointInput input) {
     String host =
         StringUtils.isNotBlank(input.getHostname())
             ? "host:" + input.getHostname().trim().toLowerCase(Locale.ROOT)
