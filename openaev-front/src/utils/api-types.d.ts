@@ -7309,6 +7309,13 @@ export interface Inject {
   inject_description?: string;
   inject_documents?: string[];
   inject_enabled?: boolean;
+  /**
+   * Execution threshold of this inject in minutes (1 to 1440). Null uses the injector contract's default, then the platform setting
+   * @format int32
+   * @min 1
+   * @max 1440
+   */
+  inject_execution_threshold_minutes?: number;
   inject_exercise?: string;
   inject_expectations?: string[];
   inject_expectations_drift_dismissed?: boolean;
@@ -7767,6 +7774,12 @@ export interface InjectInput {
   inject_description?: string;
   inject_documents?: InjectDocumentInput[];
   inject_enabled?: boolean;
+  /**
+   * @format int32
+   * @min 1
+   * @max 1440
+   */
+  inject_execution_threshold_minutes?: number;
   inject_injector?: string;
   inject_injector_contract?: string;
   inject_secret_references?: string[];
@@ -8121,6 +8134,13 @@ export interface InjectorContract {
   injector_contract_created_at: string;
   injector_contract_custom?: boolean;
   injector_contract_domains?: string[];
+  /**
+   * Default execution threshold in minutes (1 to 1440) of the injects of this contract. Null uses the platform setting
+   * @format int32
+   * @min 1
+   * @max 1440
+   */
+  injector_contract_execution_threshold_minutes?: number;
   injector_contract_external_id?: string | null;
   /** @minLength 1 */
   injector_contract_id: string;
@@ -8188,6 +8208,12 @@ export interface InjectorContractAddInput {
   contract_content: string;
   /** @uniqueItems true */
   contract_domains: InjectorContractDomainDTO[];
+  /**
+   * @format int32
+   * @min 1
+   * @max 1440
+   */
+  contract_execution_threshold_minutes?: number;
   /** @minLength 1 */
   contract_id: string;
   contract_labels?: Record<string, string>;
@@ -8322,6 +8348,12 @@ export interface InjectorContractInput {
   contract_content: string;
   /** @uniqueItems true */
   contract_domains?: InjectorContractDomainDTO[];
+  /**
+   * @format int32
+   * @min 1
+   * @max 1440
+   */
+  contract_execution_threshold_minutes?: number;
   /** @minLength 1 */
   contract_id: string;
   contract_labels?: Record<string, string>;
@@ -8401,6 +8433,12 @@ export interface InjectorContractUpdateInput {
   contract_content: string;
   /** @uniqueItems true */
   contract_domains?: InjectorContractDomainDTO[];
+  /**
+   * @format int32
+   * @min 1
+   * @max 1440
+   */
+  contract_execution_threshold_minutes?: number;
   contract_labels?: Record<string, string>;
   contract_manual?: boolean;
   contract_platforms?: string[];

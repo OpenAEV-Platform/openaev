@@ -22,6 +22,7 @@ import io.openaev.service.SecurityCoverageSendJobService;
 import io.openaev.service.chaining.WorkflowService;
 import io.openaev.service.settings.InjectExecutionThresholdService;
 import io.openaev.utils.ExecutionTraceUtils;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -205,7 +206,9 @@ public class InjectsFinalizationJob implements Job {
     // and the finalization would see an agentless inject where there are agents.
     //
     // The threshold is a platform setting an administrator changes at runtime: it is read once per
-    // run (no restart), and the same value selects the injects and names the timeout traces.
+    // run (no restart). An inject may override it, or inherit its injector contract's default: the
+    // sweep returns those injects early and each one is kept only past its own effective threshold,
+    // which also names its timeout traces.
     int thresholdMinutes = injectExecutionThresholdService.thresholdMinutes();
     Map<String, List<String>> pendingIdsByTenant =
         tenantScopedJobRunner.supplyAcrossTenants(
@@ -218,9 +221,27 @@ public class InjectsFinalizationJob implements Job {
             tenantScopedJobRunner.runInTenant(
                 tenantId,
                 () ->
-                    injectRepository
-                        .findAllById(injectIds)
-                        .forEach(inject -> finalizePendingInject(inject, thresholdMinutes))));
+                    injectRepository.findAllById(injectIds).stream()
+                        .filter(inject -> isPastEffectiveThreshold(inject, thresholdMinutes, now()))
+                        .forEach(
+                            inject ->
+                                finalizePendingInject(
+                                    inject,
+                                    inject.effectiveExecutionThresholdMinutes(thresholdMinutes)))));
+  }
+
+  /**
+   * Whether a pending inject was sent longer ago than its effective threshold: its own override,
+   * else its injector contract's default, else the platform value.
+   */
+  @VisibleForTesting
+  static boolean isPastEffectiveThreshold(Inject inject, int platformMinutes, Instant now) {
+    Instant sentAt = inject.getStatus().map(InjectStatus::getTrackingSentDate).orElse(null);
+    if (sentAt == null) {
+      return false;
+    }
+    int effectiveMinutes = inject.effectiveExecutionThresholdMinutes(platformMinutes);
+    return sentAt.isBefore(now.minus(Duration.ofMinutes(effectiveMinutes)));
   }
 
   private static Map<String, List<String>> idsByTenant(List<? extends TenantBase> rows) {
