@@ -5,7 +5,9 @@ import {
   clearedPadding,
   cornerCardSide,
   FIT_CLEARANCE_MARGIN,
+  fitFloor,
   type FitPadding,
+  fittingZoom,
   NO_CLEARANCE,
 } from '../../../../admin/components/graph/graph-fit';
 
@@ -42,6 +44,52 @@ describe('clearedPadding', () => {
       bottom: '15%',
       left: `${100 + FIT_CLEARANCE_MARGIN}px`,
     });
+  });
+});
+
+describe('fittingZoom and fitFloor', () => {
+  const canvas = {
+    width: 1178,
+    height: 714,
+  };
+  const padding: FitPadding = {
+    top: '80px',
+    right: '333px',
+    bottom: '10%',
+    left: '10%',
+  };
+
+  it('gives the zoom at which the graph fills the room the padding leaves', () => {
+    // 1178 - 117.8 - 333 = 727.2 px wide; 714 - 80 - 71.4 = 562.6 px high.
+    expect(fittingZoom({
+      width: 1784,
+      height: 120,
+    }, canvas, padding)).toBeCloseTo(727.2 / 1784, 5);
+  });
+
+  it('keeps the host floor when the graph fits above it', () => {
+    expect(fitFloor(0.75, 1.1)).toBe(0.75);
+    expect(fitFloor(undefined, 0.3)).toBeUndefined();
+  });
+
+  it('lowers the floor to the fitting zoom so no node is left out of view (1080 px landing story)', () => {
+    // UX round 1 A1 of #10302: the story fitted at its 0.75 floor ran past both sides of the card.
+    const fitting = fittingZoom({
+      width: 1784,
+      height: 120,
+    }, canvas, padding);
+    expect(fitFloor(0.75, fitting)).toBe(fitting);
+    expect(fitFloor(0.75, 0.01)).toBe(0.1);
+  });
+
+  it('answers null before the canvas is measured', () => {
+    expect(fittingZoom({
+      width: 100,
+      height: 100,
+    }, {
+      width: 0,
+      height: 0,
+    }, 0.15)).toBeNull();
   });
 });
 

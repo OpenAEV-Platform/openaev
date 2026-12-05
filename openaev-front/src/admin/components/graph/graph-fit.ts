@@ -83,6 +83,56 @@ export const cornerCardSide = (
   return card.width / canvas.width <= card.height / canvas.height ? 'left' : 'bottom';
 };
 
+/** A padding side in pixels on a canvas side of the given length. */
+const sidePixels = (value: FitSide, length: number): number => (value.endsWith('%')
+  ? (parseFloat(value) / 100) * length
+  : parseFloat(value));
+
+/**
+ * The zoom at which the whole graph fills the room the padding leaves on the canvas: the largest zoom
+ * at which every node is in view. Null when nothing is measured yet.
+ */
+export const fittingZoom = (
+  bounds: {
+    width: number;
+    height: number;
+  },
+  canvas: {
+    width: number;
+    height: number;
+  },
+  padding: number | FitPadding,
+): number | null => {
+  if (canvas.width <= 0 || canvas.height <= 0) {
+    return null;
+  }
+  const sides: FitPadding = typeof padding === 'number'
+    ? {
+        top: `${padding * 100}%`,
+        right: `${padding * 100}%`,
+        bottom: `${padding * 100}%`,
+        left: `${padding * 100}%`,
+      }
+    : padding;
+  const width = canvas.width - sidePixels(sides.left, canvas.width) - sidePixels(sides.right, canvas.width);
+  const height = canvas.height - sidePixels(sides.top, canvas.height) - sidePixels(sides.bottom, canvas.height);
+  if (width <= 0 || height <= 0) {
+    return null;
+  }
+  return Math.min(width / Math.max(bounds.width, 1), height / Math.max(bounds.height, 1));
+};
+
+/**
+ * The lowest zoom a fit may use: the host's floor (the landing story keeps its labels legible) when
+ * the whole graph fits above it, else the zoom that fits it, so no node is ever left out of view.
+ */
+export const fitFloor = (floor: number | undefined, fitting: number | null): number | undefined => {
+  if (floor === undefined || fitting === null || fitting >= floor) {
+    return floor;
+  }
+  return Math.max(0.1, fitting);
+};
+
 export interface CanvasGeometry {
   /** The canvas card's bounding box in the window. */
   left: number;

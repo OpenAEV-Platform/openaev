@@ -74,7 +74,7 @@ import { ProductMark } from '../../../components/xtm/XtmPivot';
 import { toHttpUrl } from '../../../utils/url-helper';
 import { drawnRelations, nodeConnections } from './graph-connections';
 import { NODE_LABEL_OFFSET, NODE_WIDTH } from './graph-edge-geometry';
-import { canvasClearance, type CanvasGeometry, clearedPadding, type FitPadding } from './graph-fit';
+import { canvasClearance, type CanvasGeometry, clearedPadding, fitFloor, type FitPadding, fittingZoom } from './graph-fit';
 import { type GroupedNode, groupNeighbours, isGroupId, miniView } from './graph-grouping';
 import { LASSO_MIN_LENGTH, nodesInLasso, pathLength } from './graph-lasso';
 import { entering, type GraphLayout, MINI_CARD_PADDING, miniCardHeight, moveAt, planMove, type Point } from './graph-layout';
@@ -271,7 +271,7 @@ const GraphExplorerInner = ({
 }: GraphExplorerProps) => {
   const theme = useTheme();
   const { t, fd } = useFormatter();
-  const { fitView, screenToFlowPosition, zoomIn, zoomOut } = useReactFlow();
+  const { fitView, getNodes, screenToFlowPosition, zoomIn, zoomOut } = useReactFlow();
   const wrapper = useRef<HTMLDivElement>(null);
   const emptyPane = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<GraphState>(() => fromSlice(initial));
@@ -354,7 +354,9 @@ const GraphExplorerInner = ({
   // The fit measured at the moment it runs: the canvas past the window's edge (the app shell keeps a
   // minimum width, so a narrow window cuts the card's right), the legend and the floating panels are
   // kept clear, so every node lands in the part of the card the user sees.
-  const liveFitOptions = useCallback(() => {
+  // A host floor on the zoom (the landing story's) gives way when the graph does not fit above it:
+  // every node stays in view, the user zooms in by hand.
+  const liveFitOptions = useCallback((ids?: string[]) => {
     if (variant === 'mini') {
       return fitOptions;
     }
@@ -372,11 +374,16 @@ const GraphExplorerInner = ({
           legendHeight: legend ? legend.offsetHeight + LEGEND_INSET : 0,
         }
       : null;
+    const padding = clearedPadding(fitBase, canvasClearance(geometry, rightPanels));
+    const framed = ids ? getNodes().filter(n => ids.includes(n.id)) : getNodes();
+    const bounds = framed.length > 0 ? getNodesBounds(framed) : null;
+    const minZoom = fitFloor(fitMinZoom, bounds && geometry ? fittingZoom(bounds, geometry, padding) : null);
     return {
       ...fitOptions,
-      padding: clearedPadding(fitBase, canvasClearance(geometry, rightPanels)),
+      padding,
+      ...(minZoom ? { minZoom } : {}),
     };
-  }, [variant, fitOptions, fitBase, rightPanels]);
+  }, [variant, fitOptions, fitBase, rightPanels, fitMinZoom, getNodes]);
 
   useEffect(() => {
     setState(fromSlice(initial));
@@ -773,7 +780,7 @@ const GraphExplorerInner = ({
       return;
     }
     fitView({
-      ...liveFitOptions(),
+      ...liveFitOptions(ids),
       nodes: ids.map(id => ({ id })),
       duration: 300,
     });
