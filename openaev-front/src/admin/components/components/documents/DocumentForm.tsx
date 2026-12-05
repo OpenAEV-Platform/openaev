@@ -1,6 +1,6 @@
-import { Button } from '@filigran/design-system';
+import { Button, Spinner } from '@filigran/design-system';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Box, CircularProgress } from '@mui/material';
+import { Box } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { type FunctionComponent, type SyntheticEvent } from 'react';
 import { FormProvider, type SubmitHandler, useForm } from 'react-hook-form';
@@ -119,7 +119,7 @@ const DocumentForm: FunctionComponent<Props> = ({
           <Button type="button" priority="secondary" onClick={handleClose} disabled={isSubmitting}>
             {t('Cancel')}
           </Button>
-          <Button startIcon={isSubmitting && <CircularProgress size={20} />} type="submit" disabled={!isDirty || isSubmitting}>
+          <Button startIcon={isSubmitting && <Spinner size="md" />} type="submit" disabled={!isDirty || isSubmitting}>
             {editing ? t('Update') : t('Create')}
           </Button>
         </div>
