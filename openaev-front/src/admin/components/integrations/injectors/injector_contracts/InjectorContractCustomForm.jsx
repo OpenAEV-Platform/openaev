@@ -12,6 +12,7 @@ import TextFieldFds from '../../../../../components/fields/TextFieldFds';
 import { useFormatter } from '../../../../../components/i18n';
 import OldAttackPatternField from '../../../../../components/OldAttackPatternField';
 import { useHelper } from '../../../../../store';
+import { EXECUTION_THRESHOLD_MAX, EXECUTION_THRESHOLD_MIN, isValidExecutionThresholdMinutes } from '../../../../../utils/executionThreshold';
 
 const InjectorContractForm = (props) => {
   const { onSubmit, initialValues, editing, handleClose, contractTemplate } = props;
@@ -27,6 +28,10 @@ const InjectorContractForm = (props) => {
 
     if (!Array.isArray(values.injector_contract_domains) || values.injector_contract_domains.length === 0) {
       errors.injector_contract_domains = t('This field is required.');
+    }
+
+    if (!isValidExecutionThresholdMinutes(values.injector_contract_execution_threshold_minutes)) {
+      errors.injector_contract_execution_threshold_minutes = t('The value must be between 1 and 1440');
     }
 
     return errors;
@@ -126,6 +131,17 @@ const InjectorContractForm = (props) => {
               />
             )}
           </Field>
+          <OldTextField
+            name="injector_contract_execution_threshold_minutes"
+            label={t('Default execution threshold (minutes)')}
+            type="number"
+            min={EXECUTION_THRESHOLD_MIN}
+            max={EXECUTION_THRESHOLD_MAX}
+            step={1}
+            placeholder={t('Default')}
+            helperText={t('Time the injects of this contract wait for their result before they end in error, from 1 to 1440 minutes. An inject can override it. Leave empty to use the platform setting.')}
+            style={{ marginTop: theme.spacing(2) }}
+          />
 
           {contract.fields.map((field) => {
             return (

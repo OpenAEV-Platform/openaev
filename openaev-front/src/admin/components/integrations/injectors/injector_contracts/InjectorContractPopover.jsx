@@ -8,6 +8,7 @@ import { deleteInjectorContract, updateInjectorContract, updateInjectorContractM
 import Drawer from '../../../../../components/common/Drawer';
 import Transition from '../../../../../components/common/Transition';
 import { useFormatter } from '../../../../../components/i18n';
+import { parseExecutionThresholdMinutes } from '../../../../../utils/executionThreshold';
 import { attackPatternOptions } from '../../../../../utils/Option';
 import { Can } from '../../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../../utils/permissions/types';
@@ -79,6 +80,8 @@ const InjectorContractPopover = ({
       contract_labels: { en: data.injector_contract_name },
       contract_attack_patterns_ids: data.injector_contract_attack_patterns.map(item => item.id),
       contract_content: JSON.stringify(newInjectorContractContent),
+      // Empty = no contract default: the platform setting applies.
+      contract_execution_threshold_minutes: parseExecutionThresholdMinutes(data.injector_contract_execution_threshold_minutes),
       contract_domains: data.injector_contract_domains.map((d) => {
         return {
           domain_id: d.domain_id,

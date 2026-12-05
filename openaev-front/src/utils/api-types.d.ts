@@ -8208,6 +8208,12 @@ export interface InjectorContractAddInput {
   contract_content: string;
   /** @uniqueItems true */
   contract_domains: InjectorContractDomainDTO[];
+  /**
+   * @format int32
+   * @min 1
+   * @max 1440
+   */
+  contract_execution_threshold_minutes?: number;
   /** @minLength 1 */
   contract_id: string;
   contract_labels?: Record<string, string>;
