@@ -192,6 +192,8 @@ const Graph = () => {
       onLayoutChange={onLayoutChange}
       fitMinZoom={fitMinZoom}
       selectFocus={fitMinZoom === undefined}
+      // The Start here panel floats over the right of the landing canvas: the fit keeps the graph left of it.
+      fitClearRight={isLanding && points && startOpen ? START_PANEL_WIDTH + 8 : 0}
     />
   );
 
