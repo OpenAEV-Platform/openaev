@@ -39,6 +39,7 @@ import io.openaev.service.*;
 import io.openaev.service.attackpath.ingestion.AttackPathExecutionIngestionService;
 import io.openaev.service.attackpath.ingestion.AttackPathFindingIngestionService;
 import io.openaev.service.chaining.*;
+import io.openaev.service.tenants.TenantUserService;
 import io.openaev.utils.ConditionUtils;
 import io.openaev.utils.InjectUtils;
 import io.openaev.utils.TargetType;
@@ -49,6 +50,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.util.*;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -104,6 +106,7 @@ public class InjectExecutionStep implements ActionStep {
   private final ExerciseTeamUserService exerciseTeamUserService;
   private final ExecutionContextService executionContextService;
   private final InjectStatusService injectStatusService;
+  private final TenantUserService tenantUserService;
 
   private final InjectorContractRepository injectorContractRepository;
 
@@ -297,7 +300,7 @@ public class InjectExecutionStep implements ActionStep {
    * relying on a possibly-stale {@code exercise_teams_users} collection inside this transaction,
    * and scope teams have no per-player disable concept, so every member is a valid recipient -
    * unless the player is denylisted in the workflow scope, which excludes them whatever team they
-   * belong to.
+   * belong to, or is not a member of the inject's tenant (as in {@code InjectHelper}).
    *
    * <p>Individual players placed in the workflow scope are added as direct recipients (with the
    * "Direct execution" team label, like ad-hoc inject testing) when the step has no explicit
@@ -349,10 +352,13 @@ public class InjectExecutionStep implements ActionStep {
           exercise.getId(), teams.stream().map(Team::getId).toList(), deniedPlayerIds);
     }
 
+    // Only members of the inject's tenant are reached, whatever the teams or the scope hold.
+    Set<String> tenantMemberIds = getTenantMemberIds(inject, teams, scopePlayers);
+
     Map<String, ExecutionContext> byUser = new LinkedHashMap<>();
     for (Team team : teams) {
       for (User user : team.getUsers()) {
-        if (deniedPlayerIds.contains(user.getId())) {
+        if (deniedPlayerIds.contains(user.getId()) || !tenantMemberIds.contains(user.getId())) {
           continue;
         }
         byUser.computeIfAbsent(
@@ -361,11 +367,26 @@ public class InjectExecutionStep implements ActionStep {
       }
     }
     for (User player : scopePlayers) {
+      if (!tenantMemberIds.contains(player.getId())) {
+        continue;
+      }
       byUser.computeIfAbsent(
           player.getId(),
           id -> executionContextService.executionContext(player, inject, "Direct execution"));
     }
     return new ArrayList<>(byUser.values());
+  }
+
+  private Set<String> getTenantMemberIds(Inject inject, List<Team> teams, List<User> scopePlayers) {
+    List<String> candidateIds =
+        Stream.concat(
+                teams.stream().flatMap(team -> team.getUsers().stream()), scopePlayers.stream())
+            .map(User::getId)
+            .distinct()
+            .toList();
+    return tenantUserService.findMembers(inject.getTenant().getId(), candidateIds).stream()
+        .map(User::getId)
+        .collect(Collectors.toSet());
   }
 
   /**
