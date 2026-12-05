@@ -69,16 +69,23 @@ public class FindingService {
         .orElseThrow(() -> new EntityNotFoundException("Finding not found with id: " + id));
   }
 
+  /**
+   * The scope is applied inside the matching subquery too, so the filters and the text search only
+   * read the findings of the scope; the text search is {@link FindingSpecification#textSearch}, one
+   * EXISTS over the occurrences instead of a join per occurrence path (#10292, #10293).
+   */
   @Transactional(readOnly = true)
   public Page<Finding> searchFindings(
       @NotNull final Specification<Finding> scope,
       @NotNull final SearchPaginationInput searchPaginationInput) {
+    SearchPaginationInput input = this.assetGroupFilterResolver.resolve(searchPaginationInput);
     return buildPaginationJPA(
         (specification, pageable) ->
             this.findingRepository.findAll(
-                scope.and(FindingSpecification.matching(specification)), pageable),
-        this.assetGroupFilterResolver.resolve(searchPaginationInput),
-        Finding.class);
+                FindingSpecification.matching(scope, specification), pageable),
+        input,
+        Finding.class,
+        FindingSpecification.textSearch(input.getTextSearch()));
   }
 
   /**
