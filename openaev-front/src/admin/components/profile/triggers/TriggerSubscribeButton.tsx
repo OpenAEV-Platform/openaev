@@ -11,7 +11,7 @@ import { buildSearchPagination } from '../../../../components/common/queryable/Q
 import { useFormatter } from '../../../../components/i18n';
 import { type Filter, type NotificationTriggerInput, type NotificationTriggerOutput, type NotifierOutput } from '../../../../utils/api-types';
 import useAuth from '../../../../utils/hooks/useAuth';
-import { isFeatureEnabled } from '../../../../utils/utils';
+import { useIsFeatureEnabled } from '../../../../utils/utils';
 import TriggerForm from './TriggerForm';
 import { eventTypesOf } from './triggerUtils';
 
@@ -35,7 +35,7 @@ const TriggerSubscribeButton: FunctionComponent<Props> = ({
 }) => {
   const { t } = useFormatter();
   const { me } = useAuth();
-  const catalogEnabled = isFeatureEnabled('CATALOG');
+  const catalogEnabled = useIsFeatureEnabled('CATALOG');
   const [instanceTrigger, setInstanceTrigger] = useState<NotificationTriggerOutput | null>(null);
   const [openEdit, setOpenEdit] = useState(false);
   const [openDelete, setOpenDelete] = useState(false);

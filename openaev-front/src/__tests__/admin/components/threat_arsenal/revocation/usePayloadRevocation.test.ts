@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../../../../../actions/threat_arsenals/threatArsenal-actions', () => ({ fetchThreatArsenalVersions: mocks.fetchVersions }));
 vi.mock('../../../../../utils/permissions/permissionsContext', () => ({ useAbility: () => ({ can: () => mocks.canRevoke }) }));
-vi.mock('../../../../../utils/utils', () => ({ isFeatureEnabled: () => true }));
+vi.mock('../../../../../utils/utils', () => ({ useIsFeatureEnabled: () => true }));
 
 const current = aVersion({
   payload_id: 'payload-v2',

@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock(import('../../../../../utils/utils'), async importOriginal => ({
   ...await importOriginal(),
-  isFeatureEnabled: () => mocks.catalog,
+  useIsFeatureEnabled: () => mocks.catalog,
 }));
 
 const { default: useCatalogStat } = await import('../../../../../components/common/marketplace/page/useCatalogStat');

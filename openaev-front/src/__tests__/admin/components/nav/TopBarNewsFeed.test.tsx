@@ -17,7 +17,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../../../../utils/utils', async importOriginal => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  isFeatureEnabled: () => mocks.enabled,
+  useIsFeatureEnabled: () => mocks.enabled,
 }));
 vi.mock('../../../../actions/news_feed/news-feed-actions', () => ({ fetchMyUnreadNewsFeedCount: mocks.fetchMyUnreadNewsFeedCount }));
 vi.mock('../../../../utils/hooks/useDataLoader', () => ({

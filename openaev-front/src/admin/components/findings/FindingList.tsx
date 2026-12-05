@@ -20,7 +20,7 @@ import PaginatedListLoader from '../../../components/PaginatedListLoader';
 import { OpenCrqRowMark } from '../../../components/xtm/XtmOpenCrq';
 import { OpenCtiRowMark } from '../../../components/xtm/XtmPivot';
 import { type FindingSimple, type SearchPaginationInput, type TargetSimple } from '../../../utils/api-types';
-import { isFeatureEnabled } from '../../../utils/utils';
+import { useIsFeatureEnabled } from '../../../utils/utils';
 import ContractOutputElementType from './ContractOutputElementType';
 
 interface Props {
@@ -46,7 +46,7 @@ const inlineStyles: Record<string, CSSProperties> = ({
 const FindingList = ({ searchFindings, filterLocalStorageKey, contextId, hiddenFields = [], compact = false }: Props) => {
   const bodyItemsStyles = useBodyItemsStyles();
   const { t, nsdt } = useFormatter();
-  const markingEnabled = isFeatureEnabled('MARKING');
+  const markingEnabled = useIsFeatureEnabled('MARKING');
   const [loading, setLoading] = useState<boolean>(true);
 
   const availableFilterNames = [
