@@ -1,0 +1,433 @@
+package io.openaev.service.chaining;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import io.openaev.database.model.ChainingMappedType;
+import io.openaev.database.model.PrimitiveType;
+import io.openaev.database.model.Step;
+import io.openaev.database.model.Workflow;
+import io.openaev.service.attackpath.dto.AttackPathDTO;
+import io.openaev.utils.mockUser.WithMockUser;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.TestPropertySource;
+
+/**
+ * A GREEN reader of the attack path does not see what only exists through RED data (#8555, #9975).
+ *
+ * <p>A RED asset discovers port 445, a later step consumes it on a GREEN asset, and the whole
+ * branch from the RED asset onward is hidden from a GREEN reader, the GREEN node included. The
+ * chain runs on the real components, in the order the engine runs them: the target of the first
+ * step is expanded, its output is synced under its marking, the second step consumes the port and
+ * targets the GREEN asset, then each step records its attack-path row. A third step on the GREEN
+ * asset, which consumed nothing from the RED one, is the control: it stays visible.
+ *
+ * <p>Two more paths bring RED data to a step without a mapper, and are pinned here: a filter that a
+ * RED value opens (H9), and a raw IP a RED scan discovered, targeted through the scope (H12). The
+ * row of the step is recorded by an agent-based inject on the GREEN asset in every case: the
+ * marking is read from the step, not from the shape of its target.
+ *
+ * <p>The attack-path tables are pinned on the activation list, as the shipped configuration does.
+ * The findings copy is covered by the writer tests.
+ */
+@WithMockUser
+@TestPropertySource(
+    properties = "openaev.marking.active-tables=assets,attackpath_execution,attackpath_finding")
+@Import(ChainedRunMarkingScenario.RequestOf.class)
+@DisplayName("A chained run: the attack path of what a RED asset discovered")
+class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
+
+  /** The three steps of GREEN, RED, GREEN: each consumes what the previous one discovered. */
+  private record Hops(Step first, Step second, Step third) {}
+
+  @Test
+  @DisplayName(
+      "given a GREEN reader, should hide the RED branch, the GREEN node it reaches included")
+  void given_redDiscoveryConsumedOnAGreenAsset_should_hideTheBranchFromAGreenReader() {
+    // Arrange
+    Chain chain = runTheChain();
+
+    // Act
+    Rows rows = inTenant(() -> record(chain));
+    AttackPathDTO seenByGreen =
+        inRequestOf(greenReader, () -> graphService.buildGraph(simulationId, "full", 0));
+
+    // Assert
+    assertThat(seenByGreen.attackPathExecutions())
+        .as("only the control step, which consumed nothing from the RED asset, is left")
+        .hasSize(1);
+    assertThat(inRequestOf(greenReader, () -> detailOf(rows.discovery())))
+        .as("the step that ran on the RED asset")
+        .isNull();
+    assertThat(inRequestOf(greenReader, () -> detailOf(rows.consumer())))
+        .as("the step on the GREEN asset that only exists through the RED port")
+        .isNull();
+    assertThat(inRequestOf(greenReader, () -> detailOf(rows.control())))
+        .as("the step on the GREEN asset with no RED input")
+        .isNotNull();
+  }
+
+  @Test
+  @DisplayName("given a RED reader, should see the whole branch")
+  void given_redDiscoveryConsumedOnAGreenAsset_should_showTheWholeBranchToARedReader() {
+    // Arrange
+    Chain chain = runTheChain();
+
+    // Act
+    Rows rows = inTenant(() -> record(chain));
+    AttackPathDTO seenByRed =
+        inRequestOf(redReader, () -> graphService.buildGraph(simulationId, "full", 0));
+
+    // Assert
+    assertThat(seenByRed.attackPathExecutions()).hasSize(3);
+    for (String row : List.of(rows.discovery(), rows.consumer(), rows.control())) {
+      assertThat(inRequestOf(redReader, () -> detailOf(row))).isNotNull();
+    }
+  }
+
+  @Test
+  @DisplayName("the engine hands each step the marking of what it consumed and of its target")
+  void given_theChain_should_carryTheMarkingFromTheRedAssetToTheGreenStep() {
+    // Act
+    Chain chain = runTheChain();
+
+    // Assert
+    assertThat(ChainingMarkings.fromJson(chain.discovery().getData()))
+        .as("the step that targets the RED asset")
+        .containsExactly(tlpRed);
+    assertThat(ChainingMarkings.fromJson(chain.consumer().getData()))
+        .as("the RED port it consumed, and the GREEN asset it targets")
+        .containsExactlyInAnyOrder(tlpRed, tlpGreen);
+    assertThat(ChainingMarkings.fromJson(chain.control().getData()))
+        .as("only the GREEN asset it targets")
+        .containsExactly(tlpGreen);
+    assertThat(
+            inTenant(
+                () ->
+                    workflowStateService
+                        .loadGlobalEntries(workflow(), List.of("Port"), false)
+                        .markingOf("Port", PORT)))
+        .as("the value the RED step discovered, in the state of the run")
+        .containsExactly(tlpRed);
+  }
+
+  @Test
+  @DisplayName(
+      "a RED value that only gates a GREEN step through a filter hides that step from a GREEN"
+          + " reader (H9)")
+  void given_redValueGatingAGreenStepThroughAFilter_should_hideItFromAGreenReader() {
+    // Arrange: a RED scan discovers port 445; a GREEN step is gated on "port = 445" and takes no
+    // value from it through a mapper, so the entry that opened the gate is in no combination.
+    Chain chain =
+        inTenant(
+            () -> {
+              Workflow run = workflow();
+              Step discovery = ready(run, "discovery", red, List.of(noInput()));
+              syncPortUnder(discovery, run);
+
+              Step gated = templateGatedOnPort445(run);
+              List<ConditionService.ExecutionBatch> opened = checkCondition(gated, run);
+              assertThat(ChainingMarkings.fromJson(opened.getFirst().inputString()))
+                  .as("the gate carries the marking of the value it read, before any target")
+                  .containsExactly(tlpRed);
+
+              Step consumer = ready(run, gated, green, opened);
+              Step control = ready(run, "control", green, List.of(noInput()));
+              return new Chain(discovery, consumer, control);
+            });
+
+    // Act
+    Rows rows = inTenant(() -> record(chain));
+
+    // Assert
+    assertThat(ChainingMarkings.fromJson(chain.consumer().getData()))
+        .containsExactlyInAnyOrder(tlpRed, tlpGreen);
+    assertThat(
+            inRequestOf(greenReader, () -> graphService.buildGraph(simulationId, "full", 0))
+                .attackPathExecutions())
+        .as("only the control step is left")
+        .hasSize(1);
+    assertThat(inRequestOf(greenReader, () -> detailOf(rows.consumer()))).isNull();
+    assertThat(inRequestOf(greenReader, () -> detailOf(rows.control()))).isNotNull();
+    assertThat(inRequestOf(redReader, () -> detailOf(rows.consumer()))).isNotNull();
+  }
+
+  @Test
+  @DisplayName(
+      "an IP a RED scan discovered, then targeted as a raw IP, hides that step from a GREEN reader"
+          + " (H12)")
+  void given_ipDiscoveredByARedScan_should_hideTheStepThatTargetsItFromAGreenReader() {
+    // Arrange: the IP reaches the step through the scope, not through a mapper.
+    Chain chain =
+        inTenant(
+            () -> {
+              Workflow run = workflow();
+              Step discovery = ready(run, "discovery", red, List.of(noInput()));
+              JsonObject output = new JsonObject();
+              JsonArray ips = new JsonArray();
+              ips.add(DISCOVERED_IP);
+              output.add("IPv4", ips);
+              workflowStateService.syncState(
+                  output,
+                  Map.of("IPv4", ChainingMappedType.primitive(PrimitiveType.IPv4)),
+                  run,
+                  ChainingMarkings.fromJson(discovery.getData()));
+
+              Step template = template("external");
+              ConditionService.ExecutionBatch toTheIp =
+                  injectExecutionStep
+                      .expandTargetBatches(List.of(noInput()), run, template)
+                      .stream()
+                      .filter(batch -> DISCOVERED_IP.equals(manualTargetOf(batch)))
+                      .findFirst()
+                      .orElseThrow();
+              Step manual = readyBatch(run, template, toTheIp);
+              Step control = ready(run, "control", green, List.of(noInput()));
+              return new Chain(discovery, manual, control);
+            });
+
+    // Act
+    Rows rows = inTenant(() -> record(chain));
+
+    // Assert
+    assertThat(ChainingMarkings.fromJson(chain.consumer().getData()))
+        .as("the IP carries the marking of the scan that found it")
+        .containsExactly(tlpRed);
+    assertThat(
+            inRequestOf(greenReader, () -> graphService.buildGraph(simulationId, "full", 0))
+                .attackPathExecutions())
+        .as("only the control step is left")
+        .hasSize(1);
+    assertThat(inRequestOf(greenReader, () -> detailOf(rows.consumer()))).isNull();
+    assertThat(inRequestOf(redReader, () -> detailOf(rows.consumer()))).isNotNull();
+  }
+
+  @Test
+  @DisplayName("on GREEN, RED, GREEN, the last stage is hidden from a GREEN reader too (H2)")
+  void given_greenThenRedThenGreen_should_hideTheLastStageFromAGreenReader() {
+    // Arrange: each step consumes the port the previous one discovered. A rule that read the
+    // marking of the first asset only would leave the last, GREEN stage visible.
+    Hops hops =
+        inTenant(
+            () -> {
+              Workflow run = workflow();
+              Step first = ready(run, "first", green, List.of(noInput()));
+              syncPortUnder(first, run, PORT);
+
+              Step secondTemplate = template("second");
+              Step second = ready(run, secondTemplate, red, consumingAPort(secondTemplate, run));
+              syncPortUnder(second, run, SECOND_PORT);
+
+              Step thirdTemplate = template("third");
+              Step third =
+                  ready(
+                      run,
+                      thirdTemplate,
+                      green,
+                      consuming(consumingAPort(thirdTemplate, run), SECOND_PORT));
+              return new Hops(first, second, third);
+            });
+
+    // Act
+    String[] rows =
+        inTenant(
+            () ->
+                new String[] {
+                  record(hops.first(), green),
+                  record(hops.second(), red),
+                  record(hops.third(), green)
+                });
+
+    // Assert
+    assertThat(ChainingMarkings.fromJson(hops.first().getData())).containsExactly(tlpGreen);
+    assertThat(ChainingMarkings.fromJson(hops.third().getData()))
+        .as("the RED stage it consumed, and its own GREEN asset")
+        .containsExactlyInAnyOrder(tlpGreen, tlpRed);
+    assertThat(
+            inRequestOf(greenReader, () -> graphService.buildGraph(simulationId, "full", 0))
+                .attackPathExecutions())
+        .as("only the first stage, which never touched RED data, is left")
+        .hasSize(1);
+    assertThat(inRequestOf(greenReader, () -> detailOf(rows[0]))).isNotNull();
+    assertThat(inRequestOf(greenReader, () -> detailOf(rows[1]))).isNull();
+    assertThat(inRequestOf(greenReader, () -> detailOf(rows[2]))).isNull();
+    assertThat(inRequestOf(redReader, () -> detailOf(rows[2]))).isNotNull();
+  }
+
+  /** A consumer that ran on the first marking of a value, and its run after the marking dropped. */
+  private record Rerun(Step first, Step again, String hashBefore, String hashAfter) {}
+
+  @Test
+  @DisplayName(
+      "a port found by a RED then a GREEN asset makes the consumer run again under the lower"
+          + " marking, and a GREEN reader sees that run only")
+  void given_portFoundByRedThenGreen_should_runTheConsumerAgainVisibleToAGreenReader() {
+    // Arrange: RED finds 445, the consumer runs on the GREEN asset under {RED, GREEN}; then the
+    // GREEN asset finds the same port.
+    Rerun rerun =
+        inTenant(
+            () -> {
+              Workflow run = workflow();
+              Step redDiscovery = ready(run, "red-discovery", red, List.of(noInput()));
+              syncPortUnder(redDiscovery, run);
+
+              Step template = template("consumer");
+              List<ConditionService.ExecutionBatch> before = consumingAPort(template, run);
+              Step first = ready(run, template, green, before);
+
+              Step greenDiscovery = ready(run, "green-discovery", green, List.of(noInput()));
+              syncPortUnder(greenDiscovery, run);
+
+              List<ConditionService.ExecutionBatch> after = consumingAPort(template, run);
+              Step again = ready(run, template, green, after);
+              return new Rerun(first, again, before.getFirst().hash(), after.getFirst().hash());
+            });
+
+    // Act
+    String[] rows =
+        inTenant(() -> new String[] {record(rerun.first(), green), record(rerun.again(), green)});
+
+    // Assert
+    assertThat(
+            inTenant(
+                () ->
+                    workflowStateService
+                        .loadGlobalEntries(workflow(), List.of("Port"), false)
+                        .markingOf("Port", PORT)))
+        .as("the value takes the less restrictive marking of the two producers")
+        .containsExactly(tlpGreen);
+    assertThat(rerun.hashAfter())
+        .as("the combination is new, so the engine runs the consumer again")
+        .isNotEqualTo(rerun.hashBefore());
+    assertThat(ChainingMarkings.fromJson(rerun.first().getData()))
+        .containsExactlyInAnyOrder(tlpRed, tlpGreen);
+    assertThat(ChainingMarkings.fromJson(rerun.again().getData()))
+        .as("only its GREEN asset and the GREEN port")
+        .containsExactly(tlpGreen);
+    assertThat(inRequestOf(greenReader, () -> detailOf(rows[0])))
+        .as("the first run stays hidden")
+        .isNull();
+    assertThat(inRequestOf(greenReader, () -> detailOf(rows[1])))
+        .as("the run under the lower marking is the one a GREEN reader sees")
+        .isNotNull();
+    assertThat(inRequestOf(redReader, () -> detailOf(rows[0]))).isNotNull();
+  }
+
+  @Test
+  @DisplayName(
+      "a port found by a GREEN then a RED asset keeps the GREEN marking, with no second run")
+  void given_portFoundByGreenThenRed_should_keepOneRunVisibleToAGreenReader() {
+    // Arrange
+    Rerun rerun =
+        inTenant(
+            () -> {
+              Workflow run = workflow();
+              Step greenDiscovery = ready(run, "green-discovery", green, List.of(noInput()));
+              syncPortUnder(greenDiscovery, run);
+
+              Step template = template("consumer");
+              List<ConditionService.ExecutionBatch> before = consumingAPort(template, run);
+              Step first = ready(run, template, green, before);
+
+              Step redDiscovery = ready(run, "red-discovery", red, List.of(noInput()));
+              syncPortUnder(redDiscovery, run);
+
+              List<ConditionService.ExecutionBatch> after = consumingAPort(template, run);
+              return new Rerun(first, first, before.getFirst().hash(), after.getFirst().hash());
+            });
+
+    // Act
+    String row = inTenant(() -> record(rerun.first(), green));
+
+    // Assert
+    assertThat(
+            inTenant(
+                () ->
+                    workflowStateService
+                        .loadGlobalEntries(workflow(), List.of("Port"), false)
+                        .markingOf("Port", PORT)))
+        .as("a later, more restricted producer never raises the marking")
+        .containsExactly(tlpGreen);
+    assertThat(rerun.hashAfter())
+        .as("same combination: no second run")
+        .isEqualTo(rerun.hashBefore());
+    assertThat(inRequestOf(greenReader, () -> detailOf(row))).isNotNull();
+  }
+
+  @Test
+  @DisplayName("marking_set_covers follows the marking scale: RED covers GREEN, not the reverse")
+  void given_markingScale_should_coverTheLowerMarkingsOfTheSameType() {
+    // Act / Assert
+    assertThat(covers(new String[] {tlpRed}, new String[] {tlpGreen}))
+        .as("a reader holding RED holds GREEN")
+        .isTrue();
+    assertThat(covers(new String[] {tlpGreen}, new String[] {tlpRed})).isFalse();
+    assertThat(covers(new String[] {tlpGreen}, new String[0]))
+        .as("every reader holds the empty set")
+        .isTrue();
+    assertThat(covers(new String[0], new String[] {tlpGreen})).isFalse();
+    assertThat(covers(new String[] {tlpRed}, new String[] {tlpRed, tlpGreen})).isTrue();
+    assertThat(covers(new String[] {tlpRed}, new String[] {"unknown-id"}))
+        .as("an id that is no definition only covers itself")
+        .isFalse();
+  }
+
+  private boolean covers(String[] holder, String[] required) {
+    return Boolean.TRUE.equals(
+        jdbc.queryForObject(
+            "SELECT marking_set_covers(?::text[], ?::text[])", Boolean.class, holder, required));
+  }
+
+  @Test
+  @DisplayName("a reset by a GREEN user removes the rows that inherited a RED marking")
+  void given_greenUserResettingTheSimulation_should_removeTheRowsTheyCannotSee() {
+    // Arrange
+    Chain chain = runTheChain();
+    inTenant(() -> record(chain));
+    assertThat(rowCount()).as("the three steps recorded a row").isEqualTo(3);
+
+    // Act: the writers run at the system clearance, whatever the clearance of the request.
+    inRequestOf(
+        greenReader,
+        () -> {
+          ingestionService.deleteAllBySimulationId(simulationId, tenantId);
+          return null;
+        });
+
+    // Assert
+    assertThat(rowCount()).as("including the RED rows the GREEN user could not read").isZero();
+  }
+
+  @Test
+  @DisplayName("the lookup of a row by its id does not find a row hidden from the reader")
+  void given_hiddenRow_should_notBeFoundByItsId() {
+    // Arrange
+    Chain chain = runTheChain();
+    Rows rows = inTenant(() -> record(chain));
+
+    // Act / Assert
+    assertThat(
+            inRequestOf(
+                greenReader,
+                () -> executionRepository.findByIdAndSimulationId(rows.consumer(), simulationId)))
+        .as("the step that inherited a RED marking, read by GREEN")
+        .isEmpty();
+    assertThat(
+            inRequestOf(
+                greenReader,
+                () -> executionRepository.findByIdAndSimulationId(rows.control(), simulationId)))
+        .as("the control step, read by GREEN")
+        .isPresent();
+    assertThat(
+            inRequestOf(
+                redReader,
+                () -> executionRepository.findByIdAndSimulationId(rows.consumer(), simulationId)))
+        .as("the same row, read by RED")
+        .isPresent();
+  }
+}

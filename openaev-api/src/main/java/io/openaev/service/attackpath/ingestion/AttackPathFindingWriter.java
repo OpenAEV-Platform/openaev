@@ -16,7 +16,7 @@ import org.springframework.stereotype.Component;
  * <p>Raw JDBC on purpose (ADR-003): the tenant inspector rejects an {@code INSERT ... SELECT} and
  * adds no guarantee to a {@code VALUES} insert, so a batched copy cannot go through Hibernate.
  * {@code tenant_id} is set explicitly on every finding row and never touched by the conflict branch
- * (which only re-stamps the row version), so no tenant guarantee is lost.
+ * (which only re-stamps the row version and lowers the marking), so no tenant guarantee is lost.
  */
 @Component
 @RequiredArgsConstructor
@@ -25,10 +25,10 @@ import org.springframework.stereotype.Component;
         "batched multi-row INSERT ... ON CONFLICT for the attack-path findings copy; the inspector"
             + " rejects INSERT ... SELECT and adds no guarantee to a VALUES insert (ADR-003, as the"
             + " seed generator). tenant_id is set explicitly on every row, and the conflict branch"
-            + " only re-stamps the row version.")
+            + " only re-stamps the row version and lowers the marking.")
 public class AttackPathFindingWriter {
 
-  /** Rows per statement; 10 params each keeps well under the Postgres parameter limit. */
+  /** Rows per statement; 12 params each keeps well under the Postgres parameter limit. */
   private static final int CHUNK = 500;
 
   private final JdbcTemplate jdbcTemplate;
@@ -56,7 +56,35 @@ public class AttackPathFindingWriter {
       String endpointId,
       String endpointRaw,
       String endpointKey,
-      boolean isFinding) {}
+      boolean isFinding,
+      String[] markingIds) {
+
+    /** A row whose markings are not tracked: the synthetic seeds. */
+    public FindingRow(
+        String id,
+        String tenantId,
+        String simulationId,
+        String type,
+        String field,
+        String value,
+        String endpointId,
+        String endpointRaw,
+        String endpointKey,
+        boolean isFinding) {
+      this(
+          id,
+          tenantId,
+          simulationId,
+          type,
+          field,
+          value,
+          endpointId,
+          endpointRaw,
+          endpointKey,
+          isFinding,
+          null);
+    }
+  }
 
   /** One (execution, finding) link. */
   public record Link(String executionId, String findingId) {}
@@ -68,13 +96,17 @@ public class AttackPathFindingWriter {
    * construction: one bump covers one copy.
    *
    * <p>The conflict branch re-stamps the row version ({@code DO UPDATE SET row_version =
-   * EXCLUDED.row_version}) and nothing else. It has to: a finding value already in the projection
-   * can be re-discovered on a later execution, and {@link #insertLinks} then adds a NEW (execution,
-   * finding) link. That link is only reachable through the finding row, so a row left at its first
-   * version would keep the new edge out of every delta — the finding would stay attached to its
-   * original execution alone until an unrelated write happened to touch it. Re-stamping an
-   * otherwise identical row costs one redundant upsert in a client's next delta, which is
-   * idempotent.
+   * EXCLUDED.row_version}) and lowers the marking: a finding reached by a restricted and an
+   * unrestricted path takes the least restrictive marking, so a reader of the unrestricted path
+   * sees it. {@code markingIds} null means markings are not tracked (the stored one is kept), empty
+   * means unmarked (stored as an empty array, which reads as unmarked). A wider or an incomparable
+   * marking never replaces the stored one. It has to re-stamp: a finding value already in the
+   * projection can be re-discovered on a later execution, and {@link #insertLinks} then adds a NEW
+   * (execution, finding) link. That link is only reachable through the finding row, so a row left
+   * at its first version would keep the new edge out of every delta — the finding would stay
+   * attached to its original execution alone until an unrelated write happened to touch it.
+   * Re-stamping an otherwise identical row costs one redundant upsert in a client's next delta,
+   * which is idempotent.
    *
    * <p>Conflict is resolved on the primary key {@code attackpath_finding_id}, which is a
    * deterministic, injective encoding of the natural key (hashing the value only when its raw
@@ -91,15 +123,31 @@ public class AttackPathFindingWriter {
               + " attackpath_finding_simulation_id, attackpath_finding_type,"
               + " attackpath_finding_field, attackpath_finding_value, attackpath_finding_endpoint_id,"
               + " attackpath_finding_endpoint_raw, attackpath_finding_endpoint_key,"
-              + " attackpath_finding_is_finding, attackpath_finding_row_version) VALUES "
+              + " attackpath_finding_is_finding, attackpath_finding_row_version, marking_ids)"
+              + " VALUES "
               + String.join(
-                  ", ", Collections.nCopies(chunk.size(), "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"))
+                  ", ",
+                  Collections.nCopies(
+                      chunk.size(), "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS text[]))"))
               + " ON CONFLICT (attackpath_finding_id)"
               + " DO UPDATE SET attackpath_finding_row_version ="
               + " EXCLUDED.attackpath_finding_row_version,"
               + " attackpath_finding_is_finding = attackpath_finding.attackpath_finding_is_finding"
-              + " OR EXCLUDED.attackpath_finding_is_finding";
-      List<Object> args = new ArrayList<>(chunk.size() * 11);
+              + " OR EXCLUDED.attackpath_finding_is_finding,"
+              + " marking_ids = CASE"
+              // not tracked (NULL), or the stored row is already unmarked: keep it
+              + " WHEN EXCLUDED.marking_ids IS NULL"
+              + " OR COALESCE(cardinality(attackpath_finding.marking_ids), 0) = 0"
+              + " THEN attackpath_finding.marking_ids"
+              // strictly less restrictive: whoever sees the stored marking sees the new one, and
+              // not
+              // the other way round (a lower marking of the same type, or none at all)
+              + " WHEN marking_set_covers(attackpath_finding.marking_ids, EXCLUDED.marking_ids)"
+              + " AND NOT marking_set_covers(EXCLUDED.marking_ids, attackpath_finding.marking_ids)"
+              + " THEN EXCLUDED.marking_ids"
+              // equal, wider or incomparable: keep the stored marking
+              + " ELSE attackpath_finding.marking_ids END";
+      List<Object> args = new ArrayList<>(chunk.size() * 12);
       for (FindingRow r : chunk) {
         args.add(r.id());
         args.add(r.tenantId());
@@ -112,6 +160,7 @@ public class AttackPathFindingWriter {
         args.add(r.endpointKey());
         args.add(r.isFinding());
         args.add(rowVersion);
+        args.add(r.markingIds());
       }
       jdbcTemplate.update(sql, args.toArray());
     }

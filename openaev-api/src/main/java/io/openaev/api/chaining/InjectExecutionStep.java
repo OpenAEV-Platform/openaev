@@ -34,6 +34,7 @@ import io.openaev.rest.inject.service.InjectService;
 import io.openaev.rest.inject.service.InjectStatusService;
 import io.openaev.rest.inject.service.StructuredOutputUtils;
 import io.openaev.rest.injector_contract.InjectorContractService;
+import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.rest.tag.TagService;
 import io.openaev.service.*;
 import io.openaev.service.attackpath.ingestion.AttackPathExecutionIngestionService;
@@ -95,6 +96,7 @@ public class InjectExecutionStep implements ActionStep {
   private final AssetGroupService assetGroupService;
   private final ConditionService conditionService;
   private final WorkflowStateService workflowStateService;
+  private final PreviewFeatureService previewFeatureService;
   private final ScopeService scopeService;
   private final StepTargetingService stepTargetingService;
   private final AttackPathExecutionIngestionService attackPathIngestion;
@@ -178,9 +180,10 @@ public class InjectExecutionStep implements ActionStep {
     readyStep.setStepAction(StepActionClass.INJECT_EXECUTION);
     readyStep.setLimitExecution(stepTemplate.getLimitExecution());
 
-    // Bake the per-target information (produced by expandTargetBatches) into the step data so
-    // that run() can execute a single pre-configured inject without re-resolving scope.
-    readyStep.setData(bakeTargetIntoStepData(stepTemplate.getData(), input));
+    // Bake the per-target information (produced by expandTargetBatches) and the marking the step
+    // inherited into the step data, so that run() can execute a single pre-configured inject
+    // without re-resolving scope, and the attack path can stamp the marking on its rows.
+    readyStep.setData(bakeChainingContextIntoStepData(stepTemplate.getData(), input));
 
     return Optional.of(readyStep);
   }
@@ -587,8 +590,15 @@ public class InjectExecutionStep implements ActionStep {
 
     Workflow workflowRun = stepRun.getWorkflow();
     Map<String, ChainingMappedType> outputTypeMappings = buildTypeMappingsFromInject(inject);
-    // Sync global state with execution output values mapped to chaining primitive/complex types.
-    workflowStateService.syncState(outputData, outputTypeMappings, workflowRun);
+    // Sync global state with execution output values mapped to chaining primitive/complex types,
+    // under the marking this step inherited (not tracked at all when the MARKING feature is off).
+    workflowStateService.syncState(
+        outputData,
+        outputTypeMappings,
+        workflowRun,
+        previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)
+            ? ChainingMarkings.fromJson(stepRun.getData())
+            : null);
   }
 
   /** Extracts structured "parsed" output entries into normalized arrays by key. */
@@ -952,6 +962,16 @@ public class InjectExecutionStep implements ActionStep {
       return batches;
     }
 
+    // A step targeting a restricted asset, or an IP a restricted step discovered, holds that
+    // marking too: the target is data the step only reaches through it. Computed only when the
+    // MARKING feature is on, and only the IPs of the global pool cost a read.
+    boolean markingsOn = previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING);
+    WorkflowStateEntries discoveredIps =
+        markingsOn && !validManualTargets.isEmpty()
+            ? workflowStateService.loadGlobalEntries(
+                workflowRun, List.of(PrimitiveType.IPv4.name(), PrimitiveType.IPv6.name()), false)
+            : WorkflowStateEntries.empty();
+
     // For each condition batch, produce one new batch per target (asset or IP).
     // Each batch becomes one READY step -> one inject -> one execution unit.
     // The target is embedded in the inputString under "_target" so that ready() can
@@ -967,9 +987,13 @@ public class InjectExecutionStep implements ActionStep {
         JsonObject target = new JsonObject();
         target.addProperty("type", "ASSET");
         target.addProperty("assetId", asset.getId());
+        List<String> assetMarkings =
+            markingsOn && asset.getMarkingIds() != null
+                ? Arrays.asList(asset.getMarkingIds())
+                : List.of();
         expanded.add(
             new ConditionService.ExecutionBatch(
-                addTargetToInput(batch.inputString(), target),
+                addTargetToInput(batch.inputString(), target, assetMarkings),
                 batch.usedMappers(),
                 perTargetHash(batch.hash(), asset.getId())));
       }
@@ -984,9 +1008,14 @@ public class InjectExecutionStep implements ActionStep {
         JsonObject target = new JsonObject();
         target.addProperty("type", "MANUAL");
         target.addProperty("manual", manualTarget);
+        List<String> ipMarkings =
+            ChainingMarkings.union(
+                List.of(
+                    discoveredIps.markingOf(PrimitiveType.IPv4.name(), manualTarget),
+                    discoveredIps.markingOf(PrimitiveType.IPv6.name(), manualTarget)));
         expanded.add(
             new ConditionService.ExecutionBatch(
-                addTargetToInput(batch.inputString(), target),
+                addTargetToInput(batch.inputString(), target, ipMarkings),
                 batch.usedMappers(),
                 perTargetHash(batch.hash(), manualTarget)));
       }
@@ -1009,30 +1038,46 @@ public class InjectExecutionStep implements ActionStep {
     return (comboHash != null ? comboHash : "") + ":" + targetId;
   }
 
-  /** Embeds a {@code "_target"} entry into the batch input JSON. */
-  private String addTargetToInput(String inputJson, JsonObject target) {
+  /**
+   * Embeds a {@code "_target"} entry into the batch input JSON, with the marking the target adds to
+   * the one the input already carries.
+   */
+  private String addTargetToInput(
+      String inputJson, JsonObject target, Collection<String> targetMarkings) {
     JsonObject input =
         (inputJson == null || inputJson.isBlank())
             ? new JsonObject()
             : JsonParser.parseString(inputJson).getAsJsonObject();
     input.add("_target", target);
-    return input.toString();
+    return ChainingMarkings.addToJson(input.toString(), targetMarkings);
   }
 
-  private String bakeTargetIntoStepData(String templateData, String input) {
+  private String bakeChainingContextIntoStepData(String templateData, String input) {
     if (input == null || input.isBlank()) {
       return templateData;
     }
     try {
       JsonObject parsedInput = JsonParser.parseString(input).getAsJsonObject();
       JsonElement targetElement = parsedInput.get("_target");
-      if (targetElement == null || targetElement.isJsonNull()) {
+      JsonElement markingsElement = parsedInput.get(ChainingMarkings.KEY);
+      boolean hasTarget = targetElement != null && !targetElement.isJsonNull();
+      boolean hasMarkings = markingsElement != null && !markingsElement.isJsonNull();
+      if (!hasTarget && !hasMarkings) {
         return templateData;
       }
       JsonObject dataObj = JsonParser.parseString(templateData).getAsJsonObject();
-      dataObj.add("_chaining_target", targetElement);
+      if (hasTarget) {
+        dataObj.add("_chaining_target", targetElement);
+      }
+      if (hasMarkings) {
+        dataObj.add(ChainingMarkings.KEY, markingsElement);
+      }
       return dataObj.toString();
     } catch (Exception e) {
+      // A marking dropped here would leave the step's rows readable by everyone: do not run on.
+      if (input.contains(ChainingMarkings.KEY)) {
+        throw new IllegalStateException("Failed to bake the marking into step data", e);
+      }
       log.warn("Failed to bake target into step data, falling back to template data", e);
       return templateData;
     }

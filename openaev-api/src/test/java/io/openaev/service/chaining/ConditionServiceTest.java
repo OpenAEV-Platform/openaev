@@ -360,6 +360,118 @@ public class ConditionServiceTest {
     }
 
     @Test
+    void given_markedGlobalEntry_should_carryItsMarkingInTheBatchInput() {
+      // -------- Arrange --------
+      Step stepTemplate = mock(Step.class);
+      Workflow workflowRun = mock(Workflow.class);
+      List<Condition> mappers =
+          List.of(
+              mapper(MappingType.GLOBAL, PrimitiveType.IPv4, null),
+              mapper(MappingType.GLOBAL, PrimitiveType.Port, null));
+      WorkflowStateEntries globalEntries =
+          entries(List.of(input("IPv4", "10.0.0.1"), input("Port", "80")), List.of());
+      globalEntries.putMarking("IPv4", "10.0.0.1", List.of("red"));
+      when(workflowStateService.loadGlobalEntries(eq(workflowRun), anyCollection(), anyBoolean()))
+          .thenReturn(globalEntries);
+      when(workflowStateService.loadLocalEntries(
+              eq(stepTemplate), eq(workflowRun), anyCollection(), anyBoolean(), anyBoolean()))
+          .thenReturn(entries(List.of(), List.of()));
+
+      // -------- Act --------
+      List<ConditionService.ExecutionBatch> batches =
+          conditionService.prepareInputsForStepExecution(stepTemplate, workflowRun, mappers);
+
+      // -------- Assert --------
+      assertEquals(1, batches.size());
+      assertEquals(List.of("red"), ChainingMarkings.fromJson(batches.get(0).inputString()));
+      assertEquals("80", inputJson(batches.get(0)).get("Port").getAsString());
+    }
+
+    @Test
+    void given_markedLocalAndGlobalEntries_should_unionTheirMarkings() {
+      // -------- Arrange --------
+      Step stepTemplate = mock(Step.class);
+      Workflow workflowRun = mock(Workflow.class);
+      List<Condition> mappers =
+          List.of(
+              mapper(MappingType.GLOBAL, PrimitiveType.IPv4, null),
+              mapper(MappingType.LOCAL, PrimitiveType.Port, null));
+      WorkflowStateEntries globalEntries = entries(List.of(input("IPv4", "10.0.0.1")), List.of());
+      globalEntries.putMarking("IPv4", "10.0.0.1", List.of("red"));
+      WorkflowStateEntries localEntries = entries(List.of(input("Port", "80")), List.of());
+      localEntries.putMarking("Port", "80", List.of("amber"));
+      when(workflowStateService.loadGlobalEntries(eq(workflowRun), anyCollection(), anyBoolean()))
+          .thenReturn(globalEntries);
+      when(workflowStateService.loadLocalEntries(
+              eq(stepTemplate), eq(workflowRun), anyCollection(), anyBoolean(), anyBoolean()))
+          .thenReturn(localEntries);
+
+      // -------- Act --------
+      List<ConditionService.ExecutionBatch> batches =
+          conditionService.prepareInputsForStepExecution(stepTemplate, workflowRun, mappers);
+
+      // -------- Assert --------
+      assertEquals(1, batches.size());
+      assertEquals(
+          List.of("amber", "red"), ChainingMarkings.fromJson(batches.get(0).inputString()));
+    }
+
+    @Test
+    void given_oneMarkedValueOfTwo_should_markAndHashOnlyTheBatchThatConsumesIt() {
+      // -------- Arrange --------
+      Step stepTemplate = mock(Step.class);
+      Workflow workflowRun = mock(Workflow.class);
+      List<Condition> mappers = List.of(mapper(MappingType.GLOBAL, PrimitiveType.IPv4, null));
+      WorkflowStateEntries globalEntries =
+          entries(List.of(input("IPv4", "10.0.0.1", "10.0.0.2")), List.of());
+      globalEntries.putMarking("IPv4", "10.0.0.1", List.of("red"));
+      when(workflowStateService.loadGlobalEntries(eq(workflowRun), anyCollection(), anyBoolean()))
+          .thenReturn(globalEntries);
+      when(workflowStateService.loadLocalEntries(
+              eq(stepTemplate), eq(workflowRun), anyCollection(), anyBoolean(), anyBoolean()))
+          .thenReturn(entries(List.of(), List.of()));
+
+      // -------- Act --------
+      List<ConditionService.ExecutionBatch> batches =
+          conditionService.prepareInputsForStepExecution(stepTemplate, workflowRun, mappers);
+
+      // -------- Assert --------
+      assertEquals(2, batches.size());
+      for (ConditionService.ExecutionBatch batch : batches) {
+        boolean marked = inputJson(batch).get("IPv4").getAsString().equals("10.0.0.1");
+        assertEquals(
+            marked ? List.of("red") : List.of(), ChainingMarkings.fromJson(batch.inputString()));
+        // The marking is part of the anti-replay hash, so a value whose marking drops runs again
+        // under the lower one; an unmarked combination keeps the hash it always had.
+        Map<String, String> combo = Map.of("mapper#0", inputJson(batch).get("IPv4").getAsString());
+        assertEquals(
+            marked ? ChainingHashUtils.hashCombo(combo, List.of("red")) : hashCombo(combo),
+            batch.hash());
+      }
+    }
+
+    @Test
+    void given_unmarkedEntries_should_leaveTheBatchInputWithoutMarkingKey() {
+      // -------- Arrange --------
+      Step stepTemplate = mock(Step.class);
+      Workflow workflowRun = mock(Workflow.class);
+      List<Condition> mappers = List.of(mapper(MappingType.GLOBAL, PrimitiveType.IPv4, null));
+      when(workflowStateService.loadGlobalEntries(eq(workflowRun), anyCollection(), anyBoolean()))
+          .thenReturn(entries(List.of(input("IPv4", "10.0.0.1")), List.of()));
+      when(workflowStateService.loadLocalEntries(
+              eq(stepTemplate), eq(workflowRun), anyCollection(), anyBoolean(), anyBoolean()))
+          .thenReturn(entries(List.of(), List.of()));
+
+      // -------- Act --------
+      List<ConditionService.ExecutionBatch> batches =
+          conditionService.prepareInputsForStepExecution(stepTemplate, workflowRun, mappers);
+
+      // -------- Assert --------
+      assertEquals(1, batches.size());
+      assertFalse(inputJson(batches.get(0)).has(ChainingMarkings.KEY));
+    }
+
+    @Test
     void given_mapperWithMultipleKeyTypes_should_generateOneBatchPerMatchedPrimitiveValue() {
       // -------- Arrange --------
       Step stepTemplate = mock(Step.class);
@@ -1420,6 +1532,72 @@ public class ConditionServiceTest {
       // -------- Assert --------
       assertNotNull(result);
       assertEquals(1, result.size());
+    }
+
+    @Test
+    void given_eqFilterReadingMarkedValues_should_carryTheirMarkingInTheInput()
+        throws ChainingException {
+      // -------- Arrange --------
+      Step stepTemplate = mock(Step.class);
+      Workflow workflowRun = mock(Workflow.class);
+      String stepId = UUID.randomUUID().toString();
+      when(stepTemplate.getId()).thenReturn(stepId);
+
+      Condition eqCondition = new Condition();
+      eqCondition.setType(ConditionType.EQ);
+      eqCondition.setKeyTypes(List.of(PrimitiveType.IPv4));
+      eqCondition.setValue("10.0.0.1");
+      doReturn(List.of(eqCondition)).when(conditionService).findAllConditionsByStepId(stepId);
+
+      // A filter is a gate on "any value of this key": the marking of every value it reads counts.
+      WorkflowStateEntries localState =
+          buildWorkflowState(buildStateEntriesJson("IPv4", Set.of("10.0.0.1")));
+      localState.putMarking("IPv4", "10.0.0.1", List.of("red"));
+      WorkflowStateEntries globalState =
+          buildWorkflowState(buildStateEntriesJson("IPv4", Set.of("10.0.0.2")));
+      globalState.putMarking("IPv4", "10.0.0.2", List.of("amber"));
+      when(workflowStateService.loadGlobalEntries(eq(workflowRun), anyCollection(), anyBoolean()))
+          .thenReturn(globalState);
+      when(workflowStateService.loadLocalEntries(
+              eq(stepTemplate), eq(workflowRun), anyCollection(), anyBoolean(), anyBoolean()))
+          .thenReturn(localState);
+
+      // -------- Act --------
+      List<ConditionService.ExecutionBatch> result =
+          conditionService.checkCondition(stepTemplate, workflowRun, "{\"in\":1}");
+
+      // -------- Assert --------
+      assertEquals(1, result.size());
+      assertEquals(List.of("amber", "red"), ChainingMarkings.fromJson(result.get(0).inputString()));
+      assertTrue(result.get(0).inputString().contains("\"in\":1"));
+    }
+
+    @Test
+    void given_eqFilterReadingUnmarkedValues_should_leaveTheInputAsIs() throws ChainingException {
+      // -------- Arrange --------
+      Step stepTemplate = mock(Step.class);
+      Workflow workflowRun = mock(Workflow.class);
+      String stepId = UUID.randomUUID().toString();
+      when(stepTemplate.getId()).thenReturn(stepId);
+
+      Condition eqCondition = new Condition();
+      eqCondition.setType(ConditionType.EQ);
+      eqCondition.setKeyTypes(List.of(PrimitiveType.IPv4));
+      eqCondition.setValue("10.0.0.1");
+      doReturn(List.of(eqCondition)).when(conditionService).findAllConditionsByStepId(stepId);
+      when(workflowStateService.loadGlobalEntries(eq(workflowRun), anyCollection(), anyBoolean()))
+          .thenReturn(WorkflowStateEntries.empty());
+      when(workflowStateService.loadLocalEntries(
+              eq(stepTemplate), eq(workflowRun), anyCollection(), anyBoolean(), anyBoolean()))
+          .thenReturn(buildWorkflowState(buildStateEntriesJson("IPv4", Set.of("10.0.0.1"))));
+
+      // -------- Act --------
+      List<ConditionService.ExecutionBatch> result =
+          conditionService.checkCondition(stepTemplate, workflowRun, "{\"in\":1}");
+
+      // -------- Assert --------
+      assertEquals(1, result.size());
+      assertEquals("{\"in\":1}", result.get(0).inputString());
     }
 
     @Test
