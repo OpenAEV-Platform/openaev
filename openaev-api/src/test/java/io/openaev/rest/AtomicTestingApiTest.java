@@ -237,6 +237,24 @@ public class AtomicTestingApiTest extends IntegrationTest {
   }
 
   @Test
+  @DisplayName("Should refuse an atomic testing on a contract made for simulations only")
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+  void given_simulationOnlyContract_should_refuseTheAtomicTesting() throws Exception {
+    // -- ARRANGE --
+    AtomicTestingInput input = InjectFixture.createAtomicTesting("challenge", null);
+    input.setInjectorContract(
+        injectorContractFixture.getWellKnownChallengePublishContract().getId());
+
+    // -- ACT & ASSERT --
+    mvc.perform(
+            post(ATOMIC_TESTING_URI)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(asJsonString(input))
+                .with(csrf()))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
   @DisplayName("Duplicate and delete an atomic testing")
   @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   void duplicateAndDeleteAtomicTesting() throws Exception {
