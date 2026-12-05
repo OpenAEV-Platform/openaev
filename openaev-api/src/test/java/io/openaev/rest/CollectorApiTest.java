@@ -342,6 +342,9 @@ public class CollectorApiTest extends IntegrationTest {
       Collector collector = getCollector("CS-collector");
       ConnectorInstancePersisted instance =
           getCollectorInstance(collector.getId(), collector.getName());
+      // A registered collector reads its instance through its relation, set at registration.
+      collector.setConnectorInstance(instance);
+      collectorRepository.save(collector);
       String response =
           mvc.perform(
                   get(tenantUri(TENANT_COLLECTOR_URI + "/" + collector.getId() + "/related-ids"))
