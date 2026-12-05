@@ -26,8 +26,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The exploration graph is generally available (#10301): the graph and asset link routes are
- * served with no preview feature set. The configuration below still lists the retired {@code
+ * The exploration graph is generally available (#10301): the graph and asset link routes are served
+ * with no preview feature set. The configuration below still lists the retired {@code
  * EXPLORATION_GRAPH} flag, as an instance upgraded from a version that had it would: the name is
  * ignored and the platform keeps reading its settings. The XTM counterpart routes keep their own
  * flag, {@code XTM_COUNTERPARTS}, off by default: they answer a 404, so no call goes out to a
