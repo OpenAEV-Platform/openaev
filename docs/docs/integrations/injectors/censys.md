@@ -1,0 +1,85 @@
+# Censys Injector
+
+The Censys Injector queries the Censys Search API to discover an organization's external attack surface: exposed
+hosts, open ports and certificates. It complements the Shodan Injector, and its **Domain discovery** contract creates
+the hosts it finds as Assets, so a later Inject (for example the
+[TLS and post-quantum readiness Injector](tls-pqc.md)) can target them.
+
+## Requirements
+
+- An OpenAEV platform reachable from the Injector, with its RabbitMQ broker.
+- Censys Search API credentials (`CENSYS_API_ID`, `CENSYS_API_SECRET`) and outbound access to
+  `https://search.censys.io`.
+
+To deploy the Injector, see [Deploy Injectors](deploy-injectors.md). Its parameters are listed in the
+[Injector README](https://github.com/OpenAEV-Platform/injectors/tree/main/censys).
+
+| Parameter | Environment variable | Default | Description |
+|---|---|---|---|
+| API ID | `CENSYS_API_ID` | | Censys Search API ID (operator credential, never logged). |
+| API Secret | `CENSYS_API_SECRET` | | Censys Search API secret (operator credential, never logged). |
+| Base URL | `CENSYS_BASE_URL` | `https://search.censys.io` | Base URL of the Censys Search API. |
+| Results per page | `CENSYS_PER_PAGE` | 50 | Results requested per page (Censys maximum: 100). |
+| Max pages | `CENSYS_MAX_PAGES` | 10 | Maximum number of result pages followed through the Censys cursor, to bound API usage. |
+
+## Inject contracts
+
+| Contract | Censys API endpoint | Outputs |
+|---|---|---|
+| **Censys - Host search** | `GET /api/v2/hosts/search` | `hosts` (matching IPv4 addresses), `ports` (distinct ports) |
+| **Censys - Certificate search** | `GET /api/v2/certificates/search` | `certificates` (matching SHA-256 fingerprints) |
+| **Censys - Domain discovery** | `GET /api/v2/hosts/search` | `found_assets` (Assets), `hosts`, `ports`, `certificates`, `out_of_scope` |
+
+The host and certificate search contracts take one mandatory **Censys search query** in the
+[Censys search syntax](https://search.censys.io/search/language), for example `services.service_name: HTTP` for hosts
+or `parsed.subject.organization: Example` for certificates. They do not target Assets: scope the search with the query.
+
+## Domain discovery
+
+The **Censys - Domain discovery** contract is the Censys counterpart of Shodan Domain Discovery: it starts from a seed
+domain and returns the hosts Censys knows for it, as OpenAEV Assets.
+
+| Field | Description |
+|---|---|
+| **Seed domain(s)** | Mandatory, comma-separated, for example `example.com`. |
+| **Organization** | Optional: also match the certificates whose subject organization is this value. |
+| **Auto-Create assets** | Off by default. On: the in-scope hosts are sent as `found_assets` and OpenAEV creates them as Assets. |
+| **Also create out-of-scope assets** | Off by default, read only with **Auto-Create assets** on: out-of-scope hosts are created too, tagged `pqc-scope:to-confirm`. |
+
+The query matches the seed in the host DNS names, the reverse DNS names and the names of the certificates the host
+presents, plus the certificate subject organization when one is given.
+
+!!! note "Scope guard"
+
+    A host is in scope when one of its names is the seed domain or a subdomain of it (`example.com`,
+    `www.example.com`); a look-alike such as `example.com.evil.io` or `notexample.com` is not. Only in-scope hosts
+    become Assets by default, one Asset per in-scope name with every IP Censys gave for it, tagged `source:censys.io`
+    and `pqc-scope:in-scope`. Out-of-scope hosts (a shared CDN, a certificate that also names another domain) are
+    listed in the `out_of_scope` output and are never created unless **Also create out-of-scope assets** is ticked, in
+    which case they carry `pqc-scope:to-confirm`.
+
+### Outputs
+
+| Output | Type | Content |
+|---|---|---|
+| `found_assets` | asset | The endpoints to create (sent only with **Auto-Create assets** on): name, hostname, IPs, tags. |
+| `hosts` | IPv4 | The IPv4 addresses of the in-scope hosts. |
+| `ports` | port | The distinct ports their services expose. |
+| `certificates` | text | One line per TLS service: `ip:port sha256 <fingerprint>, signature <algorithm>, key <type> <size>, issuer <dn>, <TLS version>`, each part present when Censys returned it. |
+| `out_of_scope` | text | The hosts held out of scope, to confirm. |
+
+The certificate line keeps what a post-quantum review needs from passive data (signature algorithm, key type and size,
+issuer, negotiated TLS version); the [TLS and post-quantum readiness Injector](tls-pqc.md) then checks each Asset
+actively.
+
+!!! example
+
+    Run **Censys - Domain discovery** on `example.com` with **Auto-Create assets** on. Create a dynamic Asset group on
+    the tag `pqc-scope:in-scope`, then target it with the TLS and post-quantum readiness Inject, its **Scope domains**
+    set to `example.com`: only hosts of `example.com` are probed, even if another source added an Asset to the group.
+
+## What's next?
+
+- [Deploy Injectors](deploy-injectors.md) -- Deploy and configure external Injectors
+- [TLS and post-quantum readiness Injector](tls-pqc.md) -- Check the post-quantum readiness of the discovered Assets
+- [Censys Injector README](https://github.com/OpenAEV-Platform/injectors/tree/main/censys) -- Parameters and manual deployment

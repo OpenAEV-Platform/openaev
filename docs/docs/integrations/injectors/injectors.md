@@ -23,9 +23,12 @@ Other Injectors act on third-party systems, for example HTTP requests, network s
 
 The [TLS and post-quantum readiness Injector](tls-pqc.md) checks the TLS versions and the hybrid post-quantum key exchange your endpoints negotiate, and attaches each Finding to its Asset.
 
+The [Censys Injector](censys.md) searches the Censys data on hosts and certificates, and its Domain discovery contract creates the hosts of a domain as Assets, inside a scope guard.
+
 ## What's next?
 
 - [Built-in Injectors](injects-builtin.md) -- Injectors available without deployment
 - [Deploy Injectors](deploy-injectors.md) -- Deploy and configure external Injectors
 - [TLS and post-quantum readiness Injector](tls-pqc.md) -- Check the post-quantum readiness of your TLS endpoints
+- [Censys Injector](censys.md) -- Discover the hosts of a domain and create them as Assets
 - [OpenAEV agent](../agents/openaev-agent.md) -- Install the agent on your endpoints
