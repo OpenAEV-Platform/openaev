@@ -16,10 +16,13 @@ import io.openaev.database.model.*;
 import io.openaev.database.repository.*;
 import io.openaev.database.specification.SpecificationUtils;
 import io.openaev.database.specification.TenantSpecification;
+import io.openaev.database.specification.UserSpecification;
 import io.openaev.service.PermissionService;
 import io.openaev.service.UserService;
+import io.openaev.utils.FilterUtilsJpa;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import jakarta.annotation.PostConstruct;
+import jakarta.persistence.criteria.Join;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.util.*;
@@ -49,6 +52,10 @@ public class FullTextSearchService {
   private final UserService userService;
   private final PermissionService permissionService;
   private final FullTextSearchQuery fullTextSearchQuery;
+
+  /** The filters of a user that name rows of another table, with the collection they range over. */
+  private static final Map<String, String> USER_LINK_FILTERS =
+      Map.of("user_tags", "tags", "user_teams", "teams");
 
   private Map<Class<? extends Base>, SearchableClass<? extends Base>> searchableClasses;
 
@@ -135,9 +142,8 @@ public class FullTextSearchService {
 
   private <T extends Base> Page<FullTextSearchResult> search(
       TxCtx ctx, SearchableClass<T> searchable, SearchPaginationInput searchPaginationInput) {
-    Specification<T> readable =
-        readableInScope(
-            rightsInEachTenant(ctx, userService.currentUser()), searchable, this::canSearch);
+    Map<String, User> rights = rightsInEachTenant(ctx, userService.currentUser());
+    Specification<T> readable = readableInScope(rights, searchable, this::canSearch);
     if (readable == null) {
       return generateEmptyResult(searchPaginationInput);
     }
@@ -146,7 +152,8 @@ public class FullTextSearchService {
     Specification<T> specs =
         SpecificationUtils.<T>fullTextSearch(finalSearchTerm, searchable.searchAttributes())
             .and(readable)
-            .and(computeFilterGroupJpa(searchPaginationInput.getFilterGroup()));
+            .and(filtersInScope(rights, searchable, searchPaginationInput.getFilterGroup()))
+            .and(joinsInScope(rights, searchable));
 
     return fullTextSearchQuery.findResults(
         searchable, specs, buildPageable(searchPaginationInput, searchable.clazz()));
@@ -223,6 +230,10 @@ public class FullTextSearchService {
       if (!allowed.test(rights, searchable)) {
         continue;
       }
+      Specification<T> membership = membershipIn(tenantId, searchable);
+      if (membership == null) {
+        continue;
+      }
       Specification<T> inTenant =
           SpecificationUtils.<T>hasGrantAccess(
                   rights.getId(),
@@ -230,10 +241,103 @@ public class FullTextSearchService {
                   rights.getCapabilities().contains(searchable.capability()),
                   Grant.GRANT_TYPE.OBSERVER,
                   tenantId)
-              .and(TenantSpecification.fromTenant(tenantId));
+              .and(membership);
       readable = readable == null ? inTenant : readable.or(inTenant);
     }
     return readable;
+  }
+
+  /**
+   * The rows of {@code searchable} that belong to {@code tenantId}: the rows of the tenant for a
+   * class with a tenant column, the members of the tenant for users. Null for any other class,
+   * which has no rule to scope it and so answers nothing.
+   */
+  static <T extends Base> Specification<T> membershipIn(
+      String tenantId, SearchableClass<T> searchable) {
+    if (TenantBase.class.isAssignableFrom(searchable.clazz())) {
+      return TenantSpecification.fromTenant(tenantId);
+    }
+    if (User.class.equals(searchable.clazz())) {
+      return asUserSpecification(UserSpecification.inTenants(List.of(tenantId)));
+    }
+    return null;
+  }
+
+  /**
+   * The conditions on the joins a filter opens and on the join of the tags of a result, to apply
+   * after the filters: the organizations and tags of a user are those of the tenants of the scope
+   * where the caller may search. It relies on the result query opening the tags join first.
+   */
+  private <T extends Base> Specification<T> joinsInScope(
+      Map<String, User> rightsByTenant, SearchableClass<T> searchable) {
+    if (!User.class.equals(searchable.clazz())) {
+      return Specification.unrestricted();
+    }
+    List<String> tenantIds = tenantsWhereSearchAllowed(rightsByTenant, searchable);
+    return asUserSpecification(
+        UserSpecification.organizationsInTenants(tenantIds)
+            .and(UserSpecification.tagsInTenants(tenantIds)));
+  }
+
+  private <T extends Base> List<String> tenantsWhereSearchAllowed(
+      Map<String, User> rightsByTenant, SearchableClass<T> searchable) {
+    return rightsByTenant.entrySet().stream()
+        .filter(entry -> canSearch(entry.getValue(), searchable))
+        .map(Map.Entry::getKey)
+        .toList();
+  }
+
+  /**
+   * The specification of the filter group, in its mode. The filters on the tags and the teams of a
+   * user match only the rows of those tenants where the caller may search users; every other filter
+   * is computed by the shared filter utilities.
+   */
+  private <T extends Base> Specification<T> filtersInScope(
+      Map<String, User> rightsByTenant,
+      SearchableClass<T> searchable,
+      @Nullable Filters.FilterGroup filterGroup) {
+    if (!User.class.equals(searchable.clazz()) || Filters.isEmptyFilterGroup(filterGroup)) {
+      return computeFilterGroupJpa(filterGroup);
+    }
+    List<String> tenantIds = tenantsWhereSearchAllowed(rightsByTenant, searchable);
+    List<Specification<User>> specifications =
+        filterGroup.getFilters().stream()
+            .map(
+                filter ->
+                    filter == null
+                        ? matchAll()
+                        : USER_LINK_FILTERS.containsKey(filter.getKey())
+                            ? UserSpecification.linkFilterInTenants(
+                                tenantIds,
+                                filter,
+                                USER_LINK_FILTERS.get(filter.getKey()),
+                                FullTextSearchService::userFilter)
+                            : userFilter(filter, new HashMap<>()))
+            .toList();
+    return asUserSpecification(
+        Filters.FilterMode.or.equals(filterGroup.getMode())
+            ? Specification.anyOf(specifications)
+            : Specification.allOf(specifications));
+  }
+
+  /** The specification of an absent filter, as the shared filter utilities compute it. */
+  @SuppressWarnings("unchecked")
+  private static Specification<User> matchAll() {
+    return (Specification<User>) FilterUtilsJpa.EMPTY_SPECIFICATION;
+  }
+
+  /** One filter by the shared filter utilities, reusing the given joins. */
+  private static Specification<User> userFilter(
+      Filters.Filter filter, Map<String, Join<Base, Base>> joins) {
+    return FilterUtilsJpa.computeFilterGroupJpa(
+        new Filters.FilterGroup(Filters.FilterMode.and, List.of(filter)), joins);
+  }
+
+  // The callers above have checked that T is User, the only type of the specification.
+  @SuppressWarnings("unchecked")
+  private static <T extends Base> Specification<T> asUserSpecification(
+      Specification<User> specification) {
+    return (Specification<T>) specification;
   }
 
   /** Whether the caller, with {@code rights}, may search {@code searchable}. */
