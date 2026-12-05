@@ -1555,6 +1555,93 @@ class FindingApiTest extends IntegrationTest {
     }
 
     @Nested
+    @DisplayName("When text searching a tenant of a few thousand findings (#10292, #10293)")
+    class WhenTextSearchingALargeTenant {
+
+      private static final int LARGE = 1080;
+      private static final int SMALL = 50;
+      private Inject smallInject;
+
+      // A DNS enumeration run: about 1,000 text findings on one inject of the simulation, one in
+      // ten holding "admin"; and about 50 on an inject of no simulation, one in five holding it.
+      @BeforeEach
+      void seedALargeSimulationAndASmallInject() {
+        Inject largeInject = injectWrapper.get();
+        smallInject = injectWrapper2.persist().get();
+        seed(largeInject, LARGE, 10, "dns-enum");
+        seed(smallInject, SMALL, 5, "small");
+        entityManager.flush();
+        entityManager.clear();
+      }
+
+      private void seed(Inject inject, int count, int adminEvery, String label) {
+        List<Finding> findings = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+          Finding finding = FindingFixture.createDefaultTextFinding();
+          String host = (i % adminEvery == 0 ? "admin-" : "host-") + i;
+          finding.setValue(host + "." + label + ".example.com");
+          findings.add(finding);
+        }
+        findingRepository.saveAll(findings);
+        Instant now = Instant.now();
+        findings.forEach(
+            finding ->
+                entityManager.persist(createOccurrence(finding, inject, now, finding.getField())));
+      }
+
+      private SearchPaginationInput adminSearch() {
+        SearchPaginationInput input = PaginationFixture.getDefault().size(20).build();
+        input.setTextSearch("admin");
+        return input;
+      }
+
+      private long timed(String uri, int expectedTotal) throws Exception {
+        long start = System.nanoTime();
+        performCallbackRequest(uri, adminSearch())
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.totalElements").value(expectedTotal))
+            .andExpect(jsonPath("$.content.length()").value(Math.min(20, expectedTotal)));
+        return (System.nanoTime() - start) / 1_000_000;
+      }
+
+      @Test
+      @DisplayName("Tenant-wide, it answers in bounded time with every matching finding")
+      void given_aTenantWideTextSearch_should_answerInBoundedTime() throws Exception {
+        // The bound of the acceptance tests of #10034 and #10292; the query ran past 30 s
+        assertThat(timed(FINDING_URI + "/search", LARGE / 10 + SMALL / 5)).isLessThan(5_000);
+      }
+
+      @Test
+      @DisplayName("Scoped to the large simulation, it answers in bounded time with its findings")
+      void given_aSimulationScopedTextSearch_should_answerInBoundedTime() throws Exception {
+        String uri = FINDING_URI + "/exercises/" + savedSimulation.getId() + "/search";
+        assertThat(timed(uri, LARGE / 10)).isLessThan(5_000);
+      }
+
+      @Test
+      @DisplayName("Scoped to a small inject, it reads only that inject's findings")
+      void given_anInjectScopedTextSearch_should_answerAtOnce() throws Exception {
+        String uri = FINDING_URI + "/injects/" + smallInject.getId() + "/search";
+        assertThat(timed(uri, SMALL / 5)).isLessThan(1_000);
+      }
+
+      @Test
+      @DisplayName("The text search still matches the title of an occurrence's inject")
+      void given_theInjectTitle_should_findItsFindings() throws Exception {
+        String title = "Small inject " + UUID.randomUUID();
+        smallInject = entityManager.find(Inject.class, smallInject.getId());
+        smallInject.setTitle(title);
+        entityManager.flush();
+        entityManager.clear();
+        SearchPaginationInput input = PaginationFixture.getDefault().size(20).build();
+        input.setTextSearch(title);
+
+        performCallbackRequest(FINDING_URI + "/search", input)
+            .andExpect(jsonPath("$.totalElements").value(SMALL));
+      }
+    }
+
+    @Nested
     @DisplayName("When querying the value of a sensitive finding (#7893)")
     class WhenQueryingTheValueOfASensitiveFinding {
 
