@@ -195,29 +195,36 @@ const InjectorContractPopover = ({
           </Button>
         </DialogActions>
       </Dialog>
+      {/* Drawer takes ONE child, here its render function: a list of conditional siblings crashes it. */}
       <Drawer
         open={openEdit}
         handleClose={handleCloseEdit}
         title={t('Update the injector contract')}
       >
-        {injectorContract.injector_contract_custom && storedThreshold === undefined && <Loader variant="inElement" />}
-        {injectorContract.injector_contract_custom && storedThreshold !== undefined && (
-          <InjectorContractCustomForm
-            initialValues={initialValues}
-            editing
-            onSubmit={onSubmitInjectorCustomFormEdit}
-            handleClose={handleCloseEdit}
-            contractTemplate={injectorContract}
-          />
-        )}
-        {!injectorContract.injector_contract_custom && (
-          <InjectorContractForm
-            initialValues={initialValues}
-            editing
-            onSubmit={onSubmitInjectorContractEdit}
-            handleClose={handleCloseEdit}
-          />
-        )}
+        {() => {
+          if (!injectorContract.injector_contract_custom) {
+            return (
+              <InjectorContractForm
+                initialValues={initialValues}
+                editing
+                onSubmit={onSubmitInjectorContractEdit}
+                handleClose={handleCloseEdit}
+              />
+            );
+          }
+          if (storedThreshold === undefined) {
+            return <Loader variant="inElement" />;
+          }
+          return (
+            <InjectorContractCustomForm
+              initialValues={initialValues}
+              editing
+              onSubmit={onSubmitInjectorCustomFormEdit}
+              handleClose={handleCloseEdit}
+              contractTemplate={injectorContract}
+            />
+          );
+        }}
       </Drawer>
     </>
   );

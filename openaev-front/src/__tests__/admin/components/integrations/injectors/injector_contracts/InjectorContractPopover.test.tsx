@@ -1,3 +1,4 @@
+import { TooltipProvider } from '@filigran/design-system';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { type ReactNode } from 'react';
 import { Provider } from 'react-redux';
@@ -37,12 +38,10 @@ vi.mock('../../../../../../components/i18n', () => ({ useFormatter: () => ({ t: 
 
 vi.mock('../../../../../../utils/permissions/permissionsContext', () => ({ Can: ({ children }: { children: ReactNode }) => children }));
 
-vi.mock('../../../../../../components/common/Drawer', () => ({
-  default: ({ open, children }: {
-    open: boolean;
-    children: ReactNode;
-  }) => (open ? <div data-testid="drawer">{children}</div> : null),
-}));
+// The real Drawer is rendered (it clones a single child: a list of children crashes it), only its banner hooks are stubbed.
+vi.mock('../../../../../../utils/hooks/useAuth', () => ({ default: () => ({ settings: {} }) }));
+
+vi.mock('../../../../../../public/components/systembanners/useBannerSettings', () => ({ default: () => ({ bannerHeightNumber: 0 }) }));
 
 // The custom form is replaced by a button that submits its initial values unchanged.
 vi.mock('../../../../../../admin/components/integrations/injectors/injector_contracts/InjectorContractCustomForm', () => ({
@@ -75,14 +74,16 @@ const renderPopover = (
   const store = createStore((state: object = {}) => state, applyMiddleware(thunk));
   render(
     <Provider store={store}>
-      <InjectorContractPopover
-        injectorContract={buildContract(custom, domains)}
-        onUpdate={vi.fn()}
-        onDelete={onDelete}
-        attackPatternsMap={attackPatternsMap}
-        killChainPhasesMap={{}}
-        domains={[DOMAIN]}
-      />
+      <TooltipProvider>
+        <InjectorContractPopover
+          injectorContract={buildContract(custom, domains)}
+          onUpdate={vi.fn()}
+          onDelete={onDelete}
+          attackPatternsMap={attackPatternsMap}
+          killChainPhasesMap={{}}
+          domains={[DOMAIN]}
+        />
+      </TooltipProvider>
     </Provider>,
   );
   fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
@@ -152,6 +153,7 @@ describe('InjectorContractPopover', () => {
       fireEvent.click(screen.getByRole('menuitem', { name: 'Update' }));
 
       // Assert
+      expect(screen.getByText('Update the injector contract')).toBeTruthy();
       expect(screen.getByTestId('standard-form')).toBeTruthy();
       expect(screen.queryByRole('button', { name: 'submit custom form' })).toBeNull();
     });
@@ -223,7 +225,7 @@ describe('InjectorContractPopover', () => {
       fireEvent.click(screen.getByRole('menuitem', { name: 'Update' }));
 
       // Assert
-      await waitFor(() => expect(screen.queryByTestId('drawer')).toBeNull());
+      await waitFor(() => expect(screen.queryByText('Update the injector contract')).toBeNull());
       expect(mockUpdateInjectorContract).not.toHaveBeenCalled();
     });
   });
