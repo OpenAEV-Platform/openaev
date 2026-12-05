@@ -222,8 +222,7 @@ public class InjectsFinalizationJob implements Job {
                 tenantId,
                 () ->
                     injectRepository.findAllById(injectIds).stream()
-                        .filter(
-                            inject -> isPastEffectiveThreshold(inject, thresholdMinutes, now()))
+                        .filter(inject -> isPastEffectiveThreshold(inject, thresholdMinutes, now()))
                         .forEach(
                             inject ->
                                 finalizePendingInject(
