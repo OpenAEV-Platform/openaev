@@ -3,6 +3,8 @@ package io.openaev.service.endpoint;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -39,6 +41,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -124,6 +127,125 @@ class EndpointServiceTest {
       assertThat(result.getSeenIp()).isEqualTo("10.0.0.1");
       verify(tagRepository).findAllByIdInTenant(List.of("tag-1"), Tenant.DEFAULT_TENANT_UUID);
       verify(endpointRepository).save(any(Endpoint.class));
+    }
+  }
+
+  @Nested
+  @DisplayName("Creation lock (#10306)")
+  class CreationLock {
+
+    private static final String TENANT_ID = "tenant-under-test";
+
+    private EndpointInput hostInput(String hostname) {
+      EndpointInput input = new EndpointInput();
+      input.setName(hostname);
+      input.setHostname(hostname);
+      input.setIps(new String[] {"203.0.113.7"});
+      return input;
+    }
+
+    @Test
+    @DisplayName("given_existingEndpoint_should_returnItWithoutTakingTheLock")
+    void given_existingEndpoint_should_returnItWithoutTakingTheLock() {
+      // Arrange
+      EndpointInput input = hostInput("hub.example.org");
+      Endpoint existing = new Endpoint();
+      when(endpointRepository.findByHostnameAndAtleastOneIp(
+              "hub.example.org", input.getIps(), TENANT_ID))
+          .thenReturn(List.of(existing));
+
+      // Act
+      Optional<Endpoint> found = endpointService.findExistingEndpointForCreation(input, TENANT_ID);
+
+      // Assert
+      assertThat(found).containsSame(existing);
+      verify(endpointRepository, never()).lockEndpointCreation(anyLong());
+    }
+
+    @Test
+    @DisplayName("given_endpointCreatedConcurrently_should_findItOnceTheLockIsHeld")
+    void given_endpointCreatedConcurrently_should_findItOnceTheLockIsHeld() {
+      // Arrange
+      EndpointInput input = hostInput("hub.example.org");
+      Endpoint concurrent = new Endpoint();
+      when(endpointRepository.findByHostnameAndAtleastOneIp(
+              "hub.example.org", input.getIps(), TENANT_ID))
+          .thenReturn(List.of(), List.of(concurrent));
+
+      // Act
+      Optional<Endpoint> found = endpointService.findExistingEndpointForCreation(input, TENANT_ID);
+
+      // Assert
+      assertThat(found).containsSame(concurrent);
+      InOrder order = inOrder(endpointRepository);
+      order
+          .verify(endpointRepository)
+          .lockEndpointCreation(EndpointService.creationLockKey(TENANT_ID, input));
+      order
+          .verify(endpointRepository)
+          .findByHostnameAndAtleastOneIp("hub.example.org", input.getIps(), TENANT_ID);
+    }
+
+    @Test
+    @DisplayName("given_unknownHost_should_answerEmptyWithTheLockHeld")
+    void given_unknownHost_should_answerEmptyWithTheLockHeld() {
+      // Arrange
+      EndpointInput input = hostInput("new.example.org");
+      when(endpointRepository.findByHostnameAndAtleastOneIp(
+              "new.example.org", input.getIps(), TENANT_ID))
+          .thenReturn(List.of());
+
+      // Act
+      Optional<Endpoint> found = endpointService.findExistingEndpointForCreation(input, TENANT_ID);
+
+      // Assert
+      assertThat(found).isEmpty();
+      verify(endpointRepository)
+          .lockEndpointCreation(EndpointService.creationLockKey(TENANT_ID, input));
+    }
+
+    @Test
+    @DisplayName("given_batchWithARepeatedHost_should_lockEachHostOnceInKeyOrder")
+    void given_batchWithARepeatedHost_should_lockEachHostOnceInKeyOrder() {
+      // Arrange
+      EndpointInput hub = hostInput("hub.example.org");
+      EndpointInput www = hostInput("www.example.org");
+      long hubKey = EndpointService.creationLockKey(TENANT_ID, hub);
+      long wwwKey = EndpointService.creationLockKey(TENANT_ID, www);
+
+      // Act
+      endpointService.lockEndpointCreations(
+          List.of(www, hub, hostInput("HUB.example.org")), TENANT_ID);
+
+      // Assert
+      InOrder order = inOrder(endpointRepository);
+      order.verify(endpointRepository).lockEndpointCreation(Math.min(hubKey, wwwKey));
+      order.verify(endpointRepository).lockEndpointCreation(Math.max(hubKey, wwwKey));
+      verify(endpointRepository, org.mockito.Mockito.times(2)).lockEndpointCreation(anyLong());
+    }
+
+    @Test
+    @DisplayName("given_sameHostInAnotherCase_should_shareTheKey")
+    void given_sameHostInAnotherCase_should_shareTheKey() {
+      assertThat(EndpointService.creationLockKey(TENANT_ID, hostInput("Hub.Example.org ")))
+          .isEqualTo(EndpointService.creationLockKey(TENANT_ID, hostInput("hub.example.org")));
+    }
+
+    @Test
+    @DisplayName("given_anotherTenantOrHost_should_useAnotherKey")
+    void given_anotherTenantOrHost_should_useAnotherKey() {
+      long key = EndpointService.creationLockKey(TENANT_ID, hostInput("hub.example.org"));
+      assertThat(EndpointService.creationLockKey("another-tenant", hostInput("hub.example.org")))
+          .isNotEqualTo(key);
+      assertThat(EndpointService.creationLockKey(TENANT_ID, hostInput("www.example.org")))
+          .isNotEqualTo(key);
+    }
+
+    @Test
+    @DisplayName("given_anyHost_should_carryTheEndpointNamespaceInTheHighBits")
+    void given_anyHost_should_carryTheEndpointNamespaceInTheHighBits() {
+      assertThat(EndpointService.creationLockKey(TENANT_ID, hostInput("hub.example.org")) >>> 32)
+          .isEqualTo(0x4550_0001L);
     }
   }
 
