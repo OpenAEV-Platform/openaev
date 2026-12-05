@@ -63,6 +63,7 @@ import io.openaev.service.account.ReservedKeyValidator;
 import io.openaev.service.asset.AssetDiscoveryMarker;
 import io.openaev.service.chaining.WorkflowService;
 import io.openaev.service.scenario.ScenarioService;
+import io.openaev.service.tenants.TenantUserService;
 import io.openaev.utils.TxCtxScopeUtils;
 import io.openaev.validator.IpAddressUtils;
 import io.openaev.xtmone.XtmOneClient;
@@ -198,6 +199,7 @@ public class AutonomousRunService {
   private final FaithfulCopyTransaction faithfulCopy;
   private final WorkflowService workflowService;
   private final ExerciseService exerciseService;
+  private final TenantUserService tenantUserService;
   private final XtmOneClient xtmOneClient;
   private final OpenAEVConfig openAEVConfig;
   private final ObjectMapper objectMapper;
@@ -3621,6 +3623,19 @@ public class AutonomousRunService {
   }
 
   /**
+   * The users named by id, all members of the tenant; an unknown id and a non-member answer 404,
+   * before anything is written. Blank ids are ignored and a repeated id counts once.
+   */
+  private List<User> membersOfTenant(final String tenantId, final List<String> userIds) {
+    List<String> distinctIds = userIds.stream().filter(id -> hasText(id)).distinct().toList();
+    List<User> members = tenantUserService.findMembers(tenantId, distinctIds);
+    if (members.size() < distinctIds.size()) {
+      throw new ElementNotFoundException("User not found");
+    }
+    return members;
+  }
+
+  /**
    * Guarantees a targetable team wrapping the given persons for a human-in-the-loop step (phishing,
    * smishing, credential harvesting, ...). An OpenAEV inject can only target a TEAM, and an email /
    * SMS inject only resolves recipients from the players ENABLED on the simulation ({@code
@@ -3653,7 +3668,8 @@ public class AutonomousRunService {
     // autonomous agent can never wrap a system account into a targetable team (they are hidden
     // from every player list, so their membership would be invisible yet counted).
     List<User> players =
-        ReservedKeyValidator.excludeReservedUsers(userRepository.findAllById(requestedPlayerIds));
+        ReservedKeyValidator.excludeReservedUsers(
+            membersOfTenant(runTenantId(run), requestedPlayerIds));
     if (players.isEmpty()) {
       throw new ResponseStatusException(
           HttpStatus.NOT_FOUND, "None of the provided player ids resolved to a person");
@@ -3688,7 +3704,7 @@ public class AutonomousRunService {
       // Idempotent reuse: augment an existing wrapper with any newly requested members.
       Team existing =
           teamRepository
-              .findById(teamId)
+              .findByIdAndTenantIdIn(teamId, List.of(runTenantId(run)))
               .orElseThrow(
                   () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Team not found"));
       LinkedHashMap<String, User> members = new LinkedHashMap<>();

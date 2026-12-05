@@ -2,7 +2,6 @@ package io.openaev.rest.inject;
 
 import static io.openaev.config.SessionHelper.currentUser;
 import static io.openaev.database.specification.InjectSpecification.fromSimulation;
-import static io.openaev.helper.StreamHelper.fromIterable;
 import static io.openaev.rest.exercise.ExerciseApi.EXERCISE_URI;
 import static io.openaev.rest.exercise.ExerciseApi.TENANT_EXERCISE_URI;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationCriteriaBuilder;
@@ -35,6 +34,7 @@ import io.openaev.rest.kill_chain_phase.KillChainPhaseInitializer;
 import io.openaev.service.BulkInjectService;
 import io.openaev.service.FaithfulCopyTransaction;
 import io.openaev.service.InjectSearchService;
+import io.openaev.service.tenants.TenantUserService;
 import io.openaev.utils.InjectUtils;
 import io.openaev.utils.mapper.InjectMapper;
 import io.openaev.utils.pagination.SearchPaginationInput;
@@ -60,6 +60,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -73,6 +74,7 @@ public class SimulationInjectApi extends RestBehavior {
   private final InjectorContractService injectorContractService;
   private final ExerciseService exerciseService;
   private final UserRepository userRepository;
+  private final TenantUserService tenantUserService;
   private final InjectRepository injectRepository;
   private final ExecutionContextService executionContextService;
   private final InjectService injectService;
@@ -340,6 +342,10 @@ public class SimulationInjectApi extends RestBehavior {
         this.exerciseService
             .findByIdInScope(ctx, exerciseId)
             .orElseThrow(() -> new ElementNotFoundException("Exercise not found"));
+    List<User> users =
+        membersOfTenant(
+            exercise.getTenant().getId(),
+            input.getUserIds() == null ? List.of() : input.getUserIds());
     // The execution belongs to the simulation: its tenant decides where the inject and the agent
     // jobs of the dispatch are written, and which tenant's injector the contract resolves to. The
     // simulation is resolved by primary key inside the request's read scope, which holds several
@@ -366,9 +372,8 @@ public class SimulationInjectApi extends RestBehavior {
     InjectUtils.attachToExercise(inject, exercise);
     inject.setDependsDuration(0L);
     Inject savedInject = this.injectRepository.save(inject);
-    Iterable<User> users = this.userRepository.findAllById(input.getUserIds());
     List<ExecutionContext> userInjectContexts =
-        fromIterable(users).stream()
+        users.stream()
             .map(
                 user ->
                     this.executionContextService.executionContext(
@@ -560,5 +565,18 @@ public class SimulationInjectApi extends RestBehavior {
     KillChainPhaseInitializer.initializeFromInjects(List.of(inject));
     InjectLinksInitializer.initialize(List.of(inject));
     return injectMapper.toJsonWithVisibleStatus(inject);
+  }
+
+  /**
+   * The users named by id, all members of the tenant; an unknown id and a non-member answer 404,
+   * before anything is written. Blank ids are ignored and a repeated id counts once.
+   */
+  private List<User> membersOfTenant(final String tenantId, final List<String> userIds) {
+    List<String> distinctIds = userIds.stream().filter(StringUtils::hasText).distinct().toList();
+    List<User> members = this.tenantUserService.findMembers(tenantId, distinctIds);
+    if (members.size() < distinctIds.size()) {
+      throw new ElementNotFoundException("User not found");
+    }
+    return members;
   }
 }

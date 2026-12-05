@@ -32,6 +32,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -275,8 +276,15 @@ public class ReportingScheduleService {
    */
   private List<ExecutionContext> buildRecipients(ReportingSchedule schedule) {
     Map<String, ExecutionContext> byEmail = new LinkedHashMap<>();
+    // Only members of the reporting's tenant are mailed: one membership query per send.
+    String tenantId = schedule.getTenant().getId();
+    Set<String> outsideTenant =
+        tenantScopedJobRunner.supplyInTenant(
+            tenantId,
+            () ->
+                reportingService.recipientIdsOutsideTenant(tenantId, schedule.getRecipientUsers()));
     for (User user : schedule.getRecipientUsers()) {
-      if (user != null && hasText(user.getEmail())) {
+      if (user != null && !outsideTenant.contains(user.getId()) && hasText(user.getEmail())) {
         byEmail.putIfAbsent(
             user.getEmail().toLowerCase(Locale.ROOT), new ExecutionContext(user, List.of()));
       }

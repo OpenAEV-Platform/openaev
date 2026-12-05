@@ -1,6 +1,5 @@
 package io.openaev.rest.reporting;
 
-import static io.openaev.helper.StreamHelper.fromIterable;
 import static io.openaev.utils.TxCtxScopeUtils.tenantIdsFromHTTPCtx;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
 
@@ -21,7 +20,6 @@ import io.openaev.database.model.User;
 import io.openaev.database.repository.ReportingGenerationRepository;
 import io.openaev.database.repository.ReportingRepository;
 import io.openaev.database.repository.ReportingScheduleRepository;
-import io.openaev.database.repository.UserRepository;
 import io.openaev.rest.document.DocumentService;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ElementNotFoundException;
@@ -30,6 +28,7 @@ import io.openaev.rest.reporting.service.ReportingRenderer;
 import io.openaev.service.GrantService;
 import io.openaev.service.PermissionService;
 import io.openaev.service.UserService;
+import io.openaev.service.tenants.TenantUserService;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.validation.constraints.NotBlank;
@@ -39,6 +38,9 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -78,8 +80,8 @@ public class ReportingService {
   private final ReportingRepository reportingRepository;
   private final ReportingGenerationRepository reportingGenerationRepository;
   private final ReportingScheduleRepository reportingScheduleRepository;
-  private final UserRepository userRepository;
   private final UserService userService;
+  private final TenantUserService tenantUserService;
   private final DocumentService documentService;
   private final ReportingRenderer reportingRenderer;
   private final PermissionService permissionService;
@@ -641,10 +643,52 @@ public class ReportingService {
     if (input.getRecipientUserIds() != null) {
       schedule.setRecipientUsers(
           new ArrayList<>(
-              fromIterable(this.userRepository.findAllById(input.getRecipientUserIds()))));
+              membersOfTenant(
+                  schedule.getReporting().getTenant().getId(),
+                  input.getRecipientUserIds(),
+                  schedule.getRecipientUsers())));
+    } else if (!schedule.getRecipientUsers().isEmpty()) {
+      // Recipients stay as stored, minus the users who are not members of the tenant.
+      schedule.setRecipientUsers(
+          new ArrayList<>(
+              this.tenantUserService.findMembers(
+                  schedule.getReporting().getTenant().getId(),
+                  schedule.getRecipientUsers().stream().map(User::getId).distinct().toList())));
     }
     if (input.getRecipientEmails() != null) {
       schedule.setRecipientEmails(new ArrayList<>(input.getRecipientEmails()));
     }
+  }
+
+  /**
+   * The users named by id that are members of the tenant. An id that is not a member is dropped
+   * when it is already one of the current recipients; any other id that is not a member (or is
+   * unknown) answers 404.
+   */
+  private List<User> membersOfTenant(
+      final String tenantId, final List<String> userIds, final List<User> currentRecipients) {
+    List<String> distinctIds = userIds.stream().filter(StringUtils::hasText).distinct().toList();
+    List<User> members = this.tenantUserService.findMembers(tenantId, distinctIds);
+    Set<String> known =
+        Stream.concat(
+                members.stream().map(User::getId), currentRecipients.stream().map(User::getId))
+            .collect(Collectors.toSet());
+    if (!known.containsAll(distinctIds)) {
+      throw new ElementNotFoundException("User not found");
+    }
+    return members;
+  }
+
+  /**
+   * The ids, among these recipients, of the users who are not members of the tenant: one query.
+   * Used when a schedule is sent.
+   */
+  public Set<String> recipientIdsOutsideTenant(final String tenantId, final List<User> recipients) {
+    List<String> ids = recipients.stream().map(User::getId).distinct().toList();
+    Set<String> members =
+        this.tenantUserService.findMembers(tenantId, ids).stream()
+            .map(User::getId)
+            .collect(Collectors.toSet());
+    return ids.stream().filter(id -> !members.contains(id)).collect(Collectors.toSet());
   }
 }
