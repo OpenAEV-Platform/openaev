@@ -12,7 +12,7 @@ import TextFieldFds from '../../../../../components/fields/TextFieldFds';
 import { useFormatter } from '../../../../../components/i18n';
 import OldAttackPatternField from '../../../../../components/OldAttackPatternField';
 import { useHelper } from '../../../../../store';
-import { EXECUTION_THRESHOLD_MAX, EXECUTION_THRESHOLD_MIN, isValidExecutionThresholdMinutes } from '../../../../../utils/executionThreshold';
+import { isValidExecutionThresholdMinutes } from '../../../../../utils/executionThreshold';
 
 const InjectorContractForm = (props) => {
   const { onSubmit, initialValues, editing, handleClose, contractTemplate } = props;
@@ -135,9 +135,6 @@ const InjectorContractForm = (props) => {
             name="injector_contract_execution_threshold_minutes"
             label={t('Default execution threshold (minutes)')}
             type="number"
-            min={EXECUTION_THRESHOLD_MIN}
-            max={EXECUTION_THRESHOLD_MAX}
-            step={1}
             placeholder={t('Default')}
             helperText={t('Time the injects of this contract wait for their result before they end in error, from 1 to 1440 minutes. An inject can override it. Leave empty to use the platform setting.')}
             style={{ marginTop: theme.spacing(2) }}
