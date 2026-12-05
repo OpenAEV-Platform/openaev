@@ -1,17 +1,8 @@
----
-preview_feature: EXPLORATION_GRAPH
----
-
 # Exploration graph
 
 The exploration graph shows how your Assets, Asset groups, Findings, Injects, Simulations, Scenarios and People
 connect, so you can follow an exposure from the Simulation that revealed it to the Assets, identities and Findings
 behind it.
-
-!!! note "Preview feature"
-
-    The exploration graph is a preview feature, off by default. While it is off, the **Graph** menu entry, the
-    **Graph** tabs, the **Explore in graph** buttons and the Asset links described on this page are hidden.
 
 ## Why use it?
 
