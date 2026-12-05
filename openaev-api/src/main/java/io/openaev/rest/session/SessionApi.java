@@ -83,7 +83,7 @@ public class SessionApi extends RestBehavior {
     return sessionMapper.toSessionOutputs(sessionManager.findUserSessions(userId));
   }
 
-  @DeleteMapping({SESSION_URI + "/{sessionId}", TENANT_SESSION_URI + "/{sessionId}"})
+  @DeleteMapping({SESSION_URI + "/{sessionReference}", TENANT_SESSION_URI + "/{sessionReference}"})
   @Transactional
   @AccessControl(actionPerformed = Action.WRITE, resourceType = ResourceType.SESSION)
   @ApiResponses(
@@ -91,17 +91,13 @@ public class SessionApi extends RestBehavior {
         @ApiResponse(responseCode = "200", description = "The session was killed"),
         @ApiResponse(responseCode = "404", description = "The session was not found")
       })
-  @Operation(summary = "Kill session", description = "Kill a single session by id")
-  public ResponseEntity<Void> killSession(TxCtx ctx, @PathVariable String sessionId) {
-    // Tenant scope: only sessions owned by users of the request's tenants can be killed from this
-    // endpoint (cross-tenant kill lives in PlatformSessionApi).
-    boolean belongsToTenant =
-        sessionManager.findSessionsForUsers(tenantUserIds(ctx)).stream()
-            .anyMatch(session -> session.sessionId().equals(sessionId));
-    if (!belongsToTenant) {
-      return ResponseEntity.notFound().build();
-    }
-    return sessionManager.invalidateSession(sessionId)
+  @Operation(
+      summary = "Kill session",
+      description = "Kill a single session by its listed reference")
+  public ResponseEntity<Void> killSession(TxCtx ctx, @PathVariable String sessionReference) {
+    // Tenant scope: the reference is resolved among the sessions of the request's tenants only
+    // (the platform-wide kill is in PlatformSessionApi).
+    return sessionManager.invalidateSessionByReference(tenantUserIds(ctx), sessionReference)
         ? ResponseEntity.ok().build()
         : ResponseEntity.notFound().build();
   }

@@ -8,6 +8,8 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 import io.openaev.database.model.SettingKeys;
+import io.openaev.database.repository.SpringSessionRepository;
+import io.openaev.database.repository.SpringSessionRepository.ExpiredSessionRow;
 import io.openaev.service.LogService;
 import io.openaev.service.settings.SettingService;
 import java.io.ByteArrayOutputStream;
@@ -43,7 +45,12 @@ class SessionManagerTest {
   @BeforeEach
   void setUp() {
     sessionManager =
-        new SessionManager(sessionRepository, logService, settingService, jdbcTemplate);
+        new SessionManager(
+            sessionRepository,
+            logService,
+            settingService,
+            jdbcTemplate,
+            new SpringSessionRepository(jdbcTemplate));
   }
 
   private MapSession session(String id, Instant createdAt) {
@@ -69,9 +76,8 @@ class SessionManagerTest {
     @DisplayName("given_expiredAuthenticatedSession_should_emitAuditEventAndDelete")
     void given_expiredAuthenticatedSession_should_emitAuditEventAndDelete() throws Exception {
       byte[] authContext = serialize(new SessionManager.AuthSessionContext("10.0.0.1", "ua/1.0"));
-      SessionManager.ExpiredSessionRow row =
-          new SessionManager.ExpiredSessionRow(
-              "session-abc", "user-456", 1_000L, 61_000L, authContext);
+      ExpiredSessionRow row =
+          new ExpiredSessionRow("session-abc", "user-456", 1_000L, 61_000L, authContext);
       when(jdbcTemplate.query(anyString(), any(RowMapper.class), any(), any()))
           .thenReturn(List.of(row));
 
@@ -91,10 +97,8 @@ class SessionManagerTest {
     @Test
     @DisplayName("given_expiredAnonymousOrUnauthenticatedSessions_should_notEmitEvent")
     void given_expiredAnonymousOrUnauthenticatedSessions_should_notEmitEvent() {
-      SessionManager.ExpiredSessionRow anonymous =
-          new SessionManager.ExpiredSessionRow("s1", "anonymous", 1_000L, 61_000L, null);
-      SessionManager.ExpiredSessionRow unauthenticated =
-          new SessionManager.ExpiredSessionRow("s2", null, 1_000L, 61_000L, null);
+      ExpiredSessionRow anonymous = new ExpiredSessionRow("s1", "anonymous", 1_000L, 61_000L, null);
+      ExpiredSessionRow unauthenticated = new ExpiredSessionRow("s2", null, 1_000L, 61_000L, null);
       when(jdbcTemplate.query(anyString(), any(RowMapper.class), any(), any()))
           .thenReturn(List.of(anonymous, unauthenticated));
 
@@ -108,8 +112,8 @@ class SessionManagerTest {
     @Test
     @DisplayName("given_missingAuthContextAttribute_should_emitEventWithoutClientMetadata")
     void given_missingAuthContextAttribute_should_emitEventWithoutClientMetadata() {
-      SessionManager.ExpiredSessionRow row =
-          new SessionManager.ExpiredSessionRow("session-abc", "user-456", 1_000L, 61_000L, null);
+      ExpiredSessionRow row =
+          new ExpiredSessionRow("session-abc", "user-456", 1_000L, 61_000L, null);
       when(jdbcTemplate.query(anyString(), any(RowMapper.class), any(), any()))
           .thenReturn(List.of(row));
 
