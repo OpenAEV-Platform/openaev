@@ -46,6 +46,7 @@ public class ScenarioLessonsApi extends RestBehavior {
       resourceType = ResourceType.SCENARIO)
   public Iterable<LessonsCategory> scenarioLessonsCategories(
       TxCtx ctx, @PathVariable String scenarioId) {
+    scenarioService.findByIdInScope(ctx, scenarioId).orElseThrow(ElementNotFoundException::new);
     return hydrateForResponse(
         lessonsCategoryRepository.findAll(LessonsCategorySpecification.fromScenario(scenarioId)));
   }
@@ -222,6 +223,7 @@ public class ScenarioLessonsApi extends RestBehavior {
       resourceType = ResourceType.SCENARIO)
   public Iterable<LessonsQuestion> scenarioLessonsQuestions(
       TxCtx ctx, @PathVariable String scenarioId) {
+    scenarioService.findByIdInScope(ctx, scenarioId).orElseThrow(ElementNotFoundException::new);
     return lessonsCategoryRepository
         .findAll(LessonsCategorySpecification.fromScenario(scenarioId))
         .stream()
@@ -244,6 +246,7 @@ public class ScenarioLessonsApi extends RestBehavior {
       resourceType = ResourceType.SCENARIO)
   public Iterable<LessonsQuestion> scenarioLessonsCategoryQuestions(
       TxCtx ctx, @PathVariable String scenarioId, @PathVariable String lessonsCategoryId) {
+    scenarioService.findByIdInScope(ctx, scenarioId).orElseThrow(ElementNotFoundException::new);
     categoryOfScenario(scenarioId, lessonsCategoryId);
     return lessonsQuestionRepository.findAll(
         LessonsQuestionSpecification.fromCategory(lessonsCategoryId));

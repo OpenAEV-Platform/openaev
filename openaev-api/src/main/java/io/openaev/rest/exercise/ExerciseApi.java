@@ -1213,6 +1213,7 @@ public class ExerciseApi extends RestBehavior {
       description = "Get all channels used by articles for a given simulation")
   @Transactional
   public Iterable<Channel> channels(TxCtx ctx, @PathVariable String exerciseId) {
+    exerciseService.findByIdInScope(ctx, exerciseId).orElseThrow(ElementNotFoundException::new);
     return this.channelService.channelsForSimulation(exerciseId);
   }
 

@@ -16,6 +16,8 @@ import io.openaev.database.repository.InjectRepository;
 import io.openaev.database.specification.ArticleSpecification;
 import io.openaev.database.specification.InjectSpecification;
 import io.openaev.rest.channel.output.ArticleOutput;
+import io.openaev.rest.exception.ElementNotFoundException;
+import io.openaev.rest.exercise.service.ExerciseService;
 import io.openaev.rest.helper.RestBehavior;
 import jakarta.validation.constraints.NotBlank;
 import java.util.List;
@@ -29,6 +31,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class ExerciseArticleApi extends RestBehavior {
 
+  private final ExerciseService exerciseService;
   private final InjectRepository injectRepository;
   private final ArticleRepository articleRepository;
 
@@ -43,6 +46,9 @@ public class ExerciseArticleApi extends RestBehavior {
   @Transactional(readOnly = true)
   public Iterable<ArticleOutput> exerciseArticles(
       TxCtx ctx, @PathVariable @NotBlank final String exerciseId) {
+    this.exerciseService
+        .findByIdInScope(ctx, exerciseId)
+        .orElseThrow(ElementNotFoundException::new);
     List<Inject> injects =
         this.injectRepository.findAll(
             InjectSpecification.fromSimulation(exerciseId)

@@ -16,7 +16,9 @@ import io.openaev.database.repository.InjectRepository;
 import io.openaev.database.specification.ArticleSpecification;
 import io.openaev.database.specification.InjectSpecification;
 import io.openaev.rest.channel.output.ArticleOutput;
+import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.helper.RestBehavior;
+import io.openaev.service.scenario.ScenarioService;
 import jakarta.validation.constraints.NotBlank;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -29,6 +31,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class ScenarioArticleApi extends RestBehavior {
 
+  private final ScenarioService scenarioService;
   private final InjectRepository injectRepository;
   private final ArticleRepository articleRepository;
 
@@ -43,6 +46,9 @@ public class ScenarioArticleApi extends RestBehavior {
   @Transactional(readOnly = true)
   public Iterable<ArticleOutput> scenarioArticles(
       TxCtx ctx, @PathVariable @NotBlank final String scenarioId) {
+    this.scenarioService
+        .findByIdInScope(ctx, scenarioId)
+        .orElseThrow(ElementNotFoundException::new);
     List<Inject> injects =
         this.injectRepository.findAll(
             InjectSpecification.fromScenario(scenarioId)

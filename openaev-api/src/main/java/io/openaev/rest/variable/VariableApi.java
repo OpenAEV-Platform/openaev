@@ -146,6 +146,9 @@ public class VariableApi extends RestBehavior {
       resourceType = ResourceType.SCENARIO)
   public Iterable<Variable> variablesFromScenario(
       TxCtx ctx, @PathVariable @NotBlank final String scenarioId) {
+    this.scenarioService
+        .findByIdInScope(ctx, scenarioId)
+        .orElseThrow(ElementNotFoundException::new);
     return this.variableService.variablesFromScenario(scenarioId);
   }
 
