@@ -95,7 +95,8 @@ confirmed out-of-scope hosts. A look-alike such as `example.com.evil.io` or `not
 The guard pairs with the [Censys Domain discovery](censys.md#domain-discovery) contract: the Assets it creates carry
 the tag `pqc-scope:in-scope` or `pqc-scope:to-confirm`. Target a dynamic Asset group on the first tag (plus the Assets
 you add by hand) and repeat the seed domain in **Scope domains**, so an Asset from another source or a mistagged one is
-still not probed outside the seed domain.
+still not probed outside the seed domain, even if another source, such as Shodan Domain discovery, which has no scope
+guard and tags its Assets `source:shodan.io` only, added it to the group.
 
 ## Findings
 
