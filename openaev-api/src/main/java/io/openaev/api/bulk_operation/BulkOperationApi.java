@@ -5,6 +5,7 @@ import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.LogExecutionTime;
+import io.openaev.config.OpenToCallerOfNoTenant;
 import io.openaev.context.TxCtx;
 import io.openaev.service.utils.BulkOperationMonitor;
 import io.openaev.service.utils.BulkOperationMonitor.BulkOperation;
@@ -28,6 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class BulkOperationApi {
 
   public static final String BULK_OPERATION_URI = "/api/bulk-operations";
+  public static final String TENANT_BULK_OPERATION_URI = TENANT_PREFIX + "/bulk-operations";
 
   private final BulkOperationMonitor bulkOperationMonitor;
 
@@ -38,11 +40,12 @@ public class BulkOperationApi {
               + " history, most recent first. Seeds the header progress indicator; live updates"
               + " flow through the bulk-operation SSE events.")
   @LogExecutionTime
-  @GetMapping({BULK_OPERATION_URI, TENANT_PREFIX + "/bulk-operations"})
+  @GetMapping({BULK_OPERATION_URI, TENANT_BULK_OPERATION_URI})
   @Transactional(propagation = Propagation.SUPPORTS)
   // Scoped to the caller's own operations and exposes only aggregate counts and entity labels,
   // never entity data: no per-resource RBAC applies.
   @AccessControl(skipRBAC = true)
+  @OpenToCallerOfNoTenant
   public List<BulkOperation> bulkOperations(TxCtx ctx) {
     Set<String> tenantIds = TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
     // Fail-closed: no resolved tenant scope means no access, same convention as every other

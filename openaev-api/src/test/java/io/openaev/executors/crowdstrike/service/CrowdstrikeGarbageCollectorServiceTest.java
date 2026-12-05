@@ -65,7 +65,7 @@ public class CrowdstrikeGarbageCollectorServiceTest {
     crowdStrikeGarbageCollectorService.run();
     // Asserts
     ArgumentCaptor<List<CrowdStrikeAction>> actionsCaptor = ArgumentCaptor.forClass(List.class);
-    verify(crowdStrikeExecutorContextService).executeActions(actionsCaptor.capture());
+    verify(crowdStrikeExecutorContextService).dispatchCleanup(actionsCaptor.capture());
     assertEquals(1, actionsCaptor.getValue().size());
     CrowdStrikeAction crowdStrikeAction = actionsCaptor.getValue().get(0);
     assertEquals("test script", crowdStrikeAction.getScriptName());

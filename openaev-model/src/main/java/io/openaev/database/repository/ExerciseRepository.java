@@ -29,8 +29,6 @@ public interface ExerciseRepository
 
   Optional<Exercise> findByIdAndTenantId(@NotNull String id, @NotNull String tenantId);
 
-  boolean existsByIdAndTenantId(@NotNull String id, @NotNull String tenantId);
-
   /** The simulations among the given ids that belong to the given tenant. */
   @NotNull
   List<Exercise> findAllByIdInAndTenantId(
@@ -46,10 +44,7 @@ public interface ExerciseRepository
     return findAllByIdInAndTenantId(ids, tenantId);
   }
 
-  /**
-   * By-id read keyed on a request's resolved tenant scope rather than on the v1 ambient tenant,
-   * which is set only on the tenant-prefixed route.
-   */
+  /** By-id read keyed on a request's resolved tenant scope. */
   Optional<Exercise> findByIdAndTenantIdIn(
       @NotNull String id, @NotNull Collection<String> tenantIds);
 

@@ -19,7 +19,6 @@ import com.opencsv.CSVReaderBuilder;
 import com.opencsv.bean.ColumnPositionMappingStrategy;
 import com.opencsv.bean.CsvToBean;
 import io.openaev.config.TenantWriteScopeResolver;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.EndpointRepository;
@@ -87,17 +86,10 @@ public class MapperService {
   public ImportMapper createAndSaveImportMapper(
       String tenantId, ImportMapperAddInput importMapperAddInput) {
     ImportMapper importMapper = createImportMapper(importMapperAddInput, tenantId);
-    // Attribute the new row to the tenant resolved from the request scope (B3), rather than relying
-    // on the v1 listener's default. The query inspector does not attribute INSERT ... VALUES.
+    // The new row takes the tenant resolved from the request scope: the query inspector does not
+    // attribute INSERT ... VALUES.
     importMapper.setTenant(new Tenant(tenantId));
     return importMapperRepository.save(importMapper);
-  }
-
-  // No write scope resolved (e.g. the transient test-import dry run): fall back to the
-  // thread-local.
-  // The persisted create/import paths pass the resolved tenant via the overload below.
-  public ImportMapper createImportMapper(ImportMapperAddInput importMapperAddInput) {
-    return createImportMapper(importMapperAddInput, TenantContext.getCurrentTenant());
   }
 
   public ImportMapper createImportMapper(
@@ -194,7 +186,7 @@ public class MapperService {
     importMapper.setUpdateDate(Instant.now());
 
     // Resolve the importer contracts under the mapper's own tenant (it was found within the
-    // request scope), not the ambient thread-local.
+    // request scope).
     Map<String, InjectorContract> mapInjectorContracts =
         getMapOfInjectorContracts(
             importMapperUpdateInput.getImporters().stream()
@@ -630,12 +622,9 @@ public class MapperService {
         endpoint.setUrl(endpointExportImport.getUrl().trim());
       }
       endpoint.setInternetFacing(endpointExportImport.getInternetFacing());
-      // CSV import writes into the tenant the request selected, never the thread-local.
-      // main plumbs the TxCtx down to this method; lot B made the tenant a REQUIRED argument of
-      // createEndpoint, so a forgotten attribution is a compile error rather than a silent write
-      // into whatever the v1 thread-local held. Keep both: resolve from the request scope,
-      // attribute
-      // explicitly. tenantForWrite refuses an ambiguous multi-tenant scope with a 400.
+      // CSV import writes into the tenant the request selected: createEndpoint takes the tenant as
+      // a required argument, resolved from the request scope. tenantForWrite refuses an ambiguous
+      // multi-tenant scope with a 400.
       endpointService.createEndpoint(endpoint, writeScopeResolver.tenantForWrite(ctx, null));
     }
   }

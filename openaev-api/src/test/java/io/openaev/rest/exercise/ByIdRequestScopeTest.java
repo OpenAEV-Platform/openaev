@@ -10,16 +10,16 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 /**
- * Simulation and scenario by-id reads resolve the row inside the request's tenant scope, with the
- * production list of isolated tables, which now carries {@code exercises} and {@code scenarios}. On
- * the tenant route the scope is the path tenant, so nothing changes there. On the non-prefixed
- * route the scope is the {@code X-Tenant-Ids} selector, or the caller's memberships when it names
- * none: a row outside that scope is not found by id.
+ * Simulation and scenario by-id reads resolve the row inside the request's tenant scope, with
+ * {@code exercises} and {@code scenarios} gated by the statement inspector. On the tenant route the
+ * scope is the path tenant, so nothing changes there. On the non-prefixed route the scope is the
+ * {@code X-Tenant-Ids} selector, or the caller's memberships when it names none: a row outside that
+ * scope is not found by id.
  */
 @CoversTenantIsolation({"exercises", "scenarios"})
 @WithMockUser(isAdmin = true)
 @DisplayName("Simulation and scenario by-id reads in the request scope, production tables")
-class ByIdRequestScopeTest extends ByIdRequestScopeProductionTablesTestBase {
+class ByIdRequestScopeTest extends ByIdRequestScopeEnterpriseEditionTestBase {
 
   @Nested
   @DisplayName("Tenant route")
@@ -262,9 +262,10 @@ class ByIdRequestScopeTest extends ByIdRequestScopeProductionTablesTestBase {
     @Test
     @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     @DisplayName(
-        "given a default tenant simulation and no selector, a member of the default tenant still"
-            + " reaches every simulation endpoint")
-    void given_defaultTenantSimulationAndNoSelector_should_reachEveryEndpoint() throws Exception {
+        "given a default tenant simulation and no selector, a member of the default tenant and"
+            + " another reaches every simulation endpoint and is refused the duplicate")
+    void given_defaultTenantSimulationAndNoSelector_should_reachEveryEndpointButTheDuplicate()
+        throws Exception {
       // Arrange
       String simulationId = seedSimulation(DEFAULT_TENANT);
       String teamId = seedTeamOfSimulation(DEFAULT_TENANT, simulationId);
@@ -298,8 +299,9 @@ class ByIdRequestScopeTest extends ByIdRequestScopeProductionTablesTestBase {
                 comchecks,
                 removeTeam
               })
-          .containsExactly(200, 200, 200, 200, 200, 200, 200, 200, 200, 200);
-      assertThat(simulationCount()).isEqualTo(simulationsBefore + 1);
+          .containsExactly(200, 200, 200, 200, 400, 200, 200, 200, 200, 200);
+      // The duplicate is a create: a caller of several tenants that names none is refused.
+      assertThat(simulationCount()).isEqualTo(simulationsBefore);
       assertThat(simulationHasTeam(simulationId, teamId)).isFalse();
     }
 
@@ -402,9 +404,9 @@ class ByIdRequestScopeTest extends ByIdRequestScopeProductionTablesTestBase {
     @Test
     @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     @DisplayName(
-        "given a default tenant scenario and no selector, a member of the default tenant"
-            + " duplicates it")
-    void given_defaultTenantScenarioAndNoSelector_should_duplicateIt() throws Exception {
+        "given a default tenant scenario and no selector, a caller of several tenants is refused"
+            + " the duplicate and nothing is written")
+    void given_defaultTenantScenarioAndNoSelector_should_refuseTheDuplicate() throws Exception {
       // Arrange
       String scenarioId = seedScenario(DEFAULT_TENANT);
       int scenariosBefore = scenarioCount();
@@ -413,8 +415,8 @@ class ByIdRequestScopeTest extends ByIdRequestScopeProductionTablesTestBase {
       int duplicate = duplicateScenario(noSelectorRoute(), scenarioId);
 
       // Assert
-      assertThat(duplicate).isEqualTo(200);
-      assertThat(scenarioCount()).isEqualTo(scenariosBefore + 1);
+      assertThat(duplicate).isEqualTo(400);
+      assertThat(scenarioCount()).isEqualTo(scenariosBefore);
     }
 
     @Test
@@ -646,10 +648,9 @@ class ByIdRequestScopeTest extends ByIdRequestScopeProductionTablesTestBase {
       int onHeaderRoute = getScenarioHealthChecks(headerRoute(memberTenant), scenarioId);
 
       // Assert
-      // The scenario health checks resolve the scenario through the scope query. The v1 entity
-      // filter narrowed that query to the ambient tenant, the default one on the non-prefixed
-      // route, so the selector answered "not found"; with the table isolated the scope query is
-      // the only narrowing left and the selector answers the scenario.
+      // The scenario health checks resolve the scenario through the scope query, so on the
+      // non-prefixed route the selector names the member tenant and the scenario of that tenant is
+      // answered on both routes.
       assertThat(new int[] {onTenantRoute, onHeaderRoute}).containsExactly(200, 200);
     }
   }

@@ -9,7 +9,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import io.openaev.ProductionTablesIntegrationTest;
+import io.openaev.IntegrationTest;
 import io.openaev.architecture.CoversTenantIsolation;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -45,7 +45,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 @WithMockUser(isAdmin = true)
 @DisplayName("assets read isolation through the real HTTP endpoints, all three discriminators")
-class AssetHttpIsolationTest extends ProductionTablesIntegrationTest {
+class AssetHttpIsolationTest extends IntegrationTest {
 
   private static final String ENDPOINT_BY_ID = "/api/tenants/{tenantId}/endpoints/{endpointId}";
   private static final String ASSET_BY_ID = "/api/tenants/{tenantId}/assets/{assetId}";
@@ -89,7 +89,7 @@ class AssetHttpIsolationTest extends ProductionTablesIntegrationTest {
   @DisplayName("under tenant A's path: B's endpoint is not found, on both by-id routes")
   void readOtherTenantEndpointIsNotFound() throws Exception {
     // Two routes reach the same row and only one of them needs the activation. The endpoint route
-    // resolves with findByIdAndTenantId(id, TenantContext.getCurrentTenant()), so its 404 is
+    // resolves with findByIdAndTenantId(id, Tenant.DEFAULT_TENANT_UUID), so its 404 is
     // produced by an explicit predicate and holds with assets inactive. The generic asset route
     // loads the row by primary key alone (AssetService.asset), so there the scope is the only
     // thing hiding B's endpoint: that assertion is the one that goes red with assets disarmed.

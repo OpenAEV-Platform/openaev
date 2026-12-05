@@ -126,6 +126,8 @@ The API exposes two sets of endpoints:
 
 Most resource endpoints (Scenarios, Simulations, Assets, Teams) support both patterns. Accessing a Tenant you are not authorized for returns `403`. See [Multi-tenancy](../../administration/multi-tenancy.md).
 
+Ids named in a request body resolve in the Tenant of the object written. On an inject update, a new document id that is unknown or belongs to another Tenant answers `404` and the update is not applied; the documents already linked to the inject stay linked. On a Team, an organization of another Tenant is treated like an unknown id: the Team links none.
+
 ## Rate limiting
 
 Rate limiting is a preview feature, off by default. It runs only when `RATE_LIMITING` is listed in `openaev.enabled-dev-features`. When enabled, the default limits are:

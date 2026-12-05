@@ -1,6 +1,6 @@
 import { type InjectExpectationOutput, type InjectExpectationResult } from '../../../../../utils/api-types';
 import expectationIconByType from '../../ExpectationIconByType';
-import { ExpectationType, HUMAN_EXPECTATION_TYPES, type InjectExpectationsStore, TECHNICAL_EXPECTATION_TYPES } from './Expectation';
+import { type ExpectationInput, ExpectationType, HUMAN_EXPECTATION_TYPES, type InjectExpectationsStore, TECHNICAL_EXPECTATION_TYPES } from './Expectation';
 
 export const FAILED = 'Failed';
 export const SUCCESS = 'Successful';
@@ -21,6 +21,14 @@ export const typeIcon = (type: string) => expectationIconByType(type);
 export const isTechnicalExpectation = (type: InjectExpectationOutput['inject_expectation_type']) => TECHNICAL_EXPECTATION_TYPES.includes(type);
 
 export const isManualExpectation = (type: InjectExpectationOutput['inject_expectation_type']) => HUMAN_EXPECTATION_TYPES.includes(type);
+
+// A contract can declare several definitions of one type (e.g. the phishing steps, all MANUAL): each one
+// is then told apart by its name, which the phishing scoring also matches on.
+export const hasSeveralDefinitions = (definitions: ExpectationInput[], type: ExpectationInput['expectation_type']) => definitions
+  .filter(definition => definition.expectation_type === type).length > 1;
+
+export const isSameDefinition = (a: ExpectationInput, b: ExpectationInput) => a.expectation_type === b.expectation_type
+  && a.expectation_name === b.expectation_name;
 
 // A contract keeps the Logging expectation it was synchronised with while the preview feature was
 // on: new content must not take it from the contract once the feature is off.

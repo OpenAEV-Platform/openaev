@@ -1,12 +1,9 @@
 package io.openaev.database.specification;
 
-import io.openaev.database.model.ContractOutputType;
 import io.openaev.database.model.Finding;
 import io.openaev.database.model.FindingOccurrence;
 import jakarta.persistence.criteria.*;
 import jakarta.validation.constraints.NotNull;
-import java.time.Instant;
-import java.util.List;
 import java.util.function.BiFunction;
 import org.springframework.data.jpa.domain.Specification;
 
@@ -39,16 +36,80 @@ public class FindingSpecification {
    * several rows would come back once per row, and be counted as many times.
    */
   public static Specification<Finding> matching(Specification<Finding> filters) {
+    return matching(Specification.unrestricted(), filters);
+  }
+
+  /**
+   * {@link #matching(Specification)} with the scope (an inject, a simulation, a scenario, an
+   * endpoint) applied INSIDE the subquery as well, so the filters and the text search are only
+   * evaluated over the findings of the scope, not over the whole tenant (#10292, #10293). With no
+   * filter and no text search, the scope alone applies.
+   */
+  public static Specification<Finding> matching(
+      Specification<Finding> scope, Specification<Finding> filters) {
     return (root, query, cb) -> {
       Subquery<String> matches = query.subquery(String.class);
       Root<Finding> candidate = matches.from(Finding.class);
       Predicate predicate = filters.toPredicate(candidate, query, cb);
       if (predicate == null) {
-        return null;
+        return scope.toPredicate(root, query, cb);
       }
-      matches.select(candidate.get("id")).where(predicate);
+      Predicate inScope = scope.toPredicate(candidate, query, cb);
+      matches
+          .select(candidate.get("id"))
+          .where(inScope == null ? predicate : cb.and(inScope, predicate));
       return root.get("id").in(matches);
     };
+  }
+
+  /**
+   * The text search of a finding: its displayed value and its name, or the field, inject title,
+   * simulation name or scenario name of one of its occurrences - the searchable properties of
+   * {@link Finding} (FindingSearchablePropertiesTest pins them). The cleartext value is never read
+   * (ADR-017).
+   *
+   * <p>The occurrence context is one correlated EXISTS. The generic text search joins each
+   * occurrence path on its own, four LEFT joins of the to-many occurrences per finding, whose row
+   * product made every text search on a few thousand findings run past 30 s (#10292, #10293).
+   */
+  public static Specification<Finding> textSearch(final String text) {
+    return (root, query, cb) -> {
+      if (text == null || text.isBlank()) {
+        return null;
+      }
+      String pattern = "%" + escapeLike(text.toLowerCase()) + "%";
+
+      Subquery<Integer> context = query.subquery(Integer.class);
+      Root<FindingOccurrence> occurrence = context.from(FindingOccurrence.class);
+      From<?, ?> inject = occurrence.join("inject", JoinType.LEFT);
+      From<?, ?> simulation = inject.join("exercise", JoinType.LEFT);
+      From<?, ?> scenario = simulation.join("scenario", JoinType.LEFT);
+      context
+          .select(cb.literal(1))
+          .where(
+              cb.equal(occurrence.get("finding"), root),
+              cb.or(
+                  contains(cb, occurrence.get("field"), pattern),
+                  contains(cb, inject.get("title"), pattern),
+                  contains(cb, simulation.get("name"), pattern),
+                  contains(cb, scenario.get("name"), pattern)));
+
+      return cb.or(
+          contains(cb, root.get("valueDisplay"), pattern),
+          contains(cb, root.get("name"), pattern),
+          cb.exists(context));
+    };
+  }
+
+  private static final char LIKE_ESCAPE = '\\';
+
+  /** User text must match literally: "_" and "%" are LIKE wildcards. */
+  private static String escapeLike(String text) {
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+  }
+
+  private static Predicate contains(CriteriaBuilder cb, Path<?> path, String pattern) {
+    return cb.like(cb.lower(path.as(String.class)), pattern, LIKE_ESCAPE);
   }
 
   // EXISTS rather than a join: a finding with several occurrences in the scope stays one row.
@@ -66,106 +127,5 @@ public class FindingSpecification {
 
   public static Specification<Finding> findFindingsForEndpoint(@NotNull final String endpointId) {
     return (root, query, cb) -> cb.equal(root.get("assets").get("id"), endpointId);
-  }
-
-  /**
-   * Restricts the query to exactly one representative row per (type, value) group: the MOST RECENT
-   * occurrence, i.e. the one with the greatest {@code updateDate}, tie-broken by the smallest
-   * {@code id} for determinism. Selecting the most recent occurrence (instead of an arbitrary
-   * MIN(id)) is what fixes issue #7273: the row's detail link opens the latest occurrence, and
-   * because the representative's own {@code updateDate} now equals the group's max, the outer
-   * query's ORDER BY / pagination on {@code finding_updated_at} ("Last seen") matches the displayed
-   * group value.
-   *
-   * <p>Group membership honours {@code baseSpec}: it is applied to the candidate rows AND
-   * re-applied inside the "is there a newer sibling?" check, so the representative is the most
-   * recent occurrence <em>among the occurrences matching the filter</em>. A filter that matches
-   * only an older occurrence therefore makes that occurrence the representative rather than making
-   * the group vanish.
-   */
-  public static Specification<Finding> distinctTypeValueWithFilter(
-      Specification<Finding> baseSpec) {
-    return (root, query, cb) -> {
-      query.distinct(true);
-
-      // Candidate representative rows: one per (type, value) group is the answer.
-      Subquery<String> representatives = query.subquery(String.class);
-      Root<Finding> candidate = representatives.from(Finding.class);
-
-      // A strictly-more-recent sibling in the same group: greater updateDate, or the same
-      // updateDate with a smaller id (the tie-break that guarantees a single representative).
-      Subquery<String> newerSibling = representatives.subquery(String.class);
-      Root<Finding> other = newerSibling.from(Finding.class);
-      newerSibling.select(other.get("id"));
-
-      // Grouped by the displayed value, not the cleartext: two secrets displayed the same way form
-      // one row, so the number of rows never tells that their hidden parts differ (ADR-017).
-      Predicate sameGroup =
-          cb.and(
-              cb.equal(other.get("type"), candidate.get("type")),
-              cb.equal(other.get("valueDisplay"), candidate.get("valueDisplay")));
-      Predicate strictlyNewer =
-          cb.or(
-              cb.greaterThan(
-                  other.<Instant>get("updateDate"), candidate.<Instant>get("updateDate")),
-              cb.and(
-                  cb.equal(other.get("updateDate"), candidate.get("updateDate")),
-                  cb.lessThan(other.<String>get("id"), candidate.<String>get("id"))));
-      Predicate newerWhere = cb.and(sameGroup, strictlyNewer);
-      if (baseSpec != null) {
-        Predicate otherSpec = baseSpec.toPredicate(other, query, cb);
-        if (otherSpec != null) {
-          newerWhere = cb.and(newerWhere, otherSpec);
-        }
-      }
-      newerSibling.where(newerWhere);
-
-      // A row written by a pod of the previous version has no displayed value until the delayed
-      // backfill fills it. NULL never equals NULL, so each such row would form its own group and
-      // tell two secrets displayed alike apart: it is left out, as it is from value search.
-      Predicate candidateWhere =
-          cb.and(cb.isNotNull(candidate.get("valueDisplay")), cb.not(cb.exists(newerSibling)));
-      if (baseSpec != null) {
-        Predicate candidateSpec = baseSpec.toPredicate(candidate, query, cb);
-        if (candidateSpec != null) {
-          candidateWhere = cb.and(candidateSpec, candidateWhere);
-        }
-      }
-      representatives.select(candidate.get("id"));
-      representatives.where(candidateWhere);
-
-      return root.get("id").in(representatives);
-    };
-  }
-
-  public static Specification<Finding> withAssets() {
-    return (root, query, cb) -> {
-      root.fetch("assets", JoinType.LEFT);
-      query.distinct(true);
-      return null;
-    };
-  }
-
-  /**
-   * Every occurrence, with its assets, of the given (type, displayed value) groups.
-   *
-   * @param types the types of the groups
-   * @param displayValues the displayed values of the groups, as stored in {@code
-   *     finding_value_display}
-   * @param specification the scope the occurrences must belong to
-   */
-  public static Specification<Finding> findAllWithAssetsByTypeDisplayValueIn(
-      List<ContractOutputType> types,
-      List<String> displayValues,
-      Specification<Finding> specification) {
-    return Specification.<Finding>unrestricted()
-        .and(specification)
-        .and(withAssets())
-        .and(
-            (root, query, cb) -> {
-              Predicate typeIn = root.get("type").in(types);
-              Predicate valueIn = root.get("valueDisplay").in(displayValues);
-              return cb.and(typeIn, valueIn);
-            });
   }
 }

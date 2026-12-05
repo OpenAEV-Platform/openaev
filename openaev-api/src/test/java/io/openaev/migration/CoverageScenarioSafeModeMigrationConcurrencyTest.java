@@ -1,10 +1,10 @@
 package io.openaev.migration;
 
-import static io.openaev.migration.MigrationSessions.awaitLockConflict;
-import static io.openaev.migration.MigrationSessions.backendPid;
-import static io.openaev.migration.MigrationSessions.columnExists;
-import static io.openaev.migration.MigrationSessions.execute;
-import static io.openaev.migration.MigrationSessions.read;
+import static io.openaev.migration.MigrationTestHelper.awaitLockConflict;
+import static io.openaev.migration.MigrationTestHelper.backendPid;
+import static io.openaev.migration.MigrationTestHelper.columnExists;
+import static io.openaev.migration.MigrationTestHelper.execute;
+import static io.openaev.migration.MigrationTestHelper.read;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -69,7 +69,7 @@ class CoverageScenarioSafeModeMigrationConcurrencyTest extends IntegrationTest {
           // Arrange: the platform's transaction has read payloads, the migration starts.
           read(platform, "payloads");
           int upgradePid = backendPid(upgrade);
-          Future<?> migrating = pool.submit(() -> MigrationSessions.migrate(migration, upgrade));
+          Future<?> migrating = pool.submit(() -> MigrationTestHelper.migrate(migration, upgrade));
           awaitLockConflict(jdbc, upgradePid);
 
           // Act: the same platform transaction reads injector contracts, then commits.
@@ -101,7 +101,7 @@ class CoverageScenarioSafeModeMigrationConcurrencyTest extends IntegrationTest {
           execute(platform, "SET LOCAL lock_timeout = '100ms'");
           read(platform, "payloads");
           int upgradePid = backendPid(upgrade);
-          Future<?> migrating = pool.submit(() -> MigrationSessions.migrate(migration, upgrade));
+          Future<?> migrating = pool.submit(() -> MigrationTestHelper.migrate(migration, upgrade));
           awaitLockConflict(jdbc, upgradePid);
 
           // Act and Assert: the platform's read is granted while the migration is under way.
@@ -134,7 +134,7 @@ class CoverageScenarioSafeModeMigrationConcurrencyTest extends IntegrationTest {
           read(platform, "payloads");
           execute(reader, "SET LOCAL lock_timeout = '100ms'");
           int upgradePid = backendPid(upgrade);
-          Future<?> migrating = pool.submit(() -> MigrationSessions.migrate(migration, upgrade));
+          Future<?> migrating = pool.submit(() -> MigrationTestHelper.migrate(migration, upgrade));
           awaitLockConflict(jdbc, upgradePid);
 
           // Act and Assert: the other request reads payloads while the migration is under way.
@@ -171,7 +171,7 @@ class CoverageScenarioSafeModeMigrationConcurrencyTest extends IntegrationTest {
           // Arrange: the platform's transaction has read injector contracts, the migration starts.
           read(platform, "injectors_contracts");
           int upgradePid = backendPid(upgrade);
-          Future<?> migrating = pool.submit(() -> MigrationSessions.migrate(migration, upgrade));
+          Future<?> migrating = pool.submit(() -> MigrationTestHelper.migrate(migration, upgrade));
           awaitLockConflict(jdbc, upgradePid);
 
           // Act: the same platform transaction reads payloads, then commits.

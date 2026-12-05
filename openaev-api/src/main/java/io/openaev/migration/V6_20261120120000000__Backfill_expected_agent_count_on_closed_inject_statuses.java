@@ -1,6 +1,7 @@
 package io.openaev.migration;
 
 import io.openaev.database.model.ExecutionTraceStatus;
+import io.openaev.utils.migration.WalLagPacer;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -8,6 +9,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.flywaydb.core.api.migration.BaseJavaMigration;
@@ -46,13 +48,10 @@ import org.springframework.stereotype.Component;
  *       status.
  * </ul>
  *
- * <p>{@code injects_statuses} grows with the use of the platform, so this follows ADR-023: a walk
- * in physical order, one committed transaction per range of pages, a pause after each, row lock
- * requests under a short {@code lock_timeout} with retry, and a final pass for the rows a
- * concurrent update moved behind the walk. Every step is guarded by {@code
- * status_expected_agent_count IS NULL}, so an interrupted run finishes on the next start. It writes
- * one integer on the legacy closed rows only, so its WAL is bounded by those rows and does not need
- * the WAL-lag pacing of a whole-table rewrite.
+ * <p>{@code injects_statuses} grows with use, so this follows ADR-023: ranges of pages in physical
+ * order, one commit per range, {@link WalLagPacer} before the first range and after each, a short
+ * {@code lock_timeout} with retry, then a final pass. Every step is guarded by {@code
+ * status_expected_agent_count IS NULL}, so an interrupted run finishes on the next start.
  */
 @Slf4j
 @Component
@@ -134,6 +133,7 @@ public class V6_20261120120000000__Backfill_expected_agent_count_on_closed_injec
   private final int pauseMillis;
   private final String lockTimeout;
   private final int lockRetryMillis;
+  private final Function<Connection, WalLagPacer> pacerFactory;
 
   public V6_20261120120000000__Backfill_expected_agent_count_on_closed_inject_statuses() {
     this(null, PAUSE_MILLIS, LOCK_TIMEOUT, LOCK_RETRY_MILLIS);
@@ -141,6 +141,21 @@ public class V6_20261120120000000__Backfill_expected_agent_count_on_closed_injec
 
   V6_20261120120000000__Backfill_expected_agent_count_on_closed_inject_statuses(
       Long pagesPerBatchOverride, int pauseMillis, String lockTimeout, int lockRetryMillis) {
+    this(
+        pagesPerBatchOverride,
+        pauseMillis,
+        lockTimeout,
+        lockRetryMillis,
+        connection -> WalLagPacer.start(connection, TABLE));
+  }
+
+  V6_20261120120000000__Backfill_expected_agent_count_on_closed_inject_statuses(
+      Long pagesPerBatchOverride,
+      int pauseMillis,
+      String lockTimeout,
+      int lockRetryMillis,
+      Function<Connection, WalLagPacer> pacerFactory) {
+    this.pacerFactory = pacerFactory;
     this.pagesPerBatchOverride = pagesPerBatchOverride;
     this.pauseMillis = pauseMillis;
     this.lockTimeout = lockTimeout;
@@ -175,11 +190,15 @@ public class V6_20261120120000000__Backfill_expected_agent_count_on_closed_injec
       statement.execute("SET lock_timeout = '" + lockTimeout + "'");
     }
     try {
-      Fill walked = walk(connection);
+      WalLagPacer pacer = pacerFactory.apply(connection);
+      // A restart lands here: no write until the WAL left by the last run is archived or replayed
+      pacer.await();
+      Fill walked = walk(connection, pacer);
       Fill rest;
       try (PreparedStatement update = connection.prepareStatement(FINAL_FILL)) {
         rest = fillWithLockRetry(update, "the final pass");
       }
+      pacer.await();
       log.info(
           "{}: expected agent count filled on {} closed status(es), {} of them dispatched to"
               + " agents or with lost evidence",
@@ -200,7 +219,7 @@ public class V6_20261120120000000__Backfill_expected_agent_count_on_closed_injec
     }
   }
 
-  private Fill walk(Connection connection) throws SQLException {
+  private Fill walk(Connection connection, WalLagPacer pacer) throws SQLException {
     TableSize size = tableSize(connection);
     long pagesPerBatch =
         Math.max(
@@ -233,6 +252,7 @@ public class V6_20261120120000000__Backfill_expected_agent_count_on_closed_injec
           nextLogAt = System.nanoTime() + LOG_INTERVAL.toNanos();
         }
         sleep(pauseMillis);
+        pacer.await();
       }
     }
     log.info(

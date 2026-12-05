@@ -4,26 +4,38 @@ import static io.openaev.helper.StreamHelper.fromIterable;
 import static io.openaev.service.FileService.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.openaev.config.cache.LicenseCacheManager;
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.model.Executor;
 import io.openaev.database.repository.ConnectorInstanceConfigurationRepository;
 import io.openaev.database.repository.ExecutionTraceRepository;
 import io.openaev.database.repository.ExecutorRepository;
+import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.rest.catalog_connector.dto.ConnectorIds;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.executor.form.ExecutorOutput;
+import io.openaev.rest.inject.form.InjectExecutionAction;
+import io.openaev.rest.inject.form.InjectExecutionInput;
+import io.openaev.rest.inject.service.InjectExecutionCallbackService;
 import io.openaev.service.EndpointService;
 import io.openaev.service.FileService;
 import io.openaev.service.catalog_connectors.CatalogConnectorService;
 import io.openaev.service.connector_instances.ConnectorInstanceService;
 import io.openaev.service.connectors.AbstractConnectorService;
 import io.openaev.service.exception.ConnectorStatusException;
+import io.openaev.service.settings.InjectExecutionThresholdService;
 import io.openaev.utils.mapper.CatalogConnectorMapper;
 import io.openaev.utils.mapper.ExecutorMapper;
 import jakarta.annotation.Resource;
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,6 +44,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class ExecutorService extends AbstractConnectorService<Executor, ExecutorOutput> {
 
   public static final String EXT_PNG = ".png";
+  // The last send leaves before the inject times out, so its payload has time to run.
+  private static final Duration SEND_MARGIN = Duration.ofMinutes(1);
   @Resource protected ObjectMapper mapper;
 
   private final ExecutorRepository executorRepository;
@@ -43,6 +57,15 @@ public class ExecutorService extends AbstractConnectorService<Executor, Executor
 
   private final EndpointService endpointService;
 
+  // Lazy: the callback service needs the executors, which need this service.
+  private final ObjectProvider<InjectExecutionCallbackService> injectExecutionCallbackService;
+
+  private final InjectExecutionThresholdService injectExecutionThresholdService;
+
+  private final EnterpriseEditionService enterpriseEditionService;
+
+  private final LicenseCacheManager licenseCacheManager;
+
   @Autowired
   public ExecutorService(
       ExecutorRepository executorRepository,
@@ -53,7 +76,11 @@ public class ExecutorService extends AbstractConnectorService<Executor, Executor
       ConnectorInstanceService connectorInstanceService,
       ExecutorMapper executorMapper,
       CatalogConnectorMapper catalogConnectorMapper,
-      EndpointService endpointService) {
+      EndpointService endpointService,
+      ObjectProvider<InjectExecutionCallbackService> injectExecutionCallbackService,
+      InjectExecutionThresholdService injectExecutionThresholdService,
+      EnterpriseEditionService enterpriseEditionService,
+      LicenseCacheManager licenseCacheManager) {
     super(
         ConnectorType.EXECUTOR,
         connectorInstanceConfigurationRepository,
@@ -65,6 +92,10 @@ public class ExecutorService extends AbstractConnectorService<Executor, Executor
     this.executionTraceRepository = executionTraceRepository;
     this.executorMapper = executorMapper;
     this.endpointService = endpointService;
+    this.injectExecutionCallbackService = injectExecutionCallbackService;
+    this.injectExecutionThresholdService = injectExecutionThresholdService;
+    this.enterpriseEditionService = enterpriseEditionService;
+    this.licenseCacheManager = licenseCacheManager;
   }
 
   @Override
@@ -100,11 +131,12 @@ public class ExecutorService extends AbstractConnectorService<Executor, Executor
   /**
    * Retrieve all executors.
    *
+   * @param ctx the request scope
    * @param isIncludeNext Include pending executors.
    * @return List of executor output
    */
-  public Iterable<ExecutorOutput> executorsOutput(boolean isIncludeNext) {
-    return getConnectorsOutput(isIncludeNext);
+  public Iterable<ExecutorOutput> executorsOutput(TxCtx ctx, boolean isIncludeNext) {
+    return getConnectorsOutput(ctx, isIncludeNext);
   }
 
   /**
@@ -196,10 +228,12 @@ public class ExecutorService extends AbstractConnectorService<Executor, Executor
 
     // Save imgs
     if (iconData != null) {
-      fileService.uploadStream(EXECUTORS_IMAGES_ICONS_BASE_PATH, type + EXT_PNG, iconData);
+      fileService.uploadStream(
+          tenantId, EXECUTORS_IMAGES_ICONS_BASE_PATH, type + EXT_PNG, iconData);
     }
     if (bannerData != null) {
-      fileService.uploadStream(EXECUTORS_IMAGES_BANNERS_BASE_PATH, type + EXT_PNG, bannerData);
+      fileService.uploadStream(
+          tenantId, EXECUTORS_IMAGES_BANNERS_BASE_PATH, type + EXT_PNG, bannerData);
     }
 
     Executor executor = executorRepository.findByExecutorId(id).orElse(null);
@@ -217,6 +251,24 @@ public class ExecutorService extends AbstractConnectorService<Executor, Executor
     executor.setExternal(external);
 
     return executorRepository.save(executor);
+  }
+
+  /**
+   * Records a heartbeat of an executor that runs inside the platform: its periodic sync passed, so
+   * {@code executor_updated_at} moves to now. Remote executors heartbeat through their HTTP
+   * registration; the built-in ones (MDE, CrowdStrike, SentinelOne, Tanium, Palo Alto Cortex,
+   * Caldera) only ever reach {@link #register} at start, so without this call their heartbeat stays
+   * at their last start and health checks report a running executor as silent. Called from inside
+   * the tenant transaction of the sync pass, and only after a successful pass, so a failing
+   * executor still goes stale.
+   *
+   * @param executor the executor whose sync pass succeeded
+   */
+  @Transactional
+  public void heartbeat(Executor executor) {
+    Instant now = Instant.now();
+    executorRepository.touchUpdatedAt(executor.getId(), executor.getTenantId(), now);
+    executor.setUpdatedAt(now);
   }
 
   /**
@@ -283,5 +335,34 @@ public class ExecutorService extends AbstractConnectorService<Executor, Executor
               .toList());
     }
     return agents;
+  }
+
+  /** Throws when the license does not allow this executor, and says why on the inject. */
+  public void checkLicense(String executorName, InjectStatus injectStatus) {
+    enterpriseEditionService.throwEEExecutorService(
+        licenseCacheManager.getEnterpriseEditionInfo(), executorName, injectStatus);
+  }
+
+  /** The time after which an EDR stops trying to send: a minute before the inject times out. */
+  public Instant getSendDeadline() {
+    Duration threshold = Duration.ofMinutes(injectExecutionThresholdService.thresholdMinutes());
+    Duration half = threshold.dividedBy(2);
+    Duration margin = half.compareTo(SEND_MARGIN) < 0 ? half : SEND_MARGIN;
+    return Instant.now().plus(threshold.minus(margin));
+  }
+
+  /** Ends the agent in error on the inject. Throws when it cannot be saved: try again later. */
+  public void saveErrorTrace(String tenantId, String injectId, String agentId, String message) {
+    InjectExecutionInput input = new InjectExecutionInput();
+    input.setStatus(ExecutionTraceStatus.ERROR.name());
+    input.setAction(InjectExecutionAction.complete);
+    input.setMessage(message);
+    try {
+      injectExecutionCallbackService
+          .getObject()
+          .recordPlatformCallback(tenantId, injectId, agentId, input);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
   }
 }

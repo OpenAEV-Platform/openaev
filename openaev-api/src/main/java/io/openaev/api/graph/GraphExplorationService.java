@@ -35,9 +35,9 @@ import org.springframework.stereotype.Service;
  * scenario graph, read on demand, never the whole tenant.
  *
  * <p>Every read carries an explicit {@code tenant.id IN :tenantIds} predicate on each entity it
- * returns, so isolation holds whether the table is v1 ({@code @Filter}) or v2-active (statement
- * inspector), and the caller's {@code TxCtx} scope bounds the tenant set. Every read is capped at
- * {@code limit + 1} rows: the extra row only tells the UI there is more ("load more").
+ * returns, next to the statement inspector, and the caller's {@code TxCtx} scope bounds the tenant
+ * set. Every read is capped at {@code limit + 1} rows: the extra row only tells the UI there is
+ * more ("load more").
  *
  * <p>Resource RBAC on simulations and scenarios is applied by the caller through {@code visible}: a
  * node the caller may not read is dropped with its edges.

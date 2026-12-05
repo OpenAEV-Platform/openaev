@@ -55,7 +55,8 @@ public enum ReservedServiceAccount {
               Capability.MANAGE_PAYLOADS,
               Capability.MANAGE_THREAT_ARSENALS,
               Capability.DELETE_THREAT_ARSENALS,
-              Capability.RESOLVE_INJECT_SECRET),
+              Capability.RESOLVE_INJECT_SECRET,
+              Capability.SYNC_CATALOG),
           "0d7c4060-0c48-4910-a504-c06ca885d680",
           "Catalog connectors",
           "Group for granting access rights to connectors deployed from the catalog"),
@@ -92,10 +93,6 @@ public enum ReservedServiceAccount {
 
   private final WellKnownAccess access;
 
-  /**
-   * Email of the account, with {@code %s} standing for its tenant (agent, catalog connector) or
-   * connector id (OpenCTI).
-   */
   private final String emailPattern;
 
   ReservedServiceAccount(WellKnownAccess access, String emailPattern) {
@@ -107,7 +104,16 @@ public enum ReservedServiceAccount {
     return access;
   }
 
-  public String emailPattern() {
+  /**
+   * Email of the account of this tenant (agent, catalog connector) or connector (OpenCTI). The XTM
+   * peer emails are chosen by the caller: this throws for them.
+   */
+  public String emailFor(String id) {
+    return emailPattern.formatted(id);
+  }
+
+  /** Pattern of the emails of the account, {@code %s} standing for each varying part. */
+  String emailPattern() {
     return emailPattern;
   }
 }

@@ -9,6 +9,7 @@ import io.openaev.rest.helper.queue.executor.BatchExecutionTraceExecutor;
 import io.openaev.rest.inject.form.InjectExecutionCallback;
 import io.openaev.rest.inject.form.InjectExecutionInput;
 import io.openaev.rest.settings.PreviewFeature;
+import io.openaev.scheduler.TenantScopedJobRunner;
 import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.RabbitmqService;
 import io.openaev.service.inject.BatchingInjectStatusService;
@@ -39,6 +40,7 @@ public class InjectExecutionCallbackService {
   private final OpenAEVConfig openAEVConfig;
   private final ObjectMapper objectMapper;
   private final PreviewFeatureService previewFeatureService;
+  private final TenantScopedJobRunner tenantScopedJobRunner;
 
   // For testing purpose, we add a setter
   @Getter @Setter private BatchQueueService<InjectExecutionCallback> injectTraceQueueService;
@@ -78,20 +80,42 @@ public class InjectExecutionCallbackService {
       // its remaining outputs and its COMPLETE even if the targets were edited meanwhile.
       injectService.checkAgentMayReportOnInject(injectId, agentId);
     }
-    if (!previewFeatureService.isFeatureEnabled(PreviewFeature.LEGACY_INGESTION_EXECUTION_TRACE)
-        && injectTraceQueueService != null) {
-      InjectExecutionCallback injectExecutionCallback =
-          InjectExecutionCallback.builder()
-              .injectExecutionInput(input)
-              .agentId(agentId)
-              .injectId(injectId)
-              .emissionDate(Instant.now().toEpochMilli())
-              .build();
-
-      // Publishing the parameters into a queue for later ingestion
-      injectTraceQueueService.publish(injectExecutionCallback);
+    if (isQueued()) {
+      publish(injectId, agentId, input);
     } else {
       injectExecutionService.handleInjectExecutionCallback(injectId, agentId, input);
     }
+  }
+
+  /**
+   * Saves a result the platform writes itself for an agent, from a background thread: no agent
+   * check, and no database transaction stays open while the queue is called.
+   */
+  public void recordPlatformCallback(
+      String tenantId, String injectId, String agentId, InjectExecutionInput input)
+      throws IOException {
+    if (isQueued()) {
+      publish(injectId, agentId, input);
+    } else {
+      tenantScopedJobRunner.runInTenant(
+          tenantId,
+          () -> injectExecutionService.handleInjectExecutionCallback(injectId, agentId, input));
+    }
+  }
+
+  private boolean isQueued() {
+    return !previewFeatureService.isFeatureEnabled(PreviewFeature.LEGACY_INGESTION_EXECUTION_TRACE)
+        && injectTraceQueueService != null;
+  }
+
+  private void publish(String injectId, @Nullable String agentId, InjectExecutionInput input)
+      throws IOException {
+    injectTraceQueueService.publish(
+        InjectExecutionCallback.builder()
+            .injectExecutionInput(input)
+            .agentId(agentId)
+            .injectId(injectId)
+            .emissionDate(Instant.now().toEpochMilli())
+            .build());
   }
 }

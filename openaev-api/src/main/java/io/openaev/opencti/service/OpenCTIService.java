@@ -45,6 +45,7 @@ public class OpenCTIService {
   private final OpenCTIConnectorPrivilegeService openCTIConnectorPrivilegeService;
   private final TagService tagService;
   private final DocumentService documentService;
+  private final OpenCTILinkMonitor linkMonitor;
 
   public static final String JWKS_FIELD_UNKNOWN_ERROR = "Cannot query field \"jwks\"";
 
@@ -119,8 +120,11 @@ public class OpenCTIService {
     }
 
     Response r =
-        openCTIClient.execute(
-            connector.getApiUrl(), connector.getToken(), new WorkToReceived(workId, message));
+        execute(
+            connector.getTenantId(),
+            connector.getApiUrl(),
+            connector.getToken(),
+            new WorkToReceived(workId, message));
     if (r.isError()) {
       throw new ConnectorError(
           """
@@ -152,7 +156,8 @@ public class OpenCTIService {
     }
 
     Response r =
-        openCTIClient.execute(
+        execute(
+            connector.getTenantId(),
             connector.getApiUrl(),
             connector.getToken(),
             new WorkToProcessed(workId, message, inError));
@@ -186,7 +191,8 @@ public class OpenCTIService {
     }
 
     Response r =
-        openCTIClient.execute(
+        execute(
+            connector.getTenantId(),
             connector.getApiUrl(),
             connector.getToken(),
             new PushStixBundle(connector, bundle.toStix(mapper)));
@@ -221,7 +227,7 @@ public class OpenCTIService {
       throws Exception {
     OpenCTIConfig config = resolveConfig(tenantId);
     Mutation mut = new CreateCase(name, description);
-    Response response = openCTIClient.execute(config.getApiUrl(), config.getToken(), mut);
+    Response response = execute(tenantId, config.getApiUrl(), config.getToken(), mut);
     if (response.getStatus() == HttpStatus.SC_OK) {
       execution.addTrace(
           getNewSuccessTrace(
@@ -241,7 +247,7 @@ public class OpenCTIService {
       throws IOException, ConnectorError {
     OpenCTIConfig config = resolveConfig(tenantId);
     Mutation mut = new CreateReport(name, description, Instant.now());
-    Response response = openCTIClient.execute(config.getApiUrl(), config.getToken(), mut);
+    Response response = execute(tenantId, config.getApiUrl(), config.getToken(), mut);
     if (response.getStatus() == HttpStatus.SC_OK) {
       execution.addTrace(
           getNewSuccessTrace(
@@ -303,13 +309,48 @@ public class OpenCTIService {
         openCTIClient.execute(connector.getApiUrl(), connector.getToken(), mutation.apply(true));
     if (!r.isError()) {
       connector.setSupportsJwks(true);
+      record(connector.getTenantId(), r);
       return r;
     }
     if (connector.isSupportsJwks() || !rejectsJwksField(r)) {
+      record(connector.getTenantId(), r);
       return r;
     }
-    return openCTIClient.execute(
-        connector.getApiUrl(), connector.getToken(), mutation.apply(false));
+    return execute(
+        connector.getTenantId(),
+        connector.getApiUrl(),
+        connector.getToken(),
+        mutation.apply(false));
+  }
+
+  /**
+   * Calls OpenCTI and records the outcome as the tenant's last call, read by the XTM One health
+   * data endpoint ({@code module_link}). A transport failure is recorded, then rethrown.
+   */
+  private Response execute(String tenantId, String apiUrl, String token, Mutation mutation)
+      throws IOException {
+    try {
+      Response r = openCTIClient.execute(apiUrl, token, mutation);
+      record(tenantId, r);
+      return r;
+    } catch (IOException | RuntimeException e) {
+      linkMonitor.failure(tenantId, e.getMessage());
+      throw e;
+    }
+  }
+
+  private void record(String tenantId, Response r) {
+    if (r != null && !r.isError() && r.getStatus() == HttpStatus.SC_OK) {
+      linkMonitor.success(tenantId);
+    } else if (r == null) {
+      linkMonitor.failure(tenantId, "no response");
+    } else {
+      linkMonitor.failure(
+          tenantId,
+          r.getErrors().isEmpty()
+              ? "HTTP " + r.getStatus()
+              : r.getErrors().stream().map(Error::getMessage).collect(Collectors.joining("; ")));
+    }
   }
 
   private static boolean rejectsJwksField(Response r) {

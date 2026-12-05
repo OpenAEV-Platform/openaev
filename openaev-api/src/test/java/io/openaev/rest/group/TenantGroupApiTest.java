@@ -17,7 +17,6 @@ import io.openaev.IntegrationTest;
 import io.openaev.api.groups.dto.GroupUpdateMarkingsInput;
 import io.openaev.api.groups.dto.TenantGroupCreateInput;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.GrantRepository;
 import io.openaev.database.repository.GroupRepository;
@@ -497,20 +496,21 @@ public class TenantGroupApiTest extends IntegrationTest {
               .forGroup(TenantGroupFixture.getGroup("GroupWithOtherTenantRole"))
               .persist()
               .get();
-      String defaultTenantId = TenantContext.getCurrentTenant();
+      String defaultTenantId = Tenant.DEFAULT_TENANT_UUID;
       tenantIsolationHelper.grantCapabilitiesInTenant(
           defaultTenantId, Set.of(Capability.MANAGE_TENANT_USERS_GROUPS_AND_ROLES));
       // The caller stays a member of the default tenant only
       String otherTenantId = tenantIsolationHelper.createTenant("group-roles-other").getId();
       // createTenant enrols the creating user in the new tenant
       tenantIsolationHelper.detachCurrentUserFromTenant(otherTenantId);
-      tenantIsolationHelper.switchToTenant(otherTenantId, entityManager);
       Role role =
           tenantRoleComposer
               .forRole(TenantRoleFixture.getRole("RoleOfAnotherTenant", Set.of()))
+              .withTenant(new Tenant(otherTenantId))
               .persist()
               .get();
-      tenantIsolationHelper.switchToTenant(defaultTenantId, entityManager);
+      entityManager.flush();
+      entityManager.clear();
 
       // -------- Act & Assert --------
       assertEquals(
@@ -696,7 +696,7 @@ public class TenantGroupApiTest extends IntegrationTest {
     void given_userOfAnotherTenantOnly_should_updateGroupUsersWithoutTenantInUrl()
         throws Exception {
       // -------- Arrange --------
-      // On /api/groups the thread-local tenant is the default one, not the group's.
+      // On /api/groups no path tenant names the group's tenant.
       String otherTenantId =
           tenantIsolationHelper.createTenantWithCurrentUser("users-without-tenant").getId();
       Group group = TenantGroupFixture.getGroup("UserGroupOtherTenant");
@@ -714,26 +714,28 @@ public class TenantGroupApiTest extends IntegrationTest {
     void given_bypassInDefaultTenantOnly_should_forbidUpdateGroupRolesInOtherTenant()
         throws Exception {
       // -------- Arrange --------
-      String defaultTenantId = TenantContext.getCurrentTenant();
+      String defaultTenantId = Tenant.DEFAULT_TENANT_UUID;
       tenantIsolationHelper.grantCapabilitiesInTenant(defaultTenantId, Set.of(Capability.BYPASS));
       String otherTenantId =
           tenantIsolationHelper
               .createTenantWithCapabilities(
                   "roles-other-tenant", Set.of(Capability.MANAGE_TENANT_USERS_GROUPS_AND_ROLES))
               .getId();
-      tenantIsolationHelper.switchToTenant(otherTenantId, entityManager);
       Group group =
           tenantGroupComposer
               .forGroup(TenantGroupFixture.getGroup("RoleGroupOtherTenant"))
+              .withTenant(new Tenant(otherTenantId))
               .persist()
               .get();
       Role role =
           tenantRoleComposer
               .forRole(
                   TenantRoleFixture.getRole("RoleOtherTenant", Set.of(Capability.ACCESS_ASSETS)))
+              .withTenant(new Tenant(otherTenantId))
               .persist()
               .get();
-      tenantIsolationHelper.switchToTenant(defaultTenantId, entityManager);
+      entityManager.flush();
+      entityManager.clear();
       GroupUpdateRolesInput input =
           GroupUpdateRolesInput.builder().roleIds(List.of(role.getId())).build();
 
@@ -790,7 +792,7 @@ public class TenantGroupApiTest extends IntegrationTest {
     private MarkingDefinition persistedMarking() {
       return markingDefinitionComposer
           .forMarkingDefinition(MarkingDefinitionFixture.createDefaultMarkingDefinition())
-          .withTenantId(TenantContext.getCurrentTenant())
+          .withTenantId(Tenant.DEFAULT_TENANT_UUID)
           .persist()
           .get();
     }
@@ -1019,7 +1021,7 @@ public class TenantGroupApiTest extends IntegrationTest {
     void given_assignMarkingInDefaultTenantOnly_should_forbidTurningItOnInOtherTenant()
         throws Exception {
       // -------- Arrange --------
-      String defaultTenantId = TenantContext.getCurrentTenant();
+      String defaultTenantId = Tenant.DEFAULT_TENANT_UUID;
       tenantIsolationHelper.grantCapabilitiesInTenant(
           defaultTenantId, Set.of(Capability.MANAGE_MARKING_ASSIGNMENT));
       String otherTenantId =
@@ -1028,13 +1030,14 @@ public class TenantGroupApiTest extends IntegrationTest {
                   "auto-marking-other-tenant",
                   Set.of(Capability.MANAGE_TENANT_USERS_GROUPS_AND_ROLES))
               .getId();
-      tenantIsolationHelper.switchToTenant(otherTenantId, entityManager);
       Group group =
           tenantGroupComposer
               .forGroup(TenantGroupFixture.getGroup("AutoOnOtherTenant"))
+              .withTenant(new Tenant(otherTenantId))
               .persist()
               .get();
-      tenantIsolationHelper.switchToTenant(defaultTenantId, entityManager);
+      entityManager.flush();
+      entityManager.clear();
 
       // -------- Act & Assert --------
       mvc.perform(
@@ -1060,7 +1063,7 @@ public class TenantGroupApiTest extends IntegrationTest {
           tenantGroupComposer.forGroup(TenantGroupFixture.getGroup("AutoOn")).persist().get();
       markingDefinitionComposer
           .forMarkingDefinition(MarkingDefinitionFixture.createDefaultMarkingDefinition())
-          .withTenantId(TenantContext.getCurrentTenant())
+          .withTenantId(Tenant.DEFAULT_TENANT_UUID)
           .persist();
       markingClearanceCacheManager.evictForUser(testUserHolder.get().getId());
 

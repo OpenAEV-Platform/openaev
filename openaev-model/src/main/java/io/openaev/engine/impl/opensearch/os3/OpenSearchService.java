@@ -57,7 +57,7 @@ import os3.org.opensearch.client.opensearch.core.search.*;
 import os3.org.opensearch.client.opensearch.generic.*;
 
 @Slf4j
-public class OpenSearchService implements EngineService {
+public class OpenSearchService implements EngineService, AutoCloseable {
 
   private final OpenSearchDriver driver;
   private final EngineContext searchEngine;
@@ -113,6 +113,12 @@ public class OpenSearchService implements EngineService {
     this.indexingStatusRepository = indexingStatusRepository;
     this.engineConfig = engineConfig;
     this.commonSearchService = commonSearchService;
+  }
+
+  /** Stops the client I/O threads when the Spring context closes (inferred destroy method). */
+  @Override
+  public void close() throws IOException {
+    openSearchClient._transport().close();
   }
 
   /**

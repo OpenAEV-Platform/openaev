@@ -12,10 +12,10 @@ import io.openaev.utils.InjectUtils;
 import java.util.Set;
 
 /**
- * An inject is written in the tenant of its owner. Left to {@code TenantBaseListener}, an inject
- * takes the ambient tenant, which the non-prefixed route leaves on the default one whatever tenant
- * its parent simulation or scenario belongs to: the caller of that tenant would then not find its
- * own inject by id.
+ * An inject is written in the tenant of its owner. {@code Inject} declares no tenant listener, so
+ * an inject that names no tenant fails its insert, and one that names the default tenant lands in
+ * the default tenant on the non-prefixed route whatever tenant its parent simulation or scenario
+ * belongs to: the caller of that tenant then finds no inject of its own by id.
  *
  * <p>The rule looks at the two places where an inject is born or given to its owner: a code unit
  * that instantiates an {@link Inject}, and one that calls {@code Inject#setScenario} or {@code
@@ -24,23 +24,18 @@ import java.util.Set;
  * reason not to (an inject that is never persisted, a builder whose caller attaches the result to
  * its owner) is named in {@link #EXEMPT} with that reason.
  *
- * <p>What it does not see: an inject built by a factory ({@code InjectInput#toInject}, {@code
- * InjectService#buildInject}) and saved without ever being given an owner; an inject whose owner is
- * set by reflection or by a JSON mapper; a call through an interface. The behavioural tests of the
- * creation paths cover the paths named in {@code InjectCreateTenantTest}.
+ * <p>What it does not see: an inject built by {@code InjectService#buildInject} and saved without
+ * ever being given an owner; an inject whose owner is set by reflection or by a JSON mapper; a call
+ * through an interface. The behavioural tests of the creation paths cover the paths named in {@code
+ * InjectCreateTenantTest}.
  */
 final class InjectCreationTenantRules {
 
   /** The code units allowed to instantiate or attach an inject without stamping its tenant. */
   static final Set<String> EXEMPT =
       Set.of(
-          // Builders: the caller gives the inject to its owner, through InjectUtils#attachTo*.
-          "InjectInput#toInject",
-          "DirectInjectInput#toInject",
+          // A builder: the caller gives the inject to its owner, through InjectUtils#attachTo*.
           "InjectService#buildInject",
-          // An inject assembled only to build an executable message, never persisted.
-          "MailingService#<any>",
-          "ComchecksExecutionJob#<any>",
           // A search result row shaped as an inject, never persisted.
           "InjectSearchService#<any>");
 
@@ -74,8 +69,7 @@ final class InjectCreationTenantRules {
                   unit.getOwner().getSimpleName()
                       + "#"
                       + unit.getName()
-                      + " creates an inject or gives it an owner and leaves its tenant to the"
-                      + " listener, which stamps the ambient tenant ("
+                      + " creates an inject or gives it an owner and leaves its tenant unset ("
                       + unit.getSourceCodeLocation()
                       + ")"));
         }

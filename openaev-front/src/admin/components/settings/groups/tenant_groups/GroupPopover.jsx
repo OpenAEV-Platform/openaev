@@ -1,7 +1,6 @@
 import { Button } from '@filigran/design-system';
 import { Dialog, DialogActions, DialogContent, DialogContentText } from '@mui/material';
 import * as PropTypes from 'prop-types';
-import * as R from 'ramda';
 import { Component } from 'react';
 import { connect } from 'react-redux';
 
@@ -49,11 +48,11 @@ class GroupPopoverComponent extends Component {
     return this.props
       .updateGroupInformation(this.props.group.group_id, data)
       .then((result) => {
-        if (this.props.onUpdate) {
+        if (result.result && this.props.onUpdate) {
           const groupUpdated = result.entities.groups[result.result];
           this.props.onUpdate(groupUpdated);
         }
-        this.setState({ openEdit: false });
+        return (result.result ? this.setState({ openEdit: false }) : result);
       });
   }
 
@@ -299,17 +298,13 @@ const select = () => {
   return {};
 };
 
-const GroupPopover = R.compose(
-  connect(select, {
-    fetchGroup,
-    updateGroupInformation,
-    updateGroupUsers,
-    updateGroupRoles,
-    updateGroupMarkings,
-    deleteGroup,
-  }),
-  inject18n,
-  withAbility,
-)(GroupPopoverComponent);
+const GroupPopover = connect(select, {
+  fetchGroup,
+  updateGroupInformation,
+  updateGroupUsers,
+  updateGroupRoles,
+  updateGroupMarkings,
+  deleteGroup,
+})(inject18n(withAbility(GroupPopoverComponent)));
 
 export default GroupPopover;

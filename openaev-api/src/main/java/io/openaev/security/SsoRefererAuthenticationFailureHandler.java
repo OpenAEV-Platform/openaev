@@ -4,6 +4,7 @@ import static org.springframework.http.HttpHeaders.REFERER;
 
 import io.openaev.aop.audit_log.AuditEventScope;
 import io.openaev.aop.audit_log.AuditLogger;
+import io.openaev.config.OpenAEVConfig;
 import io.openaev.database.model.EventStatus;
 import io.openaev.service.user_events.UserEventService;
 import jakarta.servlet.ServletException;
@@ -23,11 +24,13 @@ public class SsoRefererAuthenticationFailureHandler extends SimpleUrlAuthenticat
   private RequestCache requestCache = new HttpSessionRequestCache();
   private final UserEventService userEventService;
   private final Optional<AuditLogger> auditLogger;
+  private final OpenAEVConfig openAEVConfig;
 
   public SsoRefererAuthenticationFailureHandler(
-      UserEventService userEventService, AuditLogger auditLogger) {
+      UserEventService userEventService, AuditLogger auditLogger, OpenAEVConfig openAEVConfig) {
     this.userEventService = userEventService;
     this.auditLogger = Optional.ofNullable(auditLogger);
+    this.openAEVConfig = openAEVConfig;
   }
 
   @Override
@@ -51,7 +54,8 @@ public class SsoRefererAuthenticationFailureHandler extends SimpleUrlAuthenticat
     SavedRequest savedRequest = this.requestCache.getRequest(request, response);
     if (savedRequest != null) {
       List<String> refererValues = savedRequest.getHeaderValues(REFERER);
-      if (refererValues.size() == 1) {
+      if (refererValues.size() == 1
+          && SsoReturnUrlPolicy.isAllowed(refererValues.get(0), request, this.openAEVConfig)) {
         this.getRedirectStrategy()
             .sendRedirect(
                 request, response, refererValues.get(0) + "?error=" + exception.getMessage());

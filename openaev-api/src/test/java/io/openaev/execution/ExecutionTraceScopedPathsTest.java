@@ -8,8 +8,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import io.openaev.IntegrationTest;
 import io.openaev.architecture.CoversTenantIsolation;
-import io.openaev.config.ProductionActiveTables;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Agent;
@@ -43,8 +41,6 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -52,13 +48,12 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 /**
  * The execution trace readers, the retention job, the job writers, the executor launch writers and
- * the chaining end writer on the production list of active tables, which holds {@code
- * execution_traces}. Two tenants each own a pending inject and its traces. The jobs run the way
- * production runs them, with no transaction and no ambient tenant of their own on the thread; the
- * readers, the by-id read and the launch and chaining end writers run inside a transaction scoped
- * to one tenant, as their callers open it. The answer is read back from the tenant column. The
- * execution log of an inject is read over HTTP on the tenant route and on the {@code X-Tenant-Ids}
- * route.
+ * the chaining end writer on the gated {@code execution_traces} table. Two tenants each own a
+ * pending inject and its traces. The jobs run the way production runs them, with no transaction of
+ * their own on the thread; the readers, the by-id read and the launch and chaining end writers run
+ * inside a transaction scoped to one tenant, as their callers open it. The answer is read back from
+ * the tenant column. The execution log of an inject is read over HTTP on the tenant route and on
+ * the {@code X-Tenant-Ids} route.
  *
  * <p>NOT {@code @Transactional}: the scoped primitive refuses to open inside an active transaction,
  * and the jobs commit their own transactions. The rows are committed through JDBC and swept after
@@ -72,12 +67,6 @@ class ExecutionTraceScopedPathsTest extends IntegrationTest {
   private static final int RETENTION_DAYS = 30;
   private static final int OLD_DAYS = 100;
   private static final int RECENT_DAYS = 5;
-
-  @DynamicPropertySource
-  static void productionActiveTables(DynamicPropertyRegistry registry) {
-    registry.add(
-        "openaev.tenant.active-tables", () -> String.join(",", ProductionActiveTables.names()));
-  }
 
   @Autowired private ExecutionTraceRepository executionTraceRepository;
   @Autowired private ExecutionTraceRetentionJob retentionJob;
@@ -107,7 +96,7 @@ class ExecutionTraceScopedPathsTest extends IntegrationTest {
     seed.sweep();
   }
 
-  /** Runs the work the way a Quartz worker does: a bare thread, no session, no ambient tenant. */
+  /** Runs the work the way a Quartz worker does: a bare thread, no session, no transaction. */
   private static void onBareThread(Runnable work) throws InterruptedException {
     AtomicReference<Throwable> failure = new AtomicReference<>();
     Thread thread =
@@ -295,8 +284,8 @@ class ExecutionTraceScopedPathsTest extends IntegrationTest {
     }
 
     /**
-     * Reads the execution log from an empty ambient tenant, as a production request thread starts:
-     * the fixtures leave a tenant on the test thread, which the non-prefixed route would read.
+     * Reads the execution log over HTTP, on the tenant route or, with {@code header}, on the {@code
+     * X-Tenant-Ids} route.
      */
     private MvcResult readExecutionLog(
         BinaryOperator<String> uri, boolean header, String scopeTenant, String injectId)
@@ -306,7 +295,6 @@ class ExecutionTraceScopedPathsTest extends IntegrationTest {
       if (header) {
         request.header("X-Tenant-Ids", scopeTenant);
       }
-      TenantContext.clearCurrentTenant();
       return mvc.perform(request).andReturn();
     }
 
@@ -415,10 +403,9 @@ class ExecutionTraceScopedPathsTest extends IntegrationTest {
 
     /**
      * Runs a launch writer on the seeded status and agent of a tenant, both loaded in that tenant's
-     * scope, from an empty ambient tenant: the trace must take its tenant from its inject.
+     * scope: the trace must take its tenant from its inject.
      */
     private void launchInScopeOf(Tenant tenant, BiConsumer<Set<Agent>, InjectStatus> writer) {
-      TenantContext.clearCurrentTenant();
       tenantTx.execute(
           TxCtx.forTenants(List.of(tenant.id())),
           () -> {
@@ -483,7 +470,6 @@ class ExecutionTraceScopedPathsTest extends IntegrationTest {
       // Arrange
       TxCtx scopeA = TxCtx.forTenants(List.of(tenantA.id()));
       TxCtx scopeB = TxCtx.forTenants(List.of(tenantB.id()));
-      TenantContext.clearCurrentTenant();
 
       // Act
       tenantTx.execute(

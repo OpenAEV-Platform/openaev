@@ -16,6 +16,7 @@ import static java.time.Instant.now;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.config.OpenAEVConfig;
 import io.openaev.config.cache.LicenseCacheManager;
+import io.openaev.context.TxCtx;
 import io.openaev.database.audit.AuditLoggedService;
 import io.openaev.database.audit.IndexEvent;
 import io.openaev.database.audit.ModelBaseListener;
@@ -34,6 +35,7 @@ import io.openaev.service.settings.RuntimeSetting;
 import io.openaev.service.settings.RuntimeSettingsService;
 import io.openaev.utils.AgentUtils;
 import io.openaev.utils.FilterUtilsJpa;
+import io.openaev.utils.TxCtxScopeUtils;
 import io.openaev.utils.mapper.EndpointMapper;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import jakarta.annotation.Resource;
@@ -128,12 +130,9 @@ public class EndpointService implements AuditLoggedService {
    * Creates an endpoint owned by {@code tenantId}.
    *
    * <p>The tenant is a required parameter and is never inferred. {@code assets} is a v2-activated
-   * table, so a row that reaches the database without its tenant is either invisible to every
-   * subsequent read or attributed to whichever tenant the v1 thread-local happened to hold, which
-   * on a background or provisioning path is the wrong one as often as the right one. HTTP callers
-   * resolve it through {@link io.openaev.config.TenantWriteScopeResolver}, which refuses an
-   * ambiguous multi-tenant scope with a 400; background callers pass the tenant their own scope was
-   * opened for.
+   * table, so a row without its tenant fails on the {@code NOT NULL} column. HTTP callers resolve
+   * it through {@link io.openaev.config.TenantWriteScopeResolver}, which refuses an ambiguous
+   * multi-tenant scope with a 400; background callers pass the tenant of their own scope.
    *
    * <p>The parameter is deliberately not optional: making it required is what turns a forgotten
    * attribution into a compile error instead of a silent one.
@@ -281,6 +280,13 @@ public class EndpointService implements AuditLoggedService {
     return endpoint(endpointId, tenantId);
   }
 
+  /** The endpoint of one of the tenants of the request scope, 404 when none holds it. */
+  public Endpoint endpointInScope(@NotNull final TxCtx ctx, @NotBlank final String endpointId) {
+    return this.endpointRepository
+        .findByIdAndTenantIdIn(endpointId, TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx))
+        .orElseThrow(() -> new ElementNotFoundException("Endpoint not found"));
+  }
+
   public Page<Endpoint> searchEndpoints(SearchPaginationInput searchPaginationInput) {
     return buildPaginationJPA(
         (Specification<Endpoint> specification, Pageable pageable) ->
@@ -316,12 +322,17 @@ public class EndpointService implements AuditLoggedService {
         Endpoint.class);
   }
 
+  /**
+   * Applies the input to the endpoint of the request scope. The linked user and the tags resolve in
+   * the endpoint's own tenant.
+   */
   public Endpoint buildUpdatedEndpoint(
+      @NotNull final TxCtx ctx,
       @NotBlank final String endpointId,
-      @NotNull final EndpointInput input,
-      @NotNull final String tenantId) {
+      @NotNull final EndpointInput input) {
+    Endpoint toUpdate = endpointInScope(ctx, endpointId);
+    String tenantId = toUpdate.getTenant().getId();
     validateLinkedPersonInTenant(input.getLinkedPerson(), tenantId);
-    Endpoint toUpdate = this.endpoint(endpointId, tenantId);
     toUpdate.setUpdateAttributes(input);
     AssetCategorizationValidator.validate(toUpdate.getCategory(), toUpdate.getSubcategory());
     ensureSeenIp(toUpdate);
@@ -369,7 +380,7 @@ public class EndpointService implements AuditLoggedService {
         endpointToSave = (Endpoint) agentToUpdate.getAsset();
         setUpdatedEndpointAttributes(endpointToSave, inputToSave);
         // Ensure the endpoint tenant is always consistent with the executor's tenant.
-        // Guards against stale cross-tenant data created before TenantContext was set correctly.
+        // Guards against stale cross-tenant endpoint rows.
         endpointToSave.setTenant(new Tenant(inputToSave.getExecutor().getTenantId()));
         agentToUpdate.setAsset(endpointToSave);
         agentToUpdate.setLastSeen(inputToSave.getLastSeen());
@@ -424,7 +435,7 @@ public class EndpointService implements AuditLoggedService {
         endpointToSave.setIps(inputToUpdate.getIps());
         endpointToSave.setSeenIp(inputToUpdate.getSeenIp());
         endpointToSave.setMacAddresses(inputToUpdate.getMacAddresses());
-        // Set tenant explicitly so TenantBaseListener is not needed for this background path.
+        // The tenant is the explicit argument of this path.
         endpointToSave.setTenant(new Tenant(tenantId));
         endpointsToSave.add(endpointToSave);
         agentToSave = new Agent();
@@ -490,7 +501,7 @@ public class EndpointService implements AuditLoggedService {
                           && ag.getPrivilege().equals(privilege))
               .findFirst();
       if (existingAgent.isPresent()) {
-        agent = updateExistingAgent(existingAgent.get(), agentInput);
+        agent = updateExistingAgentAndEndpoint(existingAgent.get(), agentInput);
       } else {
         agent =
             updateExistingEndpointAndCreateAgent(
@@ -704,18 +715,28 @@ public class EndpointService implements AuditLoggedService {
     return agent;
   }
 
-  private Agent updateExistingAgent(Agent agent, AgentRegisterInput input) {
+  private Agent updateExistingAgentAndEndpoint(Agent agent, AgentRegisterInput input) {
     Endpoint endpoint = (Endpoint) agent.getAsset();
     // Capture significant state before mutation
     Map<String, Object> before = endpoint.significantState(objectMapper);
+    Instant lastSeenBefore = endpoint.getLastSeen();
 
     setUpdatedEndpointAttributes(endpoint, input);
     addSourceTagToEndpoint(endpoint, input);
     setUpdatedAgentAttributes(agent, input, endpoint);
-    updateEndpoint(endpoint);
+
+    Map<String, Object> after = endpoint.significantState(objectMapper);
+    // Both entities are managed, so the transaction flushes whatever changed on them. The agent
+    // row (last seen, status, version) is written on every heartbeat. asset_updated_at is the
+    // search-engine watermark of the endpoint, so it moves only when the endpoint changed: its
+    // host data, or its last seen, which markSeen moves at most once per SEEN_THROTTLE. Moving it
+    // on every heartbeat would re-index the endpoint every few minutes per agent.
+    if (!before.equals(after) || !Objects.equals(lastSeenBefore, endpoint.getLastSeen())) {
+      updateEndpoint(endpoint);
+    }
 
     // Suppress audit logging for heartbeat-only updates (no significant endpoint change)
-    suppressAuditIfUnchanged(before, endpoint.significantState(objectMapper));
+    suppressAuditIfUnchanged(before, after);
 
     return agent;
   }

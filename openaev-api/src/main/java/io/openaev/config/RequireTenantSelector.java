@@ -19,4 +19,20 @@ import java.lang.annotation.Target;
  */
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.PARAMETER)
-public @interface RequireTenantSelector {}
+public @interface RequireTenantSelector {
+
+  /**
+   * Whether the multi-tenant caller without access to the default tenant is refused (400) when the
+   * argument resolves. {@code false} resolves that caller to its full allowed set instead, for an
+   * endpoint that answers some requests without reading a tenant (a poll that is empty while its
+   * feature is off): the endpoint then refuses the caller itself where it needs one tenant.
+   */
+  boolean refuseAmbiguousCaller() default true;
+
+  /**
+   * Whether a request whose resolved scope holds several tenants, an {@code X-Tenant-Ids} header
+   * naming several of them, is refused (400, {@code TENANT_SINGLE_SCOPE_REQUIRED}). For a write of
+   * a row with no tenant column, whose live update carries the one tenant of the scope.
+   */
+  boolean singleTenant() default false;
+}

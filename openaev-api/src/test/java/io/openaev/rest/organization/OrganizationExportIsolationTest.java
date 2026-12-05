@@ -52,7 +52,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
@@ -65,7 +64,6 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Transactional
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-@TestPropertySource(properties = "openaev.tenant.active-tables=organizations,tags")
 @DisplayName("Organization tenant isolation in exports")
 class OrganizationExportIsolationTest extends IntegrationTest {
 
@@ -240,8 +238,8 @@ class OrganizationExportIsolationTest extends IntegrationTest {
     void given_callerInBothTenants_should_exportOnlySimulationTenantOrganizations()
         throws Exception {
       // Arrange: the unprefixed route resolves a scope covering both tenants, so the scope alone
-      // would let the foreign organization through. The simulation lives in the default tenant
-      // because exercises are still v1-filtered on the ambient (default) tenant on that route.
+      // would let the foreign organization through. The simulation lives in the default tenant,
+      // the one the fixtures stamp on their rows.
       Tenant defaultTenant = tenantRepository.findById(DEFAULT_TENANT_UUID).orElseThrow();
       tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT_UUID);
       tenantHelper.attachCurrentUserToTenant(tenantB.getId());

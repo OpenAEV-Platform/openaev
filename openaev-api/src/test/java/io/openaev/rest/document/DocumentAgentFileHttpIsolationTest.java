@@ -11,7 +11,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,14 +27,11 @@ import org.springframework.transaction.annotation.Transactional;
  * legacy /file route in #294. Runs as admin so RBAC is bypassed and only the tenant boundary is
  * under test.
  *
- * <p>The guard being pinned is controller code, so this test is green with {@code documents}
- * removed from {@code openaev.tenant.active-tables} as well: it proves the route's own scope check,
- * not the activation. The activation proofs for the table are elsewhere ({@code
- * DocumentHttpIsolationTest} and {@code DocumentByIdScopeTest}, whose cross-tenant assertions do go
- * red with it disarmed).
+ * <p>The guard being pinned is controller code: this test proves the route's own scope check, not
+ * the gating of {@code documents}. The proofs of the gating are elsewhere ({@code
+ * DocumentHttpIsolationTest} and {@code DocumentByIdScopeTest}).
  */
 @Transactional
-@TestPropertySource(properties = "openaev.tenant.active-tables=documents")
 @WithMockUser(isAdmin = true)
 @DisplayName("agent document download tenant isolation through the real HTTP endpoint")
 class DocumentAgentFileHttpIsolationTest extends IntegrationTest {

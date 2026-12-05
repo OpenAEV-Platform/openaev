@@ -4,6 +4,7 @@ import com.google.common.annotations.VisibleForTesting;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
+import io.openaev.executors.ExecutorService;
 import io.openaev.executors.model.AgentRegisterInput;
 import io.openaev.executors.sentinelone.client.SentinelOneExecutorClient;
 import io.openaev.executors.sentinelone.model.SentinelOneAgent;
@@ -24,6 +25,7 @@ public class SentinelOneExecutorService implements Runnable {
   private final AgentService agentService;
   private final AssetGroupService assetGroupService;
   private final TenantScopedTransaction tenantTx;
+  private final ExecutorService executorService;
   private Executor executor;
 
   public static Endpoint.PLATFORM_TYPE toPlatform(@NotBlank final String platform) {
@@ -49,13 +51,15 @@ public class SentinelOneExecutorService implements Runnable {
       EndpointService endpointService,
       AgentService agentService,
       AssetGroupService assetGroupService,
-      TenantScopedTransaction tenantTx) {
+      TenantScopedTransaction tenantTx,
+      ExecutorService executorService) {
     this.executor = executor;
     this.client = client;
     this.endpointService = endpointService;
     this.agentService = agentService;
     this.assetGroupService = assetGroupService;
     this.tenantTx = tenantTx;
+    this.executorService = executorService;
   }
 
   @Override
@@ -127,6 +131,8 @@ public class SentinelOneExecutorService implements Runnable {
             assetGroup, executor.getTenantId());
       }
     }
+    // Reached only when the pass succeeded (an error propagates): that is the heartbeat.
+    executorService.heartbeat(executor);
   }
 
   private List<AgentRegisterInput> toAgentEndpoint(Set<SentinelOneAgent> agents) {

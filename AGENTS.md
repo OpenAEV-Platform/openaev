@@ -43,6 +43,8 @@ and do not expect a list of ongoing work in this file.
 2. **Ongoing refactors** — list the open issues and epics labeled `refactoring-in-progress`, and read their
    description to see which modules or paths they cover:
    `gh issue list --repo OpenAEV-Platform/openaev --label "refactoring-in-progress" --state open`
+   When the task touches one of them, the design described in that issue and its sub-issues takes priority over
+   the task and over the current code: build on the new model, never on the one being replaced.
 3. **Open pull requests** — look for open PRs, drafts included, that reference the same issue or touch the
    same area. Searching by issue number is the surest way to find a duplicate:
    ```bash
@@ -60,7 +62,9 @@ the user coordinate with the maintainers on the issue; never work around it.
 
 > **Maintainers**: when you start a refactor that contributors should not touch, add the `refactoring-in-progress`
 > label to its issue or epic and list the affected modules or paths in its description. Remove the label when the
-> refactor is merged.
+> refactor is merged. When other pull requests keep changing the same code, also add a temporary instruction file
+> scoped to those paths, as `findings-refactoring.instructions.md` does: the automatic Copilot review reads it on
+> every pull request that touches them, which it does not do with this file.
 
 ## Where to find conventions
 
@@ -82,6 +86,7 @@ Do NOT look for conventions here — they live in dedicated instruction files, a
 | **CI** (workflows, composite actions, template injection) | [ci.instructions.md](.github/instructions/ci.instructions.md) | `.github/workflows/**`, `.github/actions/**` |
 | **Code Review** (review checklist) | [code-review.instructions.md](.github/instructions/code-review.instructions.md) | All files |
 | **Chaining Engine** (steps, conditions, queues, state, workflows) | [chaining-engine.instructions.md](.github/instructions/chaining-engine.instructions.md) | `**/chaining/**`, `QueueChainingJob`, `WorkflowTimeoutJob`, workflow entities and repositories |
+| **Findings Refactoring** (temporary: target model of epic #7848, what is being removed) | [findings-refactoring.instructions.md](.github/instructions/findings-refactoring.instructions.md) | `**/finding/**`, `**/findings/**`, `Finding*` entities, repositories and migrations |
 
 
 ## Skills (step-by-step procedures)
@@ -90,6 +95,7 @@ Do NOT look for conventions here — they live in dedicated instruction files, a
 |---|---|
 | [add-migration](.claude/skills/add-migration/SKILL.md) | Adding a Flyway migration with validation |
 | [add-test](.claude/skills/add-test/SKILL.md) | Writing tests with coverage verification |
+| [add-tenant-table](.claude/skills/add-tenant-table/SKILL.md) | Adding a table with a `tenant_id` column |
 | [add-tenant-isolation-test](.claude/skills/add-test/TENANT_ISOLATION.md) | Adding tenant isolation tests to API test classes |
 | [create-feature-module](.claude/skills/create-feature-module/SKILL.md) | Full feature: entity → API → frontend |
 | [review-migration](.claude/skills/review-migration/SKILL.md) | Auditing Flyway migration safety and rollout risks |
@@ -128,7 +134,7 @@ Do NOT look for conventions here — they live in dedicated instruction files, a
 | PR touches `openaev-api/src/main/java/io/openaev/migration/**` | **Migration Reviewer** |
 | PR touches `@AccessControl`, `@Filter`, `Capability`, `Permission`, native `@Query` | **Security Reviewer** |
 | PR touches entity collections, `@Fetch`, `@Transactional`, new endpoints, `findAll` | **Performance Reviewer** |
-| PR touches tenant-scoped entities, migrations with `tenant_id`, `TenantContext` | **Multi-Tenancy Reviewer** |
+| PR touches tenant-scoped entities, migrations with `tenant_id`, `TxCtx` | **Multi-Tenancy Reviewer** |
 | PR touches frontend (`.tsx`, `.ts`, forms, components, design system) | **Frontend Reviewer** |
 | PR adds a new feature without tests, or coverage is below threshold | **Test Specialist** |
 | PR touches chaining (steps, conditions, workflows, queues, scope, WorkflowState) | **Chaining Engine Reviewer** |
@@ -236,6 +242,7 @@ The mapping is:
 | `testing.instructions.md` | `test-specialist.agent.md` |
 | `code-review.instructions.md` | `code-reviewer.agent.md` |
 | `ci.instructions.md` | `code-reviewer.agent.md` |
+| `findings-refactoring.instructions.md` | `code-reviewer.agent.md` |
 
 If no agent exists yet for a new instruction file → create one following the pattern in `migration-reviewer.agent.md`.
 

@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Tag;
@@ -22,7 +21,6 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.StreamSupport;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -39,13 +37,13 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>The caller holds the rights {@code @WithMockUser} grants in the default tenant, and is a
  * member of tenant B, where it holds only what a test grants there. The decision is the one the
  * simulation and scenario lists take, the access right read from the caller's capabilities, through
- * the real {@link PermissionService#holdsInTenant}. The scope names both tenants while the ambient
- * tenant is the default one, as on the {@code X-Tenant-Ids} route.
+ * the real {@link PermissionService#holdsInTenant}. The scope names both tenants, as on the {@code
+ * X-Tenant-Ids} route.
  *
- * <p>The filter is applied to tags because {@code tags} carries no v1 tenant filter and this class
- * arms no active table, so the query returns the rows of both tenants and only the filter under
- * test decides which of them are read. A decision taken in the ambient tenant only reads B's rows
- * as if the caller held its default-tenant right there.
+ * <p>The filter is applied to tags because this class arms no active table, so a read of {@code
+ * tags} returns the rows of both tenants and only the filter under test decides which of them are
+ * read. A decision taken in the default tenant only reads B's rows as if the caller held its
+ * default-tenant right there.
  */
 @TestInstance(PER_CLASS)
 @Transactional
@@ -63,12 +61,6 @@ class PermissionServiceTenantDecisionTest extends IntegrationTest {
   void setUp() throws Exception {
     tenantHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);
     tenantB = tenantHelper.createTenantWithCurrentUser("tenant-decision-b").getId();
-    TenantContext.setCurrentTenant(Tenant.DEFAULT_TENANT_UUID);
-  }
-
-  @AfterEach
-  void tearDown() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -89,7 +81,6 @@ class PermissionServiceTenantDecisionTest extends IntegrationTest {
 
       // -- ASSERT --
       assertThat(decision.holding()).containsExactly(Tenant.DEFAULT_TENANT_UUID);
-      assertThat(decision.notHolding()).containsExactly(tenantB);
       assertThat(decision.holdsIn(Tenant.DEFAULT_TENANT_UUID)).isTrue();
       assertThat(decision.holdsIn(tenantB)).isFalse();
     }
@@ -142,10 +133,12 @@ class PermissionServiceTenantDecisionTest extends IntegrationTest {
       assertThat(listed).containsExactlyInAnyOrder(ofDefault, grantedOfB);
     }
 
+    /**
+     * A row outside the scope gets the decision only when it holds in every tenant of the scope.
+     */
     @Test
-    @DisplayName(
-        "given a scope naming only B should decide the rows of the ambient tenant in the ambient tenant")
-    void given_scopeNamingOnlyB_should_decideAmbientRowsInAmbientTenant() {
+    @DisplayName("given a scope naming only B should not read a row outside the scope as held")
+    void given_scopeNamingOnlyB_should_notReadRowOutsideScopeAsHeld() {
       // -- ARRANGE --
       Row ofDefault = new Row("row-of-default", Tenant.DEFAULT_TENANT_UUID);
       Row ofB = new Row("row-of-b", tenantB);
@@ -155,7 +148,7 @@ class PermissionServiceTenantDecisionTest extends IntegrationTest {
           listInEachTenant(TxCtx.forTenant(tenantB), List.of(ofDefault, ofB), List.of());
 
       // -- ASSERT --
-      assertThat(listed).containsExactly(ofDefault);
+      assertThat(listed).isEmpty();
     }
 
     @Test
@@ -188,9 +181,8 @@ class PermissionServiceTenantDecisionTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName(
-        "given a scope naming only B should filter the tags of the ambient tenant in the ambient tenant")
-    void given_scopeNamingOnlyB_should_filterAmbientTagsInAmbientTenant() {
+    @DisplayName("given a scope naming only B should filter a tag outside the scope as not held")
+    void given_scopeNamingOnlyB_should_filterTagOutsideScopeAsNotHeld() {
       // -- ARRANGE --
       Tags tags = seedTags();
 
@@ -198,8 +190,7 @@ class PermissionServiceTenantDecisionTest extends IntegrationTest {
       List<String> read = filterInEachTenant(TxCtx.forTenant(tenantB), tags);
 
       // -- ASSERT --
-      assertThat(read)
-          .containsExactlyInAnyOrder(tags.ofDefault(), tags.grantedOfDefault(), tags.grantedOfB());
+      assertThat(read).containsExactlyInAnyOrder(tags.grantedOfDefault(), tags.grantedOfB());
     }
   }
 

@@ -143,6 +143,10 @@ public class InjectOutput {
   @Schema(description = "Date of the inject")
   private Instant date;
 
+  @JsonProperty("inject_updated_at")
+  @Schema(description = "Last update date of the inject")
+  private Instant updatedAt;
+
   @JsonProperty("inject_communications_number")
   @Schema(description = "Communications count of the inject")
   public Long communicationsNumber;

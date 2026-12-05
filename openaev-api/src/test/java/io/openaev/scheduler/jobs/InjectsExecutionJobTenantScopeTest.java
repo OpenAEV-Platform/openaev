@@ -13,7 +13,6 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Exercise;
@@ -43,7 +42,6 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -56,19 +54,17 @@ import org.mockito.quality.Strictness;
 import org.springframework.test.util.ReflectionTestUtils;
 
 /**
- * Scheduled inject execution must carry the inject's tenant in BOTH scopes: the v2 primitive and
- * the v1 thread-local {@link TenantContext}, which the listener and tenant-keyed lookups read.
+ * Scheduled inject execution runs in a transaction scoped to the inject's tenant: every tenant
+ * table is read under that scope.
  *
- * <p>Regression: only the primitive was set, so {@link TenantContext#getCurrentTenant()} fell back
- * to the DEFAULT tenant on the executor thread. Everything the execution resolves through a
- * Criteria query - asset groups, endpoints, agents - therefore came from the default tenant, and a
- * customer simulation created its expectations against another tenant's endpoints while its own
- * targets got none. Invisible in single-tenant deployments, where the fallback is the right tenant:
- * these assertions are the guard, since a unit test can name the tenant the default is not.
+ * <p>The guard: an execution run in the default tenant resolves the default tenant's asset groups,
+ * endpoints and agents, and creates a customer simulation's expectations against them.
+ * Single-tenant deployments never see it, the default being the right tenant there: a unit test
+ * names a tenant the default is not.
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
-@DisplayName("Scheduled inject execution runs under the inject's tenant (v1 + v2 scopes)")
+@DisplayName("Scheduled inject execution runs under the inject's tenant")
 class InjectsExecutionJobTenantScopeTest {
 
   private static final String INJECT_TENANT = "11111111-2222-3333-4444-555555555555";
@@ -93,6 +89,9 @@ class InjectsExecutionJobTenantScopeTest {
 
   /** The scope the v2 primitive was opened with. */
   private final AtomicReference<TxCtx> primitiveScope = new AtomicReference<>();
+
+  // The sweep runs injects on parallel workers: each reads the scope its own thread opened.
+  private final ThreadLocal<TxCtx> scopeOfThisThread = new ThreadLocal<>();
 
   private final AtomicReference<String> tenantDuringFailStatus = new AtomicReference<>();
 
@@ -139,6 +138,7 @@ class InjectsExecutionJobTenantScopeTest {
     doAnswer(
             invocation -> {
               primitiveScope.set(invocation.getArgument(0));
+              scopeOfThisThread.set(invocation.getArgument(0));
               invocation.getArgument(1, Runnable.class).run();
               return null;
             })
@@ -147,6 +147,7 @@ class InjectsExecutionJobTenantScopeTest {
     doAnswer(
             invocation -> {
               primitiveScope.set(invocation.getArgument(0));
+              scopeOfThisThread.set(invocation.getArgument(0));
               Supplier<?> work = invocation.getArgument(1);
               return work.get();
             })
@@ -156,21 +157,21 @@ class InjectsExecutionJobTenantScopeTest {
     when(executor.executePhase1(any(ExecutableInject.class)))
         .thenAnswer(
             invocation -> {
-              tenantDuringExecution.set(TenantContext.getCurrentTenant());
+              tenantDuringExecution.set(tenantOfTheWork());
               return Executor.ExecutionPhase1Result.completed(null);
             });
     doAnswer(
             invocation -> {
-              tenantDuringFailStatus.set(TenantContext.getCurrentTenant());
+              tenantDuringFailStatus.set(tenantOfTheWork());
               return null;
             })
         .when(injectStatusService)
         .persistErrorStatusInTransaction(anyString(), anyString());
   }
 
-  @AfterEach
-  void clearScope() {
-    TenantContext.clearCurrentTenant();
+  /** The tenant the work runs in: the scope of the transaction it runs in. */
+  private String tenantOfTheWork() {
+    return scopeOfThisThread.get() == null ? null : scopeOfThisThread.get().toGuc();
   }
 
   /** The poll returns these injects' ids, and each id reloads to its executable inject. */
@@ -217,7 +218,7 @@ class InjectsExecutionJobTenantScopeTest {
   }
 
   @Test
-  @DisplayName("the v1 tenant filter scope is the inject's tenant, never the default fallback")
+  @DisplayName("the execution runs in the inject's tenant, never the default fallback")
   void executionRunsUnderTheInjectTenant() throws Exception {
     job.execute(null);
 
@@ -236,31 +237,6 @@ class InjectsExecutionJobTenantScopeTest {
 
     assertThat(primitiveScope.get()).isNotNull();
     assertThat(primitiveScope.get().toGuc()).isEqualTo(INJECT_TENANT);
-  }
-
-  @Test
-  @DisplayName("the thread-local scope is restored once the inject is done")
-  void scopeDoesNotLeakOntoThePooledThread() throws Exception {
-    // The job borrows shared ForkJoinPool threads (including this caller): a scope the thread
-    // carried before the sweep must survive it (restore semantics, not a blanket clear). Note
-    // DefaultTenantExtension pre-sets the default tenant on every test thread, so "starts empty"
-    // is not a premise this suite can rely on.
-    String preexistingScope = "99999999-8888-7777-6666-555555555555";
-    TenantContext.setCurrentTenant(preexistingScope);
-
-    job.execute(null);
-
-    assertThat(TenantContext.hasCurrentTenant() ? TenantContext.getCurrentTenant() : null)
-        .as("the pre-existing scope of the borrowed thread must be restored, not overwritten")
-        .isEqualTo(preexistingScope);
-
-    // And a thread that had no scope at all must end with none.
-    TenantContext.clearCurrentTenant();
-    job.execute(null);
-
-    assertThat(TenantContext.hasCurrentTenant() ? TenantContext.getCurrentTenant() : null)
-        .as("a scope-less thread must leave the sweep scope-less")
-        .isNull();
   }
 
   @Test
@@ -302,6 +278,7 @@ class InjectsExecutionJobTenantScopeTest {
     doAnswer(
             invocation -> {
               primitiveScope.set(invocation.getArgument(0));
+              scopeOfThisThread.set(invocation.getArgument(0));
               invocation.getArgument(1, Runnable.class).run();
               if (transactions.incrementAndGet() == 1) {
                 throw new IllegalStateException(
@@ -314,6 +291,7 @@ class InjectsExecutionJobTenantScopeTest {
     doAnswer(
             invocation -> {
               primitiveScope.set(invocation.getArgument(0));
+              scopeOfThisThread.set(invocation.getArgument(0));
               Object result = invocation.<Supplier<?>>getArgument(1).get();
               if (transactions.incrementAndGet() == 1) {
                 throw new IllegalStateException(
@@ -367,7 +345,7 @@ class InjectsExecutionJobTenantScopeTest {
             invocation -> {
               ExecutableInject arg = invocation.getArgument(0);
               String injectId = arg.getInjection().getInject().getId();
-              tenantSeenPerInject.put(injectId, TenantContext.getCurrentTenant());
+              tenantSeenPerInject.put(injectId, tenantOfTheWork());
               return Executor.ExecutionPhase1Result.completed(null);
             });
 
@@ -422,7 +400,7 @@ class InjectsExecutionJobTenantScopeTest {
 
   @Test
   @DisplayName(
-      "recording a published inject's outcome runs under the inject's tenant, in both scopes")
+      "recording a published inject's outcome runs under the inject's tenant, in its transaction scope")
   void given_nonDefaultTenant_should_recordPublishSuccessUnderItsScopes() throws Exception {
     // Arrange
     Executor.ExternalPublish pending =
@@ -433,7 +411,7 @@ class InjectsExecutionJobTenantScopeTest {
     AtomicReference<String> primitiveGuc = new AtomicReference<>();
     doAnswer(
             invocation -> {
-              ambientTenant.set(TenantContext.getCurrentTenant());
+              ambientTenant.set(tenantOfTheWork());
               primitiveGuc.set(primitiveScope.get().toGuc());
               return null;
             })
@@ -449,7 +427,8 @@ class InjectsExecutionJobTenantScopeTest {
   }
 
   @Test
-  @DisplayName("recording a failed publish runs under the inject's tenant, in both scopes")
+  @DisplayName(
+      "recording a failed publish runs under the inject's tenant, in its transaction scope")
   void given_nonDefaultTenant_should_recordPublishFailureUnderItsScopes() throws Exception {
     // Arrange
     Executor.ExternalPublish pending =
@@ -461,7 +440,7 @@ class InjectsExecutionJobTenantScopeTest {
     AtomicReference<String> primitiveGuc = new AtomicReference<>();
     doAnswer(
             invocation -> {
-              ambientTenant.set(TenantContext.getCurrentTenant());
+              ambientTenant.set(tenantOfTheWork());
               primitiveGuc.set(primitiveScope.get().toGuc());
               return null;
             })

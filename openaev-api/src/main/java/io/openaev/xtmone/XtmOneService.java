@@ -139,9 +139,8 @@ public class XtmOneService {
       // PlatformSettings#getPlatformName only reads the platform-level (tenant-null) value, so a
       // rename would never reach XTM One. Resolve it the same way the UI does (tenant override →
       // platform fallback → default). This runs on a background scheduler thread with no request
-      // scope, so resolve against the default tenant explicitly rather than relying on the
-      // (possibly stale) TenantContext ThreadLocal, in a transaction scoped to that tenant: a
-      // tenant row is invisible to a read with no scope.
+      // scope, so resolve against the default tenant explicitly, in a transaction
+      // scoped to that tenant: a tenant row is invisible to a read with no scope.
       String platformName =
           tenantTx.execute(
               TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),

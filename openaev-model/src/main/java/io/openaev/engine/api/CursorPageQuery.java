@@ -11,8 +11,8 @@ import java.time.Instant;
  * <p>{@code since} and {@code after} are mutually exclusive on a well-behaved call; this record
  * does not enforce it, that validation belongs to the API layer calling this method.
  *
- * @param tenantId the tenant the page is restricted to, never blank: passed explicitly rather than
- *     read off {@code TenantContext}, which falls back to the default tenant when unset
+ * @param tenantId the tenant the page is restricted to, never blank, passed explicitly by the
+ *     caller
  * @param since inclusive lower bound; {@code null} on a full reconciliation
  * @param after exclusive resume point; {@code null} on the first page
  * @param windowEnd inclusive upper bound, never {@code null}

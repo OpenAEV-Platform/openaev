@@ -2,9 +2,8 @@ package io.openaev.service.payload;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.openaev.ProductionTablesIntegrationTest;
+import io.openaev.IntegrationTest;
 import io.openaev.architecture.CoversTenantIsolation;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Payload;
@@ -15,7 +14,6 @@ import io.openaev.database.repository.PayloadRevocationRepository;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.PayloadFixture;
 import io.openaev.utils.mockUser.WithMockUser;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -26,7 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 @WithMockUser(isAdmin = true)
 @DisplayName("payload_revocations read isolation under a tenant scope")
-class PayloadRevocationIsolationTest extends ProductionTablesIntegrationTest {
+class PayloadRevocationIsolationTest extends IntegrationTest {
 
   @Autowired private PayloadRepository payloadRepository;
   @Autowired private PayloadRevocationRepository payloadRevocationRepository;
@@ -42,15 +40,9 @@ class PayloadRevocationIsolationTest extends ProductionTablesIntegrationTest {
     String tenantB = tenantHelper.createTenantWithCurrentUser("payload-revocation-b").getId();
     revocationIdA = payloadRevocationRepository.save(revocation(tenantA)).getId();
     payloadRevocationRepository.save(revocation(tenantB));
-    TenantContext.clearCurrentTenant();
     // Out of the persistence context, so the read issues the SELECT the scope rewrites.
     entityManager.flush();
     entityManager.clear();
-  }
-
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Test

@@ -4,8 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Document;
 import io.openaev.database.model.Payload;
@@ -25,7 +24,6 @@ import io.openaev.utils.mockUser.WithMockUser;
 import jakarta.persistence.EntityManager;
 import java.util.List;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -47,7 +45,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 @WithMockUser(isAdmin = true)
 @DisplayName("A payload upsert resolves its executable document in its own write tenant")
-class PayloadUpsertDocumentLinkTenantTest extends ProductionTablesIntegrationTest {
+class PayloadUpsertDocumentLinkTenantTest extends IntegrationTest {
 
   @Autowired private PayloadUpsertService payloadUpsertService;
   @Autowired private DocumentRepository documentRepository;
@@ -63,12 +61,6 @@ class PayloadUpsertDocumentLinkTenantTest extends ProductionTablesIntegrationTes
     otherTenant =
         tenantHelper.createTenantWithCurrentUser("payload-upsert-document-link-o").getId();
     fileInOther = saveDocument(otherTenant);
-    TenantContext.clearCurrentTenant();
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Test

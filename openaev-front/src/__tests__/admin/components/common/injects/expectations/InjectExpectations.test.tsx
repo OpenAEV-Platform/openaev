@@ -1,9 +1,10 @@
+import { TooltipProvider } from '@filigran/design-system';
 import { createTheme, ThemeProvider } from '@mui/material/styles';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { type ReactNode } from 'react';
 import { IntlProvider } from 'react-intl';
 import { Provider } from 'react-redux';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { PermissionsContext, type PermissionsContextType } from '../../../../../../admin/components/common/Context';
 import { type ExpectationInput } from '../../../../../../admin/components/common/injects/expectations/Expectation';
@@ -12,6 +13,17 @@ import { store } from '../../../../../../store';
 import { defineAbility } from '../../../../../../utils/permissions/ability';
 import { AbilityProvider } from '../../../../../../utils/permissions/permissionsContext';
 import { INHERITED_CONTEXT } from '../../../../../../utils/permissions/types';
+
+// The create form reads the platform settings (default score and expiration time).
+vi.mock('../../../../../../store', async importOriginal => ({
+  ...await importOriginal<Record<string, unknown>>(),
+  useHelper: (selector: (helper: { getPlatformSettings: () => unknown }) => unknown) => selector({
+    getPlatformSettings: () => ({
+      expectation_manual_default_score_value: 50,
+      expectation_manual_expiration_time: 3600,
+    }),
+  }),
+}));
 
 // -- TEST DATA --
 
@@ -41,6 +53,21 @@ const SINGLE_SELECT_PREVENTION = makeExpectation({
   expectation_is_multi_selectable: false,
 });
 
+// The phishing contract declares its three human-response steps as single-select MANUAL expectations.
+const makePhishingStep = (name: string, order: number) => makeExpectation({
+  expectation_type: 'MANUAL',
+  expectation_name: name,
+  expectation_description: `${name} description`,
+  expectation_score: 50,
+  expectation_is_multi_selectable: false,
+  expectation_is_predefined: true,
+  expectation_order: order,
+});
+const EMAIL_NOT_OPENED = makePhishingStep('Email not opened', 1);
+const LINK_NOT_CLICKED = makePhishingStep('Link not clicked', 2);
+const CREDENTIALS_NOT_SUBMITTED = makePhishingStep('Credentials not submitted', 3);
+const PHISHING_CONTRACT = [SINGLE_SELECT_DETECTION, SINGLE_SELECT_PREVENTION, EMAIL_NOT_OPENED, LINK_NOT_CLICKED, CREDENTIALS_NOT_SUBMITTED];
+
 // -- HELPERS --
 
 const theme = createTheme();
@@ -65,6 +92,7 @@ const renderInjectExpectations = (
   props: {
     expectationDatas?: ExpectationInput[];
     availableExpectations?: ExpectationInput[];
+    handleExpectations?: (expectations: ExpectationInput[]) => void;
   },
   permissionsOverride: PermissionsContextType = permissionsCanManage,
   ability = fullAbility,
@@ -73,11 +101,13 @@ const renderInjectExpectations = (
     <Provider store={store}>
       <ThemeProvider theme={theme}>
         <IntlProvider locale="en" messages={{}} defaultLocale="en" onError={() => {}}>
-          <AbilityProvider value={ability}>
-            <PermissionsContext.Provider value={permissionsOverride}>
-              {children}
-            </PermissionsContext.Provider>
-          </AbilityProvider>
+          <TooltipProvider>
+            <AbilityProvider value={ability}>
+              <PermissionsContext.Provider value={permissionsOverride}>
+                {children}
+              </PermissionsContext.Provider>
+            </AbilityProvider>
+          </TooltipProvider>
         </IntlProvider>
       </ThemeProvider>
     </Provider>
@@ -86,7 +116,7 @@ const renderInjectExpectations = (
   return render(
     <InjectExpectations
       expectationDatas={props.expectationDatas ?? []}
-      handleExpectations={() => {}}
+      handleExpectations={props.handleExpectations ?? (() => {})}
       availableExpectations={props.availableExpectations ?? []}
     />,
     { wrapper },
@@ -138,6 +168,21 @@ describe('InjectExpectations', () => {
       expect(screen.getByText('Add expectations')).toBeDefined();
     });
 
+    it('keeps filtering by type when the contract declares a single definition of it', () => {
+      // Arrange - a renamed Detection still counts as the contract Detection
+      // Act
+      renderInjectExpectations({
+        expectationDatas: [{
+          ...SINGLE_SELECT_DETECTION,
+          expectation_name: 'Renamed detection',
+        }],
+        availableExpectations: [SINGLE_SELECT_DETECTION],
+      });
+
+      // Assert
+      expect(screen.queryByText('Add expectations')).toBeNull();
+    });
+
     it('hides the button when all single-select types are already in the inject', () => {
       renderInjectExpectations({
         expectationDatas: [SINGLE_SELECT_DETECTION, SINGLE_SELECT_PREVENTION],
@@ -171,6 +216,84 @@ describe('InjectExpectations', () => {
       });
 
       expect(screen.getByText('Add expectations')).toBeDefined();
+    });
+  });
+
+  describe('several single-select definitions of one type (phishing steps)', () => {
+    it('offers a removed step again while another step of the same type remains', () => {
+      // Arrange - Act
+      renderInjectExpectations({
+        expectationDatas: [SINGLE_SELECT_DETECTION, SINGLE_SELECT_PREVENTION, EMAIL_NOT_OPENED, CREDENTIALS_NOT_SUBMITTED],
+        availableExpectations: PHISHING_CONTRACT,
+      });
+
+      // Assert
+      expect(screen.getByText('Add expectations')).toBeDefined();
+    });
+
+    it('hides the button once every step is back on the inject', () => {
+      // Arrange - Act
+      renderInjectExpectations({
+        expectationDatas: PHISHING_CONTRACT,
+        availableExpectations: PHISHING_CONTRACT,
+      });
+
+      // Assert
+      expect(screen.queryByText('Add expectations')).toBeNull();
+    });
+
+    it('names the step in the type list when it is the only one missing', async () => {
+      // Arrange
+      renderInjectExpectations({
+        expectationDatas: [SINGLE_SELECT_DETECTION, SINGLE_SELECT_PREVENTION, EMAIL_NOT_OPENED, CREDENTIALS_NOT_SUBMITTED],
+        availableExpectations: PHISHING_CONTRACT,
+      });
+
+      // Act
+      fireEvent.click(screen.getByText('Add expectations'));
+      fireEvent.click((await screen.findAllByRole('combobox'))[0]);
+
+      // Assert
+      expect(await screen.findByRole('option', { name: /- Link not clicked$/ })).toBeDefined();
+    });
+
+    it('offers a definition declared twice with the same name only once', async () => {
+      // Arrange - two definitions of one type that share their name are the same choice
+      renderInjectExpectations({ availableExpectations: [MULTI_SELECT_MANUAL, { ...MULTI_SELECT_MANUAL }] });
+
+      // Act
+      fireEvent.click(screen.getByText('Add expectations'));
+      fireEvent.click((await screen.findAllByRole('combobox'))[0]);
+
+      // Assert
+      expect(await screen.findAllByRole('option', { name: /- Manual check$/ })).toHaveLength(1);
+    });
+
+    it('re-adds the chosen step with its name, description and order', async () => {
+      // Arrange - every step removed: the Manual type is offered, but not only as its first step
+      const handleExpectations = vi.fn();
+      renderInjectExpectations({
+        expectationDatas: [SINGLE_SELECT_PREVENTION],
+        availableExpectations: PHISHING_CONTRACT,
+        handleExpectations,
+      });
+
+      // Act
+      fireEvent.click(screen.getByText('Add expectations'));
+      fireEvent.click((await screen.findAllByRole('combobox'))[0]);
+      fireEvent.click(await screen.findByRole('option', { name: /Link not clicked/ }));
+      await waitFor(() => expect(screen.getByDisplayValue('Link not clicked')).toBeDefined());
+      fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+
+      // Assert
+      await waitFor(() => expect(handleExpectations).toHaveBeenCalledTimes(1));
+      const added = handleExpectations.mock.calls[0][0].at(-1) as ExpectationInput;
+      expect(added).toMatchObject({
+        expectation_type: 'MANUAL',
+        expectation_name: 'Link not clicked',
+        expectation_description: 'Link not clicked description',
+        expectation_order: 2,
+      });
     });
   });
 

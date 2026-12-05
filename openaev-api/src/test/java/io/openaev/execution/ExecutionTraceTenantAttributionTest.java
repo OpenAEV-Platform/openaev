@@ -8,7 +8,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.helper.ExecutionTraceRepositoryHelper;
 import io.openaev.database.model.Agent;
 import io.openaev.database.model.Endpoint;
@@ -46,7 +45,6 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.hibernate.Session;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -58,11 +56,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Every execution trace takes its tenant from the inject it reports on, whatever tenant the request
- * or job thread carries. No other source can pass for the right answer: the thread-local is set to
- * a tenant of its own throughout (an unset thread reads as the default tenant, so the default is
- * not a distinct value), and the transaction's tenant scope names three tenants with the owner in
- * the middle, so neither the whole scope nor its first or last entry can match the owner. No scope
- * ever includes the thread-local's tenant.
+ * or job thread carries. No other source can pass for the right answer: the transaction's tenant
+ * scope names three tenants with the owner in the middle, so neither the whole scope nor its first
+ * or last entry can match the owner.
  *
  * <p>Each trace is read back by plain JDBC: the column is the subject, not the entity.
  */
@@ -90,7 +86,6 @@ class ExecutionTraceTenantAttributionTest extends IntegrationTest {
 
   private Tenant tenantB;
   private Tenant tenantC;
-  private Tenant threadTenant;
   private Tenant bystander;
   private Inject injectOfB;
   private Inject injectOfC;
@@ -106,16 +101,15 @@ class ExecutionTraceTenantAttributionTest extends IntegrationTest {
     agentComposer.reset();
     tenantB = persistTenant("trace-owner-b");
     tenantC = persistTenant("trace-owner-c");
-    threadTenant = persistTenant("trace-thread");
     bystander = persistTenant("trace-bystander");
 
     inScopeAround(tenantB);
-    TenantContext.setCurrentTenant(tenantB.getId());
-    injectOfB = persistInjectWithStatus();
+    injectOfB = persistInjectWithStatus(tenantB);
     endpointOfB =
         endpointComposer
             .forEndpoint(createEndpoint())
-            .withAgent(agentComposer.forAgent(createDefaultAgentService()))
+            .withTenant(tenantB)
+            .withAgent(agentComposer.forAgent(agentOf(tenantB)))
             .persist()
             .get();
     agentOfB = endpointOfB.getAgents().getFirst();
@@ -124,32 +118,23 @@ class ExecutionTraceTenantAttributionTest extends IntegrationTest {
     agentWithoutPlatform =
         endpointComposer
             .forEndpoint(unknownPlatform)
-            .withAgent(agentComposer.forAgent(createDefaultAgentService()))
+            .withTenant(tenantB)
+            .withAgent(agentComposer.forAgent(agentOf(tenantB)))
             .persist()
             .get()
             .getAgents()
             .getFirst();
 
     inScopeAround(tenantC);
-    TenantContext.setCurrentTenant(tenantC.getId());
-    injectOfC = persistInjectWithStatus();
+    injectOfC = persistInjectWithStatus(tenantC);
     entityManager.flush();
 
     assertThat(nativeTenant("injects", "inject_id", injectOfB.getId()))
         .isEqualTo(tenantB.getId())
-        .isNotEqualTo(DEFAULT_TENANT_UUID)
-        .isNotEqualTo(threadTenant.getId());
+        .isNotEqualTo(DEFAULT_TENANT_UUID);
     assertThat(nativeTenant("injects", "inject_id", injectOfC.getId()))
         .isEqualTo(tenantC.getId())
-        .isNotEqualTo(DEFAULT_TENANT_UUID)
-        .isNotEqualTo(threadTenant.getId());
-
-    TenantContext.setCurrentTenant(threadTenant.getId());
-  }
-
-  @AfterEach
-  void clearThreadLocal() {
-    TenantContext.clearCurrentTenant();
+        .isNotEqualTo(DEFAULT_TENANT_UUID);
   }
 
   @Nested
@@ -175,12 +160,10 @@ class ExecutionTraceTenantAttributionTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("The helper stores the trace under its inject's tenant with the thread cleared")
-    void given_clearedThread_should_storeTraceInTenantB() {
+    @DisplayName("The helper stores the trace under its inject's tenant")
+    void given_injectOfB_should_storeTraceInTenantB() {
       // Arrange
       inScopeAround(tenantB);
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(DEFAULT_TENANT_UUID);
       ExecutionTrace trace = traceOf(injectOfB.getStatus().orElseThrow(), "direct");
 
       // Act
@@ -400,10 +383,16 @@ class ExecutionTraceTenantAttributionTest extends IntegrationTest {
         TenantFixture.getTenant(name + "-" + UUID.randomUUID().toString().substring(0, 8)));
   }
 
-  /** Built under the owner's thread tenant, as the fixture reads it at build time. */
-  private Inject persistInjectWithStatus() {
+  private static Agent agentOf(Tenant owner) {
+    Agent agent = createDefaultAgentService();
+    agent.setTenant(owner);
+    return agent;
+  }
+
+  private Inject persistInjectWithStatus(Tenant owner) {
     return injectComposer
         .forInject(InjectFixture.getDefaultInject())
+        .withTenant(owner)
         .withInjectStatus(
             injectStatusComposer.forInjectStatus(InjectStatusFixture.createPendingInjectStatus()))
         .persist()

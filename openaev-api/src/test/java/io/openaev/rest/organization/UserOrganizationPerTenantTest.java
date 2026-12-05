@@ -35,6 +35,7 @@ import io.openaev.utils.pagination.SearchPaginationInput;
 import jakarta.annotation.Resource;
 import jakarta.persistence.EntityManager;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -475,9 +476,9 @@ class UserOrganizationPerTenantTest extends IntegrationTest {
                     event ->
                         event.getInstance() instanceof User user
                             && player.getId().equals(user.getId()))
-                .map(event -> event.getInstanceData().get("user_organization"))
-                .filter(value -> value != null && !value.isNull())
-                .map(JsonNode::asText))
+                .map(event -> ((User) event.getInstance()).organizationOfTenant(tenantA.getId()))
+                .filter(Objects::nonNull)
+                .map(Organization::getId))
         .contains(organizationA.getId());
   }
 }

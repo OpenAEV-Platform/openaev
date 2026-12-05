@@ -2,6 +2,7 @@ package io.openaev.utils.fixtures.composers;
 
 import io.openaev.database.model.Article;
 import io.openaev.database.model.Document;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.ArticleRepository;
 import java.util.ArrayList;
 import java.util.List;
@@ -12,7 +13,7 @@ import org.springframework.stereotype.Component;
 public class ArticleComposer extends ComposerBase<Article> {
   @Autowired private ArticleRepository articleRepository;
 
-  public class Composer extends InnerComposerBase<Article> {
+  public class Composer extends InnerComposerBase<Article> implements TenantInheritor {
     private final Article article;
     private ChannelComposer.Composer channelComposer;
     private List<DocumentComposer.Composer> documentComposers = new ArrayList<>();
@@ -33,6 +34,15 @@ public class ArticleComposer extends ComposerBase<Article> {
       tempDocs.add(documentComposer.get());
       article.setDocuments(tempDocs);
       return this;
+    }
+
+    /** The article has no tenant: its channel and its documents take the one of the parent. */
+    @Override
+    public void inheritTenant(Tenant parentTenant) {
+      if (channelComposer != null) {
+        channelComposer.inheritTenant(parentTenant);
+      }
+      documentComposers.forEach(composer -> composer.inheritTenant(parentTenant));
     }
 
     public Composer withId(String id) {

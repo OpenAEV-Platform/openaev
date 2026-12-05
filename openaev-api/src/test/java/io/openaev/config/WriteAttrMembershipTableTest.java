@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.openaev.IntegrationTest;
 import io.openaev.config.WriteAttrSignature.Relation;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.UserFixture;
@@ -58,7 +57,6 @@ class WriteAttrMembershipTableTest extends IntegrationTest {
 
   @AfterEach
   void clear() {
-    TenantContext.clearCurrentTenant();
     WriteAttrDetectorRecorder.stop();
   }
 
@@ -87,8 +85,8 @@ class WriteAttrMembershipTableTest extends IntegrationTest {
     @DisplayName("in the default tenant while the scope is another tenant is flagged")
     void given_membershipInDefaultTenantOutsideScope_should_beFlagged() {
       // -- PREPARE --
-      // The shape a request writer produced when it took the ambient tenant instead of the
-      // request's write scope.
+      // The shape of a request writer that names the default tenant rather than the request's
+      // write scope.
       startScoped(tenantB);
 
       // -- EXECUTE --

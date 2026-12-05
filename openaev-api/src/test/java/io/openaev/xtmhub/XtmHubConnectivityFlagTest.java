@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
-import io.openaev.ProductionTablesIntegrationTest;
+import io.openaev.IntegrationTest;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Setting;
@@ -17,14 +17,12 @@ import io.openaev.service.PlatformSettingsService;
 import io.openaev.utils.fixtures.tenants.TenantComposer;
 import io.openaev.utils.fixtures.tenants.TenantFixture;
 import io.openaev.utils.mockUser.WithMockUser;
-import io.openaev.utilstest.DefaultTenantExtension;
 import io.openaev.utilstest.WithoutTenantScope;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
@@ -35,9 +33,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
  */
 @WithoutTenantScope
 @WithMockUser(isAdmin = true)
-@ExtendWith(DefaultTenantExtension.class)
 @DisplayName("XtmHubService connectivity flag with parameters active")
-class XtmHubConnectivityFlagTest extends ProductionTablesIntegrationTest {
+class XtmHubConnectivityFlagTest extends IntegrationTest {
 
   private static final String FLAG = SettingKeys.XTM_HUB_SHOULD_SEND_CONNECTIVITY_EMAIL.key();
 
@@ -56,7 +53,9 @@ class XtmHubConnectivityFlagTest extends ProductionTablesIntegrationTest {
   @AfterEach
   void cleanup() {
     if (tenant != null) {
-      registrationRepository.deleteByTenantId(tenant.getId());
+      tenantScopedTransaction.execute(
+          TxCtx.forTenant(tenant.getId()),
+          () -> registrationRepository.deleteByTenantId(tenant.getId()));
       tenantRepository.deleteById(tenant.getId());
     }
     tenantScopedTransaction.executeAsPlatformWrite(
@@ -100,7 +99,7 @@ class XtmHubConnectivityFlagTest extends ProductionTablesIntegrationTest {
         .thenReturn(
             Map.of(
                 tenant.getId(),
-                new XtmHubConnectivityResult(XtmHubConnectivityStatus.ACTIVE, null)));
+                new XtmHubConnectivityResult(XtmHubConnectivityStatus.ACTIVE, null, null)));
 
     // Act: the scheduled run, with no request and no transaction around it
     xtmHubService.refreshConnectivityAllTenants();

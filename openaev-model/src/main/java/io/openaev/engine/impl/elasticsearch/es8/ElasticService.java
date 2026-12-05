@@ -54,7 +54,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.logging.log4j.util.Strings;
 
 @Slf4j
-public class ElasticService implements EngineService {
+public class ElasticService implements EngineService, AutoCloseable {
 
   private final ElasticDriver driver;
   private final EngineContext searchEngine;
@@ -78,6 +78,12 @@ public class ElasticService implements EngineService {
     this.indexingStatusRepository = indexingStatusRepository;
     this.engineConfig = engineConfig;
     this.commonSearchService = commonSearchService;
+  }
+
+  /** Stops the client I/O threads when the Spring context closes (inferred destroy method). */
+  @Override
+  public void close() throws IOException {
+    elasticClient._transport().close();
   }
 
   private FieldValue toVal(String field, String value, Map<String, String> parameters) {

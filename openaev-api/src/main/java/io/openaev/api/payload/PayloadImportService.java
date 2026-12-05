@@ -5,7 +5,6 @@ import static io.openaev.helper.StreamHelper.iterableToSet;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.config.TenantWriteScopeResolver;
-import io.openaev.context.AmbientTenantBridge;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.jsonapi.*;
@@ -40,7 +39,6 @@ public class PayloadImportService {
   private final DomainService domainService;
   private final TagService tagService;
   private final TenantWriteScopeResolver writeScopeResolver;
-  private final AmbientTenantBridge ambientTenantBridge;
 
   @Resource protected ObjectMapper mapper;
 
@@ -71,18 +69,8 @@ public class PayloadImportService {
   public PayloadImportResult importPayload(TxCtx ctx, MultipartFile file, ImportTypes types)
       throws Exception {
     // A payload bundle can carry documents (file drop, executable). Attribute any imported
-    // document to the request's write tenant, so an active documents table gets a valid tenant_id
-    // whatever the ambient TenantContext of the import.
+    // document to the request's write tenant, so an active documents table gets a valid tenant_id.
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
-    // The attack patterns, domains and injector contract derived from the bundle are attributed
-    // through the ambient tenant, like the payload itself: keep the whole import in the write
-    // tenant, not only the reflective persist.
-    return ambientTenantBridge.callInTenantChecked(
-        tenantId, () -> importPayloadInTenant(ctx, file, tenantId, types));
-  }
-
-  private PayloadImportResult importPayloadInTenant(
-      TxCtx ctx, MultipartFile file, String tenantId, ImportTypes types) throws Exception {
     ZipJsonService.ImportOutput<Payload> response =
         zipJsonApi.handleImport(file, "payload_name", IMPORT_OPTIONS, null, tenantId, types);
 
@@ -92,7 +80,8 @@ public class PayloadImportService {
             object -> handleAttackPatternImport(ctx, object),
             response.sourceDocument());
     List<Domain> domains =
-        extractRelationshipObjects("domains", this::handleDomainImport, response.sourceDocument());
+        extractRelationshipObjects(
+            "domains", object -> handleDomainImport(object, tenantId), response.sourceDocument());
     List<Tag> tags =
         extractRelationshipObjects(
             "tags", object -> handleTagImport(ctx, object), response.sourceDocument());
@@ -128,11 +117,11 @@ public class PayloadImportService {
     return attackPatternService.findOrCreate(ctx, input);
   }
 
-  private Domain handleDomainImport(ResourceObject object) {
+  private Domain handleDomainImport(ResourceObject object, String tenantId) {
     DomainBaseInput input = new DomainBaseInput();
     input.setName(object.attributes().get("domain_name").toString());
     input.setColor(object.attributes().get("domain_color").toString());
-    return domainService.upsert(input);
+    return domainService.upsert(input, tenantId);
   }
 
   private Tag handleTagImport(TxCtx ctx, ResourceObject object) {

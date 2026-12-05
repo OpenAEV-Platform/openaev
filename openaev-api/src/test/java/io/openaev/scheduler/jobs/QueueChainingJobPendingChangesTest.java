@@ -6,8 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Scenario;
@@ -60,7 +59,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
  */
 @SpringBootTest
 @DisplayName("Queue chaining job: each entry's changes are written in its own tenant")
-class QueueChainingJobPendingChangesTest extends ProductionTablesIntegrationTest {
+class QueueChainingJobPendingChangesTest extends IntegrationTest {
 
   @Autowired private QueueChainingJob job;
   @Autowired private WorkflowComposer workflowComposer;
@@ -81,7 +80,6 @@ class QueueChainingJobPendingChangesTest extends ProductionTablesIntegrationTest
 
   @AfterEach
   void cleanup() {
-    TenantContext.clearCurrentTenant();
     // The chaining tables are armed: with no scope the reads below find nothing and leave the rows
     // behind.
     tenantTx.execute(

@@ -12,7 +12,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Exercise;
@@ -73,8 +72,8 @@ public class ExerciseLessonsApiTest extends IntegrationTest {
   @BeforeEach
   void beforeEach() throws Exception {
     builtinConnectorRegistration.register(
-        emailInjectorIntegrationFactory, TenantContext.getCurrentTenant());
-    managerFactory.getManager(TenantContext.getCurrentTenant()).monitorIntegrations();
+        emailInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
+    managerFactory.getManager(Tenant.DEFAULT_TENANT_UUID).monitorIntegrations();
   }
 
   @BeforeAll
@@ -96,17 +95,11 @@ public class ExerciseLessonsApiTest extends IntegrationTest {
   }
 
   private LessonsCategory getLessonCategory() {
-    // @BeforeAll runs before the per-test mock-user listener sets an ambient tenant, so this
-    // class-wide fixture names the default tenant explicitly rather than relying on it.
-    TenantContext.setCurrentTenant(Tenant.DEFAULT_TENANT_UUID);
-    try {
-      USER = this.userRepository.save(getUser());
-      TEAM = teamRepository.save(getTeam(USER, "My team", false));
-      EXERCISE = this.exerciseService.createExercise(getExercise(List.of(TEAM)));
-      return this.lessonsCategoryRepository.save(getLessonsCategory(EXERCISE, List.of(TEAM)));
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    // The fixtures build the class-wide rows in the default tenant.
+    USER = this.userRepository.save(getUser());
+    TEAM = teamRepository.save(getTeam(USER, "My team", false));
+    EXERCISE = this.exerciseService.createExercise(getExercise(List.of(TEAM)));
+    return this.lessonsCategoryRepository.save(getLessonsCategory(EXERCISE, List.of(TEAM)));
   }
 
   @DisplayName("Send surveys for exercise lessons")

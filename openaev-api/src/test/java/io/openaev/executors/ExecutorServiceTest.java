@@ -1,20 +1,28 @@
 package io.openaev.executors;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Executor;
 import io.openaev.database.repository.ConnectorInstanceConfigurationRepository;
 import io.openaev.database.repository.ExecutionTraceRepository;
 import io.openaev.database.repository.ExecutorRepository;
+import io.openaev.rest.inject.form.InjectExecutionAction;
+import io.openaev.rest.inject.form.InjectExecutionInput;
+import io.openaev.rest.inject.service.InjectExecutionCallbackService;
 import io.openaev.service.EndpointService;
 import io.openaev.service.FileService;
 import io.openaev.service.catalog_connectors.CatalogConnectorService;
 import io.openaev.service.connector_instances.ConnectorInstanceService;
 import io.openaev.utils.mapper.CatalogConnectorMapper;
 import io.openaev.utils.mapper.ExecutorMapper;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -22,6 +30,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.factory.ObjectProvider;
 
 @ExtendWith(MockitoExtension.class)
 class ExecutorServiceTest {
@@ -35,17 +44,12 @@ class ExecutorServiceTest {
   @Mock private ExecutorMapper executorMapper;
   @Mock private CatalogConnectorMapper catalogConnectorMapper;
   @Mock private EndpointService endpointService;
+
+  @Mock
+  private ObjectProvider<InjectExecutionCallbackService> injectExecutionCallbackServiceProvider;
+
+  @Mock private InjectExecutionCallbackService injectExecutionCallbackService;
   @InjectMocks private ExecutorService executorService;
-
-  @BeforeEach
-  void setUp() {
-    TenantContext.setCurrentTenant("tenant-001");
-  }
-
-  @AfterEach
-  void tearDown() {
-    TenantContext.clearCurrentTenant();
-  }
 
   @Nested
   @DisplayName("register - Composite join fix (executor_id + tenant_id)")
@@ -209,6 +213,74 @@ class ExecutorServiceTest {
       verify(connectorInstanceService, never()).deleteById(any());
       verify(endpointService).removeSourceTagsForExecutor("exec-manual", "tenant-001");
       verify(executorRepository).deleteByExecutorId("exec-manual");
+    }
+  }
+
+  @Nested
+  @DisplayName("heartbeat - liveness of an executor that runs inside the platform")
+  class Heartbeat {
+
+    @Test
+    @DisplayName("Given a stale executor, heartbeat moves updated_at to now in its own tenant")
+    void given_staleExecutor_should_touchUpdatedAtInItsTenant() {
+      Executor executor = new Executor();
+      executor.setId("exec-mde");
+      executor.setTenantId("tenant-b");
+      Instant stale = Instant.now().minus(13, ChronoUnit.DAYS);
+      executor.setUpdatedAt(stale);
+      Instant before = Instant.now();
+
+      executorService.heartbeat(executor);
+
+      ArgumentCaptor<Instant> at = ArgumentCaptor.forClass(Instant.class);
+      verify(executorRepository).touchUpdatedAt(eq("exec-mde"), eq("tenant-b"), at.capture());
+      assertThat(at.getValue()).isAfterOrEqualTo(before);
+      assertThat(executor.getUpdatedAt()).isEqualTo(at.getValue());
+      // A liveness signal, not a change: the entity is never saved through the listener path.
+      verify(executorRepository, never()).save(any());
+    }
+  }
+
+  @Nested
+  @DisplayName("saveErrorTrace - the agent's execution ends in error")
+  class SaveErrorTrace {
+
+    @BeforeEach
+    void provideTheCallbackService() {
+      when(injectExecutionCallbackServiceProvider.getObject())
+          .thenReturn(injectExecutionCallbackService);
+    }
+
+    @Test
+    @DisplayName("Given a send failure, the agent's execution completes in error with the reason")
+    void given_sendFailure_should_completeAgentExecutionInError() throws Exception {
+      // Act
+      executorService.saveErrorTrace("tenant-001", "inject-1", "agent-1", "Device offline");
+
+      // Assert
+      ArgumentCaptor<InjectExecutionInput> input =
+          ArgumentCaptor.forClass(InjectExecutionInput.class);
+      verify(injectExecutionCallbackService)
+          .recordPlatformCallback(eq("tenant-001"), eq("inject-1"), eq("agent-1"), input.capture());
+      assertThat(input.getValue().getStatus()).isEqualTo("ERROR");
+      assertThat(input.getValue().getAction()).isEqualTo(InjectExecutionAction.complete);
+      assertThat(input.getValue().getMessage()).isEqualTo("Device offline");
+    }
+
+    @Test
+    @DisplayName("Given the report itself fails, the failure is thrown so the caller tries again")
+    void given_reportFails_should_throw() throws Exception {
+      // Arrange
+      doThrow(new IOException("down"))
+          .when(injectExecutionCallbackService)
+          .recordPlatformCallback(any(), any(), any(), any());
+
+      // Act & Assert
+      assertThatThrownBy(
+              () ->
+                  executorService.saveErrorTrace(
+                      "tenant-001", "inject-1", "agent-1", "Device offline"))
+          .isInstanceOf(UncheckedIOException.class);
     }
   }
 }

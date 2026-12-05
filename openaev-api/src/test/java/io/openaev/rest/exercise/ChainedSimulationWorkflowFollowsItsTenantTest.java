@@ -13,8 +13,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Tag;
 import io.openaev.database.model.Tenant;
@@ -66,7 +65,7 @@ import org.springframework.transaction.annotation.Transactional;
 @TestInstance(PER_CLASS)
 @Transactional
 @DisplayName("The workflow of a chained simulation follows the simulation's tenant")
-class ChainedSimulationWorkflowFollowsItsTenantTest extends ProductionTablesIntegrationTest {
+class ChainedSimulationWorkflowFollowsItsTenantTest extends IntegrationTest {
 
   @Autowired private MockMvc mvc;
   @Autowired private ExerciseComposer exerciseComposer;
@@ -136,15 +135,6 @@ class ChainedSimulationWorkflowFollowsItsTenantTest extends ProductionTablesInte
     tenantHelper.attachCurrentUserToTenant(other.getId());
   }
 
-  /**
-   * The request thread of the non-prefixed route carries no ambient tenant, while the fixtures
-   * leave one on the test thread: give the test thread the request's state before the call.
-   */
-  private static void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
-  }
-
   /** Counts the workflow templates of a simulation, read in the simulation's tenant. */
   private long templatesOf(String simulationId) {
     DefaultTenantScopeTestListener.setAmbientScope(manager, Tenant.DEFAULT_TENANT_UUID);
@@ -159,7 +149,6 @@ class ChainedSimulationWorkflowFollowsItsTenantTest extends ProductionTablesInte
   }
 
   private String detail(String simulationId) throws Exception {
-    clearAmbientTenant();
     return mvc.perform(get(EXERCISE_URI + "/" + simulationId).accept(MediaType.APPLICATION_JSON))
         .andExpect(status().isOk())
         .andReturn()
@@ -168,7 +157,6 @@ class ChainedSimulationWorkflowFollowsItsTenantTest extends ProductionTablesInte
   }
 
   private String duplicate(String simulationId) throws Exception {
-    clearAmbientTenant();
     String response =
         mvc.perform(
                 post(EXERCISE_URI + "/" + simulationId)
@@ -184,7 +172,6 @@ class ChainedSimulationWorkflowFollowsItsTenantTest extends ProductionTablesInte
   private record Exported(String json, String fileName) {}
 
   private Exported export(Exercise simulation) throws Exception {
-    clearAmbientTenant();
     MockHttpServletResponse response =
         mvc.perform(
                 get(EXERCISE_URI + "/" + simulation.getId() + "/export")
@@ -236,7 +223,6 @@ class ChainedSimulationWorkflowFollowsItsTenantTest extends ProductionTablesInte
       // Arrange
       joinOtherTenantOnly();
       ChainedSimulation rows = chainedSimulation();
-      clearAmbientTenant();
 
       // Act & Assert
       mvc.perform(
@@ -271,7 +257,6 @@ class ChainedSimulationWorkflowFollowsItsTenantTest extends ProductionTablesInte
       // Arrange
       joinOtherTenantOnly();
       ChainedSimulation rows = chainedSimulation();
-      clearAmbientTenant();
 
       // Act & Assert
       mvc.perform(
@@ -307,7 +292,6 @@ class ChainedSimulationWorkflowFollowsItsTenantTest extends ProductionTablesInte
       // Arrange
       joinOtherTenantOnly();
       ChainedSimulation rows = chainedSimulation();
-      clearAmbientTenant();
 
       // Act & Assert
       mvc.perform(
@@ -322,7 +306,6 @@ class ChainedSimulationWorkflowFollowsItsTenantTest extends ProductionTablesInte
     void given_noTenantMembership_should_notReachTheSimulation() throws Exception {
       // Arrange
       ChainedSimulation rows = chainedSimulation();
-      clearAmbientTenant();
 
       // Act & Assert
       mvc.perform(
@@ -364,7 +347,6 @@ class ChainedSimulationWorkflowFollowsItsTenantTest extends ProductionTablesInte
     }
 
     private int statusOf(String path, String selector) throws Exception {
-      clearAmbientTenant();
       MockHttpServletRequestBuilder request = get(path).accept(MediaType.APPLICATION_JSON);
       if (selector != null) {
         request = request.header(TENANT_IDS_HEADER, selector);

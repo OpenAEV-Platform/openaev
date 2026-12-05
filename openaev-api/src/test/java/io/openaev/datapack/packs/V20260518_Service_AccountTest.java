@@ -10,7 +10,6 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Tenant;
 import io.openaev.processor.datapack.V20260518_Service_Account;
@@ -44,14 +43,14 @@ public class V20260518_Service_AccountTest extends IntegrationTest {
         new V20260518_Service_Account(dataPackService, privilegeService);
 
     // Act
-    datapack.process(new Tenant(TenantContext.getCurrentTenant()));
+    datapack.process(new Tenant(Tenant.DEFAULT_TENANT_UUID));
 
     // Flush and clear persistence context to force reload from DB
     entityManager.flush();
     entityManager.clear();
 
     // Assert — service account token should be retrievable
-    var user = privilegeService.getUserServiceAccountByTenant(TenantContext.getCurrentTenant());
+    var user = privilegeService.getUserServiceAccountByTenant(Tenant.DEFAULT_TENANT_UUID);
 
     assertThat(user).isPresent();
     assertThat(user.get().getTokens()).hasSize(1);
@@ -61,7 +60,7 @@ public class V20260518_Service_AccountTest extends IntegrationTest {
         dataPackService
             .findByIdAndTenant(
                 V20260518_Service_Account.class.getCanonicalName(),
-                new Tenant(TenantContext.getCurrentTenant()))
+                new Tenant(Tenant.DEFAULT_TENANT_UUID))
             .isPresent());
   }
 
@@ -73,15 +72,15 @@ public class V20260518_Service_AccountTest extends IntegrationTest {
         new V20260518_Service_Account(dataPackService, privilegeService);
 
     // Act — process twice
-    datapack.process(new Tenant(TenantContext.getCurrentTenant()));
-    datapack.process(new Tenant(TenantContext.getCurrentTenant()));
+    datapack.process(new Tenant(Tenant.DEFAULT_TENANT_UUID));
+    datapack.process(new Tenant(Tenant.DEFAULT_TENANT_UUID));
 
     // Flush and clear to force reload
     entityManager.flush();
     entityManager.clear();
 
     // Assert — still only one user with one token
-    String expectedEmail = AGENT.emailPattern().formatted(TenantContext.getCurrentTenant());
+    String expectedEmail = AGENT.emailFor(Tenant.DEFAULT_TENANT_UUID);
     var user = userService.findByEmailIgnoreCase(expectedEmail);
     assertThat(user).isPresent();
     assertThat(user.get().getTokens()).hasSize(1);
@@ -101,14 +100,14 @@ public class V20260518_Service_AccountTest extends IntegrationTest {
         new V20260518_Service_Account(dataPackService, mockPrivilegeService);
 
     // Act
-    datapack.process(new Tenant(TenantContext.getCurrentTenant()));
+    datapack.process(new Tenant(Tenant.DEFAULT_TENANT_UUID));
 
     // Assert — datapack should NOT be marked as processed
     assertFalse(
         dataPackService
             .findByIdAndTenant(
                 V20260518_Service_Account.class.getCanonicalName(),
-                new Tenant(TenantContext.getCurrentTenant()))
+                new Tenant(Tenant.DEFAULT_TENANT_UUID))
             .isPresent());
   }
 }

@@ -2,7 +2,7 @@ package io.openaev.config.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.openaev.ProductionTablesIntegrationTest;
+import io.openaev.IntegrationTest;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.Group;
 import io.openaev.database.model.Tenant;
@@ -43,7 +43,7 @@ import org.springframework.transaction.annotation.Transactional;
           + "\"Mapped Group\",\"autoCreate\":true,\"tenantId\":"
           + "\"2cffad3a-0001-4078-b0e2-ef74274022c3\"}]"
     })
-class SecurityServiceTest extends ProductionTablesIntegrationTest {
+class SecurityServiceTest extends IntegrationTest {
 
   private static final String REGISTRATION_ID = "oidc";
   private static final String SSO_EMAIL = "sso-user@integration.test";
@@ -261,10 +261,8 @@ class SecurityServiceTest extends ProductionTablesIntegrationTest {
   /**
    * The group part of the login reaches no ambient v2 scope of its own: {@code @WithoutTenantScope}
    * strips the test's default ambient scope so the transaction carries none at all, the way a
-   * production SSO callback does, while fixture setup still runs under the v1 ambient tenant {@code
-   * DefaultTenantExtension} sets regardless (every {@code groups} read it does is through the
-   * v1-unfiltered {@code Group} entity, not the inspector). Before the fix, every one of these
-   * reads a {@code groups} row of an active table with no scope and fails closed.
+   * production SSO callback does. Before the fix, every one of these reads a {@code groups} row of
+   * an active table with no scope and fails closed.
    */
   @Nested
   @WithoutTenantScope

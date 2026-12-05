@@ -26,13 +26,11 @@ import org.hibernate.annotations.UuidGenerator;
  * phishing campaign is a normal inject targeting Teams/Players. Themed with the platform theme and
  * per-page branding; renders sanitized HTML/CSS and captures submitted credentials as Findings.
  *
- * <p>This entity is fully switched to v2 tenant isolation (statement inspector + {@code
- * can_access_tenant}). Keep the v1 {@code @Filter} and {@code TenantBaseListener} removed to avoid
- * mixed isolation/write-attribution modes; every create path stamps {@code tenant} explicitly. Its
- * lazy {@code logoDark}/{@code logoLight}/{@code customDomain} references are serialized through
- * {@link MonoIdSerializer}, which reads the proxy's id without initializing it, so activating
- * {@code documents} or {@code custom_domains} does not change what this entity's own serialization
- * does with them.
+ * <p>This entity is scoped by the statement inspector ({@code can_access_tenant}); every create
+ * path stamps {@code tenant} explicitly. Its lazy {@code logoDark}/{@code logoLight}/{@code
+ * customDomain} references are serialized through {@link MonoIdSerializer}, which reads the proxy's
+ * id without initializing it, so activating {@code documents} or {@code custom_domains} does not
+ * change what this entity's own serialization does with them.
  */
 @Getter
 @Setter

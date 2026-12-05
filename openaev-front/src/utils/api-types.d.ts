@@ -183,78 +183,6 @@ export interface AgentTarget {
     | "SUCCESS";
 }
 
-export interface AggregatedFindingOutput {
-  /**
-   * Asset groups linked to assets
-   * @uniqueItems true
-   */
-  finding_asset_groups?: AssetGroupSimple[];
-  /**
-   * Assets linked to the finding (any asset type, not only endpoints)
-   * @uniqueItems true
-   */
-  finding_assets: EndpointSimple[];
-  /**
-   * When the finding row was created (earliest across the group in distinct mode). A storage time, not a detection: read finding_first_seen for that.
-   * @format date-time
-   */
-  finding_created_at: string;
-  /**
-   * First time the finding was detected (earliest across the group in distinct mode); the creation time when the detection time is unknown
-   * @format date-time
-   */
-  finding_first_seen?: string;
-  /**
-   * Finding Id
-   * @minLength 1
-   */
-  finding_id: string;
-  /**
-   * Last time the finding was detected (latest across the group in distinct mode); the last write time when the detection time is unknown
-   * @format date-time
-   */
-  finding_last_seen?: string;
-  /**
-   * Represents the data type being extracted.
-   * @example "text, number, port, portscan, ipv4, ipv6, credentials, cve"
-   */
-  finding_type:
-    | "text"
-    | "action_output"
-    | "number"
-    | "port"
-    | "portscan"
-    | "ipv4"
-    | "ipv6"
-    | "credentials"
-    | "cve"
-    | "username"
-    | "email"
-    | "share"
-    | "file"
-    | "admin_username"
-    | "group"
-    | "computer"
-    | "password_policy"
-    | "delegation"
-    | "sid"
-    | "vulnerability"
-    | "account_with_password_not_required"
-    | "asreproastable_account"
-    | "kerberoastable_account"
-    | "expectation_signature";
-  /**
-   * When the finding row was last written (latest across the group in distinct mode). Any write moves it (status, asset link, migration): read finding_last_seen for the last detection.
-   * @format date-time
-   */
-  finding_updated_at: string;
-  /**
-   * Finding value. Masked when the finding type holds secret material: the API never discloses the cleartext value of a sensitive finding.
-   * @minLength 1
-   */
-  finding_value: string;
-}
-
 export interface AiAttack {
   ai_attack_category?: string;
   ai_attack_content?: string;
@@ -2832,12 +2760,9 @@ export interface CatalogInstallOutput {
 }
 
 export interface CatalogPayloadOutput {
-  catalog_payload_description?: string;
-  catalog_payload_domain?: string;
   /** @minLength 1 */
   catalog_payload_external_id: string;
   catalog_payload_name?: string;
-  catalog_payload_platforms: string[];
   /** @format date-time */
   catalog_payload_published_at?: string;
   /** @minLength 1 */
@@ -2878,18 +2803,6 @@ export interface CatalogScenarioRequirementOutput {
   /** @minLength 1 */
   requirement_name: string;
   requirement_status?: "NOT_DEPLOYED" | "NOT_RUNNING";
-}
-
-export interface CatalogScenarioVersionOutput {
-  catalog_scenario_changelog?: string;
-  /** @format int32 */
-  catalog_scenario_injects_count?: number;
-  catalog_scenario_main_focus?: string;
-  /** @format date-time */
-  catalog_scenario_published_at?: string;
-  catalog_scenario_severity?: string;
-  /** @minLength 1 */
-  catalog_scenario_version: string;
 }
 
 export interface CatalogSettingsInput {
@@ -4262,6 +4175,8 @@ export interface CveCreateInput {
    * @example 7.5
    */
   cve_cvss_v31: number;
+  /** Affected products and version ranges (NVD configurations). Absent: the stored ones are kept; empty: they are cleared */
+  cve_affected_products?: VulnerabilityAffectedProductInput[];
   /**
    * Date when action is due by CISA
    * @format date-time
@@ -6653,9 +6568,28 @@ export interface FilterGroup {
   mode: "and" | "or";
 }
 
+export interface FindingOccurrenceContext {
+  /** @minLength 1 */
+  context_id: string;
+  context_name?: string;
+}
+
+export interface FindingOccurrenceOutput {
+  /** @format date-time */
+  finding_occurrence_date: string;
+  finding_occurrence_field?: string;
+  /** @minLength 1 */
+  finding_occurrence_id: string;
+  /** Null once the inject is deleted or its simulation reset */
+  finding_occurrence_inject?: InjectSimple;
+  finding_occurrence_scenario?: FindingOccurrenceContext;
+  finding_occurrence_simulation?: FindingOccurrenceContext;
+}
+
 export interface FindingOutput {
   /**
-   * Asset groups targeted by the inject that produced the finding
+   * Deprecated: asset groups that contain an asset of the finding
+   * @deprecated
    * @uniqueItems true
    */
   finding_asset_groups?: AssetGroupSimple[];
@@ -6667,10 +6601,10 @@ export interface FindingOutput {
    */
   finding_created_at: string;
   /**
-   * Contract output field the finding was extracted from
-   * @minLength 1
+   * Deprecated: contract output field of the latest occurrence
+   * @deprecated
    */
-  finding_field: string;
+  finding_field?: string;
   /**
    * First time the finding was detected; the creation time when the detection time is unknown
    * @format date-time
@@ -6693,13 +6627,26 @@ export interface FindingOutput {
    * @format date-time
    */
   finding_last_tested?: string;
+  /** Asset or player the finding was detected on, absent when unknown */
+  finding_location?: TargetSimple;
   /** Finding name */
   finding_name?: string;
+  /**
+   * Number of occurrences, one per inject that detected the finding
+   * @format int64
+   */
+  finding_occurrences_count?: number;
   /** Re-test inject queued and not finished yet */
   finding_retest_inject_id?: string;
-  /** Scenario the finding was produced in */
+  /**
+   * Deprecated: scenario of the latest occurrence
+   * @deprecated
+   */
   finding_scenario?: ScenarioSimple;
-  /** Simulation the finding was produced in */
+  /**
+   * Deprecated: simulation of the latest occurrence
+   * @deprecated
+   */
   finding_simulation?: ExerciseSimple;
   /** Lifecycle status: OPEN, NOT_REPRODUCED or RESOLVED */
   finding_status?: "OPEN" | "NOT_REPRODUCED" | "RESOLVED";
@@ -6776,31 +6723,163 @@ export interface FindingRetestOutput {
   retest_inject_id: string;
 }
 
+export interface FindingSearchInput {
+  /** Filter object to search within filterable attributes */
+  filterGroup?: FilterGroup;
+  /**
+   * Deprecated attributes to fill in each row: absent for all of them (what the clients that predate this field read), empty for none. This only shapes the rows: it never filters or sorts.
+   * @uniqueItems true
+   */
+  included_attribute_values?: (
+    | "finding_created_at"
+    | "finding_updated_at"
+    | "finding_assets"
+    | "finding_asset_groups"
+    | "finding_inject"
+    | "finding_simulation"
+    | "finding_scenario"
+    | "finding_teams"
+    | "finding_users"
+  )[];
+  /**
+   * Page number to get
+   * @format int32
+   * @min 0
+   */
+  page: number;
+  /**
+   * Element number by page
+   * @format int32
+   * @max 1000
+   */
+  size: number;
+  /** List of sort fields : a field is composed of a property (for instance "label" and an optional direction ("asc" is assumed if no direction is specified) : ("desc", "asc") */
+  sorts?: SortField[];
+  /** Text to search within searchable attributes */
+  textSearch?: string;
+}
+
+export interface FindingSimple {
+  /** Asset the finding was detected on, null when it is not on an asset */
+  finding_asset?: EndpointSimple;
+  /**
+   * Deprecated: asset groups that contain an asset of the finding.
+   * @deprecated
+   * @uniqueItems true
+   */
+  finding_asset_groups?: AssetGroupSimple[];
+  /**
+   * Deprecated: assets linked to the finding (any asset type), use finding_asset.
+   * @deprecated
+   * @uniqueItems true
+   */
+  finding_assets?: EndpointSimple[];
+  /**
+   * Deprecated: when the finding row was created, a storage time. Read finding_first_seen for the detection.
+   * @deprecated
+   * @format date-time
+   */
+  finding_created_at?: string;
+  /** @format date-time */
+  finding_first_seen: string;
+  /** @minLength 1 */
+  finding_id: string;
+  /**
+   * Deprecated: inject of the latest occurrence, search the occurrences of the finding instead.
+   * @deprecated
+   */
+  finding_inject?: InjectSimple;
+  /** @format date-time */
+  finding_last_seen: string;
+  /**
+   * Deprecated: scenario of the latest occurrence's simulation.
+   * @deprecated
+   */
+  finding_scenario?: ScenarioSimple;
+  /**
+   * Deprecated: simulation of the latest occurrence's inject.
+   * @deprecated
+   */
+  finding_simulation?: ExerciseSimple;
+  /**
+   * Deprecated: teams linked to the finding.
+   * @deprecated
+   * @uniqueItems true
+   */
+  finding_teams?: TargetSimple[];
+  /**
+   * Represents the data type being extracted.
+   * @example "text, number, port, portscan, ipv4, ipv6, credentials, cve"
+   */
+  finding_type:
+    | "text"
+    | "action_output"
+    | "number"
+    | "port"
+    | "portscan"
+    | "ipv4"
+    | "ipv6"
+    | "credentials"
+    | "cve"
+    | "username"
+    | "email"
+    | "share"
+    | "file"
+    | "admin_username"
+    | "group"
+    | "computer"
+    | "password_policy"
+    | "delegation"
+    | "sid"
+    | "vulnerability"
+    | "account_with_password_not_required"
+    | "asreproastable_account"
+    | "kerberoastable_account"
+    | "expectation_signature";
+  /**
+   * Deprecated: when the finding row was last written, any write moves it. Read finding_last_seen for the last detection.
+   * @deprecated
+   * @format date-time
+   */
+  finding_updated_at?: string;
+  /**
+   * Deprecated: players linked to the finding.
+   * @deprecated
+   * @uniqueItems true
+   */
+  finding_users?: TargetSimple[];
+  /**
+   * Finding value. Masked when the finding type holds secret material: the API never discloses the cleartext value of a sensitive finding.
+   * @minLength 1
+   */
+  finding_value: string;
+}
+
 export interface FindingSummaryOutput {
   /**
-   * Number of distinct impacted assets across all occurrences
+   * Number of assets the finding is on
    * @format int64
    */
   finding_assets_count?: number;
   /**
-   * First time this finding was seen across all occurrences
+   * First time the finding was seen
    * @format date-time
    */
   finding_first_seen?: string;
-  /** Representative finding id used to resolve the (type, value) group */
+  /** Finding id */
   finding_id?: string;
   /**
-   * Last time this finding was seen across all occurrences
+   * Last time the finding was seen
    * @format date-time
    */
   finding_last_seen?: string;
   /**
-   * Number of occurrences (one per inject that produced this finding)
+   * Number of occurrences (one per inject that produced the finding)
    * @format int64
    */
   finding_occurrences?: number;
   /**
-   * Number of distinct impacted teams across all occurrences
+   * Number of teams linked to the finding
    * @format int64
    */
   finding_teams_count?: number;
@@ -6831,7 +6910,7 @@ export interface FindingSummaryOutput {
     | "kerberoastable_account"
     | "expectation_signature";
   /**
-   * Number of distinct impacted persons across all occurrences
+   * Number of persons linked to the finding
    * @format int64
    */
   finding_users_count?: number;
@@ -6904,23 +6983,6 @@ export interface GlobalScoreBySimulationEndDate {
   global_score_success_percentage: number;
   /** @format date-time */
   simulation_end_date: string;
-}
-
-export interface Grant {
-  grant_group?: string;
-  /** @minLength 1 */
-  grant_id: string;
-  grant_name: "OBSERVER" | "PLANNER" | "LAUNCHER";
-  grant_resource?: string;
-  grant_resource_type?:
-    | "SCENARIO"
-    | "SIMULATION"
-    | "ATOMIC_TESTING"
-    | "AUTONOMOUS_RUN"
-    | "THREAT_ARSENAL"
-    | "PAYLOAD"
-    | "UNKNOWN";
-  listened?: boolean;
 }
 
 export interface GraphEdgeOutput {
@@ -7036,21 +7098,6 @@ export interface GraphStartingPointOutput {
 
 export interface GraphStartingPointsOutput {
   starting_points: GraphStartingPointOutput[];
-}
-
-export interface Group {
-  group_auto_new_marking?: boolean;
-  group_default_user_assign?: boolean;
-  group_description?: string;
-  group_grants?: Grant[];
-  /** @minLength 1 */
-  group_id: string;
-  group_markings?: string[];
-  /** @minLength 1 */
-  group_name: string;
-  group_roles?: string[];
-  group_users?: string[];
-  listened?: boolean;
 }
 
 export interface GroupGrantInput {
@@ -7737,7 +7784,10 @@ export interface InjectInput {
   inject_city?: string;
   inject_content?: object;
   inject_country?: string;
-  /** @format int64 */
+  /**
+   * @format int64
+   * @min 0
+   */
   inject_depends_duration?: number;
   inject_depends_on?: InjectDependencyInput[];
   inject_description?: string;
@@ -7827,6 +7877,11 @@ export interface InjectOutput {
   inject_title: string;
   /** Type of the inject */
   inject_type?: string;
+  /**
+   * Last update date of the inject
+   * @format date-time
+   */
+  inject_updated_at?: string;
   /**
    * Count of users targeted by the inject
    * @format int64
@@ -8240,6 +8295,8 @@ export interface InjectorContractFullOutput {
    * @minLength 1
    */
   injector_contract_content: string;
+  /** True if the contract was created by a user */
+  injector_contract_custom?: boolean;
   /**
    * Domain IDs
    * @minItems 1
@@ -8410,6 +8467,7 @@ export interface InjectorOutput {
   connector_instance?: ConnectorInstanceOutput;
   existing_injector?: boolean;
   injector_commit?: string;
+  injector_custom_contracts?: boolean;
   injector_external?: boolean;
   /**
    * Injector id
@@ -9286,6 +9344,16 @@ export interface NetworkTraffic {
     | "AI_ATTACK";
 }
 
+export interface NewsFeedItemMetadataOutput {
+  /**
+   * Key of the detail, as XTM Hub sends it
+   * @minLength 1
+   */
+  news_feed_item_metadata_key: string;
+  /** Value of the detail, as XTM Hub sends it */
+  news_feed_item_metadata_value: string;
+}
+
 export interface NewsFeedItemOutput {
   /**
    * Creation date of the item
@@ -9304,6 +9372,8 @@ export interface NewsFeedItemOutput {
   news_feed_item_id: string;
   /** Whether the item was read */
   news_feed_item_is_read: boolean;
+  /** Details XTM Hub sends with the item (description, image, authors...), all optional and sorted by key */
+  news_feed_item_metadata: NewsFeedItemMetadataOutput[];
   /** Tags of the item */
   news_feed_item_tags: string[];
   /**
@@ -9312,7 +9382,7 @@ export interface NewsFeedItemOutput {
    */
   news_feed_item_title: string;
   /** Type of the item, absent when OpenAEV no longer knows its type */
-  news_feed_item_type?: "RESOURCE_SCENARIO";
+  news_feed_item_type?: "RESOURCE_SCENARIO" | "BLOG_POST" | "GITHUB_RELEASE";
   /** Path of the item in XTM Hub, to append to the XTM Hub URL, absent when XTM Hub sent none */
   news_feed_item_url_path?: string;
 }
@@ -9323,16 +9393,30 @@ export interface NewsFeedSettingsInput {
    * @maxItems 50
    * @minItems 0
    */
-  news_feed_settings_subscribed_types: "RESOURCE_SCENARIO"[];
+  news_feed_settings_subscribed_types: (
+    | "RESOURCE_SCENARIO"
+    | "BLOG_POST"
+    | "GITHUB_RELEASE"
+  )[];
 }
 
 export interface NewsFeedSettingsOutput {
+  /** The news feed types XTM Hub provisions for the tenants in scope that serve the news feed, none when no tenant in scope does */
+  news_feed_settings_available_types: (
+    | "RESOURCE_SCENARIO"
+    | "BLOG_POST"
+    | "GITHUB_RELEASE"
+  )[];
   /** Whether a tenant in scope is registered on XTM Hub and has not lost its connectivity. A registered tenant that lost it still gets its news feed, but should be invited to reconnect */
   news_feed_settings_hub_connected: boolean;
   /** Whether the news feed is served by XTM Hub, that is a tenant in scope is registered. The preferences can only be changed when it is */
   news_feed_settings_hub_registered: boolean;
   /** The news feed types the current user is subscribed to */
-  news_feed_settings_subscribed_types: "RESOURCE_SCENARIO"[];
+  news_feed_settings_subscribed_types: (
+    | "RESOURCE_SCENARIO"
+    | "BLOG_POST"
+    | "GITHUB_RELEASE"
+  )[];
 }
 
 export interface NotificationBulkProcessingInput {
@@ -9760,25 +9844,6 @@ export interface OutputParserSimple {
   output_parser_type: "REGEX";
 }
 
-export interface PageAggregatedFindingOutput {
-  content?: AggregatedFindingOutput[];
-  empty?: boolean;
-  first?: boolean;
-  last?: boolean;
-  /** @format int32 */
-  number?: number;
-  /** @format int32 */
-  numberOfElements?: number;
-  pageable?: PageableObject;
-  /** @format int32 */
-  size?: number;
-  sort?: SortObject;
-  /** @format int64 */
-  totalElements?: number;
-  /** @format int32 */
-  totalPages?: number;
-}
-
 export interface PageAsset {
   content?: Asset[];
   empty?: boolean;
@@ -10026,8 +10091,8 @@ export interface PageExerciseSimple {
   totalPages?: number;
 }
 
-export interface PageFullTextSearchResult {
-  content?: FullTextSearchResult[];
+export interface PageFindingOccurrenceOutput {
+  content?: FindingOccurrenceOutput[];
   empty?: boolean;
   first?: boolean;
   last?: boolean;
@@ -10045,8 +10110,27 @@ export interface PageFullTextSearchResult {
   totalPages?: number;
 }
 
-export interface PageGroup {
-  content?: Group[];
+export interface PageFindingSimple {
+  content?: FindingSimple[];
+  empty?: boolean;
+  first?: boolean;
+  last?: boolean;
+  /** @format int32 */
+  number?: number;
+  /** @format int32 */
+  numberOfElements?: number;
+  pageable?: PageableObject;
+  /** @format int32 */
+  size?: number;
+  sort?: SortObject;
+  /** @format int64 */
+  totalElements?: number;
+  /** @format int32 */
+  totalPages?: number;
+}
+
+export interface PageFullTextSearchResult {
+  content?: FullTextSearchResult[];
   empty?: boolean;
   first?: boolean;
   last?: boolean;
@@ -10482,25 +10566,6 @@ export interface PageRawPaginationScenario {
   totalPages?: number;
 }
 
-export interface PageRelatedFindingOutput {
-  content?: RelatedFindingOutput[];
-  empty?: boolean;
-  first?: boolean;
-  last?: boolean;
-  /** @format int32 */
-  number?: number;
-  /** @format int32 */
-  numberOfElements?: number;
-  pageable?: PageableObject;
-  /** @format int32 */
-  size?: number;
-  sort?: SortObject;
-  /** @format int64 */
-  totalElements?: number;
-  /** @format int32 */
-  totalPages?: number;
-}
-
 export interface PageReporting {
   content?: Reporting[];
   empty?: boolean;
@@ -10598,6 +10663,25 @@ export interface PageTagRuleOutput {
 
 export interface PageTeamOutput {
   content?: TeamOutput[];
+  empty?: boolean;
+  first?: boolean;
+  last?: boolean;
+  /** @format int32 */
+  number?: number;
+  /** @format int32 */
+  numberOfElements?: number;
+  pageable?: PageableObject;
+  /** @format int32 */
+  size?: number;
+  sort?: SortObject;
+  /** @format int64 */
+  totalElements?: number;
+  /** @format int32 */
+  totalPages?: number;
+}
+
+export interface PageTenantGroupOutput {
+  content?: TenantGroupOutput[];
   empty?: boolean;
   first?: boolean;
   last?: boolean;
@@ -10808,7 +10892,7 @@ export interface PayloadCustomizationOutput {
 
 export interface PayloadCustomizationUpdateInput {
   /** Keep mine or take Filigran's, for every conflicting block */
-  update_choices?: Record<string, "KEEP_MINE" | "TAKE_APPLIED">;
+  update_choices?: Record<string, "KEEP_MINE" | "TAKE_APPLIED" | "EDIT">;
   /**
    * The Filigran version reviewed
    * @minLength 1
@@ -10828,11 +10912,12 @@ export interface PayloadCustomizationUpdateOutput {
 }
 
 export interface PayloadFieldUpdateOutput {
+  field_applied?: JsonNode;
   /** The value of the base version; empty when it has none */
   field_base?: JsonNode;
   /** The fields of a block conflict together: one choice settles them all */
   field_block: "EXECUTION" | "PLATFORMS";
-  field_filigran?: JsonNode;
+  field_local?: JsonNode;
   field_name:
     | "COMMAND_EXECUTOR"
     | "COMMAND_CONTENT"
@@ -10842,8 +10927,7 @@ export interface PayloadFieldUpdateOutput {
     | "ARGUMENTS"
     | "PREREQUISITES";
   /** What the update does with the field; a conflict needs a choice */
-  field_status: "TAKE_APPLIED" | "KEEP_MINE" | "CONFLICT";
-  field_yours?: JsonNode;
+  field_status: "TAKE_APPLIED" | "KEEP_MINE" | "CONFLICT" | "ADDED" | "REMOVED";
 }
 
 export interface PayloadInput {
@@ -11183,6 +11267,13 @@ export interface PayloadUpsertInput {
   payload_tags?: string[];
   /** @minLength 1 */
   payload_type: string;
+}
+
+export interface PayloadUsageCountOutput {
+  /** @minLength 1 */
+  payload_id: string;
+  /** @format int64 */
+  payload_usage_count: number;
 }
 
 export interface PayloadUsageMoveInput {
@@ -12022,94 +12113,6 @@ export interface RelatedEntityOutput {
   name?: string;
 }
 
-export interface RelatedFindingOutput {
-  /**
-   * Asset groups linked to assets
-   * @uniqueItems true
-   */
-  finding_asset_groups?: AssetGroupSimple[];
-  /**
-   * Assets linked to the finding (any asset type, not only endpoints)
-   * @uniqueItems true
-   */
-  finding_assets: EndpointSimple[];
-  /**
-   * When the finding row was created (earliest across the group in distinct mode). A storage time, not a detection: read finding_first_seen for that.
-   * @format date-time
-   */
-  finding_created_at: string;
-  /**
-   * First time the finding was detected (earliest across the group in distinct mode); the creation time when the detection time is unknown
-   * @format date-time
-   */
-  finding_first_seen?: string;
-  /**
-   * Finding Id
-   * @minLength 1
-   */
-  finding_id: string;
-  /** Inject linked to finding */
-  finding_inject: InjectSimple;
-  /**
-   * Last time the finding was detected (latest across the group in distinct mode); the last write time when the detection time is unknown
-   * @format date-time
-   */
-  finding_last_seen?: string;
-  /** Scenario linked to inject */
-  finding_scenario?: ScenarioSimple;
-  /** Simulation linked to inject */
-  finding_simulation?: ExerciseSimple;
-  /**
-   * Teams linked to the finding occurrence
-   * @uniqueItems true
-   */
-  finding_teams?: TargetSimple[];
-  /**
-   * Represents the data type being extracted.
-   * @example "text, number, port, portscan, ipv4, ipv6, credentials, cve"
-   */
-  finding_type:
-    | "text"
-    | "action_output"
-    | "number"
-    | "port"
-    | "portscan"
-    | "ipv4"
-    | "ipv6"
-    | "credentials"
-    | "cve"
-    | "username"
-    | "email"
-    | "share"
-    | "file"
-    | "admin_username"
-    | "group"
-    | "computer"
-    | "password_policy"
-    | "delegation"
-    | "sid"
-    | "vulnerability"
-    | "account_with_password_not_required"
-    | "asreproastable_account"
-    | "kerberoastable_account"
-    | "expectation_signature";
-  /**
-   * When the finding row was last written (latest across the group in distinct mode). Any write moves it (status, asset link, migration): read finding_last_seen for the last detection.
-   * @format date-time
-   */
-  finding_updated_at: string;
-  /**
-   * Players (persons) linked to the finding occurrence
-   * @uniqueItems true
-   */
-  finding_users?: TargetSimple[];
-  /**
-   * Finding value. Masked when the finding type holds secret material: the API never discloses the cleartext value of a sensitive finding.
-   * @minLength 1
-   */
-  finding_value: string;
-}
-
 export interface Relationship {
   data: any;
 }
@@ -12640,6 +12643,7 @@ export interface ScenarioBulkProcessingInput {
 
 export interface ScenarioCatalogStateOutput {
   scenario_catalog_state_last_update?: ScenarioRevisionOutput;
+  scenario_catalog_state_newer_version?: string;
   scenario_catalog_state_revoked: boolean;
 }
 
@@ -12651,7 +12655,6 @@ export interface ScenarioChallengesReader {
 
 export interface ScenarioChangeOutput {
   scenario_change_applied?: JsonNode;
-  scenario_change_base?: JsonNode;
   scenario_change_editable: boolean;
   scenario_change_element_kind: "SCENARIO" | "VARIABLES" | "INJECT";
   scenario_change_field_key?: string;
@@ -14224,6 +14227,22 @@ export interface TenantGroupCreateInput {
   group_name: string;
 }
 
+export interface TenantGroupGrantOutput {
+  grant_group?: string;
+  /** @minLength 1 */
+  grant_id: string;
+  grant_name: "OBSERVER" | "PLANNER" | "LAUNCHER";
+  grant_resource?: string;
+  grant_resource_type?:
+    | "SCENARIO"
+    | "SIMULATION"
+    | "ATOMIC_TESTING"
+    | "AUTONOMOUS_RUN"
+    | "THREAT_ARSENAL"
+    | "PAYLOAD"
+    | "UNKNOWN";
+}
+
 export interface TenantGroupMarkingsOutput {
   group_auto_new_marking?: boolean;
   /**
@@ -14241,6 +14260,21 @@ export interface TenantGroupMarkingsOutput {
    * @minLength 1
    */
   group_name: string;
+}
+
+export interface TenantGroupOutput {
+  group_auto_new_marking?: boolean;
+  group_default_user_assign?: boolean;
+  group_description?: string;
+  group_grants?: TenantGroupGrantOutput[];
+  /** @minLength 1 */
+  group_id: string;
+  /** @uniqueItems true */
+  group_markings?: string[];
+  /** @minLength 1 */
+  group_name: string;
+  group_roles?: string[];
+  group_users?: string[];
 }
 
 export interface TenantInput {
@@ -15183,6 +15217,36 @@ export interface VariableInput {
   variable_value?: string;
 }
 
+/** A product affected by a vulnerability and the affected version range */
+export interface VulnerabilityAffectedProductInput {
+  /**
+   * CPE 2.3 match criteria
+   * @example "cpe:2.3:a:google:chrome:*:*:*:*:*:*:*:*"
+   */
+  cpe?: string;
+  /**
+   * Product, as written in the CPE criteria
+   * @example "chrome"
+   */
+  product?: string;
+  /**
+   * Vendor, as written in the CPE criteria
+   * @example "google"
+   */
+  vendor?: string;
+  /**
+   * First fixed version: versions below it are affected
+   * @example "1.2.3"
+   */
+  version_end_excluding?: string;
+  /** Last affected version, included */
+  version_end_including?: string;
+  /** Lower bound of the affected versions, excluded */
+  version_start_excluding?: string;
+  /** First affected version, included */
+  version_start_including?: string;
+}
+
 export interface VulnerabilityBulkInsertInput {
   initial_dataset_completed?: boolean;
   /** @format int32 */
@@ -15202,6 +15266,8 @@ export interface VulnerabilityCreateInput {
    * @example 7.5
    */
   vulnerability_cvss_v31: number;
+  /** Affected products and version ranges (NVD configurations). Absent: the stored ones are kept; empty: they are cleared */
+  vulnerability_affected_products?: VulnerabilityAffectedProductInput[];
   /**
    * Date when action is due by CISA
    * @format date-time
@@ -15295,6 +15361,8 @@ export interface VulnerabilityOutput {
    * @example 7.8
    */
   vulnerability_cvss_v31: number;
+  /** Affected products and version ranges */
+  vulnerability_affected_products?: VulnerabilityAffectedProductInput[];
   /**
    * CISA required action due date
    * @format date-time
@@ -15366,6 +15434,8 @@ export interface VulnerabilitySimple {
 
 /** Payload to update a vulnerability */
 export interface VulnerabilityUpdateInput {
+  /** Affected products and version ranges (NVD configurations). Absent: the stored ones are kept; empty: they are cleared */
+  vulnerability_affected_products?: VulnerabilityAffectedProductInput[];
   /**
    * Date when action is due by CISA
    * @format date-time
@@ -15853,6 +15923,8 @@ export interface XtmHubContactUsInput {
 }
 
 export interface XtmHubRegisterInput {
+  /** The name of the XTM Hub organization the platform is registered in */
+  organization_name?: string;
   /**
    * The registration token
    * @minLength 1
@@ -15867,6 +15939,7 @@ export interface XtmHubRegistrationOutput {
   tenant_xtmhub_registration_id?: string;
   /** @format date-time */
   tenant_xtmhub_registration_last_connectivity_check?: string;
+  tenant_xtmhub_registration_organization_name?: string;
   tenant_xtmhub_registration_status?:
     | "REGISTERED"
     | "UNREGISTERED"

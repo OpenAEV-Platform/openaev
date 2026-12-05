@@ -114,6 +114,11 @@ ADR-023 (`migration.instructions.md` rule 5) instead:
 - ☐ Default shape is a physical walk by `ctid` page ranges, one committed transaction per range,
   paced against WAL archiving/replica lag. Compare against
   `V6_20261112060000000__Add_tenant_id_to_execution_traces.java`, the reference implementation
+- ☐ The WAL is paced with `WalLagPacer` (`start` once, `await()` after each committed batch and after
+  the last pass), not with a fixed pause. `DataMigrationWalPacingArchTest` fails the build on a
+  growing table rewritten without it; check the migration's tables are classed in
+  `data-migration-table-sizes.txt`, and that a new line of `data-migration-wal-pacing-baseline.txt`
+  is a `bounded` line with the bound on the rows written (the baseline only shrinks)
 - ☐ Index built `CONCURRENTLY`, constraint added `NOT VALID` then `VALIDATE CONSTRAINT`, after the
   backfill
 - ☐ Every lock request (`ALTER TABLE`, `LOCK TABLE`) under a short `lock_timeout` with retry

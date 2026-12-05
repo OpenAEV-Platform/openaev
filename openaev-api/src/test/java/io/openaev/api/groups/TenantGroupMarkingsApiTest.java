@@ -19,9 +19,9 @@ import io.openaev.api.groups.dto.GroupUpdateMarkingsInput;
 import io.openaev.config.TenantTables;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
 import io.openaev.context.MarkingCtx;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Group;
 import io.openaev.database.model.MarkingDefinition;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.GroupRepository;
 import io.openaev.database.repository.MarkingDefinitionRepository;
@@ -96,7 +96,7 @@ class TenantGroupMarkingsApiTest extends IntegrationTest {
     tenantGroupComposer.reset();
     markingDefinitionComposer.reset();
     userComposer.reset();
-    tenantId = TenantContext.getCurrentTenant();
+    tenantId = Tenant.DEFAULT_TENANT_UUID;
     User user = testUserHolder.get();
     userId = user.getId();
     tenantRepository.addUserToTenant(userId, tenantId);
@@ -337,8 +337,7 @@ class TenantGroupMarkingsApiTest extends IntegrationTest {
 
   /**
    * Whether this test context runs with marking_definitions tenant-active, as the statement
-   * inspector resolves it: the active set of the application's {@link TenantTables}, which expands
-   * the {@value TenantTables#ALL_STRICT} wildcard.
+   * inspector resolves it: the gated set of the application's {@link TenantTables}.
    */
   private boolean isMarkingDefinitionsActive() {
     return tenantTables.family("marking_definitions") == TenantTables.Family.STRICT;

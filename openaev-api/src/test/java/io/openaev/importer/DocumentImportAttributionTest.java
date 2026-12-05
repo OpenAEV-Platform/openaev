@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.service.ImportEntry;
@@ -32,14 +31,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * The legacy V1 import attributes a newly created document to the request's write tenant and stores
- * its object under that tenant, independently of the ambient {@link TenantContext}. Once {@code
- * documents} is activated the {@code TenantBaseListener} no longer stamps the row, so the import
- * must attribute it explicitly. This pins that: with the ambient tenant set to another tenant than
- * the import's write scope, the row and its object still land under the write scope.
+ * its object under that tenant. Nothing stamps the row, so the import must attribute it explicitly.
+ * This pins that: with a second tenant present, the row and its object land under the write scope.
  *
- * <p>It does not arm {@code documents}: the attribution is the explicit write tenant (the listener
- * is gone), read back with a native query the statement inspector never rewrites, so arming would
- * not change the outcome.
+ * <p>It does not arm {@code documents}: the attribution is the explicit write tenant, read back
+ * with a native query the statement inspector never rewrites, so arming would not change the
+ * outcome.
  */
 @Transactional
 @WithMockUser(isAdmin = true)
@@ -75,15 +72,13 @@ class DocumentImportAttributionTest extends IntegrationTest {
       }
     }
     uploadedObjects.clear();
-    TenantContext.clearCurrentTenant();
   }
 
   @Test
-  @DisplayName("given_ambientTenantDiffersFromWriteScope_should_attributeRowAndObjectToWriteScope")
-  void given_ambientTenantDiffersFromWriteScope_should_attributeRowAndObjectToWriteScope()
-      throws Exception {
-    // Arrange: the import writes to tenant B (its TxCtx scope) while the ambient context is A, so a
-    // row stamped from the ambient tenant would land in A rather than B.
+  @DisplayName("given_writeScopeTenantB_should_attributeRowAndObjectToWriteScope")
+  void given_writeScopeTenantB_should_attributeRowAndObjectToWriteScope() throws Exception {
+    // Arrange: the import writes to tenant B (its TxCtx scope); tenant A is another tenant of the
+    // caller.
     byte[] bytes = ("t22-import-body-" + UUID.randomUUID()).getBytes(StandardCharsets.UTF_8);
     String target = DigestUtils.md5Hex(bytes) + ".txt";
     String documentName = "t22-import-doc-" + UUID.randomUUID() + ".txt";
@@ -93,7 +88,6 @@ class DocumentImportAttributionTest extends IntegrationTest {
             target,
             new ImportEntry(
                 new ZipEntry(documentName), new ByteArrayInputStream(bytes), bytes.length));
-    TenantContext.setCurrentTenant(tenantA);
 
     // Act
     importer.importData(
@@ -111,7 +105,7 @@ class DocumentImportAttributionTest extends IntegrationTest {
     assertEquals(
         tenantB,
         rowTenant(documentName),
-        "the imported document must belong to the write scope (B), not the ambient tenant (A)");
+        "the imported document must belong to the write scope (B), not tenant A");
     assertEquals(
         1,
         minioService.countObjects(tenantB + "/" + target),
@@ -119,7 +113,7 @@ class DocumentImportAttributionTest extends IntegrationTest {
     assertEquals(
         0,
         minioService.countObjects(tenantA + "/" + target),
-        "the imported bytes must not be stored under the ambient tenant's prefix");
+        "the imported bytes must not be stored under tenant A's prefix");
   }
 
   private ObjectNode importNodeWithOneDocument(String documentName, String target) {

@@ -1,7 +1,7 @@
 package io.openaev.rest.tenancy;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -10,7 +10,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Article;
@@ -22,6 +21,7 @@ import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectDocument;
 import io.openaev.database.model.Injection;
+import io.openaev.database.model.Injector;
 import io.openaev.database.model.Tenant;
 import io.openaev.execution.ExecutableInject;
 import io.openaev.executors.InjectorContext;
@@ -37,6 +37,7 @@ import io.openaev.utils.fixtures.DocumentFixture;
 import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.InjectFixture;
 import io.openaev.utils.fixtures.InjectorContractFixture;
+import io.openaev.utils.fixtures.InjectorFixture;
 import io.openaev.utils.fixtures.composers.DocumentComposer;
 import io.openaev.utils.fixtures.composers.InjectComposer;
 import io.openaev.utils.fixtures.composers.InjectorContractComposer;
@@ -57,7 +58,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -82,7 +82,6 @@ import org.springframework.transaction.annotation.Transactional;
  * HTTP cases stay transactional and clear the persistence context after seeding, so every read of
  * the request is a statement the inspector rewrites. The MinIO objects are removed on teardown.
  */
-@TestPropertySource(properties = "openaev.tenant.active-tables=documents")
 @WithMockUser(isAdmin = true)
 @DisplayName("Document bytes are served only under the tenant that owns the parent")
 class DocumentAttachmentScopeTest extends IntegrationTest {
@@ -139,7 +138,6 @@ class DocumentAttachmentScopeTest extends IntegrationTest {
     committedRows.clear();
     tenantHelper.deleteCommittedTenants(createdTenants.toArray(new String[0]));
     createdTenants.clear();
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -302,9 +300,34 @@ class DocumentAttachmentScopeTest extends IntegrationTest {
               .getContentAsByteArray();
 
       // -- Assert --
-      assertTrue(
-          zipHasEntry(zip, exportable.inScopeTarget),
-          "the export must include the same-tenant attachment's bytes");
+      assertArrayEquals(exportable.inScopeContent, zipEntry(zip, exportable.inScopeTarget));
+    }
+
+    @Test
+    @DisplayName(
+        "given only a same-tenant attachment when exporting on the header route then its bytes"
+            + " are bundled")
+    void
+        given_only_a_same_tenant_attachment_when_exporting_on_the_header_route_then_its_bytes_are_bundled()
+            throws Exception {
+      // -- Arrange --
+      ExportableInject exportable = buildExportableInject(false);
+
+      // -- Act --
+      byte[] zip =
+          mvc.perform(
+                  post("/api/injects/{id}/inject_export", exportable.injectId)
+                      .header(TENANT_HEADER, exportable.injectTenant)
+                      .content("{}")
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .with(csrf()))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsByteArray();
+
+      // -- Assert --
+      assertArrayEquals(exportable.inScopeContent, zipEntry(zip, exportable.inScopeTarget));
     }
   }
 
@@ -365,15 +388,12 @@ class DocumentAttachmentScopeTest extends IntegrationTest {
         given_a_caller_scoped_to_both_tenants_when_a_player_downloads_the_cross_tenant_document_then_the_owning_tenant_check_refuses_it()
             throws Exception {
       // -- Arrange --
-      // The header route resolves the exercise under the ambient tenant, the default one there, so
-      // the parent lives in the default tenant; the caller selects both tenants, so the scoped read
+      // The parent lives in the default tenant; the caller selects both tenants, so the scoped read
       // of the article documents does return B's row and only the exercise's tenant refuses it.
       tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
       String inScopeId = seedDocumentInTenant(DEFAULT_TENANT, "in-scope".getBytes());
       String crossTenantId = seedDocumentInTenant(tenantB, "cross-tenant".getBytes());
       String exerciseId = seedExerciseWithArticle(DEFAULT_TENANT, inScopeId, crossTenantId);
-      TenantContext.clearCurrentTenant();
-      assertEquals(DEFAULT_TENANT, TenantContext.getCurrentTenant());
 
       // -- Act & Assert --
       mvc.perform(
@@ -413,7 +433,8 @@ class DocumentAttachmentScopeTest extends IntegrationTest {
 
   // region helpers
 
-  private record ExportableInject(String injectId, String injectTenant, String inScopeTarget) {}
+  private record ExportableInject(
+      String injectId, String injectTenant, String inScopeTarget, byte[] inScopeContent) {}
 
   private String createTenant(String name) throws Exception {
     String id = tenantHelper.createTenantWithCurrentUser(name).getId();
@@ -432,21 +453,25 @@ class DocumentAttachmentScopeTest extends IntegrationTest {
     // Build the inject (and its same-tenant attachment) under a tenant the caller is a member of,
     // so the prefixed export route authorises and the same-tenant attachment resolves under it.
     String tenantA = createTenant("attach-export-a");
-    tenantHelper.switchToTenant(tenantA, entityManager);
     PlainTextFile inScopeFile =
         new PlainTextFile("attach-export-" + UUID.randomUUID(), UUID.randomUUID() + ".txt");
     Document inScopeDocument = DocumentFixture.getDocument(inScopeFile);
-    // documents is v2-active: the fixture stamps the default tenant, so attribute the in-scope
-    // attachment to tenantA explicitly instead of relying on the removed listener + switchToTenant.
+    // documents is v2-active: the fixture stamps the default tenant, so the in-scope attachment
+    // is attributed to tenantA explicitly.
     inScopeDocument.setTenant(new Tenant(tenantA));
     DocumentComposer.Composer inScopeDoc =
         documentComposer.forDocument(inScopeDocument).withInMemoryFile(inScopeFile);
+    Injector injector = InjectorFixture.createDefaultPayloadInjector();
+    injector.setTenantId(tenantA);
     Inject inject =
         injectComposer
             .forInject(InjectFixture.getDefaultInject())
+            .withTenant(new Tenant(tenantA))
             .withInjectorContract(
-                injectorContractComposer.forInjectorContract(
-                    InjectorContractFixture.createDefaultInjectorContract()))
+                injectorContractComposer
+                    .forInjectorContract(InjectorContractFixture.createDefaultInjectorContract())
+                    .withTenant(new Tenant(tenantA))
+                    .withInjector(injector))
             .withDocument(inScopeDoc)
             .persist()
             .get();
@@ -465,16 +490,12 @@ class DocumentAttachmentScopeTest extends IntegrationTest {
     entityManager.flush();
     entityManager.clear();
 
-    return new ExportableInject(inject.getId(), injectTenant, inScopeTarget);
+    return new ExportableInject(
+        inject.getId(), injectTenant, inScopeTarget, inScopeFile.getContentBytes());
   }
 
-  private boolean zipHasEntry(byte[] zip, String entryName) {
-    try {
-      ZipUtils.getZipEntry(zip, entryName, ZipUtils::streamToBytes);
-      return true;
-    } catch (IOException e) {
-      return false;
-    }
+  private byte[] zipEntry(byte[] zip, String entryName) throws IOException {
+    return ZipUtils.getZipEntry(zip, entryName, ZipUtils::streamToBytes);
   }
 
   private String uploadObject(String tenantId, byte[] content) throws Exception {

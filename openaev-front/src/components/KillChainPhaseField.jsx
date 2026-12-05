@@ -1,6 +1,5 @@
 import { RouteOutlined } from '@mui/icons-material';
 import { Dialog, DialogContent, DialogTitle } from '@mui/material';
-import * as R from 'ramda';
 import { Component } from 'react';
 import { connect } from 'react-redux';
 import { withStyles } from 'tss-react/mui';
@@ -47,7 +46,6 @@ class KillChainPhaseFieldComponent extends Component {
     this.props.addKillChainPhase(data).then((result) => {
       if (result.result) {
         const newKillChainPhase = result.entities.killchainphases[result.result];
-        // Ramda's append treated a missing field value as an empty list
         const killChainPhases = [
           ...(values[name] || []),
           {
@@ -128,10 +126,6 @@ const select = (state) => {
   return { killChainPhases: helper.getKillChainPhases().toJS() };
 };
 
-const KillChainPhaseField = R.compose(
-  connect(select, { addKillChainPhase }),
-  inject18n,
-  Component => withStyles(Component, styles),
-)(KillChainPhaseFieldComponent);
+const KillChainPhaseField = connect(select, { addKillChainPhase })(inject18n(withStyles(KillChainPhaseFieldComponent, styles)));
 
 export default KillChainPhaseField;

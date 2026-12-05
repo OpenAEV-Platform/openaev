@@ -16,7 +16,7 @@ a tenant-isolated table.
 ## The idea in one paragraph
 
 Think of the tenant scope as a badge. Every database transaction carries a badge that lists the
-tenants it is allowed to see. The database checks the badge on every row of the activated tables.
+tenants it is allowed to see. The database checks the badge on every row of the gated tables.
 No badge means no rows: the mechanism is **fail-closed**. When something is misconfigured, the
 result is an empty result set rather than another tenant's rows.
 
@@ -40,10 +40,19 @@ flowchart LR
     INS --> DB[("PostgreSQL: rows filtered per tenant, fail-closed")]
 ```
 
-Isolation is controlled by the `openaev.tenant.active-tables` property. Production sets it to `*`:
-every tenant table, dual-scope ones included, is isolated, except the few tables that isolate
-themselves (listed with their reason in `TenantTables`). The property also accepts an explicit list
-of tables, and a table that is not in the list is not rewritten.
+The gate is always on. The inspector gates every tenant table, dual-scope ones included: the
+platform reads the tables that carry a `tenant_id` column from the database schema at each start,
+so a new tenant table is gated from the day it exists. This page calls a gated table an isolated
+table. No setting turns a table off. The `openaev.tenant.active-tables` property has no effect: a
+platform that sets it logs a warning at start and gates the same tables.
+
+The only exceptions are the self-isolated tables listed in `TenantTables`, each with its written
+reason. They do not rely on the inspector for their isolation, so a query on one of them names its
+tenant itself (see [How the SQL is rewritten](#how-the-sql-is-rewritten)).
+
+The platform refuses to start when the schema yields no tenant table, or lacks one of the tables
+every install has (`injects`, `exercises`, `scenarios`, `findings`, `roles`): a gate that derived
+nothing would run with no isolation.
 
 ## How an HTTP request gets its scope
 
@@ -106,30 +115,25 @@ caller can hold a right in one tenant and not in another, so when a scope names 
 checking one of them is not enough.
 
 The rule: when the handler takes a `TxCtx` that lists tenants, the aspect evaluates the
-`@AccessControl` decision in the tenant of the request context, then in every other tenant of the
-scope. The request is authorized only if the caller holds the right in each of them. In each
+`@AccessControl` decision in every tenant of the scope. The request is authorized only if the
+caller holds the right in each of them. In each
 tenant, the decision reads the capabilities the caller holds in that tenant, `BYPASS` included.
 A grant on a resource applies in the tenant of the group that holds it, so in each tenant the
 decision reads the grants of the caller's groups in that tenant. A grant held by a platform group
 applies in every tenant.
 
-The tenant of the request context is the tenant in the path on the tenant route. On the regular
-path, it is the default tenant, except for the XTM One orchestrator callbacks: when the verified
-XTM One service identity calls an autonomous run route that names a run
-(`/api/autonomous-runs/{runId}/...`), it is the tenant of that run when the run exists. So, for
-every other caller:
-
 | Request | Tenants in which the decision is evaluated |
 |---|---|
-| tenant path `/api/tenants/{tenantId}/...` | that tenant only: it is both the request context and the whole scope |
-| regular path with `X-Tenant-Ids` | the default tenant, and every tenant the header names |
-| regular path with no selector | the default tenant, and every tenant the caller is a member of |
+| tenant path `/api/tenants/{tenantId}/...` | that tenant only |
+| regular path with `X-Tenant-Ids` | every tenant the header names |
+| regular path with no selector | every tenant the caller is a member of |
+| XTM One orchestrator callback on `/api/autonomous-runs/{runId}/...` | the tenant of that run |
 
-To work in one tenant, use the tenant path, `/api/tenants/{tenantId}/...`: the request is checked
-in and runs in the tenant it names. `X-Tenant-Ids` narrows the scope but does not set the ambient
-tenant (`TenantContext`), so on the regular path an endpoint that still reads its data through
-`TenantContext.getCurrentTenant()` reads the default tenant, whatever the header names
-([#7967](https://github.com/OpenAEV-Platform/openaev/issues/7967)).
+The tenant path and `X-Tenant-Ids` naming the same single tenant are checked alike. A caller that
+belongs to no tenant and calls the regular path with no selector has a scope with no tenant in it:
+its reads find no row of any tenant, and its access check counts its platform rights and its
+administrator flag, not the rights or the grants of its groups in a tenant, the default tenant
+included.
 
 On an endpoint whose `TxCtx` parameter is annotated `@RequireTenantSelector`, a caller with
 several memberships and no selector gets the default tenant as its scope when it belongs to it, so
@@ -164,19 +168,16 @@ holds it. A right held in a group of another tenant does not show the copy. This
 the contract search, its count and facets, and the contract list; the lookup by id follows [the
 authorization check above](#authorization-covers-every-tenant-of-the-scope).
 
-A refusal in the tenant of the request context returns the usual HTTP 403. A refusal in another
-tenant of the scope returns an HTTP 403 whose message starts with `TENANT_SCOPE_FORBIDDEN`. That
-message states the rule and the remedy, and never names the tenant that refused, so the response
-discloses no membership beyond what the caller sent.
+A refusal in every tenant of the scope returns the usual HTTP 403. A refusal in some tenants of a
+scope where the right holds in others returns an HTTP 403 whose message starts with
+`TENANT_SCOPE_FORBIDDEN`. That message states the rule and the remedy, and never names the tenant
+that refused, so the response discloses no membership beyond what the caller sent.
 
 !!! warning "API clients on the regular path"
     A client that belongs to several tenants and calls the regular path with no selector is
     refused as soon as one of its tenants lacks the right, even for rows of a tenant where it
-    holds the right. Use the tenant path, which checks that tenant only. Sending `X-Tenant-Ids`
-    naming only tenants where the right is held works only when the right is also held in the
-    default tenant, which the regular path always checks. A client that does not hold the right in
-    the default tenant, even with a single membership, is refused on the regular path with or
-    without `X-Tenant-Ids`; it must use the tenant path. The web interface sends every call whose
+    holds the right. Use the tenant path, or send `X-Tenant-Ids` naming only tenants where the
+    right is held. The web interface sends every call whose
     decision depends on the tenant to the tenant path of the tenant it is working in, except the
     mail attachment download. That call stays on the regular path until mail attachments are
     stored under their simulation's tenant
@@ -221,9 +222,12 @@ unfiltered. This has one practical consequence for contributors:
 !!! warning "Native queries on isolated tables must be exercised by a test"
     Native queries written through Hibernate (`@Query(nativeQuery = true)`,
     `entityManager.createNativeQuery(...)`) DO go through the inspector. If your hand-written SQL
-    uses a shape the rewriter does not support, the query will break loudly once the table is
-    activated. Cover every native query on an isolated table with an integration test so this
-    surfaces in CI, not in production.
+    uses a shape the rewriter does not support, the query breaks loudly at run time. Cover every
+    native query on an isolated table with an integration test so this surfaces in CI, not in
+    production.
+
+A native query on a self-isolated table is not rewritten, so it carries its own
+`WHERE tenant_id = :tenantId`: nothing else restricts it to a tenant.
 
 Raw JDBC (`JdbcTemplate`, direct `Connection` usage) bypasses Hibernate entirely, so the inspector
 never sees it. An architecture test (`TenantNonOrmAccessArchTest`) forbids raw JDBC in production
@@ -419,33 +423,36 @@ the end, never swallowed. Two semantics to keep in mind:
   reported failed even though the other tenants committed. Read the per-tenant log entries and the
   aggregate's suppressed causes to see what actually happened.
 
-## Activating a table
+## Adding a tenant table
 
-Isolation rolled out table by table, and `*` is the terminal state: a new tenant table is
-isolated as soon as it exists, by the inspector-based mechanism described on this page. A table
-outside the armed set (only the self-isolated ones) has no ambient read isolation. Adding a tenant
-table means, in one reviewed change:
+A table with a `tenant_id` column is gated from the first start that finds it in the schema, so
+there is no step that switches isolation on. The change that adds the table carries what the gate
+needs from the code:
 
-1. every code path that touches the table carries a scope (a `TxCtx` on the HTTP side, the
-   primitive on the background side);
-2. new-row attribution is explicit where needed;
-3. the table is covered by `openaev.tenant.active-tables` (automatic under `*`, which only needs a
-   written reason for a table that must stay out);
-4. the build-time guards are extended for the new table.
+1. every code path that touches the table carries a scope: a `TxCtx` on the HTTP side, the
+   primitive on the background side;
+2. every new row names its tenant (see [Writing data: one row, one tenant](#writing-data-one-row-one-tenant));
+3. the build-time guards below know the table: a repository or association accessor reviewed for
+   it in `TenantActiveTableAccessArchTest`, and, for a table with no entity or with an entity that
+   implements none of the tenant marker interfaces, a line in
+   `tenant-strict-tables-missed-by-entity-scan.txt`;
+4. an integration test marked `@CoversTenantIsolation`, with two tenants, proves that a caller
+   scoped to one tenant is refused the other tenant's rows of the table
+   (`TenantIsolationCoverageArchTest` fails the build for a gated table with no such test).
 
-A step-by-step runbook for this procedure is maintained in the repository
-(`.claude/skills/activate-tenant-table/SKILL.md`), including the eligibility gates, the required
-tests and the go-live checklist.
+The repository ships a step-by-step procedure for this change
+(`.claude/skills/add-tenant-table/SKILL.md`), including the tests to write.
 
-The isolated tables are the ones `openaev.tenant.active-tables` resolves to in
-`openaev-api/src/main/resources/application.properties` (today `*`).
+A table can be left out of the gate only by adding it to the self-isolated tables of
+`TenantTables`, with a written reason. A table listed there has no ambient isolation at all.
 
 Several architecture tests detect regressions over time:
 
 | Guard | What it protects |
 |---|---|
 | `TenantScopedEntrypointsTxCtxArchTest` | a registered endpoint cannot silently lose its `TxCtx` parameter |
-| `TenantActiveTableAccessArchTest` | only reviewed classes may access an isolated table's repository or lazy-load it through an association; activating a table without extending the guard fails the build |
+| `TenantActiveTableAccessArchTest` | only reviewed classes may access an isolated table's repository or lazy-load it through an association; a gated table with no guard in this test fails the build |
+| `TenantIsolationCoverageArchTest` | every gated tenant table has a runnable test marked `@CoversTenantIsolation`, or a line in a baseline that only shrinks |
 | `TenantNonOrmAccessArchTest` | no raw JDBC outside the audited allowlist: tenant data goes through Hibernate so the inspector sees it |
 | `TenantBackgroundTransactionArchTest` | background classes cannot use `@Transactional` or raw transaction plumbing; existing violations are frozen in a committed baseline, only new ones fail the build |
 | `ScopeChannelSourceTripwireTest` | exactly two classes, the aspect and the primitive, may write the scope channel (`set_config('app.current_tenants', ...)`) |
@@ -455,8 +462,8 @@ Several architecture tests detect regressions over time:
 `TenantBackgroundTransactionArchTest` locks its two rules (self-invocation, raw transaction
 plumbing) against a baseline file per rule, committed under
 `openaev-api/src/test/resources/archunit_store/`. The baseline is allowed to shrink, never to grow.
-Every line already in it is real, unfixed architectural debt that predates a given activation;
-the build refuses any line that is not already there.
+Every line already in it is real, unfixed architectural debt; the build refuses any line that is
+not already there.
 
 ### Reading an entry: three shapes, three different risks
 
@@ -480,7 +487,7 @@ actually apply here.
 2. **Background code never uses `@Transactional` or a hand-built `TransactionTemplate` /
    `PlatformTransactionManager`.** Every job opens through `TenantScopedTransaction` (`execute`,
    `executeNew`, `forEachTenant`) — the only mechanism that also sets the tenant scope. See
-   "Activating a background writer" above.
+   [The primitive](#the-primitive).
 3. **A new violation fails the build immediately; the frozen store does not absorb it.** If
    `TenantBackgroundTransactionArchTest` throws `StoreUpdateFailedException` after your change, you
    introduced a new self-invocation or new raw plumbing. Fix the code — do not re-freeze the store
@@ -501,7 +508,7 @@ a `TxCtx` parameter? On the background side, does the code open its transaction 
 `TenantScopedTransaction`? A repository called outside any scoped transaction reads zero rows by
 design.
 
-**A native query fails with `TenantFilteringException` after a table was activated.** The
+**A native query fails with `TenantFilteringException`.** The
 inspector refused a SQL shape it cannot rewrite safely. Rewrite the query into a covered shape;
 never work around the inspector with raw JDBC.
 
@@ -510,13 +517,13 @@ row under an ambiguous multi-tenant scope. Use the tenant path (`/api/tenants/{t
 a single-tenant selector so the platform knows which tenant owns the new row.
 
 **An HTTP 403 "Access denied" on the regular path while the right is held in the tenant you work
-in.** The regular path also checks the default tenant, where the caller does not hold the right.
-Use the tenant path (`/api/tenants/{tenantId}/...`).
+in.** The request names no tenant, and the caller does not hold the right in every tenant it
+belongs to. Name the tenant, with the tenant path (`/api/tenants/{tenantId}/...`) or with
+`X-Tenant-Ids`.
 
 **An HTTP 403 with `TENANT_SCOPE_FORBIDDEN`.** The caller holds the right the endpoint needs in
-the tenant of the request context, but not in another tenant of its scope. Use the tenant path.
-Narrowing `X-Tenant-Ids` to tenants where the right is held only helps callers who also hold the
-right in the default tenant, which the regular path always checks too. See
+some tenants of its scope, but not in all of them. Use the tenant path, or narrow `X-Tenant-Ids`
+to the tenants where the right is held. See
 [Authorization covers every tenant of the scope](#authorization-covers-every-tenant-of-the-scope).
 
 **A `UnexpectedRollbackException` at commit in a background job.** Something inside the
@@ -532,4 +539,4 @@ or a `forEachTenant` iteration, not inside the transaction.
 | `io.openaev.config.TenantStatementInspector` | rewrites SQL, adds `can_access_tenant`, fail-closed on unknown shapes |
 | `io.openaev.config.TenantWriteScopeResolver` | resolves the single tenant a new row belongs to |
 | `io.openaev.aop.AccessControlAspect` | evaluates the `@AccessControl` decision in every tenant of the request scope |
-| `openaev.tenant.active-tables` (property) | the isolated tables (`*` or an explicit list) |
+| `io.openaev.config.TenantTables` | the tenant tables by family, and the self-isolated tables the inspector leaves out |

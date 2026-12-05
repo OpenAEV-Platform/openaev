@@ -30,8 +30,7 @@ import lombok.Setter;
 @Entity
 @Table(name = "marking_definitions")
 @EntityListeners({ModelBaseListener.class, AuditableListener.class})
-// marking_definitions is a tenant-v2 active table (inspector + can_access_tenant), so no v1
-// @Filter.
+// marking_definitions is scoped by the statement inspector (can_access_tenant).
 public class MarkingDefinition implements TenantBase, Auditable {
 
   public static final String TYPE_TLP = "TLP";

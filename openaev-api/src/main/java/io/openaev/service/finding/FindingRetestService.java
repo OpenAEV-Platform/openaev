@@ -68,7 +68,8 @@ public class FindingRetestService {
    *
    * @throws ElementNotFoundException when a finding is not in the tenant, or has no inject left
    * @throws BadRequestException when an asset of a finding is no longer a target of its inject
-   * @throws ForbiddenException when the caller may not launch an inject to re-test
+   * @throws ForbiddenException when the caller does not hold the launch right, in the tenant of an
+   *     inject to re-test
    */
   public List<FindingRetest> retest(
       @NotNull final TxCtx ctx,
@@ -104,8 +105,12 @@ public class FindingRetestService {
     byInject.forEach(
         (originId, ofInject) -> {
           Inject origin = origins.get(originId);
-          if (!permissionService.hasPermissionInTenant(
-              ctx, user, origin.getId(), ResourceType.INJECT, Action.LAUNCH)) {
+          if (!permissionService.holdsInTenant(
+              origin.getTenant().getId(),
+              user,
+              launcher ->
+                  permissionService.hasPermissionInTenant(
+                      ctx, launcher, origin.getId(), ResourceType.INJECT, Action.LAUNCH))) {
             throw new ForbiddenException("Not allowed to launch inject " + origin.getId());
           }
           throwIfAssetLeftScope(origin, ofInject);

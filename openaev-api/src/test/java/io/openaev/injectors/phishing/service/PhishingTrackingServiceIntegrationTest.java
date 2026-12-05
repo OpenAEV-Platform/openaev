@@ -100,8 +100,7 @@ class PhishingTrackingServiceIntegrationTest extends IntegrationTest {
   private PhishingLandingPage persistLandingPage() {
     PhishingLandingPage landingPage = new PhishingLandingPage();
     landingPage.setName("Test landing page");
-    // Explicit, not left to PhishingLandingPage's own v1 TenantBaseListener (removed on the
-    // phishing_landing_pages activation): this test runs with no tenant context of its own.
+    // Explicit: this test runs with no tenant context of its own.
     landingPage.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     rowTenantScope.write(
         Tenant.DEFAULT_TENANT_UUID, () -> phishingLandingPageRepository.save(landingPage));
@@ -136,8 +135,16 @@ class PhishingTrackingServiceIntegrationTest extends IntegrationTest {
    * left dangling regardless of which delete runs first.
    */
   private void cleanup(User user, Inject inject, PhishingLandingPage landingPage, Step step) {
-    if (user != null && userRepository.existsById(user.getId())) {
-      userRepository.deleteById(user.getId());
+    if (user != null) {
+      // Removing a user serializes its teams, tags and organization for the stream event, which
+      // are active tables: the removal runs in the scope of every tenant.
+      tenantTx.execute(
+          TxCtx.allTenants(),
+          () -> {
+            if (userRepository.existsById(user.getId())) {
+              userRepository.deleteById(user.getId());
+            }
+          });
     }
     if (inject != null) {
       deleteInject(inject.getId());

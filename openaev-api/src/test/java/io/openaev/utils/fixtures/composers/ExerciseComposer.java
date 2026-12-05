@@ -1,6 +1,5 @@
 package io.openaev.utils.fixtures.composers;
 
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.ExerciseRepository;
 import io.openaev.database.repository.InjectorContractRepository;
@@ -21,7 +20,7 @@ public class ExerciseComposer extends ComposerBase<Exercise> {
   @Autowired private EntityManager entityManager;
   @Autowired private RowTenantScope rowTenantScope;
 
-  public class Composer extends InnerComposerBase<Exercise> {
+  public class Composer extends TenantInnerComposerBase<Exercise> {
     private final Exercise exercise;
     private final List<InjectComposer.Composer> injectComposers = new ArrayList<>();
     private final List<LessonsCategoryComposer.Composer> categoryComposers = new ArrayList<>();
@@ -38,6 +37,11 @@ public class ExerciseComposer extends ComposerBase<Exercise> {
 
     public Composer(Exercise exercise) {
       this.exercise = exercise;
+    }
+
+    public Composer withTenant(Tenant tenant) {
+      chooseTenant(tenant);
+      return this;
     }
 
     public Composer withVariable(VariableComposer.Composer variableComposer) {
@@ -162,15 +166,17 @@ public class ExerciseComposer extends ComposerBase<Exercise> {
 
     @Override
     public Composer persist() {
-      // The listener now fails fast on an unattributed write; stamp the ambient tenant here when
-      // the caller left it unset, mirroring EndpointComposer and SecurityPlatformComposer.
-      if (exercise.getTenant() == null) {
-        exercise.setTenant(new Tenant(TenantContext.getCurrentTenant()));
-      }
+      Tenant tenant = resolveTenant();
+      // Teams, injects, articles and documents take the tenant of the simulation unless the test
+      // chose another one for them.
+      teamComposers.forEach(composer -> composer.inheritTenant(tenant));
+      injectComposers.forEach(composer -> composer.inheritTenant(tenant));
+      articleComposers.forEach(composer -> composer.inheritTenant(tenant));
+      documentComposers.forEach(composer -> composer.inheritTenant(tenant));
       // The children below update the simulation once it is saved (its injects, articles, tags...):
       // those UPDATEs must run in the simulation's tenant scope.
       rowTenantScope.write(
-          exercise.getTenant().getId(),
+          tenant.getId(),
           () -> {
             // Teams must be persisted (and so tenant-stamped) before the exercise: exercise.teams
             // cascades on save, so saving the exercise first would try to insert an unattributed

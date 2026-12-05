@@ -13,7 +13,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.openaev.IntegrationTest;
 import io.openaev.architecture.CoversTenantIsolation;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.CatalogConnector;
 import io.openaev.database.model.ConnectorInstance;
 import io.openaev.database.model.ConnectorInstancePersisted;
@@ -32,7 +31,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -51,7 +49,6 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @CoversTenantIsolation("connector_instances")
 @Transactional
-@TestPropertySource(properties = "openaev.tenant.active-tables=connector_instances")
 @WithMockUser(isAdmin = true)
 @DisplayName("connector_instances read and write isolation through the real HTTP endpoint")
 class ConnectorInstanceHttpIsolationTest extends IntegrationTest {
@@ -112,23 +109,17 @@ class ConnectorInstanceHttpIsolationTest extends IntegrationTest {
   private String seedConnectorInstance(
       String tenantId, CatalogConnector catalogConnector, String key, String value)
       throws Exception {
-    String previousTenantId = TenantContext.getCurrentTenant();
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      ConnectorInstancePersisted instance =
-          connectorInstanceComposer
-              .forConnectorInstance(createDefaultConnectorInstance(tenantId))
-              .withCatalogConnector(catalogConnectorComposer.forCatalogConnector(catalogConnector))
-              .withConnectorInstanceConfiguration(
-                  connectorInstanceConfigurationComposer.forConnectorInstanceConfiguration(
-                      createConnectorInstanceConfiguration(key, value)))
-              .persist()
-              .get();
-      entityManager.flush();
-      return instance.getId();
-    } finally {
-      TenantContext.setCurrentTenant(previousTenantId);
-    }
+    ConnectorInstancePersisted instance =
+        connectorInstanceComposer
+            .forConnectorInstance(createDefaultConnectorInstance(tenantId))
+            .withCatalogConnector(catalogConnectorComposer.forCatalogConnector(catalogConnector))
+            .withConnectorInstanceConfiguration(
+                connectorInstanceConfigurationComposer.forConnectorInstanceConfiguration(
+                    createConnectorInstanceConfiguration(key, value)))
+            .persist()
+            .get();
+    entityManager.flush();
+    return instance.getId();
   }
 
   @Test

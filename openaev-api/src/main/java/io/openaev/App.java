@@ -18,6 +18,7 @@ import jakarta.annotation.PostConstruct;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.IntConsumer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.logging.log4j.util.Strings;
@@ -36,7 +37,35 @@ public class App {
 
   public static void main(String[] args) {
     FlywayMigrationValidator.validateFlywayMigrationNames();
-    application().run(args);
+    runOrExit(() -> application().run(args), System::exit);
+  }
+
+  /**
+   * Runs the startup and exits the JVM with status 1 when it fails. Spring only logs the failure
+   * and returns: threads started before it (search engine client, RabbitMQ connections) would keep
+   * the process alive with no web server, and the orchestrator would never restart it.
+   *
+   * <p>A devtools restart ends the original main thread with a {@code SilentExitException}, which
+   * is rethrown so the restarted application keeps running.
+   */
+  static void runOrExit(Runnable startup, IntConsumer exit) {
+    try {
+      startup.run();
+    } catch (Throwable failure) {
+      if (isDevtoolsSilentExit(failure)) {
+        throw failure;
+      }
+      exit.accept(1);
+    }
+  }
+
+  private static boolean isDevtoolsSilentExit(Throwable failure) {
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      if (cause.getClass().getSimpleName().equals("SilentExitException")) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**

@@ -1,7 +1,6 @@
 import { SmartButtonOutlined } from '@mui/icons-material';
 import { List, ListItemButton, ListItemIcon, ListItemText, Step, StepLabel, Stepper } from '@mui/material';
 import * as PropTypes from 'prop-types';
-import * as R from 'ramda';
 import { Component } from 'react';
 import { connect } from 'react-redux';
 import { v4 as uuid } from 'uuid';
@@ -57,8 +56,10 @@ class CreateInjectorContractComponent extends Component {
       injectorContract.injector_contract_content,
     );
 
+    const contractId = `${injector.injector_name.toLowerCase()}--${uuid()}`;
     const newInjectorContractContent = {
       ...injectorContractContent,
+      contract_id: contractId,
       label: { en: data.injector_contract_name },
       fields: injectorContractContent.fields.map((field) => {
         const newField = { ...field };
@@ -81,7 +82,7 @@ class CreateInjectorContractComponent extends Component {
     const inputValues = {
       ...data,
       injector_id: injector.injector_id,
-      contract_id: `${injector.injector_name.toLowerCase()}--${uuid()}`,
+      contract_id: contractId,
       contract_labels: { en: data.injector_contract_name },
       contract_attack_patterns_external_ids:
         data.injector_contract_attack_patterns?.map(p => p.id),
@@ -175,9 +176,6 @@ CreateInjectorContractComponent.propTypes = {
   onCreated: PropTypes.func,
 };
 
-const CreateInjectorContract = R.compose(
-  connect(null, { addInjectorContract }),
-  inject18n,
-)(CreateInjectorContractComponent);
+const CreateInjectorContract = connect(null, { addInjectorContract })(inject18n(CreateInjectorContractComponent));
 
 export default CreateInjectorContract;

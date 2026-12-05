@@ -125,7 +125,7 @@ class InjectCleanupContractLinkTenantScopeTest extends IntegrationTest {
 
   /**
    * The same contract id under another tenant, this one mapped to a vulnerability and an attack
-   * pattern of its own. Written in SQL because the entity path would stamp the ambient tenant.
+   * pattern of its own. Written in SQL because the entity path would stamp the default tenant.
    */
   private void seedForeignTenantMappings() {
     String vulnerabilityId = UUID.randomUUID().toString();

@@ -1,15 +1,12 @@
 package io.openaev.rest.tag;
 
 import static io.openaev.rest.tag.TagApi.TAG_URI;
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Tenant;
 import io.openaev.utils.TenantIsolationTestHelper;
@@ -18,7 +15,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import org.hibernate.Session;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -32,15 +28,15 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Pins that a capability-based create on the non-prefixed route never writes a row in a tenant
- * where the caller lacks the create capability, whether that tenant is the ambient one or the one
- * the {@code X-Tenant-Ids} header names. The caller is not an admin and holds the create capability
- * in one tenant and only read access in the other.
+ * where the caller lacks the create capability, and decides on the tenants the {@code X-Tenant-Ids}
+ * header names alone. The caller is not an admin and holds the create capability in one tenant and
+ * only read access in the other.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Transactional
 @WithMockUser
 @DisplayName("Tag create on the non-prefixed route is authorized in every tenant it may write in")
-class TagCreateHeaderRouteAuthorizationTest extends ProductionTablesIntegrationTest {
+class TagCreateHeaderRouteAuthorizationTest extends IntegrationTest {
 
   private static final String DEFAULT_TENANT = Tenant.DEFAULT_TENANT_UUID;
   private static final String TENANT_IDS_HEADER = "X-Tenant-Ids";
@@ -48,11 +44,6 @@ class TagCreateHeaderRouteAuthorizationTest extends ProductionTablesIntegrationT
 
   @Autowired private MockMvc mvc;
   @Autowired private TenantIsolationTestHelper tenantHelper;
-
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-  }
 
   @Nested
   @DisplayName("Create capability in the default tenant, read only in tenant B")
@@ -72,8 +63,8 @@ class TagCreateHeaderRouteAuthorizationTest extends ProductionTablesIntegrationT
     }
 
     @Test
-    @DisplayName("No header writes in the default tenant")
-    void given_noHeader_should_writeInDefaultTenant() throws Exception {
+    @DisplayName("No header writes no row")
+    void given_noHeader_should_refuseTheCreate() throws Exception {
       // Arrange
       createInDefaultReadOnlyInNewTenant();
 
@@ -81,7 +72,8 @@ class TagCreateHeaderRouteAuthorizationTest extends ProductionTablesIntegrationT
       int status = perform(createTag());
 
       // Assert
-      assertWrittenIn(status, DEFAULT_TENANT);
+      // With no header the scope holds both tenants, and the caller lacks the right in B.
+      assertRefusedWithoutRow(status);
     }
 
     @Test
@@ -106,8 +98,8 @@ class TagCreateHeaderRouteAuthorizationTest extends ProductionTablesIntegrationT
   class CreateCapabilityInOtherTenantOnly {
 
     @Test
-    @DisplayName("A header naming B writes no row outside B")
-    void given_headerNamingTenantWithCreateCapability_should_notWriteOutsideThatTenant()
+    @DisplayName("A header naming B writes in B only")
+    void given_headerNamingTenantWithCreateCapability_should_writeInThatTenantOnly()
         throws Exception {
       // Arrange
       String tenantB = createInNewTenantReadOnlyInDefault();
@@ -116,10 +108,8 @@ class TagCreateHeaderRouteAuthorizationTest extends ProductionTablesIntegrationT
       int status = perform(createTag().header(TENANT_IDS_HEADER, tenantB));
 
       // Assert
-      // The caller must also hold the right in the ambient tenant, the default one on this route.
-      assertAll(
-          () -> assertEquals(HttpStatus.FORBIDDEN.value(), status, "the create is refused"),
-          () -> assertThat(rowTenants()).as("the row's tenant").isSubsetOf(tenantB));
+      // The scope is B: the right held in B decides, and the default tenant is not read.
+      assertWrittenIn(status, tenantB);
     }
 
     @Test
@@ -177,10 +167,6 @@ class TagCreateHeaderRouteAuthorizationTest extends ProductionTablesIntegrationT
   }
 
   private MockHttpServletRequestBuilder createTag() {
-    // The non-prefixed route never sets the ambient tenant: reproduce production's empty
-    // thread-local instead of inheriting what the fixtures left on the test thread.
-    TenantContext.clearCurrentTenant();
-    assertFalse(TenantContext.hasCurrentTenant(), "precondition: no ambient tenant");
     return post(TAG_URI)
         .contentType(MediaType.APPLICATION_JSON)
         .content("{\"tag_name\":\"" + NAME + "\",\"tag_color\":\"#000000\"}")
