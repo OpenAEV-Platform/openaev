@@ -24,6 +24,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 
 class AssetOutputProcessorTest {
   private final EndpointService endpointService = mock(EndpointService.class);
@@ -161,7 +162,12 @@ class AssetOutputProcessorTest {
 
     processor.process(executionContext, contractOutputContext, node);
 
-    verify(endpointService).createEndpoint(any(EndpointInput.class), anyString());
+    // The host's creation lock is taken before the lookup, so a concurrent callback reporting the
+    // same host waits for this one and finds its endpoint (#10306)
+    InOrder order = inOrder(endpointService);
+    order.verify(endpointService).lockEndpointCreations(anyList(), eq("tenant-id"));
+    order.verify(endpointService).findExistingEndpoint(any(), eq("tenant-id"));
+    order.verify(endpointService).createEndpoint(any(EndpointInput.class), anyString());
     // A created endpoint is a discovery: the marker sees it before the write
     verify(assetDiscoveryMarker).markDiscovered(any(EndpointInput.class), eq("tenant-id"));
   }
