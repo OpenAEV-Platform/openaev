@@ -23,6 +23,11 @@ public interface EndpointRepository
 
   List<Endpoint> findAllByIdInAndTenantId(Collection<String> ids, @NotNull String tenantId);
 
+  List<Endpoint> findByTenantIdAndHostnameIn(
+      @NotNull String tenantId, Collection<String> hostnames);
+
+  List<Endpoint> findByTenantIdAndTagsName(@NotNull String tenantId, String tagName);
+
   /**
    * The endpoints among the given ids that belong to the given tenant. Refuses a null id list, as
    * {@code findAllById} does.

@@ -896,6 +896,41 @@ public class InjectService {
     return injectMapper.toInjectResultOverviewOutput(savedInject);
   }
 
+  /**
+   * The copy a lab run runs: the atomic testing's content, its title prefixed, no target yet,
+   * launched by the current user. With {@code replaceOriginal}, the original is deleted as a
+   * relaunch does, its grants moved to the copy.
+   */
+  @Transactional
+  public Inject createLabCopy(String id, String titlePrefix, boolean replaceOriginal) {
+    Inject copy = findAndDuplicateInject(id);
+    copy.setTitle(titlePrefix + copy.getTitle());
+    copy.getAssets().clear();
+    copy.getAssetGroups().clear();
+    copy.setLaunchedBy(userService.currentUser());
+    Inject savedCopy = injectRepository.save(copy);
+    if (replaceOriginal) {
+      deleteForRelaunch(id, savedCopy.getId());
+    }
+    return savedCopy;
+  }
+
+  /**
+   * Targets these assets only, then queues the inject. For a background step, which has no current
+   * user: the inject keeps the {@code launchedBy} it was created with.
+   */
+  @Transactional
+  public void queueOnAssets(String id, List<Asset> assets) {
+    Inject inject = injectRepository.findById(id).orElseThrow(ElementNotFoundException::new);
+    inject.getAssetGroups().clear();
+    inject.getAssets().clear();
+    inject.getAssets().addAll(assets);
+    this.throwIfInjectNotLaunchable(inject);
+    inject.clean();
+    inject.setUpdatedAt(Instant.now());
+    saveInjectAndStatusAsQueuing(inject);
+  }
+
   @Transactional
   public InjectResultOverviewOutput relaunch(String id) {
     return doRelaunch(id, true);

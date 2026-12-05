@@ -14,6 +14,8 @@ import InjectIcon from '../../common/injects/InjectIcon';
 import InjectStatus from '../../common/injects/status/InjectStatus';
 import PayloadDeprecatedChip from '../../payloads/PayloadDeprecatedChip';
 import InjectScoreTiles from './InjectScoreTiles';
+import LabRunStatusLine from './LabRunStatusLine';
+import useLabRun, { isInProgress } from './useLabRun';
 
 // Inject-level statuses whose concrete failure reason is worth surfacing on the
 // status chip tooltip (fetched from the global execution traces).
@@ -61,6 +63,7 @@ const InjectHero: FunctionComponent<Props> = ({ injectResultOverview, actions })
 
   const statusName = injectResultOverview.inject_status?.status_name;
   const [errorMessage, setErrorMessage] = useState<string | undefined>(undefined);
+  const labRun = useLabRun(injectResultOverview.inject_id);
 
   // Recurring scheduling chip (atomic testings only): mirrors the scenario
   // hero Scheduled chip with the human-readable schedule as tooltip.
@@ -140,6 +143,7 @@ const InjectHero: FunctionComponent<Props> = ({ injectResultOverview, actions })
       chips={(
         <>
           <InjectStatus status={statusName as InjectStatusType['status_name']} errorMessage={errorMessage} />
+          {labRun && <LabRunStatusLine labRun={labRun} inProgress={isInProgress(injectResultOverview)} />}
           <PayloadDeprecatedChip status={payload?.payload_status} />
           {isScheduled && (
             <Tooltip>

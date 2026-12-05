@@ -30,7 +30,10 @@ public enum PreviewFeature {
   EXPLORATION_GRAPH("EXPLORATION_GRAPH"),
   // The cross-product counterparts (the XTM One emblem and its surface): the /xtm routes and every
   // outbound counterpart call. Separate from EXPLORATION_GRAPH (Sam, 23 Nov 2026).
-  XTM_COUNTERPARTS("XTM_COUNTERPARTS");
+  XTM_COUNTERPARTS("XTM_COUNTERPARTS"),
+  // Disposable labs: running an atomic testing on lab VMs, from the launch dialog to the VMs it
+  // creates and deletes. The only switch of the feature.
+  LAB("LAB");
 
   private final String value;
 

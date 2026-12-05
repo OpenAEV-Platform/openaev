@@ -3,6 +3,7 @@ package io.openaev.database.repository;
 import io.openaev.database.model.Agent;
 import io.openaev.database.model.AgentStatus;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -126,6 +127,8 @@ public interface AgentRepository
       @Param("executorId") String executorId, @Param("tenantId") String tenantId);
 
   List<Agent> findByExternalReferenceAndTenantId(String externalReference, String tenantId);
+
+  List<Agent> findByTenantIdAndAssetIdIn(String tenantId, Collection<String> assetIds);
 
   long countByStatus(AgentStatus status);
 

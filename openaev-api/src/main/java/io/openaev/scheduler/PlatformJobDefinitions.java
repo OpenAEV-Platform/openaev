@@ -5,6 +5,7 @@ import static io.openaev.scheduler.jobs.AssetFreshnessJob.ASSET_FRESHNESS_JOB;
 import static io.openaev.scheduler.jobs.CredentialConnectivityCheckJob.CREDENTIAL_CONNECTIVITY_CHECK_JOB;
 import static io.openaev.scheduler.jobs.EngineDeletionReplayJob.ENGINE_DELETION_REPLAY_JOB;
 import static io.openaev.scheduler.jobs.ExecutionTraceRetentionJob.EXECUTION_TRACE_RETENTION_JOB;
+import static io.openaev.scheduler.jobs.LabRunJob.LAB_RUN_JOB;
 import static io.openaev.scheduler.jobs.TenantPurgeJob.TENANT_PURGE_JOB;
 import static io.openaev.scheduler.jobs.UrlAccessTokenPurgeJob.URL_ACCESS_TOKEN_PURGE_JOB;
 import static io.openaev.scheduler.jobs.notification.NotificationDigestJob.NOTIFICATION_DIGEST_JOB;
@@ -221,5 +222,10 @@ public class PlatformJobDefinitions {
         .withIdentity(ENGINE_DELETION_REPLAY_JOB)
         .storeDurably()
         .build();
+  }
+
+  @Bean
+  public JobDetail labRunJobDetail() {
+    return JobBuilder.newJob(LabRunJob.class).withIdentity(LAB_RUN_JOB).storeDurably().build();
   }
 }

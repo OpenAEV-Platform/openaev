@@ -2,7 +2,7 @@ import { Icon } from '@filigran/design-system';
 
 import AppNavbar from '../../../components/common/menu/navbar/AppNavbar';
 import { type NavMenuEntries } from '../../../components/common/menu/navbar/nav-menu-model';
-import { DASHBOARD_BASE_URL, THREAT_ARSENAL_BASE_URL } from '../../../constants/BaseUrls';
+import { DASHBOARD_BASE_URL, THREAT_ARSENAL_BASE_URL, VMS_BASE_URL } from '../../../constants/BaseUrls';
 import useAuth from '../../../utils/hooks/useAuth';
 import useExplorationGraph from '../../../utils/hooks/useExplorationGraph';
 import { useAbility } from '../../../utils/permissions/permissionsContext';
@@ -23,6 +23,7 @@ const LeftBar = () => {
   // clean and avoids an orphan divider above the first entry (Home).
   const hasTenantSwitcher = (userTenants ?? []).length > 1;
   const isCredentialAssetEnabled = isFeatureEnabled('CREDENTIAL_ASSET');
+  const isLabEnabled = isFeatureEnabled('LAB');
   const analyticsTabs = useAnalyticsTabs();
   // The exploration graph preview feature (off by default) brings the Graph entry and folds
   // Dashboards and Reporting into one entry; off, the menu is the one shipped before it.
@@ -120,6 +121,14 @@ const LeftBar = () => {
           label: 'Assets',
           userRight: ability.can(ACTIONS.ACCESS, SUBJECTS.ASSETS),
         },
+        ...isLabEnabled
+          ? [{
+              path: VMS_BASE_URL,
+              icon: () => (<Icon name="monitor" size={16} />),
+              label: 'VMs',
+              userRight: ability.can(ACTIONS.ACCESS, SUBJECTS.ASSETS),
+            }]
+          : [],
         {
           path: `/admin/asset_groups`,
           icon: () => (<Icon name="custom/asset-groups" size={16} />),

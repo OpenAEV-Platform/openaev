@@ -133,6 +133,32 @@ npm install -g corepack
 corepack enable
 ```
 
+## Disposable labs (optional)
+
+A disposable lab runs an Atomic Test on VMs created for the run and deleted at its end. It is a preview feature
+(`LAB`), for development only, and drives the VMs with [Lima](https://lima-vm.io/). Install Lima only if you work
+on this feature:
+
+```bash
+brew install lima
+```
+
+Verify the installation:
+
+```bash
+limactl --version
+```
+
+Then enable the feature in `openaev-api/src/main/resources/application-dev.properties`, with the address the VMs
+use to reach the platform:
+
+```properties
+openaev.enabled-dev-features=LAB
+openaev.agent-url=http://host.lima.internal:8080
+```
+
+The first disposable VM downloads the Ubuntu 24.04 image (about 600 MB). The feature is tested with Lima 2.3.
+
 ## What's next?
 
 - [Build from source](build-from-source.md) -- Start the services, then build and run OpenAEV

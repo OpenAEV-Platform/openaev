@@ -6,6 +6,7 @@ import type { InjectResultOverviewOutput } from '../../../../utils/api-types';
 import AtomicTestingHeaderActions from './AtomicTestingHeaderActions';
 import AtomicTestingTabs from './AtomicTestingTabs';
 import InjectHero from './InjectHero';
+import useLabRun, { isPreparing } from './useLabRun';
 
 interface Props {
   injectResultOverview: InjectResultOverviewOutput;
@@ -15,6 +16,7 @@ interface Props {
 const AtomicTestingHeader = ({ injectResultOverview, setInjectResultOverview }: Props) => {
   const { t } = useFormatter();
   const theme = useTheme();
+  const labRun = useLabRun(injectResultOverview.inject_id);
 
   const breadcrumbs: BreadcrumbsElement[] = [
     {
@@ -45,6 +47,7 @@ const AtomicTestingHeader = ({ injectResultOverview, setInjectResultOverview }: 
           <AtomicTestingHeaderActions
             injectResultOverview={injectResultOverview}
             setInjectResultOverview={setInjectResultOverview}
+            labPreparing={isPreparing(labRun)}
           />
         )}
       />

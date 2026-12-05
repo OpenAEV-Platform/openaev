@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import LeftBar from '../../../../admin/components/nav/LeftBar';
 import { type NavMenuEntries } from '../../../../components/common/menu/navbar/nav-menu-model';
+import { VMS_BASE_URL } from '../../../../constants/BaseUrls';
 import { type UserGrant } from '../../../../utils/api-types';
 import { defineAbility } from '../../../../utils/permissions/ability';
 import { AbilityProvider } from '../../../../utils/permissions/permissionsContext';
@@ -23,7 +24,8 @@ vi.mock('../../../../components/common/menu/navbar/AppNavbar', () => ({
 vi.mock('../../../../admin/components/nav/LeftBarHeader', () => ({ default: () => null }));
 vi.mock('../../../../admin/components/nav/LeftBarTenantSwitcher', () => ({ default: () => null }));
 vi.mock('../../../../utils/hooks/useAuth', () => ({ default: () => ({ userTenants: [] }) }));
-vi.mock('../../../../utils/utils', () => ({ isFeatureEnabled: () => false }));
+const featureEnabled = vi.fn((_feature: string) => false);
+vi.mock('../../../../utils/utils', () => ({ isFeatureEnabled: (feature: string) => featureEnabled(feature) }));
 const graphEnabled = vi.fn(() => true);
 vi.mock('../../../../utils/hooks/useExplorationGraph', () => ({ default: () => graphEnabled() }));
 
@@ -55,6 +57,36 @@ describe('LeftBar with the exploration graph preview feature off (the default)',
 
     // Assert
     expect(screen.getByRole('link', { name: 'Graph' }).getAttribute('href')).toBe('/admin/graph');
+  });
+});
+
+describe('LeftBar VMs entry, behind the LAB preview feature', () => {
+  afterEach(() => {
+    cleanup();
+    featureEnabled.mockImplementation(() => false);
+  });
+
+  it.each([
+    {
+      state: 'off (the default)',
+      enabled: false,
+      href: null,
+    },
+    {
+      state: 'on',
+      enabled: true,
+      href: VMS_BASE_URL,
+    },
+  ])('links the VMs entry only when LAB is on: $state', ({ enabled, href }) => {
+    // Arrange
+    featureEnabled.mockImplementation(feature => enabled && feature === 'LAB');
+    const ability = defineAbility(['ACCESS_ASSETS'], {}, false);
+
+    // Act
+    render(<AbilityProvider value={ability}><LeftBar /></AbilityProvider>);
+
+    // Assert
+    expect(screen.queryByRole('link', { name: 'VMs' })?.getAttribute('href') ?? null).toBe(href);
   });
 });
 

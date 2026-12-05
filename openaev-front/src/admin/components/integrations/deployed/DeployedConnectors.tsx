@@ -18,8 +18,9 @@ import type {
 import { useAppDispatch } from '../../../../utils/hooks';
 import useDataLoader from '../../../../utils/hooks/useDataLoader';
 import { isFeatureEnabled } from '../../../../utils/utils';
-import { type ConnectorItem, type ConnectorItemType } from '../catalog_connectors/catalog-facets';
+import { type ConnectorItem, type ConnectorItemType, fromCatalogConnector } from '../catalog_connectors/catalog-facets';
 import ConnectorMarketplace from '../catalog_connectors/ConnectorMarketplace';
+import { isLabConnector, LAB_CONNECTORS } from '../catalog_connectors/lab-connectors';
 import builtinConnectorDescription from '../common/builtinConnectorDescriptions';
 import { computeConnectorLiveliness } from '../common/connector-liveliness';
 import {
@@ -148,6 +149,15 @@ const DeployedConnectors = ({ catalogConnectors, isXtmComposerUp }: Props) => {
       append<SecretsProviderOutput>(secretsProviders, secretsProviderConfig, 'SECRETS_PROVIDER');
     }
 
+    // Mockup connectors: deployed and running, with no detail page behind them.
+    LAB_CONNECTORS.forEach((connector) => {
+      allItems.push({
+        ...fromCatalogConnector(connector),
+        lastSeen: t('Always on'),
+        detailUrl: undefined,
+      });
+    });
+
     return {
       items: allItems,
       metaById: meta,
@@ -183,7 +193,7 @@ const DeployedConnectors = ({ catalogConnectors, isXtmComposerUp }: Props) => {
 
   const renderAction = (item: ConnectorItem) => {
     const deployed = metaById.get(item.id);
-    if (!deployed) return null;
+    if (!deployed) return isLabConnector(item.id) ? <Chip label={t('Running (connector)')} severity="low" /> : null;
     const { connector } = deployed;
     // A resolvable catalog entry is required to migrate: the drawer needs the
     // catalog id and configuration schema to build the managed instance. Key the
