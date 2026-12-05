@@ -218,12 +218,23 @@ public interface EngineService {
    * Global search on ES
    *
    * @param ctx the tenant scope of the request
-   * @param user the user to use
+   * @param user the user whose grants scope the results; a null user gets no result
    * @param search the search string
    * @param filter a list of filters
    * @return the list of results
    */
   List<EsSearch> search(TxCtx ctx, RawUserAuth user, String search, Filters.FilterGroup filter);
+
+  /**
+   * Global search on ES for a caller that reads every scenario and simulation of the scope: no
+   * grant scope is applied. The caller decides that, never the engine.
+   *
+   * @param ctx the tenant scope of the request
+   * @param search the search string
+   * @param filter a list of filters
+   * @return the list of results
+   */
+  List<EsSearch> searchUnscoped(TxCtx ctx, String search, Filters.FilterGroup filter);
 
   /**
    * Indexes a single document into the specified search engine index.
