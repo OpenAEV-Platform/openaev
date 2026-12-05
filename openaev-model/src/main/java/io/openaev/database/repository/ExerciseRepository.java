@@ -50,6 +50,13 @@ public interface ExerciseRepository
 
   boolean existsByIdAndTenantIdIn(@NotNull String id, @NotNull Collection<String> tenantIds);
 
+  /** Whether the user is in a team of the simulation, as {@code Exercise#getUsers()} derives it. */
+  @Query(
+      "SELECT COUNT(etu) > 0 FROM ExerciseTeamUser etu"
+          + " WHERE etu.exercise.id = :simulationId AND etu.user.id = :userId")
+  boolean isPlayerOfSimulation(
+      @Param("simulationId") String simulationId, @Param("userId") String userId);
+
   long countByTenantIdAndScenarioId(@NotNull String tenantId, @NotNull String scenarioId);
 
   @Modifying

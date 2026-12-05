@@ -22,6 +22,7 @@ import io.openaev.rest.exercise.service.ExerciseService;
 import io.openaev.rest.helper.RestBehavior;
 import io.openaev.security.error.AuthenticationError;
 import io.openaev.service.ChannelService;
+import io.openaev.service.PlayerAccessService;
 import io.openaev.service.scenario.ScenarioService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -55,6 +56,7 @@ public class ChannelApi extends RestBehavior {
   private final DocumentRepository documentRepository;
   private final UserRepository userRepository;
   private final ChannelService channelService;
+  private final PlayerAccessService playerAccessService;
   private final DocumentService documentService;
   private final TenantWriteScopeResolver writeScopeResolver;
 
@@ -193,6 +195,7 @@ public class ChannelApi extends RestBehavior {
       @RequestParam Optional<String> userId)
       throws AuthenticationError {
     final User user = impersonateUser(userRepository, userId);
+    playerAccessService.requireSimulationOrScenario(ctx, exerciseId, user);
     return channelService.validateArticles(ctx, exerciseId, channelId, user);
   }
 
