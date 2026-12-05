@@ -8,8 +8,8 @@ the hosts it finds as Assets, so a later Inject (for example the
 ## Requirements
 
 - An OpenAEV platform reachable from the Injector, with its RabbitMQ broker.
-- Censys Search API credentials (`CENSYS_API_ID`, `CENSYS_API_SECRET`) and outbound access to
-  `https://search.censys.io`.
+- Censys Search API (v2) credentials: API ID and secret (`CENSYS_API_ID`, `CENSYS_API_SECRET`), and outbound access to
+  `https://search.censys.io`. Censys Platform personal access tokens are not supported yet.
 
 To deploy the Injector, see [Deploy Injectors](deploy-injectors.md). Its parameters are listed in the
 [Injector README](https://github.com/OpenAEV-Platform/injectors/tree/main/censys).
@@ -57,6 +57,10 @@ presents, plus the certificate subject organization when one is given.
     and `pqc-scope:in-scope`. Out-of-scope hosts (a shared CDN, a certificate that also names another domain) are
     listed in the `out_of_scope` output and are never created unless **Also create out-of-scope assets** is ticked, in
     which case they carry `pqc-scope:to-confirm`.
+
+    An Asset that already exists (same hostname and IP, created by another source or by hand) keeps its tags: it
+    does not get `pqc-scope:in-scope`. Add the tag by hand, or include the other sources' tags in the group, and rely
+    on **Scope domains** in tls-pqc.
 
 ### Outputs
 
