@@ -1754,7 +1754,7 @@
         {
             "title": "Censys",
             "slug": "openaev_censys",
-            "description": "This injector queries the Censys Search API to discover an organization's external attack surface (exposed hosts, open ports and certificates), complementing the Shodan injector.",
+            "description": "This injector queries the Censys Search API to discover an organization's external attack surface (exposed hosts, open ports and certificates), complementing the Shodan injector. Its Domain discovery contract starts from a seed domain and can auto-create the hosts it finds as assets, inside a scope guard: only the seed domain and its subdomains by default, out-of-scope hosts listed to confirm.",
             "short_description": "Discover external attack surface with Censys",
             "use_cases": [
                 "Reconnaissance"
@@ -1957,7 +1957,7 @@
         {
             "title": "TLS and post-quantum readiness",
             "slug": "openaev_tls_pqc",
-            "description": "Check what your TLS endpoints actually negotiate: accepted protocol versions, the hybrid post-quantum key exchange X25519MLKEM768, and the certificate chain (key algorithms and sizes, CA certificates on ECDSA P-256 keys that Chrome distrusts from March 2027). Replay the inject after a change to prove it.",
+            "description": "Check what your TLS endpoints actually negotiate: accepted protocol versions, the hybrid post-quantum key exchange X25519MLKEM768, and the certificate chain (key algorithms and sizes, CA certificates on ECDSA P-256 keys that Chrome distrusts from March 2027). Replay the inject after a change to prove it. A scope guard limits the probes to the domains you set and the hosts you confirmed.",
             "short_description": "Check TLS endpoints for post-quantum readiness",
             "use_cases": [
                 "Technical"

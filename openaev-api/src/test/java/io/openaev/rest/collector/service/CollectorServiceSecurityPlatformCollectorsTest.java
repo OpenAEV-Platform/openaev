@@ -59,8 +59,7 @@ class CollectorServiceSecurityPlatformCollectorsTest {
   void given_tenant_should_readActiveSecurityPlatformCollectors() {
     Collector active = new Collector();
     active.setId("8b2c3f6e-5d1a-4c47-9a0e-0d4f1b2a7c11");
-    when(collectorRepository.findAllActiveByTenantIdAndSecurityPlatformIsNotNull(
-            TENANT_ID, "COLLECTOR_ID"))
+    when(collectorRepository.findAllActiveByTenantIdAndSecurityPlatformIsNotNull(TENANT_ID))
         .thenReturn(List.of(active));
 
     assertThat(service.securityPlatformCollectors(TENANT_ID)).containsExactly(active);

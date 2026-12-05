@@ -171,30 +171,36 @@ public class CollectorService extends AbstractConnectorService<Collector, Collec
   /**
    * Retrieves IDs of resources associated with a collector, using the full composite key.
    *
-   * <p>The lookup carries {@code tenantId} explicitly because it runs for one specific collector's
-   * tenant: {@code tenantId} is also reused below for the composite-PK {@code registered} check,
-   * which the automatic inspector scoping cannot substitute for.
+   * <p>A registered collector reads its connector instance through its relation ({@code
+   * collector_connector_instance}). A collector that has not registered yet (deployment pending)
+   * has no row to carry the relation, so its instance is found through the instance configuration
+   * that names it.
    *
    * @param collectorId collector identifier
    * @param tenantId tenant for the composite PK lookup
    * @return connector instance ID and catalog connector ID if available, null values if not found
    */
   public ConnectorIds getCollectorRelationsId(String collectorId, String tenantId) {
-    ConnectorInstanceConfigurationRepository.ConnectorIdsFromDatabase relatedIds =
-        connectorInstanceConfigurationRepository.findInstanceAndCatalogIdsByKeyValueAndTenantId(
-            ConnectorType.COLLECTOR.getIdKeyName(), collectorId, tenantId);
-    if (relatedIds != null) {
-      boolean registered =
-          collectorRepository.findById(ConnectorCompositeId.of(collectorId, tenantId)).isPresent();
+    Collector collector =
+        collectorRepository.findById(ConnectorCompositeId.of(collectorId, tenantId)).orElse(null);
+    if (collector == null) {
+      ConnectorInstanceConfigurationRepository.ConnectorIdsFromDatabase pendingIds =
+          connectorInstanceConfigurationRepository.findInstanceAndCatalogIdsByKeyValueAndTenantId(
+              ConnectorType.COLLECTOR.getIdKeyName(), collectorId, tenantId);
+      if (pendingIds == null) {
+        throw new ElementNotFoundException("Collector not found with id: " + collectorId);
+      }
       return catalogConnectorMapper.toConnectorIds(
-          relatedIds.getCatalogConnectorId(), relatedIds.getConnectorInstanceId(), registered);
+          pendingIds.getCatalogConnectorId(), pendingIds.getConnectorInstanceId(), false);
     }
 
-    Collector collector =
-        collectorRepository
-            .findById(ConnectorCompositeId.of(collectorId, tenantId))
-            .orElseThrow(
-                () -> new ElementNotFoundException("Collector not found with id: " + collectorId));
+    ConnectorInstanceConfigurationRepository.ConnectorIdsFromDatabase relatedIds =
+        collectorRepository.findConnectorInstanceIdsByCollectorIdAndTenantId(collectorId, tenantId);
+    if (relatedIds != null) {
+      return catalogConnectorMapper.toConnectorIds(
+          relatedIds.getCatalogConnectorId(), relatedIds.getConnectorInstanceId(), true);
+    }
+
     CatalogConnector catalogConnector =
         catalogConnectorService.findBySlug(collector.getType()).orElse(null);
     if (catalogConnector != null) {
@@ -206,8 +212,7 @@ public class CollectorService extends AbstractConnectorService<Collector, Collec
 
   /** Security-platform collectors of the tenant, minus those of a paused connector instance. */
   public List<Collector> securityPlatformCollectors(@NotNull String tenantId) {
-    return collectorRepository.findAllActiveByTenantIdAndSecurityPlatformIsNotNull(
-        tenantId, ConnectorType.COLLECTOR.getIdKeyName());
+    return collectorRepository.findAllActiveByTenantIdAndSecurityPlatformIsNotNull(tenantId);
   }
 
   public Collector updateCollectorState(Collector collectorToUpdate, ObjectNode newState) {
@@ -324,6 +329,14 @@ public class CollectorService extends AbstractConnectorService<Collector, Collec
     }
     if (securityPlatform != null) {
       collector.setSecurityPlatform(securityPlatform);
+    }
+    if (collector.getConnectorInstance() == null) {
+      // Deployed through the Integration Manager: link the collector to the instance it runs from,
+      // read once from the instance configuration that names it. The relation then serves every
+      // lookup, and is cleared by the database when the instance is deleted.
+      connectorInstanceService
+          .findPersistedByConnectorId(ConnectorType.COLLECTOR, id, tenantId)
+          .ifPresent(collector::setConnectorInstance);
     }
 
     // Suppress audit logging for heartbeat-only updates (no significant change)

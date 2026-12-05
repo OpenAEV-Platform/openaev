@@ -530,8 +530,7 @@ class ScopeSnapshotServiceTest {
       SecurityPlatform platform = securityPlatform("sp1", "CrowdStrike", LAUNCH_TIME);
       Collector collector = new Collector();
       collector.setSecurityPlatform(platform);
-      when(collectorRepository.findAllActiveByTenantIdAndSecurityPlatformIsNotNull(
-              eq("tenant-1"), anyString()))
+      when(collectorRepository.findAllActiveByTenantIdAndSecurityPlatformIsNotNull(eq("tenant-1")))
           .thenReturn(List.of(collector));
       when(assetService.asset("sp1")).thenReturn(platform);
 
@@ -563,8 +562,7 @@ class ScopeSnapshotServiceTest {
     void shouldFreezeLaunchPhotoAndDegradeMissingTarget() {
       when(assetService.asset("a1")).thenReturn(asset("a1", "Prod server"));
       when(assetService.asset("gone")).thenThrow(new ElementNotFoundException("gone"));
-      when(collectorRepository.findAllActiveByTenantIdAndSecurityPlatformIsNotNull(
-              anyString(), anyString()))
+      when(collectorRepository.findAllActiveByTenantIdAndSecurityPlatformIsNotNull(anyString()))
           .thenReturn(List.of());
 
       WorkflowScopeRule resolvable = assetRule("a1", null, null);
@@ -588,8 +586,7 @@ class ScopeSnapshotServiceTest {
       // Arrange: a rule copied for a launch has no tenant until the run is saved
       when(teamRepository.findByIdAndTenantId("t1", "tenant-1"))
           .thenReturn(Optional.of(team("t1", "It team")));
-      when(collectorRepository.findAllActiveByTenantIdAndSecurityPlatformIsNotNull(
-              anyString(), anyString()))
+      when(collectorRepository.findAllActiveByTenantIdAndSecurityPlatformIsNotNull(anyString()))
           .thenReturn(List.of());
       WorkflowScopeRule copied = teamRule("t1", null, null);
       copied.setTenant(null);
@@ -636,8 +633,7 @@ class ScopeSnapshotServiceTest {
                 lookedUpInsideTransaction.add(insideTransaction.get());
                 return asset("a1", "Prod server");
               });
-      when(collectorRepository.findAllActiveByTenantIdAndSecurityPlatformIsNotNull(
-              anyString(), anyString()))
+      when(collectorRepository.findAllActiveByTenantIdAndSecurityPlatformIsNotNull(anyString()))
           .thenReturn(List.of());
       WorkflowScopeRule rule = assetRule("a1", null, null);
       Workflow run = Workflow.builder().status(WorkflowStatus.RUN).build();
@@ -749,8 +745,7 @@ class ScopeSnapshotServiceTest {
     @Test
     @DisplayName("should freeze team and player photos with resolved names, never raw ids")
     void shouldFreezeAudiencePhotosWithResolvedNames() {
-      when(collectorRepository.findAllActiveByTenantIdAndSecurityPlatformIsNotNull(
-              anyString(), anyString()))
+      when(collectorRepository.findAllActiveByTenantIdAndSecurityPlatformIsNotNull(anyString()))
           .thenReturn(List.of());
       when(teamRepository.findByIdAndTenantId("t1", "tenant-1"))
           .thenReturn(Optional.of(team("t1", "It team")));
