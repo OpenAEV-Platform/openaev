@@ -397,6 +397,7 @@ public class InjectUtils {
     duplicatedInject.setTeams(injectOrigin.getTeams().stream().toList());
     duplicatedInject.setEnabled(injectOrigin.isEnabled());
     duplicatedInject.setDependsDuration(injectOrigin.getDependsDuration());
+    duplicatedInject.setExecutionThresholdMinutes(injectOrigin.getExecutionThresholdMinutes());
     if (injectOrigin.getDependsOn() != null) {
       duplicatedInject.setDependsOn(injectOrigin.getDependsOn().stream().toList());
     }

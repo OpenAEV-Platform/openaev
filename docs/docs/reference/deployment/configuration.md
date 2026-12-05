@@ -155,7 +155,19 @@ It is a [runtime setting](#runtime-settings) (key `inject_execution_threshold_mi
 - A change applies to the timeout of pending injects at the next run of the finalization job, without a restart. The built-in implant reads it when the OpenAEV injector is registered, at startup.
 - Raising it lets long agentless scans (for example a SYN scan of a large asset group) finish with their own status, at the cost of waiting longer for every agent-based inject whose Agents never report.
 - It does not replace `openaev.scheduling.inject-staleness-threshold`: the two are independent checks. The staleness threshold (default 4, minimum 1) bounds how late a time-based inject may *start*; the execution threshold bounds how long a *sent* inject may stay pending.
-- A per-inject override is tracked in a follow-up issue.
+- An inject can override it, and an injector contract can set a default for its injects (see below).
+
+###### Per-inject and per-contract overrides
+
+The threshold in force for an inject is, in order:
+
+1. the inject's own `inject_execution_threshold_minutes` (inject create and update API, 1 to 1440), when set;
+2. else its injector contract's `injector_contract_execution_threshold_minutes` (`contract_execution_threshold_minutes` on the contract create and update API, 1 to 1440), when set;
+3. else the platform value above.
+
+The finalization job compares each pending inject with its own value, and the `TIMEOUT` trace names the value applied. Use an override for an inject that legitimately runs long (a large scan) without raising the wait for every other inject. A simulation created from a scenario, and a duplicated inject, keep the override.
+
+The built-in OpenAEV implant timeout is set when the injector registers, from the platform value: an override does not change it. An implant stopped earlier than an inject's override reports its own result, which is stored.
 
 ##### Runtime settings
 
