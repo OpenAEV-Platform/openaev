@@ -4,6 +4,7 @@ import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.LogExecutionTime;
+import io.openaev.aop.RequirePreviewFeature;
 import io.openaev.api.graph.dto.GraphEdgeType;
 import io.openaev.api.graph.dto.GraphNodeType;
 import io.openaev.api.graph.dto.GraphOutput;
@@ -14,6 +15,7 @@ import io.openaev.database.model.Action;
 import io.openaev.database.model.ResourceType;
 import io.openaev.database.model.User;
 import io.openaev.rest.helper.RestBehavior;
+import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.PermissionService;
 import io.openaev.service.UserService;
 import io.openaev.utils.TxCtxScopeUtils;
@@ -38,6 +40,9 @@ import org.springframework.web.server.ResponseStatusException;
  * simulation / scenario graph. No endpoint returns the whole graph: a slice is one entity's ring, a
  * path between two entities, or the risk-first landing view, each capped.
  *
+ * <p>Feature flag: every endpoint answers a 404 while {@code EXPLORATION_GRAPH} is off (the
+ * default), see {@link GraphFeature}.
+ *
  * <p>Access: the endpoint capability is ASSET READ (the graph is an exploration of the exposure
  * surface); every simulation, scenario and inject node is then kept only when the caller can read
  * it, and every finding node only when the caller reads findings, evaluated in the tenant scope of
@@ -45,6 +50,7 @@ import org.springframework.web.server.ResponseStatusException;
  * predicate in every read of {@link GraphExplorationService} plus the {@link TxCtx} scope.
  */
 @RestController
+@RequirePreviewFeature(PreviewFeature.EXPLORATION_GRAPH)
 @RequiredArgsConstructor
 @RequestMapping(GraphExplorationApi.GRAPH_URI)
 @Tag(name = "Exploration graph", description = "Lazy slices of the exposure graph of a tenant")

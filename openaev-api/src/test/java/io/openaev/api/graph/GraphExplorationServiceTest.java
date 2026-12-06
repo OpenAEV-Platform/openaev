@@ -72,7 +72,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Transactional
 @WithMockUser(isAdmin = true)
-@TestPropertySource(properties = "openaev.enabled-dev-features=MARKING")
+@TestPropertySource(properties = "openaev.enabled-dev-features=MARKING,EXPLORATION_GRAPH")
 @DisplayName("Exploration graph: relations, landing view, path and gate over a real seed")
 class GraphExplorationServiceTest extends IntegrationTest {
 

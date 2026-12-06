@@ -5,6 +5,7 @@ import static io.openaev.api.asset.AssetOptionsApi.TENANT_ASSET_URI;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.LogExecutionTime;
+import io.openaev.aop.RequirePreviewFeature;
 import io.openaev.api.asset.dto.AssetLinkInput;
 import io.openaev.api.asset.dto.AssetLinkOutput;
 import io.openaev.context.TxCtx;
@@ -12,6 +13,7 @@ import io.openaev.database.model.Action;
 import io.openaev.database.model.AssetLinkType;
 import io.openaev.database.model.ResourceType;
 import io.openaev.rest.helper.RestBehavior;
+import io.openaev.rest.settings.PreviewFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
@@ -32,9 +34,11 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * Links between assets of any category (#9447), on {@code /api/assets} like the markings: an
  * identity asset logged on to an endpoint, a service running on a host. The graph draws them as
- * {@code LINKED_TO} edges.
+ * {@code LINKED_TO} edges. Part of the exploration graph preview feature: a 404 while {@code
+ * EXPLORATION_GRAPH} is off (the default).
  */
 @RestController
+@RequirePreviewFeature(PreviewFeature.EXPLORATION_GRAPH)
 @RequiredArgsConstructor
 @Tag(name = "Asset links", description = "Link an asset to other assets of the same tenant.")
 public class AssetLinkApi extends RestBehavior {

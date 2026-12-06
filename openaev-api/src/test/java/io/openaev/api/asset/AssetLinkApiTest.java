@@ -36,7 +36,7 @@ import org.springframework.transaction.annotation.Transactional;
 /** {@code /api/assets/{id}/links} (#9447): typed links between two assets of one tenant. */
 @Transactional
 @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
-@TestPropertySource(properties = "openaev.enabled-dev-features=MARKING")
+@TestPropertySource(properties = "openaev.enabled-dev-features=MARKING,EXPLORATION_GRAPH")
 @DisplayName("Asset links API")
 class AssetLinkApiTest extends IntegrationTest {
 
