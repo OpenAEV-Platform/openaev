@@ -114,11 +114,13 @@ When creating or updating a role, capabilities you do not hold are shown in grey
 
 ![Locked capabilities in a role](assets/capability-lock-role.png)
 
-A locked capability that the role **already carries** stays removable: you can narrow an existing role even where you could not have created it. What you cannot do is add such a capability back. If a restricted capability is still selected when you save, the form refuses and lists the capabilities to remove.
+In a tenant, a locked capability can be neither added to a role nor removed from it. If a role carries a capability you do not hold, you cannot update the role, and you cannot delete it. If a restricted capability is selected when you save, the form refuses and lists the capabilities concerned.
 
-!!! warning "Narrowing is possible, widening is not"
+On the platform screens, a locked capability that the role **already carries** stays removable: you can narrow an existing role even where you are not allowed to create it. What you cannot do is add such a capability back.
 
-    Removing a capability you do not hold is allowed, and it is a one-way door: once removed and saved, you will not be able to put it back.
+!!! warning "Platform roles: narrowing is possible, widening is not"
+
+    On the platform screens, removing a capability you do not hold is allowed, and it is a one-way door: once removed and saved, you will not be able to put it back.
 
 ### In a group's roles
 
@@ -126,7 +128,7 @@ The same rule applies when attaching roles to a group. A role carrying at least 
 
 ![Locked roles in a group](assets/capability-lock-group-roles.png)
 
-Here too, a restricted role already attached to the group can be detached, but not re-attached.
+In a tenant, a group whose roles carry a capability you do not hold cannot have those roles attached or detached, and you cannot delete the group. On the platform screens, a restricted role already attached to the group can be detached, but not re-attached.
 
 ### In a group's members
 
