@@ -10,7 +10,7 @@ import { useFormatter } from '../../../../../../../components/i18n';
 import Loader from '../../../../../../../components/Loader';
 import { type InjectExpectationOutput, type Series } from '../../../../../../../utils/api-types';
 import type { GroupOption } from '../../../../../../../utils/Option';
-import { isFeatureEnabled } from '../../../../../../../utils/utils';
+import { useIsFeatureEnabled } from '../../../../../../../utils/utils';
 import { CustomDashboardContext } from '../../../CustomDashboardContext';
 import { extractGroupOptionsFromCustomDashboardParameters, getSeries, updateSimulationFilterOnSeries } from '../../WidgetUtils';
 
@@ -63,7 +63,7 @@ const WidgetSecurityCoverageSeriesSelection: FunctionComponent<Props> = ({ value
   const { classes } = useStyles();
   const theme = useTheme();
   const { customDashboard } = useContext(CustomDashboardContext);
-  const isLoggingEnabled = isFeatureEnabled('LOGGING_EXPECTATION');
+  const isLoggingEnabled = useIsFeatureEnabled('LOGGING_EXPECTATION');
   // Logging is offered only while its preview feature is on.
   const visiblePerspectives = perspectives.filter(perspective => isLoggingEnabled || perspective.type !== 'LOGGING');
 

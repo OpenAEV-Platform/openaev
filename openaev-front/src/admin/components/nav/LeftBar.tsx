@@ -7,7 +7,7 @@ import useAuth from '../../../utils/hooks/useAuth';
 import useExplorationGraph from '../../../utils/hooks/useExplorationGraph';
 import { useAbility } from '../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../utils/permissions/types';
-import { isFeatureEnabled } from '../../../utils/utils';
+import { useIsFeatureEnabled } from '../../../utils/utils';
 import { GETTING_STARTED_URI } from '../getting_started/GettingStartedRoutes';
 import useAnalyticsTabs, { analyticsEntryPath, REPORTING_BASE_URL } from '../workspaces/useAnalyticsTabs';
 import { ASSESSMENT_ACCESS_CHECKS } from './config/assessment.config';
@@ -22,7 +22,8 @@ const LeftBar = () => {
   // tenant). Passing no headerElement in the single-tenant case keeps the menu
   // clean and avoids an orphan divider above the first entry (Home).
   const hasTenantSwitcher = (userTenants ?? []).length > 1;
-  const isCredentialAssetEnabled = isFeatureEnabled('CREDENTIAL_ASSET');
+  const isCredentialAssetEnabled = useIsFeatureEnabled('CREDENTIAL_ASSET');
+  const isMarkingEnabled = useIsFeatureEnabled('MARKING');
   const analyticsTabs = useAnalyticsTabs();
   // The exploration graph preview feature (off by default) brings the Graph entry and folds
   // Dashboards and Reporting into one entry; off, the menu is the one shipped before it.
@@ -213,7 +214,7 @@ const LeftBar = () => {
       ],
     },
   ];
-  const settingsItems = settingsEntries(ability);
+  const settingsItems = settingsEntries(ability, isMarkingEnabled);
   entries.push(
     // Always visible: "Settings" hides itself when the user lacks the right.
     {

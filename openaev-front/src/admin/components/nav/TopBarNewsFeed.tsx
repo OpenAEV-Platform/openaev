@@ -3,7 +3,7 @@ import { CampaignOutlined } from '@mui/icons-material';
 import { useLocation } from 'react-router';
 
 import { useFormatter } from '../../../components/i18n';
-import { isFeatureEnabled } from '../../../utils/utils';
+import { useIsFeatureEnabled } from '../../../utils/utils';
 import TopBarIconLink from './TopBarIconLink';
 import useNewsFeedUnreadCount from './useNewsFeedUnreadCount';
 
@@ -14,7 +14,7 @@ import useNewsFeedUnreadCount from './useNewsFeedUnreadCount';
 const TopBarNewsFeed = () => {
   const { t } = useFormatter();
   const location = useLocation();
-  const enabled = isFeatureEnabled('XTM_HUB_NEWS_FEED');
+  const enabled = useIsFeatureEnabled('XTM_HUB_NEWS_FEED');
   const unreadCount = useNewsFeedUnreadCount();
 
   if (!enabled) {

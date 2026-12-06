@@ -50,7 +50,7 @@ import useEnterpriseEdition from '../../../../utils/hooks/useEnterpriseEdition';
 import { useAbility } from '../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../utils/permissions/types';
 import { ascendBy } from '../../../../utils/Sorting';
-import { isEmptyField, isFeatureEnabled } from '../../../../utils/utils';
+import { isEmptyField, useIsFeatureEnabled } from '../../../../utils/utils';
 import isXtmOneAvailable from '../../ariane/xtmOneAvailability';
 import AutonomousOutcome from '../../autonomous/AutonomousOutcome';
 import { isAutonomousRunActive } from '../../autonomous/autonomousStatus';
@@ -82,10 +82,10 @@ const Scenario = ({ setOpenInstantiateSimulationAndStart, autonomousRun = null, 
 }) => {
   const theme = useTheme();
   const { t } = useFormatter();
-  const isLoggingEnabled = isFeatureEnabled('LOGGING_EXPECTATION');
+  const isLoggingEnabled = useIsFeatureEnabled('LOGGING_EXPECTATION');
   // The live OpenCTI threat card belongs to the exploration graph preview feature (off by default);
   // off, the threat link is the external-URL button shipped before it.
-  const isExplorationGraphEnabled = isFeatureEnabled('EXPLORATION_GRAPH');
+  const isExplorationGraphEnabled = useIsFeatureEnabled('EXPLORATION_GRAPH');
   const { scenarioId } = useParams() as { scenarioId: ScenarioType['scenario_id'] };
   const ability = useAbility();
   const dispatch = useAppDispatch();

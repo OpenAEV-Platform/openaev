@@ -8,8 +8,8 @@ import { EMBLEM_FOUND_XTM_ONE, EMBLEM_MUTED } from '../../../components/xtm/XtmE
 import XtmOnePivot, { XTM_ONE_PRODUCT, XtmOneMatchPreview, XtmOnePivotView } from '../../../components/xtm/XtmOnePivot';
 
 const can = vi.fn();
-const useCounterpartMock = vi.fn();
-vi.mock('../../../components/xtm/useCounterpart', () => ({ default: (...args: unknown[]) => useCounterpartMock(...args) }));
+const mockUseCounterpart = vi.fn();
+vi.mock('../../../components/xtm/useCounterpart', () => ({ default: (...args: unknown[]) => mockUseCounterpart(...args) }));
 vi.mock('../../../components/i18n', () => ({
   useFormatter: () => ({
     t: (s: string) => s,
@@ -157,9 +157,9 @@ describe('XtmOnePivot', () => {
   afterEach(cleanup);
 
   it('given an asset should look it up in the XTM One product, with no feature flag', () => {
-    useCounterpartMock.mockReturnValue(MATCH);
+    mockUseCounterpart.mockReturnValue(MATCH);
     renderView(<XtmOnePivot kind="assets" objectKey="web-02" />);
-    expect(useCounterpartMock).toHaveBeenCalledWith('assets', 'web-02', XTM_ONE_PRODUCT);
+    expect(mockUseCounterpart).toHaveBeenCalledWith('assets', 'web-02', XTM_ONE_PRODUCT);
     expect(screen.getByTestId('xtm-one-pivot-found')).toBeTruthy();
   });
 });

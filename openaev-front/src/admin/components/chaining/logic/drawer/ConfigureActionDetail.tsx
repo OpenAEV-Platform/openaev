@@ -14,7 +14,7 @@ import TextFieldController from '../../../../../components/fields/TextFieldContr
 import { useFormatter } from '../../../../../components/i18n';
 import type { ScopeAssetOutput, ScopeTeamOutput, TeamOutput, ThreatArsenalAction } from '../../../../../utils/api-types';
 import type { ContractElement, ContractType, EnhancedContractElement } from '../../../../../utils/api-types-custom';
-import { isFeatureEnabled } from '../../../../../utils/utils';
+import { useIsFeatureEnabled } from '../../../../../utils/utils';
 import { zodImplement } from '../../../../../utils/Zod';
 import InjectExpectations from '../../../common/injects/expectations/InjectExpectations';
 import InjectDocumentsList from '../../../common/injects/form/documents/InjectDocumentsList';
@@ -126,7 +126,7 @@ const ConfigureActionDetail: FunctionComponent<ConfigureActionDetailProps> = ({
   onSave,
 }) => {
   const { t, tPick } = useFormatter();
-  const isLoggingEnabled = isFeatureEnabled('LOGGING_EXPECTATION');
+  const isLoggingEnabled = useIsFeatureEnabled('LOGGING_EXPECTATION');
 
   const isPayload = !!action?.action_payload;
 
