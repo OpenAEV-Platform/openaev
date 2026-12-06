@@ -23,6 +23,7 @@ import io.openaev.service.stream.StreamClearanceService;
 import io.openaev.service.stream.StreamVisibility;
 import io.openaev.service.stream.StreamVisibilityService;
 import io.openaev.service.utils.BulkOperationMonitor;
+import jakarta.annotation.PostConstruct;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -35,17 +36,21 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.hibernate.Hibernate;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.event.EventListener;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionalEventListener;
+import reactor.core.publisher.BufferOverflowStrategy;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.FluxSink;
+import reactor.core.publisher.Sinks;
 
 @Service
 @Slf4j
@@ -55,6 +60,7 @@ public class StreamService {
   public static final String EVENT_TYPE_PING = "ping";
   public static final String EVENT_TYPE_BULK_OPERATION = "bulk-operation";
   public static final String EVENT_TYPE_ATTACK_PATH_VERSION = "attack-path-version";
+  public static final int DEFAULT_BUFFER_SIZE = 1000;
   public static final String X_ACCEL_BUFFERING = "X-Accel-Buffering";
 
   /**
@@ -101,6 +107,21 @@ public class StreamService {
 
   // Built on the first user event: the stream's own mapper is untouched, REST keeps its output.
   private volatile ObjectMapper userStreamMapper;
+
+  // About this many events queued for one stream before it is closed (the reactive operators in
+  // front of the queue hold a few hundred more): the front reloads from scratch beyond as many
+  // pending events, so a client that far behind reconnects anyway.
+  @Value("${openaev.stream.buffer-size:" + DEFAULT_BUFFER_SIZE + "}")
+  private int bufferSize = DEFAULT_BUFFER_SIZE;
+
+  /** Refuses to start with a buffer size below 1, which no stream can open with. */
+  @PostConstruct
+  public void validateBufferSize() {
+    if (bufferSize < 1) {
+      throw new IllegalStateException(
+          "openaev.stream.buffer-size must be at least 1, got " + bufferSize);
+    }
+  }
 
   private Instant lastUpdate = Instant.now();
 
@@ -732,6 +753,37 @@ public class StreamService {
    * @param tenantId the tenant whose events the consumer receives, and in which its rights are read
    */
   public Flux<Object> makeDataFlux(String sessionId, String tenantId) {
+    String principalId = currentUser().getId();
+    // The state of an overflow belongs to one subscription.
+    return Flux.defer(
+        () -> {
+          AtomicBoolean overflowed = new AtomicBoolean();
+          Sinks.One<Boolean> closeNow = Sinks.one();
+          // The queue of a subscriber that requests nothing is bounded. Beyond the bound the stream
+          // ends normally: the source is cancelled and frees its registry entry, and the client
+          // reconnects and reloads, as it does when the per-session cap closes a stream. Below the
+          // bound every event is delivered.
+          return createDataFlux(sessionId, tenantId)
+              .onBackpressureBuffer(
+                  bufferSize,
+                  dropped -> {
+                    overflowed.set(true);
+                    closeNow.tryEmitValue(Boolean.TRUE);
+                    log.warn(
+                        "Stream closed: more than {} events queued for user {} on tenant {}",
+                        bufferSize,
+                        principalId,
+                        tenantId);
+                  },
+                  BufferOverflowStrategy.ERROR)
+              .onErrorResume(error -> overflowed.get(), error -> Flux.empty())
+              // A subscriber that requests nothing receives no queued event, so the end is
+              // signalled here at once, not after the queue drains.
+              .takeUntilOther(closeNow.asMono());
+        });
+  }
+
+  private Flux<Object> createDataFlux(String sessionId, String tenantId) {
     Objects.requireNonNull(tenantId, "tenantId must not be null");
     return Flux.create(
         fluxSinkConsumer -> {

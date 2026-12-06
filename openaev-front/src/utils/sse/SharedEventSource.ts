@@ -59,6 +59,8 @@ export interface StreamConnection {
   onerror: ((event: Event) => void) | null;
   addEventListener(type: string, listener: Listener): void;
   close(): void;
+  /** False for a tab that follows the stream of another tab. A plain EventSource has no such method. */
+  isLeader?(): boolean;
 }
 
 /** Leadership of one stream among the tabs of a browser: at most one tab leads at a time. */
@@ -357,6 +359,10 @@ export class SharedEventSource implements StreamConnection {
         types: [type],
       });
     }
+  }
+
+  isLeader(): boolean {
+    return this.source !== undefined || this.ownSource !== undefined;
   }
 
   close(): void {
