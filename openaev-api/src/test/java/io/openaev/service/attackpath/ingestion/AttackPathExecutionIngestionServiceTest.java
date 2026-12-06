@@ -778,6 +778,54 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
   }
 
   @Test
+  @DisplayName(
+      "Injector inject without target_selector, or manual without targets, has no row and no index")
+  void given_injectorContentWithoutTargetFields_should_resolveNoRowAndNoIndex() {
+    // Arrange: a domain discovery takes a seed domain (no target_selector), and a manual contract
+    // may name its field "hostname" instead of "targets"; both used to fail the step update.
+    Tenant tenant = tenantRepository.save(TenantFixture.getTenant("ap-no-target-fields"));
+    Exercise exercise = new Exercise();
+    exercise.setId("SIM-NO-TARGET-FIELDS");
+
+    Injector injector = new Injector();
+    injector.setId("injector-censys");
+    injector.setType("openaev_censys");
+    injector.setName("Censys");
+
+    InjectorContract contract = contractOf(tenant);
+    contract.setNeedsExecutor(false);
+
+    Step stepTemplate = StepFixture.getDefaultStepTemplate();
+    stepTemplate.setId("tmpl-no-target-fields");
+    Step step = StepFixture.getDefaultStepTemplate();
+    step.setId("step-no-target-fields");
+    step.setStepTemplate(stepTemplate);
+
+    com.fasterxml.jackson.databind.node.ObjectNode seedOnly =
+        com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+    seedOnly.put("domain", "example.com");
+    com.fasterxml.jackson.databind.node.ObjectNode manualHostname =
+        com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+    manualHostname.put("target_selector", "manual");
+    manualHostname.put("hostname", "example.com");
+
+    for (com.fasterxml.jackson.databind.node.ObjectNode content :
+        List.of(seedOnly, manualHostname)) {
+      Inject inject = InjectFixture.getDefaultInject();
+      inject.setId("inject-discovery");
+      inject.setExercise(exercise);
+      inject.setTenant(tenant);
+      inject.setInjectorContract(contract);
+      inject.setInjector(injector);
+      inject.setContent(content);
+
+      // Act + Assert
+      assertThat(ingestionService.getAttackPathExecution(inject, step, null)).isEmpty();
+      assertThat(ingestionService.getExecutionIndex(inject, null)).isNull();
+    }
+  }
+
+  @Test
   @DisplayName("getAttackPathExecution returns empty when injector contract is missing")
   void getAttackPathExecutionReturnsEmptyWithoutInjectorContract() {
     // Arrange
