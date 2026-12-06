@@ -49,6 +49,13 @@ public interface ScenarioRepository
 
   // -- ONE SCENARIO --
 
+  /** Whether the user is in a team of the scenario, as {@code Scenario#getUsers()} derives it. */
+  @Query(
+      "SELECT COUNT(stu) > 0 FROM ScenarioTeamUser stu"
+          + " WHERE stu.scenario.id = :scenarioId AND stu.user.id = :userId")
+  boolean isPlayerOfScenario(
+      @Param("scenarioId") String scenarioId, @Param("userId") String userId);
+
   @Query("SELECT s.name FROM Scenario s WHERE s.id = :scenarioId")
   Optional<String> findNameById(@Param("scenarioId") String scenarioId);
 
