@@ -1745,7 +1745,8 @@ export interface AutonomousInputMapping {
     | "username"
     | "value"
     | "vulnerability_name"
-    | "vulnerability_status";
+    | "vulnerability_status"
+    | "weakness_name";
   /** Where to read the value from: GLOBAL (workflow-wide finding pool, the default and usual choice), LOCAL (this step's own matched values), or DEFAULT (static). */
   mapping_type?: "DEFAULT" | "LOCAL" | "GLOBAL";
 }
@@ -2043,7 +2044,8 @@ export interface AutonomousTriggerFilter {
     | "username"
     | "value"
     | "vulnerability_name"
-    | "vulnerability_status";
+    | "vulnerability_status"
+    | "weakness_name";
   /** Comparison: EQ, NEQ, IS_NULL, IS_NOT_NULL, GT, GTE, LT, LTE, IN, NIN. Defaults to IS_NOT_NULL (fire as soon as the finding carries this key_type at all). */
   operator?:
     | "AND"
@@ -3237,6 +3239,7 @@ export interface ConditionCreateInput {
     | "value"
     | "vulnerability_name"
     | "vulnerability_status"
+    | "weakness_name"
   )[];
   /** Mapping type: DEFAULT, LOCAL, or GLOBAL. Required when condition type is MAPPER, must be null otherwise. */
   condition_mapping_type?: "DEFAULT" | "LOCAL" | "GLOBAL";
@@ -3309,6 +3312,7 @@ export interface ConditionOutput {
     | "value"
     | "vulnerability_name"
     | "vulnerability_status"
+    | "weakness_name"
   )[];
   condition_mapping_type?: "DEFAULT" | "LOCAL" | "GLOBAL";
   condition_parent_id?: string;
@@ -3503,6 +3507,7 @@ export interface ContractOutputElement {
     | "delegation"
     | "sid"
     | "vulnerability"
+    | "weakness"
     | "account_with_password_not_required"
     | "asreproastable_account"
     | "kerberoastable_account"
@@ -3560,6 +3565,7 @@ export interface ContractOutputElementInput {
     | "delegation"
     | "sid"
     | "vulnerability"
+    | "weakness"
     | "account_with_password_not_required"
     | "asreproastable_account"
     | "kerberoastable_account"
@@ -3615,6 +3621,7 @@ export interface ContractOutputElementSimple {
     | "delegation"
     | "sid"
     | "vulnerability"
+    | "weakness"
     | "account_with_password_not_required"
     | "asreproastable_account"
     | "kerberoastable_account"
@@ -6660,6 +6667,7 @@ export interface FindingOutput {
     | "delegation"
     | "sid"
     | "vulnerability"
+    | "weakness"
     | "account_with_password_not_required"
     | "asreproastable_account"
     | "kerberoastable_account"
@@ -6808,6 +6816,7 @@ export interface FindingSimple {
     | "delegation"
     | "sid"
     | "vulnerability"
+    | "weakness"
     | "account_with_password_not_required"
     | "asreproastable_account"
     | "kerberoastable_account"
@@ -6881,6 +6890,7 @@ export interface FindingSummaryOutput {
     | "delegation"
     | "sid"
     | "vulnerability"
+    | "weakness"
     | "account_with_password_not_required"
     | "asreproastable_account"
     | "kerberoastable_account"
@@ -8189,6 +8199,7 @@ export interface InjectorContract {
     | "delegation"
     | "sid"
     | "vulnerability"
+    | "weakness"
     | "account_with_password_not_required"
     | "asreproastable_account"
     | "kerberoastable_account"
@@ -9036,6 +9047,7 @@ export interface MapperConditionOutput {
     | "value"
     | "vulnerability_name"
     | "vulnerability_status"
+    | "weakness_name"
   )[];
   condition_mapping_type?: "DEFAULT" | "LOCAL" | "GLOBAL";
   condition_value?: string;
@@ -10848,7 +10860,8 @@ export interface PayloadArgument {
     | "username"
     | "value"
     | "vulnerability_name"
-    | "vulnerability_status";
+    | "vulnerability_status"
+    | "weakness_name";
 }
 
 export interface PayloadCommandBlock {
@@ -11827,7 +11840,8 @@ export interface PrimitiveTypeDescriptorOutput {
     | "username"
     | "value"
     | "vulnerability_name"
-    | "vulnerability_status";
+    | "vulnerability_status"
+    | "weakness_name";
   /** What the user can do with values of this type. */
   primitive_type_capabilities?: PrimitiveTypeCapabilitiesOutput;
   /** How a value of this type is validated. */
@@ -13015,7 +13029,8 @@ export interface ScopeVariable {
     | "username"
     | "value"
     | "vulnerability_name"
-    | "vulnerability_status";
+    | "vulnerability_status"
+    | "weakness_name";
   /** @format date-time */
   scope_variable_updated_at?: string;
   scope_variable_value?: string;
@@ -13070,7 +13085,8 @@ export interface ScopeVariableInput {
     | "username"
     | "value"
     | "vulnerability_name"
-    | "vulnerability_status";
+    | "vulnerability_status"
+    | "weakness_name";
   /**
    * Value of the variable.
    * @minLength 1
@@ -13123,7 +13139,8 @@ export interface ScopeVariableOutput {
     | "username"
     | "value"
     | "vulnerability_name"
-    | "vulnerability_status";
+    | "vulnerability_status"
+    | "weakness_name";
   /** Value of the variable. */
   scope_variable_value?: string;
 }
@@ -13803,6 +13820,7 @@ export interface Step {
     | "value"
     | "vulnerability_name"
     | "vulnerability_status"
+    | "weakness_name"
   )[];
   step_conditions?: Condition[];
   /**
@@ -13883,6 +13901,7 @@ export interface StepOutput {
     | "value"
     | "vulnerability_name"
     | "vulnerability_status"
+    | "weakness_name"
   )[];
   /** @format date-time */
   step_created_at?: string;
@@ -14637,6 +14656,7 @@ export interface ThreatArsenalActionFullOutput {
     | "delegation"
     | "sid"
     | "vulnerability"
+    | "weakness"
     | "account_with_password_not_required"
     | "asreproastable_account"
     | "kerberoastable_account"

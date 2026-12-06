@@ -207,6 +207,14 @@ class FindingValueNormalizerTest {
     }
 
     @Test
+    @DisplayName("given a weakness written in another case, should stay the same identity")
+    void given_aWeaknessWrittenInAnotherCase_should_stayTheSameIdentity() {
+      // -- ACT & ASSERT --
+      assertThat(hash(ContractOutputType.Weakness, " Certificate signed with SHA-1 "))
+          .isEqualTo(hash(ContractOutputType.Weakness, "certificate signed with sha-1"));
+    }
+
+    @Test
     @DisplayName("given a vulnerability whose status changed, should stay the same identity")
     void given_aVulnerabilityWhoseStatusChanged_should_stayTheSameIdentity() {
       // -- ACT & ASSERT --
