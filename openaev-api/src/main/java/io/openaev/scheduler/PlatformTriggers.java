@@ -5,6 +5,7 @@ import static io.openaev.scheduler.jobs.AssetFreshnessJob.ASSET_FRESHNESS_TRIGGE
 import static io.openaev.scheduler.jobs.CredentialConnectivityCheckJob.CREDENTIAL_CONNECTIVITY_CHECK_TRIGGER;
 import static io.openaev.scheduler.jobs.EngineDeletionReplayJob.ENGINE_DELETION_REPLAY_TRIGGER;
 import static io.openaev.scheduler.jobs.ExecutionTraceRetentionJob.EXECUTION_TRACE_RETENTION_TRIGGER;
+import static io.openaev.scheduler.jobs.LabRunJob.LAB_RUN_TRIGGER;
 import static io.openaev.scheduler.jobs.TenantPurgeJob.TENANT_PURGE_TRIGGER;
 import static io.openaev.scheduler.jobs.UrlAccessTokenPurgeJob.URL_ACCESS_TOKEN_PURGE_TRIGGER;
 import static io.openaev.scheduler.jobs.notification.NotificationDigestJob.NOTIFICATION_DIGEST_TRIGGER;
@@ -318,6 +319,18 @@ public class PlatformTriggers {
         .forJob(this.platformJobs.engineDeletionReplayJobDetail())
         .withIdentity(ENGINE_DELETION_REPLAY_TRIGGER)
         .withSchedule(every60Seconds.withMisfireHandlingInstructionNextWithRemainingCount())
+        .build();
+  }
+
+  @Bean
+  @Profile("!test")
+  public Trigger labRunTrigger() {
+    SimpleScheduleBuilder every30Seconds =
+        simpleSchedule().withIntervalInSeconds(30).repeatForever();
+    return newTrigger()
+        .forJob(this.platformJobs.labRunJobDetail())
+        .withIdentity(LAB_RUN_TRIGGER)
+        .withSchedule(every30Seconds)
         .build();
   }
 }

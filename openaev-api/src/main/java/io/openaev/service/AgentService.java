@@ -1,6 +1,7 @@
 package io.openaev.service;
 
 import io.openaev.database.model.Agent;
+import io.openaev.database.model.AgentStatus;
 import io.openaev.database.model.Asset;
 import io.openaev.database.repository.AgentRepository;
 import io.openaev.database.repository.AssetRepository;
@@ -9,6 +10,7 @@ import jakarta.persistence.PersistenceContext;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -85,6 +87,18 @@ public class AgentService {
 
   public Agent createOrUpdateAgent(@NotNull final Agent agent) {
     return this.agentRepository.save(agent);
+  }
+
+  /**
+   * Sets the agents of these assets {@code INACTIVE} at once, for machines known to be gone: no
+   * heartbeat will come, and waiting an hour for the inactivity monitor would leave them active.
+   */
+  @Transactional
+  public void deactivateAgentsOfAssets(
+      @NotBlank final String tenantId, @NotNull final Collection<String> assetIds) {
+    List<Agent> agents = agentRepository.findByTenantIdAndAssetIdIn(tenantId, assetIds);
+    agents.forEach(agent -> agent.setStatus(AgentStatus.INACTIVE));
+    agentRepository.saveAll(agents);
   }
 
   @Transactional

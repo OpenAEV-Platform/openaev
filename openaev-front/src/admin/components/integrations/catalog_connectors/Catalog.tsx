@@ -7,6 +7,7 @@ import DeployButton from '../common/DeployButton';
 import CreateConnectorInstanceDrawer from '../connector_instance/CreateConnectorInstanceDrawer';
 import { type ConnectorItem, fromCatalogConnector } from './catalog-facets';
 import ConnectorMarketplace from './ConnectorMarketplace';
+import { isLabConnector, LAB_CONNECTORS } from './lab-connectors';
 
 interface Props {
   catalogConnectors: CatalogConnectorOutput[];
@@ -28,7 +29,17 @@ const Catalog = ({ catalogConnectors, isXtmComposerUp }: Props) => {
     [catalogConnectors, isCredentialAssetEnabled],
   );
 
-  const items = useMemo(() => visibleCatalogConnectors.map(fromCatalogConnector), [visibleCatalogConnectors]);
+  const items = useMemo(
+    () => [
+      ...visibleCatalogConnectors.map(fromCatalogConnector),
+      // Mockup connectors: no detail page behind them.
+      ...LAB_CONNECTORS.map(connector => ({
+        ...fromCatalogConnector(connector),
+        detailUrl: undefined,
+      })),
+    ],
+    [visibleCatalogConnectors],
+  );
   const connectorsById = useMemo(
     () => new Map(visibleCatalogConnectors.map(connector => [connector.catalog_connector_id, connector])),
     [visibleCatalogConnectors],
@@ -40,6 +51,8 @@ const Catalog = ({ catalogConnectors, isXtmComposerUp }: Props) => {
   const onDeployBtnClick = (e: SyntheticEvent, item: ConnectorItem) => {
     e.preventDefault();
     e.stopPropagation();
+    // A mockup connector has nothing to deploy yet.
+    if (isLabConnector(item.id)) return;
     setSelectedConnector(connectorsById.get(item.id));
     setOpenCreateConnectorInstanceDrawer(true);
   };

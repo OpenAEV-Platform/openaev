@@ -8679,6 +8679,131 @@ export interface KillChainPhaseUpsertInput {
   kill_chain_phases: KillChainPhaseCreateInput[];
 }
 
+export interface LabDisposableOutput {
+  /** @format int32 */
+  lab_disposable_max_vms?: number;
+  /** One VM each: the payload's platforms the lab provider runs */
+  lab_disposable_platforms: (
+    | "Linux"
+    | "Windows"
+    | "MacOS"
+    | "Android"
+    | "iOS"
+    | "Container"
+    | "Service"
+    | "Generic"
+    | "Internal"
+    | "Unknown"
+  )[];
+  /** @format int32 */
+  lab_disposable_running_vms?: number;
+  /** Why the platform's machine cannot create VMs; null when it can */
+  lab_disposable_unavailable_reason?: string;
+}
+
+export interface LabRunCreateInput {
+  /** The lab VMs picked, for LAB_VMS only */
+  lab_asset_ids?: string[];
+  lab_run_mode: "REAL_ASSETS" | "LAB_VMS" | "DISPOSABLE_VMS";
+  /** Deletes the atomic testing once copied, as a relaunch does */
+  lab_run_relaunch?: boolean;
+}
+
+export interface LabRunOutput {
+  /** Why the run failed, when it did */
+  lab_run_error?: string;
+  /** @minLength 1 */
+  lab_run_id: string;
+  /**
+   * The copy of the atomic testing the run executes
+   * @minLength 1
+   */
+  lab_run_inject: string;
+  lab_run_mode: "REAL_ASSETS" | "LAB_VMS" | "DISPOSABLE_VMS";
+  lab_run_status:
+    | "CREATING"
+    | "INSTALLING"
+    | "WAITING_AGENTS"
+    | "RUNNING"
+    | "DESTROYING"
+    | "DONE"
+    | "FAILED";
+  lab_run_vms: string[];
+}
+
+export interface LabVmInstallInput {
+  /**
+   * The description of the endpoint
+   * @minLength 0
+   * @maxLength 2000
+   */
+  lab_vm_description?: string;
+  /**
+   * What the endpoint of the VM is called
+   * @minLength 0
+   * @maxLength 255
+   */
+  lab_vm_name: string;
+  /**
+   * The provider the person picked, a label: the VM always runs on the lab provider
+   * @minLength 0
+   * @maxLength 50
+   */
+  lab_vm_provider: string;
+  /** Tags of the endpoint, next to lab */
+  lab_vm_tag_ids: string[];
+  /**
+   * The image of the VM marketplace the VM stands for
+   * @minLength 0
+   * @maxLength 255
+   */
+  lab_vm_template: string;
+}
+
+export interface LabVmInstallOutput {
+  /** The endpoint of the VM, once its agent has registered */
+  lab_vm_install_endpoint_id?: string;
+  /** Why the installation failed */
+  lab_vm_install_error?: string;
+  /**
+   * The VM name, its hostname once the agent has registered
+   * @minLength 1
+   */
+  lab_vm_install_name: string;
+  lab_vm_install_status:
+    | "CREATING"
+    | "INSTALLING"
+    | "WAITING_AGENT"
+    | "READY"
+    | "FAILED";
+}
+
+export interface LabVmOutput {
+  lab_vm_arch?: "x86_64" | "arm64" | "Unknown";
+  /** @minLength 1 */
+  lab_vm_asset_id: string;
+  /** Used by an open lab run: a lab VM runs one test at a time */
+  lab_vm_busy?: boolean;
+  /** @minLength 1 */
+  lab_vm_name: string;
+  lab_vm_platform:
+    | "Linux"
+    | "Windows"
+    | "MacOS"
+    | "Android"
+    | "iOS"
+    | "Container"
+    | "Service"
+    | "Generic"
+    | "Internal"
+    | "Unknown";
+}
+
+export interface LabVmsOutput {
+  lab_disposable: LabDisposableOutput;
+  lab_vms: LabVmOutput[];
+}
+
 export interface LessonsAnswer {
   /** @format date-time */
   lessons_answer_created_at: string;
@@ -11534,6 +11659,7 @@ export interface PlatformSettings {
     | "CATALOG"
     | "EXPLORATION_GRAPH"
     | "XTM_COUNTERPARTS"
+    | "LAB"
   )[];
   /** True if the Tanium Executor is enabled */
   executor_tanium_enable?: boolean;
@@ -11949,6 +12075,7 @@ export interface PublicPlatformSettings {
     | "CATALOG"
     | "EXPLORATION_GRAPH"
     | "XTM_COUNTERPARTS"
+    | "LAB"
   )[];
   /** Map of the messages to display on the screen by their level (the level available are DEBUG, INFO, WARN, ERROR, FATAL) */
   platform_banner_by_level?: Record<string, string[]>;

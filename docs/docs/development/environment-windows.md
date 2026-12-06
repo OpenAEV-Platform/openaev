@@ -80,6 +80,18 @@ npm install -g corepack
 corepack enable
 ```
 
+## Disposable labs (optional)
+
+A disposable lab runs an Atomic Test on VMs created for the run and deleted at its end. It is a preview feature
+(`LAB`), for development only, and drives the VMs with [Lima](https://lima-vm.io/), which runs on macOS and Linux.
+Lima support on Windows is experimental (WSL 2), and disposable labs are not tested on it: to work on this
+feature, run the backend on macOS or Linux (see [Prerequisites macOS](environment-macos.md) or
+[Prerequisites Ubuntu](environment-ubuntu.md)). Support for Windows hosts is planned with
+[Multipass](https://canonical.com/multipass).
+
+On Windows, the launch dialog keeps **Disposable dry-run VM** disabled and says why. **Run on lab VMs**
+works: it runs on existing Endpoints tagged `lab`, and creates no VM.
+
 ## What's next?
 
 - [Build from source](build-from-source.md) -- Start the services, then build and run OpenAEV
