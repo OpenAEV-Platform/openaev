@@ -414,6 +414,9 @@ class TenantActiveTableAccessArchTest {
     // Adds or removes one users_groups row from the group side, by (user, group) id: the group is
     // looked up by id and the row write is bounded to that one group's own rows:
     io.openaev.service.UserGroupMembershipService.class,
+    // Reads the role ids of the groups a user leaves, by group id, after the group is loaded from
+    // the user of the request's tenant:
+    io.openaev.service.tenants.TenantUserService.class,
     // Resolves a notification trigger's recipient group ids inside the TxCtx-scoped
     // NotificationTriggerApi transaction; the inspector scopes the lookup:
     NotificationTriggerMapper.class,

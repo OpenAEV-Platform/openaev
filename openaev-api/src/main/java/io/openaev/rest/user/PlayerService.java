@@ -21,6 +21,7 @@ import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TxCtx;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.audit.ModelBaseListener;
+import io.openaev.database.model.Capability;
 import io.openaev.database.model.Organization;
 import io.openaev.database.model.Tag;
 import io.openaev.database.model.Team;
@@ -45,10 +46,13 @@ import jakarta.persistence.TypedQuery;
 import jakarta.persistence.criteria.*;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.function.TriFunction;
@@ -137,11 +141,22 @@ public class PlayerService {
                   .map(User::getId)
                   .toList();
             });
+    // Every id is checked before the first deletion: a refused id fails the request before
+    // anything is deleted. A group change made concurrently with the request is checked again at
+    // deletion time. The capabilities of a group are read once for the whole request.
+    Map<String, Set<Capability>> requiredByGroup = new ConcurrentHashMap<>();
+    bulkDeleteExecutor.resolveInTransaction(
+        ctx,
+        () -> {
+          userIdsToDelete.forEach(
+              id -> tenantUserService.assertCanDetach(ctx, id, requiredByGroup));
+          return userIdsToDelete;
+        });
     return bulkDeleteExecutor.deleteInChunks(
         ctx,
         "players",
         userIdsToDelete,
-        chunk -> chunk.forEach(id -> deletePlayerOfTenant(ctx, id)));
+        chunk -> chunk.forEach(id -> deletePlayerOfTenant(ctx, id, requiredByGroup)));
   }
 
   public Page<PlayerOutput> playerPagination(
@@ -312,6 +327,11 @@ public class PlayerService {
    * for the account that is gone from every tenant.
    */
   public void deletePlayerOfTenant(TxCtx ctx, String userId) {
+    deletePlayerOfTenant(ctx, userId, new HashMap<>());
+  }
+
+  private void deletePlayerOfTenant(
+      TxCtx ctx, String userId, Map<String, Set<Capability>> requiredByGroup) {
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     BaseEvent.attributeRequestEventsTo(tenantId, User.class);
     // The deletes of one player from its tenants queue on its row, so the check on the memberships
@@ -322,12 +342,14 @@ public class PlayerService {
     // groups as the last committed delete holds them, so revoking the groups of this tenant
     // rewrites the list from the committed groups.
     entityManager.refresh(userService.user(userId));
+    // Before the first remove: a refused request has written nothing.
+    tenantUserService.assertCanDetach(ctx, userId, requiredByGroup);
     userRepository.removeTeamsOfTenant(userId, tenantId);
     userRepository.removeSimulationTeamUsersOfTenant(userId, tenantId);
     userRepository.removeScenarioTeamUsersOfTenant(userId, tenantId);
     userRepository.removeTagsOfTenant(userId, tenantId);
     userRepository.removeOrganizationsOfTenant(userId, tenantId);
-    tenantUserService.detach(ctx, userId);
+    tenantUserService.detach(ctx, userId, requiredByGroup);
     if (userRepository.findTenantIdsByUserId(userId).isEmpty()) {
       BaseEvent removal =
           new BaseEvent(ModelBaseListener.DATA_DELETE, userService.user(userId), mapper);

@@ -16,6 +16,7 @@ import io.openaev.database.model.User;
 import io.openaev.database.repository.UserRepository;
 import io.openaev.service.UserService;
 import io.openaev.service.tenants.TenantUserService;
+import io.openaev.utils.AdminSessionTestHelper;
 import io.openaev.utils.fixtures.UserFixture;
 import java.util.List;
 import java.util.UUID;
@@ -39,6 +40,7 @@ import org.springframework.context.event.ApplicationEventMulticaster;
 import org.springframework.context.event.SmartApplicationListener;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 /**
@@ -57,6 +59,7 @@ class PlayerDeleteConcurrencyTest extends IntegrationTest {
   private static final int MEETING_SECONDS = 3;
 
   @Autowired private PlayerService playerService;
+  @Autowired private AdminSessionTestHelper adminSession;
   @Autowired private UserRepository userRepository;
   @Autowired private TenantScopedTransaction tenantTx;
   @Autowired private DataSource dataSource;
@@ -240,19 +243,26 @@ class PlayerDeleteConcurrencyTest extends IntegrationTest {
      * groups), then deleted. Both requests have loaded the player before either one deletes it.
      */
     private Boolean loadThenDeleteFrom(String tenantId, CyclicBarrier bothLoaded) {
-      TxCtx ctx = TxCtx.forTenant(tenantId);
-      return tenantTx.execute(
-          ctx,
-          () -> {
-            playerService.findPlayerOfWriteTenant(ctx, userId);
-            try {
-              bothLoaded.await(30, SECONDS);
-            } catch (Exception e) {
-              throw new IllegalStateException(e);
-            }
-            playerService.deletePlayerOfTenant(ctx, userId);
-            return Boolean.TRUE;
-          });
+      // The pool thread acts as a caller of the platform, as the request thread of an endpoint
+      // does.
+      adminSession.open();
+      try {
+        TxCtx ctx = TxCtx.forTenant(tenantId);
+        return tenantTx.execute(
+            ctx,
+            () -> {
+              playerService.findPlayerOfWriteTenant(ctx, userId);
+              try {
+                bothLoaded.await(30, SECONDS);
+              } catch (Exception e) {
+                throw new IllegalStateException(e);
+              }
+              playerService.deletePlayerOfTenant(ctx, userId);
+              return Boolean.TRUE;
+            });
+      } finally {
+        SecurityContextHolder.clearContext();
+      }
     }
 
     @Test
