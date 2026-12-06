@@ -13511,13 +13511,13 @@ export interface SessionOutput {
    * @format date-time
    */
   session_expires_at?: string;
-  /** Identifier of the session */
-  session_id?: string;
   /**
    * Last time the session was used
    * @format date-time
    */
   session_last_access_at?: string;
+  /** Reference of the session, accepted by the kill routes */
+  session_reference?: string;
   /** Identifier of the user owning the session */
   session_user_id?: string;
   /** Display name of the user owning the session, or their email */

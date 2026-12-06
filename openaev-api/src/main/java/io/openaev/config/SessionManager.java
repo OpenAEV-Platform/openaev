@@ -7,6 +7,9 @@ import static org.springframework.security.web.context.HttpSessionSecurityContex
 import io.openaev.annotation.AllowRawJdbc;
 import io.openaev.database.model.SettingKeys;
 import io.openaev.database.model.User;
+import io.openaev.database.repository.SpringSessionRepository;
+import io.openaev.database.repository.SpringSessionRepository.ExpiredSessionRow;
+import io.openaev.database.repository.SpringSessionRepository.SessionRow;
 import io.openaev.service.LogService;
 import io.openaev.service.UserService;
 import io.openaev.service.settings.SettingService;
@@ -20,11 +23,9 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.core.ConfigurableObjectInputStream;
@@ -56,8 +57,8 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 @Slf4j
 @AllowRawJdbc(
     reason =
-        "reads/deletes spring_session and spring_session_attributes only: Spring Session"
-            + " infrastructure tables with no tenant_id column, never tenant business data")
+        "deletes from spring_session only: a Spring Session infrastructure table with no"
+            + " tenant_id column, never tenant business data")
 public class SessionManager {
 
   /**
@@ -80,16 +81,19 @@ public class SessionManager {
   private final LogService logService;
   private final SettingService settingService;
   private final JdbcTemplate jdbcTemplate;
+  private final SpringSessionRepository springSessionRepository;
 
   public SessionManager(
       FindByIndexNameSessionRepository<? extends Session> sessionRepository,
       @Lazy LogService logService,
       @Lazy SettingService settingService,
-      JdbcTemplate jdbcTemplate) {
+      JdbcTemplate jdbcTemplate,
+      SpringSessionRepository springSessionRepository) {
     this.sessionRepository = sessionRepository;
     this.logService = logService;
     this.settingService = settingService;
     this.jdbcTemplate = jdbcTemplate;
+    this.springSessionRepository = springSessionRepository;
   }
 
   /**
@@ -260,26 +264,73 @@ public class SessionManager {
 
   // -- SESSION LISTING (admin) --
 
-  /** Lightweight view of a persisted session. */
+  /**
+   * Lightweight view of a persisted session. The reference is the primary key of the stored row: a
+   * random value of its own, distinct from the identifier held by the session cookie and unchanged
+   * when the identifier changes. The listings carry the reference, the kill routes resolve it.
+   */
   public record SessionInfo(
       String sessionId,
+      String reference,
       String userId,
       Instant createdAt,
       Instant lastAccessAt,
-      Instant expiresAt) {}
+      Instant expiresAt) {
+
+    private static SessionInfo from(SessionRow row) {
+      return new SessionInfo(
+          row.sessionId(),
+          row.reference(),
+          row.userId(),
+          row.createdAt(),
+          row.lastAccessAt(),
+          row.expiresAt());
+    }
+  }
+
+  /** Resolves a reference among every persisted session (platform scope), by one indexed lookup. */
+  public Optional<SessionInfo> findSessionByReference(String reference) {
+    return lookUp(reference, null);
+  }
+
+  /** Resolves a reference among the sessions of the given users only, by one indexed lookup. */
+  public Optional<SessionInfo> findSessionByReference(
+      Collection<String> userIds, String reference) {
+    if (userIds == null || userIds.isEmpty()) {
+      return Optional.empty();
+    }
+    return lookUp(reference, userIds);
+  }
+
+  /** The one lookup: a null user scope is every user. */
+  private Optional<SessionInfo> lookUp(String reference, Collection<String> userIds) {
+    if (reference == null || reference.isBlank()) {
+      return Optional.empty();
+    }
+    List<SessionRow> found =
+        userIds == null
+            ? springSessionRepository.findLiveSessionByReference(reference)
+            : springSessionRepository.findLiveSessionOfUsersByReference(reference, userIds);
+    return found.stream().findFirst().map(SessionInfo::from);
+  }
+
+  /** Kills the session a reference designates within the given scope; true when it existed. */
+  public boolean invalidateSessionByReference(Collection<String> userIds, String reference) {
+    return kill(findSessionByReference(userIds, reference));
+  }
+
+  /** Kills the session a reference designates among every session; true when it existed. */
+  public boolean invalidateSessionByReference(String reference) {
+    return kill(findSessionByReference(reference));
+  }
+
+  private boolean kill(Optional<SessionInfo> session) {
+    return session.map(found -> invalidateSession(found.sessionId())).orElse(false);
+  }
 
   /** Lists every authenticated session currently persisted, most recent first. */
   public List<SessionInfo> findAllSessions() {
-    return jdbcTemplate.query(
-        "SELECT session_id, principal_name, creation_time, last_access_time, expiry_time"
-            + " FROM spring_session WHERE principal_name IS NOT NULL ORDER BY creation_time DESC",
-        (rs, rowNum) ->
-            new SessionInfo(
-                rs.getString("session_id"),
-                rs.getString("principal_name"),
-                Instant.ofEpochMilli(rs.getLong("creation_time")),
-                Instant.ofEpochMilli(rs.getLong("last_access_time")),
-                Instant.ofEpochMilli(rs.getLong("expiry_time"))));
+    return springSessionRepository.findLiveSessions().stream().map(SessionInfo::from).toList();
   }
 
   /**
@@ -292,24 +343,18 @@ public class SessionManager {
     if (userIds == null || userIds.isEmpty()) {
       return List.of();
     }
-    Set<String> allowed = new HashSet<>(userIds);
-    return findAllSessions().stream()
-        .filter(session -> allowed.contains(session.userId()))
+    return springSessionRepository.findLiveSessionsOfUsers(userIds).stream()
+        .map(SessionInfo::from)
         .toList();
   }
 
   /** Lists the persisted sessions of a single user, most recent first. */
   public List<SessionInfo> findUserSessions(String userId) {
-    return getUserSessions(userId).values().stream()
-        .map(
-            session ->
-                new SessionInfo(
-                    session.getId(),
-                    userId,
-                    session.getCreationTime(),
-                    session.getLastAccessedTime(),
-                    session.getLastAccessedTime().plus(session.getMaxInactiveInterval())))
-        .sorted(Comparator.comparing(SessionInfo::createdAt).reversed())
+    if (userId == null) {
+      return List.of();
+    }
+    return springSessionRepository.findLiveSessionsOfUsers(List.of(userId)).stream()
+        .map(SessionInfo::from)
         .toList();
   }
 
@@ -326,22 +371,7 @@ public class SessionManager {
     long now = Instant.now().toEpochMilli();
     try {
       List<ExpiredSessionRow> expired =
-          jdbcTemplate.query(
-              "SELECT s.session_id, s.creation_time, s.last_access_time, s.principal_name,"
-                  + " a.attribute_bytes"
-                  + " FROM spring_session s"
-                  + " LEFT JOIN spring_session_attributes a"
-                  + " ON a.session_primary_id = s.primary_id AND a.attribute_name = ?"
-                  + " WHERE s.expiry_time < ?",
-              (rs, rowNum) ->
-                  new ExpiredSessionRow(
-                      rs.getString("session_id"),
-                      rs.getString("principal_name"),
-                      rs.getLong("creation_time"),
-                      rs.getLong("last_access_time"),
-                      rs.getBytes("attribute_bytes")),
-              AUTH_SESSION_CONTEXT,
-              now);
+          springSessionRepository.findExpiredSessions(AUTH_SESSION_CONTEXT, now);
       expired.forEach(
           row ->
               emitSessionExpiredEvent(
@@ -356,13 +386,6 @@ public class SessionManager {
       log.error("Failed to clean up expired sessions: {}", e.getMessage(), e);
     }
   }
-
-  record ExpiredSessionRow(
-      String sessionId,
-      String principalName,
-      long creationTime,
-      long lastAccessTime,
-      byte[] authContextBytes) {}
 
   // -- AUDIT --
 
