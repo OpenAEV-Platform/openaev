@@ -6157,6 +6157,8 @@ export interface ExecutionTraceOutput {
     | "PARTIAL"
     | "MAYBE_PREVENTED"
     | "MAYBE_PARTIAL_PREVENTED";
+  /** The structured output the injector or agent reported with this trace (the parsed JSON report, e.g. a tls-pqc measurement), absent when none was reported */
+  execution_structured_output?: object;
   /** @format date-time */
   execution_time: string;
 }
