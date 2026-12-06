@@ -28,6 +28,9 @@ import org.springframework.stereotype.Service;
  *       players.
  * </ul>
  *
+ * <p>A step of neither family (an OSINT discovery from a seed domain, an HTTP call, ...) consumes
+ * nothing from the scope: it is not asset-centric and does not target an audience.
+ *
  * <p>This classification drives both the engine (scope fan-out and audience resolution in {@code
  * InjectExecutionStep}) and the payload-type-aware launch validation ({@code HealthCheckUtils}), so
  * it lives in a single service to keep the two in sync.
@@ -137,6 +140,40 @@ public class StepTargetingService {
     } catch (Exception e) {
       log.warn(
           "Failed to resolve injector contract {} while classifying step {} targeting; assuming asset-centric",
+          contractId,
+          step.getId());
+      return true;
+    }
+  }
+
+  /**
+   * Returns {@code true} when the step's contract can target an audience, i.e. declares a team
+   * field, as every tabletop contract does (email, SMS, channel, challenge, manual). A contract
+   * with neither target nor team field reaches no team, so it never needs audience entries in the
+   * scope.
+   *
+   * <p>Read from the contract content snapshot baked into the step data, then from the live
+   * contract. When the contract cannot be resolved at all we fall back to {@code true}, which keeps
+   * the missing-audience launch check for such a step.
+   */
+  public boolean targetsAudience(Step step) {
+    if (hasPayload(step)) {
+      return false;
+    }
+    JsonElement snapshotFields = contractSnapshotFields(step);
+    if (snapshotFields != null) {
+      return fieldsDeclareTeam(snapshotFields);
+    }
+    String contractId = contractIdFromStepData(step);
+    if (contractId == null) {
+      return true;
+    }
+    try {
+      return declaresTeamField(
+          injectorContractService.injectorContractInTenant(contractId, step.getTenant().getId()));
+    } catch (Exception e) {
+      log.warn(
+          "Failed to resolve injector contract {} while classifying step {} audience; assuming it targets one",
           contractId,
           step.getId());
       return true;
@@ -409,6 +446,67 @@ public class StepTargetingService {
       String type = asTextOrEmpty(field.get(InjectorContract.CONTRACT_ELEMENT_CONTENT_TYPE));
       String key = asTextOrEmpty(field.get(InjectorContract.CONTRACT_ELEMENT_CONTENT_KEY));
       if (ASSET_TARGET_FIELD_TYPES.contains(type) || TARGET_SELECTOR_FIELD_KEY.equals(key)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private boolean declaresTeamField(InjectorContract injectorContract) {
+    if (injectorContract.getConvertedContent() == null) {
+      return false;
+    }
+    com.fasterxml.jackson.databind.JsonNode fields =
+        injectorContract.getConvertedContent().get(InjectorContract.CONTRACT_CONTENT_FIELDS);
+    if (fields == null || !fields.isArray()) {
+      return false;
+    }
+    for (com.fasterxml.jackson.databind.JsonNode field : fields) {
+      if (InjectorContract.CONTRACT_ELEMENT_CONTENT_TYPE_TEAM.equals(
+          field.path(InjectorContract.CONTRACT_ELEMENT_CONTENT_TYPE).asText(""))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * The {@code fields} of the contract content snapshot baked into the step data (an empty array
+   * when the content has none), or {@code null} when the step carries no readable snapshot.
+   */
+  private JsonElement contractSnapshotFields(Step step) {
+    JsonObject contract = contractFromStepData(step);
+    if (contract == null) {
+      return null;
+    }
+    JsonElement content = contract.get("injector_contract_content");
+    if (content == null || !content.isJsonPrimitive()) {
+      return null;
+    }
+    try {
+      JsonElement parsed = JsonParser.parseString(content.getAsString());
+      if (!parsed.isJsonObject()) {
+        return null;
+      }
+      JsonElement fields = parsed.getAsJsonObject().get(InjectorContract.CONTRACT_CONTENT_FIELDS);
+      return fields != null ? fields : new JsonArray();
+    } catch (Exception e) {
+      log.warn("Failed to parse contract content snapshot for step {}", step.getId());
+      return null;
+    }
+  }
+
+  private boolean fieldsDeclareTeam(JsonElement fields) {
+    if (!fields.isJsonArray()) {
+      return false;
+    }
+    for (JsonElement fieldElement : fields.getAsJsonArray()) {
+      if (fieldElement.isJsonObject()
+          && InjectorContract.CONTRACT_ELEMENT_CONTENT_TYPE_TEAM.equals(
+              asTextOrEmpty(
+                  fieldElement
+                      .getAsJsonObject()
+                      .get(InjectorContract.CONTRACT_ELEMENT_CONTENT_TYPE)))) {
         return true;
       }
     }
