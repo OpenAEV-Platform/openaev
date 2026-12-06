@@ -7,6 +7,7 @@ import { buildUri } from '../Action';
 import { ingestBulkOperation } from '../bulkOperations';
 import { openSharedStream, type StreamConnection } from '../sse/SharedEventSource';
 import { type NormalizedSsePayload, SseActionBatcher } from '../sse/SseActionBatcher';
+import { isStreamRefused, notifyTooManyStreams, REFUSED_STREAM_DELAY } from '../sse/streamRefusal';
 import { evaluateWatchdogTick } from '../sse/watchdogPolicy';
 
 const EVENT_TRY_DELAY = 1500;
@@ -35,6 +36,10 @@ let sseClient: StreamConnection | undefined;
 let lastPingDate = new Date().getTime();
 let lastWatchdogTickAt = new Date().getTime();
 let reconnectTimeoutId: ReturnType<typeof setTimeout> | undefined;
+// One notice per tab while the platform refuses the stream.
+let refusalNotified = false;
+// The request that asks whether the platform refuses the stream, aborted when the tab leaves.
+let probeController: AbortController | undefined;
 const listeners = new Set<Loader>();
 // Feature-scoped subscribers to named stream event types, keyed by type. Kept at module level
 // alongside the single EventSource so they survive — and are re-attached to — every reconnection.
@@ -192,6 +197,7 @@ const useDataLoader = (loader: Loader = () => {}, refetchArg: DependencyList = [
     lastWatchdogTickAt = new Date().getTime();
     const client = openSharedStream(buildUri('/api/stream'), currentUserScope());
     sseClient = client;
+    let opened = false;
     autoReConnectIntervalId = setInterval(() => {
       if (listeners.size === 0) {
         clearInterval(autoReConnectIntervalId);
@@ -218,6 +224,8 @@ const useDataLoader = (loader: Loader = () => {}, refetchArg: DependencyList = [
       }
     }, EVENT_TRY_DELAY);
     client.addEventListener('open', () => {
+      opened = true;
+      refusalNotified = false;
       pristine = false;
       // The full reload supersedes anything still buffered (or dropped) from the previous connection.
       cancelPendingBatches();
@@ -310,17 +318,43 @@ const useDataLoader = (loader: Loader = () => {}, refetchArg: DependencyList = [
       lastPingDate = new Date().getTime();
     });
     client.onerror = () => {
+      // Only the leader asks, and only for a stream that never opened.
+      const mayBeRefused = !opened && client.isLeader?.() !== false;
       clearInterval(autoReConnectIntervalId);
       autoReConnectIntervalId = undefined;
       client.close();
+      const reconnectAfter = (delay: number) => {
+        reconnectTimeoutId = setTimeout(sseConnect, delay);
+      };
       const timeFromLastPingDate = new Date().getTime() - lastPingDate;
+      let delay = ERROR_30S_DELAY;
       if (timeFromLastPingDate < ERROR_30S_MAX_TIME) {
-        reconnectTimeoutId = setTimeout(sseConnect, ERROR_2S_DELAY);
+        delay = ERROR_2S_DELAY;
       } else if (timeFromLastPingDate < ERROR_5M_MAX_TIME) {
-        reconnectTimeoutId = setTimeout(sseConnect, ERROR_10S_DELAY);
-      } else {
-        reconnectTimeoutId = setTimeout(sseConnect, ERROR_30S_DELAY);
+        delay = ERROR_10S_DELAY;
       }
+      if (!mayBeRefused) {
+        reconnectAfter(delay);
+        return;
+      }
+      probeController?.abort();
+      const probe = new AbortController();
+      probeController = probe;
+      isStreamRefused(buildUri('/api/stream'), probe.signal)
+        .then((refused) => {
+          // The tab left or reconnected meanwhile: nothing to schedule.
+          if (sseClient !== client) return;
+          if (refused) delay = REFUSED_STREAM_DELAY;
+          if (refused && !refusalNotified) {
+            refusalNotified = true;
+            notifyTooManyStreams();
+          }
+        })
+        // A notice that fails to show does not stop the reconnect.
+        .catch(() => {})
+        .then(() => {
+          if (sseClient === client) reconnectAfter(delay);
+        });
     };
     return client;
   };
@@ -345,6 +379,9 @@ const useDataLoader = (loader: Loader = () => {}, refetchArg: DependencyList = [
           clearInterval(autoReConnectIntervalId);
           autoReConnectIntervalId = undefined;
         }
+        probeController?.abort();
+        probeController = undefined;
+        refusalNotified = false;
         cancelPendingBatches();
         needsResync = false;
         sseClient?.close();
