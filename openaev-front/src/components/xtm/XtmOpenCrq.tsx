@@ -174,8 +174,7 @@ const OpenCrqRowMarkLookup: FunctionComponent<RowMarkProps> = ({
   return reserveSlot ? slot(mark) : mark;
 };
 
-// The pivots are not behind a feature flag (Sam, 23 Nov 2026): the exploration graph preview
-// feature gates the graph alone, never the cross-product emblems and their deep integration.
+// The pivots are not behind a feature flag (Sam, 23 Nov 2026).
 export const OpenCrqRowMark = OpenCrqRowMarkLookup;
 
 export default OpenCrqPivotLookup;

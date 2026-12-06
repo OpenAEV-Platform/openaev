@@ -42,10 +42,7 @@ export default function buildScenarioTabs(params: {
   isChained: boolean;
   lessonsEnabled: boolean | undefined;
   versionsEnabled: boolean;
-  // The Graph tab belongs to the exploration graph preview feature (off by default).
-  graphEnabled?: boolean;
   t: (value: string) => string;
 }): [string, string][] {
-  const { graphEnabled = false } = params;
-  return buildAllScenarioTabs(params).filter(([suffix]) => graphEnabled || suffix !== '/graph');
+  return buildAllScenarioTabs(params);
 }
