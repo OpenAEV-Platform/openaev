@@ -222,22 +222,22 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@casl/ability@npm:7.1.3":
-  version: 7.1.3
-  resolution: "@casl/ability@npm:7.1.3"
+"@casl/ability@npm:7.1.4":
+  version: 7.1.4
+  resolution: "@casl/ability@npm:7.1.4"
   dependencies:
     "@ucast/mongo2js": "npm:^2.0.0"
-  checksum: 10c0/e72dc8334275d86d26875fbe1edfabb9049da820903d1705dbe53a31b2d15b21aec265db821805781d4d7e04f63ed26dbae56beb194f11e59a1ee2d2d6d74f48
+  checksum: 10c0/b3022f68c134e2606cdee064b2ae301def3b248be96c435f7b54dbe15f6164d3e6a17d707674de33cbb102d60547c60d64b87c82390a174ba4e5c8b67510be97
   languageName: node
   linkType: hard
 
-"@casl/react@npm:7.1.0":
-  version: 7.1.0
-  resolution: "@casl/react@npm:7.1.0"
+"@casl/react@npm:7.1.1":
+  version: 7.1.1
+  resolution: "@casl/react@npm:7.1.1"
   peerDependencies:
     "@casl/ability": ^4.0.0 || ^5.1.0 || ^6.0.0 || ^7.0.0
     react: ^18.0.0 || ^19.0.0
-  checksum: 10c0/0f91b06cb3ee09bc7d54a0ea6080c4306378d686c1098fa1df80a5ff7526ddf0dae767ff1252ee9fd36ab7138f2508249fc2eea86bdb25e5bc56cef13de17bd3
+  checksum: 10c0/e0e3f0763628832f8f62e6b1e6fb060f8821a88e533e56433922b2c150005cf6166a8c1dd57813b6eb97aed803fac6c213fee86f8b1d4f4679817888dbcd2049
   languageName: node
   linkType: hard
 
@@ -2972,15 +2972,15 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@tanstack/react-virtual@npm:3.14.28":
-  version: 3.14.28
-  resolution: "@tanstack/react-virtual@npm:3.14.28"
+"@tanstack/react-virtual@npm:3.14.32":
+  version: 3.14.32
+  resolution: "@tanstack/react-virtual@npm:3.14.32"
   dependencies:
-    "@tanstack/virtual-core": "npm:3.19.13"
+    "@tanstack/virtual-core": "npm:3.19.17"
   peerDependencies:
     react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
     react-dom: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
-  checksum: 10c0/82c4667e17476769ac87f0e5c6deb6180dbbd364cf4a8dce3c1a58ec9699bbb40ef51cf18232d322c53dd001e4bff090ba1b7981c7723e49aa8e3bc6a27562b7
+  checksum: 10c0/b3ca3e3b80682296fb2bfb93337d0b6e462921704473a3c0d2cced53ea9226cfd154ac871b90e454c314ac293e086164154a64d102c43c50f50a9e7235be1bdb
   languageName: node
   linkType: hard
 
@@ -3000,10 +3000,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@tanstack/virtual-core@npm:3.19.13":
-  version: 3.19.13
-  resolution: "@tanstack/virtual-core@npm:3.19.13"
-  checksum: 10c0/c28d58fa76035e9fe78f8c1b69e859d37baca86a111775c9f2e041d703950f67e5bde05c67dcf5664e4d5ba7a550623020a80005cb7d96193f3566af49bc1f3f
+"@tanstack/virtual-core@npm:3.19.17":
+  version: 3.19.17
+  resolution: "@tanstack/virtual-core@npm:3.19.17"
+  checksum: 10c0/1f08378fe656712982d30b1c7c24f172178440fc4a48ea9fb1ddc6809ebfa14362b2e8bf07ad96c1b63f900fce4556fb149ae89d49dfd8ad78f8b9e1bad9b24c
   languageName: node
   linkType: hard
 
@@ -5025,12 +5025,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"cronstrue@npm:3.51.0":
-  version: 3.51.0
-  resolution: "cronstrue@npm:3.51.0"
+"cronstrue@npm:3.54.0":
+  version: 3.54.0
+  resolution: "cronstrue@npm:3.54.0"
   bin:
     cronstrue: bin/cli.js
-  checksum: 10c0/08c36c771443dc405a5e221f82534fe3849f757a1437f2ab948196321caafbc32765893922e8ba3ac4c0d9d96d319df72ee4c7b438ee5ed26f57689cfc1ff639
+  checksum: 10c0/9959a3c7bc9e1cbd48bdb0c01c6ab22e29770ae0b7df838150fc60732289db1ffb652fa54daba6d6ad562e075d0f3d6fc3f1d3281fe6b6f54ead924fdf8ed511
   languageName: node
   linkType: hard
 
@@ -9760,8 +9760,8 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "openaev-front@workspace:."
   dependencies:
-    "@casl/ability": "npm:7.1.3"
-    "@casl/react": "npm:7.1.0"
+    "@casl/ability": "npm:7.1.4"
+    "@casl/react": "npm:7.1.1"
     "@emotion/react": "npm:11.14.0"
     "@emotion/styled": "npm:11.14.1"
     "@eslint/js": "npm:10.0.1"
@@ -9779,7 +9779,7 @@ __metadata:
     "@playwright/test": "npm:1.65.1"
     "@redux-devtools/extension": "npm:4.0.1"
     "@stylistic/eslint-plugin": "npm:5.10.0"
-    "@tanstack/react-virtual": "npm:3.14.28"
+    "@tanstack/react-virtual": "npm:3.14.32"
     "@testing-library/dom": "npm:10.4.2"
     "@testing-library/jest-dom": "npm:7.0.1"
     "@testing-library/react": "npm:16.3.3"
@@ -9796,7 +9796,7 @@ __metadata:
     "@xyflow/react": "npm:12.12.1"
     apexcharts: "npm:4.7.0"
     axios: "npm:1.21.1"
-    cronstrue: "npm:3.51.0"
+    cronstrue: "npm:3.54.0"
     cross-env: "npm:10.1.0"
     date-fns: "npm:4.4.0"
     dependency-cruiser: "npm:18.9.0"
@@ -9835,9 +9835,9 @@ __metadata:
     react-dom: "npm:19.3.1"
     react-final-form: "npm:6.5.9"
     react-final-form-arrays: "npm:4.0.0"
-    react-grid-layout: "npm:2.3.0"
+    react-grid-layout: "npm:2.4.0"
     react-hook-form: "npm:7.91.0"
-    react-intl: "npm:12.2.2"
+    react-intl: "npm:12.2.3"
     react-markdown: "npm:10.1.0"
     react-redux: "npm:9.3.1"
     react-router: "npm:8.5.3"
@@ -9845,7 +9845,7 @@ __metadata:
     redux: "npm:5.0.1"
     redux-thunk: "npm:3.1.0"
     remark-breaks: "npm:4.0.0"
-    remark-flexible-markers: "npm:1.3.6"
+    remark-flexible-markers: "npm:1.4.0"
     remark-gfm: "npm:4.0.1"
     remark-parse: "npm:11.0.0"
     rxjs: "npm:7.8.2"
@@ -10745,20 +10745,18 @@ __metadata:
   languageName: node
   linkType: hard
 
-"react-grid-layout@npm:2.3.0":
-  version: 2.3.0
-  resolution: "react-grid-layout@npm:2.3.0"
+"react-grid-layout@npm:2.4.0":
+  version: 2.4.0
+  resolution: "react-grid-layout@npm:2.4.0"
   dependencies:
     clsx: "npm:^2.1.1"
     fast-equals: "npm:^4.0.3"
-    prop-types: "npm:^15.8.1"
     react-draggable: "npm:^4.4.6"
     react-resizable: "npm:^3.2.0"
-    resize-observer-polyfill: "npm:^1.5.1"
   peerDependencies:
     react: ">= 16.3.0"
     react-dom: ">= 16.3.0"
-  checksum: 10c0/7b9b960e17857868f729ecb20a4d8538295b923bd5c9ed105cd0808fb50c89a32469f454b9cf6b549bbaedce6fb1c3242847dfeebfbf08725d4c2fcf55ed8116
+  checksum: 10c0/ddfbb5e25bb4e51162111f6f46605cde28f560130d8818db136079ffc105f16b2a71ee74aef95856bd057f5fae17dc9f69c0aa3ea957f4107dfa2d282181da82
   languageName: node
   linkType: hard
 
@@ -10775,9 +10773,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"react-intl@npm:12.2.2":
-  version: 12.2.2
-  resolution: "react-intl@npm:12.2.2"
+"react-intl@npm:12.2.3":
+  version: 12.2.3
+  resolution: "react-intl@npm:12.2.3"
   dependencies:
     "@formatjs/icu-messageformat-parser": "npm:3.5.23"
     "@formatjs/intl": "npm:6.2.1"
@@ -10785,7 +10783,7 @@ __metadata:
   peerDependencies:
     "@types/react": ">=18.0.0"
     react: ">=18.0.0"
-  checksum: 10c0/87e044c04f50dcb1b3f2417ee13f336305930daa5a0c29c6d9b763596fbaa2d1c95b974430aad7c58f07f535f161ee680fb11b68e1415c398b8e5bde3df34cda
+  checksum: 10c0/25e6506ca40686361b9249b5f2bf1720f24a208bed48763f64d84c17c5a21ee53c0a710d392038cd72878a88fe3723989a682fd5d0db2e24c31d8ed1d9084187
   languageName: node
   linkType: hard
 
@@ -11238,20 +11236,20 @@ __metadata:
   languageName: node
   linkType: hard
 
-"remark-flexible-markers@npm:1.3.6":
-  version: 1.3.6
-  resolution: "remark-flexible-markers@npm:1.3.6"
+"remark-flexible-markers@npm:1.4.0":
+  version: 1.4.0
+  resolution: "remark-flexible-markers@npm:1.4.0"
   dependencies:
     "@types/mdast": "npm:^4.0.4"
     unist-builder: "npm:^4.0.0"
     unist-util-find-after: "npm:^5.0.0"
     unist-util-find-all-after: "npm:^5.0.0"
     unist-util-find-all-before: "npm:^5.0.0"
-    unist-util-find-between: "npm:^1.2.2"
-    unist-util-visit: "npm:^5.1.0"
+    unist-util-find-between: "npm:^1.2.5"
+    unist-util-visit: "npm:^5.2.0"
   peerDependencies:
     unified: ^11
-  checksum: 10c0/a9b0f02592deb1d3788bf080f2c3915cf0533f4ad2f70194950e683df30d97d39e39921f4279c8875636aa24d0789a4bd07b1168f53a083ac0f6352bdd2224d0
+  checksum: 10c0/c2e3994c15b47cc7d679d6dda1d7fff151977e23e6ee1351baad96b0672d18745fb8ccd2029057601f521e9cc845ed59090158982c4f6bf07da24ad64102a783
   languageName: node
   linkType: hard
 
@@ -11332,13 +11330,6 @@ __metadata:
   version: 1.1.0
   resolution: "requireindex@npm:1.1.0"
   checksum: 10c0/4d57e7c6d160c4d043a233a6a95a22c792ada72ff378c5ebd415be505b328f3c719f9188dd100f8fcaa8af513a85f39eee0a5047838d715e22e79544a3b7d002
-  languageName: node
-  linkType: hard
-
-"resize-observer-polyfill@npm:^1.5.1":
-  version: 1.5.1
-  resolution: "resize-observer-polyfill@npm:1.5.1"
-  checksum: 10c0/5e882475067f0b97dc07e0f37c3e335ac5bc3520d463f777cec7e894bb273eddbfecb857ae668e6fb6881fd6f6bb7148246967172139302da50fa12ea3a15d95
   languageName: node
   linkType: hard
 
@@ -12695,13 +12686,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"unist-util-find-between@npm:^1.2.2":
-  version: 1.2.3
-  resolution: "unist-util-find-between@npm:1.2.3"
+"unist-util-find-between@npm:^1.2.5":
+  version: 1.2.5
+  resolution: "unist-util-find-between@npm:1.2.5"
   dependencies:
     "@types/unist": "npm:^3.0.3"
     unist-util-is: "npm:^6.0.1"
-  checksum: 10c0/680493728d962360bb318995ed78a2b6643849f6abb879acfac78d4db1abb90c3b39d4c0d2e87caa7440b50a23718d45f2bafb99daaad5746d1e115b43b291c5
+  checksum: 10c0/2721a6bca383fa367337ec1d857b2eed6c5286df6528c33ee00f3af6919f1d2a32a26ef27bb5009cd04353764aec9a6924770c13baa68243f62b5c1fa8217231
   languageName: node
   linkType: hard
 
@@ -12742,7 +12733,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"unist-util-visit@npm:^5.0.0, unist-util-visit@npm:^5.1.0":
+"unist-util-visit@npm:^5.0.0, unist-util-visit@npm:^5.1.0, unist-util-visit@npm:^5.2.0":
   version: 5.2.0
   resolution: "unist-util-visit@npm:5.2.0"
   dependencies:
