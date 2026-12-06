@@ -89,11 +89,25 @@ public class WorkflowStateStore {
    * {@link #commitExecutionHashes}.
    */
   public void append(String stateId, WorkflowStateEntries delta) {
-    appendInputs(stateId, delta.getInputs());
-    appendCorrelated(stateId, delta.getCorrelated());
+    appendInputs(stateId, delta.getInputs(), new String[0], false);
+    appendCorrelated(stateId, delta.getCorrelated(), new String[0], false);
   }
 
-  private void appendInputs(String stateId, List<WorkflowStateEntries.Input> inputs) {
+  /**
+   * Same as {@link #append(String, WorkflowStateEntries)}, stamping {@code markingIds} (empty =
+   * unmarked) on every entry of {@code delta}. An entry already stored takes this marking only when
+   * it is less restrictive than the stored one: a value found again by an unmarked or less
+   * restricted producer becomes visible to the readers of that producer.
+   */
+  public void append(String stateId, WorkflowStateEntries delta, Collection<String> markingIds) {
+    String[] markings =
+        ChainingMarkings.union(Collections.singletonList(markingIds)).toArray(String[]::new);
+    appendInputs(stateId, delta.getInputs(), markings, true);
+    appendCorrelated(stateId, delta.getCorrelated(), markings, true);
+  }
+
+  private void appendInputs(
+      String stateId, List<WorkflowStateEntries.Input> inputs, String[] markings, boolean tracked) {
     if (inputs == null || inputs.isEmpty()) {
       return;
     }
@@ -112,11 +126,15 @@ public class WorkflowStateStore {
     }
     if (!keys.isEmpty()) {
       workflowStateEntryRepository.insertInputs(
-          stateId, keys.toArray(String[]::new), values.toArray(String[]::new));
+          stateId, keys.toArray(String[]::new), values.toArray(String[]::new), markings, tracked);
     }
   }
 
-  private void appendCorrelated(String stateId, List<WorkflowStateEntries.Correlated> tuples) {
+  private void appendCorrelated(
+      String stateId,
+      List<WorkflowStateEntries.Correlated> tuples,
+      String[] markings,
+      boolean tracked) {
     if (tuples == null || tuples.isEmpty()) {
       return;
     }
@@ -124,6 +142,9 @@ public class WorkflowStateStore {
     List<String> values = new ArrayList<>();
     List<String> hashes = new ArrayList<>();
     List<String> types = new ArrayList<>();
+    // A conflict branch cannot touch a row twice in one statement: write each field once, even when
+    // the same tuple is in the delta twice.
+    Set<List<String>> seenFields = new HashSet<>();
     for (WorkflowStateEntries.Correlated tuple : tuples) {
       if (tuple.getValues() == null) {
         continue;
@@ -138,6 +159,9 @@ public class WorkflowStateStore {
       // Must stay consistent with the hash computed by the JSONB conversion migration.
       String hash = ChainingHashUtils.hashTuple(pairs);
       for (WorkflowStateEntries.Pair pair : pairs) {
+        if (!seenFields.add(List.of(hash, pair.key(), pair.value()))) {
+          continue;
+        }
         keys.add(pair.key());
         values.add(pair.value());
         hashes.add(hash);
@@ -150,7 +174,9 @@ public class WorkflowStateStore {
           keys.toArray(String[]::new),
           values.toArray(String[]::new),
           hashes.toArray(String[]::new),
-          types.toArray(String[]::new));
+          types.toArray(String[]::new),
+          markings,
+          tracked);
     }
   }
 
@@ -188,16 +214,27 @@ public class WorkflowStateStore {
       for (RawWorkflowStateInput row :
           workflowStateEntryRepository.findInputs(stateId, distinctKeys)) {
         view.getInputByKey(row.getEntryKey()).getValues().add(row.getEntryValue());
+        view.putMarking(
+            row.getEntryKey(),
+            row.getEntryValue(),
+            row.getMarkingIds() == null ? null : Arrays.asList(row.getMarkingIds()));
       }
       if (withCorrelated) {
         List<String> candidateHashes =
             workflowStateEntryRepository.findCorrelationHashesHoldingKeys(stateId, distinctKeys);
         if (!candidateHashes.isEmpty()) {
-          view.getCorrelated()
-              .addAll(
-                  toTuples(
-                      workflowStateEntryRepository.findCorrelatedByHashes(
-                          stateId, candidateHashes.toArray(String[]::new))));
+          List<RawWorkflowStateEntry> rows =
+              workflowStateEntryRepository.findCorrelatedByHashes(
+                  stateId, candidateHashes.toArray(String[]::new));
+          view.getCorrelated().addAll(toTuples(rows));
+          rows.forEach(
+              row ->
+                  view.putMarking(
+                      row.getEntryKey(),
+                      row.getEntryValue(),
+                      row.getMarkingIds() == null
+                          ? null
+                          : Arrays.asList(row.getMarkingIds().split(","))));
         }
       }
     }

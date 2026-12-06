@@ -99,5 +99,34 @@ class ChainingHashUtilsTest {
                   .hashString("IPv4=10.0.0.1|Port=22|", StandardCharsets.UTF_8)
                   .toString());
     }
+
+    @Test
+    @DisplayName("an unmarked combination keeps its historical hash")
+    void given_noMarking_should_keepTheHistoricalHash() {
+      // Arrange
+      Map<String, String> combo = Map.of("mapper#0", "445");
+
+      // Act
+      String hash = ChainingHashUtils.hashCombo(combo, List.of());
+
+      // Assert
+      assertThat(hash).isEqualTo(ChainingHashUtils.hashCombo(combo));
+      assertThat(ChainingHashUtils.hashCombo(combo, null)).isEqualTo(hash);
+    }
+
+    @Test
+    @DisplayName("a marked combination has its own hash, independent of the order of the ids")
+    void given_marking_should_changeTheHash() {
+      // Arrange
+      Map<String, String> combo = Map.of("mapper#0", "445");
+
+      // Act
+      String red = ChainingHashUtils.hashCombo(combo, List.of("red"));
+      String redAmber = ChainingHashUtils.hashCombo(combo, List.of("red", "amber"));
+
+      // Assert
+      assertThat(red).isNotEqualTo(ChainingHashUtils.hashCombo(combo)).isNotEqualTo(redAmber);
+      assertThat(ChainingHashUtils.hashCombo(combo, List.of("amber", "red"))).isEqualTo(redAmber);
+    }
   }
 }

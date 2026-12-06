@@ -261,7 +261,9 @@ class WorkflowStateEntryRepositoryTest extends IntegrationTest {
           workflowStateEntryRepository.insertInputs(
               workflowState.getId(),
               new String[] {"IPv4", "IPv4"},
-              new String[] {"10.0.0.1", "10.0.0.2"});
+              new String[] {"10.0.0.1", "10.0.0.2"},
+              new String[0],
+              false);
 
       // Assert
       assertThat(inserted).isEqualTo(1);
@@ -269,6 +271,140 @@ class WorkflowStateEntryRepositoryTest extends IntegrationTest {
               values(
                   workflowStateEntryRepository.findInputs(workflowState.getId(), Set.of("IPv4"))))
           .containsExactlyInAnyOrder("10.0.0.1", "10.0.0.2");
+    }
+
+    private String[] markingOfPort(String value) {
+      return workflowStateEntryRepository.findInputs(workflowState.getId(), Set.of("Port")).stream()
+          .filter(row -> row.getEntryValue().equals(value))
+          .findFirst()
+          .orElseThrow()
+          .getMarkingIds();
+    }
+
+    private int insertPort(String value, String... markingIds) {
+      return workflowStateEntryRepository.insertInputs(
+          workflowState.getId(), new String[] {"Port"}, new String[] {value}, markingIds, true);
+    }
+
+    @Test
+    @DisplayName("insertInputs stamps the marking of the producing step, unmarked stays null")
+    void given_markedAndUnmarkedValues_should_storeTheMarkingOnlyOnTheMarkedOne() {
+      // Act
+      insertPort("445", "red");
+      insertPort("80");
+
+      // Assert
+      assertThat(markingOfPort("445")).containsExactly("red");
+      assertThat(markingOfPort("80")).isNull();
+    }
+
+    @Test
+    @DisplayName("a value stored unmarked stays unmarked when a marked step finds it again")
+    void given_unmarkedValue_when_foundByMarkedStep_should_stayUnmarked() {
+      // Arrange
+      insertPort("445");
+
+      // Act
+      int rewritten = insertPort("445", "red");
+
+      // Assert
+      assertThat(rewritten).isZero();
+      assertThat(markingOfPort("445")).isNull();
+    }
+
+    @Test
+    @DisplayName("a marked value found again by an unmarked step becomes unmarked")
+    void given_markedValue_when_foundUnmarked_should_dropTheMarking() {
+      // Arrange
+      insertPort("445", "red");
+
+      // Act
+      int rewritten = insertPort("445");
+
+      // Assert
+      assertThat(rewritten).isEqualTo(1);
+      assertThat(markingOfPort("445")).isNull();
+    }
+
+    @Test
+    @DisplayName("a marked value found again under a strict subset of its marking takes the subset")
+    void given_markedValue_when_foundUnderSubset_should_takeTheSubset() {
+      // Arrange
+      insertPort("445", "red", "amber");
+
+      // Act
+      insertPort("445", "amber");
+
+      // Assert
+      assertThat(markingOfPort("445")).containsExactly("amber");
+    }
+
+    @Test
+    @DisplayName("a wider or an incomparable marking never replaces the stored one")
+    void given_widerOrIncomparableMarking_should_keepTheStoredOne() {
+      // Arrange
+      insertPort("445", "red");
+
+      // Act
+      int wider = insertPort("445", "red", "amber");
+      int incomparable = insertPort("445", "amber");
+      int same = insertPort("445", "red");
+
+      // Assert
+      assertThat(wider + incomparable + same).isZero();
+      assertThat(markingOfPort("445")).containsExactly("red");
+    }
+
+    @Test
+    @DisplayName("a writer that does not track markings leaves the stored marking alone")
+    void given_untrackedWriter_should_keepTheStoredMarking() {
+      // Arrange
+      insertPort("445", "red");
+
+      // Act
+      int rewritten =
+          workflowStateEntryRepository.insertInputs(
+              workflowState.getId(),
+              new String[] {"Port"},
+              new String[] {"445"},
+              new String[0],
+              false);
+
+      // Assert
+      assertThat(rewritten).isZero();
+      assertThat(markingOfPort("445")).containsExactly("red");
+    }
+
+    @Test
+    @DisplayName("insertCorrelated lowers the marking of a tuple field like insertInputs")
+    void given_tupleFieldFoundByUnmarkedStep_should_dropTheMarking() {
+      // Arrange
+      workflowStateEntryRepository.insertCorrelated(
+          workflowState.getId(),
+          new String[] {"IPv4", "Port"},
+          new String[] {"10.0.0.1", "445"},
+          new String[] {CORRELATION_HASH, CORRELATION_HASH},
+          new String[] {"PortsScan", "PortsScan"},
+          new String[] {"red"},
+          true);
+
+      // Act
+      workflowStateEntryRepository.insertCorrelated(
+          workflowState.getId(),
+          new String[] {"IPv4", "Port"},
+          new String[] {"10.0.0.1", "445"},
+          new String[] {CORRELATION_HASH, CORRELATION_HASH},
+          new String[] {"PortsScan", "PortsScan"},
+          new String[0],
+          true);
+
+      // Assert
+      assertThat(
+              workflowStateEntryRepository
+                  .findCorrelatedByHashes(workflowState.getId(), new String[] {CORRELATION_HASH})
+                  .stream()
+                  .map(RawWorkflowStateEntry::getMarkingIds))
+          .containsOnlyNulls();
     }
 
     @Test

@@ -121,6 +121,81 @@ class AttackPathFindingWriterTest extends IntegrationTest {
   }
 
   @Test
+  @DisplayName("a finding copied under a marking carries it; an unmarked one stays unmarked")
+  void aMarkedFindingCarriesItsMarking() {
+    String marked = AttackPathIds.findingRow(SIM, "port", "text_field", "445", "asset-1");
+    String unmarked = AttackPathIds.findingRow(SIM, "port", "text_field", "80", "asset-1");
+
+    insertCopy(marked, "445", "red");
+    insertCopy(unmarked, "80");
+
+    assertThat(markingOf(marked)).isEqualTo("red");
+    assertThat(markingOf(unmarked)).isNull();
+  }
+
+  @Test
+  @DisplayName("a finding reached by a restricted path after an unrestricted one stays unmarked")
+  void aFindingRediscoveredUnderAMarkingStaysUnmarked() {
+    String id = AttackPathIds.findingRow(SIM, "port", "text_field", "445", "asset-1");
+    insertCopy(id, "445");
+
+    insertCopy(id, "445", "red");
+
+    assertThat(markingOf(id)).isNull();
+  }
+
+  @Test
+  @DisplayName("a finding reached by an unmarked path after a restricted one becomes unmarked")
+  void anUnmarkedCopyLowersAMarking() {
+    String id = AttackPathIds.findingRow(SIM, "port", "text_field", "445", "asset-1");
+    insertCopy(id, "445", "red");
+
+    insertCopy(id, "445");
+
+    assertThat(markingOf(id)).isNull();
+  }
+
+  @Test
+  @DisplayName("a strict subset of the stored marking replaces it; a wider or incomparable one not")
+  void aSubsetLowersAMarkingAndOthersKeepIt() {
+    String id = AttackPathIds.findingRow(SIM, "port", "text_field", "445", "asset-1");
+    insertCopy(id, "445", "amber", "red");
+
+    insertCopy(id, "445", "black");
+    assertThat(markingOf(id)).isEqualTo("amber,red");
+
+    insertCopy(id, "445", "amber", "black", "red");
+    assertThat(markingOf(id)).isEqualTo("amber,red");
+
+    insertCopy(id, "445", "amber");
+    assertThat(markingOf(id)).isEqualTo("amber");
+  }
+
+  @Test
+  @DisplayName("a copy that does not track markings never touches the stored one")
+  void anUntrackedCopyKeepsTheMarking() {
+    String id = AttackPathIds.findingRow(SIM, "port", "text_field", "445", "asset-1");
+    insertCopy(id, "445", "red");
+
+    findingWriter.insertFindings(
+        List.of(
+            new FindingRow(
+                id,
+                tenant.getId(),
+                SIM,
+                "port",
+                "text_field",
+                "445",
+                "asset-1",
+                null,
+                "asset-1",
+                true)),
+        1L);
+
+    assertThat(markingOf(id)).isEqualTo("red");
+  }
+
+  @Test
   @DisplayName("a very long value inserts without overflowing the id, idempotently")
   void longValueInsertsAndIsIdempotent() {
     // ADR-004 lets arbitrarily long parsed outputs reach attackpath_finding. The value is hashed
@@ -170,6 +245,33 @@ class AttackPathFindingWriterTest extends IntegrationTest {
                 endpointKey,
                 isFinding)),
         rowVersion);
+  }
+
+  private void insertCopy(String id, String value, String... markingIds) {
+    findingWriter.insertFindings(
+        List.of(
+            new FindingRow(
+                id,
+                tenant.getId(),
+                SIM,
+                "port",
+                "text_field",
+                value,
+                "asset-1",
+                null,
+                "asset-1",
+                true,
+                markingIds)),
+        1L);
+  }
+
+  /** The marking ids of a finding row joined by a comma, or null when it is unmarked. */
+  private String markingOf(String findingId) {
+    return jdbc.queryForObject(
+        "SELECT NULLIF(array_to_string(marking_ids, ','), '') FROM attackpath_finding"
+            + " WHERE attackpath_finding_id = ?",
+        String.class,
+        findingId);
   }
 
   private boolean isFindingOf(String findingId) {

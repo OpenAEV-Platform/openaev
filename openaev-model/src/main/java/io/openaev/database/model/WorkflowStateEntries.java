@@ -21,6 +21,12 @@ public class WorkflowStateEntries {
   List<Correlated> correlated;
   Set<String> hashExecution;
 
+  /**
+   * The marking ids of the entries of this view, by (key, value). Only marked entries are present.
+   * A side map, so that a marking never enters the equality or the hash of a {@link Pair}.
+   */
+  private final Map<Pair, Set<String>> markings = new HashMap<>();
+
   @Builder
   @Getter
   @Setter
@@ -46,6 +52,26 @@ public class WorkflowStateEntries {
   /** Creates an empty view. */
   public static WorkflowStateEntries empty() {
     return new WorkflowStateEntries(new ArrayList<>(), new ArrayList<>(), new HashSet<>());
+  }
+
+  /** Records the marking of an entry of this view; an unmarked entry records nothing. */
+  public void putMarking(String key, String value, Collection<String> markingIds) {
+    if (markingIds == null || markingIds.isEmpty()) {
+      return;
+    }
+    markings.computeIfAbsent(new Pair(key, value), pair -> new TreeSet<>()).addAll(markingIds);
+  }
+
+  /** The marking of an entry of this view; empty when it is unmarked or not in the view. */
+  public Set<String> markingOf(String key, String value) {
+    return markings.getOrDefault(new Pair(key, value), Set.of());
+  }
+
+  /** The union of the markings of every entry of this view. */
+  public Set<String> allMarkings() {
+    Set<String> all = new TreeSet<>();
+    markings.values().forEach(all::addAll);
+    return all;
   }
 
   public Input getInputByKey(String key) {
