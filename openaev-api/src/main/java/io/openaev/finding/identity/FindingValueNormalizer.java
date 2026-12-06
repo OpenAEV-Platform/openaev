@@ -64,6 +64,8 @@ public final class FindingValueNormalizer {
       case Group -> lower(strip(stripped, TRAILING_MEMBER_COUNT));
       case AccountWithPasswordNotRequired -> lower(strip(stripped, TRAILING_PARENTHESES));
       case Vulnerability -> lower(strip(stripped, TRAILING_BRACKETS));
+      // The weakness name is its identity: a severity change keeps the same finding.
+      case Weakness -> lower(stripped);
       case PasswordPolicy -> lower(passwordPolicySetting(stripped));
       case PortsScan -> portScan(stripped, location);
       case Share -> share(stripped, location);

@@ -59,6 +59,7 @@ const ContractOutputElementCard = ({ prefixName, index, remove }: Props) => {
     delegation: ['account', 'delegation_type', 'rights_to', 'host'],
     sid: ['sid', 'host'],
     vulnerability: ['name', 'status', 'details', 'host'],
+    weakness: ['name', 'severity', 'details', 'host'],
     account_with_password_not_required: ['account', 'status', 'host'],
     asreproastable_account: ['username', 'hash', 'host'],
     kerberoastable_account: ['username', 'hash', 'host'],
