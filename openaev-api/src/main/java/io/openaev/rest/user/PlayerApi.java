@@ -19,6 +19,7 @@ import io.openaev.rest.user.form.player.PlayerInput;
 import io.openaev.rest.user.form.player.PlayerOutput;
 import io.openaev.service.InjectSearchService;
 import io.openaev.service.UserService;
+import io.openaev.service.account.PrivilegeEscalationValidator;
 import io.openaev.service.account.ReservedKeyValidator;
 import io.openaev.utils.FilterUtilsJpa;
 import io.openaev.utils.TxCtxScopeUtils;
@@ -126,9 +127,8 @@ public class PlayerApi extends RestBehavior {
     ReservedKeyValidator.validateUserEmailPattern(input.getEmail());
     User user = playerService.findPlayerOfWriteTenant(ctx, userId);
     ReservedKeyValidator.validateUserEmailPattern(user.getEmail());
-    if (user.isAdmin() && !userService.currentUser().isAdmin()) {
-      throw new ForbiddenException("Only an administrator can update a platform administrator");
-    }
+    PrivilegeEscalationValidator.assertCanWriteUser(
+        user, () -> PrivilegeEscalationValidator.isPlatformAdmin(userService.currentUser()));
     return hydrateUserForResponse(playerService.updatePlayer(ctx, user, input));
   }
 
@@ -142,7 +142,7 @@ public class PlayerApi extends RestBehavior {
     User user = playerService.findPlayerOfWriteTenant(ctx, userId);
     // Mirror the bulk deletion guards: platform administrator accounts and the
     // current user can never be removed through the players API.
-    if (user.isAdmin()) {
+    if (PrivilegeEscalationValidator.isPlatformAdmin(user)) {
       throw new ForbiddenException(
           "Platform administrator accounts cannot be deleted through the players API");
     }
@@ -157,7 +157,7 @@ public class PlayerApi extends RestBehavior {
   @Operation(
       summary = "Bulk delete players",
       description =
-          "Deletes players either from an explicit id list (user_ids_to_process) or from a select-all search scope (search_pagination_input) - the two are mutually exclusive. user_ids_to_ignore removes ids from a select-all scope. The current user, admin users and reserved service accounts are always excluded server-side.")
+          "Deletes players either from an explicit id list (user_ids_to_process) or from a select-all search scope (search_pagination_input) - the two are mutually exclusive. user_ids_to_ignore removes ids from a select-all scope. The current user, platform administrators and reserved service accounts are always excluded server-side.")
   @LogExecutionTime
   @DeleteMapping({PLAYER_URI, TENANT_PLAYER_URI})
   // SUPPORTS (not REQUIRED): the service deletes in small independent chunk transactions with

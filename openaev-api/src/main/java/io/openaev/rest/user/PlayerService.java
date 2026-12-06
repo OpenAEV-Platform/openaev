@@ -33,6 +33,7 @@ import io.openaev.rest.user.form.player.PlayerBulkProcessingInput;
 import io.openaev.rest.user.form.player.PlayerInput;
 import io.openaev.rest.user.form.player.PlayerOutput;
 import io.openaev.service.UserService;
+import io.openaev.service.account.PrivilegeEscalationValidator;
 import io.openaev.service.account.ReservedKeyValidator;
 import io.openaev.service.tenants.TenantUserService;
 import io.openaev.service.utils.BulkDeleteExecutor;
@@ -128,11 +129,10 @@ public class PlayerService {
                     specification.and((root, query, cb) -> cb.not(root.get("id").in(idsToIgnore)));
               }
               return userRepository.findAll(specification).stream()
-                  // Never delete yourself, admin accounts or reserved service accounts through a
-                  // bulk players deletion (the single delete has per-resource RBAC checks
-                  // instead).
+                  // A bulk players deletion skips the current user, platform administrators and
+                  // reserved service accounts; the single delete applies the same rule.
                   .filter(user -> !user.getId().equals(currentUserId))
-                  .filter(user -> !user.isAdmin())
+                  .filter(user -> !PrivilegeEscalationValidator.isPlatformAdmin(user))
                   .filter(user -> !ReservedKeyValidator.isReservedUserEmail(user.getEmail()))
                   .map(User::getId)
                   .toList();
