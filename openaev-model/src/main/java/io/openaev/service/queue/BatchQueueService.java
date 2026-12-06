@@ -148,9 +148,7 @@ public class BatchQueueService<T extends Queueable> {
    * @throws TimeoutException in case of issue while connecting to the server
    */
   private void establishConnection() throws IOException, TimeoutException {
-    ConnectionFactory factory =
-        rabbitmqDriver.createBatchConnectionFactory(
-            queueConfig.getConsumerNumber() + queueConfig.getPublisherNumber());
+    ConnectionFactory factory = rabbitmqDriver.createBatchConnectionFactory();
     connection = factory.newConnection();
 
     // Handle shutdown
