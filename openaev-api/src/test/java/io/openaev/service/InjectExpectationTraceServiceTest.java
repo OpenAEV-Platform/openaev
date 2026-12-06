@@ -108,6 +108,8 @@ class InjectExpectationTraceServiceTest {
   @Test
   void getAlertLinksNumber_Success() {
     // Arrange
+    when(injectExpectationRepository.findByIdOfInjectInScope(injectExpectationId))
+        .thenReturn(Optional.of(new BaseInjectExpectation()));
     when(injectExpectationRepository.findById(injectExpectationId)).thenReturn(Optional.empty());
     when(injectExpectationTraceRepository.findByExpectationsAndSecurityPlatform(
             anyCollection(), anyString()))
@@ -128,6 +130,8 @@ class InjectExpectationTraceServiceTest {
   @Test
   void getAlertLinksNumber_ZeroCount() {
     // Arrange
+    when(injectExpectationRepository.findByIdOfInjectInScope(injectExpectationId))
+        .thenReturn(Optional.of(new BaseInjectExpectation()));
     when(injectExpectationRepository.findById(injectExpectationId)).thenReturn(Optional.empty());
     when(injectExpectationTraceRepository.findByExpectationsAndSecurityPlatform(
             anyCollection(), anyString()))
@@ -148,6 +152,8 @@ class InjectExpectationTraceServiceTest {
   void getAlertLinksNumber_CollectorSource_ResolvesSecurityPlatformFromExternalReference() {
     // Arrange: security-platform results carry the collector id; the service must resolve it
     // to the backing security platform before querying the traces
+    when(injectExpectationRepository.findByIdOfInjectInScope(injectExpectationId))
+        .thenReturn(Optional.of(new BaseInjectExpectation()));
     String collectorId = UUID.randomUUID().toString();
     when(securityPlatformRepository.findByExternalReference(collectorId))
         .thenReturn(Optional.of(securityPlatform));
@@ -172,6 +178,8 @@ class InjectExpectationTraceServiceTest {
     // Arrange: an asset-level detection expectation (asset set, no agent) whose alerts live on
     // its two child agent expectations of the same type; both agents matched the same physical
     // alert, so the roll-up must count it once
+    when(injectExpectationRepository.findByIdOfInjectInScope(injectExpectationId))
+        .thenReturn(Optional.of(new BaseInjectExpectation()));
     DetectionInjectExpectation assetExpectation = buildAssetLevelExpectation(injectExpectationId);
     when(injectExpectationRepository.findById(injectExpectationId))
         .thenReturn(Optional.of(assetExpectation));
@@ -235,6 +243,8 @@ class InjectExpectationTraceServiceTest {
   @Test
   void getAlertLinksNumber_AgentLevelExpectation_ResolvesToItself() {
     // Arrange: an agent-level expectation must never trigger the aggregation lookup
+    when(injectExpectationRepository.findByIdOfInjectInScope(injectExpectationId))
+        .thenReturn(Optional.of(new BaseInjectExpectation()));
     DetectionInjectExpectation agentExpectation = buildAgentLevelExpectation(injectExpectationId);
     when(injectExpectationRepository.findById(injectExpectationId))
         .thenReturn(Optional.of(agentExpectation));
