@@ -1,6 +1,6 @@
-import { Button, Chip, SearchField } from '@filigran/design-system';
+import { Button, Chip, SearchField, Spinner } from '@filigran/design-system';
 import { CheckCircleOutlined, RadioButtonUncheckedOutlined } from '@mui/icons-material';
-import { Box, ButtonBase, CircularProgress, Skeleton, Slide, Typography } from '@mui/material';
+import { Box, ButtonBase, Skeleton, Slide, Typography } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
 import { type AxiosResponse } from 'axios';
 import { useEffect, useRef, useState } from 'react';
@@ -314,7 +314,7 @@ const ThreatArsenalScenarioUpdateComponent = ({
         )}
 
         {!isLoading && hasMore && (
-          <Button type="button" priority="tertiary" size="sm" startIcon={isLoadingMore ? <CircularProgress size={14} /> : undefined} onClick={handleShowMore} disabled={isLoadingMore} style={{ alignSelf: 'center' }}>
+          <Button type="button" priority="tertiary" size="sm" startIcon={isLoadingMore ? <Spinner size="sm" /> : undefined} onClick={handleShowMore} disabled={isLoadingMore} style={{ alignSelf: 'center' }}>
             {t('Show more')}
           </Button>
         )}
