@@ -577,7 +577,7 @@ public class HealthCheckUtils {
                 || (!stepTargetingService.hasExplicitTechnicalTargets(step)
                     && !stepTargetingService.hasTargetFeedingMapperConditions(
                         step, stepConditions, true));
-      } else {
+      } else if (stepTargetingService.targetsAudience(step)) {
         // All-teams mode targets the whole scope audience (teams and players) at execution.
         audienceStepNeedsScope =
             audienceStepNeedsScope

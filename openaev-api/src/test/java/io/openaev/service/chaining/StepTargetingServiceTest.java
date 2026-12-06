@@ -19,6 +19,8 @@ import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -66,6 +68,14 @@ class StepTargetingServiceTest {
       {"inject_injector_contract":{"injector_contract_id":"contract-nmap",
       "injector_contract_content":
       "{\\"fields\\":[{\\"key\\":\\"target_selector\\",\\"type\\":\\"select\\"}]}"}}
+      """;
+
+  /** A step with neither target nor team field: an OSINT discovery from a seed domain. */
+  private static final String NO_TARGET_FIELD_STEP_DATA =
+      """
+      {"inject_injector_contract":{"injector_contract_id":"contract-discovery",
+      "injector_contract_content":
+      "{\\"fields\\":[{\\"key\\":\\"domain\\",\\"type\\":\\"text\\"}]}"}}
       """;
 
   private static final String STEP_TENANT_ID = "step-targeting-tenant";
@@ -164,6 +174,55 @@ class StepTargetingServiceTest {
         .thenReturn(liveContract);
 
     assertThat(stepTargetingService.isAssetCentric(stepWithData(data))).isFalse();
+  }
+
+  // ---------------------------------------------------------------------------
+  // targetsAudience
+  // ---------------------------------------------------------------------------
+
+  @ParameterizedTest(name = "{0}")
+  @CsvSource({
+    "email contract snapshot with a team field, EMAIL, true",
+    "contract snapshot with neither target nor team field, NO_TARGET_FIELD, false",
+    "payload step, PAYLOAD, false",
+    "unresolvable contract, UNRESOLVABLE, true"
+  })
+  @DisplayName("targetsAudience - from the contract snapshot, without any lookup")
+  void given_stepData_should_tellWhetherItTargetsAnAudience(
+      String description, String fixture, boolean expected) {
+    String data =
+        switch (fixture) {
+          case "EMAIL" -> EMAIL_STEP_DATA;
+          case "NO_TARGET_FIELD" -> NO_TARGET_FIELD_STEP_DATA;
+          case "PAYLOAD" -> PAYLOAD_STEP_DATA;
+          default -> "{}";
+        };
+
+    assertThat(stepTargetingService.targetsAudience(stepWithData(data))).isEqualTo(expected);
+    verifyNoInteractions(injectorContractService);
+  }
+
+  @Test
+  @DisplayName("targetsAudience - no content snapshot falls back to the live contract")
+  void given_noSnapshotAndLiveContractWithoutTeamField_should_notTargetAnAudience() {
+    // Arrange
+    String data =
+        """
+        {"inject_injector_contract":{"injector_contract_id":"contract-live"}}
+        """;
+    InjectorContract liveContract = new InjectorContract();
+    ObjectNode content = new ObjectMapper().createObjectNode();
+    content
+        .putArray(InjectorContract.CONTRACT_CONTENT_FIELDS)
+        .addObject()
+        .put(InjectorContract.CONTRACT_ELEMENT_CONTENT_KEY, "domain")
+        .put(InjectorContract.CONTRACT_ELEMENT_CONTENT_TYPE, "text");
+    liveContract.setConvertedContent(content);
+    when(injectorContractService.injectorContractInTenant("contract-live", STEP_TENANT_ID))
+        .thenReturn(liveContract);
+
+    // Act / Assert
+    assertThat(stepTargetingService.targetsAudience(stepWithData(data))).isFalse();
   }
 
   // ---------------------------------------------------------------------------
