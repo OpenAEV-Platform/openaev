@@ -452,7 +452,12 @@ class UserLoadUnscopedMarkingsTest extends IntegrationTest {
 
       // Act: the detach of the tenant screen, in the scope of the tenant like the endpoint
       TxCtx ctx = TxCtx.forTenant(tenantA);
-      tenantTx.execute(ctx, () -> tenantUserService.detach(ctx, leaver.getId()));
+      adminSession.open();
+      try {
+        tenantTx.execute(ctx, () -> tenantUserService.detach(ctx, leaver.getId()));
+      } finally {
+        SecurityContextHolder.clearContext();
+      }
 
       // Assert: the cached entry went with the membership, nothing evicted it by hand
       assertThat(clearanceCached(leaver.getId())).isFalse();
@@ -466,7 +471,12 @@ class UserLoadUnscopedMarkingsTest extends IntegrationTest {
     void given_userInGroupsOfTwoTenants_when_detachedFromOne_should_removeOnlyItsGroups() {
       // Act
       TxCtx ctx = TxCtx.forTenant(tenantA);
-      tenantTx.execute(ctx, () -> tenantUserService.detach(ctx, leaver.getId()));
+      adminSession.open();
+      try {
+        tenantTx.execute(ctx, () -> tenantUserService.detach(ctx, leaver.getId()));
+      } finally {
+        SecurityContextHolder.clearContext();
+      }
 
       // Assert: the group of the tenant is gone from the user, the platform group and the group of
       // the other tenant stay, and so does the membership of another user in the group of A

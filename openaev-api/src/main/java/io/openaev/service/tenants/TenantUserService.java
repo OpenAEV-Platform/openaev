@@ -4,6 +4,8 @@ import static io.openaev.config.SessionHelper.currentUser;
 import static io.openaev.database.specification.UserSpecification.fromIds;
 import static io.openaev.database.specification.UserSpecification.inTenant;
 import static io.openaev.database.specification.UserSpecification.organizationsInTenant;
+import static io.openaev.service.account.PrivilegeEscalationValidator.assertCanAssignCapabilities;
+import static io.openaev.service.account.PrivilegeEscalationValidator.capabilitiesOfAllRoles;
 import static io.openaev.utils.pagination.CriteriaBuilderPagination.paginate;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationCriteriaBuilder;
 
@@ -14,10 +16,14 @@ import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.config.cache.TenantMembershipCacheManager;
 import io.openaev.context.TxCtx;
 import io.openaev.database.audit.BaseEvent;
+import io.openaev.database.model.Capability;
+import io.openaev.database.model.CapabilityScope;
+import io.openaev.database.model.Group;
 import io.openaev.database.model.Organization;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.database.raw.RawUser;
+import io.openaev.database.repository.GroupRepository;
 import io.openaev.database.repository.TenantRepository;
 import io.openaev.database.repository.UserRepository;
 import io.openaev.database.specification.UserSpecification;
@@ -37,10 +43,12 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
@@ -59,6 +67,7 @@ public class TenantUserService implements DependenciesManager {
   private final TenantWriteScopeResolver writeScopeResolver;
   private final OrganizationService organizationService;
   @PersistenceContext private EntityManager entityManager;
+  @Autowired private GroupRepository groupRepository;
 
   // -- CREATE --
 
@@ -208,13 +217,65 @@ public class TenantUserService implements DependenciesManager {
 
   /** Detaches a user from the tenant of the request's write scope without deleting the user. */
   public void detach(TxCtx ctx, String userId) {
+    detach(ctx, userId, new HashMap<>());
+  }
+
+  /**
+   * Same as {@link #detach(TxCtx, String)}, reading the capabilities of each group once for the map
+   * the caller shares across the users of one request.
+   */
+  public void detach(TxCtx ctx, String userId, Map<String, Set<Capability>> requiredByGroup) {
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     User user = userService.user(userId);
     ReservedKeyValidator.validateUserEmailPattern(user.getEmail());
+    assertCanDetach(ctx, userId, requiredByGroup);
     // Before the membership row goes away, so the groups it granted go with it.
     userService.revokeTenantGroups(userId, List.of(tenantId));
     tenantRepository.removeUserFromTenant(userId, tenantId);
     tenantMembershipCacheManager.evict(userId, tenantId);
+  }
+
+  /**
+   * The groups the user leaves are the groups of the tenant: the caller holds the capabilities of
+   * their roles in that tenant, as when removing the user from a group through its members. Callers
+   * run it before the first write of a removal, so a refused request has written nothing.
+   *
+   * @throws io.openaev.rest.exception.BadRequestException when a group asks for a capability the
+   *     caller does not hold
+   */
+  public void assertCanDetach(TxCtx ctx, String userId) {
+    assertCanDetach(ctx, userId, new HashMap<>());
+  }
+
+  /**
+   * Same as {@link #assertCanDetach(TxCtx, String)}. The capabilities a group asks for are read
+   * once per group into {@code requiredByGroup}, a map the caller owns for the length of one
+   * request; the groups of the user and the rights of the caller are read at each call.
+   */
+  public void assertCanDetach(
+      TxCtx ctx, String userId, Map<String, Set<Capability>> requiredByGroup) {
+    String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
+    List<Group> groups =
+        userService.user(userId).getUnscopedGroups().stream()
+            .filter(
+                group -> group.getTenant() != null && tenantId.equals(group.getTenant().getId()))
+            .toList();
+    if (groups.isEmpty()) {
+      return;
+    }
+    // Not PermissionService#rightsIn: that service depends on this one. Same view of the rights.
+    User caller = UserMapper.withRightsIn(userService.currentUser(), tenantId);
+    for (Group group : groups) {
+      Set<Capability> required =
+          requiredByGroup.computeIfAbsent(
+              group.getId(),
+              id -> capabilitiesOfAllRoles(group, groupRepository.findRoleIdsByGroupId(id)));
+      // A platform-wide BYPASS grants the tenant-scoped rights too.
+      if (caller.isAdminOrBypass()) {
+        continue;
+      }
+      assertCanAssignCapabilities(caller, required, CapabilityScope.TENANT);
+    }
   }
 
   // -- DEPENDENCIES MANAGER --

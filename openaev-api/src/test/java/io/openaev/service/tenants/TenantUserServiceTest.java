@@ -353,6 +353,8 @@ class TenantUserServiceTest extends IntegrationTest {
       }
       entityManager.flush();
       entityManager.clear();
+      // The caller is loaded by the request before the detach runs.
+      userService.currentUser();
       Statistics stats = entityManager.unwrap(Session.class).getSessionFactory().getStatistics();
       boolean statisticsWereEnabled = stats.isStatisticsEnabled();
       stats.setStatisticsEnabled(true);
