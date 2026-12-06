@@ -33,7 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Transactional
 @WithMockUser(isAdmin = false)
-@TestPropertySource(properties = "openaev.enabled-dev-features=MARKING")
+@TestPropertySource(properties = "openaev.enabled-dev-features=MARKING,EXPLORATION_GRAPH")
 @DisplayName("Exploration graph: finding nodes follow the findings read capability")
 class GraphFindingGrantApiTest extends IntegrationTest {
 

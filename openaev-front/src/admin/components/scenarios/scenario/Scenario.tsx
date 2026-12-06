@@ -83,6 +83,9 @@ const Scenario = ({ setOpenInstantiateSimulationAndStart, autonomousRun = null, 
   const theme = useTheme();
   const { t } = useFormatter();
   const isLoggingEnabled = isFeatureEnabled('LOGGING_EXPECTATION');
+  // The live OpenCTI threat card belongs to the exploration graph preview feature (off by default);
+  // off, the threat link is the external-URL button shipped before it.
+  const isExplorationGraphEnabled = isFeatureEnabled('EXPLORATION_GRAPH');
   const { scenarioId } = useParams() as { scenarioId: ScenarioType['scenario_id'] };
   const ability = useAbility();
   const dispatch = useAppDispatch();
@@ -544,14 +547,14 @@ const Scenario = ({ setOpenInstantiateSimulationAndStart, autonomousRun = null, 
               {/* Threat intelligence: a scenario generated from OpenCTI keeps the source object's id
                   in its external reference; the OpenCTI emblem (contract v3) opens it, its preview
                   names it, greyed with its tooltip when not found or not connected. */}
-              {!isScenarioChaining && !isEmptyField(scenario.scenario_external_reference) && (
+              {isExplorationGraphEnabled && !isScenarioChaining && !isEmptyField(scenario.scenario_external_reference) && (
                 <Box sx={{ gridColumn: '1 / -1' }}>
                   <Field label={t('Threat intelligence')}>
                     <OpenCtiPivot kind="threats" objectKey={scenario.scenario_external_reference} />
                   </Field>
                 </Box>
               )}
-              {!isScenarioChaining && isEmptyField(scenario.scenario_external_reference) && hasExternalUrl && (
+              {!isScenarioChaining && (!isExplorationGraphEnabled || isEmptyField(scenario.scenario_external_reference)) && hasExternalUrl && (
                 <Box sx={{ gridColumn: '1 / -1' }}>
                   <Field label={t('Threat intelligence')}>
                     <Button asChild priority="secondary" size="sm">
