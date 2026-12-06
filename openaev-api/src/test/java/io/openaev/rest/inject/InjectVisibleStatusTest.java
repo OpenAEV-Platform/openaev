@@ -6,6 +6,7 @@ import static io.openaev.rest.inject.InjectApi.INJECT_URI;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static io.openaev.utils.fixtures.MarkingDefinitionFixture.createMarkingDefinition;
 import static io.openaev.utils.fixtures.MarkingDefinitionFixture.uniqueDefinition;
+import static java.util.stream.Collectors.toSet;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
@@ -17,6 +18,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
+import io.openaev.database.model.Asset;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.ExecutionStatus;
@@ -26,10 +28,14 @@ import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Group;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectStatus;
+import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.MarkingDefinition;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.GroupRepository;
+import io.openaev.execution.ExecutionExecutorService;
+import io.openaev.rest.inject.service.AssetToExecute;
+import io.openaev.rest.inject.service.ResolvedAssetsToExecute;
 import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.PreviewFeatureService;
 import io.openaev.utils.fixtures.AgentFixture;
@@ -55,9 +61,11 @@ import io.openaev.utils.mockUser.WithMockUser;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.hibernate.SessionFactory;
@@ -92,6 +100,7 @@ class InjectVisibleStatusTest extends IntegrationTest {
 
   private static final String ATOMIC_TESTING_SEARCH_URI = ATOMIC_TESTING_URI + "/search";
   private static final String INJECT_STATUS_URI = INJECT_URI + "/status";
+  private static final String INJECT_STATUS_ALL_TRACES_URI = INJECT_URI + "/status-all-traces";
   private static final int STATEMENT_COUNT_RUNS = 3;
 
   @Autowired private MockMvc mvc;
@@ -107,6 +116,7 @@ class InjectVisibleStatusTest extends IntegrationTest {
   @Autowired private ExecutionTraceComposer executionTraceComposer;
   @Autowired private ExerciseComposer exerciseComposer;
   @Autowired private MarkingClearanceCacheManager clearanceCache;
+  @Autowired private ExecutionExecutorService executionExecutorService;
   // A mock, not a spy: isFeatureEnabled is @Cacheable, so a spy's stub goes through the cache
   @MockitoBean private PreviewFeatureService previewFeatureService;
   @PersistenceContext private EntityManager entityManager;
@@ -642,6 +652,140 @@ class InjectVisibleStatusTest extends IntegrationTest {
     }
   }
 
+  @Nested
+  @DisplayName("an injector on assets, read by a TLP:GREEN then a TLP:RED clearance")
+  class InjectorTargets {
+
+    /**
+     * The assets sent to the injector and those refused to the launcher, each RED or not, and
+     * whether the injector is still running.
+     */
+    record Row(
+        String name,
+        List<Boolean> sentRed,
+        List<Boolean> refusedRed,
+        boolean inFlight,
+        String green,
+        String red,
+        boolean greenGetsOutput) {
+
+      @Override
+      public String toString() {
+        return name;
+      }
+    }
+
+    static Stream<Row> rows() {
+      return Stream.of(
+          new Row(
+              "1. GREEN and RED assets",
+              List.of(false, true),
+              List.of(),
+              false,
+              "NOT_VISIBLE",
+              "EXECUTED",
+              false),
+          new Row(
+              "2. GREEN asset only",
+              List.of(false),
+              List.of(),
+              false,
+              "EXECUTED",
+              "EXECUTED",
+              true),
+          new Row(
+              "3. RED asset only",
+              List.of(true),
+              List.of(),
+              false,
+              "NOT_VISIBLE",
+              "EXECUTED",
+              false),
+          new Row(
+              "4. launcher not cleared for the RED asset",
+              List.of(false),
+              List.of(true),
+              false,
+              "EXECUTED",
+              "EXECUTED",
+              true),
+          new Row(
+              "5. GREEN and RED assets, injector still running",
+              List.of(false, true),
+              List.of(),
+              true,
+              "PENDING",
+              "PENDING",
+              false));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("rows")
+    @DisplayName(
+        "given each row, should show each clearance its status, the injector's output only with"
+            + " it, and the traces of the assets it sees")
+    void given_row_should_showEachClearanceItsStatusAndOutput(Row row) throws Exception {
+      // Arrange
+      Inject inject = injectorInject(row.sentRed(), row.refusedRed(), row.inFlight());
+      String details = INJECT_STATUS_URI + "?injectId=" + inject.getId();
+      String log = INJECT_STATUS_ALL_TRACES_URI + "?injectId=" + inject.getId();
+      String injectJson = INJECT_URI + "/" + inject.getId();
+      List<Boolean> assetsRed =
+          Stream.concat(row.sentRed().stream(), row.refusedRed().stream()).toList();
+      long greenAssets = assetsRed.stream().filter(isRed -> !isRed).count();
+
+      // Act
+      grant(tlpGreen);
+      String greenPage = search();
+      String greenDetails = getJson(details);
+      String greenLog = getJson(log);
+      String greenInject = getJson(injectJson);
+      // One session per request, as in production: not the traces the GREEN read loaded
+      entityManager.clear();
+      grant(tlpRed);
+      String redPage = search();
+      String redDetails = getJson(details);
+      String redLog = getJson(log);
+      String redInject = getJson(injectJson);
+
+      // Assert
+      assertThat(statusInPage(greenPage, inject)).as("GREEN clearance").isEqualTo(row.green());
+      assertThat(statusInPage(redPage, inject)).as("RED clearance").isEqualTo(row.red());
+      assertThat(JsonPath.<String>read(greenDetails, "$.status_name")).isEqualTo(row.green());
+      assertThat(JsonPath.<String>read(redDetails, "$.status_name")).isEqualTo(row.red());
+      // The injector's output covers every asset it was sent to, from the start of the run
+      int greenOutput = row.greenGetsOutput() ? 1 : 0;
+      assertThat(
+              JsonPath.<List<String>>read(
+                  greenDetails, "$.status_main_traces[*].execution_message"))
+          .as("global traces, GREEN clearance")
+          .hasSize(greenOutput);
+      assertThat(
+              JsonPath.<List<String>>read(redDetails, "$.status_main_traces[*].execution_message"))
+          .as("global traces, RED clearance")
+          .hasSize(1);
+      // The complete log and the inject: one trace per asset seen, and the injector's output
+      assertThat(JsonPath.<List<String>>read(greenLog, "$.status_main_traces[*].execution_message"))
+          .as("complete log, GREEN clearance")
+          .hasSize((int) greenAssets + greenOutput);
+      assertThat(JsonPath.<List<String>>read(redLog, "$.status_main_traces[*].execution_message"))
+          .as("complete log, RED clearance")
+          .hasSize(assetsRed.size() + 1);
+      assertThat(JsonPath.<String>read(greenInject, "$.inject_status.status_name"))
+          .isEqualTo(row.green());
+      assertThat(
+              JsonPath.<List<String>>read(
+                  greenInject, "$.inject_status.status_traces[*].execution_message"))
+          .as("inject, GREEN clearance")
+          .hasSize((int) greenAssets + greenOutput);
+      assertThat(
+              JsonPath.<List<String>>read(
+                  redInject, "$.inject_status.status_traces[*].execution_message"))
+          .as("inject, RED clearance")
+          .hasSize(assetsRed.size() + 1);
+    }
+  }
+
   // -- HELPERS --
 
   /** An atomic testing on a RED and a GREEN endpoint: the RED agent succeeded, the GREEN failed. */
@@ -724,10 +868,7 @@ class InjectVisibleStatusTest extends IntegrationTest {
     InjectComposer.Composer injectComposerWrapper =
         injectComposer
             .forInject(InjectFixture.getDefaultInject())
-            .withInjectorContract(
-                injectorContractComposer
-                    .forInjectorContract(InjectorContractFixture.createDefaultInjectorContract())
-                    .withInjector(InjectorFixture.createDefaultPayloadInjector()));
+            .withInjectorContract(contract(true));
     List<Runnable> markings = new ArrayList<>();
     for (Run run : runs) {
       AgentComposer.Composer agent =
@@ -757,6 +898,70 @@ class InjectVisibleStatusTest extends IntegrationTest {
     markings.forEach(Runnable::run);
     entityManager.clear();
     return inject;
+  }
+
+  /**
+   * An atomic testing dispatched to an injector over its assets: those sent to it, and those the
+   * launcher was refused (RED or GREEN each). Closed, the injector reported one verdict, a success,
+   * over all of them; in flight, one global trace of its output so far.
+   */
+  private Inject injectorInject(List<Boolean> sentRed, List<Boolean> refusedRed, boolean inFlight) {
+    InjectStatusComposer.Composer statusComposer =
+        injectStatusComposer
+            .forInjectStatus(
+                inFlight
+                    ? InjectStatusFixture.createPendingInjectStatus()
+                    : InjectStatusFixture.createSuccessStatus())
+            .withExecutionTrace(
+                executionTraceComposer.forExecutionTrace(
+                    inFlight
+                        ? ExecutionTraceFixture.createDefaultExecutionTraceStart()
+                        : ExecutionTraceFixture.createDefaultExecutionTraceComplete()));
+    InjectComposer.Composer injectComposerWrapper =
+        injectComposer
+            .forInject(InjectFixture.getDefaultInject())
+            .withInjectorContract(contract(false))
+            .withInjectStatus(statusComposer);
+    Map<EndpointComposer.Composer, Boolean> sent = endpoints(sentRed, injectComposerWrapper);
+    Map<EndpointComposer.Composer, Boolean> refused = endpoints(refusedRed, injectComposerWrapper);
+    injectComposerWrapper.persist();
+    Inject inject = injectComposerWrapper.get();
+    executionExecutorService.saveInjectorTargetsTraces(
+        new ResolvedAssetsToExecute(
+            sent.keySet().stream()
+                .map(endpoint -> new AssetToExecute(endpoint.get()))
+                .collect(Collectors.toList()),
+            refused.keySet().stream().map(endpoint -> (Asset) endpoint.get()).collect(toSet())),
+        inject.getStatus().orElseThrow());
+    entityManager.flush();
+    Stream.concat(sent.entrySet().stream(), refused.entrySet().stream())
+        .forEach(
+            endpoint -> mark(endpoint.getKey().get(), endpoint.getValue() ? tlpRed : tlpGreen));
+    entityManager.clear();
+    return inject;
+  }
+
+  /** One endpoint, with no agent, per entry (RED or GREEN), targeted by the inject. */
+  private Map<EndpointComposer.Composer, Boolean> endpoints(
+      List<Boolean> red, InjectComposer.Composer inject) {
+    Map<EndpointComposer.Composer, Boolean> endpoints = new LinkedHashMap<>();
+    for (Boolean isRed : red) {
+      EndpointComposer.Composer endpoint =
+          endpointComposer.forEndpoint(
+              EndpointFixture.createEndpoint("endpoint-" + uniqueDefinition()));
+      inject.withEndpoint(endpoint);
+      endpoints.put(endpoint, isRed);
+    }
+    return endpoints;
+  }
+
+  /** A contract dispatched to agents, or to its injector. */
+  private InjectorContractComposer.Composer contract(boolean throughAgents) {
+    InjectorContract contract = InjectorContractFixture.createDefaultInjectorContract();
+    contract.setNeedsExecutor(throughAgents);
+    return injectorContractComposer
+        .forInjectorContract(contract)
+        .withInjector(InjectorFixture.createDefaultPayloadInjector());
   }
 
   private ExecutionTraceComposer.Composer completeTrace(

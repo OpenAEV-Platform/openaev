@@ -354,7 +354,7 @@ class BackfillExpectedAgentCountMigrationTest extends IntegrationTest {
   /** The status a reader who sees {@code visible} gets, with the backfilled count. */
   private ExecutionStatus readerSees(
       ExecutionStatus stored, String status, List<CompleteTrace> visible) throws SQLException {
-    return InjectStatusUtils.visibleStatus(stored, expectedAgentCount(status), visible);
+    return InjectStatusUtils.visibleStatus(stored, expectedAgentCount(status), true, visible);
   }
 
   private static List<CompleteTrace> completeOf(String agent, String traceStatus) {

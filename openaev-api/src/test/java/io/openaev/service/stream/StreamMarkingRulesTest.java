@@ -69,7 +69,9 @@ class StreamMarkingRulesTest {
     assertThat(rules.forEntity(DetectionInjectExpectation.class).row())
         .isEqualTo(RowRule.parent("injects_expectations", "inject_expectation_asset", "assets"));
     assertThat(rules.forEntity(ExecutionTrace.class).row())
-        .isEqualTo(RowRule.parent("execution_traces", "agent", "agents"));
+        .isEqualTo(
+            RowRule.parent("execution_traces", "agent", "agents")
+                .namingAssets("execution_context_identifiers"));
     // A manual expectation shares the table but has no asset: like a NULL asset_id in SQL
     assertThat(rules.forEntity(ManualInjectExpectation.class).row())
         .isEqualTo(RowRule.parent("injects_expectations", null, "assets"));
