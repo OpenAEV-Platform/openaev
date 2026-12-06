@@ -4847,12 +4847,22 @@ export interface EndpointOutput {
   /** Whether the asset is internet-facing */
   asset_internet_facing?: boolean;
   /**
+   * IP addresses of the asset
+   * @uniqueItems true
+   */
+  asset_ips?: string[];
+  /**
    * Last time a source observed the asset
    * @format date-time
    */
   asset_last_seen?: string;
   /** Linked person (user id) for identity assets */
   asset_linked_person?: string;
+  /**
+   * MAC addresses of the asset
+   * @uniqueItems true
+   */
+  asset_mac_addresses?: string[];
   /**
    * Marking definition ids carried by the asset
    * @uniqueItems true
@@ -4863,6 +4873,8 @@ export interface EndpointOutput {
    * @minLength 1
    */
   asset_name: string;
+  /** Last IP the asset was seen with */
+  asset_seen_ip?: string;
   /** Activity status: STALE when unseen past the tenant threshold, else derived from agents (ACTIVE / INACTIVE / AGENTLESS) */
   asset_status?: "ACTIVE" | "INACTIVE" | "AGENTLESS" | "STALE";
   /** Asset subcategory */
