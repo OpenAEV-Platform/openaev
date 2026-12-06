@@ -190,7 +190,7 @@ const GettingStartedScenarios = () => {
         gap: 2.5,
         marginTop: 2,
         gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))',
-        alignItems: 'stretch',
+        gridAutoRows: '1fr',
       }}
       >
         {loading

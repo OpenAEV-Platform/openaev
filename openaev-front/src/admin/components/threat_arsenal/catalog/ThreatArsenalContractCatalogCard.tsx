@@ -1,4 +1,3 @@
-import { Chip } from '@filigran/design-system';
 import { type FunctionComponent } from 'react';
 
 import MarketplaceCard from '../../../../components/common/marketplace/card/MarketplaceCard';
@@ -26,12 +25,7 @@ const ThreatArsenalContractCatalogCard: FunctionComponent<Props> = ({ action, na
       overline={action.action_domain ? t(action.action_domain) : undefined}
       subtitle={`${t('by')} ${action.action_integration_title}`}
       description={t('Deploy this integration to use this action.')}
-      // The card is a link over its whole surface: the full list is the chip's title, not a tooltip.
-      chips={techniques.length > 0 && (
-        <span className="inline-flex" title={techniques.join(', ')}>
-          <Chip label={techniques.length > 1 ? `${techniques[0]} +${techniques.length - 1}` : techniques[0]} />
-        </span>
-      )}
+      tags={techniques}
       footerStart={<MarketplaceCardMeta platforms={action.action_platforms} />}
       linkTo={integrationUrl(action)}
     />
