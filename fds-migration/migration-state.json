@@ -245,7 +245,6 @@
         "openaev-front/src/admin/components/default_dashboard/DefaultHomeDashboard.tsx",
         "openaev-front/src/admin/components/findings/FindingOccurrences.tsx",
         "openaev-front/src/admin/components/findings/FindingOccurrencesTimeline.tsx",
-        "openaev-front/src/admin/components/findings/components/FindingHero.tsx",
         "openaev-front/src/admin/components/findings/components/FindingListView.tsx",
         "openaev-front/src/admin/components/injects/InjectTestReplayAll.tsx",
         "openaev-front/src/admin/components/integrations/common/ConnectorCatalogInfo.tsx",
