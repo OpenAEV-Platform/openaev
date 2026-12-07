@@ -1,5 +1,7 @@
 package io.openaev.database.model;
 
+import static java.time.Instant.now;
+
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
@@ -13,15 +15,12 @@ import jakarta.persistence.*;
 import jakarta.persistence.CascadeType;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import lombok.Data;
-import lombok.Getter;
-import org.hibernate.annotations.*;
-
 import java.time.Instant;
 import java.util.*;
 import java.util.stream.Collectors;
-
-import static java.time.Instant.now;
+import lombok.Data;
+import lombok.Getter;
+import org.hibernate.annotations.*;
 
 @Data
 @Entity
@@ -312,10 +311,7 @@ public class Finding implements TenantBase {
   }
 
   @JsonProperty("finding_sources")
-  @Queryable(
-      filterable = true,
-      dynamicValues = true,
-      path = "occurrences.inject.injector.id")
+  @Queryable(filterable = true, dynamicValues = true, path = "occurrences.inject.injector.id")
   public List<Injector> getInjectors() {
     return getInjects().stream()
         .map(Inject::getInjector)
