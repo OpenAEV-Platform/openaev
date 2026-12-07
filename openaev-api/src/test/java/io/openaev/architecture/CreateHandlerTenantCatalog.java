@@ -165,6 +165,11 @@ final class CreateHandlerTenantCatalog {
         "a public submit writes in the tenant its token resolves to (HostedPublicApi#resolveTenantAndAttributeEvents)",
         "HostedPublicApiIsolationTest");
     put(
+        "InjectApi#injectHostnameMatch",
+        Category.NOT_A_CREATE,
+        "a lookup of assets by host name: the path reaches an instantiation through shared code (the rights read in the inject's tenant), and the handler writes no row",
+        "InjectHostnameMatchClearanceTest");
+    put(
         "ExerciseImportApi#injectsImport",
         Category.SELECTOR_BY_DESIGN,
         "imports injects into an existing simulation and writes them in the tenant of that simulation; the selector scopes the lookup of the parent, which must lie inside the request scope",
