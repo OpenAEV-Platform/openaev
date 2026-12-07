@@ -3,7 +3,6 @@ import { useState } from 'react';
 import { searchFindings } from '../../../actions/findings/finding-actions';
 import Breadcrumbs from '../../../components/Breadcrumbs';
 import MarketplaceBrowser from '../../../components/common/marketplace/page/MarketplaceBrowser';
-import MarketplaceHero from '../../../components/common/marketplace/page/MarketplaceHero';
 import MarketplaceLoadMore from '../../../components/common/marketplace/results/MarketplaceLoadMore';
 import MarketplaceSortSelect from '../../../components/common/marketplace/toolbar/MarketplaceSortSelect';
 import MarketplaceViewToggle from '../../../components/common/marketplace/toolbar/MarketplaceViewToggle';
@@ -15,6 +14,7 @@ import { useQueryableWithLocalStorage } from '../../../components/common/queryab
 import { useFormatter } from '../../../components/i18n';
 import { type FindingSimple, type SearchPaginationInput } from '../../../utils/api-types';
 import FindingCardView from './components/FindingCardView';
+import FindingHero from './components/FindingHero';
 import FindingListView from './components/FindingListView';
 import FindingSidebar from './components/FindingSidebar';
 
@@ -75,7 +75,7 @@ const Findings = () => {
         }]}
       />
       <MarketplaceBrowser
-        hero={<MarketplaceHero title={t('Findings')} />}
+        hero={<FindingHero />}
         sidebar={(
           <FindingSidebar
             searchPaginationInput={searchPaginationInput}
