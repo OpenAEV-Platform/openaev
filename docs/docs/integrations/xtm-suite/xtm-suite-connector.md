@@ -77,8 +77,7 @@ Once the connector appears in OpenCTI, you can trigger it to run security covera
 Once a Tenant is connected to OpenCTI or OpenCRQ, OpenAEV shows which of its objects the connected product also holds.
 A matched Asset, Attack pattern or Vulnerability carries the product's mark, and the **Open in OpenCTI** or
 **Open in OpenCRQ** action opens it there, from the object's page and its lists. The product emblems come first in the
-header of a page, before its own actions, in the order XTM One (assets, see [XTM One](xtm-one.md)), OpenCTI, OpenCRQ. The pivots are available on every deployment: they do not depend on the
-exploration graph preview feature. Each lookup needs the right to search the kind of object it reads; the connection's token
+header of a page, before its own actions, in the order XTM One (assets, see [XTM One](xtm-one.md)), OpenCTI, OpenCRQ. The pivots are available on every deployment. Each lookup needs the right to search the kind of object it reads; the connection's token
 never leaves the OpenAEV backend.
 
 ### Connect OpenCRQ
@@ -118,7 +117,5 @@ turn it off. On a single-tenant deployment the keys without `{id}` (`OPENAEV_XTM
 - [XTM One](xtm-one.md) -- Connect OpenAEV to XTM One for its AI features
 - [Scenario generation from OpenCTI security coverage](../../usage/build/scenario/security-coverage.md) -- Create Scenarios from OpenCTI Security Coverage objects
 - [Configuration reference](../../reference/deployment/configuration.md#xtm-suite-opencti) -- All configuration parameters
-{%- if feature_visible("EXPLORATION_GRAPH") %}
 - [Exploration graph](../../usage/run-and-evaluate/exploration-graph.md) -- See which objects OpenCTI and OpenCRQ also hold
-{%- endif %}
 - [Scenarios and Simulations](../../usage/get-started/foundations/scenarios-and-simulations.md) -- How Scenarios and Simulations work
