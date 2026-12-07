@@ -14,9 +14,9 @@ import org.springframework.stereotype.Component;
  * of its own (the rollup only sets its score), so when the members of the group are agentless
  * assets, whose results sit on the asset-level rows, the asset-group document was indexed with an
  * empty {@code base_security_platforms_side}: the asset group's expectation list showed "-" on the
- * group row while each asset row showed its security platform. The query now takes the platforms
- * of the group's leaves (agent-level children, or the asset-level row of an agentless asset), and
- * an asset-level change now reindexes its asset-group parent.
+ * group row while each asset row showed its security platform. The query now takes the platforms of
+ * the group's leaves (agent-level children, or the asset-level row of an agentless asset), and an
+ * asset-level change now reindexes its asset-group parent.
  *
  * <p>This migration converges the documents indexed before the fix. Dropping the {@code
  * indexing_status} row of the type makes the engine driver drop, recreate and fully re-feed that

@@ -28,8 +28,7 @@ class ReindexExpectationsAfterAssetGroupLeafPlatformsFixMigrationTest extends In
   private static final Instant CURSOR = Instant.parse("2026-12-01T12:00:00Z");
 
   @Autowired
-  private V6_20261207080000000__Reindex_expectations_after_asset_group_leaf_platforms_fix
-      migration;
+  private V6_20261207080000000__Reindex_expectations_after_asset_group_leaf_platforms_fix migration;
 
   @Test
   @DisplayName("Drops the expectation cursor only, a rerun is a no-op")
