@@ -64,6 +64,7 @@ public class BatchQueueService<T extends Queueable> {
   // the first schedules a reconnection, otherwise each extra attempt closes the healthy connection
   // rebuilt by the previous one, losing its in-flight acks
   private final AtomicBoolean reconnectionScheduled = new AtomicBoolean(false);
+  private volatile boolean stopped;
   private final ScheduledExecutorService scheduledExecutor;
   private final ShutdownListener shutdownListener;
 
@@ -118,7 +119,15 @@ public class BatchQueueService<T extends Queueable> {
       queue.put(i, new LinkedBlockingQueue<>());
     }
 
-    establishConnection();
+    // Nothing stops an instance whose constructor failed: an open connection would keep its
+    // non-daemon threads alive
+    try {
+      establishConnection();
+    } catch (IOException | TimeoutException | RuntimeException failure) {
+      abortConnection();
+      executor.shutdownNow();
+      throw failure;
+    }
 
     // A scheduler to handle batches that did not reach the critical mass. Wrapped in a try/catch as
     // a second, independent safeguard: an uncaught exception here would otherwise cancel every
@@ -312,6 +321,12 @@ public class BatchQueueService<T extends Queueable> {
       // Trying to reestablish connection
       establishConnection();
 
+      // stop() can run while the connection is being opened: it then closed the old one only
+      if (stopped) {
+        closeResources();
+        return;
+      }
+
       log.info("Reconnection successful");
 
     } catch (Exception e) {
@@ -349,6 +364,15 @@ public class BatchQueueService<T extends Queueable> {
     } finally {
       publisherChannels.clear();
       consumerChannels.clear();
+      // Still open when closing a channel failed
+      abortConnection();
+    }
+  }
+
+  /** Closes the connection without waiting for the broker and without throwing */
+  private void abortConnection() {
+    if (connection != null && connection.isOpen()) {
+      connection.abort();
     }
   }
 
@@ -396,6 +420,7 @@ public class BatchQueueService<T extends Queueable> {
 
   @PreDestroy
   public void stop() throws IOException, TimeoutException {
+    stopped = true;
     scheduledExecutor.shutdownNow();
     executor.shutdownNow();
     reconnectionExecutor.shutdownNow();

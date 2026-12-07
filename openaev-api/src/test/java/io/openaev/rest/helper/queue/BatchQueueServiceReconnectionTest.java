@@ -177,6 +177,27 @@ class BatchQueueServiceReconnectionTest {
     assertEquals(1, getReconnectionExecutor().getQueue().size());
   }
 
+  @Test
+  @DisplayName("given the service stops while reconnecting, should close the new connection")
+  void given_stoppedWhileReconnecting_should_closeNewConnection() throws Exception {
+    // Arrange
+    Connection newConnection = mock(Connection.class);
+    when(connectionFactory.newConnection())
+        .thenAnswer(
+            invocation -> {
+              service.stop();
+              return newConnection;
+            });
+    when(newConnection.createChannel()).thenReturn(publisherChannel, consumerChannel);
+    when(newConnection.isOpen()).thenReturn(true);
+
+    // Act
+    invokeAttemptReconnection();
+
+    // Assert
+    verify(newConnection).close();
+  }
+
   private void invokeAttemptReconnection() throws Exception {
     getReconnectionExecutor().getQueue().clear();
     Method method = BatchQueueService.class.getDeclaredMethod("attemptReconnection");

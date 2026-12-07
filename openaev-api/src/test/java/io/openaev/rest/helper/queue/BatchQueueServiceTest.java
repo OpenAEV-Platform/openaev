@@ -138,6 +138,34 @@ class BatchQueueServiceTest {
                   queueConfig,
                   rabbitmqDriver));
     }
+
+    @Test
+    @DisplayName("given a queue cannot be declared, should abort the opened connection")
+    void given_queueDeclarationFails_should_abortConnection() throws IOException, TimeoutException {
+      // Arrange
+      when(rabbitmqDriver.createBatchConnectionFactory()).thenReturn(connectionFactory);
+      when(connectionFactory.newConnection()).thenReturn(connection);
+      when(connection.createChannel()).thenReturn(publisherChannel);
+      when(publisherChannel.queueDeclare(
+              anyString(), anyBoolean(), anyBoolean(), anyBoolean(), anyMap()))
+          .thenThrow(new IOException("PRECONDITION_FAILED"));
+      when(connection.isOpen()).thenReturn(true);
+
+      // Act
+      assertThrows(
+          IOException.class,
+          () ->
+              new BatchQueueService<>(
+                  TestQueueable.class,
+                  queueExecution,
+                  RABBITMQ_PREFIX,
+                  mapper,
+                  queueConfig,
+                  rabbitmqDriver));
+
+      // Assert
+      verify(connection).abort();
+    }
   }
 
   // ========================================================================
@@ -242,6 +270,23 @@ class BatchQueueServiceTest {
       verify(publisherChannel, never()).close();
       verify(consumerChannel, never()).close();
       verify(connection, never()).close();
+    }
+
+    @Test
+    @DisplayName("given a channel fails to close, should still abort the connection")
+    void given_channelCloseFails_should_abortConnection() throws IOException, TimeoutException {
+      // Arrange
+      BatchQueueService<TestQueueable> service = createService();
+      when(consumerChannel.isOpen()).thenReturn(true);
+      doThrow(new IOException("channel close timed out")).when(consumerChannel).close();
+      when(connection.isOpen()).thenReturn(true);
+
+      // Act
+      assertThrows(IOException.class, service::stop);
+
+      // Assert
+      verify(connection, never()).close();
+      verify(connection).abort();
     }
   }
 
