@@ -59,15 +59,17 @@ describe('Findings page', () => {
     vi.clearAllMocks();
   });
 
-  it('should show the findings as cards by default, and the number of results in the hero', async () => {
+  it('should show the findings as cards by default, with a sort control and no counter in the hero', async () => {
     // Arrange + Act
     const { container } = renderInApp(<Findings />);
 
-    // Assert
+    // Assert: the cards have their own sort control, since they have no sortable header
     expect(await screen.findAllByTestId('finding-card')).toHaveLength(3);
     expect(screen.queryAllByTestId('finding-row')).toHaveLength(0);
     expect(screen.getByRole('radio', { name: 'Grid view' })).toHaveAttribute('aria-checked', 'true');
-    expect(container.querySelector('a[href="/admin/findings"]')).toHaveTextContent('42');
+    expect(screen.getByRole('button', { name: 'Sort descending' })).toBeEnabled();
+    expect(screen.getByRole('heading', { name: 'Findings' })).toBeInTheDocument();
+    expect(container.querySelector('a[href="/admin/findings"]')).not.toBeInTheDocument();
   });
 
   it('should open on the view mode saved in the local storage', async () => {
@@ -77,10 +79,11 @@ describe('Findings page', () => {
     // Act
     renderInApp(<Findings />);
 
-    // Assert: the list is shown, and it is the selected button
+    // Assert: the list is shown, and it is the selected button; its headers sort it, so no sort control
     expect(await screen.findAllByTestId('finding-row')).toHaveLength(3);
     expect(screen.queryAllByTestId('finding-card')).toHaveLength(0);
     expect(screen.getByRole('radio', { name: 'List view' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.queryByRole('button', { name: 'Sort descending' })).not.toBeInTheDocument();
   });
 
   it('should switch to the list and remember it', async () => {

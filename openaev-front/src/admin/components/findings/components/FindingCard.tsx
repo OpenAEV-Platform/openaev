@@ -7,6 +7,7 @@ import {
   CardTitle,
   HeroStat,
 } from '@filigran/design-system';
+import { useTheme } from '@mui/material/styles';
 import { Link } from 'react-router';
 
 import CardThumbnail from '../../../../components/common/card/CardThumbnail';
@@ -19,6 +20,7 @@ interface Props { finding: AggregatedFindingOutput }
 
 const FindingCard = ({ finding }: Props) => {
   const { t, fldt } = useFormatter();
+  const theme = useTheme();
 
   const assetsCount = finding.finding_assets?.length ?? 0;
 
@@ -31,7 +33,7 @@ const FindingCard = ({ finding }: Props) => {
       <div style={{
         display: 'flex',
         flexWrap: 'wrap',
-        gap: 8,
+        gap: theme.spacing(1),
       }}
       >
         <HeroStat icon="monitor-smartphone" value={assetsCount} label={t('Impacted assets')} severity="info" />
