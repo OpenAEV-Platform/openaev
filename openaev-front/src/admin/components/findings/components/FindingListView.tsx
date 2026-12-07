@@ -79,7 +79,7 @@ const FindingListView = ({ loading, findings, queryableHelpers, hiddenFields = [
                 sx={theme => ({
                   display: 'inline-block',
                   maxWidth: '95%',
-                  padding: '2px 8px',
+                  padding: theme.spacing(0.25, 1),
                   borderRadius: 1,
                   backgroundColor: theme.palette.background.accent,
                   border: `1px solid ${theme.palette.divider}`,
