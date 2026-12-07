@@ -289,19 +289,6 @@ DELETE /api/assets/{assetId}/links/{linkedAssetId}/{linkType}
 - **Errors**: `400` for a link to the Asset itself or to an Asset of another Tenant, `404` when either Asset (or, on `DELETE`, the link) is not found.
 - **Access**: `GET` needs the right to read the Asset, `POST` and `DELETE` the right to manage it. `GET` lists the links that start or end on the Asset; deleting an Asset deletes its links.
 
-## Host name match for an inject
-
-An injector that scanned host names for an inject (a manual target list, a discovery) asks the platform which Assets those names are, instead of searching the inventory with its own account. The answer follows the access of the person who launched the inject. Available under `/api/injects/{injectId}/assets/hostname-match` and under the Tenant prefix `/api/tenants/{tenantId}/injects/{injectId}/assets/hostname-match`.
-
-```http
-POST /api/injects/{injectId}/assets/hostname-match
-```
-
-- **Body**: `{"hostnames": ["www.example.com", "api.example.com"]}`, at most 1000 names, compared to `asset_hostname` without case.
-- **Answer**: one row per matched Asset, `[{"hostname": "www.example.com", "asset_id": "<asset-uuid>", "asset_name": "www"}]`. A name with no Asset the launcher can see is absent; a name of several Assets has one row each.
-- **Filter**: Assets of the inject's Tenant only, never a security platform, and, with markings on, only an Asset whose markings are all within the launcher's clearance (no launcher: unmarked Assets only).
-- **Access**: the right to write the inject, as for the execution callback; `404` when the inject is not found.
-
 ## Asset bulk update
 
 Updates the classification of many Assets in one call, over the same selection as the bulk delete: explicit ids, or the Asset search input with exclusions. Security platforms are never selected. Available under `/api/assets/bulk` and under the Tenant prefix `/api/tenants/{tenantId}/assets/bulk`.
