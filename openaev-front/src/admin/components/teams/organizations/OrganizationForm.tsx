@@ -42,7 +42,8 @@ const OrganizationForm: FunctionComponent<Props> = ({
     resolver: zodResolver(schema),
     defaultValues: {
       organization_name: initialValues.organization_name ?? '',
-      organization_description: initialValues.organization_description,
+      // The API sends null for an organization without description
+      organization_description: initialValues.organization_description ?? '',
       organization_tags: initialValues.organization_tags ?? [],
     },
   });
@@ -59,7 +60,7 @@ const OrganizationForm: FunctionComponent<Props> = ({
       ...data,
       organization_description: data.organization_description || undefined,
     });
-    applyServerFieldErrors(result, setError, ['organization_name', 'organization_description'], t);
+    applyServerFieldErrors(result, setError, ['organization_name', 'organization_description', 'organization_tags'], t);
   };
 
   // The form is rendered in drawers and dialogs opened from other forms: React bubbles its submit

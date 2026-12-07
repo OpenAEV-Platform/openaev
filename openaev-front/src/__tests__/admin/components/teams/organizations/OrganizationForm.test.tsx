@@ -79,6 +79,22 @@ describe('teams OrganizationForm', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  it('given_aNullDescriptionFromTheApi_should_stillSubmit', async () => {
+    // Arrange
+    const { onSubmit } = renderForm({
+      initialValues: {
+        organization_name: 'ACME',
+        organization_description: null as unknown as string,
+      },
+      editing: true,
+    });
+    // Act
+    fillName('ACME 2');
+    fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+    // Assert
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+  });
+
   it('given_aPristineForm_should_disableTheSubmitButton', () => {
     // Arrange / Act
     renderForm({ initialValues: { organization_name: 'ACME' } });
