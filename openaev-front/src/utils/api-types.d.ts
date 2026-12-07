@@ -6565,6 +6565,11 @@ export interface FilterGroup {
   mode: "and" | "or";
 }
 
+export interface FindingFacetCountsOutput {
+  /** Number of findings per type label, the type filter left out */
+  types: Record<string, number>;
+}
+
 export interface FindingOccurrenceContext {
   /** @minLength 1 */
   context_id: string;

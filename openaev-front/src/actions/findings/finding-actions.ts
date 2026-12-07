@@ -1,5 +1,5 @@
 import { simpleCall, simplePostCall } from '../../utils/Action';
-import { type FindingSearchInput, type SearchPaginationInput } from '../../utils/api-types';
+import { type FindingFacetCountsOutput, type FindingSearchInput, type SearchPaginationInput } from '../../utils/api-types';
 
 const FINDING_URI = '/api/findings';
 
@@ -50,4 +50,10 @@ export const searchFindingOccurrences = (findingId: string, searchPaginationInpu
   const data = searchPaginationInput;
   const uri = `${FINDING_URI}/${findingId}/occurrences/search`;
   return simplePostCall(uri, data);
+};
+
+// -- FACETS --
+
+export const fetchFindingFacetCounts = (searchPaginationInput: SearchPaginationInput): Promise<{ data: FindingFacetCountsOutput }> => {
+  return simplePostCall(`${FINDING_URI}/facet-counts`, searchPaginationInput);
 };
