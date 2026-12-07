@@ -1,7 +1,6 @@
-import { Chip, Tooltip, TooltipContent, TooltipTrigger } from '@filigran/design-system';
-import { GroupsOutlined, HelpCenterOutlined } from '@mui/icons-material';
-import { Box, Stack, SvgIcon } from '@mui/material';
-import { LogoFiligranIcon } from 'filigran-icon';
+import { Chip, Icon, Tooltip, TooltipContent, TooltipTrigger } from '@filigran/design-system';
+import { HelpCenterOutlined } from '@mui/icons-material';
+import { Box, Stack } from '@mui/material';
 
 import { useFormatter } from '../../../../components/i18n';
 import { type ConnectorItem, prettifyUseCase } from './catalog-facets';
@@ -15,16 +14,15 @@ export const ConnectorLogo = ({ connector }: { connector: ConnectorItem }) => (c
 // Support as OpenCTI: verified means supported by Filigran.
 export const ConnectorSupportIcon = ({ connector }: { connector: ConnectorItem }) => {
   const { t } = useFormatter();
+  const label = connector.verified ? t('Supported by Filigran') : t('Supported by Community');
   return (
     <Tooltip>
-      <TooltipTrigger asChild>
-        <span className="inline-flex">
-          {connector.verified
-            ? <SvgIcon component={LogoFiligranIcon} inheritViewBox color="primary" fontSize="small" />
-            : <GroupsOutlined color="action" fontSize="small" />}
-        </span>
+      <TooltipTrigger aria-label={label}>
+        {connector.verified
+          ? <Icon name="custom/filigran" size={16} className="text-icon-highlight" aria-hidden />
+          : <Icon name="users" size={16} className="text-icon-subtle" aria-hidden />}
       </TooltipTrigger>
-      <TooltipContent>{connector.verified ? t('Supported by Filigran') : t('Supported by Community')}</TooltipContent>
+      <TooltipContent>{label}</TooltipContent>
     </Tooltip>
   );
 };
