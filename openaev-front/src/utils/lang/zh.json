@@ -4685,6 +4685,7 @@
   "This inject has no target. Its results are in the Execution details tab.": "此注入没有目标。其结果位于“执行详情”选项卡中。",
   "This inject has not been executed yet. It is saved as a draft and can be edited before being queued for execution.": "此注入尚未执行。它已保存为草稿，可在排队执行前进行编辑。",
   "This inject is disabled and will not be executed.": "此注入已禁用，将不会被执行。",
+  "This injector contract cannot be used for an atomic testing": "此注入器合约不能用于自动测试",
   "This installation requires only local standard privileges.": "此安装仅需要本地标准权限。",
   "This is a communication check before the beginning of the simulation. Please click on the following link in order to confirm you successfully received this message <a href=${'comcheck.url}'>${comcheck.url}</a>.": "这是模拟开始前的通信检查。请点击以下链接以确认您已成功收到此信息：<a href='${comcheck.url}'>${comcheck.url}</a>.",
   "This is a platform administrator account. It can be updated but cannot be deleted.": "这是平台管理员账户。可以修改，但无法删除。",

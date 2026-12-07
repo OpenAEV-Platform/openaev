@@ -4685,6 +4685,7 @@
   "This inject has no target. Its results are in the Execution details tab.": "このインジェクトにはターゲットがありません。結果は「実行の詳細」タブにあります。",
   "This inject has not been executed yet. It is saved as a draft and can be edited before being queued for execution.": "このインジェクトはまだ実行されていません。ドラフトとして保存されており、実行キューに入れる前に編集できます。",
   "This inject is disabled and will not be executed.": "このインジェクトは無効化されており、実行されません。",
+  "This injector contract cannot be used for an atomic testing": "このインジェクター契約はアトミックテストに使用できません",
   "This installation requires only local standard privileges.": "このインストールにはローカル標準権限のみが必要です。",
   "This is a communication check before the beginning of the simulation. Please click on the following link in order to confirm you successfully received this message <a href=${'comcheck.url}'>${comcheck.url}</a>.": "これはシミュレーション開始前の通信チェックです。このメッセージが正常に受信されたことを確認するため、以下のリンクをクリックしてください：<a href='${comcheck.url}'>${comcheck.url}</a>.",
   "This is a platform administrator account. It can be updated but cannot be deleted.": "これはプラットフォーム管理者アカウントです。更新できますが、削除はできません。",

@@ -4685,6 +4685,7 @@
   "This inject has no target. Its results are in the Execution details tab.": "Dieser Inject hat kein Ziel. Seine Ergebnisse finden Sie im Tab Ausführungsdetails.",
   "This inject has not been executed yet. It is saved as a draft and can be edited before being queued for execution.": "Dieser Inject wurde noch nicht ausgeführt. Er ist als Entwurf gespeichert und kann vor der Ausführung bearbeitet werden.",
   "This inject is disabled and will not be executed.": "Dieser Inject ist deaktiviert und wird nicht ausgeführt.",
+  "This injector contract cannot be used for an atomic testing": "Dieser Injektor-Vertrag kann nicht für einen Atomic Test verwendet werden",
   "This installation requires only local standard privileges.": "Diese Installation erfordert nur lokale Standardberechtigungen.",
   "This is a communication check before the beginning of the simulation. Please click on the following link in order to confirm you successfully received this message <a href=${'comcheck.url}'>${comcheck.url}</a>.": "Dies ist eine Kommunikationsprüfung vor dem Beginn der Simulation. Bitte klicken Sie auf den folgenden Link, um zu bestätigen, dass Sie diese Nachricht erhalten haben: <a href='${comcheck.url}'>${comcheck.url}</a>.",
   "This is a platform administrator account. It can be updated but cannot be deleted.": "Dies ist ein Plattform-Administratorkonto. Es kann bearbeitet, aber nicht gelöscht werden.",
