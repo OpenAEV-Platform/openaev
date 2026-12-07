@@ -36,10 +36,10 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 /**
- * The host name match of an inject takes its scope from the inject when the request names no
- * tenant (#10371): a caller of several tenants, with WRITE on the inject and the asset search right
- * in the inject's tenant, gets the match there with no selector; an inject of a tenant the caller
- * does not belong to still answers 404, like an unknown one.
+ * The host name match of an inject takes its scope from the inject when the request names no tenant
+ * (#10371): a caller of several tenants, with WRITE on the inject and the asset search right in the
+ * inject's tenant, gets the match there with no selector; an inject of a tenant the caller does not
+ * belong to still answers 404, like an unknown one.
  *
  * <p>Deliberately NOT {@code @Transactional}: the rows are committed in their own tenant through
  * {@link TenantScopedTransaction}, so the request resolves its scope exactly as in production.

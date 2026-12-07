@@ -7,8 +7,8 @@ import java.lang.annotation.Target;
 
 /**
  * Marks a {@code TxCtx} controller parameter of an inject route whose scope, when the request names
- * no tenant, is the tenant of the inject named by the {@code {injectId}} path variable, provided the
- * caller is a member of it.
+ * no tenant, is the tenant of the inject named by the {@code {injectId}} path variable, provided
+ * the caller is a member of it.
  *
  * <p>Without it, a caller of several tenants that sends no selector on the non-prefixed route is
  * scoped to the default tenant ({@link RequireTenantSelector}): {@code @AccessControl} then loads
@@ -18,10 +18,10 @@ import java.lang.annotation.Target;
  *
  * <p>Rights stay the boundary: the inject's tenant ({@link InjectTenantLocator}) is used only when
  * it is one of the caller's memberships. An unknown inject and an inject of a tenant the caller is
- * not a member of both fall back to the standard caller-authorized resolution, so they answer
- * alike and the route discloses nothing about other tenants. A request that names a tenant (the
- * {@code {tenantId}} path variable or the {@code X-Tenant-Ids} header) keeps the standard
- * resolution: an explicit selector always wins.
+ * not a member of both fall back to the standard caller-authorized resolution, so they answer alike
+ * and the route discloses nothing about other tenants. A request that names a tenant (the {@code
+ * {tenantId}} path variable or the {@code X-Tenant-Ids} header) keeps the standard resolution: an
+ * explicit selector always wins.
  */
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.PARAMETER)
