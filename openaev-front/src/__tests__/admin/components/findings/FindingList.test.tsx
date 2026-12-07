@@ -49,7 +49,7 @@ describe('FindingList', () => {
 
   it('should render its findings through the list view', async () => {
     // Arrange + Act
-    renderInApp(<FindingList searchDistinctFindings={searchOnePageOfFive()} filterLocalStorageKey="findings" />);
+    renderInApp(<FindingList searchFindings={searchOnePageOfFive()} filterLocalStorageKey="findings" />);
 
     // Assert
     expect(await screen.findAllByTestId('finding-row')).toHaveLength(1);
@@ -57,15 +57,15 @@ describe('FindingList', () => {
 
   it('should persist the search under a versioned key', () => {
     // Arrange + Act
-    renderInApp(<FindingList searchDistinctFindings={searchOnePageOfFive()} filterLocalStorageKey="atm-findings" />);
+    renderInApp(<FindingList searchFindings={searchOnePageOfFive()} filterLocalStorageKey="atm-findings" />);
 
     // Assert
-    expect(mockUseQueryable.mock.calls[0][0]).toBe('atm-findings-v2');
+    expect(mockUseQueryable.mock.calls[0][0]).toBe('atm-findings-v3');
   });
 
   it('should hide the given columns', async () => {
     // Arrange + Act
-    renderInApp(<FindingList searchDistinctFindings={searchOnePageOfFive()} filterLocalStorageKey="findings" hiddenFields={['finding_created_at']} />);
+    renderInApp(<FindingList searchFindings={searchOnePageOfFive()} filterLocalStorageKey="findings" hiddenFields={['finding_first_seen']} />);
     await screen.findAllByTestId('finding-row');
 
     // Assert
@@ -76,7 +76,7 @@ describe('FindingList', () => {
   describe('compact mode', () => {
     it('should ask for a large page and tell when the findings exceed it', async () => {
       // Arrange + Act
-      renderInApp(<FindingList searchDistinctFindings={searchOnePageOfFive()} filterLocalStorageKey="findings" compact />);
+      renderInApp(<FindingList searchFindings={searchOnePageOfFive()} filterLocalStorageKey="findings" compact />);
 
       // Assert
       expect(await screen.findByText(NOTICE)).toBeInTheDocument();
@@ -85,7 +85,7 @@ describe('FindingList', () => {
 
     it('should not tell anything when all the findings are shown', async () => {
       // Arrange + Act
-      renderInApp(<FindingList searchDistinctFindings={vi.fn().mockResolvedValue(aPage([aFinding()]))} filterLocalStorageKey="findings" compact />);
+      renderInApp(<FindingList searchFindings={vi.fn().mockResolvedValue(aPage([aFinding()]))} filterLocalStorageKey="findings" compact />);
       await screen.findAllByTestId('finding-row');
 
       // Assert
@@ -95,7 +95,7 @@ describe('FindingList', () => {
 
   it('should not tell anything about the total outside of the compact mode', async () => {
     // Arrange + Act
-    renderInApp(<FindingList searchDistinctFindings={searchOnePageOfFive()} filterLocalStorageKey="findings" />);
+    renderInApp(<FindingList searchFindings={searchOnePageOfFive()} filterLocalStorageKey="findings" />);
     await screen.findAllByTestId('finding-row');
 
     // Assert
