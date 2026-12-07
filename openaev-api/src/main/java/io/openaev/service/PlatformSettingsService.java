@@ -238,6 +238,7 @@ public class PlatformSettingsService {
     } else {
       settings.setEnabledDevFeatures(
           Arrays.stream(openAEVConfig.getEnabledDevFeatures().split(","))
+              .filter(StringUtils::hasText)
               .map(
                   featureStr -> {
                     try {
