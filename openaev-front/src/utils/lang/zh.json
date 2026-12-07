@@ -4651,7 +4651,6 @@
   "Vendor-specific": "特定于厂商",
   "Generic / host-level": "通用 / 主机级别",
   "Written by a human": "由人工编写",
-  "AI-generated, needs review": "AI 生成，需要审核",
   "AI-generated, outdated": "AI 生成，已过时",
   "Verify this guidance against your environment before applying it.": "应用前，请结合您的环境验证此指导建议。",
   "Steps": "步骤",

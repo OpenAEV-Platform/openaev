@@ -4651,7 +4651,6 @@
   "Vendor-specific": "Для конкретного вендора",
   "Generic / host-level": "Универсальное / на уровне хоста",
   "Written by a human": "Написано человеком",
-  "AI-generated, needs review": "Создано ИИ, требуется проверка",
   "AI-generated, outdated": "Создано ИИ, устарело",
   "Verify this guidance against your environment before applying it.": "Перед применением проверьте эти рекомендации применительно к вашей среде.",
   "Steps": "Шаги",

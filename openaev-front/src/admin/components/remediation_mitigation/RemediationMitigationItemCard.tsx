@@ -162,8 +162,6 @@ const RemediationMitigationItemCard = ({
         <Chip label={labels.combinedTag(item)} severity="info" />
         <Chip label={PLATFORM_LABELS[item.platform]} severity="neutral" />
         <Chip startIcon={authorIcon(item.author_rule)} label={labels.author[item.author_rule]} severity={AUTHOR_SEVERITY[item.author_rule]} />
-        {' '}
-
       </div>
 
       {editing && item.category === 'remediation'

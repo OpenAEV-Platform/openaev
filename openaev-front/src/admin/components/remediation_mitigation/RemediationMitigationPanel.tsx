@@ -355,8 +355,6 @@ const RemediationMitigationPanel = ({
       gap: 12,
     }}
     >
-      <Text variant="content-base-bold" style={{ fontSize: 18 }}>{isMitigation ? t('Mitigation') : t('Remediation')}</Text>
-
       {(!isMitigation || mode === 'vendor') && hints.map(hint => (
         <Alert
           key={hint.key}

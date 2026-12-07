@@ -4651,7 +4651,6 @@
   "Vendor-specific": "벤더 전용",
   "Generic / host-level": "일반 / 호스트 수준",
   "Written by a human": "사람이 작성",
-  "AI-generated, needs review": "AI 생성, 검토 필요",
   "AI-generated, outdated": "AI 생성, 오래됨",
   "Verify this guidance against your environment before applying it.": "적용하기 전에 이 가이드가 사용 중인 환경에 맞는지 확인하세요.",
   "Steps": "단계",

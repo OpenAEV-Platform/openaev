@@ -4651,7 +4651,6 @@
   "Vendor-specific": "ベンダー固有",
   "Generic / host-level": "汎用 / ホストレベル",
   "Written by a human": "人が作成",
-  "AI-generated, needs review": "AI生成、要レビュー",
   "AI-generated, outdated": "AI生成、内容が古い",
   "Verify this guidance against your environment before applying it.": "適用する前に、このガイダンスがお使いの環境に合っているか確認してください。",
   "Steps": "手順",
