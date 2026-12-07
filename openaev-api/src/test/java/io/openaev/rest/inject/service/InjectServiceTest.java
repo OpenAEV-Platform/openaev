@@ -1895,12 +1895,11 @@ class InjectServiceTest {
       doReturn(MarkingCtx.forMarkings(List.of("m-green")))
           .when(markingClearanceCacheManager)
           .findClearance("user-green", "tenant-1");
-      when(assetService.findAllByHostnameIn(Set.of("host-x.test")))
+      when(assetService.findAllByTenantIdAndHostnameIn("tenant-1", Set.of("host-x.test")))
           .thenReturn(List.of(assetNamed("asset-red", "host-x.test", "tenant-1", "m-red")));
 
       // -- ACT --
-      Map<String, List<Asset>> matches =
-          injectService.matchHostnamesForLauncher(inject, List.of("Host-X.test"));
+      List<Asset> matches = injectService.matchHostnamesForLauncher(inject, List.of("Host-X.test"));
 
       // -- ASSERT --
       assertThat(matches).isEmpty();
@@ -1915,15 +1914,15 @@ class InjectServiceTest {
           .when(markingClearanceCacheManager)
           .findClearance("user-red", "tenant-1");
       Asset red = assetNamed("asset-red", "host-x.test", "tenant-1", "m-red");
-      when(assetService.findAllByHostnameIn(Set.of("host-x.test"))).thenReturn(List.of(red));
+      when(assetService.findAllByTenantIdAndHostnameIn("tenant-1", Set.of("host-x.test")))
+          .thenReturn(List.of(red));
 
       // -- ACT --
-      Map<String, List<Asset>> matches =
+      List<Asset> matches =
           injectService.matchHostnamesForLauncher(inject, List.of(" host-x.test "));
 
       // -- ASSERT --
-      assertThat(matches).containsOnlyKeys("host-x.test");
-      assertThat(matches.get("host-x.test")).containsExactly(red);
+      assertThat(matches).containsExactly(red);
     }
 
     @Test
@@ -1935,43 +1934,43 @@ class InjectServiceTest {
       inject.setTenant(new Tenant("tenant-1"));
       when(injectRepository.findLauncherId(INJECT_ID)).thenReturn(Optional.empty());
       Asset open = assetNamed("asset-open", "open.test", "tenant-1");
-      when(assetService.findAllByHostnameIn(Set.of("open.test", "red.test")))
+      when(assetService.findAllByTenantIdAndHostnameIn("tenant-1", Set.of("open.test", "red.test")))
           .thenReturn(List.of(open, assetNamed("asset-red", "red.test", "tenant-1", "m-red")));
 
       // -- ACT --
-      Map<String, List<Asset>> matches =
+      List<Asset> matches =
           injectService.matchHostnamesForLauncher(inject, List.of("open.test", "red.test"));
 
       // -- ASSERT --
-      assertThat(matches).containsOnlyKeys("open.test");
-      assertThat(matches.get("open.test")).containsExactly(open);
+      assertThat(matches).containsExactly(open);
     }
 
     @Test
-    @DisplayName("given an asset of another tenant, should not match the host")
-    void given_assetOfAnotherTenant_should_notMatch() {
+    @DisplayName("given an inject, should read only the assets of the inject's tenant")
+    void given_inject_should_readOnlyTheInjectTenant() {
       // -- ARRANGE --
       Inject inject = injectLaunchedBy("user-green");
       lenient()
           .doReturn(MarkingCtx.forMarkings(List.of("m-green")))
           .when(markingClearanceCacheManager)
           .findClearance("user-green", "tenant-1");
-      when(assetService.findAllByHostnameIn(Set.of("host-x.test")))
-          .thenReturn(List.of(assetNamed("asset-other", "host-x.test", "tenant-2")));
+      when(assetService.findAllByTenantIdAndHostnameIn("tenant-1", Set.of("host-x.test")))
+          .thenReturn(List.of());
 
       // -- ACT --
-      Map<String, List<Asset>> matches =
-          injectService.matchHostnamesForLauncher(inject, List.of("host-x.test"));
+      List<Asset> matches = injectService.matchHostnamesForLauncher(inject, List.of("host-x.test"));
 
       // -- ASSERT --
       assertThat(matches).isEmpty();
+      verify(assetService).findAllByTenantIdAndHostnameIn("tenant-1", Set.of("host-x.test"));
+      verify(assetService, never()).findAllByHostnameIn(any());
     }
 
     @Test
     @DisplayName("given no host name, should not search the inventory")
     void given_noHostname_should_notSearch() {
       // -- ACT --
-      Map<String, List<Asset>> matches =
+      List<Asset> matches =
           injectService.matchHostnamesForLauncher(
               InjectFixture.getDefaultInject(), Arrays.asList(" ", null));
 

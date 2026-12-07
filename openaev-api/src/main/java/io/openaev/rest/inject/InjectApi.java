@@ -455,17 +455,11 @@ public class InjectApi extends RestBehavior {
       @PathVariable String injectId,
       @Valid @RequestBody InjectHostnameMatchInput input) {
     Inject inject = injectService.inject(ctx, injectId);
-    List<InjectHostnameMatchOutput> matches = new ArrayList<>();
-    injectService
-        .matchHostnamesForLauncher(inject, input.getHostnames())
-        .forEach(
-            (hostname, assets) ->
-                assets.forEach(
-                    asset ->
-                        matches.add(
-                            new InjectHostnameMatchOutput(
-                                hostname, asset.getId(), asset.getName()))));
-    return matches;
+    return injectService.matchHostnamesForLauncher(inject, input.getHostnames()).stream()
+        .map(
+            asset ->
+                new InjectHostnameMatchOutput(asset.getHostname(), asset.getId(), asset.getName()))
+        .toList();
   }
 
   @PostMapping({

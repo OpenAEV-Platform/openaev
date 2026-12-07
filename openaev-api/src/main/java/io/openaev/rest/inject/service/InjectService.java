@@ -809,41 +809,22 @@ public class InjectService {
     return clearance.allows(markingIds(asset));
   }
 
-  /**
-   * The assets of the inject's tenant whose hostname is exactly one of {@code hostnames}, keyed by
-   * that hostname (lower case), kept only when the launcher of the inject may see them: the same
-   * live clearance as the dispatch ({@link #launchableUnderClearance}). An injector that matches a
-   * host it scanned to an asset asks here rather than searching the inventory with its own account,
-   * which sees every marking of the tenant: a host whose only asset is one the launcher cannot see
-   * is answered with no match and stays a manual target. Security platforms are never matched. A
-   * hostname with no visible asset is absent from the result.
-   */
-  public Map<String, List<Asset>> matchHostnamesForLauncher(
+  /** Assets of the inject's tenant with one of these hostnames that its launcher may see. */
+  public List<Asset> matchHostnamesForLauncher(
       @NotNull final Inject inject, @NotNull final Collection<String> hostnames) {
     Set<String> keys =
         hostnames.stream()
             .filter(Objects::nonNull)
             .map(hostname -> hostname.trim().toLowerCase(Locale.ROOT))
             .filter(hostname -> !hostname.isEmpty())
-            .collect(Collectors.toCollection(LinkedHashSet::new));
+            .collect(Collectors.toSet());
     if (keys.isEmpty()) {
-      return Map.of();
+      return List.of();
     }
-    String tenantId = inject.getTenant().getId();
-    java.util.function.Predicate<Asset> launchable = launchableUnderClearance(inject);
-    Map<String, List<Asset>> matches = new LinkedHashMap<>();
-    for (Asset asset : assetService.findAllByHostnameIn(keys)) {
-      if (asset.getHostname() == null
-          || !keys.contains(asset.getHostname())
-          || AssetType.Values.SECURITY_PLATFORM_TYPE.equals(asset.getType())
-          || asset.getTenant() == null
-          || !tenantId.equals(asset.getTenant().getId())
-          || !launchable.test(asset)) {
-        continue;
-      }
-      matches.computeIfAbsent(asset.getHostname(), key -> new ArrayList<>()).add(asset);
-    }
-    return matches;
+    return assetService.findAllByTenantIdAndHostnameIn(inject.getTenant().getId(), keys).stream()
+        .filter(asset -> !AssetType.Values.SECURITY_PLATFORM_TYPE.equals(asset.getType()))
+        .filter(launchableUnderClearance(inject))
+        .toList();
   }
 
   /**

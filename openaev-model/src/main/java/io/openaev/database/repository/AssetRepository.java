@@ -47,6 +47,9 @@ public interface AssetRepository
    */
   List<Asset> findAllByHostnameIn(Collection<String> hostnames);
 
+  /** The assets of one tenant whose hostname is one of the given lower-case keys. */
+  List<Asset> findAllByTenantIdAndHostnameIn(String tenantId, Collection<String> hostnames);
+
   /**
    * Feeds the {@code asset} search index with the whole asset inventory: every asset type except
    * security platforms, which have their own index and never surface in the inventory (mirrors
