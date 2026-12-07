@@ -65,7 +65,9 @@ const withFilter = (input: SearchPaginationInput, key: string, values: string[])
 };
 
 // Routed tabs (/admin/teams/:id[/graph]): the Graph tab of #9447 sits beside the overview.
+// The Graph tab reads the graph routes, which need READ on assets (ACCESS_ASSETS).
 const TEAM_TABS = ['overview', 'graph'];
+const TEAM_TABS_WITHOUT_GRAPH = ['overview'];
 
 // Business-side team overview: headline metrics, identity + organization
 // pivot, the team members (pivot to persons), the injects the team played and
@@ -78,7 +80,8 @@ const TeamDetail = () => {
   const dispatch = useAppDispatch();
   const ability = useAbility();
   const { teamId } = useParams() as { teamId: string };
-  const { currentTab, handleChangeTab } = useRoutedTabs(TEAM_TABS, 'overview');
+  const canAccessAssets = ability.can(ACTIONS.ACCESS, SUBJECTS.ASSETS);
+  const { currentTab, handleChangeTab } = useRoutedTabs(canAccessAssets ? TEAM_TABS : TEAM_TABS_WITHOUT_GRAPH, 'overview');
 
   const [managing, setManaging] = useState(false);
 
@@ -264,16 +267,18 @@ const TeamDetail = () => {
               key: 'overview',
               label: t('Overview'),
             },
-            {
-              key: 'graph',
-              label: t('Graph'),
-            },
+            ...(canAccessAssets
+              ? [{
+                  key: 'graph',
+                  label: t('Graph'),
+                }]
+              : []),
           ]}
           currentTab={currentTab}
           onChange={handleChangeTab}
         />
 
-        {currentTab === 'graph' && <EntityGraph type="TEAM" entityId={teamId} variant="embedded" />}
+        {canAccessAssets && currentTab === 'graph' && <EntityGraph type="TEAM" entityId={teamId} variant="embedded" />}
 
         {currentTab === 'overview' && (
           <>

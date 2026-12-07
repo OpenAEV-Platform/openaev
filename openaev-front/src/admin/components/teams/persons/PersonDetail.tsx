@@ -37,6 +37,8 @@ import {
 import { useAppDispatch } from '../../../../utils/hooks';
 import useDataLoader from '../../../../utils/hooks/useDataLoader';
 import useSearchTotal from '../../../../utils/hooks/useSearchTotal';
+import { useAbility } from '../../../../utils/permissions/permissionsContext';
+import { ACTIONS, SUBJECTS } from '../../../../utils/permissions/types';
 import { emptyFilled } from '../../../../utils/String';
 import InjectResultList from '../../atomic_testings/InjectResultList';
 import injectResultDetailPath from '../../atomic_testings/injectResultUtils';
@@ -65,7 +67,9 @@ const withFilter = (input: SearchPaginationInput, key: string, values: string[])
 };
 
 // Routed tabs (/admin/persons/:id[/graph]): the Graph tab of #9447 sits beside the overview.
+// The Graph tab reads the graph routes, which need READ on assets (ACCESS_ASSETS).
 const PERSON_TABS = ['overview', 'graph'];
+const PERSON_TABS_WITHOUT_GRAPH = ['overview'];
 
 // Business-side person (player) overview: identity, organization + teams
 // pivots, the injects the person played (through their teams) and the findings
@@ -76,7 +80,9 @@ const PersonDetail = () => {
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
   const { userId } = useParams() as { userId: string };
-  const { currentTab, handleChangeTab } = useRoutedTabs(PERSON_TABS, 'overview');
+  const ability = useAbility();
+  const canAccessAssets = ability.can(ACTIONS.ACCESS, SUBJECTS.ASSETS);
+  const { currentTab, handleChangeTab } = useRoutedTabs(canAccessAssets ? PERSON_TABS : PERSON_TABS_WITHOUT_GRAPH, 'overview');
 
   const { usersMap, teamsMap, organizationsMap } = useHelper((helper: UserHelper & TeamsHelper & OrganizationHelper & TagHelper) => ({
     usersMap: helper.getUsersMap(),
@@ -196,16 +202,18 @@ const PersonDetail = () => {
             key: 'overview',
             label: t('Overview'),
           },
-          {
-            key: 'graph',
-            label: t('Graph'),
-          },
+          ...(canAccessAssets
+            ? [{
+                key: 'graph',
+                label: t('Graph'),
+              }]
+            : []),
         ]}
         currentTab={currentTab}
         onChange={handleChangeTab}
       />
 
-      {currentTab === 'graph' && <EntityGraph type="PERSON" entityId={userId} variant="embedded" />}
+      {canAccessAssets && currentTab === 'graph' && <EntityGraph type="PERSON" entityId={userId} variant="embedded" />}
 
       {currentTab === 'overview' && (
         <>

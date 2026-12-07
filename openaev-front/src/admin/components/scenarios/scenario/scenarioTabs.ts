@@ -42,7 +42,11 @@ export default function buildScenarioTabs(params: {
   isChained: boolean;
   lessonsEnabled: boolean | undefined;
   versionsEnabled: boolean;
+  // The Graph tab reads the graph routes, which need READ on assets (ACCESS_ASSETS).
+  canAccessAssets: boolean;
   t: (value: string) => string;
 }): [string, string][] {
-  return buildAllScenarioTabs(params);
+  const { canAccessAssets, ...rest } = params;
+  const tabs = buildAllScenarioTabs(rest);
+  return canAccessAssets ? tabs : tabs.filter(([path]) => path !== '/graph');
 }

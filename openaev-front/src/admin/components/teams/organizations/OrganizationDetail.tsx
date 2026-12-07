@@ -37,6 +37,8 @@ import { type Filter, type FindingSimple, type InjectResultOutput, type Organiza
 import { useAppDispatch } from '../../../../utils/hooks';
 import useDataLoader from '../../../../utils/hooks/useDataLoader';
 import useSearchTotal from '../../../../utils/hooks/useSearchTotal';
+import { useAbility } from '../../../../utils/permissions/permissionsContext';
+import { ACTIONS, SUBJECTS } from '../../../../utils/permissions/types';
 import InjectResultList from '../../atomic_testings/InjectResultList';
 import injectResultDetailPath from '../../atomic_testings/injectResultUtils';
 import FindingList from '../../findings/FindingList';
@@ -65,7 +67,9 @@ const equals = (key: string, values: string[]): Filter => ({
 });
 
 // Routed tabs (/admin/organizations/:id[/graph]): the Graph tab of #9447 sits beside the overview.
+// The Graph tab reads the graph routes, which need READ on assets (ACCESS_ASSETS).
 const ORGANIZATION_TABS = ['overview', 'graph'];
+const ORGANIZATION_TABS_WITHOUT_GRAPH = ['overview'];
 
 // Business-side organization detail (left menu > Organizations). Deliberately
 // separated from the admin Settings > Security > Organizations detail: no
@@ -78,7 +82,9 @@ const OrganizationDetailContent = () => {
   const navigate = useNavigate();
   const bodyItemsStyles = useBodyItemsStyles();
   const { organizationId } = useParams() as { organizationId: string };
-  const { currentTab, handleChangeTab } = useRoutedTabs(ORGANIZATION_TABS, 'overview');
+  const ability = useAbility();
+  const canAccessAssets = ability.can(ACTIONS.ACCESS, SUBJECTS.ASSETS);
+  const { currentTab, handleChangeTab } = useRoutedTabs(canAccessAssets ? ORGANIZATION_TABS : ORGANIZATION_TABS_WITHOUT_GRAPH, 'overview');
 
   const [organization, setOrganization] = useState<Organization | null>(null);
   useEffect(() => {
@@ -272,16 +278,18 @@ const OrganizationDetailContent = () => {
               key: 'overview',
               label: t('Overview'),
             },
-            {
-              key: 'graph',
-              label: t('Graph'),
-            },
+            ...(canAccessAssets
+              ? [{
+                  key: 'graph',
+                  label: t('Graph'),
+                }]
+              : []),
           ]}
           currentTab={currentTab}
           onChange={handleChangeTab}
         />
 
-        {currentTab === 'graph' && <EntityGraph type="ORGANIZATION" entityId={organizationId} variant="embedded" />}
+        {canAccessAssets && currentTab === 'graph' && <EntityGraph type="ORGANIZATION" entityId={organizationId} variant="embedded" />}
 
         {currentTab === 'overview' && (
           <>

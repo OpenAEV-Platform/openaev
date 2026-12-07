@@ -54,7 +54,11 @@ export default function buildSimulationTabs(params: {
   lessonsEnabled: boolean | undefined;
   isAutonomous: boolean;
   hasWorkflow: boolean;
+  // The Graph tab reads the graph routes, which need READ on assets (ACCESS_ASSETS).
+  canAccessAssets: boolean;
   t: (value: string) => string;
 }): [string, string][] {
-  return buildAllSimulationTabs(params);
+  const { canAccessAssets, ...rest } = params;
+  const tabs = buildAllSimulationTabs(rest);
+  return canAccessAssets ? tabs : tabs.filter(([path]) => path !== '/graph');
 }
