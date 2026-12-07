@@ -628,23 +628,19 @@ class AssetGroupApiTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName(
-        "With a context that is not an inject, a simulation or a scenario, proposes every group")
+    @DisplayName("With a context that targets no group, proposes no group")
     @WithMockUser(isAdmin = true)
-    void given_otherContext_should_proposeEveryGroup() throws Exception {
+    void given_contextWithoutTargetedGroup_should_proposeNoGroup() throws Exception {
       // Arrange
       String name = "Finding options " + java.util.UUID.randomUUID();
-      AssetGroup first = assetGroupRepository.save(assetGroupOfWriteTenant(name + " 1"));
-      AssetGroup second = assetGroupRepository.save(assetGroupOfWriteTenant(name + " 2"));
+      assetGroupRepository.save(assetGroupOfWriteTenant(name + " 1"));
+      assetGroupRepository.save(assetGroupOfWriteTenant(name + " 2"));
 
       // Act
       String response = findingOptions(name, java.util.UUID.randomUUID().toString());
 
       // Assert
-      assertThatJson(response)
-          .inPath("$[*].id")
-          .isArray()
-          .containsExactlyInAnyOrder(first.getId(), second.getId());
+      assertThatJson(response).inPath("$[*].id").isArray().isEmpty();
     }
 
     private String findingOptions(String searchText, String sourceId) throws Exception {
