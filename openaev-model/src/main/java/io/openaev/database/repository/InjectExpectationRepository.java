@@ -616,6 +616,17 @@ public interface InjectExpectationRepository
   List<BaseInjectExpectation> findAllForGlobalScoreByInjects(
       @Param("injectIds") Set<String> injectIds);
 
+  // Asset-level children (not agent-level) of any asset group targeted by the given injects: the
+  // scoring input for a marking-aware read-time recompute of the group rows returned by
+  // forComputeGlobalByInjectIds (see
+  // InjectExpectationUtils#recomputeGroupScoresFromVisibleChildren).
+  @Query(
+      value =
+          "select i from InjectExpectation i where i.inject.id in :injectIds"
+              + " and i.assetGroup is not null and i.asset is not null and i.agent is null")
+  List<BaseInjectExpectation> findAllAssetGroupChildrenByInjectIds(
+      @Param("injectIds") Set<String> injectIds);
+
   // -- INDEXING --
 
   @Query(

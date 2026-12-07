@@ -947,11 +947,20 @@ public class InjectExpectationService {
     List<BaseInjectExpectation> childExpectations =
         injectExpectationRepository.findAllChildExpectationsByInjectAndAssetGroup(
             injectId, assetGroupId);
+    // Marking clearance already excludes a restricted member's own expectation row from
+    // childExpectations: without this, the group's stored score - rolled up from every member at
+    // write time - would still leak a restricted member's outcome to a lower-clearance viewer (see
+    // ADR-016, "Stored aggregates are not filtered").
+    List<BaseInjectExpectation> parentExpectations =
+        previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)
+            ? InjectExpectationUtils.recomputeGroupScoresFromVisibleChildren(
+                assetGroupExpectations, childExpectations)
+            : assetGroupExpectations;
     if (childExpectations.isEmpty()) {
-      return assetGroupExpectations;
+      return parentExpectations;
     }
     return enrichExpectationsWithChildrenSecurityPlatforms(
-        assetGroupExpectations,
+        parentExpectations,
         childExpectations,
         expectation ->
             (existing, candidate) -> pickGroupPlatformVerdict(expectation, existing, candidate));

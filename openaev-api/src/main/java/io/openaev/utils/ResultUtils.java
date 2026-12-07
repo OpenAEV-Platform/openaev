@@ -5,6 +5,9 @@ import static java.util.Collections.emptyList;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.InjectExpectationRepository;
 import io.openaev.rest.inject.form.InjectExpectationResultsByAttackPattern;
+import io.openaev.rest.settings.PreviewFeature;
+import io.openaev.service.InjectExpectationUtils;
+import io.openaev.service.PreviewFeatureService;
 import io.openaev.utils.InjectExpectationResultUtils.ExpectationResultsByType;
 import io.openaev.utils.mapper.InjectExpectationMapper;
 import jakarta.validation.constraints.NotNull;
@@ -33,6 +36,7 @@ public class ResultUtils {
 
   private final InjectExpectationRepository injectExpectationRepository;
   private final InjectExpectationMapper injectExpectationMapper;
+  private final PreviewFeatureService previewFeatureService;
 
   /**
    * Computes global expectation results across all specified injects.
@@ -47,8 +51,43 @@ public class ResultUtils {
     if (injectIds == null || injectIds.isEmpty()) {
       return emptyList();
     }
+    List<BaseInjectExpectation> expectations =
+        injectExpectationRepository.forComputeGlobalByInjectIds(injectIds);
     return injectExpectationMapper.extractExpectationResultByTypes(
-        injectIds, injectExpectationRepository.forComputeGlobalByInjectIds(injectIds));
+        injectIds, recomputeGroupScoresIfMarkingEnabled(injectIds, expectations));
+  }
+
+  /**
+   * Overrides the stored score of every asset-group row among {@code expectations} with the score
+   * recomputed from only the asset-level children the current marking clearance lets the caller
+   * see: without this, a group's stored score - rolled up from every member at write time - would
+   * still carry a restricted member's outcome into a global/scenario score a lower-clearance viewer
+   * reads (see ADR-016, "Stored aggregates are not filtered"). A no-op when the marking preview
+   * feature is off.
+   */
+  private List<BaseInjectExpectation> recomputeGroupScoresIfMarkingEnabled(
+      Set<String> injectIds, List<BaseInjectExpectation> expectations) {
+    if (!previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)) {
+      return expectations;
+    }
+    Map<Boolean, List<BaseInjectExpectation>> partitioned =
+        expectations.stream()
+            .collect(Collectors.partitioningBy(ResultUtils::isAssetGroupExpectation));
+    List<BaseInjectExpectation> groupExpectations = partitioned.get(true);
+    if (groupExpectations.isEmpty()) {
+      return expectations;
+    }
+    List<BaseInjectExpectation> groupChildren =
+        injectExpectationRepository.findAllAssetGroupChildrenByInjectIds(injectIds);
+    List<BaseInjectExpectation> recomputedGroups =
+        InjectExpectationUtils.recomputeGroupScoresFromVisibleChildren(
+            groupExpectations, groupChildren);
+    return Stream.concat(partitioned.get(false).stream(), recomputedGroups.stream()).toList();
+  }
+
+  private static boolean isAssetGroupExpectation(BaseInjectExpectation expectation) {
+    return expectation instanceof TechnicalInjectExpectation tech
+        && ExpectationUtils.isAssetGroupExpectation(tech);
   }
 
   /**
