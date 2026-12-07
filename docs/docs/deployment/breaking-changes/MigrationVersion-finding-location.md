@@ -14,7 +14,8 @@ Findings list follow that model and become singular:
 | `finding_assets`  | `finding_asset` | Findings located on one of the given Assets   |
 | `finding_users`   | `finding_user`  | Findings located on one of the given Players  |
 
-The Findings search endpoints still accept the former keys and read them as the new ones.
+mais The Findings search endpoints still accept the former keys and read them as the new ones. A notification trigger
+that watches Findings and is written with a former key is stored with the new one.
 
 `finding_teams` and `finding_asset_groups` keep their keys: they now match the Findings located on a Player of the
 given Teams, and on an Asset of the given Asset groups.
