@@ -57,13 +57,8 @@ const OrganizationFieldController: FunctionComponent<Props> = ({ name, label }) 
 
   const [open, setOpen] = useState(false);
 
-  const handleSubmit = async (data: Omit<OrganizationCreateInput, 'organization_tags'> & { organization_tags: Option[] }) => {
-    const inputValues = {
-      ...data,
-      organization_tags: (data.organization_tags ?? []).map(t => t.id),
-    };
-
-    dispatch(addOrganization(inputValues)).then((result: {
+  const handleSubmit = async (data: OrganizationCreateInput) => {
+    dispatch(addOrganization(data)).then((result: {
       result: string;
       entities: { organizations: Record<string, Organization> };
     }) => {

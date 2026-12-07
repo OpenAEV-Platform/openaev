@@ -6,16 +6,7 @@ import Drawer from '../../../../components/common/Drawer';
 import { useFormatter } from '../../../../components/i18n';
 import { type Organization } from '../../../../utils/api-types';
 import { useAppDispatch } from '../../../../utils/hooks';
-import { type Option } from '../../../../utils/Option';
-import OrganizationForm from './OrganizationForm';
-
-// Kept local: the business-side form (this folder) is deliberately decoupled
-// from the admin settings one, so their input shapes can diverge.
-interface OrganizationInputForm {
-  organization_name?: string;
-  organization_description?: string;
-  organization_tags?: Option[];
-}
+import OrganizationForm, { type OrganizationInputForm } from './OrganizationForm';
 
 interface Props { onCreate?: (result: Organization) => void }
 
@@ -26,16 +17,12 @@ const CreateOrganization: FunctionComponent<Props> = ({ onCreate }) => {
   const handleClose = () => setOpen(false);
 
   const onSubmit = async (data: OrganizationInputForm) => {
-    const inputValues = {
-      ...data,
-      organization_tags: data.organization_tags?.map(tag => tag.id),
-    };
-    const result = await dispatch(addOrganization(inputValues));
+    const result = await dispatch(addOrganization(data));
     if (result.result) {
       onCreate?.(result.entities.organizations[result.result]);
       handleClose();
     }
-    // Submission errors flow back to the form (react-final-form contract).
+    // The error bag flows back to the form, which shows it under the fields it names.
     return result;
   };
 

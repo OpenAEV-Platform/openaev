@@ -10,7 +10,6 @@ import Drawer from '../../../../components/common/Drawer';
 import Transition from '../../../../components/common/Transition';
 import inject18n from '../../../../components/i18n';
 import { pick } from '../../../../utils/object';
-import { tagOptions } from '../../../../utils/Option';
 import { Can } from '../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../utils/permissions/types';
 import OrganizationForm from './OrganizationForm';
@@ -44,12 +43,8 @@ class OrganizationPopoverComponent extends Component {
   }
 
   onSubmitEdit(data) {
-    const inputValues = {
-      ...data,
-      organization_tags: data.organization_tags.map(item => item.id),
-    };
     return this.props
-      .updateOrganization(this.props.organization.organization_id, inputValues)
+      .updateOrganization(this.props.organization.organization_id, data)
       .then((result) => {
         if (this.props.onUpdate && result?.result) {
           this.props.onUpdate(result.entities.organizations[result.result]);
@@ -78,10 +73,8 @@ class OrganizationPopoverComponent extends Component {
 
   render() {
     const { t, organization, tagsMap } = this.props;
-    const organizationTags = tagOptions(
-      organization.organization_tags,
-      tagsMap,
-    );
+    // A tag the store does not know is left out, as the former tag options did
+    const organizationTags = (organization.organization_tags ?? []).filter(tagId => tagId in tagsMap);
     const initialValues = pick({
       ...organization,
       organization_tags: organizationTags,

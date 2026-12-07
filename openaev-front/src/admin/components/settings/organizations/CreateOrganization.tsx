@@ -6,7 +6,6 @@ import Drawer from '../../../../components/common/Drawer';
 import { useFormatter } from '../../../../components/i18n';
 import { type Organization } from '../../../../utils/api-types';
 import { useAppDispatch } from '../../../../utils/hooks';
-import { type Option } from '../../../../utils/Option';
 import OrganizationForm, { type OrganizationInputForm } from './OrganizationForm';
 
 interface Props { onCreate?: (organization: Organization) => void }
@@ -19,11 +18,7 @@ const CreateOrganization: FunctionComponent<Props> = ({ onCreate }) => {
   const [open, setOpen] = useState(false);
 
   const onSubmit = (data: OrganizationInputForm) => {
-    const inputValues = {
-      ...data,
-      organization_tags: (data.organization_tags ?? []).map((tag: Option) => tag.id),
-    };
-    return dispatch(addOrganization(inputValues)).then(
+    return dispatch(addOrganization(data)).then(
       (result: {
         result: string;
         entities: { organizations: Record<string, Organization> };

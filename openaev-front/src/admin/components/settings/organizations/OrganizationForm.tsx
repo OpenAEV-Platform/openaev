@@ -1,23 +1,22 @@
 import { Button } from '@filigran/design-system';
-import { type FunctionComponent } from 'react';
-import { Form } from 'react-final-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { type FunctionComponent, type SyntheticEvent, useMemo } from 'react';
+import { FormProvider, useForm } from 'react-hook-form';
 import { z } from 'zod';
 
-import OldTextField from '../../../../components/fields/OldTextField';
+import TagFieldController from '../../../../components/fields/TagFieldController';
+import TextFieldController from '../../../../components/fields/TextFieldController';
 import { useFormatter } from '../../../../components/i18n';
-import TagField from '../../../../components/TagField';
-import { type Option } from '../../../../utils/Option';
-import { schemaValidator } from '../../../../utils/Zod';
+import { type OrganizationCreateInput } from '../../../../utils/api-types';
+import { applyServerFieldErrors } from '../../../../utils/ServerErrors';
+import { zodImplement } from '../../../../utils/Zod';
 
-export interface OrganizationInputForm {
-  organization_name?: string;
-  organization_description?: string;
-  organization_tags?: Option[];
-}
+export type OrganizationInputForm = OrganizationCreateInput;
 
 interface Props {
-  initialValues: OrganizationInputForm;
-  onSubmit: (data: OrganizationInputForm) => void;
+  initialValues: Partial<OrganizationInputForm>;
+  /** May return a promise; an error bag it resolves with is shown under the fields it names. */
+  onSubmit: (data: OrganizationInputForm) => unknown;
   handleClose: () => void;
   editing?: boolean;
 }
@@ -32,56 +31,81 @@ const OrganizationForm: FunctionComponent<Props> = ({
   editing = false,
 }) => {
   const { t } = useFormatter();
-  const organizationFormSchemaValidation = z.object({ organization_name: z.string().min(1, t('This field is required.')) });
+
+  const schema = useMemo(() => zodImplement<OrganizationInputForm>().with({
+    organization_name: z.string().min(1, t('This field is required.')),
+    organization_description: z.string().optional(),
+    organization_tags: z.string().array().optional(),
+  }), [t]);
+
+  const methods = useForm<OrganizationInputForm>({
+    mode: 'onTouched',
+    resolver: zodResolver(schema),
+    defaultValues: {
+      organization_name: initialValues.organization_name ?? '',
+      organization_description: initialValues.organization_description,
+      organization_tags: initialValues.organization_tags ?? [],
+    },
+  });
+
+  const {
+    handleSubmit,
+    setError,
+    formState: { isDirty, isSubmitting },
+  } = methods;
+
+  const submit = async (data: OrganizationInputForm) => {
+    // final-form turned an empty text into `undefined`, which the payload then left out
+    const result = await onSubmit({
+      ...data,
+      organization_description: data.organization_description || undefined,
+    });
+    applyServerFieldErrors(result, setError, ['organization_name', 'organization_description'], t);
+  };
+
+  // The form is rendered in drawers and dialogs opened from other forms: React bubbles its submit
+  // event through the portal to the parent form.
+  const handleSubmitWithoutPropagation = (e: SyntheticEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    handleSubmit(submit)(e);
+  };
+
   return (
-    <Form
-      keepDirtyOnReinitialize
-      initialValues={initialValues}
-      onSubmit={onSubmit}
-      validate={schemaValidator(organizationFormSchemaValidation)}
-      mutators={{
-        setValue: ([field, value], state, { changeValue }) => {
-          changeValue(state, field, () => value);
-        },
-      }}
-    >
-      {({ handleSubmit, form, values, submitting, pristine }) => (
-        <form id="organizationForm" onSubmit={handleSubmit}>
-          <OldTextField
-            name="organization_name"
-            label={t('Name')}
-          />
-          <OldTextField
-            name="organization_description"
-            multiline
-            rows={2}
-            label={t('Description')}
-            style={{ marginTop: 20 }}
-          />
-          <TagField
-            name="organization_tags"
-            label={t('Tags')}
-            values={values}
-            setFieldValue={form.mutators.setValue}
-            style={{ marginTop: 20 }}
-          />
-          <div style={{
-            display: 'flex',
-            justifyContent: 'flex-end',
-            gap: 10,
-            marginTop: 20,
-          }}
-          >
-            <Button type="button" priority="secondary" onClick={handleClose} disabled={submitting}>
-              {t('Cancel')}
-            </Button>
-            <Button type="submit" disabled={pristine || submitting}>
-              {editing ? t('Update') : t('Create')}
-            </Button>
-          </div>
-        </form>
-      )}
-    </Form>
+    <FormProvider {...methods}>
+      <form noValidate id="organizationForm" onSubmit={handleSubmitWithoutPropagation}>
+        <TextFieldController
+          name="organization_name"
+          label={t('Name')}
+        />
+        <TextFieldController
+          name="organization_description"
+          multiline
+          rows={2}
+          label={t('Description')}
+          style={{ marginTop: 20 }}
+        />
+        <TagFieldController
+          name="organization_tags"
+          label={t('Tags')}
+          style={{ marginTop: 20 }}
+        />
+        <div style={{
+          display: 'flex',
+          justifyContent: 'flex-end',
+          gap: 10,
+          marginTop: 20,
+        }}
+        >
+          <Button type="button" priority="secondary" onClick={handleClose} disabled={isSubmitting}>
+            {t('Cancel')}
+          </Button>
+          <Button type="submit" disabled={!isDirty || isSubmitting}>
+            {editing ? t('Update') : t('Create')}
+          </Button>
+        </div>
+      </form>
+    </FormProvider>
   );
 };
 

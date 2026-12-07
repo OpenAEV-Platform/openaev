@@ -7,7 +7,6 @@ import Drawer from '../../../../components/common/Drawer';
 import { useFormatter } from '../../../../components/i18n';
 import { type Organization, type Tag } from '../../../../utils/api-types';
 import { useAppDispatch } from '../../../../utils/hooks';
-import { type Option, tagOptions } from '../../../../utils/Option';
 import { useAbility } from '../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../utils/permissions/types';
 import OrganizationForm, { type OrganizationInputForm } from './OrganizationForm';
@@ -41,11 +40,7 @@ const OrganizationPopover: FunctionComponent<Props> = ({
   const [openDelete, setOpenDelete] = useState(false);
 
   const onSubmitEdit = (data: OrganizationInputForm) => {
-    const inputValues = {
-      ...data,
-      organization_tags: (data.organization_tags ?? []).map((tag: Option) => tag.id),
-    };
-    return dispatch(updateOrganization(organization.organization_id, inputValues)).then(
+    return dispatch(updateOrganization(organization.organization_id, data)).then(
       (result: {
         result: string;
         entities: { organizations: Record<string, Organization> };
@@ -82,7 +77,8 @@ const OrganizationPopover: FunctionComponent<Props> = ({
   const initialValues: OrganizationInputForm = {
     organization_name: organization.organization_name,
     organization_description: organization.organization_description,
-    organization_tags: tagOptions(organization.organization_tags, tagsMap),
+    // A tag the store does not know is left out, as the former tag options did
+    organization_tags: (organization.organization_tags ?? []).filter(tagId => tagId in tagsMap),
   };
 
   return (

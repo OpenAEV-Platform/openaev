@@ -1,85 +1,111 @@
 import { Button } from '@filigran/design-system';
-import * as PropTypes from 'prop-types';
-import { Component } from 'react';
-import { Form } from 'react-final-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { type FunctionComponent, type SyntheticEvent, useMemo } from 'react';
+import { FormProvider, useForm } from 'react-hook-form';
+import { z } from 'zod';
 
-import OldTextField from '../../../../components/fields/OldTextField';
-import inject18n from '../../../../components/i18n';
-import TagField from '../../../../components/TagField';
+import TagFieldController from '../../../../components/fields/TagFieldController';
+import TextFieldController from '../../../../components/fields/TextFieldController';
+import { useFormatter } from '../../../../components/i18n';
+import { type OrganizationCreateInput } from '../../../../utils/api-types';
+import { applyServerFieldErrors } from '../../../../utils/ServerErrors';
+import { zodImplement } from '../../../../utils/Zod';
 
-class OrganizationFormComponent extends Component {
-  validate(values) {
-    const { t } = this.props;
-    const errors = {};
-    const requiredFields = ['organization_name'];
-    requiredFields.forEach((field) => {
-      if (!values[field]) {
-        errors[field] = t('This field is required.');
-      }
-    });
-    return errors;
-  }
+export type OrganizationInputForm = OrganizationCreateInput;
 
-  render() {
-    const { t, onSubmit, handleClose, initialValues, editing } = this.props;
-    return (
-      <Form
-        keepDirtyOnReinitialize
-        initialValues={initialValues}
-        onSubmit={onSubmit}
-        validate={this.validate.bind(this)}
-        mutators={{
-          setValue: ([field, value], state, { changeValue }) => {
-            changeValue(state, field, () => value);
-          },
-        }}
-      >
-        {({ handleSubmit, form, values, submitting, pristine }) => (
-          <form id="organizationForm" onSubmit={handleSubmit}>
-            <OldTextField
-              name="organization_name"
-              label={t('Name')}
-            />
-            <OldTextField
-              name="organization_description"
-              multiline
-              rows={2}
-              label={t('Description')}
-              style={{ marginTop: 20 }}
-            />
-            <TagField
-              name="organization_tags"
-              label={t('Tags')}
-              values={values}
-              setFieldValue={form.mutators.setValue}
-              style={{ marginTop: 20 }}
-            />
-            <div style={{
-              float: 'right',
-              marginTop: 20,
-            }}
-            >
-              <Button type="button" priority="secondary" onClick={handleClose.bind(this)} disabled={submitting} style={{ marginRight: 10 }}>
-                {t('Cancel')}
-              </Button>
-              <Button type="submit" disabled={pristine || submitting}>
-                {editing ? t('Update') : t('Create')}
-              </Button>
-            </div>
-          </form>
-        )}
-      </Form>
-    );
-  }
+interface Props {
+  initialValues: Partial<OrganizationInputForm>;
+  /** May return a promise; an error bag it resolves with is shown under the fields it names. */
+  onSubmit: (data: OrganizationInputForm) => unknown;
+  handleClose: () => void;
+  editing?: boolean;
 }
 
-OrganizationFormComponent.propTypes = {
-  t: PropTypes.func,
-  onSubmit: PropTypes.func.isRequired,
-  handleClose: PropTypes.func,
-  editing: PropTypes.bool,
-};
+// Business-side organization form (teams, players, contextual creation). Deliberately separated
+// from the Settings > Security one so the two can diverge without coupling.
+const OrganizationForm: FunctionComponent<Props> = ({
+  initialValues,
+  onSubmit,
+  handleClose,
+  editing = false,
+}) => {
+  const { t } = useFormatter();
 
-const OrganizationForm = inject18n(OrganizationFormComponent);
+  const schema = useMemo(() => zodImplement<OrganizationInputForm>().with({
+    organization_name: z.string().min(1, t('This field is required.')),
+    organization_description: z.string().optional(),
+    organization_tags: z.string().array().optional(),
+  }), [t]);
+
+  const methods = useForm<OrganizationInputForm>({
+    mode: 'onTouched',
+    resolver: zodResolver(schema),
+    defaultValues: {
+      organization_name: initialValues.organization_name ?? '',
+      organization_description: initialValues.organization_description,
+      organization_tags: initialValues.organization_tags ?? [],
+    },
+  });
+
+  const {
+    handleSubmit,
+    setError,
+    formState: { isDirty, isSubmitting },
+  } = methods;
+
+  const submit = async (data: OrganizationInputForm) => {
+    // final-form turned an empty text into `undefined`, which the payload then left out
+    const result = await onSubmit({
+      ...data,
+      organization_description: data.organization_description || undefined,
+    });
+    applyServerFieldErrors(result, setError, ['organization_name', 'organization_description'], t);
+  };
+
+  // The form is rendered in drawers and dialogs opened from other forms: React bubbles its submit
+  // event through the portal to the parent form.
+  const handleSubmitWithoutPropagation = (e: SyntheticEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    handleSubmit(submit)(e);
+  };
+
+  return (
+    <FormProvider {...methods}>
+      <form noValidate id="organizationForm" onSubmit={handleSubmitWithoutPropagation}>
+        <TextFieldController
+          name="organization_name"
+          label={t('Name')}
+        />
+        <TextFieldController
+          name="organization_description"
+          multiline
+          rows={2}
+          label={t('Description')}
+          style={{ marginTop: 20 }}
+        />
+        <TagFieldController
+          name="organization_tags"
+          label={t('Tags')}
+          style={{ marginTop: 20 }}
+        />
+        <div style={{
+          display: 'flex',
+          justifyContent: 'flex-end',
+          gap: 10,
+          marginTop: 20,
+        }}
+        >
+          <Button type="button" priority="secondary" onClick={handleClose} disabled={isSubmitting}>
+            {t('Cancel')}
+          </Button>
+          <Button type="submit" disabled={!isDirty || isSubmitting}>
+            {editing ? t('Update') : t('Create')}
+          </Button>
+        </div>
+      </form>
+    </FormProvider>
+  );
+};
 
 export default OrganizationForm;

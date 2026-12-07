@@ -45,11 +45,7 @@ class OrganizationFieldComponent extends Component {
 
   onSubmit(data) {
     const { name, setFieldValue } = this.props;
-    const inputValues = {
-      ...data,
-      organization_tags: data.organization_tags.map(item => item.id),
-    };
-    this.props.addOrganization(inputValues).then((result) => {
+    this.props.addOrganization(data).then((result) => {
       if (result.result) {
         const newOrganization = result.entities.organizations[result.result];
         const organization = {
