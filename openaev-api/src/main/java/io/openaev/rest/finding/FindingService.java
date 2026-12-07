@@ -2,17 +2,15 @@ package io.openaev.rest.finding;
 
 import static io.openaev.helper.StreamHelper.fromIterable;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
+import static io.openaev.utils.pagination.SearchPaginationInputMapper.translateFields;
 import static io.openaev.utils.pagination.SearchPaginationInputMapper.withoutFilter;
 import static org.springframework.util.StringUtils.hasText;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
-import io.openaev.database.repository.AssetRepository;
 import io.openaev.database.repository.FindingRepository;
 import io.openaev.database.repository.FindingRepository.FindingCountRow;
-import io.openaev.database.repository.TeamRepository;
-import io.openaev.database.repository.UserRepository;
 import io.openaev.database.specification.FindingSpecification;
 import io.openaev.finding.identity.DetectedFinding;
 import io.openaev.finding.identity.LocationIdentity;
@@ -54,11 +52,12 @@ public class FindingService {
   private static final String TYPE_FILTER = "finding_type";
 
   private final EntityManager entityManager;
+  /** Filter keys of the former model, still accepted by the search. */
+  static final Map<String, String> RENAMED_FILTER_KEYS =
+      Map.of("finding_assets", "finding_asset", "finding_users", "finding_user");
+
   private final FindingRepository findingRepository;
   private final FindingRecordingService findingRecordingService;
-  private final AssetRepository assetRepository;
-  private final TeamRepository teamRepository;
-  private final UserRepository userRepository;
   private final FindingAssetGroupFilterResolver assetGroupFilterResolver;
 
   // -- CRUD --
@@ -88,7 +87,9 @@ public class FindingService {
   public Page<Finding> searchFindings(
       @NotNull final Specification<Finding> scope,
       @NotNull final SearchPaginationInput searchPaginationInput) {
-    SearchPaginationInput input = this.assetGroupFilterResolver.resolve(searchPaginationInput);
+    SearchPaginationInput input =
+        this.assetGroupFilterResolver.resolve(
+            translateFields(searchPaginationInput, RENAMED_FILTER_KEYS));
     return buildPaginationJPA(
         (specification, pageable) ->
             this.findingRepository.findAll(
@@ -294,11 +295,9 @@ public class FindingService {
   }
 
   /**
-   * The number of findings and affected assets per upper-cased value of the given type, for the XTM
-   * counterpart lookup facts.
+   * The number of findings and affected assets per CVE id, for the XTM counterpart lookup facts.
    */
-  public List<FindingCountRow> countFindingsByTypeAndValueIn(
-      ContractOutputType type, Collection<String> values) {
-    return findingRepository.countFindingsByTypeAndValueIn(type, values);
+  public List<FindingCountRow> countCveFindingsByIdIn(Collection<String> cveIds) {
+    return findingRepository.countCveFindingsByIdIn(cveIds);
   }
 }

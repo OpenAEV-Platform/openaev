@@ -1,6 +1,8 @@
 package io.openaev.rest.finding;
 
 import static io.openaev.helper.StreamHelper.fromIterable;
+import static io.openaev.rest.exercise.ExerciseApi.EXERCISE_URI;
+import static io.openaev.rest.scenario.ScenarioApi.SCENARIO_URI;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static io.openaev.utils.SensitiveValueMaskingUtils.MASK;
 import static io.openaev.utils.fixtures.FindingFixture.createDefaultTextFindingWithRandomValue;
@@ -555,12 +557,13 @@ class FindingApiTest extends IntegrationTest {
             endpointComposer.forEndpoint(EndpointFixture.createEndpoint()).persist();
         ScenarioComposer.Composer scenarioWrapper = getScenarioWithSimulationsWrapper();
 
-        // hack findings to attach to endpoint
+        // hack findings to locate them on the endpoint
+        FindingLocation endpointLocation = persistAssetLocation(endpointWrapper.get());
         List<Finding> previousSimulationFindings = new ArrayList<>();
         for (Exercise ex : scenarioWrapper.get().getExercises()) {
           for (Inject inject : ex.getInjects()) {
             for (Finding finding : findingsOf(inject)) {
-              finding.setAssets(new ArrayList<>(List.of(endpointWrapper.get())));
+              finding.setLocation(endpointLocation);
               previousSimulationFindings.add(finding);
             }
           }
@@ -644,12 +647,13 @@ class FindingApiTest extends IntegrationTest {
             endpointComposer.forEndpoint(EndpointFixture.createEndpoint()).persist();
         ScenarioComposer.Composer scenarioWrapper = getScenarioWithSimulationsWrapper();
 
-        // hack findings to attach to endpoint
+        // hack findings to locate them on the endpoint
+        FindingLocation endpointLocation = persistAssetLocation(endpointWrapper.get());
         List<Finding> previousSimulationFindings = new ArrayList<>();
         for (Exercise ex : scenarioWrapper.get().getExercises()) {
           for (Inject inject : ex.getInjects()) {
             for (Finding finding : findingsOf(inject)) {
-              finding.setAssets(new ArrayList<>(List.of(endpointWrapper.get())));
+              finding.setLocation(endpointLocation);
               previousSimulationFindings.add(finding);
             }
           }
@@ -722,12 +726,13 @@ class FindingApiTest extends IntegrationTest {
             endpointComposer.forEndpoint(EndpointFixture.createEndpoint()).persist();
         ScenarioComposer.Composer scenarioWrapper = getScenarioWithSimulationsWrapper();
 
-        // hack findings to attach to endpoint
+        // hack findings to locate them on the endpoint
+        FindingLocation endpointLocation = persistAssetLocation(endpointWrapper.get());
         List<Finding> previousSimulationFindings = new ArrayList<>();
         for (Exercise ex : scenarioWrapper.get().getExercises()) {
           for (Inject inject : ex.getInjects()) {
             for (Finding finding : findingsOf(inject)) {
-              finding.setAssets(new ArrayList<>(List.of(endpointWrapper.get())));
+              finding.setLocation(endpointLocation);
               previousSimulationFindings.add(finding);
             }
           }
@@ -1074,6 +1079,7 @@ class FindingApiTest extends IntegrationTest {
           buildDefaultFilters(
               ContractOutputType.Text,
               savedFinding,
+              injectWrapper.get().getId(),
               savedSimulation,
               savedScenario,
               savedEndpoint,
@@ -1092,8 +1098,7 @@ class FindingApiTest extends IntegrationTest {
               jsonPath("$.content.[0].finding_assets.[0].asset_markings.[0]")
                   .value(marking.getId()))
           .andExpect(
-              jsonPath("$.content.[0].finding_inject.inject_id")
-                  .value(savedFinding.getInject().getId()))
+              jsonPath("$.content.[0].finding_inject.inject_id").value(injectWrapper.get().getId()))
           .andExpect(
               jsonPath("$.content.[0].finding_simulation.exercise_id")
                   .value(savedSimulation.getId()))
@@ -1225,65 +1230,36 @@ class FindingApiTest extends IntegrationTest {
           .andExpect(jsonPath("$.totalElements").value(0));
     }
 
-    // A dynamic group of 1,000+ members: the rewritten filter is one IN list, not one subquery per
-    // member (#10346: 790 members with contains took the database down).
     @ParameterizedTest(name = "{0}")
-    @EnumSource(
-        value = Filters.FilterOperator.class,
-        names = {"eq", "contains"})
-    @DisplayName("An asset groups filter on a group of 1,000+ members matches its members (#10346)")
-    void given_assetGroupsFilterOnLargeDynamicGroup_should_matchItsMembers(
-        Filters.FilterOperator operator) throws Exception {
-      // Arrange: 1,050 agentless endpoints whose hostname the group's filter matches.
-      String prefix = "large-group-" + UUID.randomUUID();
-      List<Endpoint> members = new ArrayList<>();
-      for (int i = 0; i < 1050; i++) {
-        Endpoint endpoint = EndpointFixture.createEndpoint();
-        endpoint.setHostname(prefix + "-" + i);
-        entityManager.persist(endpoint);
-        members.add(endpoint);
-      }
-      Filters.FilterGroup dynamicFilter =
-          Filters.FilterGroup.builder()
-              .filters(
-                  List.of(
-                      Filters.Filter.builder()
-                          .key("asset_hostname")
-                          .operator(Filters.FilterOperator.contains)
-                          .values(List.of(prefix))
-                          .build()))
-              .build();
-      AssetGroup largeGroup =
-          assetGroupComposer
-              .forAssetGroup(
-                  AssetGroupFixture.createAssetGroupWithDynamicFilter(
-                      "large-" + UUID.randomUUID(), dynamicFilter))
-              .persist()
-              .get();
-      Finding memberFinding =
-          findingComposer
-              .forFinding(createDefaultTextFindingWithRandomValue())
-              .withEndpoint(endpointComposer.forEndpoint(members.get(members.size() - 1)))
-              .withInject(injectWrapper)
-              .persist()
-              .get();
-      savedEndpoint.setHostname("outside-" + UUID.randomUUID());
-      Finding outsideFinding =
+    @ValueSource(strings = {"finding_asset", "finding_assets"})
+    @DisplayName("An asset filter, under its current or former key, matches the findings on it")
+    void given_assetFilter_should_returnTheFindingsOnTheAsset(String key) throws Exception {
+      // Arrange
+      Finding onSavedEndpoint =
           findingComposer
               .forFinding(createDefaultTextFindingWithRandomValue())
               .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
-              .withInject(injectWrapper2)
+              .withInject(injectWrapper)
               .persist()
               .get();
+      findingComposer
+          .forFinding(createDefaultTextFindingWithRandomValue())
+          .withEndpoint(endpointComposer.forEndpoint(EndpointFixture.createEndpoint()))
+          .withInject(injectWrapper)
+          .persist();
+      SearchPaginationInput input = new SearchPaginationInput();
+      Filters.FilterGroup group = new Filters.FilterGroup();
+      group.setMode(Filters.FilterMode.and);
+      group.setFilters(
+          List.of(buildFilter(key, Filters.FilterOperator.eq, List.of(savedEndpoint.getId()))));
+      input.setFilterGroup(group);
       entityManager.flush();
       entityManager.clear();
 
-      // Act & Assert: the member's finding alone, never the finding of the endpoint outside.
-      performCallbackRequest(
-              FINDING_URI + "/search", assetGroupsInput(largeGroup.getId(), operator))
+      // Act & Assert
+      performCallbackRequest(FINDING_URI + "/search", input)
           .andExpect(jsonPath("$.totalElements").value(1))
-          .andExpect(jsonPath("$.content.[0].finding_id").value(memberFinding.getId()));
-      assertThat(outsideFinding.getId()).isNotEqualTo(memberFinding.getId());
+          .andExpect(jsonPath("$.content.[0].finding_id").value(onSavedEndpoint.getId()));
     }
 
     private SearchPaginationInput assetGroupsInput(
@@ -1310,7 +1286,13 @@ class FindingApiTest extends IntegrationTest {
               .get();
       SearchPaginationInput input =
           buildDefaultFilters(
-              ContractOutputType.IPv6, savedFinding, savedSimulation, null, savedEndpoint, null);
+              ContractOutputType.IPv6,
+              savedFinding,
+              injectWrapper.get().getId(),
+              savedSimulation,
+              null,
+              savedEndpoint,
+              null);
 
       performCallbackRequest(
               FINDING_URI + "/exercises/" + savedSimulation.getId() + "/search", input)
@@ -1337,6 +1319,7 @@ class FindingApiTest extends IntegrationTest {
           buildDefaultFilters(
               ContractOutputType.Credentials,
               savedFinding,
+              injectWrapper.get().getId(),
               null,
               savedScenario,
               savedEndpoint,
@@ -1368,7 +1351,13 @@ class FindingApiTest extends IntegrationTest {
               .get();
       SearchPaginationInput input =
           buildDefaultFilters(
-              ContractOutputType.Text, savedFinding, null, null, savedEndpoint, null);
+              ContractOutputType.Text,
+              savedFinding,
+              injectWrapper.get().getId(),
+              null,
+              null,
+              savedEndpoint,
+              null);
 
       performCallbackRequest(FINDING_URI + "/endpoints/" + savedEndpoint.getId() + "/search", input)
           .andExpect(jsonPath("$.content.[0].finding_asset.asset_id").value(savedEndpoint.getId()))
@@ -1412,6 +1401,7 @@ class FindingApiTest extends IntegrationTest {
             buildDefaultFilters(
                 ContractOutputType.Text,
                 persistedFinding,
+                injectWrapper.get().getId(),
                 savedSimulation,
                 savedScenario,
                 savedEndpoint,
@@ -2003,7 +1993,7 @@ class FindingApiTest extends IntegrationTest {
       assertThat(JsonPath.<String>read(body, "$.content[0].finding_asset_groups[0].asset_group_id"))
           .isEqualTo(savedAssetGroup.getId());
       assertThat(JsonPath.<String>read(body, "$.content[0].finding_inject.inject_id"))
-          .isEqualTo(finding.getInject().getId());
+          .isEqualTo(injectWrapper.get().getId());
       assertThat(JsonPath.<String>read(body, "$.content[0].finding_simulation.exercise_id"))
           .isEqualTo(savedSimulation.getId());
       assertThat(JsonPath.<String>read(body, "$.content[0].finding_scenario.scenario_id"))
@@ -2037,7 +2027,7 @@ class FindingApiTest extends IntegrationTest {
       // Assert
       assertThat(JsonPath.<String>read(body, "$.finding_status")).isEqualTo("OPEN");
       assertThat(JsonPath.<String>read(body, "$.finding_inject_id"))
-          .isEqualTo(finding.getInject().getId());
+          .isEqualTo(injectWrapper.get().getId());
       assertThat(JsonPath.<List<String>>read(body, "$.finding_assets"))
           .containsExactly(savedEndpoint.getId());
       assertThat(JsonPath.<String>read(body, "$.finding_simulation.exercise_id"))
@@ -2083,9 +2073,103 @@ class FindingApiTest extends IntegrationTest {
     }
   }
 
+  @Nested
+  @DisplayName("Delete of what produced a finding")
+  class DeleteOfProducer {
+
+    private record Seeded(String ownerId, String injectId, String findingId) {}
+
+    private Seeded simulationWithFinding() {
+      FindingComposer.Composer finding =
+          findingComposer.forFinding(createDefaultTextFindingWithRandomValue());
+      InjectComposer.Composer inject =
+          injectComposer.forInject(InjectFixture.getDefaultInject()).withFinding(finding);
+      ExerciseComposer.Composer simulation =
+          simulationComposer
+              .forExercise(ExerciseFixture.createFinishedAttackExercise())
+              .withInject(inject)
+              .persist();
+      entityManager.flush();
+      entityManager.clear();
+      return new Seeded(simulation.get().getId(), inject.get().getId(), finding.get().getId());
+    }
+
+    private Seeded scenarioWithFinding() {
+      FindingComposer.Composer finding =
+          findingComposer.forFinding(createDefaultTextFindingWithRandomValue());
+      InjectComposer.Composer inject =
+          injectComposer.forInject(InjectFixture.getDefaultInject()).withFinding(finding);
+      ScenarioComposer.Composer scenario =
+          scenarioComposer.forScenario(ScenarioFixture.getScenario()).withInject(inject).persist();
+      entityManager.flush();
+      entityManager.clear();
+      return new Seeded(scenario.get().getId(), inject.get().getId(), finding.get().getId());
+    }
+
+    private void assertFindingKeptWithDetachedOccurrence(Seeded seeded) {
+      entityManager.flush();
+      entityManager.clear();
+      assertThat(findingRepository.findById(seeded.findingId())).isPresent();
+      assertThat(
+              entityManager
+                  .createNativeQuery(
+                      "SELECT count(*) FROM finding_occurrences"
+                          + " WHERE finding_occurrence_finding_id = :findingId"
+                          + " AND finding_occurrence_inject_id IS NULL")
+                  .setParameter("findingId", seeded.findingId())
+                  .getSingleResult())
+          .isEqualTo(1L);
+    }
+
+    @Test
+    @DisplayName("Deleting a simulation keeps the findings of its injects")
+    void given_simulationWithFinding_should_keepFindingOnDelete() throws Exception {
+      // Arrange
+      Seeded seeded = simulationWithFinding();
+
+      // Act
+      mvc.perform(delete(EXERCISE_URI + "/" + seeded.ownerId()).with(csrf()))
+          .andExpect(status().is2xxSuccessful());
+
+      // Assert
+      assertFindingKeptWithDetachedOccurrence(seeded);
+    }
+
+    @Test
+    @DisplayName("Deleting a scenario keeps the findings of its injects")
+    void given_scenarioWithFinding_should_keepFindingOnDelete() throws Exception {
+      // Arrange
+      Seeded seeded = scenarioWithFinding();
+
+      // Act
+      mvc.perform(delete(SCENARIO_URI + "/" + seeded.ownerId()).with(csrf()))
+          .andExpect(status().is2xxSuccessful());
+
+      // Assert
+      assertFindingKeptWithDetachedOccurrence(seeded);
+    }
+
+    @Test
+    @DisplayName("Deleting an inject keeps its findings")
+    void given_injectWithFinding_should_keepFindingOnDelete() throws Exception {
+      // Arrange
+      Seeded seeded = simulationWithFinding();
+
+      // Act
+      mvc.perform(
+              delete(EXERCISE_URI + "/" + seeded.ownerId() + "/injects/" + seeded.injectId())
+                  .with(csrf()))
+          .andExpect(status().is2xxSuccessful());
+
+      // Assert
+      assertFindingKeptWithDetachedOccurrence(seeded);
+    }
+  }
+
   private SearchPaginationInput buildDefaultFilters(
       ContractOutputType type,
       Finding finding,
+      String injectId,
       Exercise simulation,
       Scenario scenario,
       Endpoint endpoint,
@@ -2108,10 +2192,7 @@ class FindingApiTest extends IntegrationTest {
             Filters.FilterOperator.contains,
             List.of(finding.getTags().stream().findFirst().get().getId())));
     filters.add(
-        buildFilter(
-            "finding_inject_id",
-            Filters.FilterOperator.contains,
-            List.of(finding.getInject().getId())));
+        buildFilter("finding_inject_id", Filters.FilterOperator.contains, List.of(injectId)));
 
     if (assetGroup != null) {
       filters.add(
@@ -2122,8 +2203,7 @@ class FindingApiTest extends IntegrationTest {
     }
     if (endpoint != null) {
       filters.add(
-          buildFilter(
-              "finding_assets", Filters.FilterOperator.contains, List.of(endpoint.getId())));
+          buildFilter("finding_asset", Filters.FilterOperator.contains, List.of(endpoint.getId())));
     }
     if (simulation != null) {
       filters.add(

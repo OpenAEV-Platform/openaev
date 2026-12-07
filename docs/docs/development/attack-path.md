@@ -477,7 +477,7 @@ Ordered by importance:
    only, on synthetic data. Feeding these tables from real executions — and the blast radius of pulling
    fields out of `step_data` — is the number-one next step and the biggest unknown.
 2. **A production model, not a parallel store.** In production the finding side already exists (the real
-   `findings` table, `ContractOutputType`, `findings_assets`), so a production implementation would
+   `findings` table, `ContractOutputType`, `finding_locations`), so a production implementation would
    **reuse and extend it**. The genuinely new relational object is the per-execution edge that lives in
    `step_data` today, which becomes `attackpath_execution`.
 3. **Endpoint clustering (front) for very large simulations.** Collapse the many-endpoint mesh into

@@ -123,11 +123,11 @@ class BaseEntityValidatorTest {
       "Given a group-by on a SQL-only finding key, it is rejected naming the indexed equivalent")
   void given_sqlOnlyFindingKey_should_rejectNamingTheIndexedEquivalent() {
     StructuralHistogramWidget config =
-        structural("finding_assets", filter(BaseEntityValidator.BASE_ENTITY_FILTER_KEY, "finding"));
+        structural("finding_asset", filter(BaseEntityValidator.BASE_ENTITY_FILTER_KEY, "finding"));
 
     assertThatThrownBy(() -> BaseEntityValidator.validateGroupBy(config, FIELDS))
         .isInstanceOf(BadRequestException.class)
-        .hasMessageContaining("Invalid group-by field 'finding_assets'")
+        .hasMessageContaining("Invalid group-by field 'finding_asset'")
         .hasMessageContaining("base_entity 'finding' does not index it")
         .hasMessageContaining("Use 'base_endpoint_side' instead")
         .hasMessageContaining(
@@ -202,6 +202,6 @@ class BaseEntityValidatorTest {
 
     assertThat(fields)
         .contains("base_asset_groups_side", "base_endpoint_side", "base_created_at", "finding_type")
-        .doesNotContain("finding_assets", "finding_asset_groups");
+        .doesNotContain("finding_asset", "finding_asset_groups");
   }
 }

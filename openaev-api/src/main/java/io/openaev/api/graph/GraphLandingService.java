@@ -577,7 +577,7 @@ public class GraphLandingService {
         () ->
             ranked(
                 "SELECT f.id, f.valueDisplay, f.type, COUNT(a.id)"
-                    + " FROM Finding f JOIN f.assets a"
+                    + " FROM Finding f JOIN f.location.asset a"
                     + " WHERE f.tenant.id IN :tenantIds AND a.tenant.id IN :tenantIds"
                     + " GROUP BY f.id, f.valueDisplay, f.type ORDER BY COUNT(a.id) DESC, f.id ASC",
                 tenantIds,

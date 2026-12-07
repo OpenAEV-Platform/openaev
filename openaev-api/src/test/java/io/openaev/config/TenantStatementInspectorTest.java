@@ -895,12 +895,13 @@ class TenantStatementInspectorTest {
 
   @Test
   @DisplayName(
-      "the refactored finding upsert (ON CONFLICT DO UPDATE ... RETURNING) parses and is guarded")
+      "a finding upsert on its identity (ON CONFLICT DO UPDATE ... RETURNING) parses and is"
+          + " guarded")
   void findingUpsertWithReturningGuarded() {
     String out =
         inspect(
             "INSERT INTO findings (finding_id, finding_value, tenant_id) VALUES (?, ?, ?)"
-                + " ON CONFLICT (finding_inject_id, finding_field, finding_type, finding_value)"
+                + " ON CONFLICT (tenant_id, finding_type, finding_value_hash, finding_location_id)"
                 + " DO UPDATE SET finding_name = EXCLUDED.finding_name RETURNING finding_id");
     assertTrue(out.contains("can_access_tenant(findings.tenant_id)"), out);
   }
@@ -972,14 +973,6 @@ class TenantStatementInspectorTest {
             inspector.inspect(
                 "WITH x AS (INSERT INTO findings (finding_id) VALUES (?) RETURNING finding_id)"
                     + " SELECT finding_id FROM x"));
-  }
-
-  @Test
-  @DisplayName("the split finding_assets insert passes (join table, not tenant-scoped)")
-  void findingAssetsInsertPasses() {
-    String sql =
-        "INSERT INTO findings_assets (finding_id, asset_id) VALUES (?, ?) ON CONFLICT DO NOTHING";
-    assertEquals(sql, inspector.inspect(sql));
   }
 
   @Test

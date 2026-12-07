@@ -554,9 +554,9 @@ public interface InjectRepository
     FROM injects i
     INNER JOIN finding_occurrences fo ON fo.finding_occurrence_inject_id = i.inject_id
     INNER JOIN findings f ON f.finding_id = fo.finding_occurrence_finding_id
-    LEFT JOIN findings_assets fa ON fa.finding_id = f.finding_id
+    LEFT JOIN finding_locations fl ON fl.finding_location_id = f.finding_location_id
     LEFT JOIN scenarios_exercises se ON se.exercise_id = i.inject_exercise
-    WHERE (i.inject_exercise = :sourceId OR se.scenario_id = :sourceId OR fa.asset_id = :sourceId)
+    WHERE (i.inject_exercise = :sourceId OR se.scenario_id = :sourceId OR fl.finding_location_asset_id = :sourceId)
       AND (:title IS NULL OR LOWER(i.inject_title) LIKE LOWER(CONCAT('%', COALESCE(:title, ''), '%')))
       ORDER BY i.inject_created_at DESC;
     """,

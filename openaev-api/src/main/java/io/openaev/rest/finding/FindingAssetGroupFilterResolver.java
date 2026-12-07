@@ -15,21 +15,22 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 /**
- * Rewrites a {@code finding_asset_groups} filter of a findings search into a {@code finding_assets}
+ * Rewrites a {@code finding_asset_groups} filter of a findings search into a {@code finding_asset}
  * filter on the members of the requested groups, static and dynamic.
  *
  * <p>The {@code finding_asset_groups} attribute is declared on the JPA path {@code
- * assets.assetGroups.id}, the static membership table: a finding on an asset that only matches a
- * dynamic group's filter was counted for that group on the finding detail and in the search index
- * (both read {@link io.openaev.database.model.AssetGroupMembershipResolver}) but filtered out of
- * the search (#9850). Resolving the group ids to member asset ids here makes the search agree.
+ * location.asset.assetGroups.id}, the static membership table: a finding on an asset that only
+ * matches a dynamic group's filter was counted for that group on the finding detail and in the
+ * search index (both read {@link io.openaev.database.model.AssetGroupMembershipResolver}) but
+ * filtered out of the search (#9850). Resolving the group ids to member asset ids here makes the
+ * search agree.
  */
 @Component
 @RequiredArgsConstructor
 public class FindingAssetGroupFilterResolver {
 
   static final String ASSET_GROUPS_KEY = "finding_asset_groups";
-  static final String ASSETS_KEY = "finding_assets";
+  static final String ASSETS_KEY = "finding_asset";
 
   /** Matches no asset: a group with no member must filter every finding out, not none. */
   static final String NO_MEMBER = "__no_asset_group_member__";
@@ -38,7 +39,7 @@ public class FindingAssetGroupFilterResolver {
 
   /**
    * The same input with each {@code eq} / {@code not_eq} / {@code contains} filter on {@code
-   * finding_asset_groups} replaced by a filter on {@code finding_assets}; the input itself is left
+   * finding_asset_groups} replaced by a filter on {@code finding_asset}; the input itself is left
    * unchanged. Other operators ({@code empty}, {@code not_empty}) keep the static path.
    *
    * <p>{@code contains} is what the asset group detail page sends. The rewritten filter is an exact

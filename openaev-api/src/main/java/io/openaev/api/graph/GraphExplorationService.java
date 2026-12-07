@@ -520,7 +520,7 @@ public class GraphExplorationService {
     if (want.test(GraphEdgeType.FOUND_ON)) {
       rows(
           slice,
-          "SELECT f.id, f.valueDisplay, f.type, f.updateDate FROM Finding f JOIN f.assets a"
+          "SELECT f.id, f.valueDisplay, f.type, f.updateDate FROM Finding f JOIN f.location.asset a"
               + " WHERE a.id = :id AND f.tenant.id IN :tenantIds ORDER BY f.updateDate DESC",
           tenantIds,
           id,
@@ -604,7 +604,7 @@ public class GraphExplorationService {
     if (want.test(GraphEdgeType.FOUND_ON)) {
       rows(
           slice,
-          "SELECT a.id, a.name, a.type FROM Finding f JOIN f.assets a"
+          "SELECT a.id, a.name, a.type FROM Finding f JOIN f.location.asset a"
               + " WHERE f.id = :id AND a.tenant.id IN :tenantIds ORDER BY a.name",
           tenantIds,
           id,

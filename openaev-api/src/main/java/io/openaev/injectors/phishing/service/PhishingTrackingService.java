@@ -823,7 +823,6 @@ public class PhishingTrackingService {
               .recordFindingsByInject(
                   TxCtx.forTenant(inject.getTenant().getId()), inject, List.of(detection))
               .getFirst();
-      result.setFinding(finding);
     } catch (Exception e) {
       log.error("Failed to create phishing credentials finding: {}", e.getMessage(), e);
       return;
