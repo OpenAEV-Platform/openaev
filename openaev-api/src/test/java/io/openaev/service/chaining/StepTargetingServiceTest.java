@@ -6,6 +6,9 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import io.openaev.database.model.Condition;
 import io.openaev.database.model.ConditionType;
 import io.openaev.database.model.InjectorContract;
@@ -16,11 +19,14 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -76,6 +82,14 @@ class StepTargetingServiceTest {
       {"inject_injector_contract":{"injector_contract_id":"contract-discovery",
       "injector_contract_content":
       "{\\"fields\\":[{\\"key\\":\\"domain\\",\\"type\\":\\"text\\"}]}"}}
+      """;
+
+  private static final String LIVE_CONTRACT_ID = "contract-live";
+
+  /** A step with no content snapshot: its contract is read live. */
+  private static final String LIVE_CONTRACT_STEP_DATA =
+      """
+      {"inject_injector_contract":{"injector_contract_id":"contract-live"}}
       """;
 
   private static final String STEP_TENANT_ID = "step-targeting-tenant";
@@ -202,27 +216,121 @@ class StepTargetingServiceTest {
     verifyNoInteractions(injectorContractService);
   }
 
-  @Test
-  @DisplayName("targetsAudience - no content snapshot falls back to the live contract")
-  void given_noSnapshotAndLiveContractWithoutTeamField_should_notTargetAnAudience() {
+  static Stream<Arguments> readableSnapshots() {
+    return Stream.of(
+        Arguments.of("snapshot without fields", "{}", false),
+        Arguments.of("snapshot whose fields is not an array", "{\"fields\":\"teams\"}", false),
+        Arguments.of(
+            "snapshot with a non-object entry before a team field",
+            "{\"fields\":[\"teams\",{\"key\":\"teams\",\"type\":\"team\"}]}",
+            true));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("readableSnapshots")
+  @DisplayName("targetsAudience - a readable snapshot decides without any lookup")
+  void given_readableSnapshot_should_decideWithoutLookup(
+      String description, String snapshot, boolean expected) {
     // Arrange
-    String data =
-        """
-        {"inject_injector_contract":{"injector_contract_id":"contract-live"}}
-        """;
-    InjectorContract liveContract = new InjectorContract();
+    Step step = stepWithContractContent(new JsonPrimitive(snapshot));
+
+    // Act / Assert
+    assertThat(stepTargetingService.targetsAudience(step)).isEqualTo(expected);
+    verifyNoInteractions(injectorContractService);
+  }
+
+  static Stream<Arguments> unreadableSnapshots() {
+    JsonObject teamFieldsObject = new JsonObject();
+    teamFieldsObject.addProperty("fields", "[{\"type\":\"team\"}]");
+    return Stream.of(
+        Arguments.of("snapshot that is not a JSON string", teamFieldsObject),
+        Arguments.of("snapshot that is not a JSON object", new JsonPrimitive("[]")),
+        Arguments.of("snapshot that is not valid JSON", new JsonPrimitive("{")));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("unreadableSnapshots")
+  @DisplayName("targetsAudience - an unreadable snapshot falls back to the live contract")
+  void given_unreadableSnapshot_should_fallBackToLiveContract(
+      String description, JsonElement snapshot) {
+    // Arrange
+    when(injectorContractService.injectorContractInTenant(LIVE_CONTRACT_ID, STEP_TENANT_ID))
+        .thenReturn(liveContract(contentWithFieldType("text")));
+
+    // Act / Assert
+    assertThat(stepTargetingService.targetsAudience(stepWithContractContent(snapshot))).isFalse();
+  }
+
+  static Stream<Arguments> liveContractContents() {
+    return Stream.of(
+        Arguments.of("live contract without content", null, false),
+        Arguments.of(
+            "live contract content without fields", new ObjectMapper().createObjectNode(), false),
+        Arguments.of(
+            "live contract fields not an array",
+            new ObjectMapper()
+                .createObjectNode()
+                .put(InjectorContract.CONTRACT_CONTENT_FIELDS, "x"),
+            false),
+        Arguments.of(
+            "live contract with neither target nor team field",
+            contentWithFieldType("text"),
+            false),
+        Arguments.of(
+            "live contract with a team field",
+            contentWithFieldType(InjectorContract.CONTRACT_ELEMENT_CONTENT_TYPE_TEAM),
+            true));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("liveContractContents")
+  @DisplayName("targetsAudience - no content snapshot falls back to the live contract")
+  void given_noSnapshot_should_readLiveContract(
+      String description, ObjectNode liveContent, boolean expected) {
+    // Arrange
+    when(injectorContractService.injectorContractInTenant(LIVE_CONTRACT_ID, STEP_TENANT_ID))
+        .thenReturn(liveContract(liveContent));
+
+    // Act / Assert
+    assertThat(stepTargetingService.targetsAudience(stepWithData(LIVE_CONTRACT_STEP_DATA)))
+        .isEqualTo(expected);
+  }
+
+  @Test
+  @DisplayName("targetsAudience - a live contract that cannot be resolved keeps the audience check")
+  void given_liveContractLookupFails_should_assumeItTargetsAnAudience() {
+    // Arrange
+    when(injectorContractService.injectorContractInTenant(LIVE_CONTRACT_ID, STEP_TENANT_ID))
+        .thenThrow(new IllegalStateException("contract lookup failed"));
+
+    // Act / Assert
+    assertThat(stepTargetingService.targetsAudience(stepWithData(LIVE_CONTRACT_STEP_DATA)))
+        .isTrue();
+  }
+
+  private Step stepWithContractContent(JsonElement content) {
+    JsonObject contract = new JsonObject();
+    contract.addProperty("injector_contract_id", LIVE_CONTRACT_ID);
+    contract.add("injector_contract_content", content);
+    JsonObject data = new JsonObject();
+    data.add("inject_injector_contract", contract);
+    return stepWithData(data.toString());
+  }
+
+  private static ObjectNode contentWithFieldType(String type) {
     ObjectNode content = new ObjectMapper().createObjectNode();
     content
         .putArray(InjectorContract.CONTRACT_CONTENT_FIELDS)
         .addObject()
-        .put(InjectorContract.CONTRACT_ELEMENT_CONTENT_KEY, "domain")
-        .put(InjectorContract.CONTRACT_ELEMENT_CONTENT_TYPE, "text");
-    liveContract.setConvertedContent(content);
-    when(injectorContractService.injectorContractInTenant("contract-live", STEP_TENANT_ID))
-        .thenReturn(liveContract);
+        .put(InjectorContract.CONTRACT_ELEMENT_CONTENT_KEY, "field")
+        .put(InjectorContract.CONTRACT_ELEMENT_CONTENT_TYPE, type);
+    return content;
+  }
 
-    // Act / Assert
-    assertThat(stepTargetingService.targetsAudience(stepWithData(data))).isFalse();
+  private static InjectorContract liveContract(ObjectNode content) {
+    InjectorContract contract = new InjectorContract();
+    contract.setConvertedContent(content);
+    return contract;
   }
 
   // ---------------------------------------------------------------------------
