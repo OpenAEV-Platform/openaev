@@ -809,29 +809,11 @@ public class InjectService {
     return clearance.allows(markingIds(asset));
   }
 
-  /** Assets of the inject's tenant with one of these hostnames that its launcher may see. */
-  public List<Asset> matchHostnamesForLauncher(
-      @NotNull final Inject inject, @NotNull final Collection<String> hostnames) {
-    Set<String> keys =
-        hostnames.stream()
-            .filter(Objects::nonNull)
-            .map(hostname -> hostname.trim().toLowerCase(Locale.ROOT))
-            .filter(hostname -> !hostname.isEmpty())
-            .collect(Collectors.toSet());
-    if (keys.isEmpty()) {
-      return List.of();
-    }
-    return assetService.findAllByTenantIdAndHostnameIn(inject.getTenant().getId(), keys).stream()
-        .filter(asset -> !AssetType.Values.SECURITY_PLATFORM_TYPE.equals(asset.getType()))
-        .filter(launchableUnderClearance(inject))
-        .toList();
-  }
-
   /**
-   * Assets of the inject's tenant with one of these hostnames that both the caller and the
-   * inject's launcher may see: the read runs in the caller's request scope (the statement inspector
-   * applies the caller's clearance on {@code assets}), then {@link #launchableUnderClearance}
-   * applies the launcher's.
+   * Assets of the inject's tenant with one of these hostnames that both the caller and the inject's
+   * launcher may see: the read runs in the caller's request scope (the statement inspector applies
+   * the caller's clearance on {@code assets}), then {@link #launchableUnderClearance} applies the
+   * launcher's.
    *
    * <p>The launcher's clearance applies only with the MARKING preview feature on; with it off,
    * {@code launchableUnderClearance} keeps every asset, so the answer is the caller's view, as the

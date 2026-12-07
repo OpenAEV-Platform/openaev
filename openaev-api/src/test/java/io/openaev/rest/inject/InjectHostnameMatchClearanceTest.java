@@ -40,6 +40,7 @@ import jakarta.persistence.PersistenceContext;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -176,7 +177,8 @@ class InjectHostnameMatchClearanceTest extends IntegrationTest {
   /** An endpoint of the tenant with a unique lower-case host name, carrying one marking. */
   private Endpoint endpoint(MarkingDefinition marking) {
     Endpoint endpoint = EndpointFixture.createEndpoint("hostname-match-" + uniqueDefinition());
-    endpoint.setHostname(("host-" + uniqueDefinition() + ".test").toLowerCase(Locale.ROOT));
+    // RFC 1034 label: uniqueDefinition() carries a colon, a random UUID does not
+    endpoint.setHostname(("host-" + UUID.randomUUID() + ".test").toLowerCase(Locale.ROOT));
     Endpoint persisted =
         endpointComposer.forEndpoint(endpoint).withTenant(new Tenant(tenantId)).persist().get();
     // Flush before the raw-JDBC marking: the row must exist in the database for the UPDATE
