@@ -33,6 +33,7 @@ import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.mapper.form.*;
 import io.openaev.rest.tag.TagService;
+import io.openaev.service.marking_definition.MarkingDefinitionService;
 import io.openaev.utils.CsvType;
 import io.openaev.utils.constants.Constants;
 import io.openaev.utils.mockMapper.MockMapperUtils;
@@ -72,6 +73,8 @@ public class MapperServiceTest extends IntegrationTest {
   @Mock private EndpointRepository endpointRepository;
   @Mock private ObjectMapper objectMapper;
   @Mock private EndpointService endpointService;
+  @Mock private MarkingDefinitionService markingDefinitionService;
+  @Mock private PreviewFeatureService previewFeatureService;
   @Mock private TenantWriteScopeResolver writeScopeResolver;
   @Mock private UserService userService;
   @Mock private TagService tagService;
@@ -87,6 +90,8 @@ public class MapperServiceTest extends IntegrationTest {
             injectorContractRepository,
             endpointRepository,
             endpointService,
+            markingDefinitionService,
+            previewFeatureService,
             writeScopeResolver,
             userService,
             tagService,
@@ -380,7 +385,10 @@ public class MapperServiceTest extends IntegrationTest {
         BadRequestException.class,
         () ->
             mapperService.exportMappersCsv(
-                CsvType.AGENT, new io.openaev.utils.pagination.SearchPaginationInput(), response));
+                CsvType.AGENT,
+                new io.openaev.utils.pagination.SearchPaginationInput(),
+                TxCtx.forTenant("tenant-test"),
+                response));
     verifyNoInteractions(endpointRepository, injectorContractRepository);
   }
 
@@ -504,7 +512,8 @@ public class MapperServiceTest extends IntegrationTest {
         .thenReturn(List.of(injectorContract));
 
     // Act
-    mapperService.exportMappersCsv(CsvType.INJECTOR_CONTRACTS, input, response);
+    mapperService.exportMappersCsv(
+        CsvType.INJECTOR_CONTRACTS, input, TxCtx.forTenant("tenant-test"), response);
 
     // Assert
     assertTrue(response.getContentType().startsWith("text/csv"));
@@ -556,7 +565,8 @@ public class MapperServiceTest extends IntegrationTest {
         .thenReturn(List.of(injectorContract));
 
     // Act
-    mapperService.exportMappersCsv(CsvType.INJECTOR_CONTRACTS, input, response);
+    mapperService.exportMappersCsv(
+        CsvType.INJECTOR_CONTRACTS, input, TxCtx.forTenant("tenant-test"), response);
 
     // Assert
     List<String[]> csvRows =
@@ -588,7 +598,8 @@ public class MapperServiceTest extends IntegrationTest {
     when(endpointRepository.findAll(any(Specification.class))).thenReturn(List.of());
 
     // Act
-    mapperService.exportMappersCsv(CsvType.ENDPOINTS, input, response);
+    mapperService.exportMappersCsv(
+        CsvType.ENDPOINTS, input, TxCtx.forTenant("tenant-test"), response);
 
     // Assert
     assertTrue(
@@ -611,7 +622,9 @@ public class MapperServiceTest extends IntegrationTest {
     RuntimeException thrown =
         assertThrows(
             RuntimeException.class,
-            () -> mapperService.exportMappersCsv(CsvType.INJECTOR_CONTRACTS, input, response));
+            () ->
+                mapperService.exportMappersCsv(
+                    CsvType.INJECTOR_CONTRACTS, input, TxCtx.forTenant("tenant-test"), response));
 
     // Assert
     assertEquals("Error during export CSV", thrown.getMessage());

@@ -63,4 +63,8 @@ public class EndpointExportImport {
   @CsvBindByName(column = "asset_internet_facing")
   @CsvBindByPosition(position = 12)
   private Boolean internetFacing;
+
+  @CsvBindByName(column = "asset_marking_definitions")
+  @CsvBindByPosition(position = 13)
+  private String markingDefinitions;
 }

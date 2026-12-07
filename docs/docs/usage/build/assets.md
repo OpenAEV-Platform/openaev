@@ -97,9 +97,32 @@ You can create agentless Endpoints in two ways:
 !!! note
 
     Buttons for import and export of endpoints are available at the top of the list. The csv for the import must have 
-    the following columns: name, description, hostname, ips, platform, arch, macAddresses and tags. The exported csv 
-    has the same columns. Export is a good way to visualize the correct format of the columns for the import.
-    
+    the following columns: name, description, hostname, ips, platform, arch, macAddresses and tags, then optionally
+    category, subcategory, url, internet facing and markings (`asset_marking_definitions`). The exported csv 
+    has the same columns; the markings column is only there when markings are enabled. Export is a good way to
+    visualize the correct format of the columns for the import.
+
+### Import endpoints with their markings
+
+When markings are enabled, the export writes the markings of each endpoint (type, definition, color and order), and
+the import gives each imported endpoint the markings of its row. This is how you move endpoints from one tenant or
+platform to another without losing who may see them.
+
+- A marking the tenant already has, with the same type, definition, color and order, is reused.
+- A marking the tenant does not have is created, if you can manage marking definitions. The import report lists the
+  markings it created.
+- An endpoint is never imported without its markings. It is skipped, and listed in the import report with the reason,
+  when one of its markings:
+    - exists in the tenant with another order or color (nothing existing is changed),
+    - is above the highest order you hold for its type, or would leave you unable to see the endpoint,
+    - would have to be created and you cannot manage marking definitions,
+    - or when you cannot assign markings at all.
+
+The report offers to download the skipped rows. Fix them in that file, for example align the order of a marking with
+the one of the tenant, and import it again: the rows already imported are not in it.
+
+A file with markings is refused when markings are disabled, so that no endpoint is imported without them.
+
 
 ## Asset groups
 

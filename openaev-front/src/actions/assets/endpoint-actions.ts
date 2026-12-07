@@ -1,7 +1,9 @@
 import { type Dispatch } from 'redux';
 
+import { ImportFileError } from '../../components/common/import/import-report-types';
 import { delReferential, getReferential, postReferential, putReferential, simpleCall, simpleDelCall, simplePostCall, simplePutCall } from '../../utils/Action';
-import { type AssetBulkProcessingInput, type AssetBulkReplaceMarkingsInput, type AssetBulkUpdateInput, type Endpoint, type EndpointOutput, type MarkedEndpointInput, type SearchPaginationInput } from '../../utils/api-types';
+import { type AssetBulkProcessingInput, type AssetBulkReplaceMarkingsInput, type AssetBulkUpdateInput, type Endpoint, type EndpointImportReport, type EndpointOutput, type MarkedEndpointInput, type SearchPaginationInput } from '../../utils/api-types';
+import { type Error as ApiError, notifyErrorHandler } from '../../utils/error/errorHandlerUtil';
 import { arrayOfEndpoints, endpoint } from './asset-schema';
 
 const ENDPOINT_URI = '/api/endpoints';
@@ -114,8 +116,20 @@ export const searchAssetsByIdAsOption = (ids: string[]) => {
   return simplePostCall('/api/assets/options', ids);
 };
 
-export const importEndpoints = (file: FormData, csvType: string) => {
-  return simplePostCall(`/api/mappers/import/csv?csvType=` + csvType, file);
+// With the marking feature on, the import returns its report; without it, the body is empty. A 400
+// is a file-level failure (unreadable file, markings while the feature is off): the generic error
+// notification is turned off for it, the message is shown in the report dialog as an
+// ImportFileError. Any other failure keeps the generic notification.
+export const importEndpoints = (formData: FormData): Promise<EndpointImportReport | null> => {
+  return simplePostCall('/api/mappers/import/csv?csvType=ENDPOINTS', formData, undefined, false)
+    .then(response => response.data || null)
+    .catch((error: ApiError) => {
+      if (error.status === 400 && error.message) {
+        throw new ImportFileError(error.message);
+      }
+      notifyErrorHandler(error);
+      throw error;
+    });
 };
 
 // -- SIMULATIONS --

@@ -374,6 +374,13 @@ public class TenantGroupService {
         .forEach(group -> group.getMarkings().remove(marking));
   }
 
+  /** Whether the user is in a group of the tenant that receives every new marking. */
+  @Transactional(readOnly = true)
+  public boolean receivesNewMarkings(
+      @NotBlank final String tenantId, @NotBlank final String userId) {
+    return groupRepository.existsByTenantIdAndAutoNewMarkingTrueAndUsersId(tenantId, userId);
+  }
+
   /**
    * Gives new markings of one tenant to every group of that tenant that receives new markings: one
    * query for the groups, one grant per group.

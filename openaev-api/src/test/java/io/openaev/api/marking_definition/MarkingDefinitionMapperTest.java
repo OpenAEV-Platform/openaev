@@ -4,7 +4,7 @@ import static io.openaev.utils.fixtures.MarkingDefinitionFixture.createMarkingDe
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
-import io.openaev.api.marking_definition.dto.MarkingDefinitionCsvRow;
+import io.openaev.api.marking_definition.dto.MarkingDefinitionImportExport;
 import io.openaev.database.model.MarkingDefinition;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -39,7 +39,7 @@ class MarkingDefinitionMapperTest {
     MarkingDefinition marking = createMarkingDefinition("TLP", "TLP:AMBER", 3, "#ffc107");
 
     // Act
-    MarkingDefinitionCsvRow row = MarkingDefinitionMapper.toCsvRow(marking);
+    MarkingDefinitionImportExport row = MarkingDefinitionMapper.toCsvExport(marking);
 
     // Assert
     assertEquals("TLP", row.getType());
@@ -56,7 +56,7 @@ class MarkingDefinitionMapperTest {
     MarkingDefinition marking = createMarkingDefinition(value, value, 1, "#ffc107");
 
     // Act
-    MarkingDefinitionCsvRow row = MarkingDefinitionMapper.toCsvRow(marking);
+    MarkingDefinitionImportExport row = MarkingDefinitionMapper.toCsvExport(marking);
 
     // Assert
     assertEquals("'" + value, row.getType());
