@@ -2,7 +2,9 @@ package io.openaev.database.specification;
 
 import io.openaev.context.MarkingCtx;
 import io.openaev.database.model.MarkingDefinition;
+import jakarta.persistence.criteria.Expression;
 import java.util.Collection;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import org.springframework.data.jpa.domain.Specification;
@@ -44,5 +46,23 @@ public class MarkingDefinitionSpecification {
 
   public static Specification<MarkingDefinition> typeSpecification(String type) {
     return (root, query, criteriaBuilder) -> criteriaBuilder.equal(root.get("type"), type);
+  }
+
+  /**
+   * Matches the definitions whose {@code TYPE:DEFINITION} label, as the UI displays it, contains
+   * the text, ignoring case. A definition already prefixed with its type ({@code TLP:RED}) gives
+   * {@code TLP:TLP:RED}, which still contains every label the UI can show for it.
+   */
+  public static Specification<MarkingDefinition> labelContains(String text) {
+    String needle = text.toLowerCase(Locale.ROOT);
+    return (root, query, criteriaBuilder) -> {
+      Expression<String> label =
+          criteriaBuilder.lower(
+              criteriaBuilder.concat(
+                  criteriaBuilder.concat(root.<String>get("type"), ":"),
+                  root.<String>get("definition")));
+      // locate() looks for the text as is: no LIKE wildcard to escape.
+      return criteriaBuilder.greaterThan(criteriaBuilder.locate(label, needle), 0);
+    };
   }
 }
