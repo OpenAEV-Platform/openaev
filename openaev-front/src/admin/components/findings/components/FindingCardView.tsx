@@ -1,12 +1,12 @@
 import MarketplaceSections from '../../../../components/common/marketplace/results/MarketplaceSections';
 import Empty from '../../../../components/Empty';
 import { useFormatter } from '../../../../components/i18n';
-import { type AggregatedFindingOutput } from '../../../../utils/api-types';
+import { type FindingSimple } from '../../../../utils/api-types';
 import FindingCard from './FindingCard';
 
 interface Props {
   loading: boolean;
-  findings: AggregatedFindingOutput[];
+  findings: FindingSimple[];
 }
 
 const FindingCardView = ({ loading, findings }: Props) => {

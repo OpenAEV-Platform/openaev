@@ -35,17 +35,13 @@ vi.mock('../../../../../components/Empty', async () => {
 
 // -- HELPERS --
 
-const aFindingWithAssets = () => aFinding({
-  finding_assets: [{
+const aFindingOnAnAsset = () => aFinding({
+  finding_asset: {
     asset_id: 'asset-1',
     asset_name: 'Host A',
     asset_category: 'HOST',
     endpoint_platform: 'Linux',
-  }],
-  finding_asset_groups: [{
-    asset_group_id: 'group-1',
-    asset_group_name: 'Group 1',
-  }],
+  },
 });
 
 // A header cell is the parent of its label.
@@ -56,9 +52,9 @@ const widthOf = (label: string) => parseFloat(screen.getByText(label).parentElem
 describe('FindingListView', () => {
   afterEach(cleanup);
 
-  it('should render one row per finding, linking to it, with its type, value, assets and dates', () => {
+  it('should render one row per finding, linking to it, with its type, value, asset and dates', () => {
     // Arrange + Act
-    renderInApp(<FindingListView loading={false} findings={[aFindingWithAssets()]} queryableHelpers={aQueryableHelpers()} />);
+    renderInApp(<FindingListView loading={false} findings={[aFindingOnAnAsset()]} queryableHelpers={aQueryableHelpers()} />);
 
     // Assert
     const row = screen.getByTestId('finding-row');
@@ -67,15 +63,6 @@ describe('FindingListView', () => {
     expect(within(row).getByText('10.0.0.1')).toBeInTheDocument();
     expect(within(row).getByText('ASSETS:Host A')).toBeInTheDocument();
     expect(within(row).getAllByText(/2026/)).toHaveLength(2);
-  });
-
-  it('should not show the asset groups of a finding', () => {
-    // Arrange + Act
-    renderInApp(<FindingListView loading={false} findings={[aFindingWithAssets()]} queryableHelpers={aQueryableHelpers()} />);
-
-    // Assert
-    expect(screen.queryByText('Asset groups')).toBeNull();
-    expect(screen.queryByText('ASSETS_GROUPS:Group 1')).toBeNull();
   });
 
   it('should fall back to the raw type of a finding whose type has no label', () => {
@@ -87,13 +74,13 @@ describe('FindingListView', () => {
   });
 
   describe('headers', () => {
-    it('should sort by a sortable header, and not by the assets one', () => {
+    it('should sort by a sortable header, and not by the asset one', () => {
       // Arrange
       const queryableHelpers = aQueryableHelpers();
       renderInApp(<FindingListView loading={false} findings={[]} queryableHelpers={queryableHelpers} />);
 
       // Act
-      fireEvent.click(screen.getByText('Assets'));
+      fireEvent.click(screen.getByText('Asset'));
       fireEvent.click(screen.getByText('Value'));
 
       // Assert
@@ -108,14 +95,14 @@ describe('FindingListView', () => {
           loading={false}
           findings={[]}
           queryableHelpers={aQueryableHelpers()}
-          hiddenFields={['finding_created_at', 'finding_updated_at']}
+          hiddenFields={['finding_first_seen', 'finding_last_seen']}
         />,
       );
 
       // Assert
       expect(screen.queryByText('First seen')).toBeNull();
       expect(screen.queryByText('Last seen')).toBeNull();
-      expect(widthOf('Type') + widthOf('Value') + widthOf('Assets')).toBeCloseTo(100, 0);
+      expect(widthOf('Type') + widthOf('Value') + widthOf('Asset')).toBeCloseTo(100, 0);
     });
 
     it('should fill the row when no column is hidden', () => {
@@ -123,7 +110,7 @@ describe('FindingListView', () => {
       renderInApp(<FindingListView loading={false} findings={[]} queryableHelpers={aQueryableHelpers()} />);
 
       // Assert
-      const widths = ['Type', 'Value', 'Assets', 'First seen', 'Last seen'].map(widthOf);
+      const widths = ['Type', 'Value', 'Asset', 'First seen', 'Last seen'].map(widthOf);
       expect(widths.reduce((sum, width) => sum + width, 0)).toBeCloseTo(100, 0);
     });
   });

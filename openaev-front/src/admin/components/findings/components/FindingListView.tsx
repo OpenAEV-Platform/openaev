@@ -16,24 +16,24 @@ import ItemTargets from '../../../../components/ItemTargets';
 import PaginatedListLoader from '../../../../components/PaginatedListLoader';
 import { OpenCrqRowMark } from '../../../../components/xtm/XtmOpenCrq';
 import { OpenCtiRowMark } from '../../../../components/xtm/XtmPivot';
-import { type AggregatedFindingOutput, type TargetSimple } from '../../../../utils/api-types';
+import { type FindingSimple, type TargetSimple } from '../../../../utils/api-types';
 import { isFeatureEnabled } from '../../../../utils/utils';
 import ContractOutputElementType from '../ContractOutputElementType';
 
 interface Props {
   loading: boolean;
-  findings: AggregatedFindingOutput[];
+  findings: FindingSimple[];
   queryableHelpers: QueryableHelpers;
   hiddenFields?: string[];
 }
 
 const inlineStyles: Record<string, CSSProperties> = ({
-  finding_type: { width: '13%' },
-  finding_value: { width: '27%' },
-  finding_assets: { width: '20%' },
-  finding_markings: { width: '12%' },
-  finding_created_at: { width: '14%' },
-  finding_updated_at: { width: '14%' },
+  finding_type: { width: '15%' },
+  finding_value: { width: '35%' },
+  finding_asset: { width: '15%' },
+  finding_markings: { width: '15%' },
+  finding_first_seen: { width: '10%' },
+  finding_last_seen: { width: '10%' },
 });
 
 const FindingListView = ({ loading, findings, queryableHelpers, hiddenFields = [] }: Props) => {
@@ -46,7 +46,7 @@ const FindingListView = ({ loading, findings, queryableHelpers, hiddenFields = [
       field: 'finding_type',
       label: 'Type',
       isSortable: true,
-      value: (finding: AggregatedFindingOutput) => (
+      value: (finding: FindingSimple) => (
         <span style={{
           fontWeight: 600,
           textTransform: 'uppercase',
@@ -64,7 +64,7 @@ const FindingListView = ({ loading, findings, queryableHelpers, hiddenFields = [
       isSortable: true,
       // Findings are technical values (ports, sockets, hostnames, credentials...): render them
       // as inline code, mirroring the <pre> block of the finding overview page.
-      value: (finding: AggregatedFindingOutput) => (
+      value: (finding: FindingSimple) => (
         <Box sx={{
           display: 'flex',
           alignItems: 'center',
@@ -108,43 +108,45 @@ const FindingListView = ({ loading, findings, queryableHelpers, hiddenFields = [
       ),
     },
     {
-      field: 'finding_assets',
-      label: 'Assets',
+      field: 'finding_asset',
+      label: 'Asset',
       isSortable: false,
-      value: (finding: AggregatedFindingOutput) => (
+      value: (finding: FindingSimple) => (
         <ItemTargets
-          targets={(finding.finding_assets || []).map(asset => ({
-            target_id: asset.asset_id,
-            target_name: asset.asset_name,
-            target_type: 'ASSETS',
-            // Category + platform drive the chip glyph (taxonomy icon, or the OS brand icon
-            // for host-like endpoints) - same rendering as the asset pages.
-            target_category: asset.asset_category,
-            target_subtype: asset.endpoint_platform,
-          })) as TargetSimple[]}
+          targets={finding.finding_asset
+            ? [{
+                target_id: finding.finding_asset.asset_id,
+                target_name: finding.finding_asset.asset_name,
+                target_type: 'ASSETS',
+                // Category + platform drive the chip glyph (taxonomy icon, or the OS brand icon
+                // for host-like endpoints) - same rendering as the asset pages.
+                target_category: finding.finding_asset.asset_category,
+                target_subtype: finding.finding_asset.endpoint_platform,
+              } as TargetSimple]
+            : []}
         />
       ),
     },
     ...(markingEnabled
-      ? [markingsColumn('finding_markings', (finding: AggregatedFindingOutput) => (finding.finding_assets ?? []).flatMap(asset => asset.asset_markings ?? []))]
+      ? [markingsColumn('finding_markings', (finding: FindingSimple) => finding.finding_asset?.asset_markings ?? [])]
       : []),
     {
-      field: 'finding_created_at',
+      field: 'finding_first_seen',
       label: 'First seen',
       isSortable: true,
-      value: (finding: AggregatedFindingOutput) => <>{nsdt(finding.finding_created_at)}</>,
+      value: (finding: FindingSimple) => <>{nsdt(finding.finding_first_seen)}</>,
     },
     {
-      field: 'finding_updated_at',
+      field: 'finding_last_seen',
       label: 'Last seen',
       isSortable: true,
-      value: (finding: AggregatedFindingOutput) => <>{nsdt(finding.finding_updated_at)}</>,
+      value: (finding: FindingSimple) => <>{nsdt(finding.finding_last_seen)}</>,
     },
   ];
 
   const visibleHeaders = headers.filter(h => !hiddenFields.includes(h.field));
   // Hiding columns (e.g. the compact drawer) leaves the fixed per-column widths summing to < 100%, which
-  // squeezes and truncates the last columns (Assets). Rescale the visible columns proportionally so they
+  // squeezes and truncates the last columns (Asset). Rescale the visible columns proportionally so they
   // fill the row; a no-op in full mode where the widths already total 100%.
   const visibleWidthTotal = visibleHeaders.reduce(
     (sum, h) => sum + (parseFloat(String(inlineStyles[h.field]?.width ?? '0')) || 0),

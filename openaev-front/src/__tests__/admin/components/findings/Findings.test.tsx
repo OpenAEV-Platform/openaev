@@ -10,7 +10,7 @@ import { aFinding, aPage, renderInApp } from './findingTestUtils';
 
 const mockSearch = vi.fn();
 
-vi.mock('../../../../actions/findings/finding-actions', () => ({ searchDistinctFindings: (input: unknown) => mockSearch(input) }));
+vi.mock('../../../../actions/findings/finding-actions', () => ({ searchFindings: (input: unknown) => mockSearch(input) }));
 vi.mock('../../../../components/common/queryable/pagination/PaginationComponentV2', async () => ({ default: (await import('./findingTestUtils')).PaginationStub }));
 vi.mock('../../../../components/common/queryable/useQueryableWithLocalStorage', async () => {
   const { aQueryableHelpers } = await import('./findingTestUtils');
