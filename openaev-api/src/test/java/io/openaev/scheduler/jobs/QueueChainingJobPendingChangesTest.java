@@ -159,7 +159,7 @@ class QueueChainingJobPendingChangesTest extends IntegrationTest {
       doAnswer(invocation -> List.of((Step) invocation.getArgument(0)))
           .when(stepService)
           .createReadySteps(any(), any(), any());
-      doThrow(new IOException("broker down")).when(queueChainingService).readyStep(any(), any());
+      doThrow(new IOException("broker down")).when(queueChainingService).publishReadyEvent(any());
       doAnswer(invocation -> invocation.getArgument(0))
           .when(workflowService)
           .evaluateWorkflowProgress(any());

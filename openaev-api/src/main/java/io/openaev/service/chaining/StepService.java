@@ -9,6 +9,8 @@ import io.openaev.api.chaining.dto.ConditionCreateInput;
 import io.openaev.api.chaining.dto.StepInput;
 import io.openaev.api.chaining.dto.StepOutput;
 import io.openaev.api.chaining.dto.StepsCreateInput;
+import io.openaev.context.TenantScopedTransaction;
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.StepRepository;
 import io.openaev.rest.exception.BadRequestException;
@@ -24,6 +26,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.math.NumberUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Slf4j
 @RequiredArgsConstructor
@@ -41,6 +45,7 @@ public class StepService {
   private final SimulationRateLimitService simulationRateLimitService;
 
   private final StepRepository stepRepository;
+  private final TenantScopedTransaction tenantTx;
 
   public static final List<StepStatus> ACTIVE_STEP_STATUS =
       List.of(StepStatus.READY, StepStatus.RUN);
@@ -592,11 +597,33 @@ public class StepService {
   /**
    * Pushes already-created READY steps to the queue.
    *
+   * <p>Inside a transaction, the events are stamped now and published once it is committed: the
+   * consumer reads the step in its own transaction, and an event it read before the step was
+   * committed would find no step and be dropped. A step whose event cannot be published then is
+   * moved to END in a transaction of its own, in its tenant. Outside a transaction, the events are
+   * published at once.
+   *
    * @param stepReadys steps to queue
    * @param workflowRun workflow run owning these steps
+   * @throws ChainingException outside a transaction, when an event cannot be published (its step is
+   *     moved to END)
    */
   public void enqueueReadySteps(List<Step> stepReadys, Workflow workflowRun)
       throws ChainingException {
+    if (TransactionSynchronizationManager.isSynchronizationActive()) {
+      List<StepEvent> events =
+          stepReadys.stream()
+              .map(stepReady -> queueChainingService.newReadyEvent(stepReady, workflowRun))
+              .toList();
+      TransactionSynchronizationManager.registerSynchronization(
+          new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+              events.forEach(StepService.this::publishOrEndStep);
+            }
+          });
+      return;
+    }
     for (Step stepReady : stepReadys) {
       try {
         queueChainingService.readyStep(stepReady, workflowRun);
@@ -608,6 +635,50 @@ public class StepService {
                 + stepReady.getId(),
             e);
       }
+    }
+  }
+
+  /**
+   * Publishes the ready event of a step whose creating transaction is committed. When the queue
+   * refuses it, the step is moved to END in a transaction of its own, in its tenant: nothing would
+   * ever run it. If that fails too, the step stays READY until the workflow timeout ends the run.
+   */
+  private void publishOrEndStep(StepEvent event) {
+    try {
+      queueChainingService.publishReadyEvent(event);
+    } catch (IOException | RuntimeException e) {
+      log.error(
+          "[Chaining] Failed to push step (READY) {} into ready queue. Step moved to (END).",
+          event.getStepId(),
+          e);
+      endUnpublishedStep(event);
+    }
+  }
+
+  private void endUnpublishedStep(StepEvent event) {
+    if (event.getTenantId() == null) {
+      log.error(
+          "[Chaining] No tenant for step {}: it stays READY until the workflow timeout.",
+          event.getStepId());
+      return;
+    }
+    try {
+      tenantTx.executeNew(
+          TxCtx.forTenant(event.getTenantId()),
+          () ->
+              stepRepository
+                  .findForUpdateById(event.getStepId())
+                  .filter(step -> step.getStatus() == StepStatus.READY)
+                  .ifPresent(
+                      step -> {
+                        step.setStatus(StepStatus.END);
+                        stepRepository.save(step);
+                      }));
+    } catch (RuntimeException e) {
+      log.error(
+          "[Chaining] Could not end step {} after its event was refused, it stays READY.",
+          event.getStepId(),
+          e);
     }
   }
 

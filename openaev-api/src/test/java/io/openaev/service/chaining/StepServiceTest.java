@@ -32,6 +32,7 @@ import java.util.*;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -44,6 +45,8 @@ import org.mockito.*;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.quartz.JobExecutionContext;
 import org.quartz.JobExecutionException;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @ExtendWith(MockitoExtension.class)
 class StepServiceTest {
@@ -797,6 +800,83 @@ class StepServiceTest {
       assertInstanceOf(IOException.class, ex.getCause());
       verify(stepReady).setStatus(StepStatus.END);
       verify(stepRepository).save(stepReady);
+    }
+
+    @Nested
+    @DisplayName("Inside a transaction")
+    class InsideTransaction {
+
+      @BeforeEach
+      void startSynchronization() {
+        TransactionSynchronizationManager.initSynchronization();
+      }
+
+      @AfterEach
+      void clearSynchronization() {
+        TransactionSynchronizationManager.clearSynchronization();
+      }
+
+      private void commit() {
+        TransactionSynchronizationManager.getSynchronizations()
+            .forEach(TransactionSynchronization::afterCommit);
+      }
+
+      private StepEvent readyEventOf(Step stepReady, Workflow workflowRun, String tenantId) {
+        StepEvent event = new StepEvent();
+        event.setStepId(stepReady.getId());
+        event.setTenantId(tenantId);
+        when(queueChainingService.newReadyEvent(stepReady, workflowRun)).thenReturn(event);
+        return event;
+      }
+
+      @Test
+      @DisplayName("given ready steps should publish their events only once committed")
+      void given_readySteps_should_publishOnlyOnceCommitted() throws Exception {
+        // Arrange
+        Workflow workflowRun = mock(Workflow.class);
+        Step stepReady = mock(Step.class);
+        StepEvent event = readyEventOf(stepReady, workflowRun, UUID.randomUUID().toString());
+
+        // Act
+        stepService.enqueueReadySteps(List.of(stepReady), workflowRun);
+
+        // Assert: stamped now, published at commit
+        verify(queueChainingService, never()).publishReadyEvent(any());
+        commit();
+        verify(queueChainingService).publishReadyEvent(event);
+      }
+
+      @Test
+      @DisplayName("given the queue refusing an event at commit should end its step in its tenant")
+      void given_queueRefusingAtCommit_should_endStepInItsTenant() throws Exception {
+        // Arrange
+        Workflow workflowRun = mock(Workflow.class);
+        Step stepReady = new Step();
+        stepReady.setId(UUID.randomUUID().toString());
+        stepReady.setStatus(StepStatus.READY);
+        String tenantId = UUID.randomUUID().toString();
+        StepEvent event = readyEventOf(stepReady, workflowRun, tenantId);
+        doThrow(new IOException("broker down")).when(queueChainingService).publishReadyEvent(event);
+        when(stepRepository.findForUpdateById(stepReady.getId()))
+            .thenReturn(Optional.of(stepReady));
+        doAnswer(
+                invocation -> {
+                  invocation.<Runnable>getArgument(1).run();
+                  return null;
+                })
+            .when(tenantScopedTransaction)
+            .executeNew(any(TxCtx.class), any(Runnable.class));
+
+        // Act
+        stepService.enqueueReadySteps(List.of(stepReady), workflowRun);
+        commit();
+
+        // Assert
+        verify(tenantScopedTransaction)
+            .executeNew(eq(TxCtx.forTenant(tenantId)), any(Runnable.class));
+        assertEquals(StepStatus.END, stepReady.getStatus());
+        verify(stepRepository).save(stepReady);
+      }
     }
   }
 
