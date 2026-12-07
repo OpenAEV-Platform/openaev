@@ -52,6 +52,7 @@ describe('endpointImportReasons', () => {
   it.each<[Record<string, string>, string]>([
     [{ column: 'asset_marking_definitions' }, 'The markings must be a JSON list, as the endpoint export writes them.'],
     [{ column: 'asset_subcategory' }, 'The subcategory does not belong to the category.'],
+    [{ column: 'asset_hostname' }, 'The hostname must be a valid host name: letters, digits, hyphens and dots, without spaces.'],
     [{ column: 'asset_ips' }, 'The IP addresses must be a JSON list of valid IPv4 or IPv6 addresses.'],
     [{ column: 'asset_tags' }, 'The tags must be a JSON list of tags, each with a name, as the endpoint export writes them.'],
     [{ column: 'asset_mac_addresses' }, 'The MAC addresses must be a JSON list, as the endpoint export writes them.'],

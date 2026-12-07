@@ -30,6 +30,9 @@ const endpointImportReasons = (t: Translate): Record<ImportRowReason, MarkingDef
       if (params.column === 'asset_subcategory') {
         return t('The subcategory does not belong to the category.');
       }
+      if (params.column === 'asset_hostname') {
+        return t('The hostname must be a valid host name: letters, digits, hyphens and dots, without spaces.');
+      }
       if (params.column === 'asset_ips') {
         return t('The IP addresses must be a JSON list of valid IPv4 or IPv6 addresses.');
       }

@@ -45,6 +45,7 @@ import io.openaev.utils.CsvInjectionUtils;
 import io.openaev.utils.CsvType;
 import io.openaev.utils.UploadedFileUtils;
 import io.openaev.utils.mapper.EndpointMapper;
+import io.openaev.validator.DomainValidator;
 import io.openaev.validator.Ipv4OrIpv6Validator;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -60,6 +61,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -82,7 +84,10 @@ public class EndpointCsvImportService {
   static final List<String> COLUMNS = columnsOf(EndpointExportImport.class);
   private static final List<String> FILE_EXTENSIONS = List.of("csv");
   private static final String NAME_COLUMN = "asset_name";
+  private static final String HOSTNAME_COLUMN = "asset_hostname";
   private static final String IPS_COLUMN = "asset_ips";
+  // The rule of Asset.hostname, checked before any write.
+  private static final DomainValidator HOSTNAME_VALIDATOR = new DomainValidator();
   private static final String MAC_ADDRESSES_COLUMN = "asset_mac_addresses";
   private static final String TAGS_COLUMN = "asset_tags";
   private static final String SUBCATEGORY_COLUMN = "asset_subcategory";
@@ -142,19 +147,28 @@ public class EndpointCsvImportService {
     ExtractedMarkings markings = EndpointMarkingCells.extract(markingCells, objectMapper);
     RowImportResult preview =
         markingDefinitionService.previewAll(tenantId, caller.getId(), markings.rows());
+    ImportRights rights = rightsOf(tenantId, caller);
     Decisions decisions =
+        EndpointImportDecider.decide(
+            rows.size(), markings, preview, rights, refusedBeforeMarkings(rows));
+
+    List<Integer> toCreate = decisions.markingIndexesToCreate().stream().sorted().toList();
+    RowImportResult creation = createMarkings(tenantId, caller, markings, toCreate);
+    // Another import may have saved one of these markings since the preview, in another version:
+    // decide again on what the creation found, so an endpoint never takes a version the file did
+    // not give it.
+    Decisions applied =
         EndpointImportDecider.decide(
             rows.size(),
             markings,
-            preview,
-            rightsOf(tenantId, caller),
+            afterCreation(preview, toCreate, creation),
+            rights,
             refusedBeforeMarkings(rows));
-
     List<ImportResultRow> createdMarkings =
-        createMarkings(tenantId, caller, markings, decisions.markingIndexesToCreate());
+        creation.rows().stream().filter(row -> row.status() == ImportRowStatus.CREATED).toList();
     Map<String, String> markingIdsByKey = markingIdsByKey(tenantId);
     List<ImportResultRow> reportRows = new ArrayList<>();
-    for (EndpointDecision decision : decisions.endpoints()) {
+    for (EndpointDecision decision : applied.endpoints()) {
       ParsedRow row = rows.get(decision.position() - 1);
       if (decision.reason() == null) {
         createEndpoint(ctx, tenantId, row, markingIdsOf(row.position(), markings, markingIdsByKey));
@@ -233,11 +247,14 @@ public class EndpointCsvImportService {
       return new EndpointDecision(
           position, ImportRowReason.MISSING_FIELD, Map.of(PARAM_COLUMN, NAME_COLUMN));
     }
+    if (!HOSTNAME_VALIDATOR.isValid(bean.getHostname(), null)) {
+      return invalidValue(position, HOSTNAME_COLUMN);
+    }
     String[] ips = read(values.get(IPS_COLUMN), new TypeReference<String[]>() {});
-    if (ips == null || !Arrays.stream(EndpointMapper.setIps(ips)).allMatch(this::isIp)) {
+    if (hasNull(ips) || !Arrays.stream(EndpointMapper.setIps(ips)).allMatch(this::isIp)) {
       return invalidValue(position, IPS_COLUMN);
     }
-    if (read(values.get(MAC_ADDRESSES_COLUMN), new TypeReference<String[]>() {}) == null) {
+    if (hasNull(read(values.get(MAC_ADDRESSES_COLUMN), new TypeReference<String[]>() {}))) {
       return invalidValue(position, MAC_ADDRESSES_COLUMN);
     }
     Set<TagExportImport> tags =
@@ -264,6 +281,12 @@ public class EndpointCsvImportService {
     } catch (JsonProcessingException e) {
       return null;
     }
+  }
+
+  // A missing array, or one with a null element, which the normalisers of buildEndpoint cannot
+  // read.
+  private static boolean hasNull(String[] values) {
+    return values == null || Arrays.stream(values).anyMatch(Objects::isNull);
   }
 
   private boolean isIp(String ip) {
@@ -299,16 +322,24 @@ public class EndpointCsvImportService {
         markingDefinitionService.assignableMarkings(tenantId, caller.getId()));
   }
 
-  private List<ImportResultRow> createMarkings(
-      String tenantId, User caller, ExtractedMarkings markings, Set<Integer> indexes) {
+  // The report of the creation, row for row of the indexes.
+  private RowImportResult createMarkings(
+      String tenantId, User caller, ExtractedMarkings markings, List<Integer> indexes) {
     if (indexes.isEmpty()) {
-      return List.of();
+      return RowImportResult.of(List.of(), List.of());
     }
-    List<MarkingRow> toCreate =
-        indexes.stream().sorted().map(index -> markings.rows().get(index)).toList();
-    return markingDefinitionService.importAll(tenantId, caller.getId(), toCreate).rows().stream()
-        .filter(row -> row.status() == ImportRowStatus.CREATED)
-        .toList();
+    List<MarkingRow> toCreate = indexes.stream().map(index -> markings.rows().get(index)).toList();
+    return markingDefinitionService.importAll(tenantId, caller.getId(), toCreate);
+  }
+
+  // The preview, with the rows sent to the creation replaced by what the creation reported.
+  private static RowImportResult afterCreation(
+      RowImportResult preview, List<Integer> indexes, RowImportResult creation) {
+    List<ImportResultRow> rows = new ArrayList<>(preview.rows());
+    for (int i = 0; i < indexes.size(); i++) {
+      rows.set(indexes.get(i), creation.rows().get(i));
+    }
+    return RowImportResult.of(preview.columns(), rows);
   }
 
   private Map<String, String> markingIdsByKey(String tenantId) {

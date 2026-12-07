@@ -7,6 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -22,6 +25,7 @@ import io.openaev.database.model.MarkingDefinition;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.GroupRepository;
+import io.openaev.service.marking_definition.MarkingDefinitionService;
 import io.openaev.utils.fixtures.TenantGroupFixture;
 import io.openaev.utils.fixtures.composers.MarkingDefinitionComposer;
 import io.openaev.utils.fixtures.composers.TenantGroupComposer;
@@ -52,6 +56,7 @@ import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
@@ -85,6 +90,7 @@ class EndpointImportMarkingsApiTest extends IntegrationTest {
   @Autowired private MarkingClearanceCacheManager clearanceCache;
   @Autowired private OpenAEVConfig openAEVConfig;
   @Autowired private CacheManager cacheManager;
+  @MockitoSpyBean private MarkingDefinitionService markingDefinitionService;
   @PersistenceContext private EntityManager entityManager;
 
   private JdbcTemplate jdbc;
@@ -241,6 +247,37 @@ class EndpointImportMarkingsApiTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName(
+        "given another version of a new marking committed after the preview, should skip the"
+            + " endpoint")
+    void given_competingVersionCommittedAfterPreview_should_skipEndpoint() throws Exception {
+      // Arrange
+      String name = endpointName();
+      String definition = uniqueDefinition();
+      doAnswer(
+              invocation -> {
+                Object preview = invocation.callRealMethod();
+                marking(MarkingDefinition.TYPE_TLP, definition, 40, "#c62828", tenantId);
+                return preview;
+              })
+          .when(markingDefinitionService)
+          .previewAll(anyString(), anyString(), anyList());
+
+      // Act
+      String report =
+          importCsv(row(name, cell(MarkingDefinition.TYPE_TLP, definition, "#c62828", 50)))
+              .andExpect(status().isOk())
+              .body();
+
+      // Assert
+      assertThatJson(report)
+          .node("endpoint_import_report.import_rows[0].import_row_reason")
+          .isString()
+          .isEqualTo("CONFLICT");
+      assertEquals(0, endpointsNamed(name));
+    }
+
+    @Test
     @DisplayName("given a new type the caller would not hold, should skip and create nothing")
     void given_newTypeCallerWouldNotHold_should_skipAndNotCreate() throws Exception {
       // Arrange
@@ -371,6 +408,9 @@ class EndpointImportMarkingsApiTest extends IntegrationTest {
           Arguments.of("asset_tags", "[{\"tag_color\":\"#ffffff\"}]", "INVALID_VALUE"),
           Arguments.of("asset_ips", "[\"1.1.1\"]", "INVALID_VALUE"),
           Arguments.of("asset_ips", "not json", "INVALID_VALUE"),
+          Arguments.of("asset_ips", "[null]", "INVALID_VALUE"),
+          Arguments.of("asset_mac_addresses", "[null]", "INVALID_VALUE"),
+          Arguments.of("asset_hostname", "bad host", "INVALID_VALUE"),
           Arguments.of("asset_subcategory", "WORKSTATION", "INVALID_VALUE"));
     }
 
