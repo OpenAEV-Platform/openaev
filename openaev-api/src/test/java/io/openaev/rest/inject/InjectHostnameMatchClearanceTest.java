@@ -51,6 +51,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -64,7 +65,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Transactional
 @TestPropertySource(properties = "openaev.marking.active-tables=assets")
-@WithMockUser(withCapabilities = {Capability.MANAGE_ASSESSMENT})
+@WithMockUser(withCapabilities = {Capability.MANAGE_ASSESSMENT, Capability.ACCESS_ASSETS})
 @DisplayName("Host name match under the caller's and the launcher's clearance")
 class InjectHostnameMatchClearanceTest extends IntegrationTest {
 
@@ -146,21 +147,37 @@ class InjectHostnameMatchClearanceTest extends IntegrationTest {
         .containsExactly(green.getId());
   }
 
+  @Test
+  @WithMockUser(withCapabilities = {Capability.MANAGE_ASSESSMENT})
+  @DisplayName("given WRITE on the inject and no asset search right, should refuse the match")
+  void given_noAssetSearchRight_should_refuse() throws Exception {
+    // -- PREPARE --
+    Endpoint green = endpoint(tlpGreen);
+    Inject inject = injectLaunchedByTheLauncher();
+
+    // -- EXECUTE / ASSERT --
+    perform(inject, List.of(green.getHostname())).andExpect(status().isForbidden());
+  }
+
   // -- Helpers --
 
   private String match(Inject inject, List<String> hostnames) throws Exception {
-    InjectHostnameMatchInput input = new InjectHostnameMatchInput();
-    input.setHostnames(hostnames);
-    return mvc.perform(
-            post(INJECT_URI + "/" + inject.getId() + "/assets/hostname-match")
-                .content(asJsonString(input))
-                .contentType(MediaType.APPLICATION_JSON)
-                .accept(MediaType.APPLICATION_JSON)
-                .with(csrf()))
+    return perform(inject, hostnames)
         .andExpect(status().is2xxSuccessful())
         .andReturn()
         .getResponse()
         .getContentAsString();
+  }
+
+  private ResultActions perform(Inject inject, List<String> hostnames) throws Exception {
+    InjectHostnameMatchInput input = new InjectHostnameMatchInput();
+    input.setHostnames(hostnames);
+    return mvc.perform(
+        post(INJECT_URI + "/" + inject.getId() + "/assets/hostname-match")
+            .content(asJsonString(input))
+            .contentType(MediaType.APPLICATION_JSON)
+            .accept(MediaType.APPLICATION_JSON)
+            .with(csrf()));
   }
 
   /** An atomic testing of the tenant, launched by the launcher (no simulation). */

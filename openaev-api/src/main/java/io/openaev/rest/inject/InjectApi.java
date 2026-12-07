@@ -25,6 +25,7 @@ import io.openaev.rest.atomic_testing.form.InjectStatusOutput;
 import io.openaev.rest.document.DocumentService;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ElementNotFoundException;
+import io.openaev.rest.exception.ForbiddenException;
 import io.openaev.rest.exercise.exports.ExportOptions;
 import io.openaev.rest.exercise.service.ExerciseService;
 import io.openaev.rest.helper.RestBehavior;
@@ -449,6 +450,9 @@ public class InjectApi extends RestBehavior {
   @ApiResponses(
       value = {
         @ApiResponse(responseCode = "200", description = "The matched assets"),
+        @ApiResponse(
+            responseCode = "403",
+            description = "The caller may not search the assets of the inject's tenant"),
         @ApiResponse(responseCode = "404", description = "The inject was not found")
       })
   public List<InjectHostnameMatchOutput> injectHostnameMatch(
@@ -456,6 +460,16 @@ public class InjectApi extends RestBehavior {
       @PathVariable String injectId,
       @Valid @RequestBody InjectHostnameMatchInput input) {
     Inject inject = injectService.inject(ctx, injectId);
+    // The answer names assets: the caller needs the asset search right the generic asset search
+    // asked before, in the tenant of the inject, on top of WRITE on the inject.
+    if (!permissionService.holdsInTenant(
+        inject.getTenant().getId(),
+        userService.currentUser(),
+        caller ->
+            permissionService.hasPermission(
+                caller, Optional.empty(), null, ResourceType.ASSET, Action.SEARCH))) {
+      throw new ForbiddenException("The caller may not search the assets of this tenant");
+    }
     return injectService.matchHostnamesForLauncher(inject, input.getHostnames()).stream()
         .map(
             asset ->
