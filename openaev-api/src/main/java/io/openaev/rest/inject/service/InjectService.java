@@ -809,6 +809,24 @@ public class InjectService {
     return clearance.allows(markingIds(asset));
   }
 
+  /** Assets of the inject's tenant with one of these hostnames that its launcher may see. */
+  public List<Asset> matchHostnamesForLauncher(
+      @NotNull final Inject inject, @NotNull final Collection<String> hostnames) {
+    Set<String> keys =
+        hostnames.stream()
+            .filter(Objects::nonNull)
+            .map(hostname -> hostname.trim().toLowerCase(Locale.ROOT))
+            .filter(hostname -> !hostname.isEmpty())
+            .collect(Collectors.toSet());
+    if (keys.isEmpty()) {
+      return List.of();
+    }
+    return assetService.findAllByTenantIdAndHostnameIn(inject.getTenant().getId(), keys).stream()
+        .filter(asset -> !AssetType.Values.SECURITY_PLATFORM_TYPE.equals(asset.getType()))
+        .filter(launchableUnderClearance(inject))
+        .toList();
+  }
+
   /**
    * Resolve the AI target ({@link Asset} with {@code category = AI_TARGET}) referenced from the
    * inject content, if any. The key parsing is shared with {@code AiTargetSearchAdaptor} (via

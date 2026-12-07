@@ -7748,6 +7748,24 @@ export interface InjectExportTarget {
   inject_id?: string;
 }
 
+export interface InjectHostnameMatchInput {
+  /**
+   * Host names to match, compared to the asset hostname case-insensitively
+   * @maxItems 1000
+   * @minItems 0
+   */
+  hostnames: string[];
+}
+
+export interface InjectHostnameMatchOutput {
+  /** Id of an asset whose hostname is exactly that name */
+  asset_id?: string;
+  /** Name of that asset */
+  asset_name?: string;
+  /** The host name asked, in lower case */
+  hostname?: string;
+}
+
 export interface InjectImporter {
   /** @format date-time */
   inject_importer_created_at?: string;
