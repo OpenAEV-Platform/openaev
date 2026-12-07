@@ -571,6 +571,92 @@ class AssetGroupApiTest extends IntegrationTest {
   }
 
   @Nested
+  @DisplayName("GET /findings/options")
+  class FindingOptions {
+
+    @Test
+    @DisplayName("Proposes every group of the tenant, a dynamic one without finding included")
+    @WithMockUser(isAdmin = true)
+    void given_staticAndDynamicGroups_should_proposeBoth() throws Exception {
+      // Arrange
+      String name = "Finding options " + java.util.UUID.randomUUID();
+      AssetGroup staticGroup = assetGroupRepository.save(assetGroupOfWriteTenant(name + " static"));
+      AssetGroup dynamicGroup = createAssetGroupOnHostname(name + " dynamic", "no-such-host");
+      dynamicGroup.setTenant(new Tenant(writeTenantId));
+      assetGroupRepository.save(dynamicGroup);
+
+      // Act
+      String response =
+          mvc.perform(
+                  get(TENANT_ASSET_GROUP_URI + "/findings/options", writeTenantId)
+                      .queryParam("searchText", name)
+                      .accept(MediaType.APPLICATION_JSON))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // Assert
+      assertThatJson(response)
+          .inPath("$[*].id")
+          .isArray()
+          .containsExactlyInAnyOrder(staticGroup.getId(), dynamicGroup.getId());
+    }
+
+    @Test
+    @DisplayName("In a simulation, proposes only the groups its injects target")
+    @WithMockUser(isAdmin = true)
+    void given_simulationContext_should_proposeOnlyTargetedGroups() throws Exception {
+      // Arrange
+      String name = "Finding options " + java.util.UUID.randomUUID();
+      AssetGroup targeted = assetGroupRepository.save(assetGroupOfWriteTenant(name + " targeted"));
+      assetGroupRepository.save(assetGroupOfWriteTenant(name + " other"));
+      Exercise exerciseInput = ExerciseFixture.getExercise();
+      exerciseInput.setTenant(new Tenant(writeTenantId));
+      Exercise exercise = exerciseService.createExercise(exerciseInput);
+      Inject inject = getDefaultInject();
+      inject.setTenant(new Tenant(writeTenantId));
+      inject.setExercise(exercise);
+      inject.setAssetGroups(new ArrayList<>(List.of(targeted)));
+      injectRepository.save(inject);
+
+      // Act
+      String response = findingOptions(name, exercise.getId());
+
+      // Assert
+      assertThatJson(response).inPath("$[*].id").isArray().containsExactly(targeted.getId());
+    }
+
+    @Test
+    @DisplayName("With a context that targets no group, proposes no group")
+    @WithMockUser(isAdmin = true)
+    void given_contextWithoutTargetedGroup_should_proposeNoGroup() throws Exception {
+      // Arrange
+      String name = "Finding options " + java.util.UUID.randomUUID();
+      assetGroupRepository.save(assetGroupOfWriteTenant(name + " 1"));
+      assetGroupRepository.save(assetGroupOfWriteTenant(name + " 2"));
+
+      // Act
+      String response = findingOptions(name, java.util.UUID.randomUUID().toString());
+
+      // Assert
+      assertThatJson(response).inPath("$[*].id").isArray().isEmpty();
+    }
+
+    private String findingOptions(String searchText, String sourceId) throws Exception {
+      return mvc.perform(
+              get(TENANT_ASSET_GROUP_URI + "/findings/options", writeTenantId)
+                  .queryParam("searchText", searchText)
+                  .queryParam("sourceId", sourceId)
+                  .accept(MediaType.APPLICATION_JSON))
+          .andExpect(status().isOk())
+          .andReturn()
+          .getResponse()
+          .getContentAsString();
+    }
+  }
+
+  @Nested
   @DisplayName("GET /api/asset-groups - assets resolution")
   class GetAssetGroupsAssets {
 

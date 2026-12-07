@@ -60,7 +60,8 @@ const ThreatArsenalActionPopover = ({
   const isFromCollector = action.action_payload?.payload_collector_type != null;
   const catalog = isFeatureEnabled('CATALOG');
   const customized = isCustomizedCopy(action);
-  const disableUpdate = isFromCollector || isUnregistered;
+  // A Filigran payload changes only through Customize.
+  const disableUpdate = isFromCollector || isUnregistered || (catalog && !!action.action_payload_managed);
   const disableDuplicate = action.action_payload == null || isUnregistered;
   const disableJsonExport = action.action_payload == null || isUnregistered;
   // Orphaned actions can always be purged; collector actions only once deprecated.
