@@ -1,5 +1,5 @@
 import { TooltipProvider } from '@filigran/design-system';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -79,33 +79,33 @@ describe('GroupManageMarkings', () => {
   });
 
   describe('when a marking the group has is unticked', () => {
-    it('given_confirmed_removal_should_untick_the_marking', () => {
+    it('given_confirmed_removal_should_untick_the_marking', async () => {
       // Arrange
       const onSubmit = renderDrawer(['marking-high']);
 
       // Act
       clickRow('QATEST:HIGH');
-      expect(screen.getByRole('dialog', { name: 'Remove QATEST:HIGH?' })).toBeTruthy();
+      expect(screen.getByText('Remove QATEST:HIGH?')).toBeTruthy();
       expect(screen.getByText('Members of QA High Group will lose access to the assets with this marking.')).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       clickUpdate();
 
       // Assert
-      expect(screen.queryByRole('dialog', { name: 'Remove QATEST:HIGH?' })).toBeNull();
       expect(onSubmit).toHaveBeenCalledWith([], false);
     });
 
-    it('given_cancelled_removal_should_keep_the_marking', () => {
+    it('given_cancelled_removal_should_keep_the_marking', async () => {
       // Arrange
       const onSubmit = renderDrawer(['marking-high']);
 
       // Act
       clickRow('QATEST:HIGH');
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       clickUpdate();
 
       // Assert
-      expect(screen.queryByRole('dialog', { name: 'Remove QATEST:HIGH?' })).toBeNull();
       expect(onSubmit).toHaveBeenCalledWith(['marking-high'], false);
     });
   });

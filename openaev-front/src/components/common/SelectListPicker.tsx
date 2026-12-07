@@ -71,8 +71,6 @@ interface Props<T> {
   containerTestId?: string;
   /** Show the "{count} selected" chip in the header (hidden for single-selection pickers). */
   showSelectedCount?: boolean;
-  /** Drawer mode: let a dialog opened above the drawer keep the focus. */
-  disableEnforceFocus?: boolean;
 }
 
 /**
@@ -106,7 +104,6 @@ const SelectListPicker = <T extends object>({
   variant = 'half',
   containerTestId,
   showSelectedCount = true,
-  disableEnforceFocus = false,
 }: Props<T>) => {
   const { t } = useFormatter();
   const bodyItemsStyles = useBodyItemsStyles();
@@ -340,7 +337,6 @@ const SelectListPicker = <T extends object>({
       title={title}
       variant={variant}
       headerActions={headerRightSlot}
-      disableEnforceFocus={disableEnforceFocus}
     >
       <Box data-testid={containerTestId} sx={{ marginTop: 1 }}>
         {listContent}

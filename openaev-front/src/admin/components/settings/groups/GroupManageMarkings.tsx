@@ -1,9 +1,10 @@
-import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, Switch } from '@filigran/design-system';
+import { Switch } from '@filigran/design-system';
 import { LensOutlined } from '@mui/icons-material';
-import { Box } from '@mui/material';
+import { Box, DialogContentText, Typography } from '@mui/material';
 import { type FunctionComponent, useEffect, useMemo, useState } from 'react';
 
 import { type MarkingDefinitionHelper } from '../../../../actions/marking_definitions/marking-definition-helper';
+import DialogConfirmation from '../../../../components/common/DialogConfirmation';
 import SelectListPicker, { type SelectListPickerElements } from '../../../../components/common/SelectListPicker';
 import { useFormatter } from '../../../../components/i18n';
 import { useHelper } from '../../../../store';
@@ -140,28 +141,25 @@ const GroupManageMarkings: FunctionComponent<Props> = ({
         selectedIds={selectedIds}
         onToggle={toggleMarking}
         getId={element => element.marking_definition_id}
-        // The confirmation renders outside the drawer: the drawer must not pull the focus back.
-        disableEnforceFocus={markingToRemove !== null}
       />
-      <Dialog
+      <DialogConfirmation
         open={markingToRemove !== null}
-        onOpenChange={(next) => {
-          if (!next) setMarkingToRemove(null);
-        }}
-      >
-        <DialogContent>
-          <DialogTitle>
-            {t('Remove {markingName}?', { markingName: markingToRemove?.marking_definition_definition ?? '' })}
-          </DialogTitle>
-          <DialogDescription>
-            {t('Members of {groupName} will lose access to the assets with this marking.', { groupName })}
-          </DialogDescription>
-          <DialogFooter>
-            <Button type="button" priority="secondary" onClick={() => setMarkingToRemove(null)}>{t('Cancel')}</Button>
-            <Button type="button" variant="destructive" onClick={confirmRemoval}>{t('Remove')}</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        handleClose={() => setMarkingToRemove(null)}
+        handleSubmit={confirmRemoval}
+        text={t('Members of {groupName} will lose access to the assets with this marking.', { groupName })}
+        submitLabel={t('Remove')}
+        submitColor="error"
+        richContent={(
+          <>
+            <Typography variant="h6" gutterBottom>
+              {t('Remove {markingName}?', { markingName: markingToRemove?.marking_definition_definition ?? '' })}
+            </Typography>
+            <DialogContentText>
+              {t('Members of {groupName} will lose access to the assets with this marking.', { groupName })}
+            </DialogContentText>
+          </>
+        )}
+      />
     </>
   );
 };
