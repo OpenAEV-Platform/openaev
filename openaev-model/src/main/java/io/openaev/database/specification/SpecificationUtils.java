@@ -1,11 +1,13 @@
 package io.openaev.database.specification;
 
 import io.openaev.database.model.*;
+import jakarta.annotation.Nullable;
 import jakarta.persistence.criteria.*;
 import jakarta.validation.constraints.NotBlank;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiFunction;
+import java.util.stream.Stream;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -66,6 +68,9 @@ public class SpecificationUtils {
    * isAdmin)) Only works for entities that have the @Grantable annotation, return cb.conjunction()
    * otherwise.
    *
+   * <p>A grant counts for a row when its group is a platform group or a group of the tenant of that
+   * row, as a grant applies in the tenant of the group that holds it.
+   *
    * @param userId ID of the user performing the search
    * @param isAdminOrBypass true id the user performing the search has admin privileges
    * @param hasCapaForClass true id the user has the capa for the specific class to bypass grants
@@ -76,6 +81,22 @@ public class SpecificationUtils {
       final boolean isAdminOrBypass,
       boolean hasCapaForClass,
       Grant.GRANT_TYPE grantType) {
+    return hasGrantAccess(userId, isAdminOrBypass, hasCapaForClass, grantType, null);
+  }
+
+  /**
+   * Same as above, for the rows of one tenant: only grants held through a group of that tenant or
+   * through a platform group count, as a grant applies in the tenant of the group that holds it.
+   *
+   * @param tenantId the tenant of the rows, or null to take it from each row: a grant then counts
+   *     for a row when its group is a platform group or a group of the tenant of that row
+   */
+  public static <T extends Base> Specification<T> hasGrantAccess(
+      final String userId,
+      final boolean isAdminOrBypass,
+      boolean hasCapaForClass,
+      Grant.GRANT_TYPE grantType,
+      @Nullable final String tenantId) {
     return (root, query, cb) -> {
       Class<?> entityClass = root.getJavaType();
 
@@ -107,6 +128,11 @@ public class SpecificationUtils {
         resourceTypes.add(resourceType);
       }
 
+      // No tenant given: the rows may belong to several tenants, so each row brings its own
+      if (tenantId == null) {
+        return grantedInRowTenant(root, query, cb, userId, resourceTypes, allowedGrantTypes);
+      }
+
       // Add grant filtering
       // Create subquery to find all resource IDs the user can access
       Subquery<String> accessibleResources = query.subquery(String.class);
@@ -119,11 +145,13 @@ public class SpecificationUtils {
       // Join to the resource table (Grant class has a '{resource}' field of type ResourceType)
       accessibleResources.select(grantTable.get("resourceId"));
       // WHERE the user in the join matches our userId AND grant name is of the given value
-      accessibleResources.where(
-          cb.and(
-              cb.equal(userTable.get("id"), userId),
-              grantTable.get("grantResourceType").in(resourceTypes),
-              grantTable.get("name").in(allowedGrantTypes)));
+      // AND the group is a platform group or a group of the given tenant
+      List<Predicate> conditions = new ArrayList<>();
+      conditions.add(cb.equal(userTable.get("id"), userId));
+      conditions.add(grantTable.get("grantResourceType").in(resourceTypes));
+      conditions.add(grantTable.get("name").in(allowedGrantTypes));
+      conditions.add(groupCountsInTenant(cb, groupTable, cb.literal(tenantId)));
+      accessibleResources.where(cb.and(conditions.toArray(new Predicate[0])));
 
       // Special handling for Inject: check its own id OR its scenario.id OR its exercise.id
       if (Inject.class.isAssignableFrom(entityClass)) {
@@ -139,65 +167,38 @@ public class SpecificationUtils {
   }
 
   /**
-   * Creates a subquery that returns all resource IDs of a specific type that the user has access to
-   * through grants. Can be used to get injects belonging to a scenario or simulation where the user
-   * is granted, for example.
-   *
-   * @param query The parent criteria query used to create the subquery
-   * @param cb The criteria builder for constructing query predicates
-   * @param userId The ID of the user whose accessible resources are being queried
-   * @param tenantId The tenant the grants must count in: only grants held through a group of that
-   *     tenant or through a platform group are considered
-   * @param resourceType The type of resource to filter by (e.g., "SCENARIO", "EXERCISE")
-   * @param allowedGrantTypes List of grant types that provide access (e.g., OBSERVER and higher)
-   * @return A subquery that selects resource IDs the user can access
+   * The grants of the user on the rows of any tenant: a grant counts for a row when its group is a
+   * platform group or a group of the tenant of that row. The two sets of grants do not depend on
+   * the row, so the database reads each once per statement.
    */
-  public static Subquery<String> accessibleResourcesSubquery(
+  private static <T extends Base> Predicate grantedInRowTenant(
+      Root<T> root,
       CriteriaQuery<?> query,
       CriteriaBuilder cb,
       String userId,
-      String tenantId,
-      Grant.GRANT_RESOURCE_TYPE resourceType,
+      List<Grant.GRANT_RESOURCE_TYPE> resourceTypes,
       List<Grant.GRANT_TYPE> allowedGrantTypes) {
-    return accessibleResourcesSubquery(
-        query, cb, userId, cb.literal(tenantId), resourceType, allowedGrantTypes);
-  }
-
-  /**
-   * Same as above, for a tenant that is an expression: a literal, or a column of the outer query. A
-   * column makes the subquery correlated, so the database runs it once per row of the outer query;
-   * a resource whose rows are many and whose tenant is a column reads its grants through {@link
-   * #accessibleResourcesSubquery(CriteriaQuery, CriteriaBuilder, String, GrantGroups,
-   * Grant.GRANT_RESOURCE_TYPE, List)} instead.
-   *
-   * @param rowTenant the tenant the grant must count for
-   */
-  public static Subquery<String> accessibleResourcesSubquery(
-      CriteriaQuery<?> query,
-      CriteriaBuilder cb,
-      String userId,
-      Expression<String> rowTenant,
-      Grant.GRANT_RESOURCE_TYPE resourceType,
-      List<Grant.GRANT_TYPE> allowedGrantTypes) {
-
-    Subquery<String> accessibleResources = query.subquery(String.class);
-    Root<Grant> grantTable = accessibleResources.from(Grant.class);
-    Join<Grant, Group> groupTable = grantTable.join("group");
-    Join<Group, User> userTable = groupTable.join("users");
-
-    // Select resourceId directly since we're not joining to the resource table
-    accessibleResources.select(grantTable.get("resourceId"));
-
-    // WHERE user matches AND the group counts in the tenant AND resourceType matches AND grant
-    // type is allowed
-    accessibleResources.where(
-        cb.and(
-            cb.equal(userTable.get("id"), userId),
-            groupCountsInTenant(cb, groupTable, rowTenant),
-            cb.equal(grantTable.get("grantResourceType"), resourceType),
-            grantTable.get("name").in(allowedGrantTypes)));
-
-    return accessibleResources;
+    Expression<String> rowTenant = root.get("tenant").get("id");
+    Subquery<String> platformGrants =
+        accessibleResourcesSubquery(
+            query, cb, userId, GrantGroups.PLATFORM, resourceTypes, allowedGrantTypes);
+    Subquery<String> tenantGrants =
+        accessibleResourcesSubquery(
+            query, cb, userId, GrantGroups.KEYED_BY_TENANT, resourceTypes, allowedGrantTypes);
+    List<Expression<String>> resourceIds = new ArrayList<>();
+    resourceIds.add(root.get("id"));
+    // An inject is also readable through the grant of its scenario or of its simulation
+    if (Inject.class.isAssignableFrom(root.getJavaType())) {
+      resourceIds.add(root.get("scenario").get("id"));
+      resourceIds.add(root.get("exercise").get("id"));
+    }
+    Predicate[] matches =
+        resourceIds.stream()
+            .flatMap(
+                id ->
+                    Stream.of(id.in(platformGrants), tenantKey(cb, id, rowTenant).in(tenantGrants)))
+            .toArray(Predicate[]::new);
+    return cb.or(matches);
   }
 
   /** The groups a grant is held through, for the grants of a resource whose tenant is a column. */
@@ -241,6 +242,18 @@ public class SpecificationUtils {
       GrantGroups groups,
       Grant.GRANT_RESOURCE_TYPE resourceType,
       List<Grant.GRANT_TYPE> allowedGrantTypes) {
+    return accessibleResourcesSubquery(
+        query, cb, userId, groups, List.of(resourceType), allowedGrantTypes);
+  }
+
+  /** Same, for the grants on any of several resource types. */
+  public static Subquery<String> accessibleResourcesSubquery(
+      CriteriaQuery<?> query,
+      CriteriaBuilder cb,
+      String userId,
+      GrantGroups groups,
+      List<Grant.GRANT_RESOURCE_TYPE> resourceTypes,
+      List<Grant.GRANT_TYPE> allowedGrantTypes) {
 
     Subquery<String> accessibleResources = query.subquery(String.class);
     Root<Grant> grantTable = accessibleResources.from(Grant.class);
@@ -249,13 +262,14 @@ public class SpecificationUtils {
 
     List<Predicate> conditions = new ArrayList<>();
     conditions.add(cb.equal(userTable.get("id"), userId));
-    conditions.add(cb.equal(grantTable.get("grantResourceType"), resourceType));
+    conditions.add(grantTable.get("grantResourceType").in(resourceTypes));
     conditions.add(grantTable.get("name").in(allowedGrantTypes));
     if (groups == GrantGroups.PLATFORM) {
       accessibleResources.select(grantTable.get("resourceId"));
       conditions.add(groupCountsInTenant(cb, groupTable));
     } else {
       accessibleResources.select(groupTenantKey(cb, grantTable, groupTable));
+      conditions.add(cb.isNotNull(groupTable.get("tenant")));
     }
     accessibleResources.where(cb.and(conditions.toArray(new Predicate[0])));
 
@@ -281,7 +295,7 @@ public class SpecificationUtils {
   /**
    * The key of a grant held through a group of a tenant: the resource id and the tenant of the
    * group. The key carries the group's tenant, so a grant matches only a row of that tenant; a
-   * platform group gives a null key, which matches nothing.
+   * platform group has no tenant and is left out of the set of keys.
    */
   private static Expression<String> groupTenantKey(
       CriteriaBuilder cb, Root<Grant> grantTable, Join<Grant, Group> groupTable) {

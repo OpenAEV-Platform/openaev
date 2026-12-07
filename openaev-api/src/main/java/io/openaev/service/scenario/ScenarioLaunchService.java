@@ -63,8 +63,10 @@ public class ScenarioLaunchService {
       // run or the feature is off, and never tears down a still-active run. Read and written in
       // the scenario's own tenant, like its workflow: the run follows its scenario, whatever the
       // caller's scope.
+      TxCtx scenarioScope = TxCtx.forTenant(scenario.getTenant().getId());
       workflowOwnerScope.run(
-          scenario, () -> autonomousRunService.supersedeSettledRunOnManualLaunch(scenarioId));
+          scenario,
+          () -> autonomousRunService.supersedeSettledRunOnManualLaunch(scenarioScope, scenarioId));
     } else {
       this.scenarioService.throwIfScenarioNotLaunchable(scenario);
     }

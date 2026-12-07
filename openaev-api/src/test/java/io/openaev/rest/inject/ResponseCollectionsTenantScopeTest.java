@@ -14,8 +14,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Document;
@@ -75,14 +74,14 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  * that point reads zero rows and the response says {@code []} while the stored row carries the
  * links. Every response below must therefore load them inside the request's scoped transaction.
  *
- * <p>The class runs with the production list of isolated tables. It is deliberately NOT {@code
- * Transactional}: a rolled-back test transaction never commits, so its scope would stay alive
- * through serialization and hide the very failure this pins. Seeding runs in committed transactions
- * scoped to the test tenant, and the tenant and its rows are deleted after each test.
+ * <p>The class is deliberately NOT {@code Transactional}: a rolled-back test transaction never
+ * commits, so its scope would stay alive through serialization and hide the very failure this pins.
+ * Seeding runs in committed transactions scoped to the test tenant, and the tenant and its rows are
+ * deleted after each test.
  */
 @WithMockUser(isAdmin = true)
 @DisplayName("Responses load the lazy collections of isolated tables inside the request scope")
-class ResponseCollectionsTenantScopeTest extends ProductionTablesIntegrationTest {
+class ResponseCollectionsTenantScopeTest extends IntegrationTest {
 
   @Autowired private MockMvc mvc;
   @Autowired private TenantIsolationTestHelper tenantHelper;
@@ -124,7 +123,6 @@ class ResponseCollectionsTenantScopeTest extends ProductionTablesIntegrationTest
                 + " (SELECT scenario_id FROM scenarios WHERE tenant_id = ?)",
             tenantId);
     tenantHelper.deleteCommittedTenants(tenantId, otherTenantId);
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -579,21 +577,13 @@ class ResponseCollectionsTenantScopeTest extends ProductionTablesIntegrationTest
     return composer;
   }
 
-  /**
-   * Runs the work in a committed transaction scoped to the test tenant. The composers read the v1
-   * thread-local tenant to attribute some rows, so it is set too.
-   */
+  /** Runs the work in a committed transaction scoped to the test tenant. */
   private <T> T inTenant(Supplier<T> work) {
     return inTenant(tenantId, work);
   }
 
   private <T> T inTenant(String tenant, Supplier<T> work) {
-    TenantContext.setCurrentTenant(tenant);
-    try {
-      return tenantTx.execute(TxCtx.forTenant(tenant), work);
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    return tenantTx.execute(TxCtx.forTenant(tenant), work);
   }
 
   // -- CALLS --

@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.tngtech.archunit.core.domain.JavaClasses;
 import io.openaev.architecture.LinkedIdResolutionCatalog.Repositories;
-import io.openaev.config.ProductionActiveTables;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -51,7 +50,7 @@ class LinkedIdResolutionArchTest {
   static final int LINK_DEBT_SIZE = 8;
 
   /** How many lines are {@code other}. Raising it is a review call, with the reason in the line. */
-  static final int OTHER_SIZE = 55;
+  static final int OTHER_SIZE = 56;
 
   @TestFactory
   @DisplayName("given the production classes, should pass every check of the guard")
@@ -60,7 +59,7 @@ class LinkedIdResolutionArchTest {
         Scan.of(
             LinkedIdResolutionCatalog.productionClasses(),
             LinkedIdResolutionBaseline.load(),
-            ProductionActiveTables.names(),
+            BackgroundEntrypointTenantScopeArchTest.gatedTenantTables(),
             "io.openaev.database.repository.TagRepository",
             "tags");
     return scan.checks(LINK_DEBT_SIZE, OTHER_SIZE).stream()

@@ -9,8 +9,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 import io.openaev.IntegrationTest;
-import io.openaev.config.ProductionActiveTables;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.ExerciseStatus;
 import io.openaev.database.model.Inject;
@@ -43,8 +41,6 @@ import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -71,12 +67,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 @TestInstance(PER_CLASS)
 @DisplayName("A status change or a deletion of a chained simulation reaches its workflow")
 class ChainedSimulationLifecycleReachesItsWorkflowTest extends IntegrationTest {
-
-  @DynamicPropertySource
-  static void productionActiveTables(DynamicPropertyRegistry registry) {
-    registry.add(
-        "openaev.tenant.active-tables", () -> String.join(",", ProductionActiveTables.names()));
-  }
 
   @Autowired private MockMvc mvc;
   @Autowired private ExerciseRepository exerciseRepository;
@@ -145,10 +135,8 @@ class ChainedSimulationLifecycleReachesItsWorkflowTest extends IntegrationTest {
             });
   }
 
-  /** Sends the transition with no tenant prefix, from the request thread's empty ambient tenant. */
+  /** Sends the transition with no tenant prefix. */
   private int changeStatus(String simulationId, ExerciseStatus target) throws Exception {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     ExerciseUpdateStatusInput input = new ExerciseUpdateStatusInput();
     input.setStatus(target);
     return mvc.perform(
@@ -226,8 +214,6 @@ class ChainedSimulationLifecycleReachesItsWorkflowTest extends IntegrationTest {
   }
 
   private int deleteSimulation(String simulationId) throws Exception {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     return mvc.perform(delete(EXERCISE_URI + "/" + simulationId).with(csrf()))
         .andReturn()
         .getResponse()

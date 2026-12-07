@@ -16,6 +16,7 @@ import static java.time.Instant.now;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.config.OpenAEVConfig;
 import io.openaev.config.cache.LicenseCacheManager;
+import io.openaev.context.TxCtx;
 import io.openaev.database.audit.AuditLoggedService;
 import io.openaev.database.audit.IndexEvent;
 import io.openaev.database.audit.ModelBaseListener;
@@ -34,6 +35,7 @@ import io.openaev.service.settings.RuntimeSetting;
 import io.openaev.service.settings.RuntimeSettingsService;
 import io.openaev.utils.AgentUtils;
 import io.openaev.utils.FilterUtilsJpa;
+import io.openaev.utils.TxCtxScopeUtils;
 import io.openaev.utils.mapper.EndpointMapper;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import jakarta.annotation.Resource;
@@ -73,6 +75,12 @@ public class EndpointService implements AuditLoggedService {
   public static final String SERVICE = "service";
   public static final String SERVICE_USER = "service-user";
   public static final String SESSION_USER = "session-user";
+
+  /**
+   * High 32 bits of the endpoint creation advisory-lock key, so it never collides with another
+   * advisory lock of the platform ("EP" = endpoint).
+   */
+  public static final long CREATION_LOCK_NAMESPACE = 0x4550_0001L;
 
   public static final String OPENAEV_INSTALL_DIR_WINDOWS_SERVICE =
       "C:\\Program Files (x86)\\Filigran\\OAEV Agent";
@@ -128,12 +136,9 @@ public class EndpointService implements AuditLoggedService {
    * Creates an endpoint owned by {@code tenantId}.
    *
    * <p>The tenant is a required parameter and is never inferred. {@code assets} is a v2-activated
-   * table, so a row that reaches the database without its tenant is either invisible to every
-   * subsequent read or attributed to whichever tenant the v1 thread-local happened to hold, which
-   * on a background or provisioning path is the wrong one as often as the right one. HTTP callers
-   * resolve it through {@link io.openaev.config.TenantWriteScopeResolver}, which refuses an
-   * ambiguous multi-tenant scope with a 400; background callers pass the tenant their own scope was
-   * opened for.
+   * table, so a row without its tenant fails on the {@code NOT NULL} column. HTTP callers resolve
+   * it through {@link io.openaev.config.TenantWriteScopeResolver}, which refuses an ambiguous
+   * multi-tenant scope with a 400; background callers pass the tenant of their own scope.
    *
    * <p>The parameter is deliberately not optional: making it required is what turns a forgotten
    * attribution into a compile error instead of a silent one.
@@ -147,6 +152,11 @@ public class EndpointService implements AuditLoggedService {
   /** Builds an endpoint from its input and creates it under {@code tenantId}. */
   public Endpoint createEndpoint(
       @NotNull final EndpointInput input, @NotBlank final String tenantId) {
+    return createEndpoint(buildEndpoint(input, tenantId), tenantId);
+  }
+
+  public Endpoint buildEndpoint(
+      @NotNull final EndpointInput input, @NotBlank final String tenantId) {
     validateLinkedPersonInTenant(input.getLinkedPerson(), tenantId);
     Endpoint endpoint = new Endpoint();
     endpoint.setUpdateAttributes(input);
@@ -158,7 +168,7 @@ public class EndpointService implements AuditLoggedService {
     endpoint.setTags(
         iterableToSet(this.tagRepository.findAllByIdInTenant(input.getTagIds(), tenantId)));
     endpoint.setEoL(input.isEol());
-    return createEndpoint(endpoint, tenantId);
+    return endpoint;
   }
 
   /**
@@ -276,6 +286,13 @@ public class EndpointService implements AuditLoggedService {
     return endpoint(endpointId, tenantId);
   }
 
+  /** The endpoint of one of the tenants of the request scope, 404 when none holds it. */
+  public Endpoint endpointInScope(@NotNull final TxCtx ctx, @NotBlank final String endpointId) {
+    return this.endpointRepository
+        .findByIdAndTenantIdIn(endpointId, TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx))
+        .orElseThrow(() -> new ElementNotFoundException("Endpoint not found"));
+  }
+
   public Page<Endpoint> searchEndpoints(SearchPaginationInput searchPaginationInput) {
     return buildPaginationJPA(
         (Specification<Endpoint> specification, Pageable pageable) ->
@@ -311,19 +328,24 @@ public class EndpointService implements AuditLoggedService {
         Endpoint.class);
   }
 
-  public Endpoint updateEndpoint(
+  /**
+   * Applies the input to the endpoint of the request scope. The linked user and the tags resolve in
+   * the endpoint's own tenant.
+   */
+  public Endpoint buildUpdatedEndpoint(
+      @NotNull final TxCtx ctx,
       @NotBlank final String endpointId,
-      @NotNull final EndpointInput input,
-      @NotNull final String tenantId) {
+      @NotNull final EndpointInput input) {
+    Endpoint toUpdate = endpointInScope(ctx, endpointId);
+    String tenantId = toUpdate.getTenant().getId();
     validateLinkedPersonInTenant(input.getLinkedPerson(), tenantId);
-    Endpoint toUpdate = this.endpoint(endpointId, tenantId);
     toUpdate.setUpdateAttributes(input);
     AssetCategorizationValidator.validate(toUpdate.getCategory(), toUpdate.getSubcategory());
     ensureSeenIp(toUpdate);
     toUpdate.setEoL(input.isEol());
     toUpdate.setTags(
         iterableToSet(this.tagRepository.findAllByIdInTenant(input.getTagIds(), tenantId)));
-    return updateEndpoint(toUpdate);
+    return toUpdate;
   }
 
   // -- INSTALLATION AGENT --
@@ -364,7 +386,7 @@ public class EndpointService implements AuditLoggedService {
         endpointToSave = (Endpoint) agentToUpdate.getAsset();
         setUpdatedEndpointAttributes(endpointToSave, inputToSave);
         // Ensure the endpoint tenant is always consistent with the executor's tenant.
-        // Guards against stale cross-tenant data created before TenantContext was set correctly.
+        // Guards against stale cross-tenant endpoint rows.
         endpointToSave.setTenant(new Tenant(inputToSave.getExecutor().getTenantId()));
         agentToUpdate.setAsset(endpointToSave);
         agentToUpdate.setLastSeen(inputToSave.getLastSeen());
@@ -419,7 +441,7 @@ public class EndpointService implements AuditLoggedService {
         endpointToSave.setIps(inputToUpdate.getIps());
         endpointToSave.setSeenIp(inputToUpdate.getSeenIp());
         endpointToSave.setMacAddresses(inputToUpdate.getMacAddresses());
-        // Set tenant explicitly so TenantBaseListener is not needed for this background path.
+        // The tenant is the explicit argument of this path.
         endpointToSave.setTenant(new Tenant(tenantId));
         endpointsToSave.add(endpointToSave);
         agentToSave = new Agent();
@@ -485,7 +507,7 @@ public class EndpointService implements AuditLoggedService {
                           && ag.getPrivilege().equals(privilege))
               .findFirst();
       if (existingAgent.isPresent()) {
-        agent = updateExistingAgent(existingAgent.get(), agentInput);
+        agent = updateExistingAgentAndEndpoint(existingAgent.get(), agentInput);
       } else {
         agent =
             updateExistingEndpointAndCreateAgent(
@@ -699,18 +721,28 @@ public class EndpointService implements AuditLoggedService {
     return agent;
   }
 
-  private Agent updateExistingAgent(Agent agent, AgentRegisterInput input) {
+  private Agent updateExistingAgentAndEndpoint(Agent agent, AgentRegisterInput input) {
     Endpoint endpoint = (Endpoint) agent.getAsset();
     // Capture significant state before mutation
     Map<String, Object> before = endpoint.significantState(objectMapper);
+    Instant lastSeenBefore = endpoint.getLastSeen();
 
     setUpdatedEndpointAttributes(endpoint, input);
     addSourceTagToEndpoint(endpoint, input);
     setUpdatedAgentAttributes(agent, input, endpoint);
-    updateEndpoint(endpoint);
+
+    Map<String, Object> after = endpoint.significantState(objectMapper);
+    // Both entities are managed, so the transaction flushes whatever changed on them. The agent
+    // row (last seen, status, version) is written on every heartbeat. asset_updated_at is the
+    // search-engine watermark of the endpoint, so it moves only when the endpoint changed: its
+    // host data, or its last seen, which markSeen moves at most once per SEEN_THROTTLE. Moving it
+    // on every heartbeat would re-index the endpoint every few minutes per agent.
+    if (!before.equals(after) || !Objects.equals(lastSeenBefore, endpoint.getLastSeen())) {
+      updateEndpoint(endpoint);
+    }
 
     // Suppress audit logging for heartbeat-only updates (no significant endpoint change)
-    suppressAuditIfUnchanged(before, endpoint.significantState(objectMapper));
+    suppressAuditIfUnchanged(before, after);
 
     return agent;
   }
@@ -1071,7 +1103,7 @@ public class EndpointService implements AuditLoggedService {
    */
   public Endpoint upsertEndpoint(EndpointInput input, @NotNull String tenantId) {
     validateLinkedPersonInTenant(input.getLinkedPerson(), tenantId);
-    Optional<Endpoint> endpoint = findExistingEndpoint(input, tenantId);
+    Optional<Endpoint> endpoint = findExistingEndpointForCreation(input, tenantId);
     if (endpoint.isPresent()) {
       Endpoint endpointToUpdate = endpoint.get();
       // An endpoint matched by hostname + IP/MAC whose external reference is not the caller's is
@@ -1254,6 +1286,63 @@ public class EndpointService implements AuditLoggedService {
       if (!found.isEmpty()) return Optional.of(found.getFirst());
     }
     return Optional.empty();
+  }
+
+  /**
+   * {@link #findExistingEndpoint} for a caller that creates the endpoint when nothing matches. When
+   * the first lookup finds nothing, it takes the {@link #creationLockKey creation lock} of the host
+   * and looks again once the lock is held: two transactions about to create the same host in a
+   * tenant (two discovery injects reporting it at once, #10306) serialise, and the second one finds
+   * the endpoint the first one committed instead of creating a duplicate. The lock is
+   * transaction-scoped: it is held until the caller's transaction ends, so the caller must create
+   * the endpoint in that same transaction.
+   *
+   * @param input the endpoint input data
+   * @param tenantId the tenant scope for the lookup
+   * @return the matching endpoint, or empty when the caller is the one to create it
+   */
+  public Optional<Endpoint> findExistingEndpointForCreation(
+      EndpointInput input, @NotNull String tenantId) {
+    Optional<Endpoint> found = findExistingEndpoint(input, tenantId);
+    if (found.isPresent()) {
+      return found;
+    }
+    endpointRepository.lockEndpointCreation(creationLockKey(tenantId, input));
+    return findExistingEndpoint(input, tenantId);
+  }
+
+  /**
+   * Takes the {@link #creationLockKey creation lock} of every host of a batch about to be looked up
+   * and created in the caller's transaction, each once and in ascending key order, so two batches
+   * sharing hosts always lock them in the same order and cannot deadlock. Held until the caller's
+   * transaction ends.
+   *
+   * @param inputs the endpoints of the batch
+   * @param tenantId the tenant the endpoints are created in
+   */
+  public void lockEndpointCreations(Collection<EndpointInput> inputs, @NotNull String tenantId) {
+    inputs.stream()
+        .map(input -> creationLockKey(tenantId, input))
+        .distinct()
+        .sorted()
+        .forEach(endpointRepository::lockEndpointCreation);
+  }
+
+  /**
+   * Key of the transaction-scoped advisory lock serialising the creation of an endpoint: the fixed
+   * {@link #CREATION_LOCK_NAMESPACE} in the high 32 bits and the hash of the tenant and the host in
+   * the low 32 bits. The host is the hostname, case and surrounding blanks ignored, since every
+   * match of {@link #findExistingEndpoint} but the external reference one goes through it; without
+   * a hostname it is the external reference. A hash collision only serialises two unrelated
+   * creations.
+   */
+  public static long creationLockKey(final String tenantId, final EndpointInput input) {
+    String host =
+        StringUtils.isNotBlank(input.getHostname())
+            ? "host:" + input.getHostname().trim().toLowerCase(Locale.ROOT)
+            : "ref:" + StringUtils.defaultString(input.getExternalReference()).trim();
+    String scope = tenantId + ":" + host;
+    return (CREATION_LOCK_NAMESPACE << 32) | (scope.hashCode() & 0xFFFF_FFFFL);
   }
 
   /** Ensures seenIp is populated from the first available IP when not already set. */

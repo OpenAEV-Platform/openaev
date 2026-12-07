@@ -55,20 +55,6 @@ class WorkflowOwnerScopeCallerArchTest {
             WorkflowOwnerScopeCallerRules.callerRightsLoaderNames());
   }
 
-  @ArchTest
-  static final ArchRule ambient_caller_is_read_only_from_the_allowlist =
-      WorkflowOwnerScopeCallerRules.ambientCallerReadOnlyFrom(
-          WorkflowOwnerScopeCallerRules.ambientCallerReaderNames());
-
-  @ArchTest
-  static void given_productionClasses_should_readTheAmbientCallerFromExactlyTheAllowlist(
-      JavaClasses classes) {
-    assertThat(WorkflowOwnerScopeCallerRules.ambientCallerReaders(classes))
-        .as("the classes calling PermissionService.callerInAmbientTenant, against the allowlist")
-        .containsExactlyInAnyOrderElementsOf(
-            WorkflowOwnerScopeCallerRules.ambientCallerReaderNames());
-  }
-
   /**
    * Lowered when a caller leaves the baseline; raised only for a reviewed, deliberate new entry in
    * {@link WorkflowOwnerScopeCallerRules#SCOPE_SETTERS} (see its javadoc).

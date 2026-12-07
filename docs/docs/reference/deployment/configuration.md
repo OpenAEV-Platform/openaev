@@ -51,7 +51,7 @@ environment variables (containers). All defaults live in the
 | openaev.starterpack.enabled                           | OPENAEV_STARTERPACK_ENABLED                           | true                  | StarterPack feature, providing default endpoint, asset group, scenarios and dashboards                                                                                                     |
 | openaev.url.access.token.expiry-margin-days           | OPENAEV_URL_ACCESS_TOKEN_EXPIRY-MARGIN-DAYS           | 7                     | Number of days added after an exercise end date before URL access tokens expire                                                                                                            |
 | openaev.url.access.token.retention-days               | OPENAEV_URL_ACCESS_TOKEN_RETENTION-DAYS               | 30                    | Number of days to retain expired or revoked URL access tokens before the purge job deletes them                                                                                            |
-| openaev.retention.execution-traces.retention-days     | OPENAEV_RETENTION_EXECUTION-TRACES_RETENTION-DAYS     | 0                     | Number of days to keep execution traces (one row per agent execution message). `0` disables the purge job                                                                                   |
+| openaev.retention.execution-traces.retention-days     | OPENAEV_RETENTION_EXECUTION-TRACES_RETENTION-DAYS     | 0                     | Number of days to keep execution traces (one row per agent execution message). The final trace of each agent is kept: the Inject status is computed from it. `0` disables the purge job                                                                                   |
 
 !!! warning "Admin settings are mandatory"
 
@@ -155,7 +155,19 @@ It is a [runtime setting](#runtime-settings) (key `inject_execution_threshold_mi
 - A change applies to the timeout of pending injects at the next run of the finalization job, without a restart. The built-in implant reads it when the OpenAEV injector is registered, at startup.
 - Raising it lets long agentless scans (for example a SYN scan of a large asset group) finish with their own status, at the cost of waiting longer for every agent-based inject whose Agents never report.
 - It does not replace `openaev.scheduling.inject-staleness-threshold`: the two are independent checks. The staleness threshold (default 4, minimum 1) bounds how late a time-based inject may *start*; the execution threshold bounds how long a *sent* inject may stay pending.
-- A per-inject override is tracked in a follow-up issue.
+- An inject can override it, and an injector contract can set a default for its injects (see below).
+
+###### Per-inject and per-contract overrides
+
+The threshold in force for an inject is, in order:
+
+1. the inject's own `inject_execution_threshold_minutes` (inject create and update API, 1 to 1440), when set;
+2. else its injector contract's `injector_contract_execution_threshold_minutes` (`contract_execution_threshold_minutes` on the contract create and update API, 1 to 1440), when set;
+3. else the platform value above.
+
+The finalization job compares each pending inject with its own value, and the `TIMEOUT` trace names the value applied. Use an override for an inject that legitimately runs long (a large scan) without raising the wait for every other inject. A simulation created from a scenario, and a duplicated inject, keep the override.
+
+The built-in OpenAEV implant timeout is set when the injector registers, from the platform value: an override does not change it. An implant stopped earlier than an inject's override reports its own result, which is stored.
 
 ##### Runtime settings
 
@@ -224,6 +236,13 @@ The platform renders reports server-side with a headless Chromium browser.
 
 ### Dependencies
 
+!!! note "Outgoing HTTP calls"
+
+    The calls OpenAEV makes to OpenCTI, XTM Hub, Caldera, the remediation detection AI webservice and the JWKS
+    endpoint of XTM tokens give up after 10 seconds to connect and complete the TLS handshake, and after 5 minutes
+    without receiving any data. A long download keeps going as long as data arrives. These bounds are not
+    configurable. The EDR executors and the XTM One calls set their own bounds per call.
+
 #### XTM Suite: OpenCTI
 
 Each OpenCTI connection is scoped to an OpenAEV tenant, identified by its UUID (`{id}`).
@@ -279,6 +298,9 @@ OpenAEV and XTM One sign their requests to each other with short-lived tokens:
 | spring.datasource.username | SPRING_DATASOURCE_USERNAME | openaev               | Login for the database                                                                     |
 | spring.datasource.password | SPRING_DATASOURCE_PASSWORD | openaev               | Password for the database                                                                  |
 | spring.datasource.hikari.maximum-pool-size | SPRING_DATASOURCE_HIKARI_MAXIMUM-POOL-SIZE | 20 | Maximum number of database connections in the pool                                  |
+| spring.datasource.hikari.data-source-properties.options | SPRING_DATASOURCE_HIKARI_DATASOURCEPROPERTIES_OPTIONS | -c idle_in_transaction_session_timeout=20min | PostgreSQL settings sent when a connection opens. By default, PostgreSQL ends a transaction that stays open without sending a statement for more than 20 minutes, which releases its locks. Behind PgBouncer, startup options do not reach PostgreSQL: add `options` to its `ignore_startup_parameters`, and set the timeout on the database role instead (`ALTER ROLE openaev SET idle_in_transaction_session_timeout = '20min'`) |
+| spring.datasource.hikari.data-source-properties.socketTimeout | - | 1200 | Seconds a statement waits for the answer of PostgreSQL before it fails, so a lost connection is not held forever. To change it, add `socketTimeout=<seconds>` to `SPRING_DATASOURCE_URL`: parameters of the URL take precedence. Migrations use `spring.flyway.url`, which defaults to the same URL: set `SPRING_FLYWAY_URL` without `socketTimeout` so a long migration is not cut |
+| spring.datasource.hikari.data-source-properties.tcpKeepAlive | - | true | Sends TCP keepalive probes on database connections, so a connection dropped by the network is detected. To change it, add `tcpKeepAlive=false` to `SPRING_DATASOURCE_URL` |
 
 #### Engine
 

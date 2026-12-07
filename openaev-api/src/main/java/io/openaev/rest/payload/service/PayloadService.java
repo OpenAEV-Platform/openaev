@@ -58,6 +58,8 @@ import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.UserService;
 import io.openaev.service.chaining.ChainingStepCleanupService;
 import io.openaev.service.payload.PayloadContentHashService;
+import io.openaev.service.vulnerability.InstalledProductMatcher;
+import io.openaev.service.vulnerability.InstalledVersionCheckScripts;
 import io.openaev.telemetry.metric_collectors.ResultsMetricCollector;
 import io.openaev.utils.mapper.PayloadMapper;
 import io.openaev.utils.pagination.SearchPaginationInput;
@@ -88,6 +90,7 @@ public class PayloadService {
   public static final String DYNAMIC_DNS_RESOLUTION_HOSTNAME_VARIABLE =
       "#{" + DYNAMIC_DNS_RESOLUTION_HOSTNAME_KEY + "}";
   private static final String DYNAMIC_DNS_RESOLUTION_UUID = "ff16dc60-ea6f-4925-8509-20557e09c676";
+  private static final String INSTALLED_VERSION_CHECK_UUID = "5b7c3f0e-2a6d-4e7b-9a51-0c8e1f4d2b63";
 
   @Resource protected ObjectMapper mapper;
 
@@ -131,11 +134,7 @@ public class PayloadService {
     // rows. Narrow to the payload's own tenant before picking the reference injector and building
     // the injector links, otherwise the contract (stamped on the payload's tenant) could reference
     // another tenant's injector or fail on the injectors_injector_contracts FK.
-    String payloadTenantId = payload.getTenant().getId();
-    List<Injector> injectors =
-        this.injectorRepository.findAllByPayloads(true).stream()
-            .filter(injector -> payloadTenantId.equals(injector.getTenantId()))
-            .toList();
+    List<Injector> injectors = payloadInjectors(payload.getTenant().getId());
 
     Injector referenceInjector = injectors.isEmpty() ? null : injectors.getFirst();
     if (referenceInjector == null) {
@@ -167,6 +166,34 @@ public class PayloadService {
         injectorIds, injectorContractSaved.getCompositeId().getId());
 
     return injectorContractSaved;
+  }
+
+  /** Without an injector running payloads in the tenant, no payload contract can be rebuilt. */
+  public boolean hasPayloadInjector(String tenantId) {
+    return !payloadInjectors(tenantId).isEmpty();
+  }
+
+  private List<Injector> payloadInjectors(String tenantId) {
+    return this.injectorRepository.findAllByPayloads(true).stream()
+        .filter(injector -> tenantId.equals(injector.getTenantId()))
+        .toList();
+  }
+
+  /**
+   * Saves the payload and rebuilds its contract, keeping the attack patterns, domains and tags of
+   * the contract. Empty when the payload has no contract, or no payload injector to rebuild it.
+   */
+  public Optional<InjectorContract> saveAndRebuildContract(Payload payload) {
+    Payload saved = payloadRepository.save(payload);
+    return injectorContractRepository
+        .findInjectorContractByPayload(saved)
+        .map(
+            contract ->
+                synchroniseInjectorContractBasedOnPayload(
+                    saved,
+                    contract.getAttackPatterns(),
+                    contract.getDomains(),
+                    contract.getTags()));
   }
 
   private void setInjectorContractPropertyBasedOnPayload(
@@ -396,6 +423,10 @@ public class PayloadService {
         .orElseThrow(() -> new ElementNotFoundException("Payload not found"));
   }
 
+  public List<Payload> findAllBySource(String tenantId, Payload.PAYLOAD_SOURCE source) {
+    return payloadRepository.findAllByTenantIdAndIdentitySource(tenantId, source);
+  }
+
   /** Every version of a payload in the tenant. */
   public List<Payload> versions(String tenantId, String externalId) {
     return payloadRepository.findAllByTenantIdAndIdentityExternalId(tenantId, externalId);
@@ -585,13 +616,14 @@ public class PayloadService {
       @NotNull final TxCtx ctx, @NotNull final SearchPaginationInput searchPaginationInput) {
     User currentUser = userService.currentUser();
     Set<String> tenantIds = tenantIdsFromHTTPCtx(ctx);
-    // An empty scope reads no payload of an active table, so the ambient rights decide, as before.
+    // An empty scope reads no payload of an active table, so the platform rights decide.
+    User platformRights = permissionService.platformRightsOf(currentUser);
     Specification<Payload> readable =
         tenantIds.isEmpty()
             ? SpecificationUtils.hasGrantAccess(
                 currentUser.getId(),
-                currentUser.isAdminOrBypass(),
-                currentUser.getCapabilities().contains(Capability.ACCESS_PAYLOADS),
+                platformRights.isAdminOrBypass(),
+                platformRights.getCapabilities().contains(Capability.ACCESS_PAYLOADS),
                 Grant.GRANT_TYPE.OBSERVER)
             : null;
     for (String tenantId : tenantIds) {
@@ -613,10 +645,12 @@ public class PayloadService {
   /** The payloads of one tenant the user can read there: by capability, or by an OBSERVER grant. */
   private Specification<Payload> readableInTenant(
       @NotBlank final String tenantId, @NotNull final User user) {
-    boolean adminOrBypass = permissionService.holdsInTenant(tenantId, user::isAdminOrBypass);
+    boolean adminOrBypass = permissionService.holdsInTenant(tenantId, user, User::isAdminOrBypass);
     boolean hasCapability =
         permissionService.holdsInTenant(
-            tenantId, () -> user.getCapabilities().contains(Capability.ACCESS_PAYLOADS));
+            tenantId,
+            user,
+            caller -> caller.getCapabilities().contains(Capability.ACCESS_PAYLOADS));
     return ((Specification<Payload>)
             (root, query, cb) -> cb.equal(root.get("tenant").get("id"), tenantId))
         .and(
@@ -763,6 +797,91 @@ public class PayloadService {
             tenantId),
         tagService.findOrCreateTagsFromNames(ctx, new HashSet<>(Set.of(OPENCTI_TAG_NAME))));
     return saved;
+  }
+
+  /**
+   * The contract of the read-only installed-version check of a platform in a tenant, its built-in
+   * payload created on first use. Like the Dynamic DNS Resolution payload, it is a per-tenant
+   * singleton whose id is derived from the tenant (and the platform), so creating it again finds
+   * the row already there instead of adding a second one.
+   *
+   * @param tenantId the tenant the injects using it are written into
+   * @param platform the platform the check runs on
+   * @return the contract, empty when the tenant has no injector running payloads
+   */
+  public Optional<InjectorContract> installedVersionCheckContract(
+      String tenantId, Endpoint.PLATFORM_TYPE platform) {
+    String payloadId = installedVersionCheckIdFor(tenantId, platform);
+    Payload payload =
+        payloadRepository
+            .findById(payloadId)
+            .orElseGet(() -> createInstalledVersionCheckPayload(tenantId, platform, payloadId));
+    return injectorContractRepository
+        .findInjectorContractByPayload(payload)
+        .or(
+            () ->
+                Optional.ofNullable(
+                    synchroniseInjectorContractBasedOnPayload(
+                        payload,
+                        List.of(),
+                        domainService.upsertDomainEntities(
+                            Set.of(PresetDomain.getEndpoint()), tenantId),
+                        Set.of())));
+  }
+
+  /**
+   * The ids of the installed-version check contracts a tenant already holds, without creating any:
+   * a security coverage re-sync removes the injects built on them before generating them again.
+   */
+  public List<String> existingInstalledVersionCheckContractIds(String tenantId) {
+    return InstalledProductMatcher.CHECK_PLATFORMS.stream()
+        .map(platform -> payloadRepository.findById(installedVersionCheckIdFor(tenantId, platform)))
+        .flatMap(Optional::stream)
+        .map(injectorContractRepository::findInjectorContractByPayload)
+        .flatMap(Optional::stream)
+        .map(InjectorContract::getId)
+        .toList();
+  }
+
+  private String installedVersionCheckIdFor(String tenantId, Endpoint.PLATFORM_TYPE platform) {
+    return UUID.nameUUIDFromBytes(
+            (INSTALLED_VERSION_CHECK_UUID + ":" + platform.name() + ":" + tenantId)
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8))
+        .toString();
+  }
+
+  private Command createInstalledVersionCheckPayload(
+      String tenantId, Endpoint.PLATFORM_TYPE platform, String payloadId) {
+    Command command = new Command();
+    command.setId(payloadId);
+    command.setTenant(new Tenant(tenantId));
+    command.setName("Installed version check - " + platform.name());
+    command.setDescription(
+        "Read-only check: reads the installed version of the products a vulnerability affects and"
+            + " compares it with the affected range stored for it. It changes nothing on the"
+            + " endpoint and prints VULNERABLE, NOT_VULNERABLE or INCONCLUSIVE per product.");
+    command.setStatus(Payload.PAYLOAD_STATUS.VERIFIED);
+    command.setSource(Payload.PAYLOAD_SOURCE.FILIGRAN);
+    command.setPlatforms(new Endpoint.PLATFORM_TYPE[] {platform});
+    command.setExecutionArch(Payload.PAYLOAD_EXECUTION_ARCH.ALL_ARCHITECTURES);
+    command.setExecutor(InstalledVersionCheckScripts.executorFor(platform));
+    command.setContent(InstalledVersionCheckScripts.scriptFor(platform));
+    command.setArguments(
+        new ArrayList<>(
+            List.of(
+                textArgument(InstalledVersionCheckScripts.SPEC_KEY),
+                textArgument(InstalledVersionCheckScripts.CVE_KEY))));
+    // No expectation: the check reports in its output and never claims a host is safe on its own.
+    command.setExpectations(new BaseInjectExpectation.EXPECTATION_TYPE[0]);
+    return payloadRepository.save(command);
+  }
+
+  private static PayloadArgument textArgument(String key) {
+    PayloadArgument argument = new PayloadArgument();
+    argument.setType(PrimitiveType.Text);
+    argument.setKey(key);
+    argument.setDefaultValue("");
+    return argument;
   }
 
   // -- DELETE --

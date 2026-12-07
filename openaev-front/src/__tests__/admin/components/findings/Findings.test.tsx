@@ -10,7 +10,7 @@ import { aFinding, aPage, renderInApp } from './findingTestUtils';
 
 const mockSearch = vi.fn();
 
-vi.mock('../../../../actions/findings/finding-actions', () => ({ searchDistinctFindings: (input: unknown) => mockSearch(input) }));
+vi.mock('../../../../actions/findings/finding-actions', () => ({ searchFindings: (input: unknown) => mockSearch(input) }));
 vi.mock('../../../../components/common/queryable/pagination/PaginationComponentV2', async () => ({ default: (await import('./findingTestUtils')).PaginationStub }));
 vi.mock('../../../../components/common/queryable/useQueryableWithLocalStorage', async () => {
   const { aQueryableHelpers } = await import('./findingTestUtils');
@@ -26,6 +26,11 @@ vi.mock('../../../../components/common/queryable/useQueryableWithLocalStorage', 
   };
 });
 vi.mock('../../../../admin/components/findings/components/FindingSidebar', () => ({ default: () => null }));
+// The MARKING flag reads the store: off, the list has no Markings column.
+vi.mock('../../../../utils/utils', async importOriginal => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  isFeatureEnabled: () => false,
+}));
 // src/components holds an empty, tracked Empty.jsx that Vite resolves before Empty.tsx: stand in for the empty state.
 vi.mock('../../../../components/Empty', async () => {
   const { createElement } = await import('react');
@@ -54,15 +59,17 @@ describe('Findings page', () => {
     vi.clearAllMocks();
   });
 
-  it('should show the findings as cards by default, and the number of results in the hero', async () => {
+  it('should show the findings as cards by default, with a sort control and no counter in the hero', async () => {
     // Arrange + Act
     const { container } = renderInApp(<Findings />);
 
-    // Assert
+    // Assert: the cards have their own sort control, since they have no sortable header
     expect(await screen.findAllByTestId('finding-card')).toHaveLength(3);
     expect(screen.queryAllByTestId('finding-row')).toHaveLength(0);
     expect(screen.getByRole('radio', { name: 'Grid view' })).toHaveAttribute('aria-checked', 'true');
-    expect(container.querySelector('a[href="/admin/findings"]')).toHaveTextContent('42');
+    expect(screen.getByRole('button', { name: 'Sort descending' })).toBeEnabled();
+    expect(screen.getByRole('heading', { name: 'Findings' })).toBeInTheDocument();
+    expect(container.querySelector('a[href="/admin/findings"]')).not.toBeInTheDocument();
   });
 
   it('should open on the view mode saved in the local storage', async () => {
@@ -72,10 +79,11 @@ describe('Findings page', () => {
     // Act
     renderInApp(<Findings />);
 
-    // Assert: the list is shown, and it is the selected button
+    // Assert: the list is shown, and it is the selected button; its headers sort it, so no sort control
     expect(await screen.findAllByTestId('finding-row')).toHaveLength(3);
     expect(screen.queryAllByTestId('finding-card')).toHaveLength(0);
     expect(screen.getByRole('radio', { name: 'List view' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.queryByRole('button', { name: 'Sort descending' })).not.toBeInTheDocument();
   });
 
   it('should switch to the list and remember it', async () => {

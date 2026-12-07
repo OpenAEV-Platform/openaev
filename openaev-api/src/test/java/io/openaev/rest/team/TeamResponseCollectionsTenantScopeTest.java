@@ -15,8 +15,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Inject;
@@ -65,14 +64,14 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  * transaction: each endpoint runs as a bean in a read-only transaction that never flushes, so no
  * stream event is built and the answered collections are initialized by the endpoint or not at all.
  *
- * <p>The class runs with the production list of isolated tables and is deliberately NOT {@code
- * Transactional}: a rolled-back test transaction never commits, so its scope stays alive through
- * serialization. Rows are seeded through an auto-committing {@link JdbcTemplate}, injects and
- * players through a committed transaction scoped to their tenant.
+ * <p>The class is deliberately NOT {@code Transactional}: a rolled-back test transaction never
+ * commits, so its scope stays alive through serialization. Rows are seeded through an
+ * auto-committing {@link JdbcTemplate}, injects and players through a committed transaction scoped
+ * to their tenant.
  */
 @WithMockUser(isAdmin = true)
 @DisplayName("Team responses carry the simulations, scenarios and tags of the team")
-class TeamResponseCollectionsTenantScopeTest extends ProductionTablesIntegrationTest {
+class TeamResponseCollectionsTenantScopeTest extends IntegrationTest {
 
   @Autowired private MockMvc mvc;
   @Autowired private TenantIsolationTestHelper tenantHelper;
@@ -120,7 +119,6 @@ class TeamResponseCollectionsTenantScopeTest extends ProductionTablesIntegration
       jdbc.update("DELETE FROM " + row[0] + " WHERE " + row[1] + " = ?", row[2]);
     }
     tenantHelper.deleteCommittedTenants(tenant, foreignTenant);
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -406,26 +404,15 @@ class TeamResponseCollectionsTenantScopeTest extends ProductionTablesIntegration
 
   /**
    * Runs the work in a read-only transaction scoped to the test tenant: its flush mode is manual,
-   * so nothing is written and no stream event is built. The v1 thread-local tenant is set too, for
-   * the code that reads it.
+   * so nothing is written and no stream event is built.
    */
   private <T> T inReadOnlyTenantScope(Supplier<T> work) {
-    TenantContext.setCurrentTenant(tenant);
-    try {
-      return tenantTx.executeReadOnly(TxCtx.forTenant(tenant), work);
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    return tenantTx.executeReadOnly(TxCtx.forTenant(tenant), work);
   }
 
-  /** Runs the work in a committed transaction scoped to the tenant, the v1 thread-local too. */
+  /** Runs the work in a committed transaction scoped to the tenant. */
   private <T> T inTenantScope(String tenantId, Supplier<T> work) {
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      return tenantTx.execute(TxCtx.forTenant(tenantId), work);
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    return tenantTx.execute(TxCtx.forTenant(tenantId), work);
   }
 
   private Void deleteInject(String injectId) {

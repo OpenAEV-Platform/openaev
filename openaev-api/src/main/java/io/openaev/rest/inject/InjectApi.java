@@ -4,12 +4,14 @@ import static io.openaev.config.SessionHelper.currentUser;
 import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 import static io.openaev.helper.StreamHelper.fromIterable;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.LogExecutionTime;
 import io.openaev.aop.lock.Lock;
 import io.openaev.aop.lock.LockResourceType;
 import io.openaev.comparator.InjectExecutionComparator;
 import io.openaev.context.TxCtx;
+import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.*;
 import io.openaev.database.raw.RawDocument;
 import io.openaev.database.repository.ExerciseRepository;
@@ -107,10 +109,17 @@ public class InjectApi extends RestBehavior {
   }
 
   /**
+   * The rows a callback writes under a scope of several tenants (an expectation and its results)
+   * have no tenant column: their events take the tenant of the inject they belong to.
+   */
+  private static void attributeEventsToTheTenantOfTheInject(final String injectTenantId) {
+    BaseEvent.attributeRequestEventsTo(injectTenantId, Base.class);
+  }
+
+  /**
    * Checks that the inject belongs to the given exercise, or answers not found. Loads the inject by
    * primary key inside the request's tenant scope, the shape {@link InjectService#findInScope}
-   * uses, rather than a derived query: {@code existsByIdAndExerciseId} runs under Inject's still-
-   * active v1 filter, keyed on the ambient tenant rather than the request's resolved scope.
+   * uses.
    */
   private void requireInjectBelongsToExercise(
       final TxCtx ctx, final String exerciseId, final String injectId) {
@@ -127,11 +136,15 @@ public class InjectApi extends RestBehavior {
       resourceId = "#injectId",
       actionPerformed = Action.READ,
       resourceType = ResourceType.INJECT)
-  public Inject inject(TxCtx ctx, @PathVariable @NotBlank final String injectId) {
+  @ApiResponse(
+      responseCode = "200",
+      content =
+          @Content(mediaType = "application/json", schema = @Schema(implementation = Inject.class)))
+  public ObjectNode inject(TxCtx ctx, @PathVariable @NotBlank final String injectId) {
     Inject inject = this.injectService.inject(ctx, injectId);
     KillChainPhaseInitializer.initializeFromInjects(List.of(inject));
     InjectLinksInitializer.initialize(List.of(inject));
-    return inject;
+    return injectMapper.toJsonWithVisibleStatus(inject);
   }
 
   @LogExecutionTime
@@ -410,7 +423,8 @@ public class InjectApi extends RestBehavior {
   public void injectExecutionCallback(
       TxCtx ctx, @PathVariable String injectId, @Valid @RequestBody InjectExecutionInput input)
       throws IOException {
-    requireInjectInScope(ctx, injectId);
+    String injectTenant = injectService.inject(ctx, injectId).getTenant().getId();
+    attributeEventsToTheTenantOfTheInject(injectTenant);
     injectExecutionCallbackService.injectExecutionCallback(null, injectId, input);
   }
 
@@ -453,7 +467,7 @@ public class InjectApi extends RestBehavior {
       @PathVariable String injectId,
       @Valid @RequestBody InjectExecutionInput input)
       throws IOException {
-    injectService.requireInScopeForAgent(ctx, injectId);
+    attributeEventsToTheTenantOfTheInject(injectService.requireInScopeForAgent(ctx, injectId));
     injectExecutionCallbackService.injectExecutionCallback(agentId, injectId, input);
   }
 

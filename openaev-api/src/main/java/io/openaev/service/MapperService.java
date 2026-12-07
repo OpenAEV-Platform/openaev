@@ -18,12 +18,7 @@ import com.opencsv.CSVReader;
 import com.opencsv.CSVReaderBuilder;
 import com.opencsv.bean.ColumnPositionMappingStrategy;
 import com.opencsv.bean.CsvToBean;
-import com.opencsv.bean.StatefulBeanToCsv;
-import com.opencsv.bean.StatefulBeanToCsvBuilder;
-import com.opencsv.exceptions.CsvDataTypeMismatchException;
-import com.opencsv.exceptions.CsvRequiredFieldEmptyException;
 import io.openaev.config.TenantWriteScopeResolver;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.EndpointRepository;
@@ -40,8 +35,8 @@ import io.openaev.rest.mapper.form.*;
 import io.openaev.rest.tag.TagService;
 import io.openaev.rest.tag.form.TagCreateInput;
 import io.openaev.rest.tag.form.TagExportImport;
-import io.openaev.service.utils.CustomColumnPositionStrategy;
 import io.openaev.utils.CopyObjectListUtils;
+import io.openaev.utils.CsvExportUtils;
 import io.openaev.utils.CsvType;
 import io.openaev.utils.ThreatArsenalFilterUtils;
 import io.openaev.utils.constants.Constants;
@@ -52,10 +47,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.io.File;
 import java.io.FileReader;
-import java.io.IOException;
 import java.time.Instant;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -94,17 +86,10 @@ public class MapperService {
   public ImportMapper createAndSaveImportMapper(
       String tenantId, ImportMapperAddInput importMapperAddInput) {
     ImportMapper importMapper = createImportMapper(importMapperAddInput, tenantId);
-    // Attribute the new row to the tenant resolved from the request scope (B3), rather than relying
-    // on the v1 listener's default. The query inspector does not attribute INSERT ... VALUES.
+    // The new row takes the tenant resolved from the request scope: the query inspector does not
+    // attribute INSERT ... VALUES.
     importMapper.setTenant(new Tenant(tenantId));
     return importMapperRepository.save(importMapper);
-  }
-
-  // No write scope resolved (e.g. the transient test-import dry run): fall back to the
-  // thread-local.
-  // The persisted create/import paths pass the resolved tenant via the overload below.
-  public ImportMapper createImportMapper(ImportMapperAddInput importMapperAddInput) {
-    return createImportMapper(importMapperAddInput, TenantContext.getCurrentTenant());
   }
 
   public ImportMapper createImportMapper(
@@ -201,7 +186,7 @@ public class MapperService {
     importMapper.setUpdateDate(Instant.now());
 
     // Resolve the importer contracts under the mapper's own tenant (it was found within the
-    // request scope), not the ambient thread-local.
+    // request scope).
     Map<String, InjectorContract> mapInjectorContracts =
         getMapOfInjectorContracts(
             importMapperUpdateInput.getImporters().stream()
@@ -384,19 +369,14 @@ public class MapperService {
   private <T> void exportMappersCsv(
       CsvExportConfig<T> exportConfig, SearchPaginationInput input, HttpServletResponse response) {
     try {
-      exportCsv(
+      CsvExportUtils.write(
           response,
-          buildExportCsvFilename(exportConfig.filenamePrefix()),
+          exportConfig.filenamePrefix(),
           exportConfig.exporter().export(input),
           exportConfig.exportClass());
     } catch (Exception e) {
       throw new RuntimeException("Error during export CSV", e);
     }
-  }
-
-  private String buildExportCsvFilename(String filenamePrefix) {
-    String dateNow = DateTimeFormatter.ofPattern("yyyyMMddHHmm").format(LocalDateTime.now());
-    return filenamePrefix + dateNow + ".csv";
   }
 
   private record CsvExportConfig<T>(
@@ -405,27 +385,6 @@ public class MapperService {
   @FunctionalInterface
   private interface CsvExporter<T> {
     List<T> export(SearchPaginationInput input) throws Exception;
-  }
-
-  private static <T> void exportCsv(
-      HttpServletResponse response, String filename, List<T> exports, Class<T> exportClass)
-      throws IOException, CsvDataTypeMismatchException, CsvRequiredFieldEmptyException {
-
-    response.setContentType("text/csv");
-    response.setHeader("Content-Disposition", "attachment; filename=" + filename);
-    response.setStatus(HttpServletResponse.SC_OK);
-
-    CustomColumnPositionStrategy<T> columns = new CustomColumnPositionStrategy<>();
-    columns.setType(exportClass);
-
-    StatefulBeanToCsv<T> writer =
-        new StatefulBeanToCsvBuilder<T>(response.getWriter())
-            .withQuotechar(DEFAULT_QUOTE_CHARACTER)
-            .withSeparator(DEFAULT_SEPARATOR)
-            .withMappingStrategy(columns)
-            .build();
-
-    writer.write(exports);
   }
 
   private List<EndpointExportImport> getEndpointsToExport(SearchPaginationInput input)
@@ -453,6 +412,7 @@ public class MapperService {
       endpointExport.setCategory(endpoint.getCategory());
       endpointExport.setSubcategory(endpoint.getSubcategory());
       endpointExport.setUrl(endpoint.getUrl());
+      endpointExport.setInternetFacing(endpoint.getInternetFacing());
       exports.add(endpointExport);
     }
     return exports;
@@ -661,12 +621,10 @@ public class MapperService {
       if (StringUtils.isNotBlank(endpointExportImport.getUrl())) {
         endpoint.setUrl(endpointExportImport.getUrl().trim());
       }
-      // CSV import writes into the tenant the request selected, never the thread-local.
-      // main plumbs the TxCtx down to this method; lot B made the tenant a REQUIRED argument of
-      // createEndpoint, so a forgotten attribution is a compile error rather than a silent write
-      // into whatever the v1 thread-local held. Keep both: resolve from the request scope,
-      // attribute
-      // explicitly. tenantForWrite refuses an ambiguous multi-tenant scope with a 400.
+      endpoint.setInternetFacing(endpointExportImport.getInternetFacing());
+      // CSV import writes into the tenant the request selected: createEndpoint takes the tenant as
+      // a required argument, resolved from the request scope. tenantForWrite refuses an ambiguous
+      // multi-tenant scope with a 400.
       endpointService.createEndpoint(endpoint, writeScopeResolver.tenantForWrite(ctx, null));
     }
   }
@@ -688,7 +646,8 @@ public class MapperService {
           "isEol",
           "category",
           "subcategory",
-          "url"
+          "url",
+          "internetFacing"
         };
     strategy.setColumnMapping(columns);
     return strategy;

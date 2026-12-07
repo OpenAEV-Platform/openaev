@@ -3,15 +3,12 @@ package io.openaev.scheduler.jobs;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
-import io.openaev.config.ProductionActiveTables;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,8 +17,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 
 /**
  * The auto-close phase of {@code InjectsFinalizationJob} leaves a simulation owned by the chaining
@@ -30,31 +25,12 @@ import org.springframework.test.context.DynamicPropertySource;
  * workflows} is tenant-active, so the check runs inside the simulation's own tenant scope.
  *
  * <p>The production active tables are armed together with the chaining tables. The job runs on a
- * bare thread, as a Quartz worker does: no transaction, no session, no ambient tenant. Rows are
+ * bare thread, as a Quartz worker does: no transaction, no session, no tenant scope. Rows are
  * committed through JDBC in a tenant of their own and removed after each test.
  */
 @WithMockUser(isAdmin = true)
 @DisplayName("The auto-close leaves a running chained simulation to the chaining engine")
 class AutoCloseChainedSimulationScopeTest extends IntegrationTest {
-
-  @DynamicPropertySource
-  static void productionAndChainingActiveTables(DynamicPropertyRegistry registry) {
-    registry.add(
-        "openaev.tenant.active-tables",
-        () ->
-            Stream.concat(
-                    ProductionActiveTables.names().stream(),
-                    Stream.of(
-                        "workflows",
-                        "steps",
-                        "conditions",
-                        "scope_variables",
-                        "steps_delay_queue",
-                        "workflow_scope_rules",
-                        "workflow_states"))
-                .distinct()
-                .collect(Collectors.joining(",")));
-  }
 
   @Autowired private InjectsFinalizationJob injectsFinalizationJob;
   @Autowired private DataSource dataSource;

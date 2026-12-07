@@ -12,13 +12,13 @@ import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.annotation.Queryable;
 import io.openaev.database.audit.ModelBaseListener;
-import io.openaev.database.audit.TenantBaseListener;
 import io.openaev.database.converter.ContentConverter;
 import io.openaev.helper.*;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.persistence.*;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Table;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -33,7 +33,10 @@ import org.hibernate.annotations.*;
 @Setter
 @Entity
 @Table(name = "injects")
-@EntityListeners({ModelBaseListener.class, TenantBaseListener.class})
+@EntityListeners(ModelBaseListener.class)
+// injects is fully on v2 (statement inspector + can_access_tenant): every creator names the tenant
+// of the parent row it attaches the inject to, and a create path that names none fails on the
+// NOT NULL constraint of tenant_id.
 @Slf4j
 @Grantable(Grant.GRANT_RESOURCE_TYPE.ATOMIC_TESTING)
 public class Inject implements GrantableBase, Injection, TenantBase {
@@ -185,6 +188,20 @@ public class Inject implements GrantableBase, Injection, TenantBase {
   @Min(value = 0L, message = "The value must be positive")
   @Queryable(sortable = true)
   private Long dependsDuration;
+
+  // Per-inject execution threshold, in minutes: how long this inject, once sent, waits for its
+  // result before it is finalized in timeout. Null falls back to the injector contract's default,
+  // then to the platform setting inject_execution_threshold_minutes.
+  @Getter
+  @Column(name = "inject_execution_threshold_minutes")
+  @JsonProperty("inject_execution_threshold_minutes")
+  @Min(value = 1L, message = "The value must be between 1 and 1440")
+  @Max(value = 1440L, message = "The value must be between 1 and 1440")
+  @Schema(
+      description =
+          "Execution threshold of this inject in minutes (1 to 1440). Null uses the injector"
+              + " contract's default, then the platform setting")
+  private Integer executionThresholdMinutes;
 
   @ManyToOne(fetch = FetchType.EAGER)
   @JoinColumnsOrFormulas({
@@ -577,6 +594,22 @@ public class Inject implements GrantableBase, Injection, TenantBase {
     return Optional.ofNullable(this.injectorContract);
   }
 
+  /**
+   * The execution threshold in force for this inject, in minutes: its own override, else its
+   * injector contract's default, else the platform value.
+   *
+   * @param platformThresholdMinutes the platform setting inject_execution_threshold_minutes
+   */
+  @JsonIgnore
+  public int effectiveExecutionThresholdMinutes(int platformThresholdMinutes) {
+    if (this.executionThresholdMinutes != null) {
+      return this.executionThresholdMinutes;
+    }
+    return getInjectorContract()
+        .map(InjectorContract::getExecutionThresholdMinutes)
+        .orElse(platformThresholdMinutes);
+  }
+
   public Optional<InjectStatus> getStatus() {
     return ofNullable(this.status);
   }
@@ -664,7 +697,7 @@ public class Inject implements GrantableBase, Injection, TenantBase {
   @JsonProperty("inject_contract_domains")
   @Queryable(
       filterable = true,
-      paths = {"injectorContract.domains.id"},
+      path = "injectorContract.domains.id",
       dynamicValues = true,
       clazz = String[].class)
   private Set<Domain> getDomains() {

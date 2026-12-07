@@ -126,6 +126,8 @@ The API exposes two sets of endpoints:
 
 Most resource endpoints (Scenarios, Simulations, Assets, Teams) support both patterns. Accessing a Tenant you are not authorized for returns `403`. See [Multi-tenancy](../../administration/multi-tenancy.md).
 
+Ids named in a request body resolve in the Tenant of the object written. On an inject update, a new document id that is unknown or belongs to another Tenant answers `404` and the update is not applied; the documents already linked to the inject stay linked. On a Team, an organization of another Tenant is treated like an unknown id: the Team links none.
+
 ## Rate limiting
 
 Rate limiting is a preview feature, off by default. It runs only when `RATE_LIMITING` is listed in `openaev.enabled-dev-features`. When enabled, the default limits are:
@@ -296,7 +298,7 @@ PUT /api/assets/bulk
 ```
 
 - **Selection**: `asset_ids_to_process`, or `search_pagination_input` with `asset_ids_to_ignore`.
-- **Body**: `asset_category`, `asset_subcategory`, `asset_url`, `asset_criticality`, `asset_tags_to_add`. A field left out is unchanged; tags are added to the existing ones, never replaced. A category change with no subcategory clears a subcategory that no longer belongs to the new category.
+- **Body**: `asset_category`, `asset_subcategory`, `asset_url`, `asset_criticality`, `asset_internet_facing` (`true` or `false`), `asset_tags_to_add`. A field left out (or null) is unchanged; tags are added to the existing ones, never replaced. A category change with no subcategory clears a subcategory that no longer belongs to the new category.
 - **Errors**: `400` when nothing is to be updated, for a subcategory without a category, or for a subcategory outside its category; `404` when a tag id is unknown in the Tenant. Nothing is written on an error.
 - **Access**: the right to manage Assets.
 - **Example**, reclassify every Asset carrying a tag:

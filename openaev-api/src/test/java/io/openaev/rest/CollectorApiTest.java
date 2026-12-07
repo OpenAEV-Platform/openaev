@@ -16,8 +16,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.CollectorRepository;
 import io.openaev.rest.collector.form.CollectorCreateInput;
 import io.openaev.service.FileService;
@@ -342,6 +342,9 @@ public class CollectorApiTest extends IntegrationTest {
       Collector collector = getCollector("CS-collector");
       ConnectorInstancePersisted instance =
           getCollectorInstance(collector.getId(), collector.getName());
+      // A registered collector reads its instance through its relation, set at registration.
+      collector.setConnectorInstance(instance);
+      collectorRepository.save(collector);
       String response =
           mvc.perform(
                   get(tenantUri(TENANT_COLLECTOR_URI + "/" + collector.getId() + "/related-ids"))
@@ -404,6 +407,41 @@ public class CollectorApiTest extends IntegrationTest {
       assertThatJson(response).inPath("catalog_connector_id").isEqualTo(null);
       assertThatJson(response).inPath("connector_registered").isEqualTo(true);
     }
+
+    @Test
+    @DisplayName(
+        "Given collector deployed but not registered yet, should return its instance ID and catalog ID through the instance configuration")
+    void givenPendingCollector_shouldReturnInstanceAndCatalogIdNotRegistered() throws Exception {
+      String pendingCollectorId = "pending-collector-id";
+      ConnectorInstancePersisted instance =
+          getCollectorInstance(pendingCollectorId, "Pending Collector");
+      String response =
+          mvc.perform(
+                  get(tenantUri(TENANT_COLLECTOR_URI + "/" + pendingCollectorId + "/related-ids"))
+                      .with(csrf())
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .accept(MediaType.APPLICATION_JSON))
+              .andExpect(status().is2xxSuccessful())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+      assertThatJson(response).inPath("connector_instance_id").isEqualTo(instance.getId());
+      assertThatJson(response)
+          .inPath("catalog_connector_id")
+          .isEqualTo(instance.getCatalogConnector().getId());
+      assertThatJson(response).inPath("connector_registered").isEqualTo(false);
+    }
+
+    @Test
+    @DisplayName("Given unknown collector with no instance naming it, should return 404")
+    void givenUnknownCollector_shouldReturnNotFound() throws Exception {
+      mvc.perform(
+              get(tenantUri(TENANT_COLLECTOR_URI + "/unknown-collector-id/related-ids"))
+                  .with(csrf())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .accept(MediaType.APPLICATION_JSON))
+          .andExpect(status().isNotFound());
+    }
   }
 
   @Nested
@@ -440,10 +478,40 @@ public class CollectorApiTest extends IntegrationTest {
       assertThatJson(response).inPath("collector_period").isEqualTo(input.getPeriod());
 
       Optional<Collector> persisted =
-          collectorRepository.findByIdAndTenantId(input.getId(), TenantContext.getCurrentTenant());
+          collectorRepository.findByIdAndTenantId(input.getId(), Tenant.DEFAULT_TENANT_UUID);
       assertThat(persisted).isPresent();
       assertThat(persisted.get().isExternal()).isTrue();
       assertThat(persisted.get().getPeriod()).isEqualTo(input.getPeriod());
+    }
+
+    @Test
+    @DisplayName(
+        "Should link a collector deployed through the Integration Manager to its connector instance, and keep the link on re-registration")
+    void shouldLinkRegisteredCollectorToItsConnectorInstance() throws Exception {
+      String collectorId = "managed-collector-id";
+      ConnectorInstancePersisted instance = getCollectorInstance(collectorId, "Managed Collector");
+
+      CollectorCreateInput input = new CollectorCreateInput();
+      input.setId(collectorId);
+      input.setType("openaev_managed_type");
+      input.setName("Managed Collector");
+      input.setPeriod(60);
+
+      for (int registration = 0; registration < 2; registration++) {
+        mvc.perform(
+                multipart(tenantUri(TENANT_COLLECTOR_URI))
+                    .file(buildInputPart(input))
+                    .file(buildEmptyIconPart())
+                    .accept(MediaType.APPLICATION_JSON)
+                    .with(csrf()))
+            .andExpect(status().is2xxSuccessful());
+
+        Optional<Collector> persisted =
+            collectorRepository.findByIdAndTenantId(collectorId, Tenant.DEFAULT_TENANT_UUID);
+        assertThat(persisted).isPresent();
+        assertThat(persisted.get().getConnectorInstance()).isNotNull();
+        assertThat(persisted.get().getConnectorInstance().getId()).isEqualTo(instance.getId());
+      }
     }
 
     @Test
@@ -474,7 +542,7 @@ public class CollectorApiTest extends IntegrationTest {
       assertThatJson(response).inPath("collector_security_platform.asset_id").isEqualTo(sp.getId());
 
       Optional<Collector> persisted =
-          collectorRepository.findByIdAndTenantId(input.getId(), TenantContext.getCurrentTenant());
+          collectorRepository.findByIdAndTenantId(input.getId(), Tenant.DEFAULT_TENANT_UUID);
       assertThat(persisted).isPresent();
       assertThat(persisted.get().getSecurityPlatform()).isNotNull();
       assertThat(persisted.get().getSecurityPlatform().getId()).isEqualTo(sp.getId());
@@ -518,7 +586,7 @@ public class CollectorApiTest extends IntegrationTest {
       Collector existing = getCollector("reregister-type");
       Collector persisted =
           collectorRepository
-              .findByIdAndTenantId(existing.getId(), TenantContext.getCurrentTenant())
+              .findByIdAndTenantId(existing.getId(), Tenant.DEFAULT_TENANT_UUID)
               .orElseThrow();
       java.time.Instant originalUpdatedAt = persisted.getUpdatedAt();
 
@@ -538,7 +606,7 @@ public class CollectorApiTest extends IntegrationTest {
 
       Collector updated =
           collectorRepository
-              .findByIdAndTenantId(input.getId(), TenantContext.getCurrentTenant())
+              .findByIdAndTenantId(input.getId(), Tenant.DEFAULT_TENANT_UUID)
               .orElseThrow();
       assertThat(updated.isExternal()).isTrue();
       assertThat(updated.getUpdatedAt()).isAfterOrEqualTo(originalUpdatedAt);
@@ -570,7 +638,7 @@ public class CollectorApiTest extends IntegrationTest {
       assertThatJson(response).inPath("collector_security_platform").isEqualTo(null);
 
       Optional<Collector> persisted =
-          collectorRepository.findByIdAndTenantId(input.getId(), TenantContext.getCurrentTenant());
+          collectorRepository.findByIdAndTenantId(input.getId(), Tenant.DEFAULT_TENANT_UUID);
       assertThat(persisted).isPresent();
       assertThat(persisted.get().getSecurityPlatform()).isNull();
     }
@@ -606,7 +674,7 @@ public class CollectorApiTest extends IntegrationTest {
           .isEqualTo(List.of("DETECTION", "LOGGING"));
       Collector persisted =
           collectorRepository
-              .findByIdAndTenantId(input.getId(), TenantContext.getCurrentTenant())
+              .findByIdAndTenantId(input.getId(), Tenant.DEFAULT_TENANT_UUID)
               .orElseThrow();
       assertThat(persisted.getSupportedExpectationTypes())
           .containsExactly(
@@ -645,7 +713,7 @@ public class CollectorApiTest extends IntegrationTest {
       entityManager.clear();
       Collector persisted =
           collectorRepository
-              .findByIdAndTenantId(input.getId(), TenantContext.getCurrentTenant())
+              .findByIdAndTenantId(input.getId(), Tenant.DEFAULT_TENANT_UUID)
               .orElseThrow();
       assertThat(persisted.getSupportedExpectationTypes()).isNull();
       assertThat(persisted.supportsExpectationType(BaseInjectExpectation.EXPECTATION_TYPE.LOGGING))
@@ -660,11 +728,15 @@ public class CollectorApiTest extends IntegrationTest {
   @DisplayName("Collector image")
   class CollectorImage {
     @Test
+    @WithMockUser(
+        withCapabilities = {Capability.ACCESS_TENANT_SETTINGS},
+        autoJoinDefaultTenant = true)
     @DisplayName("Given existing collector image should return image by type")
     void given_existingCollectorImage_should_returnImageByType() throws Exception {
       // -- Arrange --
       String collectorType = "test-collector-type";
       fileService.uploadStream(
+          Tenant.DEFAULT_TENANT_UUID,
           FileService.COLLECTORS_IMAGES_BASE_PATH,
           collectorType + FileService.EXT_PNG,
           new java.io.ByteArrayInputStream(new byte[] {1, 2, 3}));
@@ -679,6 +751,7 @@ public class CollectorApiTest extends IntegrationTest {
       // -- Arrange --
       Collector collector = getCollector("test-collector-by-id");
       fileService.uploadStream(
+          collector.getTenantId(),
           FileService.COLLECTORS_IMAGES_BASE_PATH,
           collector.getType() + FileService.EXT_PNG,
           new java.io.ByteArrayInputStream(new byte[] {1, 2, 3}));
@@ -689,6 +762,9 @@ public class CollectorApiTest extends IntegrationTest {
     }
 
     @Test
+    @WithMockUser(
+        withCapabilities = {Capability.ACCESS_TENANT_SETTINGS},
+        autoJoinDefaultTenant = true)
     @DisplayName("Given missing collector image should return 404")
     void given_missingCollectorImage_should_return404() throws Exception {
       // -- Act / Assert --

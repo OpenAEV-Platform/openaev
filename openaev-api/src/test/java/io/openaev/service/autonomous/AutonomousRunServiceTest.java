@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
@@ -45,6 +46,7 @@ import io.openaev.database.repository.autonomous.AutonomousDirectiveRepository;
 import io.openaev.database.repository.autonomous.AutonomousRunRepository;
 import io.openaev.rest.exception.ChainingException;
 import io.openaev.rest.exercise.service.ExerciseService;
+import io.openaev.service.FaithfulCopyTransaction;
 import io.openaev.service.ScenarioToExerciseService;
 import io.openaev.service.chaining.WorkflowService;
 import io.openaev.service.scenario.ScenarioService;
@@ -93,6 +95,7 @@ class AutonomousRunServiceTest {
   @Mock private InjectExpectationRepository injectExpectationRepository;
   @Mock private ScenarioService scenarioService;
   @Mock private ScenarioToExerciseService scenarioToExerciseService;
+  @Mock private FaithfulCopyTransaction faithfulCopy;
   @Mock private XtmOneClient xtmOneClient;
   @Mock private OpenAEVConfig openAEVConfig;
   @Mock private TenantWriteScopeResolver writeScopeResolver;
@@ -104,16 +107,26 @@ class AutonomousRunServiceTest {
 
   private static final TxCtx TX = TxCtx.forTenant("tenant-1");
 
+  /** The user behind the current request: the launcher a run must stamp on its simulation. */
+  private final User operator = new User();
+
   @BeforeEach
   void stubTenantWriteScope() {
     lenient().when(writeScopeResolver.tenantForWrite(any(), any())).thenReturn("tenant-1");
+    lenient().when(scenarioService.scenarioTenantWithin(any(), any())).thenReturn("tenant-1");
     // resolveLaunchedBy() reads the live caller via SessionHelper.currentUser() - not every test
     // reaches it (only restart(), via stubRestartCollaborators()), so both stubs are lenient.
     DefaultOpenAEVPrincipal principal =
         new DefaultOpenAEVPrincipal("operator-1", List.of(), false, "en");
     SecurityContextHolder.getContext()
         .setAuthentication(new TestingAuthenticationToken(principal, null));
-    lenient().when(userRepository.findById("operator-1")).thenReturn(Optional.of(new User()));
+    operator.setId("operator-1");
+    lenient().when(userRepository.findById("operator-1")).thenReturn(Optional.of(operator));
+    // The faithful copy runs the copy it is given: its widening of the clearance is not under test.
+    lenient()
+        .when(faithfulCopy.execute(any(), any()))
+        .thenAnswer(
+            invocation -> ((FaithfulCopyTransaction.Copy<?>) invocation.getArgument(1)).run());
   }
 
   @AfterEach
@@ -566,7 +579,7 @@ class AutonomousRunServiceTest {
 
     service.enforceDeadline("run-1", "tenant-1");
 
-    verify(exerciseService).changeExerciseStatus(ExerciseStatus.CANCELED, "sim-1");
+    verify(exerciseService).changeExerciseStatus(TX, ExerciseStatus.CANCELED, "sim-1");
     verify(eventService)
         .appendTerminalStatusOnce(
             eq("run-1"), eq("tenant-1"), eq("sim-1"), eq("Run timed out"), anyString());
@@ -631,7 +644,7 @@ class AutonomousRunServiceTest {
     service.enforceLiveness("run-1", "tenant-1");
 
     // Torn down like an operator Stop, and the end is narrated once with the distinct stall title.
-    verify(exerciseService).changeExerciseStatus(ExerciseStatus.CANCELED, "sim-1");
+    verify(exerciseService).changeExerciseStatus(TX, ExerciseStatus.CANCELED, "sim-1");
     verify(eventService)
         .appendTerminalStatusOnce(
             eq("run-1"), eq("tenant-1"), eq("sim-1"), eq("Run stalled"), anyString());
@@ -756,7 +769,7 @@ class AutonomousRunServiceTest {
 
     service.enforceLiveness("run-1", "tenant-1");
 
-    verify(exerciseService, never()).changeExerciseStatus(any(), anyString());
+    verify(exerciseService, never()).changeExerciseStatus(any(TxCtx.class), any(), anyString());
     verify(eventService, never())
         .appendTerminalStatusOnce(anyString(), anyString(), anyString(), anyString(), anyString());
   }
@@ -785,6 +798,8 @@ class AutonomousRunServiceTest {
     when(scenarioToExerciseService.toExercise(
             eq(scenario), any(Instant.class), eq(true), any(User.class)))
         .thenReturn(freshSimulation);
+    // The simulation is read back by id once the copy is done.
+    when(exerciseService.exercise(TX, "sim-new")).thenReturn(freshSimulation);
     when(runRepository.save(any(AutonomousRun.class)))
         .thenAnswer(invocation -> invocation.getArgument(0));
   }
@@ -858,6 +873,93 @@ class AutonomousRunServiceTest {
         .startWorkflowByScenarioIdAndSimulation(eq("scenario-1"), any(), eq(true));
     assertThat(restarted.getStatus()).isEqualTo(AutonomousRunStatus.CREATED);
     assertThat(restarted.getSimulationId()).isEqualTo("sim-new");
+  }
+
+  @Test
+  @DisplayName(
+      "restart stamps the operator who triggers it as the launcher of the fresh simulation")
+  void given_restart_should_stampTheCallerAsLauncher() throws Exception {
+    // Arrange
+    AutonomousRun run = restartableRun(AutonomousRunStatus.COMPLETED);
+    when(runRepository.findByIdForUpdate("run-1")).thenReturn(Optional.of(run));
+    stubRestartCollaborators();
+
+    // Act
+    service.restart(TX, "run-1");
+
+    // Assert: the dispatch of every inject of the run is gated by this user's clearance
+    verify(scenarioToExerciseService)
+        .toExercise(any(Scenario.class), any(Instant.class), eq(true), same(operator));
+    // The copy keeps the targets the operator is not cleared for, as a scenario launch does
+    verify(faithfulCopy).execute(eq(TX), any());
+  }
+
+  @Test
+  @DisplayName(
+      "promote to a real run stamps the operator who triggers it as the launcher of the simulation")
+  void given_promoteToRealRun_should_stampTheCallerAsLauncher() throws Exception {
+    // Arrange
+    AutonomousRun run = restartableRun(AutonomousRunStatus.PLANNED);
+    run.setPlanMode(true);
+    when(runRepository.findByIdForUpdate("run-1")).thenReturn(Optional.of(run));
+    stubRestartCollaborators();
+
+    // Act
+    service.promoteToRealRun(TX, "run-1");
+
+    // Assert
+    verify(scenarioToExerciseService)
+        .toExercise(any(Scenario.class), any(Instant.class), eq(true), same(operator));
+    // The copy keeps the targets the operator is not cleared for, as a scenario launch does
+    verify(faithfulCopy).execute(eq(TX), any());
+  }
+
+  @Test
+  @DisplayName(
+      "creating a run from a scenario stamps the operator who triggers it as the launcher of the"
+          + " simulation")
+  void given_launchFromScenario_should_stampTheCallerAsLauncher() {
+    // Arrange
+    when(workflowService.isScenarioChaining("scenario-1")).thenReturn(true);
+    Scenario scenario = new Scenario();
+    scenario.setId("scenario-1");
+    scenario.setName("Ransomware kill chain");
+    scenario.setTenant(new Tenant("tenant-1"));
+    when(scenarioService.scenario(TX, "scenario-1")).thenReturn(scenario);
+    Exercise simulation = new Exercise();
+    simulation.setId("sim-new");
+    when(scenarioToExerciseService.toExercise(
+            eq(scenario), any(Instant.class), eq(true), any(User.class)))
+        .thenReturn(simulation);
+    when(exerciseService.exercise(TX, "sim-new")).thenReturn(simulation);
+    // save() assigns the generated id and the follow-up start reloads it by that id.
+    final AutonomousRun[] savedHolder = new AutonomousRun[1];
+    when(runRepository.save(any(AutonomousRun.class)))
+        .thenAnswer(
+            invocation -> {
+              AutonomousRun saved = invocation.getArgument(0);
+              if (saved.getId() == null) {
+                saved.setId("run-new");
+              }
+              savedHolder[0] = saved;
+              return saved;
+            });
+    when(runRepository.findById("run-new"))
+        .thenAnswer(invocation -> Optional.ofNullable(savedHolder[0]));
+    AutonomousRunCreateInput input = new AutonomousRunCreateInput();
+    input.setObjective("Prove a path to the domain controller");
+    // Explicit (empty) agent selection so the tenant-default settings lookup is never hit.
+    input.setAgentIds(List.of());
+    input.setAgentModes(Map.of());
+
+    // Act
+    service.launchFromScenario(TX, "scenario-1", input);
+
+    // Assert: the dispatch of every inject of the run is gated by this user's clearance
+    verify(scenarioToExerciseService)
+        .toExercise(any(Scenario.class), any(Instant.class), eq(true), same(operator));
+    // The copy keeps the targets the operator is not cleared for, as a scenario launch does
+    verify(faithfulCopy).execute(eq(TX), any());
   }
 
   @Test
@@ -1432,6 +1534,44 @@ class AutonomousRunServiceTest {
 
   @Test
   @DisplayName(
+      "planScenario narrows a multi-tenant request scope to the scenario's tenant before writing"
+          + " the scope rules, so the realign reads the workflow in its own tenant")
+  void given_multiTenantScope_should_narrowTransactionBeforeWritingScopeRules() {
+    // Arrange - the legacy route carries no X-Tenant-Ids: the scope is every tenant of the caller
+    TxCtx wide = TxCtx.forTenants(List.of("tenant-1", "tenant-2"));
+    when(workflowService.isScenarioChaining("scenario-1")).thenReturn(true);
+    Scenario scenario = new Scenario();
+    scenario.setId("scenario-1");
+    scenario.setName("Ransomware kill chain");
+    scenario.setTenant(new Tenant("tenant-1"));
+    when(scenarioService.scenario(wide, "scenario-1")).thenReturn(scenario);
+    final AutonomousRun[] savedHolder = new AutonomousRun[1];
+    when(runRepository.save(any(AutonomousRun.class)))
+        .thenAnswer(
+            invocation -> {
+              AutonomousRun r = invocation.getArgument(0);
+              r.setId("plan-run-wide");
+              savedHolder[0] = r;
+              return r;
+            });
+    when(runRepository.findById("plan-run-wide"))
+        .thenAnswer(invocation -> Optional.ofNullable(savedHolder[0]));
+    AutonomousRunCreateInput input = new AutonomousRunCreateInput();
+    input.setAgentIds(List.of());
+    input.setAgentModes(Map.of());
+    input.setScope(List.of(new AutonomousScopeTarget("ASSETS_GROUPS", "asset-group-1")));
+
+    // Act
+    service.planScenario(wide, "scenario-1", input);
+
+    // Assert
+    var order = inOrder(tenantTx, workflowService);
+    order.verify(tenantTx).setScopeOnCurrentTransaction(TxCtx.forTenant("tenant-1"));
+    order.verify(workflowService).writeScopeRules(eq("scenario-1"), isNull(), anyList());
+  }
+
+  @Test
+  @DisplayName(
       "supersedeSettledRunOnManualLaunch tears down a settled plan run (and its throwaway"
           + " simulation) so a normal launch reverts the scenario to its non-AI overview")
   void supersedeSettledRunOnManualLaunchTearsDownSettledPlanRun() {
@@ -1444,9 +1584,9 @@ class AutonomousRunServiceTest {
     prior.setSimulationId("plan-sim");
     when(runRepository.findByScenarioId("scenario-1")).thenReturn(Optional.of(prior));
 
-    service.supersedeSettledRunOnManualLaunch("scenario-1");
+    service.supersedeSettledRunOnManualLaunch(TX, "scenario-1");
 
-    verify(exerciseService).deleteById("plan-sim");
+    verify(exerciseService).deleteById(TX, "plan-sim");
     verify(directiveRepository).deleteByRunId("prior-run");
     verify(eventService).deleteByRun("prior-run");
     verify(runRepository).delete(prior);
@@ -1468,9 +1608,9 @@ class AutonomousRunServiceTest {
     prior.setSimulationId("live-sim");
     when(runRepository.findByScenarioId("scenario-1")).thenReturn(Optional.of(prior));
 
-    service.supersedeSettledRunOnManualLaunch("scenario-1");
+    service.supersedeSettledRunOnManualLaunch(TX, "scenario-1");
 
-    verify(exerciseService, never()).deleteById(anyString());
+    verify(exerciseService, never()).deleteById(any(TxCtx.class), anyString());
     verify(runRepository).delete(prior);
   }
 
@@ -1551,10 +1691,10 @@ class AutonomousRunServiceTest {
     prior.setStatus(AutonomousRunStatus.RUNNING);
     when(runRepository.findByScenarioId("scenario-1")).thenReturn(Optional.of(prior));
 
-    service.supersedeSettledRunOnManualLaunch("scenario-1");
+    service.supersedeSettledRunOnManualLaunch(TX, "scenario-1");
 
     verify(runRepository, never()).delete(any());
-    verify(exerciseService, never()).deleteById(anyString());
+    verify(exerciseService, never()).deleteById(any(TxCtx.class), anyString());
     verifyNoInteractions(xtmOneClient);
   }
 
@@ -1563,7 +1703,7 @@ class AutonomousRunServiceTest {
   void supersedeSettledRunOnManualLaunchNoOpWhenNoRun() {
     when(runRepository.findByScenarioId("scenario-1")).thenReturn(Optional.empty());
 
-    service.supersedeSettledRunOnManualLaunch("scenario-1");
+    service.supersedeSettledRunOnManualLaunch(TX, "scenario-1");
 
     verify(runRepository, never()).delete(any());
     verifyNoInteractions(xtmOneClient);

@@ -19,7 +19,7 @@ Always load:
 3. **Read `.github/instructions/security.instructions.md`** — RBAC, `@AccessControl`, tenant isolation rules
 
 Load conditionally based on the diff:
-- **`tenant_id`, `TenantContext`, `TenantBase`, `@Filter`** → read `.github/instructions/multi-tenancy.instructions.md`
+- **`tenant_id`, `TxCtx`, `TenantBase`, `@Filter`** → read `.github/instructions/multi-tenancy.instructions.md`
 
 Then:
 - **Follow `.claude/skills/review-security/SKILL.md`** step-by-step — run every command
@@ -46,14 +46,13 @@ Additional security-specific levels:
 In addition to **Shared Exceptions** in `AGENTS.md`:
 
 - `@PathVariable String tenantId` in `io.openaev.api` controllers → correct pattern, not a leak
-- `TenantContext.getCurrentTenant()` in legacy `io.openaev.rest` controllers → acceptable (legacy)
 
 ## Multi-Tenancy Checklist (Priority)
 
 Since multi-tenancy is actively being developed, pay special attention to:
 
 1. **New entities, native queries, unique constraints, API responses, caching**: [multi-tenancy › Critical Rules](../instructions/multi-tenancy.instructions.md#critical-rules)
-2. **Background jobs/async**: [multi-tenancy › Background Threads Carry Both Scopes](../instructions/multi-tenancy.instructions.md#background-threads-carry-both-scopes)
+2. **Background jobs/async**: [multi-tenancy › Background Threads Carry Their Transaction Scope](../instructions/multi-tenancy.instructions.md#background-threads-carry-their-transaction-scope)
 3. **Grant filtering**: Do services apply `applyGrantFilter()` consistently on search, list, and options endpoints?
 
 ## Output Format

@@ -107,6 +107,25 @@ try (Statement statement = context.getConnection().createStatement()) {
 EsIndexingUtils.requestReindexAtStartup(MODEL);
 ```
 
+### Step 4b — Pace a data migration on a growing table (if applicable)
+
+A migration that rewrites rows of a table that grows with use (`UPDATE`, `DELETE FROM`,
+`INSERT ... SELECT`, a column type change, `VACUUM FULL`, `CLUSTER`) follows ADR-023
+(`migration.instructions.md` rule 5): a physical walk in batches, one committed transaction per
+batch, and the WAL paced with `WalLagPacer` (`io.openaev.utils.migration`):
+
+```java
+WalLagPacer pacer = WalLagPacer.start(connection, "findings"); // once, before the first batch
+// per batch: write, commit, then
+pacer.await();                                                  // also after the last pass
+```
+
+Reference: `V6_20261120120000000__Backfill_expected_agent_count_on_closed_inject_statuses.java`.
+`DataMigrationWalPacingArchTest` fails the build otherwise. Class each table the migration rewrites
+in `data-migration-table-sizes.txt` (`growing` or `bounded`, with the reason). A migration that
+writes few rows of a growing table says so in a `bounded` line of
+`data-migration-wal-pacing-baseline.txt`; that file only shrinks.
+
 ### Step 5 — Verify
 
 ```bash

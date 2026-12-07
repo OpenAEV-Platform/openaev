@@ -2,9 +2,8 @@ package io.openaev.service.catalog.event;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.openaev.ProductionTablesIntegrationTest;
+import io.openaev.IntegrationTest;
 import io.openaev.architecture.CoversTenantIsolation;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Tenant;
@@ -13,7 +12,6 @@ import io.openaev.database.model.catalog.ContentType;
 import io.openaev.database.repository.ContentChangeRepository;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -24,7 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 @WithMockUser(isAdmin = true)
 @DisplayName("content_changes read isolation under a tenant scope")
-class ContentChangeIsolationTest extends ProductionTablesIntegrationTest {
+class ContentChangeIsolationTest extends IntegrationTest {
 
   @Autowired private ContentChangeRepository contentChangeRepository;
   @Autowired private TenantScopedTransaction tenantTx;
@@ -39,15 +37,9 @@ class ContentChangeIsolationTest extends ProductionTablesIntegrationTest {
     String tenantB = tenantHelper.createTenantWithCurrentUser("catalog-history-b").getId();
     historyIdA = contentChangeRepository.save(history(tenantA)).getId();
     contentChangeRepository.save(history(tenantB));
-    TenantContext.clearCurrentTenant();
     // Out of the persistence context, so the read issues the SELECT the scope rewrites.
     entityManager.flush();
     entityManager.clear();
-  }
-
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Test

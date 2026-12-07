@@ -21,6 +21,7 @@ import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TxCtx;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.audit.ModelBaseListener;
+import io.openaev.database.model.Organization;
 import io.openaev.database.model.Tag;
 import io.openaev.database.model.Team;
 import io.openaev.database.model.User;
@@ -145,8 +146,8 @@ public class PlayerService {
 
   public Page<PlayerOutput> playerPagination(
       @NotNull Set<String> scope, @NotNull SearchPaginationInput searchPaginationInput) {
-    // Read in the caller's resolved tenant scope, never the ambient default tenant: an empty scope
-    // (no membership resolved) returns an empty page (fail closed).
+    // Read in the caller's resolved tenant scope: an empty scope (no membership resolved) reads
+    // nothing.
     if (scope.isEmpty()) {
       return Page.empty(
           PageRequest.of(
@@ -243,7 +244,7 @@ public class PlayerService {
     BaseEvent.attributeRequestEventsTo(tenantId, User.class);
     Optional<User> user = userRepository.findByEmailIgnoreCase(input.getEmail());
     if (user.isPresent()) {
-      if (!requireUpdate(user.get(), input)) {
+      if (!requireUpdate(user.get(), input, tenantId)) {
         return forTenant(user.get(), tenantId);
       }
       User existingUser = user.get();
@@ -358,10 +359,9 @@ public class PlayerService {
   }
 
   /**
-   * The user as the response shows it: its organization is the one of the tenant the write went to,
-   * not of the ambient tenant, which is the default one when the request names another in {@code
-   * X-Tenant-Ids}. A copy, because the entity itself is the one the stream serializes afterwards
-   * for the consumers of every tenant.
+   * The user as the response shows it: its organization, capabilities and flags are the ones of the
+   * tenant the write went to. A copy, because the entity itself is the one the stream serializes
+   * afterwards for the consumers of every tenant.
    */
   private User forTenant(User user, String tenantId) {
     return UserMapper.toResponseView(user, tenantId);
@@ -380,7 +380,10 @@ public class PlayerService {
   }
 
   private boolean requireUpdate(
-      @NotNull final User userDatabase, @NotNull final PlayerInput input) {
+      @NotNull final User userDatabase,
+      @NotNull final PlayerInput input,
+      @NotNull final String tenantId) {
+    Organization organizationOfTenant = userDatabase.organizationOfTenant(tenantId);
 
     return !Objects.equals(userDatabase.getFirstname(), input.getFirstname())
         || !Objects.equals(userDatabase.getLastname(), input.getLastname())
@@ -392,7 +395,7 @@ public class PlayerService {
         || !Objects.equals(userDatabase.getPhone2(), input.getPhone2())
         || !Objects.equals(userDatabase.getPgpKey(), input.getPgpKey())
         || !Objects.equals(
-            userDatabase.getOrganization() == null ? null : userDatabase.getOrganization().getId(),
+            organizationOfTenant == null ? null : organizationOfTenant.getId(),
             input.getOrganizationId())
         || !userDatabase.getTeams().stream()
             .map(Team::getId)

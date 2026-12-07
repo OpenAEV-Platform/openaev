@@ -13,7 +13,6 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.hypersistence.utils.hibernate.type.array.StringArrayType;
 import io.hypersistence.utils.hibernate.type.basic.PostgreSQLHStoreType;
 import io.openaev.annotation.Queryable;
-import io.openaev.context.TenantContext;
 import io.openaev.database.audit.ModelBaseListener;
 import io.openaev.database.converter.ContentConverter;
 import io.openaev.database.model.author.Authored;
@@ -22,6 +21,8 @@ import io.openaev.database.model.payload.InjectorContractDeleteGuard;
 import io.openaev.helper.*;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.persistence.*;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
@@ -38,14 +39,12 @@ import org.hibernate.annotations.UpdateTimestamp;
 @Setter
 @Entity
 @Table(name = "injectors_contracts")
-// injectors_contracts and its link tables are fully on v2 (statement inspector +
-// can_access_tenant). The v1 @Filter and TenantBaseListener are gone and must not come back: the
-// filter's thread-local predicate ANDs with the inspector's and returns nothing off the
-// tenant-prefixed route, and the listener would silently re-attribute an unattributed write to the
-// default tenant instead of failing. Reads are scoped by the request scope, writes are attributed
-// explicitly (TenantWriteScopeResolver, or the owning row's tenant for a dependent write).
+// injectors_contracts and its link tables are scoped by the statement inspector
+// (can_access_tenant) from the request scope. An unattributed write fails on the NOT NULL column;
+// writes are attributed explicitly (TenantWriteScopeResolver, or the owning row's tenant for a
+// dependent write).
 @EntityListeners({ModelBaseListener.class, InjectorContractDeleteGuard.class})
-public class InjectorContract implements TenantBase, CompositeIdResolvableI, Authored {
+public class InjectorContract implements TenantBase, CompositeIdResolvableI, Authored, Cloneable {
 
   public static final String ID_FIELD_NAME = "id";
   public static final String COMPOSITE_ID_FIELD_NAME = "compositeId";
@@ -130,6 +129,18 @@ public class InjectorContract implements TenantBase, CompositeIdResolvableI, Aut
   public boolean getNeedsExecutorEffective() {
     return Boolean.TRUE.equals(needsExecutor);
   }
+
+  // Default execution threshold, in minutes, of the injects of this contract. An inject's own
+  // inject_execution_threshold_minutes wins; null falls back to the platform setting.
+  @Column(name = "injector_contract_execution_threshold_minutes")
+  @JsonProperty("injector_contract_execution_threshold_minutes")
+  @Min(value = 1L, message = "The value must be between 1 and 1440")
+  @Max(value = 1440L, message = "The value must be between 1 and 1440")
+  @Schema(
+      description =
+          "Default execution threshold in minutes (1 to 1440) of the injects of this contract."
+              + " Null uses the platform setting")
+  private Integer executionThresholdMinutes;
 
   @Type(StringArrayType.class)
   @Enumerated(EnumType.STRING)
@@ -398,7 +409,7 @@ public class InjectorContract implements TenantBase, CompositeIdResolvableI, Aut
       },
       inverseJoinColumns = @JoinColumn(name = "domain_id"))
   @JsonProperty("injector_contract_domains")
-  @Queryable(filterable = true, dynamicValues = true, paths = "domains.id")
+  @Queryable(filterable = true, dynamicValues = true, path = "domains.id")
   @JsonSerialize(using = MultiIdSetSerializer.class)
   @JsonDeserialize(contentUsing = MonoIdDeserializerHelper.class)
   private Set<Domain> domains = new HashSet<>();
@@ -504,6 +515,70 @@ public class InjectorContract implements TenantBase, CompositeIdResolvableI, Aut
     return first != null ? first.getType() : null;
   }
 
+  /**
+   * Text search only (#9876): the free-text search also matches the name of a linked attack pattern
+   * ("Credentials from Web Browsers"), not only its external id ("T1555.003") declared on {@link
+   * #attackPatterns}. Kept off the field so the attack pattern filter keeps matching the external
+   * id alone. Neither filterable nor sortable; the search query groups by contract and counts
+   * distinct contracts, so several matching attack patterns never duplicate a row.
+   */
+  @JsonIgnore
+  @Queryable(searchable = true, path = "attackPatterns.name")
+  public List<String> getAttackPatternNames() {
+    return getAttackPatterns().stream()
+        .filter(Objects::nonNull)
+        .map(AttackPattern::getName)
+        .filter(Objects::nonNull)
+        .toList();
+  }
+
+  /**
+   * Text search only (#9905): the free-text search also matches the name of the parent technique of
+   * a linked attack pattern, so "Boot or Logon Autostart Execution" (T1547) finds a contract linked
+   * only to T1547.001, as the external id "T1547" already does. Kept off {@link #attackPatterns} so
+   * the attack pattern filter keeps matching the directly linked patterns alone. Neither filterable
+   * nor sortable; the search query groups by contract, so a contract linked to both a parent and
+   * its child is returned once.
+   */
+  @JsonIgnore
+  @Queryable(searchable = true, path = "attackPatterns.parent.name")
+  public List<String> getAttackPatternParentNames() {
+    return getAttackPatterns().stream()
+        .filter(Objects::nonNull)
+        .map(AttackPattern::getParent)
+        .filter(Objects::nonNull)
+        .map(AttackPattern::getName)
+        .filter(Objects::nonNull)
+        .distinct()
+        .toList();
+  }
+
+  /**
+   * Text search only (#9905): the free-text search also matches the external id of the parent
+   * technique of a linked attack pattern, so a parent id finds its sub-techniques' contracts
+   * without relying on the id format ("T1547" being a prefix of "T1547.001"). Same scope as {@link
+   * #getAttackPatternParentNames()}: neither filterable nor sortable.
+   */
+  @JsonIgnore
+  @Queryable(searchable = true, path = "attackPatterns.parent.externalId")
+  public List<String> getAttackPatternParentExternalIds() {
+    return getAttackPatterns().stream()
+        .filter(Objects::nonNull)
+        .map(AttackPattern::getParent)
+        .filter(Objects::nonNull)
+        .map(AttackPattern::getExternalId)
+        .filter(Objects::nonNull)
+        .distinct()
+        .toList();
+  }
+
+  /** Text search only (#9876): the free-text search also matches the payload description. */
+  @JsonIgnore
+  @Queryable(searchable = true, path = "payload.description")
+  public String getPayloadDescription() {
+    return ofNullable(getPayload()).map(Payload::getDescription).orElse(null);
+  }
+
   @JsonIgnore
   @JsonProperty("injector_contract_kill_chain_phases")
   @Queryable(filterable = true, dynamicValues = true, path = "attackPatterns.killChainPhases.id")
@@ -588,10 +663,9 @@ public class InjectorContract implements TenantBase, CompositeIdResolvableI, Aut
 
   @Override
   public Object resolveCompositeId(String rawId, DeserializationContext ctxt) {
-    String tenantId = TenantContext.getCurrentTenant();
     InjectorContractId compositeId = new InjectorContractId();
     compositeId.setId(rawId);
-    compositeId.setTenantId(tenantId);
+    compositeId.setTenantId(CompositeIdResolvableI.namedTenant(ctxt, InjectorContract.class));
     return compositeId;
   }
 
@@ -623,6 +697,10 @@ public class InjectorContract implements TenantBase, CompositeIdResolvableI, Aut
   public static final String CONTRACT_ELEMENT_CONTENT_KEY_TARGETED_ASSET_SEPARATOR =
       "targeted-asset-separator";
 
+  public static final String CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS_TYPE = "expectation_type";
+  public static final String CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS_EXPIRATION_TIME =
+      "expectation_expiration_time";
+
   public static final String CONTRACT_ELEMENT_CONTENT_TYPE_ASSET = "asset";
   public static final String CONTRACT_ELEMENT_CONTENT_TYPE_ASSET_GROUP = "asset-group";
   public static final String CONTRACT_ELEMENT_CONTENT_TYPE_TEAM = "team";
@@ -635,4 +713,15 @@ public class InjectorContract implements TenantBase, CompositeIdResolvableI, Aut
           CONTRACT_ELEMENT_CONTENT_KEY_ARTICLES,
           CONTRACT_ELEMENT_CONTENT_KEY_CHALLENGES,
           CONTRACT_ELEMENT_CONTENT_KEY_ATTACHMENTS);
+
+  @Override
+  public InjectorContract clone() {
+    try {
+      InjectorContract clone = (InjectorContract) super.clone();
+      // TODO: copy mutable state here, so the clone can't change the internals of the original
+      return clone;
+    } catch (CloneNotSupportedException e) {
+      throw new AssertionError();
+    }
+  }
 }

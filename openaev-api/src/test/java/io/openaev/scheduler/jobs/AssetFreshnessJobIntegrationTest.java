@@ -4,7 +4,6 @@ import static io.openaev.database.model.Tenant.DEFAULT_TENANT_UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.audit.BaseEvent;
@@ -70,7 +69,6 @@ class AssetFreshnessJobIntegrationTest extends IntegrationTest {
 
   @AfterEach
   void cleanup() {
-    TenantContext.clearCurrentTenant();
     seededAssets.forEach(id -> jdbc.update("DELETE FROM assets WHERE asset_id = ?", id));
     seededAssets.clear();
     clearSetting(DEFAULT_TENANT_UUID);

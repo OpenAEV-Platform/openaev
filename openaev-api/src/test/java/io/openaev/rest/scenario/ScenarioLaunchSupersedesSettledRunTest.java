@@ -8,8 +8,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.autonomous.AutonomousRun;
@@ -50,7 +49,7 @@ import org.springframework.transaction.annotation.Transactional;
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Transactional
 @DisplayName("A manual launch supersedes the scenario's settled autonomous run in its own tenant")
-class ScenarioLaunchSupersedesSettledRunTest extends ProductionTablesIntegrationTest {
+class ScenarioLaunchSupersedesSettledRunTest extends IntegrationTest {
 
   @Autowired private MockMvc mvc;
   @Autowired private ScenarioComposer scenarioComposer;
@@ -104,17 +103,7 @@ class ScenarioLaunchSupersedesSettledRunTest extends ProductionTablesIntegration
     tenantHelper.attachCurrentUserToTenant(other.getId());
   }
 
-  /**
-   * The request thread of the non-prefixed route carries no ambient tenant, while the fixtures
-   * leave one on the test thread: give the test thread the request's state before the call.
-   */
-  private static void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
-  }
-
   private void launch(String scenarioId) throws Exception {
-    clearAmbientTenant();
     mvc.perform(post(SCENARIO_URI + "/" + scenarioId + "/exercise/running").with(csrf()))
         .andExpect(status().isOk());
   }
@@ -136,7 +125,6 @@ class ScenarioLaunchSupersedesSettledRunTest extends ProductionTablesIntegration
       // Arrange
       joinOtherTenantOnly();
       ChainedScenarioWithSettledRun rows = chainedScenarioWithASettledRun();
-      clearAmbientTenant();
 
       // Act & Assert
       mvc.perform(

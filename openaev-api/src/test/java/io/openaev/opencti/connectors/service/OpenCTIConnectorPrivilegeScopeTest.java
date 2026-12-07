@@ -67,7 +67,6 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
  */
 @TestPropertySource(
     properties = {
-      "openaev.tenant.active-tables=marking_definitions",
       "openaev.xtm.opencti."
           + OpenCTIConnectorPrivilegeScopeTest.CONNECTOR_TENANT_ID
           + ".enable=true",
@@ -176,7 +175,7 @@ class OpenCTIConnectorPrivilegeScopeTest extends IntegrationTest {
   }
 
   private String connectorEmail() {
-    return OPENCTI_CONNECTOR.emailPattern().formatted(connectorUnderTest().getId());
+    return OPENCTI_CONNECTOR.emailFor(connectorUnderTest().getId());
   }
 
   private ConnectorBase connectorUnderTest() {

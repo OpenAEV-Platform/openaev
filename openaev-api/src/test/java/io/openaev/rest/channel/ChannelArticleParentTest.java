@@ -54,7 +54,7 @@ class ChannelArticleParentTest extends IntegrationTest {
   }
 
   /**
-   * The tenant-prefixed route, the one the web app calls: the fixtures stamp the ambient tenant.
+   * The tenant-prefixed route, the one the web app calls: the fixtures stamp the default tenant.
    */
   private String simulationArticleUri(String simulationId, String articleId) {
     return tenantUri(TENANT_EXERCISE_URI + "/" + simulationId + "/articles/" + articleId);

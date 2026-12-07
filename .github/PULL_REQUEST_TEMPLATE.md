@@ -54,9 +54,10 @@ new commit is redeployed; untick it to stop. The deployment panel shows the
 state of the latest commit: while it is being deployed, the previous one stays
 live. Only users with write access can deploy: a box
 ticked by anyone else, or a commit pushed by anyone else, unticks it again.
-Fork PRs cannot be deployed: a maintainer pushes the branch to this repository
-and deploys from a PR on it. Keep the trailing marker comment on the checkbox
-line.
+Fork PRs cannot be deployed, and the box does nothing on them: a maintainer
+pushes the branch to this repository and deploys from a PR on it. While a PR
+has a merge conflict, the box does nothing either: solve the conflict, or
+comment `/deploy`. Keep the trailing marker comment on the checkbox line.
 -->
 
 - [ ] 🚀 Deploy this branch to a staging environment <!-- feature-deploy -->

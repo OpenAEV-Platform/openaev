@@ -6,11 +6,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import FindingCard from '../../../../../admin/components/findings/components/FindingCard';
 import { aFinding, renderInApp } from '../findingTestUtils';
 
-const anAsset = (id: string) => ({
-  asset_id: id,
-  asset_name: `Host ${id}`,
-});
-
 describe('FindingCard', () => {
   afterEach(cleanup);
 
@@ -26,21 +21,19 @@ describe('FindingCard', () => {
     expect(screen.getByText(/2026/)).toBeInTheDocument();
   });
 
-  it('should count the impacted assets', () => {
+  it.each([
+    ['its asset', {
+      asset_id: 'asset-1',
+      asset_name: 'Host A',
+    }, 'Host A'],
+    ['a dash when it is on no asset', undefined, '-'],
+  ])('should show %s', (_, asset, expected) => {
     // Arrange + Act
-    renderInApp(<FindingCard finding={aFinding({ finding_assets: [anAsset('1'), anAsset('2'), anAsset('3')] })} />);
+    renderInApp(<FindingCard finding={aFinding({ finding_asset: asset })} />);
 
     // Assert
-    expect(screen.getByText('Impacted assets')).toBeInTheDocument();
-    expect(screen.getByText('3')).toBeInTheDocument();
-  });
-
-  it('should count 0 impacted assets when the finding has none', () => {
-    // Arrange + Act
-    renderInApp(<FindingCard finding={aFinding({ finding_assets: undefined as never })} />);
-
-    // Assert
-    expect(screen.getByText('0')).toBeInTheDocument();
+    expect(screen.getByText('Asset:')).toBeInTheDocument();
+    expect(screen.getByText(expected)).toBeInTheDocument();
   });
 
   it('should fall back to the raw type of a finding whose type has no label', () => {

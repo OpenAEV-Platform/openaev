@@ -26,8 +26,7 @@ import org.hibernate.annotations.Type;
 /**
  * Fully on v2 tenant isolation (TenantStatementInspector + can_access_tenant). No Hibernate filter
  * is declared on this entity and none may be added ({@code TenantFilterRemovedArchTest}). No
- * listener stamps the tenant from {@code TenantContext} (not the source of truth for activated
- * tables): write attribution is explicit via {@code TenantWriteScopeResolver}.
+ * listener stamps the tenant: write attribution is explicit via {@code TenantWriteScopeResolver}.
  */
 @Getter
 @Setter
@@ -107,6 +106,16 @@ public class Collector extends BaseConnectorEntity implements TenantIdBase, Audi
   @JsonProperty("collector_security_platform")
   @AuditStateIgnore
   private SecurityPlatform securityPlatform;
+
+  /**
+   * The connector instance the Integration Manager deployed this collector from, set when the
+   * collector registers. Null for a collector not deployed through the Integration Manager.
+   */
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "collector_connector_instance")
+  @JsonIgnore
+  @AuditStateIgnore
+  private ConnectorInstancePersisted connectorInstance;
 
   /**
    * Expectation types the collector declared it answers, replaced at every registration. Null when

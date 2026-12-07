@@ -16,7 +16,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 
 /**
  * {@code CollectorService#ensureCollectorTypeExists} must dedupe against the tenant it is about to
@@ -36,13 +35,12 @@ import org.springframework.test.context.TestPropertySource;
  *
  * <p>The dedup must also FIND the write tenant's own row when it is there. A lookup that misses it
  * concludes the type is absent and re-inserts it, which violates {@code
- * collector_types_name_tenant_unique}. That was the shape behind the repeated unique-violation
- * errors the shadow runs reported while this table was read through the name-only lookup.
+ * collector_types_name_tenant_unique}. A lookup by name alone, across several tenants, has that
+ * shape.
  *
  * <p>Deliberately NOT {@code @Transactional}: {@link TenantScopedTransaction#execute} refuses to
  * open inside an active transaction. Seed and clean through auto-committed JDBC.
  */
-@TestPropertySource(properties = "openaev.tenant.active-tables=collector_types")
 @DisplayName("CollectorService.ensureCollectorTypeExists: dedup must target the write tenant")
 class CollectorServiceMultiTenantScopeTest extends IntegrationTest {
 

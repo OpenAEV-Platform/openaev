@@ -22,7 +22,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalActionCreateInput;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Domain;
 import io.openaev.database.model.Grant;
 import io.openaev.database.model.Group;
@@ -126,7 +125,7 @@ class ThreatArsenalImportFormatScopeTest extends IntegrationTest {
   @BeforeEach
   void beforeEach() {
     builtinConnectorRegistration.register(
-        openaevInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        openaevInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     domainComposer.reset();
     injectorContractComposer.reset();
     if (testUserHolder.isSet()) {
@@ -322,11 +321,11 @@ class ThreatArsenalImportFormatScopeTest extends IntegrationTest {
             null,
             contract -> {
               contract.setId(UUID.randomUUID().toString());
-              contract.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+              contract.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
               return contract;
             },
             " (Import)",
-            TenantContext.getCurrentTenant(),
+            Tenant.DEFAULT_TENANT_UUID,
             types)
         .persistedData();
   }
@@ -565,7 +564,7 @@ class ThreatArsenalImportFormatScopeTest extends IntegrationTest {
     // Arrange: an existing grant, referenced from the payload by id only
     Group group = new Group();
     group.setName("scope-test-existing-group-" + UUID.randomUUID());
-    group.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+    group.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     group = groupRepository.save(group);
     Grant existing =
         grantRepository.save(
@@ -760,7 +759,7 @@ class ThreatArsenalImportFormatScopeTest extends IntegrationTest {
                 new ResourceObject(root.id(), "tags", root.attributes(), root.relationships()),
                 included),
             extras);
-    String tenant = TenantContext.getCurrentTenant();
+    String tenant = Tenant.DEFAULT_TENANT_UUID;
     uploadedObjects.add(new String[] {tenant, target});
 
     // Act: the root (tags) is not a valid root for the contract import

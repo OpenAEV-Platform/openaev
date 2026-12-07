@@ -19,9 +19,8 @@ import lombok.Setter;
 import org.hibernate.annotations.UuidGenerator;
 
 /**
- * Fully activated on multi-tenancy v2: reads are scoped by {@code TenantStatementInspector} and
- * writes are attributed explicitly by {@code TenantWriteScopeResolver} in the API/service layer, so
- * the v1 Hibernate filter and {@code TenantBaseListener} must not come back.
+ * Reads are scoped by {@code TenantStatementInspector} and writes are attributed explicitly by
+ * {@code TenantWriteScopeResolver} in the API/service layer.
  */
 @Setter
 @Getter

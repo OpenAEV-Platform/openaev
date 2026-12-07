@@ -38,22 +38,16 @@ public class AssetGroup implements TenantBase {
 
   // asset_groups is on multi-tenancy v2 (#6435).
   //
-  // The v1 @Filter is GONE and must not come back: reads are scoped by TenantStatementInspector
-  // from app.current_tenants, and re-adding the filter would AND a thread-local predicate onto the
-  // rewritten one, silently emptying every result reached without TenantContext, the header route
-  // first.
+  // No Hibernate @Filter is declared: reads are scoped by TenantStatementInspector from
+  // app.current_tenants, and a filter would add a second tenant predicate to the rewritten query.
   //
-  // TenantBaseListener is REMOVED, as the activate-tenant-table runbook requires at go-live. It
-  // stamped tenant_id from the v1 thread-local on every insert, which is the wrong tenant as often
-  // as the right one on a background or provisioning path, and it made an unattributed write look
-  // successful instead of failing. Every create path now resolves the tenant explicitly:
+  // No entity listener stamps the tenant: an unattributed write is a NOT NULL violation on
+  // asset_groups.tenant_id. Every create path resolves the tenant explicitly:
   // AssetGroupService.createAssetGroup takes it as a required parameter, HTTP callers get it from
   // TenantWriteScopeResolver, and background callers pass the tenant their own scope was opened
   // for.
   //
-  // AssetGroupFixture stamps the tenant itself, the way SecurityCoverageFixture already did, which
-  // is what makes the removal a small diff rather than a rewrite of every call site. Eight of the
-  // nineteen active tables still carry a listener; removing those is tracked in #7844.
+  // AssetGroupFixture stamps the tenant itself, the way SecurityCoverageFixture does.
 
   @Id
   @ControlledUuidGeneration

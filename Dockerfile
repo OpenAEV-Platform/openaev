@@ -1,4 +1,5 @@
-# Set by BuildKit to the target platform's architecture (amd64, arm64); selects the tini stage.
+# Set by BuildKit to the target platform's architecture (amd64, arm64); selects the tini and
+# runtime base stages.
 ARG TARGETARCH
 
 # tini comes from its release as a static binary, checksum-pinned, so the app stage takes it
@@ -13,7 +14,7 @@ ADD --checksum=sha256:eae1d3aa50c48fb23b8cbdf4e369d0910dfc538566bfd09df89a774aa8
 
 FROM tini-${TARGETARCH} AS tini
 
-FROM node:24.22.3-alpine3.24 AS front-builder
+FROM node:24.23.0-alpine3.24 AS front-builder
 
 WORKDIR /opt/openaev-build/openaev-front
 COPY openaev-front/packages ./packages
@@ -24,7 +25,7 @@ RUN yarn install
 COPY openaev-front /opt/openaev-build/openaev-front
 RUN yarn build
 
-FROM maven:3.10.0-eclipse-temurin-21-noble AS api-builder
+FROM maven:3.10.2-eclipse-temurin-21-noble AS api-builder
 
 WORKDIR /opt/openaev-build/openaev
 COPY openaev-build-services ./openaev-build-services
@@ -41,7 +42,13 @@ COPY pom.xml ./pom.xml
 COPY --from=front-builder /opt/openaev-build/openaev-front/builder/prod/build ./openaev-front/builder/prod/build
 RUN mvn install -DskipTests -Pdev
 
-FROM eclipse-temurin:21.0.13_9-jre-noble AS app
+# Runtime base per architecture: eclipse-temurin 21.0.13.1_2-jre-noble has no arm64 image yet
+# (adoptium/containers#1146), so arm64 stays on 21.0.13_9 meanwhile.
+# TODO: once the arm64 image of 21.0.13.1_2 is published, go back to a single FROM for app.
+FROM eclipse-temurin:21.0.13.1_2-jre-noble@sha256:897ec01ae1350622de0d5393a48a4ffffee8fe1609f248f4389578b919eaf9f5 AS app-base-amd64
+FROM eclipse-temurin:21.0.13_9-jre-noble@sha256:b4f9d2a0bc273417cf5219b7b832bbf0493ed500b7b57d5001d9f83374659060 AS app-base-arm64
+
+FROM app-base-${TARGETARCH} AS app
 
 # Fixed world-readable browser path so any runtime UID finds the Chromium bundle (reporting)
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
@@ -114,6 +121,11 @@ RUN set -eu; \
     rm -f /usr/local/sbin/apt-fallback-mirror; \
     rm -rf /var/lib/apt/lists/*; \
     chmod -R a+rX /ms-playwright
+# The renderer uses only the Chromium installed above. Without this, Playwright.create() runs
+# Playwright's bare "install" at the first report, which downloads every browser (Firefox and
+# WebKit included) and fails the render on a platform without Internet access. Set after the
+# install step on purpose: the image must never be built without its Chromium.
+ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 
 # Set by CI to the built commit, exposed in the platform settings
 ARG OPENAEV_COMMIT

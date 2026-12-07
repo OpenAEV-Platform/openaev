@@ -7,7 +7,6 @@ import com.microsoft.playwright.TimeoutError;
 import com.microsoft.playwright.options.Margin;
 import com.microsoft.playwright.options.Media;
 import com.microsoft.playwright.options.WaitUntilState;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Document;
 import io.openaev.database.model.Reporting;
 import io.openaev.database.model.ReportingFormat;
@@ -194,8 +193,9 @@ public class PlaywrightReportingRenderer implements ReportingRenderer {
 
   @Override
   public void render(final ReportingGeneration generation, final User actingUser) {
-    // Everything request-scoped is captured HERE, on the caller thread, while the surrounding
-    // transaction is still open: tenant id (ThreadLocal) and the acting user's API token.
+    // Everything the render thread needs is captured HERE, on the caller thread, while the
+    // surrounding transaction is open: the generation's tenant id and the acting user's API
+    // token.
     String tokenValue =
         actingUser == null
             ? null
@@ -247,12 +247,7 @@ public class PlaywrightReportingRenderer implements ReportingRenderer {
   /**
    * Builds the immutable snapshot the background render thread works from. The tenant is read from
    * the generation itself (a {@link io.openaev.database.model.TenantBase} whose {@code tenant_id}
-   * is non-nullable), not from the ambient {@link TenantContext} of the request thread. Today the
-   * two coincide: {@code reporting_generations} is still a v1 table and its persistence listener
-   * stamps the row from that same ambient tenant. Once {@code reporting_generations} activates, the
-   * row carries the tenant resolved for the write while the ambient tenant of the header route
-   * ({@code X-Tenant-Ids}) stays the default one, and the row is the source that keeps the report
-   * in the right tenant.
+   * is non-nullable): the render thread reads and writes in that tenant alone.
    */
   // Package-private so a test can assert the job carries the generation's own tenant.
   RenderJob toRenderJob(final ReportingGeneration generation, final String tokenValue) {
@@ -271,18 +266,12 @@ public class PlaywrightReportingRenderer implements ReportingRenderer {
       this.renderExecutor.submit(() -> execute(job));
     } catch (Exception e) {
       log.error("Could not dispatch render of generation {}", job.generationId(), e);
-      TenantContext.setCurrentTenant(job.tenantId());
-      try {
-        completeWithError(job, "Could not dispatch the render: " + e.getMessage());
-      } finally {
-        TenantContext.clearCurrentTenant();
-      }
+      completeWithError(job, "Could not dispatch the render: " + e.getMessage());
     }
   }
 
   /** Full render lifecycle, executed on a dedicated render thread. */
   private void execute(final RenderJob job) {
-    TenantContext.setCurrentTenant(job.tenantId());
     try {
       markRunning(job);
       CapturedOutput output = capture(job);
@@ -297,8 +286,6 @@ public class PlaywrightReportingRenderer implements ReportingRenderer {
     } catch (Exception e) {
       log.error("Render of generation {} failed", job.generationId(), e);
       completeWithError(job, e.getMessage() != null ? e.getMessage() : e.getClass().getName());
-    } finally {
-      TenantContext.clearCurrentTenant();
     }
   }
 
@@ -443,9 +430,9 @@ public class PlaywrightReportingRenderer implements ReportingRenderer {
    * Base URL the headless browser uses to reach the platform itself. Defaults to loopback
    * (http(s)://localhost:{server.port}{context-path}) so the render never depends on external DNS,
    * reverse proxies or TLS termination; openaev.reporting.render-base-url overrides it for setups
-   * where loopback does not serve the SPA.
+   * where loopback does not serve the SPA. Package-private so a test can pin the tenant segment.
    */
-  private String buildRenderUrl(final RenderJob job) {
+  String buildRenderUrl(final RenderJob job) {
     String base;
     if (this.renderBaseUrl != null && !this.renderBaseUrl.isBlank()) {
       base = this.renderBaseUrl.trim();
@@ -469,9 +456,8 @@ public class PlaywrightReportingRenderer implements ReportingRenderer {
     return base + tenantSegment + "/reporting/" + job.reportingId() + "/render?format=" + format;
   }
 
-  // Package-private so the attribution can be pinned on the real stack with the ambient tenant set
-  // to a different tenant than the job's, proving the row and object follow the job's tenant rather
-  // than the render thread's ambient context (the TenantBaseListener removed at documents go-live).
+  // Package-private so a test can pin that the row and the stored object take the job's tenant,
+  // which comes from the generation row.
   Document storeDocument(final RenderJob job, final CapturedOutput output) throws Exception {
     String fileName =
         "report_"
@@ -486,8 +472,7 @@ public class PlaywrightReportingRenderer implements ReportingRenderer {
     String tenantId = job.tenantId();
     // Attribute the row and store the object under the generation's tenant, captured on the request
     // thread before dispatch. A persisted generation always carries a tenant
-    // (reporting_generations.tenant_id is non-nullable), so this is never null and the report never
-    // depends on the ambient TenantContext of the render thread.
+    // (reporting_generations.tenant_id is non-nullable), so this is never null.
     this.fileService.uploadFile(
         tenantId,
         target,
@@ -500,10 +485,7 @@ public class PlaywrightReportingRenderer implements ReportingRenderer {
     document.describeFile(fingerprint);
     document.setType(output.contentType());
     document.setDescription("Generated report of reporting template: " + job.reportingName());
-    // documents is v2-active: the write goes through the statement inspector, which TenantContext
-    // does not scope. Persist it under the captured job tenant through the primitive
-    // (TxCtx.forTenant), not the render thread's ambient v1 scope. The ReportingGeneration
-    // reads/saves around this stay under that v1 scope while reporting_generations is v1.
+    // Persisted in a transaction scoped to the job's tenant: the render thread has no scope.
     return this.tenantScopedJobRunner.supplyInTenant(
         tenantId, () -> this.documentService.save(document));
   }

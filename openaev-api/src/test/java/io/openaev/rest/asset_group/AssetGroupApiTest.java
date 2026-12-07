@@ -64,10 +64,6 @@ class AssetGroupApiTest extends IntegrationTest {
         tenantIsolationHelper
             .createTenantWithCurrentUser("ag-api-" + java.util.UUID.randomUUID())
             .getId();
-    // Everything this test creates must land in the SAME tenant it then writes the asset group
-    // into. Without this, a tag saved under the ambient tenant is invisible to a create scoped to
-    // writeTenantId (Tag is still a v1 @Filter entity) and the asset group comes back with no tags.
-    tenantIsolationHelper.switchToTenant(writeTenantId, entityManager);
   }
 
   private static final String ASSET_GROUP_NAME = "assetGroup Test";
@@ -90,6 +86,19 @@ class AssetGroupApiTest extends IntegrationTest {
    * helper wires the membership the same way the isolation tests do.
    */
   private String writeTenantId;
+
+  /** An asset group of the tenant the test writes to. */
+  private AssetGroup assetGroupOfWriteTenant(String name) {
+    AssetGroup assetGroup = createDefaultAssetGroup(name);
+    assetGroup.setTenant(new Tenant(writeTenantId));
+    return assetGroup;
+  }
+
+  private AssetGroup dynamicAssetGroupOfWriteTenant(String name, Filters.FilterGroup filter) {
+    AssetGroup assetGroup = createAssetGroupWithDynamicFilter(name, filter);
+    assetGroup.setTenant(new Tenant(writeTenantId));
+    return assetGroup;
+  }
 
   /**
    * A create resolves the tags of its body in the tenant it writes to, so a tag named in the body
@@ -266,7 +275,7 @@ class AssetGroupApiTest extends IntegrationTest {
   @WithMockUser(isAdmin = true)
   void given_validAssetGroupInput_should_updateAssetGroupSuccessfully() throws Exception {
     // --PREPARE--
-    AssetGroup input = createDefaultAssetGroup("Asset group");
+    AssetGroup input = assetGroupOfWriteTenant("Asset group");
     AssetGroup assetGroup = assetGroupRepository.save(input);
     String newName = "Asset group updated";
     input.setName(newName);
@@ -313,7 +322,7 @@ class AssetGroupApiTest extends IntegrationTest {
   @WithMockUser(isAdmin = true)
   void given_existingAssetGroup_should_deleteAssetGroupSuccessfully() throws Exception {
     // --PREPARE--
-    AssetGroup assetGroup = assetGroupRepository.save(createDefaultAssetGroup("Asset group"));
+    AssetGroup assetGroup = assetGroupRepository.save(assetGroupOfWriteTenant("Asset group"));
 
     // --EXECUTE--
     mvc.perform(
@@ -336,9 +345,9 @@ class AssetGroupApiTest extends IntegrationTest {
     @WithMockUser(isAdmin = true)
     void given_explicitAssetGroupIds_should_deleteOnlyThoseAssetGroups() throws Exception {
       // -- PREPARE --
-      AssetGroup toDelete1 = assetGroupRepository.save(createDefaultAssetGroup("Bulk delete 1"));
-      AssetGroup toDelete2 = assetGroupRepository.save(createDefaultAssetGroup("Bulk delete 2"));
-      AssetGroup toKeep = assetGroupRepository.save(createDefaultAssetGroup("Bulk keep"));
+      AssetGroup toDelete1 = assetGroupRepository.save(assetGroupOfWriteTenant("Bulk delete 1"));
+      AssetGroup toDelete2 = assetGroupRepository.save(assetGroupOfWriteTenant("Bulk delete 2"));
+      AssetGroup toKeep = assetGroupRepository.save(assetGroupOfWriteTenant("Bulk keep"));
 
       AssetGroupBulkProcessingInput input = new AssetGroupBulkProcessingInput();
       input.setAssetGroupIdsToProcess(List.of(toDelete1.getId(), toDelete2.getId()));
@@ -373,9 +382,9 @@ class AssetGroupApiTest extends IntegrationTest {
     void given_searchInputWithIgnoredIds_should_deleteMatchingAssetGroupsExceptIgnored()
         throws Exception {
       // -- PREPARE --
-      AssetGroup toDelete = assetGroupRepository.save(createDefaultAssetGroup("Bulkwipe one"));
-      AssetGroup toIgnore = assetGroupRepository.save(createDefaultAssetGroup("Bulkwipe two"));
-      AssetGroup unrelated = assetGroupRepository.save(createDefaultAssetGroup("Unrelated"));
+      AssetGroup toDelete = assetGroupRepository.save(assetGroupOfWriteTenant("Bulkwipe one"));
+      AssetGroup toIgnore = assetGroupRepository.save(assetGroupOfWriteTenant("Bulkwipe two"));
+      AssetGroup unrelated = assetGroupRepository.save(assetGroupOfWriteTenant("Unrelated"));
 
       AssetGroupBulkProcessingInput input = new AssetGroupBulkProcessingInput();
       input.setSearchPaginationInput(PaginationFixture.simpleTextSearch("Bulkwipe"));
@@ -439,18 +448,20 @@ class AssetGroupApiTest extends IntegrationTest {
 
   private Inject prepareOptionsEndpointTestData() {
     // Teams
-    AssetGroup ag1input = createDefaultAssetGroup(ASSET_GROUP_NAME + "1");
+    AssetGroup ag1input = assetGroupOfWriteTenant(ASSET_GROUP_NAME + "1");
     AssetGroup ag1 = this.assetGroupRepository.save(ag1input);
-    AssetGroup ag2input = createDefaultAssetGroup(ASSET_GROUP_NAME + "2");
+    AssetGroup ag2input = assetGroupOfWriteTenant(ASSET_GROUP_NAME + "2");
     AssetGroup ag2 = this.assetGroupRepository.save(ag2input);
-    AssetGroup ag3input = createDefaultAssetGroup(ASSET_GROUP_NAME + "3");
+    AssetGroup ag3input = assetGroupOfWriteTenant(ASSET_GROUP_NAME + "3");
     AssetGroup ag3 = this.assetGroupRepository.save(ag3input);
-    AssetGroup ag4input = createDefaultAssetGroup(ASSET_GROUP_NAME + "4");
+    AssetGroup ag4input = assetGroupOfWriteTenant(ASSET_GROUP_NAME + "4");
     AssetGroup ag4 = this.assetGroupRepository.save(ag4input);
     Exercise exInput = ExerciseFixture.getExercise();
+    exInput.setTenant(new Tenant(writeTenantId));
     Exercise exercise = this.exerciseService.createExercise(exInput);
     // Inject
     Inject inject = getDefaultInject();
+    inject.setTenant(new Tenant(writeTenantId));
     inject.setExercise(exercise);
     inject.setAssetGroups(
         new ArrayList<>() {
@@ -578,6 +589,7 @@ class AssetGroupApiTest extends IntegrationTest {
                       Endpoint.PLATFORM_ARCH.x86_64,
                       "win-host-01",
                       new String[] {"10.0.0.1"}))
+              .withTenant(new Tenant(writeTenantId))
               .persist()
               .get();
       windowsArm =
@@ -589,6 +601,7 @@ class AssetGroupApiTest extends IntegrationTest {
                       Endpoint.PLATFORM_ARCH.arm64,
                       "win-host-02",
                       new String[] {"10.0.0.2"}))
+              .withTenant(new Tenant(writeTenantId))
               .persist()
               .get();
       linuxX86 =
@@ -600,6 +613,7 @@ class AssetGroupApiTest extends IntegrationTest {
                       Endpoint.PLATFORM_ARCH.x86_64,
                       "linux-host-01",
                       new String[] {"10.0.1.1"}))
+              .withTenant(new Tenant(writeTenantId))
               .persist()
               .get();
     }
@@ -620,7 +634,7 @@ class AssetGroupApiTest extends IntegrationTest {
       EndpointComposer.Composer winComposer = endpointComposer.forEndpoint(windowsX86);
       EndpointComposer.Composer linuxComposer = endpointComposer.forEndpoint(linuxX86);
       assetGroupComposer
-          .forAssetGroup(createDefaultAssetGroup("Static group"))
+          .forAssetGroup(assetGroupOfWriteTenant("Static group"))
           .withAsset(winComposer)
           .withAsset(linuxComposer)
           .persist();
@@ -654,7 +668,7 @@ class AssetGroupApiTest extends IntegrationTest {
     @WithMockUser(isAdmin = true)
     void given_emptyStaticAssetGroup_should_returnEmptyAssets() throws Exception {
       // Arrange
-      assetGroupComposer.forAssetGroup(createDefaultAssetGroup("Empty group")).persist();
+      assetGroupComposer.forAssetGroup(assetGroupOfWriteTenant("Empty group")).persist();
 
       // Act
       String response =
@@ -697,7 +711,7 @@ class AssetGroupApiTest extends IntegrationTest {
                           .build()))
               .build();
 
-      AssetGroup group = createAssetGroupWithDynamicFilter("Dynamic filter group", dynamicFilter);
+      AssetGroup group = dynamicAssetGroupOfWriteTenant("Dynamic filter group", dynamicFilter);
       assetGroupComposer.forAssetGroup(group).persist();
 
       // Act
@@ -758,7 +772,7 @@ class AssetGroupApiTest extends IntegrationTest {
       Filters.FilterGroup dynamicFilter =
           Filters.FilterGroup.builder().mode(mode).filters(rules).build();
       assetGroupComposer
-          .forAssetGroup(createAssetGroupWithDynamicFilter(groupName, dynamicFilter))
+          .forAssetGroup(dynamicAssetGroupOfWriteTenant(groupName, dynamicFilter))
           .persist();
       String response =
           mvc.perform(get(ASSET_GROUP_URI).accept(MediaType.APPLICATION_JSON))

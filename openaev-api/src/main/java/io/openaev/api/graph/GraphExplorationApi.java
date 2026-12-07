@@ -160,7 +160,7 @@ public class GraphExplorationApi extends RestBehavior {
   }
 
   private static Set<String> scope(TxCtx ctx) {
-    return TxCtxScopeUtils.requestReadScope(ctx);
+    return TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
   }
 
   private static GraphNodeType type(String value) {
@@ -225,7 +225,7 @@ public class GraphExplorationApi extends RestBehavior {
 
       @Override
       public boolean countsGrantManaged() {
-        return user.isAdminOrBypass();
+        return permissionService.holdsInScope(ctx, user, User::isAdminOrBypass);
       }
 
       private boolean can(String id, ResourceType type) {

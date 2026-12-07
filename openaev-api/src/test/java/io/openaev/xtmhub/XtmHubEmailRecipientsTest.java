@@ -12,8 +12,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
@@ -45,6 +44,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -59,8 +59,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 /**
  * The XTM Hub lost-connectivity emails go to the administrators of the scope they are about: the
  * platform email to every platform administrator, whatever their memberships, a tenant's email to
- * the administrators of that tenant. Both run on the scheduler thread, which carries no request
- * tenant, so the recipients come from the tenant each path names and never from the thread.
+ * the administrators of that tenant. Both run on the scheduler thread, outside any request, so the
+ * recipients come from the tenant each path names.
  *
  * <p>Not {@code @Transactional}: the email opens its own scoped transaction, which refuses to open
  * inside an active one, so the fixture commits and the cleanup removes what it created.
@@ -68,7 +68,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 @WithoutTenantScope
 @WithMockUser(isAdmin = true)
 @DisplayName("XTM Hub lost-connectivity email recipients")
-class XtmHubEmailRecipientsTest extends ProductionTablesIntegrationTest {
+class XtmHubEmailRecipientsTest extends IntegrationTest {
 
   private static final String FLAG = SettingKeys.XTM_HUB_SHOULD_SEND_CONNECTIVITY_EMAIL.key();
 
@@ -113,8 +113,10 @@ class XtmHubEmailRecipientsTest extends ProductionTablesIntegrationTest {
 
   @AfterEach
   void cleanup() {
-    TenantContext.clearCurrentTenant();
-    registeredTenantIds.forEach(registrationRepository::deleteByTenantId);
+    registeredTenantIds.forEach(
+        id ->
+            tenantScopedTransaction.execute(
+                TxCtx.forTenant(id), () -> registrationRepository.deleteByTenantId(id)));
     // Plain JDBC: the entities hold each other eagerly, so a session delete trips on the other side
     groupIds.forEach(id -> jdbcTemplate.update("delete from users_groups where group_id = ?", id));
     groupIds.forEach(id -> jdbcTemplate.update("delete from groups_roles where group_id = ?", id));
@@ -173,7 +175,6 @@ class XtmHubEmailRecipientsTest extends ProductionTablesIntegrationTest {
             + " administrators and mark it sent")
     void given_lostTenant_should_sendItsEmailFromTheScheduledRefreshAndMarkItSent() {
       // Arrange
-      TenantContext.clearCurrentTenant();
       String holderThroughGroupOfB = seedUser(false, tenantB);
       grant(holderThroughGroupOfB, tenantB, Set.of(Capability.MANAGE_TENANT_SETTINGS));
       String holderThroughGroupOfC = seedUser(false, tenantB, tenantC);
@@ -197,7 +198,6 @@ class XtmHubEmailRecipientsTest extends ProductionTablesIntegrationTest {
     void given_lostTenantWhoseEmailFails_should_notifyTheOthersAndTheFailedOneAgainLater() {
       // Arrange: tenant C is lost and has no administrator (the mock user, an admin, enrolled in it
       // when it was created)
-      TenantContext.clearCurrentTenant();
       tenantHelper.detachCurrentUserFromTenant(tenantC);
       registerLost(tenantC);
       registerLost(tenantB);
@@ -223,7 +223,6 @@ class XtmHubEmailRecipientsTest extends ProductionTablesIntegrationTest {
             + " to every platform administrator")
     void given_administratorsOutsideTheDefaultTenant_should_sendPlatformEmailToAllOfThem() {
       // Arrange
-      TenantContext.setCurrentTenant(tenantB);
       String adminOfNoTenant = seedUser(true);
       String holderThroughPlatformGroup = seedUser(false, tenantC);
       grant(holderThroughPlatformGroup, null, Set.of(Capability.MANAGE_PLATFORM_SETTINGS));
@@ -249,7 +248,6 @@ class XtmHubEmailRecipientsTest extends ProductionTablesIntegrationTest {
         "given the platform email fails, should leave the flag on so the next run sends it")
     void given_platformEmailFails_should_leaveTheFlagOn() {
       // Arrange
-      TenantContext.clearCurrentTenant();
       doThrow(new IllegalStateException("smtp down"))
           .when(mailingService)
           .sendEmail(anyString(), anyString(), anyList());
@@ -270,7 +268,6 @@ class XtmHubEmailRecipientsTest extends ProductionTablesIntegrationTest {
     @DisplayName("given the platform email is sent, should switch the flag off")
     void given_platformEmailSent_should_switchTheFlagOff() {
       // Arrange
-      TenantContext.clearCurrentTenant();
       registerLost(tenantB);
 
       // Act
@@ -291,9 +288,6 @@ class XtmHubEmailRecipientsTest extends ProductionTablesIntegrationTest {
         "given a tenant email, should look its administrators up in a read-only transaction scoped"
             + " to that tenant alone")
     void given_tenantEmail_should_lookUpAdministratorsUnderThatTenantScope() {
-      // Arrange
-      TenantContext.clearCurrentTenant();
-
       // Act
       xtmHubEmailService.sendTenantLostConnectivityEmail(tenantB, "http://localhost/" + tenantB);
 
@@ -306,9 +300,6 @@ class XtmHubEmailRecipientsTest extends ProductionTablesIntegrationTest {
         "given the platform email, should look its administrators up in a read-only transaction"
             + " scoped to the platform default tenant")
     void given_platformEmail_should_lookUpAdministratorsUnderThePlatformScope() {
-      // Arrange
-      TenantContext.clearCurrentTenant();
-
       // Act
       xtmHubEmailService.sendLostConnectivityEmail();
 
@@ -331,7 +322,6 @@ class XtmHubEmailRecipientsTest extends ProductionTablesIntegrationTest {
     @DisplayName("given a tenant already notified, should not send its email again")
     void given_tenantAlreadyNotified_should_notSendItsEmailAgain() {
       // Arrange
-      TenantContext.clearCurrentTenant();
       registerLost(tenantB, false);
 
       // Act
@@ -388,18 +378,23 @@ class XtmHubEmailRecipientsTest extends ProductionTablesIntegrationTest {
             : tenantScopedTransaction.execute(
                 TxCtx.forTenant(tenantId), () -> roleRepository.save(toSave));
     roleIds.add(role.getId());
-    Group group = TenantGroupFixture.getGroup("xtmhub-group-" + UUID.randomUUID());
-    group.setTenant(tenant);
-    group.setRoles(new ArrayList<>(List.of(role)));
-    group.setUsers(new ArrayList<>(List.of(userRepository.findById(userId).orElseThrow())));
-    // Saving the group checks that the role exists, a read of the active roles table; a platform
-    // row (tenant == null) is written under a platform-write transaction
+    // The group takes its member from the same scoped transaction that saves it: the user's own
+    // group memberships are active rows too, read in the scope of the group's tenant.
+    Role savedRole = role;
+    TxCtx groupScope = TxCtx.forTenant(tenantId == null ? Tenant.DEFAULT_TENANT_UUID : tenantId);
+    Supplier<Group> saveGroup =
+        () -> {
+          Group group = TenantGroupFixture.getGroup("xtmhub-group-" + UUID.randomUUID());
+          group.setTenant(tenant);
+          group.setRoles(new ArrayList<>(List.of(savedRole)));
+          group.setUsers(new ArrayList<>(List.of(userRepository.findById(userId).orElseThrow())));
+          // Saving the group checks that the role exists, a read of the active roles table
+          return groupRepository.save(group);
+        };
     groupIds.add(
         (tenantId == null
-                ? tenantScopedTransaction.executeAsPlatformWrite(
-                    TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), () -> groupRepository.save(group))
-                : tenantScopedTransaction.execute(
-                    TxCtx.forTenant(tenantId), () -> groupRepository.save(group)))
+                ? tenantScopedTransaction.executeAsPlatformWrite(groupScope, saveGroup)
+                : tenantScopedTransaction.execute(groupScope, saveGroup))
             .getId());
   }
 

@@ -6,6 +6,7 @@ import static io.openaev.rest.scenario.ScenarioApi.TENANT_SCENARIO_URI;
 import static java.time.Instant.now;
 
 import io.openaev.aop.AccessControl;
+import io.openaev.config.RequireTenantSelector;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.EvaluationRepository;
@@ -59,7 +60,9 @@ public class ScenarioObjectiveApi extends RestBehavior {
       resourceType = ResourceType.SCENARIO)
   @Transactional(rollbackFor = Exception.class)
   public Objective createObjective(
-      TxCtx ctx, @PathVariable String scenarioId, @Valid @RequestBody ObjectiveInput input) {
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable String scenarioId,
+      @Valid @RequestBody ObjectiveInput input) {
     Scenario scenario =
         scenarioService.findInScope(ctx, scenarioId).orElseThrow(ElementNotFoundException::new);
     Objective objective = new Objective();
@@ -78,7 +81,7 @@ public class ScenarioObjectiveApi extends RestBehavior {
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.SCENARIO)
   public Objective updateObjective(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String scenarioId,
       @PathVariable String objectiveId,
       @Valid @RequestBody ObjectiveInput input) {
@@ -98,7 +101,9 @@ public class ScenarioObjectiveApi extends RestBehavior {
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.SCENARIO)
   public void deleteObjective(
-      TxCtx ctx, @PathVariable String scenarioId, @PathVariable String objectiveId) {
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable String scenarioId,
+      @PathVariable String objectiveId) {
     requireScenarioInScope(ctx, scenarioId);
     objectiveRepository.delete(objectiveOfScenario(scenarioId, objectiveId));
   }
@@ -150,7 +155,7 @@ public class ScenarioObjectiveApi extends RestBehavior {
       resourceType = ResourceType.SCENARIO)
   @Transactional(rollbackFor = Exception.class)
   public Evaluation createEvaluation(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String scenarioId,
       @PathVariable String objectiveId,
       @Valid @RequestBody EvaluationInput input) {
@@ -182,7 +187,7 @@ public class ScenarioObjectiveApi extends RestBehavior {
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.SCENARIO)
   public Evaluation updateEvaluation(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String scenarioId,
       @PathVariable String objectiveId,
       @PathVariable String evaluationId,
@@ -210,7 +215,7 @@ public class ScenarioObjectiveApi extends RestBehavior {
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.SCENARIO)
   public void deleteEvaluation(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String scenarioId,
       @PathVariable String objectiveId,
       @PathVariable String evaluationId) {

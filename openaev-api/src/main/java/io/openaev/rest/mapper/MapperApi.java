@@ -1,6 +1,7 @@
 package io.openaev.rest.mapper;
 
 import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
+import static io.openaev.utils.TxCtxScopeUtils.requireOneTenantOfScope;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
 
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -168,8 +169,9 @@ public class MapperApi extends RestBehavior {
   @Operation(summary = "Duplicate XLS mapper by id")
   // TxCtx scopes the lookup of the source mapper to the caller's tenants; the copy inherits the
   // source's tenant. A source outside the scope is not found, so a cross-tenant duplicate cannot
-  // reach it. The handler does not use it directly.
+  // reach it. The resolver refuses a scope of several tenants: the caller names the tenant.
   public ImportMapper duplicateMapper(TxCtx ctx, @PathVariable @NotBlank final String mapperId) {
+    writeScopeResolver.tenantForWrite(ctx, null);
     return mapperService.getDuplicateImportMapper(mapperId);
   }
 
@@ -182,7 +184,7 @@ public class MapperApi extends RestBehavior {
   // TxCtx scopes the lookup and the update to the caller's tenants; a mapper outside the scope is
   // not found, so a cross-tenant write cannot reach it. The handler does not use it directly.
   public ImportMapper updateImportMapper(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String mapperId,
       @Valid @RequestBody ImportMapperUpdateInput importMapperUpdateInput) {
     return mapperService.updateImportMapper(mapperId, importMapperUpdateInput);
@@ -196,7 +198,8 @@ public class MapperApi extends RestBehavior {
       resourceType = ResourceType.MAPPER)
   // TxCtx scopes the delete to the caller's tenants; a delete outside the scope matches no row and
   // removes nothing. The handler does not use it directly.
-  public void deleteImportMapper(TxCtx ctx, @PathVariable String mapperId) {
+  public void deleteImportMapper(
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx, @PathVariable String mapperId) {
     importMapperRepository.deleteById(UUID.fromString(mapperId));
   }
 
@@ -217,13 +220,14 @@ public class MapperApi extends RestBehavior {
   @Transactional(rollbackFor = Exception.class)
   @Operation(summary = "Test the import of injects from an xls file")
   public ImportTestSummary testImportXLSFile(
-      // The TxCtx parameter is not used directly; it signals the transaction aspect to set the
-      // tenant scope for this read (importInjectIntoScenarioFromXLS reads InjectorContract#
-      // getFirstInjector() to attach an injector to each previewed inject).
+      // The TxCtx parameter sets the tenant scope of this read (importInjectIntoScenarioFromXLS
+      // reads InjectorContract#getFirstInjector() to attach an injector to each previewed inject)
+      // and names the tenant the transient mapper resolves its injector contracts in.
       @RequireTenantSelector TxCtx ctx,
       @PathVariable @NotBlank final String importId,
       @Valid @RequestBody final InjectsImportTestInput input) {
-    ImportMapper importMapper = mapperService.createImportMapper(input.getImportMapper());
+    ImportMapper importMapper =
+        mapperService.createImportMapper(input.getImportMapper(), requireOneTenantOfScope(ctx));
     importMapper
         .getInjectImporters()
         .forEach(
@@ -247,9 +251,7 @@ public class MapperApi extends RestBehavior {
   @LogExecutionTime
   @Transactional(rollbackFor = Exception.class)
   public void importEndpoints(
-      @RequireTenantSelector TxCtx ctx,
-      @RequestParam CsvType csvType,
-      @RequestPart("file") @NotNull MultipartFile file)
+      TxCtx ctx, @RequestParam CsvType csvType, @RequestPart("file") @NotNull MultipartFile file)
       throws Exception {
     mapperService.importMappersCsv(ctx, file, csvType);
   }

@@ -23,9 +23,8 @@ import org.hibernate.type.SqlTypes;
  * request's {@code TxCtx} (or, for platform-level XTM Composer callbacks, an explicit {@code
  * TxCtx.allTenants()} set on the joined transaction); writes are explicitly attributed via {@code
  * ConfigurationMigration#migrate}'s {@code setTenant(...)} or the create-endpoint's write-scope
- * resolver. The v1 {@code @Filter} must NOT come back: it would AND its own thread-local predicate
- * with v2's scope and silently return nothing. No listener stamps {@code tenant}: a creator that
- * leaves it null fails on the {@code NOT NULL} column.
+ * resolver. No listener stamps {@code tenant}: a creator that leaves it null fails on the {@code
+ * NOT NULL} column.
  */
 @Getter
 @Setter
@@ -64,6 +63,12 @@ public class ConnectorInstancePersisted extends ConnectorInstance
   @Column(name = "connector_instance_is_in_reboot_loop")
   @JsonProperty("connector_instance_is_in_reboot_loop")
   private boolean isInRebootLoop;
+
+  /** Digest of the image the workload runs (algo:hex), last reported by XTM Composer. */
+  @Column(name = "connector_instance_image_digest")
+  @JsonProperty("connector_instance_image_digest")
+  @AuditStateIgnore
+  private String imageDigest;
 
   @OneToMany(
       mappedBy = "connectorInstance",

@@ -9,7 +9,7 @@ import {
 import { type ReactElement, useCallback, useEffect, useMemo, useState } from 'react';
 
 import ContractOutputElementType, { CONTRACT_OUTPUT_ELEMENT_TYPE_KEYS } from '../../../admin/components/findings/ContractOutputElementType';
-import { type Filter, type Option, type SearchPaginationInput } from '../../../utils/api-types';
+import { type Filter, type SearchPaginationInput } from '../../../utils/api-types';
 import FindingIcon from '../../FindingIcon';
 import { type FilterHelpers } from '../queryable/filter/FilterHelpers';
 import { generateFilterId } from '../queryable/filter/FilterUtils';
@@ -298,12 +298,17 @@ export const buildStatusRows = ({
   onToggle: () => toggle(status.value),
 }));
 
+// Technical outputs a user never looks for: the raw output of a command, the signature an expectation
+// matches on.
+const HIDDEN_FINDING_TYPES = new Set<string>(['action_output', 'expectation_signature']);
+
 const findingTypeFacetMeta = (t: (key: string) => string): {
   value: string;
   label: string;
   icon: () => ReactElement;
 }[] => {
   return CONTRACT_OUTPUT_ELEMENT_TYPE_KEYS
+    .filter(type => !HIDDEN_FINDING_TYPES.has(type))
     .map(type => ({
       value: type,
       label: t(ContractOutputElementType[type]),
@@ -322,34 +327,15 @@ export const buildFindingTypeRows = ({
   statusValues: string[];
   statusCounts: Record<string, number> | undefined;
   toggle: (value: string) => void;
-}): FacetRow[] => findingTypeFacetMeta(t).map(findingType => ({
-  value: findingType.value,
-  label: findingType.label,
-  count: statusCounts ? statusCounts[findingType.value] ?? 0 : undefined,
-  icon: findingType.icon,
-  checked: statusValues.includes(findingType.value),
-  onToggle: () => toggle(findingType.value),
-}));
-
-export const buildAssetRows = ({
-  assetOptions,
-  statusValues,
-  toggle,
-}: {
-  assetOptions: Option[];
-  statusValues: string[];
-  toggle: (option: Option) => void;
-}): FacetRow[] => {
-  const assets = !!assetOptions && assetOptions.length ? assetOptions : [];
-  return assets
-    .filter(assetOption => assetOption.id && assetOption.label)
-    .sort((assetA, assetB) => assetA.label!.localeCompare(assetB.label!))
-    .map(assetOption => (
-      {
-        value: assetOption.id,
-        label: assetOption.label,
-        checked: statusValues.includes(assetOption.label!),
-        onToggle: () => toggle(assetOption),
-      } as FacetRow
-    ));
-};
+}): FacetRow[] => findingTypeFacetMeta(t)
+  .map(findingType => ({
+    value: findingType.value,
+    label: findingType.label,
+    count: statusCounts ? statusCounts[findingType.value] ?? 0 : undefined,
+    icon: findingType.icon,
+    checked: statusValues.includes(findingType.value),
+    onToggle: () => toggle(findingType.value),
+  }))
+  // Most found types first, so the types with no finding do not have to be scrolled past;
+  // the sort is stable, so equal counts keep the label order
+  .sort((a, b) => (b.count ?? 0) - (a.count ?? 0));

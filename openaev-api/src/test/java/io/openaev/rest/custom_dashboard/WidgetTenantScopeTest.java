@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.openaev.IntegrationTest;
 import io.openaev.architecture.CoversTenantIsolation;
-import io.openaev.context.TenantContext;
+import io.openaev.config.ExpectsEmptyScopeReads;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.CustomDashboard;
@@ -20,13 +20,11 @@ import io.openaev.utils.fixtures.composers.WidgetComposer;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utilstest.WithoutTenantScope;
 import jakarta.persistence.EntityNotFoundException;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -49,7 +47,6 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @CoversTenantIsolation("widgets")
 @Transactional
-@TestPropertySource(properties = "openaev.tenant.active-tables=widgets")
 @WithMockUser(isAdmin = true)
 @DisplayName("widgets read isolation under a tenant scope")
 class WidgetTenantScopeTest extends IntegrationTest {
@@ -77,16 +74,10 @@ class WidgetTenantScopeTest extends IntegrationTest {
     widgetIdB = widgetB.getId();
     dashboardIdA = widgetA.getCustomDashboard().getId();
     dashboardIdB = widgetB.getCustomDashboard().getId();
-    TenantContext.clearCurrentTenant();
     // The seeded rows must leave the persistence context, or findById answers from the first-level
     // cache and never issues the SELECT the scope is supposed to rewrite.
     entityManager.flush();
     entityManager.clear();
-  }
-
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -112,12 +103,12 @@ class WidgetTenantScopeTest extends IntegrationTest {
               + " dashboard and no tenant, so the scope is the only thing hiding it");
     }
 
+    @ExpectsEmptyScopeReads("the lookup by id with no scope is the subject: it finds nothing")
     @Test
     @WithoutTenantScope
     @DisplayName("with no scope at all: even the caller's own widget fails closed")
     void given_noScopeSet_should_failClosedEvenForItsOwnWidget() {
-      // Act & Assert - the control for the test above, on a different line than the active-tables
-      // property: the lookup succeeds BECAUSE a scope is set.
+      // Act & Assert - the control for the test above: the lookup succeeds BECAUSE a scope is set.
       assertThrows(
           EntityNotFoundException.class,
           () -> widgetService.widget(widgetIdA),

@@ -6,10 +6,14 @@ import io.openaev.api.chaining.DataInputStep;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.Injector;
 import io.openaev.database.model.InjectorContract;
+import io.openaev.database.model.Tenant;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -36,8 +40,14 @@ public class InjectInput implements DataInputStep {
   @JsonProperty("inject_depends_on")
   private List<InjectDependencyInput> dependsOn = new ArrayList<>();
 
+  @Min(value = 0L, message = "The value must be positive")
   @JsonProperty("inject_depends_duration")
   private Long dependsDuration;
+
+  @Min(value = 1L, message = "The value must be between 1 and 1440")
+  @Max(value = 1440L, message = "The value must be between 1 and 1440")
+  @JsonProperty("inject_execution_threshold_minutes")
+  private Integer executionThresholdMinutes;
 
   @JsonProperty("inject_teams")
   private List<String> teams = new ArrayList<>();
@@ -70,14 +80,18 @@ public class InjectInput implements DataInputStep {
   private boolean enabled = true;
 
   public Inject toInject(
-      @NotNull final InjectorContract injectorContract, @NotNull final Injector injector) {
+      @NotNull final Tenant tenant,
+      @NotNull final InjectorContract injectorContract,
+      @NotNull final Injector injector) {
     Inject inject = new Inject();
+    inject.setTenant(Objects.requireNonNull(tenant, "an inject names the tenant of its parent"));
     inject.setTitle(getTitle());
     inject.setDescription(getDescription());
     inject.setContent(getContent());
     inject.setInjectorContract(injectorContract);
     inject.setInjector(injector);
     inject.setDependsDuration(getDependsDuration());
+    inject.setExecutionThresholdMinutes(getExecutionThresholdMinutes());
     inject.setAllTeams(isAllTeams());
     inject.setCountry(getCountry());
     inject.setCity(getCity());

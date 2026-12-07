@@ -6,13 +6,12 @@ import io.openaev.api.injector.dto.InjectorSimple;
 import io.openaev.database.model.Finding;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.Injector;
-import io.openaev.rest.finding.form.AggregatedFindingOutput;
+import io.openaev.rest.finding.form.FindingSimple;
 import io.openaev.service.AssetGroupService;
 import io.openaev.utils.fixtures.FindingFixture;
 import io.openaev.utils.fixtures.FindingOccurrenceFixture;
 import io.openaev.utils.fixtures.InjectorFixture;
 import java.time.Instant;
-import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -27,18 +26,12 @@ class FindingMapperTest {
   @Mock private EndpointMapper endpointMapper;
   @Mock private AssetGroupMapper assetGroupMapper;
   @Mock private ExerciseMapper exerciseMapper;
-  @Mock private ScenarioMapper scenarioMapper;
   @Mock private InjectMapper injectMapper;
   @Mock private AssetGroupService assetGroupService;
 
   private FindingMapper buildMapper() {
     return new FindingMapper(
-        endpointMapper,
-        assetGroupMapper,
-        exerciseMapper,
-        scenarioMapper,
-        injectMapper,
-        assetGroupService);
+        endpointMapper, assetGroupMapper, exerciseMapper, injectMapper, assetGroupService);
   }
 
   private static Inject injectDetectedBy(Injector injector) {
@@ -58,7 +51,7 @@ class FindingMapperTest {
   }
 
   @Nested
-  @DisplayName("Sources of an aggregated finding")
+  @DisplayName("Sources of a finding")
   class Sources {
 
     @Test
@@ -70,10 +63,10 @@ class FindingMapperTest {
       Finding finding = findingOccurringIn(injectDetectedBy(nuclei), injectDetectedBy(email));
 
       // Act
-      AggregatedFindingOutput output = buildMapper().toAggregatedFindingOutput(finding, List.of());
+      FindingSimple output = buildMapper().toFindingSimple(finding);
 
       // Assert
-      assertThat(output.getSources())
+      assertThat(output.sources())
           .containsExactlyInAnyOrder(
               InjectorSimple.builder()
                   .id("nuclei-id")
@@ -91,10 +84,10 @@ class FindingMapperTest {
       Finding finding = findingOccurringIn(injectDetectedBy(nuclei), injectDetectedBy(nuclei));
 
       // Act
-      AggregatedFindingOutput output = buildMapper().toAggregatedFindingOutput(finding, List.of());
+      FindingSimple output = buildMapper().toFindingSimple(finding);
 
       // Assert
-      assertThat(output.getSources()).hasSize(1);
+      assertThat(output.sources()).hasSize(1);
     }
 
     @Test
@@ -105,10 +98,10 @@ class FindingMapperTest {
       Finding finding = findingOccurringIn(injectDetectedBy(nuclei), injectDetectedBy(null));
 
       // Act
-      AggregatedFindingOutput output = buildMapper().toAggregatedFindingOutput(finding, List.of());
+      FindingSimple output = buildMapper().toFindingSimple(finding);
 
       // Assert
-      assertThat(output.getSources()).extracting(InjectorSimple::id).containsExactly("nuclei-id");
+      assertThat(output.sources()).extracting(InjectorSimple::id).containsExactly("nuclei-id");
     }
 
     @Test
@@ -118,10 +111,10 @@ class FindingMapperTest {
       Finding finding = findingOccurringIn();
 
       // Act
-      AggregatedFindingOutput output = buildMapper().toAggregatedFindingOutput(finding, List.of());
+      FindingSimple output = buildMapper().toFindingSimple(finding);
 
       // Assert
-      assertThat(output.getSources()).isNotNull().isEmpty();
+      assertThat(output.sources()).isNotNull().isEmpty();
     }
   }
 }

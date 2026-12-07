@@ -27,7 +27,10 @@ public class DebugTenantMdcInterceptor implements AsyncHandlerInterceptor {
   @Override
   public boolean preHandle(
       HttpServletRequest request, HttpServletResponse response, Object handler) {
-    MDC.put(TENANT_MDC_KEY, tenantSource.currentTenant(request));
+    String tenant = tenantSource.currentTenant(request);
+    if (tenant != null) {
+      MDC.put(TENANT_MDC_KEY, tenant);
+    }
     return true;
   }
 

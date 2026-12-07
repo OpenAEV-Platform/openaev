@@ -34,6 +34,9 @@ public class SchemaUtils {
   private static final ConcurrentHashMap<Class<?>, List<PropertySchema>> cacheMap =
       new ConcurrentHashMap<>();
 
+  private static final ConcurrentHashMap<Class<?>, List<PropertySchema>> withSubtypesCacheMap =
+      new ConcurrentHashMap<>();
+
   // Boolean properties have a closed value set: exposing it lets clients render a
   // select instead of a free-text input (the JPA filter engine already parses
   // "true"/"false" strings for boolean paths).
@@ -46,6 +49,10 @@ public class SchemaUtils {
   // -- SCHEMA --
   public static List<PropertySchema> schemaWithSubtypes(@NotNull Class<?> clazz)
       throws ClassNotFoundException {
+    return withSubtypesCacheMap.computeIfAbsent(clazz, SchemaUtils::computeSchemaWithSubtypes);
+  }
+
+  private static List<PropertySchema> computeSchemaWithSubtypes(Class<?> clazz) {
     List<List<PropertySchema>> propertySchemasAll = new ArrayList<>();
     propertySchemasAll.add(schema(clazz));
     propertySchemasAll.addAll(
@@ -194,6 +201,7 @@ public class SchemaUtils {
               ? ((Field) member).getAnnotation(Queryable.class)
               : ((Method) member).getAnnotation(Queryable.class);
       if (queryable != null) {
+        checkPathsHasSeveralElements(clazz, member, queryable);
         String entity =
             clazz.isAnnotationPresent(Indexable.class)
                 ? clazz.getAnnotation(Indexable.class).index()
@@ -234,6 +242,34 @@ public class SchemaUtils {
       builder.joinTable(
           PropertySchema.JoinTable.builder().joinOn(((Field) member).getName()).build());
     }
+  }
+
+  /**
+   * Refuses a {@code @Queryable} whose {@code paths} holds a single element. The filter and search
+   * engines only read {@code paths} when it names two or more JPA paths; with one, they fall back
+   * to {@code path} (empty) and then to the member name, so the filter resolves an attribute that
+   * does not exist (e.g. {@code getDomains}) and fails at query time. A single path belongs in
+   * {@code path}.
+   */
+  private static void checkPathsHasSeveralElements(
+      @NotNull final Class<?> clazz,
+      @NotNull final Object member,
+      @NotNull final Queryable queryable) {
+    if (queryable.paths().length != 1) {
+      return;
+    }
+    String memberName =
+        member instanceof Field field ? field.getName() : ((Method) member).getName();
+    throw new IllegalStateException(
+        "@Queryable on "
+            + clazz.getName()
+            + "."
+            + memberName
+            + " declares paths with a single element ("
+            + queryable.paths()[0]
+            + "): paths is only read with two or more elements, use path = \""
+            + queryable.paths()[0]
+            + "\" instead");
   }
 
   public static PropertySchema retrieveProperty(

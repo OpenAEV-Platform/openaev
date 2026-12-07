@@ -1,8 +1,10 @@
 package io.openaev.migration;
 
+import static io.openaev.migration.MigrationTestHelper.contextOn;
+import static io.openaev.migration.MigrationTestHelper.withConnection;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.openaev.ProductionTablesIntegrationTest;
+import io.openaev.IntegrationTest;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.TenantXtmHubRegistration;
 import io.openaev.database.repository.TenantXtmHubRegistrationRepository;
@@ -11,11 +13,9 @@ import io.openaev.utils.fixtures.tenants.TenantFixture;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utilstest.WithoutTenantScope;
 import io.openaev.xtmhub.XtmHubRegistrationStatus;
-import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
-import org.flywaydb.core.api.configuration.Configuration;
 import org.flywaydb.core.api.migration.Context;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -31,7 +31,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 @WithoutTenantScope
 @WithMockUser(isAdmin = true)
 @DisplayName("Migration V6_20261116180000000: reset of the XTM Hub connectivity email markers")
-class ResetXtmHubConnectivityEmailMarkersMigrationTest extends ProductionTablesIntegrationTest {
+class ResetXtmHubConnectivityEmailMarkersMigrationTest extends IntegrationTest {
 
   @Autowired private V6_20261116180000000__Reset_xtmhub_connectivity_email_markers migration;
   @Autowired private TenantXtmHubRegistrationRepository registrationRepository;
@@ -66,6 +66,7 @@ class ResetXtmHubConnectivityEmailMarkersMigrationTest extends ProductionTablesI
     // Act
     AtomicInteger changed = new AtomicInteger();
     withConnection(
+        jdbcTemplate,
         connection -> {
           Context context = contextOn(connection);
           changed.set(
@@ -85,7 +86,7 @@ class ResetXtmHubConnectivityEmailMarkersMigrationTest extends ProductionTablesI
   }
 
   private void migrate() {
-    withConnection(connection -> migration.migrate(contextOn(connection)));
+    withConnection(jdbcTemplate, connection -> migration.migrate(contextOn(connection)));
   }
 
   private String register(XtmHubRegistrationStatus status, boolean eligible) {
@@ -115,38 +116,5 @@ class ResetXtmHubConnectivityEmailMarkersMigrationTest extends ProductionTablesI
             + " where tenant_id = ?",
         Boolean.class,
         tenantId);
-  }
-
-  @FunctionalInterface
-  private interface ConnectionWork {
-    void run(Connection connection) throws Exception;
-  }
-
-  private void withConnection(ConnectionWork work) {
-    jdbcTemplate.execute(
-        (Connection connection) -> {
-          try {
-            work.run(connection);
-          } catch (RuntimeException e) {
-            throw e;
-          } catch (Exception e) {
-            throw new IllegalStateException(e);
-          }
-          return null;
-        });
-  }
-
-  private static Context contextOn(Connection connection) {
-    return new Context() {
-      @Override
-      public Configuration getConfiguration() {
-        return null;
-      }
-
-      @Override
-      public Connection getConnection() {
-        return connection;
-      }
-    };
   }
 }

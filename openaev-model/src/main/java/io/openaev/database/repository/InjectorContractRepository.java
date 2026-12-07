@@ -53,12 +53,11 @@ public interface InjectorContractRepository
    * built-in declarations), so joining on the id alone aggregates another tenant's mappings into
    * this tenant's contract.
    *
-   * <p>No predicate on the ambient tenant: the statement inspector scopes {@code
-   * injectors_contracts} to the request's tenant scope, which is the selector of {@code
-   * X-Tenant-Ids} on the non-prefixed route where the ambient tenant stays the default one. The
-   * projection carries no tenant, so a scope spanning several tenants answers one row per contract
-   * id: its attack patterns are the union of the mappings of every copy in the scope, each copy
-   * still joined to its own tenant's mappings only.
+   * <p>No tenant predicate: the statement inspector scopes {@code injectors_contracts} to the
+   * request's tenant scope (the path tenant, or the selector of {@code X-Tenant-Ids} on the
+   * non-prefixed route). The projection carries no tenant, so a scope spanning several tenants
+   * answers one row per contract id: its attack patterns are the union of the mappings of every
+   * copy in the scope, each copy joined to its own tenant's mappings only.
    *
    * @return list of raw injector contract projections
    */

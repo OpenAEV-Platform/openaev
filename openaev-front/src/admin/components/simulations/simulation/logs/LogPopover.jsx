@@ -2,7 +2,6 @@ import { Button, IconButton } from '@filigran/design-system';
 import { MoreVert } from '@mui/icons-material';
 import { Dialog, DialogActions, DialogContent, DialogContentText, Menu, MenuItem } from '@mui/material';
 import * as PropTypes from 'prop-types';
-import * as R from 'ramda';
 import { Component } from 'react';
 import { connect } from 'react-redux';
 
@@ -46,7 +45,7 @@ class LogPopoverComponent extends Component {
   onSubmitEdit(data) {
     const inputValues = {
       ...data,
-      log_tags: R.pluck('id', data.log_tags),
+      log_tags: data.log_tags.map(item => item.id),
     };
     return this.props
       .updateLog(this.props.exerciseId, this.props.log.log_id, inputValues)
@@ -153,12 +152,9 @@ const select = (state, ownProps) => {
   };
 };
 
-const LogPopover = R.compose(
-  connect(select, {
-    updateLog,
-    deleteLog,
-  }),
-  inject18n,
-)(LogPopoverComponent);
+const LogPopover = connect(select, {
+  updateLog,
+  deleteLog,
+})(inject18n(LogPopoverComponent));
 
 export default LogPopover;

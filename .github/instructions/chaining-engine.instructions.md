@@ -449,7 +449,7 @@ openaev-front/src/components/common/chaining/
 - ❌ Skipping the feature flag check in new endpoints.
 - ❌ Executing a step without checking `workflowService.isWorkflowEnded()`.
 - ❌ Returning JPA entities from controllers — always use DTOs.
-- ❌ Calling `TenantContext` directly in services — resolve in API layer.
+- ❌ Resolving the tenant inside a service: resolve it in the API layer and pass it as an argument.
 - ❌ Adding conditions without linking them to a step via `ConditionStep`.
 - ❌ Creating a READY step without cloning from a TEMPLATE step.
 - ❌ Skipping condition evaluation before step execution.

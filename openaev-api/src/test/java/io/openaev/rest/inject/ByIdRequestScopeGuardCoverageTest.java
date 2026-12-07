@@ -49,7 +49,7 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
  */
 @WithMockUser(isAdmin = true)
 @DisplayName("The by-id scope guard covers every endpoint an admin reaches with no parent load")
-class ByIdRequestScopeGuardCoverageTest extends ByIdRequestScopeProductionTablesTestBase {
+class ByIdRequestScopeGuardCoverageTest extends ByIdRequestScopeTestBase {
 
   private interface Call {
     int status(ByIdRequestScopeGuardCoverageTest test, Route route, String injectId)
@@ -328,8 +328,8 @@ class ByIdRequestScopeGuardCoverageTest extends ByIdRequestScopeProductionTables
   }
 
   /**
-   * A tenant BYPASS holds in the tenant of its group, so it skips the parent load on the tenant
-   * route only: on the non-prefixed route the ambient tenant is the default one.
+   * A tenant BYPASS holds in the tenant of its group, so it skips the parent load in a request
+   * whose scope is that tenant: the tenant route, here.
    */
   @ParameterizedTest(name = "{0}")
   @MethodSource("io.openaev.rest.inject.ParentedInjectEndpoints#endpoints")

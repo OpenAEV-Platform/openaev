@@ -43,7 +43,7 @@ Follow `Group.java` (tenant-scoped) or `Tenant.java` (platform-level):
 
 **If dual-scope** (Settings, User, Role, Group pattern):
 - Implement `DualScopeBase` interface
-- Use `ModelBaseListener` only (no `TenantBaseListener`)
+- Use `ModelBaseListener` only
 - Do **NOT** add `@Filter("tenantFilter")`
 - `tenant_id` must be **nullable**: `@JoinColumn(name = "tenant_id", nullable = true)`
 - `@JsonIgnore` on the tenant relation

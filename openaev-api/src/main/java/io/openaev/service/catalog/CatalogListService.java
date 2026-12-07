@@ -16,6 +16,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -80,6 +81,16 @@ public class CatalogListService {
         .toList();
   }
 
+  /** The versions after one version up to another that have a changelog, in the order given. */
+  public static <T extends CatalogItem> List<T> releaseNotes(
+      List<T> versions, String after, String upTo) {
+    return versions.stream()
+        .filter(version -> StringUtils.isNotBlank(version.getChangelog()))
+        .filter(version -> SemanticVersion.ORDER.compare(version.getVersion(), after) > 0)
+        .filter(version -> SemanticVersion.ORDER.compare(version.getVersion(), upTo) <= 0)
+        .toList();
+  }
+
   private static <T extends CatalogItem> List<T> newestFirst(List<T> versions) {
     return versions.stream()
         .sorted(Comparator.comparing(CatalogItem::getVersion, SemanticVersion.ORDER).reversed())
@@ -138,13 +149,14 @@ public class CatalogListService {
         .filter(CatalogListService::isOffered)
         .collect(
             Collectors.toMap(
-                CatalogItem::getExternalId,
-                Function.identity(),
-                (a, b) ->
-                    SemanticVersion.ORDER.compare(a.getVersion(), b.getVersion()) >= 0 ? a : b))
+                CatalogItem::getExternalId, Function.identity(), CatalogListService::newer))
         .values()
         .stream()
         .sorted(Comparator.comparing(CatalogItem::getName, Comparator.nullsLast(String::compareTo)))
         .toList();
+  }
+
+  static <T extends CatalogItem> T newer(T a, T b) {
+    return SemanticVersion.ORDER.compare(a.getVersion(), b.getVersion()) >= 0 ? a : b;
   }
 }

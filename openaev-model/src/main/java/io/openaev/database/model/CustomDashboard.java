@@ -31,9 +31,8 @@ import org.hibernate.annotations.UuidGenerator;
 @Table(name = "custom_dashboards")
 @EntityListeners(ModelBaseListener.class)
 /**
- * Fully activated on multi-tenancy v2: reads are scoped by {@code TenantStatementInspector} and
- * writes are attributed explicitly in the API/service layer, so the v1 Hibernate filter and
- * listener must not come back.
+ * Reads are scoped by {@code TenantStatementInspector} and writes are attributed explicitly in the
+ * API/service layer.
  */
 public class CustomDashboard implements TenantBase {
 

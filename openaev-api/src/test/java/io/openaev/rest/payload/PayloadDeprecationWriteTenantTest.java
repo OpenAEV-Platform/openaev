@@ -9,8 +9,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.database.model.Tenant;
 import io.openaev.rest.payload.form.PayloadsDeprecateInput;
 import io.openaev.utils.TenantIsolationTestHelper;
@@ -45,7 +44,7 @@ import org.springframework.test.web.servlet.ResultActions;
  */
 @WithMockUser(isAdmin = true)
 @DisplayName("Collector payload deprecation resolves one write tenant")
-class PayloadDeprecationWriteTenantTest extends ProductionTablesIntegrationTest {
+class PayloadDeprecationWriteTenantTest extends IntegrationTest {
 
   private static final String TENANT_HEADER = "X-Tenant-Ids";
   private static final String DEFAULT_TENANT = Tenant.DEFAULT_TENANT_UUID;
@@ -75,14 +74,12 @@ class PayloadDeprecationWriteTenantTest extends ProductionTablesIntegrationTest 
   private record SeededTenant(String tenantId, SeededPayloads payloads) {}
 
   @BeforeEach
-  void startWithTheEmptyThreadLocalOfProduction() {
+  void openJdbc() {
     jdbc = new JdbcTemplate(dataSource);
-    TenantContext.clearCurrentTenant();
   }
 
   @AfterEach
   void cleanup() {
-    TenantContext.clearCurrentTenant();
     for (String id : payloadIds) {
       jdbc.update("DELETE FROM payloads WHERE payload_id = ?", id);
     }
@@ -103,8 +100,6 @@ class PayloadDeprecationWriteTenantTest extends ProductionTablesIntegrationTest 
   private String createTenant(String name) throws Exception {
     String id = tenantHelper.createTenantWithCurrentUser(name).getId();
     tenantsToDelete.add(id);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.hasCurrentTenant()).isFalse();
     return id;
   }
 

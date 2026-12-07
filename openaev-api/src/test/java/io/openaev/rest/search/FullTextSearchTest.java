@@ -69,8 +69,8 @@ public class FullTextSearchTest extends IntegrationTest {
 
   @BeforeAll
   void beforeAll() {
-    // @BeforeAll runs before the per-test mock-user listener sets an ambient tenant, so this
-    // class-wide fixture names the default tenant explicitly rather than relying on it.
+    // @BeforeAll runs before the per-test mock-user listener opens the test transaction's ambient
+    // scope, so this class-wide fixture names the default tenant explicitly.
     Scenario scenario1 = ScenarioFixture.createDefaultCrisisScenario();
     scenario1.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     testScenarioCrisis = this.scenarioRepository.save(scenario1);

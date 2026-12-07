@@ -10,8 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.database.model.Tenant;
 import io.openaev.rest.injector_contract.form.InjectorContractDomainDTO;
 import io.openaev.rest.payload.form.PayloadCreateInput;
@@ -38,9 +37,9 @@ import org.springframework.test.web.servlet.ResultActions;
 /**
  * A payload create or upsert resolves exactly one write tenant, and every row the request creates
  * (the payload, its injector contract, the organization and the domains of an upsert) carries it:
- * the path tenant, the one tenant {@code X-Tenant-Ids} names, or, without a selector, the fallback
- * of {@code @RequireTenantSelector} (the default tenant for a caller of several tenants including
- * it, a 400 {@code TENANT_SELECTOR_REQUIRED} otherwise).
+ * the path tenant, or the one tenant {@code X-Tenant-Ids} names. Without a selector, a caller of
+ * several tenants, the default one included or not, is refused with a 400 {@code
+ * TENANT_WRITE_SCOPE} and nothing is created.
  *
  * <p>The class is deliberately NOT {@code @Transactional}: the rows are committed through an
  * auto-committing {@link JdbcTemplate}, so each request runs its own transaction with its own
@@ -48,7 +47,7 @@ import org.springframework.test.web.servlet.ResultActions;
  */
 @WithMockUser(isAdmin = true)
 @DisplayName("Payload create and upsert resolve one write tenant")
-class PayloadWriteTenantSelectorTest extends ProductionTablesIntegrationTest {
+class PayloadWriteTenantSelectorTest extends IntegrationTest {
 
   private static final String TENANT_HEADER = "X-Tenant-Ids";
   private static final String DEFAULT_TENANT = Tenant.DEFAULT_TENANT_UUID;
@@ -70,14 +69,12 @@ class PayloadWriteTenantSelectorTest extends ProductionTablesIntegrationTest {
   private record SeededCollector(String id, String author) {}
 
   @BeforeEach
-  void startWithTheEmptyThreadLocalOfProduction() {
+  void openJdbc() {
     jdbc = new JdbcTemplate(dataSource);
-    TenantContext.clearCurrentTenant();
   }
 
   @AfterEach
   void cleanup() {
-    TenantContext.clearCurrentTenant();
     for (String payloadId : payloadIds) {
       jdbc.update("DELETE FROM injectors_contracts WHERE injector_contract_payload = ?", payloadId);
       jdbc.update("DELETE FROM payloads WHERE payload_id = ?", payloadId);
@@ -105,8 +102,6 @@ class PayloadWriteTenantSelectorTest extends ProductionTablesIntegrationTest {
   private String createTenant(String name) throws Exception {
     String id = tenantHelper.createTenantWithCurrentUser(name).getId();
     tenantsToDelete.add(id);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.hasCurrentTenant()).isFalse();
     return id;
   }
 
@@ -262,20 +257,25 @@ class PayloadWriteTenantSelectorTest extends ProductionTablesIntegrationTest {
     }
 
     @Test
-    @DisplayName("given_noSelector_should_createEveryRowInTheDefaultTenant")
-    void given_noSelector_should_createEveryRowInTheDefaultTenant() throws Exception {
+    @DisplayName("given_noSelector_should_refuseTheUpsertAndCreateNothing")
+    void given_noSelector_should_refuseTheUpsertAndCreateNothing() throws Exception {
       // Arrange
       createTenant("payload-upsert-default-b");
       SeededCollector collector = seedCollector(DEFAULT_TENANT);
       String domainName = "payload-write-domain-" + UUID.randomUUID();
       PayloadUpsertInput input = upsertInput(collector, domainName);
+      String payloadName = "payload-write-refused-" + UUID.randomUUID();
+      input.setName(payloadName);
 
       // Act
       ResultActions result = upsert(PAYLOAD_URI + "/upsert", null, input);
 
       // Assert
-      result.andExpect(status().isOk());
-      assertUpsertedRowsIn(trackedPayloadId(result), collector, domainName, DEFAULT_TENANT);
+      result
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.message").value("TENANT_WRITE_SCOPE"));
+      assertNothingCreated(collector, domainName);
+      assertThat(payloadsNamed(payloadName)).isZero();
     }
 
     @Test
@@ -325,17 +325,20 @@ class PayloadWriteTenantSelectorTest extends ProductionTablesIntegrationTest {
     }
 
     @Test
-    @DisplayName("given_noSelector_should_createThePayloadInTheDefaultTenant")
-    void given_noSelector_should_createThePayloadInTheDefaultTenant() throws Exception {
+    @DisplayName("given_noSelector_should_refuseTheCreateAndCreateNothing")
+    void given_noSelector_should_refuseTheCreateAndCreateNothing() throws Exception {
       // Arrange
       createTenant("payload-create-default-b");
+      String payloadName = "payload-write-refused-" + UUID.randomUUID();
 
       // Act
-      ResultActions result = create(PAYLOAD_URI, null);
+      ResultActions result = create(PAYLOAD_URI, null, payloadName);
 
       // Assert
-      result.andExpect(status().isOk());
-      assertPayloadAndContractIn(trackedPayloadId(result), DEFAULT_TENANT);
+      result
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.message").value("TENANT_WRITE_SCOPE"));
+      assertThat(payloadsNamed(payloadName)).isZero();
     }
 
     @Test
@@ -389,7 +392,7 @@ class PayloadWriteTenantSelectorTest extends ProductionTablesIntegrationTest {
       // Assert
       result
           .andExpect(status().isBadRequest())
-          .andExpect(jsonPath("$.message").value("TENANT_SELECTOR_REQUIRED"));
+          .andExpect(jsonPath("$.message").value("TENANT_WRITE_SCOPE"));
       assertNothingCreated(collector, domainName);
       assertThat(payloadsNamed(payloadName)).isZero();
     }
@@ -408,7 +411,7 @@ class PayloadWriteTenantSelectorTest extends ProductionTablesIntegrationTest {
       // Assert
       result
           .andExpect(status().isBadRequest())
-          .andExpect(jsonPath("$.message").value("TENANT_SELECTOR_REQUIRED"));
+          .andExpect(jsonPath("$.message").value("TENANT_WRITE_SCOPE"));
       assertThat(payloadsNamed(payloadName)).isZero();
     }
   }

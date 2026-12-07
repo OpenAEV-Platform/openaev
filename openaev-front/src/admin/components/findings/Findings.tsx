@@ -1,54 +1,70 @@
-import { Box } from '@mui/material';
-import { useTheme } from '@mui/material/styles';
 import { useState } from 'react';
 
-import { searchDistinctFindings } from '../../../actions/findings/finding-actions';
+import { searchFindings } from '../../../actions/findings/finding-actions';
 import Breadcrumbs from '../../../components/Breadcrumbs';
 import MarketplaceBrowser from '../../../components/common/marketplace/page/MarketplaceBrowser';
+import MarketplaceLoadMore from '../../../components/common/marketplace/results/MarketplaceLoadMore';
+import MarketplaceSortSelect from '../../../components/common/marketplace/toolbar/MarketplaceSortSelect';
+import MarketplaceViewToggle from '../../../components/common/marketplace/toolbar/MarketplaceViewToggle';
 import useMarketplaceView from '../../../components/common/marketplace/toolbar/useMarketplaceView';
 import { initSorting } from '../../../components/common/queryable/Page';
 import PaginationComponentV2 from '../../../components/common/queryable/pagination/PaginationComponentV2';
 import { buildSearchPagination } from '../../../components/common/queryable/QueryableUtils';
 import { useQueryableWithLocalStorage } from '../../../components/common/queryable/useQueryableWithLocalStorage';
 import { useFormatter } from '../../../components/i18n';
-import { type AggregatedFindingOutput, type SearchPaginationInput } from '../../../utils/api-types';
+import { type FindingSimple, type SearchPaginationInput } from '../../../utils/api-types';
 import FindingCardView from './components/FindingCardView';
 import FindingHero from './components/FindingHero';
 import FindingListView from './components/FindingListView';
 import FindingSidebar from './components/FindingSidebar';
 
+const AVAILABLE_FILTER_NAMES = [
+  'finding_type',
+  'finding_first_seen',
+  'finding_last_seen',
+  'finding_asset_groups',
+  'finding_assets',
+  'finding_sources',
+];
+
+// Sort options of the grid view's "Sort by" select: the sortable columns of the list view.
+const SORT_OPTIONS = [
+  {
+    field: 'finding_type',
+    label: 'Type',
+  },
+  {
+    field: 'finding_value',
+    label: 'Value',
+  },
+  {
+    field: 'finding_first_seen',
+    label: 'First seen',
+  },
+  {
+    field: 'finding_last_seen',
+    label: 'Last seen',
+  },
+];
+
 const Findings = () => {
   const { t } = useFormatter();
-  const theme = useTheme();
   const [loading, setLoading] = useState<boolean>(true);
   const { viewMode, handleViewModeChange } = useMarketplaceView('findings:view-mode');
-  const [findings, setFindings] = useState<AggregatedFindingOutput[]>([]);
-  const [total, setTotal] = useState<number>(0);
-
-  const availableFilterNames = [
-    'finding_type',
-    'finding_created_at',
-    'finding_updated_at',
-    'finding_asset_groups',
-    'finding_assets',
-    'finding_sources',
-  ];
+  const [findings, setFindings] = useState<FindingSimple[]>([]);
 
   const { queryableHelpers, searchPaginationInput } = useQueryableWithLocalStorage(
-    `findings-v2`,
-    buildSearchPagination({ sorts: initSorting('finding_updated_at', 'DESC') }),
+    `findings-v3`,
+    buildSearchPagination({ sorts: initSorting('finding_last_seen', 'DESC') }),
   );
-  const searchFindingsToload = (input: SearchPaginationInput) => {
+  const totalElements = queryableHelpers.paginationHelpers.getTotalElements();
+
+  const search = (input: SearchPaginationInput) => {
     setLoading(true);
-    return searchDistinctFindings(input)
-      .then((res) => {
-        setTotal(res.data.totalElements);
-        return res;
-      })
-      .finally(() => {
-        setLoading(false);
-      });
+    return searchFindings(input).finally(() => setLoading(false));
   };
+
+  const loadingFirstPage = loading && searchPaginationInput.page === 0;
 
   return (
     <>
@@ -59,57 +75,52 @@ const Findings = () => {
           current: true,
         }]}
       />
-      <Box sx={{
-        display: 'flex',
-        flexDirection: 'column',
-      }}
+      <MarketplaceBrowser
+        hero={<FindingHero />}
+        sidebar={(
+          <FindingSidebar
+            searchPaginationInput={searchPaginationInput}
+            filterHelpers={queryableHelpers.filterHelpers}
+          />
+        )}
+        toolbar={(
+          <PaginationComponentV2
+            resultsCount
+            infiniteScroll
+            topBarButtons={<MarketplaceViewToggle value={viewMode} onChange={handleViewModeChange} />}
+            fetch={search}
+            searchPaginationInput={searchPaginationInput}
+            setContent={setFindings}
+            entityPrefix="finding"
+            availableFilterNames={AVAILABLE_FILTER_NAMES}
+            queryableHelpers={queryableHelpers}
+            filtersEndSlot={viewMode === 'grid'
+              ? <MarketplaceSortSelect sortHelpers={queryableHelpers.sortHelpers} options={SORT_OPTIONS} descendingFields={['finding_first_seen', 'finding_last_seen']} />
+              : null}
+          />
+        )}
       >
-        <MarketplaceBrowser
-          hero={(
-            <FindingHero
-              activeFindings={total}
-              viewMode={viewMode}
-              onViewModeChange={handleViewModeChange}
-            />
-          )}
-          sidebar={(
-            <FindingSidebar
-              searchPaginationInput={searchPaginationInput}
-              filterHelpers={queryableHelpers.filterHelpers}
-            />
-          )}
-          toolbar={<></>}
-        >
-          <>
-            <PaginationComponentV2
-              fetch={searchFindingsToload}
-              searchPaginationInput={searchPaginationInput}
-              setContent={setFindings}
-              entityPrefix="finding"
-              availableFilterNames={availableFilterNames}
-              queryableHelpers={queryableHelpers}
-              searchEnable={true}
-              disableFilters={false}
-              disablePagination={false}
-              mainBoxStyle={{ marginBottom: theme.spacing(1) }}
-            />
-            {viewMode === 'list'
-              ? (
-                  <FindingListView
-                    loading={loading}
-                    findings={findings}
-                    queryableHelpers={queryableHelpers}
-                  />
-                )
-              : (
-                  <FindingCardView
-                    loading={loading}
-                    findings={findings}
-                  />
-                )}
-          </>
-        </MarketplaceBrowser>
-      </Box>
+        {viewMode === 'list'
+          ? (
+              <FindingListView
+                loading={loadingFirstPage}
+                findings={findings}
+                queryableHelpers={queryableHelpers}
+              />
+            )
+          : (
+              <FindingCardView
+                loading={loadingFirstPage}
+                findings={findings}
+              />
+            )}
+        <MarketplaceLoadMore
+          hasMore={findings.length < totalElements}
+          loading={loading && searchPaginationInput.page > 0}
+          paused={loadingFirstPage}
+          onLoadMore={() => queryableHelpers.paginationHelpers.handleChangePage(searchPaginationInput.page + 1)}
+        />
+      </MarketplaceBrowser>
     </>
   );
 };

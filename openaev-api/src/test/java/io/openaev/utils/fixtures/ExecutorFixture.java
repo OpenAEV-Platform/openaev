@@ -49,10 +49,9 @@ public class ExecutorFixture {
 
   /**
    * Same as {@link #getDefaultExecutor()} but for a caller operating under a non-default tenant
-   * (e.g. a test that created its own tenant): {@code Executor} carries no ambient tenant default
-   * (the v1 {@code @Filter}/listener was removed at v2 go-live, see {@link Executor}'s javadoc), so
-   * the fallback creation must be told explicitly which tenant to attach to, matching whichever
-   * tenant the rest of the fixture data (e.g. an {@code Agent}) is being persisted under.
+   * (e.g. a test that created its own tenant): {@code Executor} takes no tenant by default, so the
+   * fallback creation must be told explicitly which tenant to attach to, matching whichever tenant
+   * the rest of the fixture data (e.g. an {@code Agent}) is being persisted under.
    */
   public Executor getDefaultExecutor(String tenantId) {
     return executorRepository.save(createOAEVExecutor(tenantId));

@@ -88,10 +88,9 @@ public class ConnectorInstanceLogService {
    *
    * <p>Validates the connector instance is visible in the caller's tenant scope first: the logs
    * table has no {@code tenant_id} of its own and rides along with its parent connector instance,
-   * so searching by {@code connectorInstanceId} alone (as before) let any tenant read any other
-   * tenant's logs. {@link ConnectorInstanceService#connectorInstanceById} enforces the same
-   * ownership check used by every other read on this table (v1 {@code @Filter} today, the v2
-   * inspector once {@code connector_instances} is activated).
+   * so the search is keyed on the parent connector instance. {@link
+   * ConnectorInstanceService#connectorInstanceById} applies the same ownership check as every other
+   * read on this table: the statement inspector scoping {@code connector_instances}.
    *
    * @param connectorInstanceId the connector instance identifier
    * @param input the search pagination input
