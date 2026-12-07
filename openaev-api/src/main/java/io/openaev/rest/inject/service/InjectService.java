@@ -813,10 +813,10 @@ public class InjectService {
    * The assets of the inject's tenant whose hostname is exactly one of {@code hostnames}, keyed by
    * that hostname (lower case), kept only when the launcher of the inject may see them: the same
    * live clearance as the dispatch ({@link #launchableUnderClearance}). An injector that matches a
-   * host it scanned to an asset asks here rather than searching the inventory with its own
-   * account, which sees every marking of the tenant: a host whose only asset is one the launcher
-   * cannot see is answered with no match and stays a manual target. Security platforms are never
-   * matched. A hostname with no visible asset is absent from the result.
+   * host it scanned to an asset asks here rather than searching the inventory with its own account,
+   * which sees every marking of the tenant: a host whose only asset is one the launcher cannot see
+   * is answered with no match and stays a manual target. Security platforms are never matched. A
+   * hostname with no visible asset is absent from the result.
    */
   public Map<String, List<Asset>> matchHostnamesForLauncher(
       @NotNull final Inject inject, @NotNull final Collection<String> hostnames) {
