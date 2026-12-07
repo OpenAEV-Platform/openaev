@@ -10,6 +10,7 @@ import io.openaev.aop.LogExecutionTime;
 import io.openaev.aop.lock.Lock;
 import io.openaev.aop.lock.LockResourceType;
 import io.openaev.comparator.InjectExecutionComparator;
+import io.openaev.config.InjectTenantScope;
 import io.openaev.config.RequireTenantSelector;
 import io.openaev.context.TxCtx;
 import io.openaev.database.audit.BaseEvent;
@@ -456,7 +457,8 @@ public class InjectApi extends RestBehavior {
         @ApiResponse(responseCode = "404", description = "The inject was not found")
       })
   public List<InjectHostnameMatchOutput> injectHostnameMatch(
-      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      // No selector: the inject's own tenant when the caller belongs to it (#10371)
+      @InjectTenantScope @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String injectId,
       @Valid @RequestBody InjectHostnameMatchInput input) {
     Inject inject = injectService.inject(ctx, injectId);
