@@ -1,6 +1,8 @@
 package io.openaev.service.chaining;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -19,8 +21,10 @@ import io.openaev.utils.mapper.EndpointMapper;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -31,6 +35,7 @@ class ScopeServiceTest {
 
   private static final String WORKFLOW_ID = "workflow-1";
   private static final String WORKFLOW_TENANT_ID = "workflow-tenant";
+  private static final String STEP_ID = "step-1";
 
   @Mock private WorkflowScopeRuleRepository workflowScopeRuleRepository;
   @Mock private AssetService assetService;
@@ -243,7 +248,8 @@ class ScopeServiceTest {
     when(workflowScopeRuleRepository.findAllByWorkflowId(WORKFLOW_ID))
         .thenReturn(List.of(allowlistRule(ScopeRuleValueType.IP_SUBNET, "192.168.10.0/26")));
 
-    List<String> result = scopeService.getValidManualTargetsFromScopeAndGlobalState(WORKFLOW_ID);
+    List<String> result =
+        scopeService.getValidManualTargetsFromScopeAndGlobalState(WORKFLOW_ID, STEP_ID).values();
 
     assertThat(result).hasSize(62);
     assertThat(result).contains("192.168.10.1", "192.168.10.62");
@@ -256,7 +262,8 @@ class ScopeServiceTest {
     when(workflowScopeRuleRepository.findAllByWorkflowId(WORKFLOW_ID))
         .thenReturn(List.of(allowlistRule(ScopeRuleValueType.IP_SUBNET, "67.205.128.0/18")));
 
-    List<String> result = scopeService.getValidManualTargetsFromScopeAndGlobalState(WORKFLOW_ID);
+    List<String> result =
+        scopeService.getValidManualTargetsFromScopeAndGlobalState(WORKFLOW_ID, STEP_ID).values();
 
     assertThat(result).isEmpty();
   }
@@ -270,7 +277,8 @@ class ScopeServiceTest {
                 allowlistRule(ScopeRuleValueType.IP_SUBNET, "192.168.10.0/30"),
                 denylistRule(ScopeRuleValueType.IP, "192.168.10.2")));
 
-    List<String> result = scopeService.getValidManualTargetsFromScopeAndGlobalState(WORKFLOW_ID);
+    List<String> result =
+        scopeService.getValidManualTargetsFromScopeAndGlobalState(WORKFLOW_ID, STEP_ID).values();
 
     assertThat(result).containsExactly("192.168.10.1");
   }
@@ -284,9 +292,134 @@ class ScopeServiceTest {
                 allowlistRule(ScopeRuleValueType.IP_SUBNET, "192.168.10.0/29"),
                 denylistRule(ScopeRuleValueType.IP_SUBNET, "192.168.10.4/30")));
 
-    List<String> result = scopeService.getValidManualTargetsFromScopeAndGlobalState(WORKFLOW_ID);
+    List<String> result =
+        scopeService.getValidManualTargetsFromScopeAndGlobalState(WORKFLOW_ID, STEP_ID).values();
 
     assertThat(result).containsExactly("192.168.10.1", "192.168.10.2", "192.168.10.3");
+  }
+
+  @Nested
+  @DisplayName("Manual targets resolved to in-scope endpoints")
+  class ManualTargetEndpointResolution {
+
+    private static final List<String> IP_KEYS =
+        List.of(PrimitiveType.IPv4.name(), PrimitiveType.IPv6.name());
+    private static final List<String> NAME_KEYS =
+        List.of(PrimitiveType.Domain.name(), PrimitiveType.Host.name());
+
+    private Endpoint endpoint(String id, String hostname, String... ips) {
+      Endpoint endpoint = endpointWithIps(id, id, ips);
+      endpoint.setHostname(hostname);
+      return endpoint;
+    }
+
+    private String[] lookedUpValues() {
+      ArgumentCaptor<String[]> values = ArgumentCaptor.forClass(String[].class);
+      verify(endpointService)
+          .findEndpointsByIpOrHostname(eq(Tenant.DEFAULT_TENANT_UUID), values.capture());
+      return values.getValue();
+    }
+
+    @Test
+    @DisplayName(
+        "given a pool IP and a pool host matching endpoints under an allowed domain, should target"
+            + " the endpoints and keep only the unmatched values")
+    void given_poolIpAndHostOfInScopeEndpoints_should_targetTheEndpoints() {
+      // Arrange
+      Endpoint byIp = endpoint("by-ip", "WWW.Filigran.IO", "1.2.3.4");
+      Endpoint byHostname = endpoint("by-hostname", "api.filigran.io");
+      when(workflowScopeRuleRepository.findAllByWorkflowId(WORKFLOW_ID))
+          .thenReturn(List.of(allowlistRule(ScopeRuleValueType.DOMAIN, "filigran.io")));
+      when(workflowStateService.getGlobalInputValues(WORKFLOW_ID, IP_KEYS))
+          .thenReturn(Set.of("1.2.3.4", "5.6.7.8"));
+      when(workflowStateService.getGlobalInputValues(WORKFLOW_ID, NAME_KEYS))
+          .thenReturn(Set.of("API.filigran.io"));
+      when(endpointService.findEndpointsByIpOrHostname(eq(Tenant.DEFAULT_TENANT_UUID), any()))
+          .thenReturn(List.of(byIp, byHostname));
+
+      // Act
+      ScopeService.ManualTargets targets =
+          scopeService.getValidManualTargetsFromScopeAndGlobalState(WORKFLOW_ID, STEP_ID);
+
+      // Assert
+      assertThat(targets.endpoints()).containsExactly(byIp, byHostname);
+      assertThat(targets.values()).containsExactlyInAnyOrder("filigran.io", "5.6.7.8");
+      assertThat(lookedUpValues())
+          .containsExactlyInAnyOrder("filigran.io", "1.2.3.4", "5.6.7.8", "api.filigran.io");
+    }
+
+    @Test
+    @DisplayName("given pool values the step produced, should neither target nor resolve them")
+    void given_valuesProducedByTheStep_should_notExpandTheStepOnThem() {
+      // Arrange
+      when(workflowScopeRuleRepository.findAllByWorkflowId(WORKFLOW_ID))
+          .thenReturn(List.of(allowlistRule(ScopeRuleValueType.DOMAIN, "filigran.io")));
+      when(workflowStateService.getProducedTargets(STEP_ID, WORKFLOW_ID))
+          .thenReturn(Set.of("1.2.3.4", "api.filigran.io"));
+      when(workflowStateService.getGlobalInputValues(WORKFLOW_ID, IP_KEYS))
+          .thenReturn(Set.of("1.2.3.4"));
+      when(workflowStateService.getGlobalInputValues(WORKFLOW_ID, NAME_KEYS))
+          .thenReturn(Set.of("api.filigran.io"));
+
+      // Act
+      ScopeService.ManualTargets targets =
+          scopeService.getValidManualTargetsFromScopeAndGlobalState(WORKFLOW_ID, STEP_ID);
+
+      // Assert
+      assertThat(targets.endpoints()).isEmpty();
+      assertThat(targets.values()).containsExactly("filigran.io");
+      assertThat(lookedUpValues()).containsExactly("filigran.io");
+    }
+
+    @Test
+    @DisplayName(
+        "given endpoints out of the allowed domains or denied, should keep the raw values instead")
+    void given_outOfScopeOrDeniedEndpoints_should_notResolveThem() {
+      // Arrange
+      when(workflowScopeRuleRepository.findAllByWorkflowId(WORKFLOW_ID))
+          .thenReturn(
+              List.of(
+                  allowlistRule(ScopeRuleValueType.DOMAIN, "filigran.io"),
+                  denylistRule(ScopeRuleValueType.DOMAIN, "internal.filigran.io"),
+                  denylistRule(ScopeRuleValueType.IP, "9.9.9.9")));
+      when(workflowStateService.getGlobalInputValues(WORKFLOW_ID, IP_KEYS))
+          .thenReturn(Set.of("1.1.1.1", "2.2.2.2", "3.3.3.3"));
+      when(workflowStateService.getGlobalInputValues(WORKFLOW_ID, NAME_KEYS))
+          .thenReturn(Set.of("vpn.filigran.io"));
+      when(endpointService.findEndpointsByIpOrHostname(eq(Tenant.DEFAULT_TENANT_UUID), any()))
+          .thenReturn(
+              List.of(
+                  endpoint("other-domain", "www.notfiligran.io", "1.1.1.1"),
+                  endpoint("denied-domain", "db.internal.filigran.io", "2.2.2.2"),
+                  endpoint("no-hostname", null, "3.3.3.3"),
+                  endpoint("denied-ip", "vpn.filigran.io", "9.9.9.9")));
+
+      // Act
+      ScopeService.ManualTargets targets =
+          scopeService.getValidManualTargetsFromScopeAndGlobalState(WORKFLOW_ID, STEP_ID);
+
+      // Assert
+      assertThat(targets.endpoints()).isEmpty();
+      assertThat(targets.values())
+          .containsExactlyInAnyOrder("filigran.io", "1.1.1.1", "2.2.2.2", "3.3.3.3");
+    }
+
+    @Test
+    @DisplayName("given no allowed domain, should not look endpoints up")
+    void given_noAllowedDomain_should_notLookEndpointsUp() {
+      // Arrange
+      when(workflowScopeRuleRepository.findAllByWorkflowId(WORKFLOW_ID))
+          .thenReturn(List.of(allowlistRule(ScopeRuleValueType.IP, "1.2.3.4")));
+
+      // Act
+      ScopeService.ManualTargets targets =
+          scopeService.getValidManualTargetsFromScopeAndGlobalState(WORKFLOW_ID, STEP_ID);
+
+      // Assert
+      assertThat(targets.endpoints()).isEmpty();
+      assertThat(targets.values()).containsExactly("1.2.3.4");
+      verifyNoInteractions(endpointService);
+    }
   }
 
   // ---------------------------------------------------------------------------

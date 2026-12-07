@@ -207,6 +207,12 @@ public class EndpointService implements AuditLoggedService {
     return this.endpointRepository.findByHostnameAndAtleastOneIp(hostname, ips, tenantId);
   }
 
+  /** Endpoints of the tenant with one of these values as an IP, seen IP or lower-case hostname. */
+  public List<Endpoint> findEndpointsByIpOrHostname(
+      @NotNull final String tenantId, @NotNull final String[] values) {
+    return this.endpointRepository.findAllByTenantIdAndIpOrHostnameIn(tenantId, values);
+  }
+
   public List<Endpoint> findEndpointByHostnameAndAtLeastOneMacAddress(
       @NotBlank final String hostname,
       @NotNull final String[] macAddresses,

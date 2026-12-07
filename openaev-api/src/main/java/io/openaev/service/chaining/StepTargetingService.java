@@ -58,6 +58,11 @@ public class StepTargetingService {
   /** Contract field key that drives network (IP/manual) targeting on external injectors. */
   private static final String TARGET_SELECTOR_FIELD_KEY = "target_selector";
 
+  private static final String MANUAL_TARGET_SELECTOR = "manual";
+
+  /** Contract field key of the manual targets, the one the per-target expansion writes. */
+  private static final String MANUAL_TARGETS_FIELD_KEY = "targets";
+
   /**
    * Inject content keys through which a MAPPER condition can feed technical execution targets
    * (assets or raw IPs). A mapper writing anywhere else (command argument, email subject, ...)
@@ -282,6 +287,37 @@ public class StepTargetingService {
     return conditions.stream()
         .filter(condition -> ConditionType.MAPPER.equals(condition.getType()))
         .anyMatch(condition -> isTargetFeedingKey(step, condition.getKey(), assetCentric));
+  }
+
+  /**
+   * Returns {@code true} when a mapper writing this content key feeds a technical target (assets,
+   * asset groups or manual targets): the per-target expansion overrides such a value.
+   */
+  public boolean feedsTechnicalTarget(Step step, String contentKey) {
+    return isTargetFeedingKey(step, contentKey, true);
+  }
+
+  /**
+   * Returns {@code true} when the step is set to manual targets on a contract with no {@code
+   * targets} field, such as a domain discovery reading its seed from {@code hostname}. The
+   * per-target expansion only writes {@code targets} or switches the step to assets, so it can only
+   * repeat or replace the configured seed: such a step runs once, as configured.
+   */
+  public boolean runsOnConfiguredSeed(Step step) {
+    JsonObject data = parseStepData(step);
+    JsonElement content = data != null ? data.get("inject_content") : null;
+    if (content == null || !content.isJsonObject()) {
+      return false;
+    }
+    JsonElement selector = content.getAsJsonObject().get(TARGET_SELECTOR_FIELD_KEY);
+    if (selector != null && selector.isJsonArray() && selector.getAsJsonArray().size() == 1) {
+      selector = selector.getAsJsonArray().get(0);
+    }
+    return selector != null
+        && selector.isJsonPrimitive()
+        && MANUAL_TARGET_SELECTOR.equals(selector.getAsString())
+        && contractFieldTypeForKey(step, TARGET_SELECTOR_FIELD_KEY) != null
+        && contractFieldTypeForKey(step, MANUAL_TARGETS_FIELD_KEY) == null;
   }
 
   /**

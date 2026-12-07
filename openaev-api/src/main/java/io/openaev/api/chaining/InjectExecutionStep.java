@@ -610,14 +610,13 @@ public class InjectExecutionStep implements ActionStep {
       return;
     }
 
-    Workflow workflowRun = stepRun.getWorkflow();
     Map<String, ChainingMappedType> outputTypeMappings = buildTypeMappingsFromInject(inject);
     // Sync global state with execution output values mapped to chaining primitive/complex types,
     // under the marking this step inherited (not tracked at all when the MARKING feature is off).
-    workflowStateService.syncState(
+    workflowStateService.syncStepOutput(
         outputData,
         outputTypeMappings,
-        workflowRun,
+        stepRun,
         previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)
             ? ChainingMarkings.fromJson(stepRun.getData())
             : null);
@@ -995,16 +994,24 @@ public class InjectExecutionStep implements ActionStep {
 
   /**
    * Expands condition batches into per-target batches by resolving scope assets and, for external
-   * injectors, IPs.
+   * injectors, manual targets.
    *
    * <p>Each original batch is duplicated once per in-scope asset and, for external injectors, once
-   * per in-scope manual target (raw IP, including IPv4/IPv6 produced by upstream actions). The
-   * target is embedded in the batch {@code inputString} under {@code "_target"} so that {@link
-   * #ready} can bake it into the step data for {@link #run} to consume.
+   * per in-scope manual target (raw IP or domain, including IPv4/IPv6 produced by upstream
+   * actions). A manual value that matches an in-scope endpoint targets that endpoint as an asset
+   * (see {@link ScopeService#getValidManualTargetsFromScopeAndGlobalState}). The target is embedded
+   * in the batch {@code inputString} under {@code "_target"} so that {@link #ready} can bake it
+   * into the step data for {@link #run} to consume.
    *
-   * <p>Manual (IP) targets only make sense for external injectors, which can target a raw IP.
-   * Payload-based injects run on an agent/endpoint, so they are expanded per asset only. This
-   * injector-vs-payload decision is owned by {@link StepTargetingService} so callers stay agnostic.
+   * <p>Manual targets only make sense for external injectors, which can target a raw IP. Payload-
+   * based injects run on an agent/endpoint, so they are expanded per asset only. A step set to run
+   * on its configured seed is not expanded at all (see {@link
+   * StepTargetingService#runsOnConfiguredSeed}). This targeting decision is owned by {@link
+   * StepTargetingService} so callers stay agnostic.
+   *
+   * <p>The dedup hash of an expanded batch is the target and the batch inputs the expansion keeps:
+   * a mapper feeding a target field is overridden by the target, so the combinations that differ
+   * only there run the target once, however the pool grows.
    *
    * @param batches original condition batches to expand
    * @param workflowRun the running workflow (provides the scope)
@@ -1019,20 +1026,25 @@ public class InjectExecutionStep implements ActionStep {
     // never the scope's assets or raw IPs. Skip the per-target fan-out entirely so run() executes
     // a single inject against its resolved audience instead of one bogus asset-targeted inject per
     // scoped asset (which fails email with "needs at least one user").
-    if (!stepTargetingService.isAssetCentric(stepTemplate)) {
+    if (!stepTargetingService.isAssetCentric(stepTemplate)
+        || stepTargetingService.runsOnConfiguredSeed(stepTemplate)) {
       return batches;
     }
 
-    List<Asset> validAssets = scopeService.getValidAssets(workflowId);
-
     // Manual (raw IP) targets - including IPv4/IPv6 produced by upstream actions - only apply to
     // external injectors. Payload-based injects run on an agent/endpoint, so expand per asset only.
-    List<String> validManualTargets =
+    ScopeService.ManualTargets manualTargets =
         stepTargetingService.hasPayload(stepTemplate)
-            ? List.of()
-            : scopeService.getValidManualTargetsFromScopeAndGlobalState(workflowId);
+            ? ScopeService.ManualTargets.NONE
+            : scopeService.getValidManualTargetsFromScopeAndGlobalState(
+                workflowId, stepTemplate.getId());
 
-    if (validAssets.isEmpty() && validManualTargets.isEmpty()) {
+    // Deduplicate assets that may appear via several scope rules or manual values
+    Map<String, Asset> uniqueAssets = new LinkedHashMap<>();
+    scopeService.getValidAssets(workflowId).forEach(a -> uniqueAssets.put(a.getId(), a));
+    manualTargets.endpoints().forEach(e -> uniqueAssets.putIfAbsent(e.getId(), e));
+
+    if (uniqueAssets.isEmpty() && manualTargets.values().isEmpty()) {
       // No scope target: the inject runs on the assets and groups configured on the step, so the
       // step holds their marking, as it would hold the one of a scope target.
       return previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)
@@ -1040,15 +1052,18 @@ public class InjectExecutionStep implements ActionStep {
           : batches;
     }
 
+    Set<String> targetFeedingKeys = getTargetFeedingKeys(batches, stepTemplate);
+
     // A step targeting a restricted asset, or an IP a restricted step discovered, holds that
-    // marking too: the target is data the step only reaches through it. Computed only when the
-    // MARKING feature is on, and only the IPs of the global pool cost a read.
+    // marking too: the target is data the step only reaches through it. An endpoint a discovered
+    // IP stands for holds the marking of that IP. Computed only when the MARKING feature is on, and
+    // only the IPs of the global pool cost a read.
     boolean markingsOn = previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING);
     // The marking of an asset is the one frozen at launch: a change during the run never applies.
     Map<String, List<String>> launchMarkings =
         markingsOn ? scopeService.getLaunchMarkingsByAssetId(workflowId) : Map.of();
     WorkflowStateEntries discoveredIps =
-        markingsOn && !validManualTargets.isEmpty()
+        markingsOn && !(manualTargets.values().isEmpty() && manualTargets.endpoints().isEmpty())
             ? workflowStateService.loadGlobalEntries(
                 workflowRun, List.of(PrimitiveType.IPv4.name(), PrimitiveType.IPv6.name()), false)
             : WorkflowStateEntries.empty();
@@ -1059,26 +1074,27 @@ public class InjectExecutionStep implements ActionStep {
     // persist it into step.data, and getInjectFromDataStep() can apply it at run time.
     List<ConditionService.ExecutionBatch> expanded = new ArrayList<>();
     for (ConditionService.ExecutionBatch batch : batches) {
-      // Deduplicate assets that may appear via multiple scope rules
-      Map<String, Asset> uniqueAssets = new LinkedHashMap<>();
-      validAssets.forEach(a -> uniqueAssets.put(a.getId(), a));
+      String keptInputs = hashInputsKeptByExpansion(batch, targetFeedingKeys);
 
       // One batch per asset (denylist already applied by ScopeService)
       for (Asset asset : uniqueAssets.values()) {
         JsonObject target = new JsonObject();
         target.addProperty("type", "ASSET");
         target.addProperty("assetId", asset.getId());
-        List<String> assetMarkings = markingsOn ? markingsOf(asset, launchMarkings) : List.of();
+        List<String> assetMarkings =
+            markingsOn
+                ? ChainingMarkings.union(
+                    markingsOf(asset, launchMarkings), discoveredIpMarkings(asset, discoveredIps))
+                : List.of();
         expanded.add(
             new ConditionService.ExecutionBatch(
                 addTargetToInput(batch.inputString(), target, assetMarkings),
                 batch.usedMappers(),
-                perTargetHash(batch.hash(), asset.getId())));
+                perTargetHash(keptInputs, asset.getId())));
       }
 
       // One batch per manual data
-      Set<String> uniqueManualTargets = new LinkedHashSet<>(validManualTargets);
-      for (String manualTarget : uniqueManualTargets) {
+      for (String manualTarget : new LinkedHashSet<>(manualTargets.values())) {
         if (IpAddressUtils.isIpv4Subnet(manualTarget)
             || IpAddressUtils.isIpv6Subnet(manualTarget)) {
           continue;
@@ -1095,10 +1111,39 @@ public class InjectExecutionStep implements ActionStep {
             new ConditionService.ExecutionBatch(
                 addTargetToInput(batch.inputString(), target, ipMarkings),
                 batch.usedMappers(),
-                perTargetHash(batch.hash(), manualTarget)));
+                perTargetHash(keptInputs, manualTarget)));
       }
     }
     return expanded;
+  }
+
+  /** Content keys of the batches' mappers that feed a target field, overridden by expansion. */
+  private Set<String> getTargetFeedingKeys(
+      List<ConditionService.ExecutionBatch> batches, Step stepTemplate) {
+    return batches.stream()
+        .flatMap(batch -> batch.usedMappers().stream())
+        .map(Condition::getKey)
+        .filter(Objects::nonNull)
+        .distinct()
+        .filter(key -> stepTargetingService.feedsTechnicalTarget(stepTemplate, key))
+        .collect(Collectors.toSet());
+  }
+
+  /**
+   * Hash of the mapper values of a batch that the expansion keeps, or {@code null} when it keeps
+   * none (no mapper, or only target-feeding ones).
+   */
+  private String hashInputsKeptByExpansion(
+      ConditionService.ExecutionBatch batch, Set<String> targetFeedingKeys) {
+    Map<String, String> kept = new HashMap<>();
+    List<Condition> mappers = batch.usedMappers();
+    for (int i = 0; i < mappers.size(); i++) {
+      Condition mapper = mappers.get(i);
+      if (!targetFeedingKeys.contains(mapper.getKey())) {
+        kept.put("mapper#" + i, mapper.getKey() + "=" + mapper.getValue());
+      }
+    }
+    return kept.isEmpty() ? null : ChainingHashUtils.hashCombo(kept);
   }
 
   /**
@@ -1127,17 +1172,40 @@ public class InjectExecutionStep implements ActionStep {
 
   /**
    * Builds a deterministic per-target deduplication hash for an expanded batch by combining the
-   * original combo hash (nullable, for non-mapper batches) with the target identifier (asset ID or
-   * manual target value). This keeps each (mapper combo, target) pair uniquely deduplicated so an
-   * already-executed target is never re-created, while a delayed (rate-limited) sibling target can
-   * still be retried independently.
+   * hash of the inputs the expansion keeps (nullable) with the target identifier (asset ID or
+   * manual target value). An already-executed target is never re-created, while a delayed
+   * (rate-limited) sibling target can still be retried independently.
    *
-   * @param comboHash original batch hash (may be {@code null} when the batch has no mapper)
+   * @param keptInputsHash hash of the batch inputs kept by the expansion, {@code null} for none
    * @param targetId the target identifier this expanded batch is bound to
-   * @return a non-null hash unique to the (combo, target) pair
+   * @return a non-null hash unique to the (kept inputs, target) pair
    */
-  private String perTargetHash(String comboHash, String targetId) {
-    return (comboHash != null ? comboHash : "") + ":" + targetId;
+  private String perTargetHash(String keptInputsHash, String targetId) {
+    return (keptInputsHash != null ? keptInputsHash : "") + ":" + targetId;
+  }
+
+  /**
+   * The union of the markings of the discovered IPs an endpoint holds (its IPs and its seen IP);
+   * empty for another asset.
+   */
+  private static List<String> discoveredIpMarkings(
+      Asset asset, WorkflowStateEntries discoveredIps) {
+    if (!(asset instanceof Endpoint endpoint)) {
+      return List.of();
+    }
+    List<String> ips = new ArrayList<>();
+    if (endpoint.getIps() != null) {
+      ips.addAll(Arrays.asList(endpoint.getIps()));
+    }
+    if (endpoint.getSeenIp() != null) {
+      ips.add(endpoint.getSeenIp());
+    }
+    List<Set<String>> markings = new ArrayList<>();
+    for (String ip : ips) {
+      markings.add(discoveredIps.markingOf(PrimitiveType.IPv4.name(), ip));
+      markings.add(discoveredIps.markingOf(PrimitiveType.IPv6.name(), ip));
+    }
+    return ChainingMarkings.union(markings);
   }
 
   /**
@@ -1492,10 +1560,13 @@ public class InjectExecutionStep implements ActionStep {
       if (assetCentric) {
         // Expansion sets _chaining_target -> one asset per step (external injectors also expand
         // per manual IP target). If no target was baked in (e.g. no assets in scope), fall back to
-        // all scope assets so the executor can still distribute across every scoped endpoint.
+        // all scope assets so the executor can still distribute across every scoped endpoint,
+        // unless the step runs on its configured seed.
         boolean targetApplied =
             applyChainingTarget(inject, step.getData(), !stepTargetingService.hasPayload(step));
-        if (!targetApplied && step.getWorkflow() != null) {
+        if (!targetApplied
+            && step.getWorkflow() != null
+            && !stepTargetingService.runsOnConfiguredSeed(step)) {
           List<Asset> scopedAssets = scopeService.getValidAssets(step.getWorkflow().getId());
           if (scopedAssets != null && !scopedAssets.isEmpty()) {
             inject.setAssets(scopedAssets);

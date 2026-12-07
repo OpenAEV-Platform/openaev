@@ -3,6 +3,7 @@ package io.openaev.service.chaining;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import io.openaev.database.model.*;
@@ -423,6 +424,107 @@ class WorkflowStateServiceTest {
   // ========================================================================
   // syncState — correlated tuple propagation to local step states
   // ========================================================================
+  @Nested
+  @DisplayName("syncStepOutput - target values a step produced")
+  class ProducedTargetsTests {
+
+    private final Step stepTemplate = Step.builder().id("step-template").build();
+    private final Workflow workflowRun = Workflow.builder().id("workflow-run").build();
+
+    private Step stepRun(Step template) {
+      return Step.builder().id("step-run").workflow(workflowRun).stepTemplate(template).build();
+    }
+
+    private JsonObject output(String key, String value) {
+      JsonObject output = new JsonObject();
+      JsonArray values = new JsonArray();
+      values.add(value);
+      output.add(key, values);
+      return output;
+    }
+
+    @Test
+    @DisplayName("records the IPs a run produced in the local state of its template")
+    void given_runProducingAnIp_should_recordItAsProducedByItsTemplate() {
+      // Arrange
+      WorkflowStateEntries globalState = captureGlobalAppends(workflowRun);
+      WorkflowStateEntries localState = captureLocalAppends(stepTemplate, workflowRun);
+      when(primitiveValidationContextBuilder.build(anyMap(), eq(workflowRun)))
+          .thenReturn(emptyValidationContext());
+
+      // Act
+      workflowStateService.syncStepOutput(
+          output("hosts", "10.0.0.1"),
+          Map.of("hosts", ChainingMappedType.primitive(PrimitiveType.IPv4)),
+          stepRun(stepTemplate),
+          null);
+
+      // Assert
+      assertEquals(Set.of("10.0.0.1"), globalState.getInputByKey("IPv4").getValues());
+      assertEquals(
+          Set.of("10.0.0.1"),
+          localState.getInputByKey(WorkflowStateService.PRODUCED_TARGETS_KEY).getValues());
+    }
+
+    @Test
+    @DisplayName("records nothing when the run produced no target value")
+    void given_runProducingNoTargetValue_should_recordNothing() {
+      // Arrange
+      captureGlobalAppends(workflowRun);
+      when(primitiveValidationContextBuilder.build(anyMap(), eq(workflowRun)))
+          .thenReturn(emptyValidationContext());
+
+      // Act
+      workflowStateService.syncStepOutput(
+          output("cves", "CVE-2024-0001"),
+          Map.of("cves", ChainingMappedType.primitive(PrimitiveType.CVE)),
+          stepRun(stepTemplate),
+          null);
+
+      // Assert
+      verify(workflowStateStore, never()).getOrCreateLocalStateId(any(), any());
+    }
+
+    @Test
+    @DisplayName("records nothing for a run with no template")
+    void given_runWithoutTemplate_should_recordNothing() {
+      // Arrange
+      captureGlobalAppends(workflowRun);
+      when(primitiveValidationContextBuilder.build(anyMap(), eq(workflowRun)))
+          .thenReturn(emptyValidationContext());
+
+      // Act
+      workflowStateService.syncStepOutput(
+          output("hosts", "10.0.0.1"),
+          Map.of("hosts", ChainingMappedType.primitive(PrimitiveType.IPv4)),
+          stepRun(null),
+          null);
+
+      // Assert
+      verify(workflowStateStore, never()).getOrCreateLocalStateId(any(), any());
+    }
+
+    @Test
+    @DisplayName("reads the produced values back, or none when the template has no local state")
+    void given_localState_should_readTheProducedTargets() {
+      // Arrange
+      when(workflowStateStore.findLocalStateId("step-template", "workflow-run"))
+          .thenReturn(Optional.of("local"));
+      when(workflowStateStore.loadInputValues(
+              "local", Set.of(WorkflowStateService.PRODUCED_TARGETS_KEY)))
+          .thenReturn(Set.of("10.0.0.1"));
+      when(workflowStateStore.findLocalStateId("other-template", "workflow-run"))
+          .thenReturn(Optional.empty());
+
+      // Act & Assert
+      assertEquals(
+          Set.of("10.0.0.1"),
+          workflowStateService.getProducedTargets("step-template", "workflow-run"));
+      assertEquals(
+          Set.of(), workflowStateService.getProducedTargets("other-template", "workflow-run"));
+    }
+  }
+
   @Nested
   @DisplayName("syncState - correlated tuple propagation")
   class CorrelatedTuplePropagationTests {

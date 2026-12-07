@@ -16,6 +16,14 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 @Service
 public class WorkflowStateService {
+
+  /** Pool types whose values can become execution targets of a step (see {@link ScopeService}). */
+  static final List<PrimitiveType> TARGET_VALUE_TYPES =
+      List.of(PrimitiveType.IPv4, PrimitiveType.IPv6, PrimitiveType.Domain, PrimitiveType.Host);
+
+  /** Local-state key of the target values a step template produced; never a mapper source key. */
+  static final String PRODUCED_TARGETS_KEY = "_produced_targets";
+
   private final ConditionUtils conditionUtils;
   private final PrimitiveValidationContextBuilder primitiveValidationContextBuilder;
   private final WorkflowStateStore workflowStateStore;
@@ -70,14 +78,44 @@ public class WorkflowStateService {
     sync(dataToSync, typeMappings, workflowRun, Objects.requireNonNull(markingIds), true);
   }
 
-  private void sync(
+  /**
+   * Syncs the output of a step run like {@link #syncState(JsonElement, Map, Workflow, List)}, then
+   * records in the local state of its template the target values the run produced, read back by
+   * {@link #getProducedTargets}: a step never expands on its own outputs.
+   *
+   * @param markingIds the marking of the step run, as for {@link #syncState(JsonElement, Map,
+   *     Workflow, List)}
+   */
+  public void syncStepOutput(
+      JsonElement dataToSync,
+      Map<String, ChainingMappedType> typeMappings,
+      Step stepRun,
+      List<String> markingIds) {
+    IngestionResult ingestion =
+        sync(dataToSync, typeMappings, stepRun.getWorkflow(), markingIds, false);
+    if (stepRun.getStepTemplate() == null) {
+      return;
+    }
+    WorkflowStateEntries localDelta = WorkflowStateEntries.empty();
+    Collection<String> produced = localDelta.getInputByKey(PRODUCED_TARGETS_KEY).getValues();
+    TARGET_VALUE_TYPES.forEach(
+        type -> produced.addAll(ingestion.parsedByType().getOrDefault(type.name(), List.of())));
+    if (!produced.isEmpty()) {
+      workflowStateStore.append(
+          workflowStateStore.getOrCreateLocalStateId(
+              stepRun.getStepTemplate(), stepRun.getWorkflow()),
+          localDelta);
+    }
+  }
+
+  private IngestionResult sync(
       JsonElement dataToSync,
       Map<String, ChainingMappedType> typeMappings,
       Workflow workflowRun,
       List<String> markingIds,
       boolean lowerOnly) {
     if (!dataToSync.isJsonObject()) {
-      return;
+      return new IngestionResult(Map.of(), List.of());
     }
     Map<String, ChainingMappedType> safeTypeMappings =
         typeMappings != null ? typeMappings : Collections.emptyMap();
@@ -86,7 +124,7 @@ public class WorkflowStateService {
     IngestionResult ingestion =
         saveToEntries(globalDelta, dataToSync.getAsJsonObject(), safeTypeMappings, workflowRun);
     if (ingestion.isEmpty()) {
-      return;
+      return ingestion;
     }
 
     if (lowerOnly) {
@@ -97,6 +135,7 @@ public class WorkflowStateService {
       append(workflowStateStore.getOrCreateGlobalStateId(workflowRun), globalDelta, markingIds);
     }
     propagateToLocalStates(ingestion, workflowRun, markingIds, lowerOnly);
+    return ingestion;
   }
 
   /** Appends a delta; an untracked one takes the plain append, as before markings existed. */
@@ -652,6 +691,14 @@ public class WorkflowStateService {
     return workflowStateStore
         .findGlobalStateId(workflowRunId)
         .map(stateId -> workflowStateStore.loadInputValues(stateId, keys))
+        .orElseGet(Set::of);
+  }
+
+  /** Target values the runs of a step template produced in a run (see {@link #syncStepOutput}). */
+  public Set<String> getProducedTargets(String stepTemplateId, String workflowRunId) {
+    return workflowStateStore
+        .findLocalStateId(stepTemplateId, workflowRunId)
+        .map(stateId -> workflowStateStore.loadInputValues(stateId, Set.of(PRODUCED_TARGETS_KEY)))
         .orElseGet(Set::of);
   }
 

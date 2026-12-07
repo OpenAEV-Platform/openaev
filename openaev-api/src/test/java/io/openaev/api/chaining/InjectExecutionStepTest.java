@@ -163,7 +163,9 @@ public class InjectExecutionStepTest extends IntegrationTest {
 
     // Mock scope service: return the saved asset so that hasAssetTargets = true in run()
     doReturn(List.of(savedAsset)).when(scopeService).getValidAssets(any());
-    doReturn(List.of()).when(scopeService).getValidManualTargetsFromScopeAndGlobalState(any());
+    doReturn(ScopeService.ManualTargets.NONE)
+        .when(scopeService)
+        .getValidManualTargetsFromScopeAndGlobalState(any(), any());
 
     injectInputJson =
         """
@@ -255,9 +257,12 @@ public class InjectExecutionStepTest extends IntegrationTest {
         List.of(new ConditionService.ExecutionBatch("{}", List.of(), null));
 
     doReturn(List.of()).when(scopeService).getValidAssets("workflow-1");
-    doReturn(List.of("192.168.10.0/26", "192.168.10.1", "192.168.10.2", "example.org"))
+    doReturn(
+            new ScopeService.ManualTargets(
+                List.of(),
+                List.of("192.168.10.0/26", "192.168.10.1", "192.168.10.2", "example.org")))
         .when(scopeService)
-        .getValidManualTargetsFromScopeAndGlobalState("workflow-1");
+        .getValidManualTargetsFromScopeAndGlobalState(eq("workflow-1"), any());
 
     Step stepTemplate = new Step();
 
@@ -279,6 +284,132 @@ public class InjectExecutionStepTest extends IntegrationTest {
     assertTrue(resolvedManualTargets.contains("192.168.10.2"));
     assertTrue(resolvedManualTargets.contains("example.org"));
     assertFalse(resolvedManualTargets.contains("192.168.10.0/26"));
+  }
+
+  private static ConditionService.ExecutionBatch mapperBatch(String key, String value) {
+    Condition mapper = new Condition();
+    mapper.setType(ConditionType.MAPPER);
+    mapper.setKey(key);
+    mapper.setValue(value);
+    return new ConditionService.ExecutionBatch("{}", List.of(mapper), key + "=" + value);
+  }
+
+  private static Set<String> hashesOf(List<ConditionService.ExecutionBatch> batches) {
+    return batches.stream()
+        .map(ConditionService.ExecutionBatch::hash)
+        .collect(java.util.stream.Collectors.toSet());
+  }
+
+  @Test
+  void given_poolGrowingThroughATargetFeedingMapper_should_keepTheHashOfEachTarget() {
+    // Arrange
+    Workflow workflowRun = Workflow.builder().id("workflow-1").build();
+    Step stepTemplate = new Step();
+    doReturn(List.of()).when(scopeService).getValidAssets("workflow-1");
+    doReturn(new ScopeService.ManualTargets(List.of(), List.of("10.0.0.1")))
+        .when(scopeService)
+        .getValidManualTargetsFromScopeAndGlobalState(eq("workflow-1"), any());
+    List<ConditionService.ExecutionBatch> firstRound =
+        injectExecutionStep.expandTargetBatches(
+            List.of(mapperBatch("targets", "1.1.1.1")), workflowRun, stepTemplate);
+    doReturn(new ScopeService.ManualTargets(List.of(), List.of("10.0.0.1", "10.0.0.2")))
+        .when(scopeService)
+        .getValidManualTargetsFromScopeAndGlobalState(eq("workflow-1"), any());
+
+    // Act
+    List<ConditionService.ExecutionBatch> secondRound =
+        injectExecutionStep.expandTargetBatches(
+            List.of(mapperBatch("targets", "1.1.1.1"), mapperBatch("targets", "2.2.2.2")),
+            workflowRun,
+            stepTemplate);
+
+    // Assert
+    assertEquals(Set.of(":10.0.0.1"), hashesOf(firstRound));
+    assertEquals(Set.of(":10.0.0.1", ":10.0.0.2"), hashesOf(secondRound));
+  }
+
+  @Test
+  void given_combosDifferingOnANonTargetMapper_should_runEachComboOnTheTarget() {
+    // Arrange
+    Workflow workflowRun = Workflow.builder().id("workflow-1").build();
+    doReturn(List.of()).when(scopeService).getValidAssets("workflow-1");
+    doReturn(new ScopeService.ManualTargets(List.of(), List.of("10.0.0.1")))
+        .when(scopeService)
+        .getValidManualTargetsFromScopeAndGlobalState(eq("workflow-1"), any());
+
+    // Act
+    List<ConditionService.ExecutionBatch> expanded =
+        injectExecutionStep.expandTargetBatches(
+            List.of(mapperBatch("port", "80"), mapperBatch("port", "443")),
+            workflowRun,
+            new Step());
+
+    // Assert
+    assertEquals(2, hashesOf(expanded).size());
+    assertTrue(expanded.stream().allMatch(batch -> batch.hash().endsWith(":10.0.0.1")));
+  }
+
+  @Test
+  void given_manualValuesResolvedToEndpoints_should_targetEachAssetOnce() {
+    // Arrange
+    Workflow workflowRun = Workflow.builder().id("workflow-1").build();
+    Endpoint scoped = new Endpoint();
+    scoped.setId("endpoint-scoped");
+    Endpoint resolved = new Endpoint();
+    resolved.setId("endpoint-resolved");
+    doReturn(List.of(scoped)).when(scopeService).getValidAssets("workflow-1");
+    doReturn(new ScopeService.ManualTargets(List.of(scoped, resolved), List.of("10.0.0.9")))
+        .when(scopeService)
+        .getValidManualTargetsFromScopeAndGlobalState(eq("workflow-1"), any());
+
+    // Act
+    List<ConditionService.ExecutionBatch> expanded =
+        injectExecutionStep.expandTargetBatches(
+            List.of(new ConditionService.ExecutionBatch("{}", List.of(), null)),
+            workflowRun,
+            new Step());
+
+    // Assert
+    List<String> targets =
+        expanded.stream()
+            .map(batch -> JsonParser.parseString(batch.inputString()).getAsJsonObject())
+            .map(json -> json.getAsJsonObject("_target"))
+            .map(
+                target ->
+                    target.get("type").getAsString()
+                        + "="
+                        + (target.has("assetId")
+                            ? target.get("assetId").getAsString()
+                            : target.get("manual").getAsString()))
+            .toList();
+    assertEquals(
+        List.of("ASSET=endpoint-scoped", "ASSET=endpoint-resolved", "MANUAL=10.0.0.9"), targets);
+  }
+
+  @Test
+  void given_discoveryStepOnItsManualSeed_should_runOnceWithoutExpansion() {
+    // Arrange
+    Workflow workflowRun = Workflow.builder().id("workflow-1").build();
+    Step stepTemplate = new Step();
+    stepTemplate.setData(
+        """
+        {"inject_injector_contract":{"injector_contract_id":"contract-discovery",
+        "injector_contract_content":
+        "{\\"fields\\":[{\\"key\\":\\"target_selector\\",\\"type\\":\\"select\\"},\
+        {\\"key\\":\\"hostname\\",\\"type\\":\\"text\\"}]}"},
+        "inject_content":{"target_selector":"manual","hostname":"filigran.io"}}
+        """);
+    List<ConditionService.ExecutionBatch> batches =
+        List.of(new ConditionService.ExecutionBatch("{}", List.of(), null));
+
+    // Act
+    List<ConditionService.ExecutionBatch> expanded =
+        injectExecutionStep.expandTargetBatches(batches, workflowRun, stepTemplate);
+
+    // Assert
+    assertSame(batches, expanded);
+    verify(scopeService, never()).getValidAssets(any());
+    verify(scopeService, never()).getValidManualTargetsFromScopeAndGlobalState(any(), any());
   }
 
   @Test
