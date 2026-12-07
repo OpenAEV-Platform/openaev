@@ -372,11 +372,14 @@ const AssetGroupDetail = () => {
           <SectionBlock title={t('Expectations')}>
             {/* Every expectation evaluated against this asset group - same
                 scope as the posture score and the hero counter, so the KPIs
-                and the list stay consistent. */}
+                and the list stay consistent. Each run lists one row per member
+                asset plus the group rollup row: the Target column tells them
+                apart. */}
             <ExpectationList
               filterLocalStorageKey="asset-group-expectations"
               scopeField="base_asset_group_side"
               entityId={assetGroupId}
+              showTarget
             />
           </SectionBlock>
 
