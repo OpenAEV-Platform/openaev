@@ -62,6 +62,13 @@ comment `/deploy`. Keep the trailing marker comment on the checkbox line.
 
 - [ ] 🚀 Deploy this branch to a staging environment <!-- feature-deploy -->
 
+### Slack handle (optional)
+<!--
+If you are on the Filigran Community Slack (https://community.filigran.io), you can add your handle
+so reviewers can reach you if they have questions about this PR. Note that this PR is public.
+-->
+*
+
 ### Further comments
 
 If this is a relatively large or complex change, kick off the discussion by explaining why you chose the solution you did and what alternatives you considered, etc...
