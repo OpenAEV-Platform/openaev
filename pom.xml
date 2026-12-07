@@ -39,7 +39,7 @@
         <!-- Override Spring Boot BOM: httpcore5-h2 HTTP/2 HPACK DoS CVE-2026-54428 -->
         <httpcore5.version>5.5</httpcore5.version>
         <velocity-engine-core.version>2.5</velocity-engine-core.version>
-        <opensaml.version>5.2.3</opensaml.version>
+        <opensaml.version>5.3.0</opensaml.version>
         <logback.version>1.6.8</logback.version>
         <log4j2.version>2.26.1</log4j2.version>
         <httpclient5.version>5.6.5</httpclient5.version>
