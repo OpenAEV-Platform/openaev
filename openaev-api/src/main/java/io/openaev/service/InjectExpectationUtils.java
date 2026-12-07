@@ -9,10 +9,12 @@ import io.openaev.database.model.*;
 import io.openaev.execution.ExecutableInject;
 import io.openaev.expectation.*;
 import io.openaev.model.inject.form.Expectation;
+import io.openaev.utils.ExpectationUtils;
 import io.openaev.utils.StringUtils;
 import jakarta.annotation.Nullable;
 import jakarta.validation.constraints.NotNull;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -145,6 +147,92 @@ public class InjectExpectationUtils {
     }
     return score;
   }
+
+  // -- MARKING-AWARE READ-TIME RECOMPUTE --
+
+  /**
+   * Recomputes an asset-group expectation's score from only the asset-level children present in
+   * {@code visibleChildren}. Marking clearance already excludes a restricted member's own
+   * expectation row from a caller's read, but not the group row, whose stored score was rolled up
+   * from every member at write time: a lower-clearance viewer fed the group's full child list would
+   * get a verdict driven by a member they cannot see (see ADR-016, "Stored aggregates are not
+   * filtered"). Feeding only the children the caller's own read already surfaced produces the
+   * verdict those visible members justify instead.
+   *
+   * @param groupExpectation the group expectation whose displayed score is recomputed
+   * @param visibleChildren the group's own-type asset-level children, already filtered by the
+   *     caller's read to what marking clearance allows
+   * @return a detached clone of {@code groupExpectation} carrying the recomputed score; never
+   *     persisted
+   */
+  public static BaseInjectExpectation recomputeGroupScoreFromVisibleChildren(
+      @NotNull final BaseInjectExpectation groupExpectation,
+      @NotNull final List<TechnicalInjectExpectation> visibleChildren) {
+    BaseInjectExpectation clone = groupExpectation.copyForDisplay();
+    List<TechnicalInjectExpectation> testedChildren =
+        visibleChildren.stream().filter(child -> !child.isUntested()).toList();
+    if (testedChildren.isEmpty()) {
+      clone.setScore(null);
+      return clone;
+    }
+    Double score =
+        computeChildrenScore(
+            groupExpectation.isExpectationGroup(),
+            groupExpectation.getExpectedScore(),
+            testedChildren);
+    clone.setScore(reconcileWithDirectVulnerableVerdict(groupExpectation, score));
+    return clone;
+  }
+
+  /**
+   * Batch variant of {@link #recomputeGroupScoreFromVisibleChildren}: groups {@code
+   * childExpectations} by inject, asset group and type once, then recomputes every group
+   * expectation of {@code groupExpectations} from its own bucket. A non-asset-level, agent-level or
+   * groupless row in {@code childExpectations} is not a scoring input for any group and is dropped
+   * from the grouping.
+   *
+   * @param groupExpectations the asset-group expectations to recompute
+   * @param childExpectations candidate children of those groups (agent and asset levels, possibly
+   *     spanning several injects/groups), already filtered by the caller's read to what marking
+   *     clearance allows
+   * @return one detached, recomputed clone per entry of {@code groupExpectations}, same order
+   */
+  public static List<BaseInjectExpectation> recomputeGroupScoresFromVisibleChildren(
+      @NotNull final List<? extends BaseInjectExpectation> groupExpectations,
+      @NotNull final List<? extends BaseInjectExpectation> childExpectations) {
+    Map<GroupChildKey, List<TechnicalInjectExpectation>> childrenByGroup =
+        childExpectations.stream()
+            .filter(TechnicalInjectExpectation.class::isInstance)
+            .map(TechnicalInjectExpectation.class::cast)
+            .filter(ExpectationUtils::isAssetExpectation)
+            .filter(child -> child.getAssetGroup() != null)
+            .collect(Collectors.groupingBy(GroupChildKey::buildFromChild));
+    return groupExpectations.stream()
+        .map(
+            group ->
+                recomputeGroupScoreFromVisibleChildren(
+                    group,
+                    childrenByGroup.getOrDefault(GroupChildKey.buildFromGroup(group), List.of())))
+        .toList();
+  }
+
+  private record GroupChildKey(
+      String injectId, String assetGroupId, BaseInjectExpectation.EXPECTATION_TYPE type) {
+    static GroupChildKey buildFromChild(TechnicalInjectExpectation child) {
+      return new GroupChildKey(
+          child.getInject().getId(), child.getAssetGroup().getId(), child.getType());
+    }
+
+    static GroupChildKey buildFromGroup(BaseInjectExpectation group) {
+      String assetGroupId =
+          group instanceof TechnicalInjectExpectation tech && tech.getAssetGroup() != null
+              ? tech.getAssetGroup().getId()
+              : null;
+      return new GroupChildKey(group.getInject().getId(), assetGroupId, group.getType());
+    }
+  }
+
+  // -- END MARKING-AWARE READ-TIME RECOMPUTE --
 
   /**
    * Retrieve all asset ids from a stream of inject expectations

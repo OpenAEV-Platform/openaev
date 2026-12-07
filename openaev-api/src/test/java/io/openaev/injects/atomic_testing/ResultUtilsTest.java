@@ -13,6 +13,7 @@ import io.openaev.IntegrationTest;
 import io.openaev.database.model.BaseInjectExpectation;
 import io.openaev.database.repository.InjectExpectationRepository;
 import io.openaev.database.repository.InjectRepository;
+import io.openaev.service.PreviewFeatureService;
 import io.openaev.utils.InjectExpectationResultUtils.ExpectationResultsByType;
 import io.openaev.utils.InjectUtils;
 import io.openaev.utils.ResultUtils;
@@ -34,6 +35,7 @@ class ResultUtilsTest extends IntegrationTest {
   @Mock private InjectRepository injectRepository;
   @Mock private ObjectMapper objectMapper;
   @Mock private InjectUtils injectUtils;
+  @Mock private PreviewFeatureService previewFeatureService;
 
   private InjectExpectationMapper injectExpectationMapper;
   private ResultUtils resultUtils;
@@ -42,7 +44,9 @@ class ResultUtilsTest extends IntegrationTest {
   void before() {
     injectExpectationMapper =
         new InjectExpectationMapper(injectRepository, objectMapper, injectUtils);
-    resultUtils = new ResultUtils(injectExpectationRepository, injectExpectationMapper);
+    resultUtils =
+        new ResultUtils(
+            injectExpectationRepository, injectExpectationMapper, previewFeatureService);
   }
 
   @Test
