@@ -44,7 +44,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Transactional
 @WithMockUser(isAdmin = false)
-// The routes have their own flag, XTM_COUNTERPARTS, on here.
+// EXPLORATION_GRAPH off on purpose: the routes have their own flag, XTM_COUNTERPARTS, on here.
 @TestPropertySource(properties = "openaev.enabled-dev-features=MARKING,XTM_COUNTERPARTS")
 @DisplayName("XTM reverse lookups: rights through the HTTP stack")
 class CounterpartApiGrantTest extends IntegrationTest {

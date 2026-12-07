@@ -453,7 +453,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     container:
-      image: maven:3.10.0-eclipse-temurin-21-alpine
+      image: maven:3.10.2-eclipse-temurin-21-alpine
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/backend-package-musl

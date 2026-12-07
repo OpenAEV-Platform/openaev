@@ -22,6 +22,7 @@ enum ContractOutputElementType {
   action_output = 'action_output',
   username = 'Username',
   vulnerability = 'Vulnerability',
+  weakness = 'Weakness',
   expectation_signature = 'expectation_signature',
 }
 

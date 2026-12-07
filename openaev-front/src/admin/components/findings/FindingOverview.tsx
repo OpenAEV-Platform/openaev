@@ -15,6 +15,7 @@ import ItemTargets from '../../../components/ItemTargets';
 import Loader from '../../../components/Loader';
 import XtmCounterpartsEmblem from '../../../components/xtm/XtmCounterpartsEmblem';
 import type { FindingOutput } from '../../../utils/api-types';
+import useExplorationGraph from '../../../utils/hooks/useExplorationGraph';
 import ExploreInGraphButton from '../graph/ExploreInGraphButton';
 import ContractOutputElementType from './ContractOutputElementType';
 import FindingOccurrences from './FindingOccurrences';
@@ -24,6 +25,10 @@ const FindingOverview = () => {
   const { t, fldt } = useFormatter();
   const theme = useTheme();
   const { findingId } = useParams() as { findingId: string };
+  // The hero actions and the OpenCTI / OpenCRQ cards belong to the exploration graph preview
+  // feature (off by default); off, the page is the one shipped before it.
+  const graphEnabled = useExplorationGraph();
+
   const [finding, setFinding] = useState<FindingOutput | null>(null);
   const [cvssScore, setCvssScore] = useState<number | null>(null);
 
@@ -69,13 +74,13 @@ const FindingOverview = () => {
         iconNode={<FindingIcon findingType={finding.finding_type} />}
         overline={typeLabel}
         title={finding.finding_value}
-        action={(
+        action={(isCVE || graphEnabled) ? (
           <>
             {/* The single XTM One emblem first (its own XTM_COUNTERPARTS flag), then the graph. */}
             {isCVE && <XtmCounterpartsEmblem kind="vulnerabilities" objectKey={finding.finding_value} />}
-            <ExploreInGraphButton type="FINDING" entityId={findingId} />
+            {graphEnabled && <ExploreInGraphButton type="FINDING" entityId={findingId} />}
           </>
-        )}
+        ) : undefined}
         chips={cvssScore != null
           ? <Chip label={`CVSS ${cvssScore.toFixed(1)}`} severity="info" />
           : undefined}

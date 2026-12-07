@@ -21,7 +21,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 @DisplayName("Preview feature gate declared on a controller")
 class PreviewFeatureAspectTest {
 
-  @RequirePreviewFeature(PreviewFeature.CATALOG)
+  @RequirePreviewFeature(PreviewFeature.EXPLORATION_GRAPH)
   @NoTenantScope
   static class GatedController {
     @GetMapping("/read")
@@ -73,7 +73,7 @@ class PreviewFeatureAspectTest {
   @Test
   @DisplayName("given the feature off, every endpoint of the controller answers not found")
   void given_featureOff_should_refuseEveryEndpoint() {
-    when(previewFeatures.isFeatureEnabled(PreviewFeature.CATALOG)).thenReturn(false);
+    when(previewFeatures.isFeatureEnabled(PreviewFeature.EXPLORATION_GRAPH)).thenReturn(false);
 
     assertThatThrownBy(gated::read).isInstanceOf(ElementNotFoundException.class);
     assertThatThrownBy(gated::write).isInstanceOf(ElementNotFoundException.class);
@@ -82,7 +82,7 @@ class PreviewFeatureAspectTest {
   @Test
   @DisplayName("given the feature on, every endpoint of the controller is served")
   void given_featureOn_should_serveEveryEndpoint() {
-    when(previewFeatures.isFeatureEnabled(PreviewFeature.CATALOG)).thenReturn(true);
+    when(previewFeatures.isFeatureEnabled(PreviewFeature.EXPLORATION_GRAPH)).thenReturn(true);
 
     assertThat(gated.read()).isEqualTo("read");
     assertThat(gated.write()).isEqualTo("write");
@@ -91,7 +91,7 @@ class PreviewFeatureAspectTest {
   @Test
   @DisplayName("given the feature off, a method that is not an endpoint is left alone")
   void given_featureOff_should_leaveNonEndpointsAlone() {
-    when(previewFeatures.isFeatureEnabled(PreviewFeature.CATALOG)).thenReturn(false);
+    when(previewFeatures.isFeatureEnabled(PreviewFeature.EXPLORATION_GRAPH)).thenReturn(false);
 
     assertThat(gated.handle()).isEqualTo("handled");
   }
@@ -99,7 +99,7 @@ class PreviewFeatureAspectTest {
   @Test
   @DisplayName("a controller without the annotation is never gated")
   void given_noAnnotation_should_neverGate() {
-    when(previewFeatures.isFeatureEnabled(PreviewFeature.CATALOG)).thenReturn(false);
+    when(previewFeatures.isFeatureEnabled(PreviewFeature.EXPLORATION_GRAPH)).thenReturn(false);
 
     assertThat(open.open()).isEqualTo("open");
   }

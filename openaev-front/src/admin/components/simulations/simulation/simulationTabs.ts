@@ -54,7 +54,10 @@ export default function buildSimulationTabs(params: {
   lessonsEnabled: boolean | undefined;
   isAutonomous: boolean;
   hasWorkflow: boolean;
+  // The Graph tab belongs to the exploration graph preview feature (off by default).
+  graphEnabled?: boolean;
   t: (value: string) => string;
 }): [string, string][] {
-  return buildAllSimulationTabs(params);
+  const { graphEnabled = false } = params;
+  return buildAllSimulationTabs(params).filter(([suffix]) => graphEnabled || suffix !== '/graph');
 }

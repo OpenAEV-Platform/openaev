@@ -102,6 +102,7 @@ public class InjectStatusMapper {
                     .message(trace.getMessage())
                     .action(trace.getAction())
                     .agent(trace.getAgent() != null ? toAgentOutput(trace.getAgent()) : null)
+                    .structuredOutput(trace.getStructuredOutput())
                     .build())
         .toList();
   }
