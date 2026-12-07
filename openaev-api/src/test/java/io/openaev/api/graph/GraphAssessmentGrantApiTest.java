@@ -89,8 +89,7 @@ class GraphAssessmentGrantApiTest extends IntegrationTest {
 
     mvc.perform(get(NEIGHBOURHOOD, tenantId, "simulation", simulationId).with(csrf()))
         .andExpect(status().isOk())
-        .andExpect(
-            jsonPath("$.graph_nodes[?(@.node_entity_id == '%s')]", simulationId).isEmpty());
+        .andExpect(jsonPath("$.graph_nodes[?(@.node_entity_id == '%s')]", simulationId).isEmpty());
   }
 
   @Test
@@ -101,8 +100,7 @@ class GraphAssessmentGrantApiTest extends IntegrationTest {
     mvc.perform(get(NEIGHBOURHOOD, tenantId, "scenario", scenarioId).with(csrf()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.graph_focus").value("SCENARIO:" + scenarioId))
-        .andExpect(
-            jsonPath("$.graph_nodes[?(@.node_entity_id == '%s')]", scenarioId).isNotEmpty());
+        .andExpect(jsonPath("$.graph_nodes[?(@.node_entity_id == '%s')]", scenarioId).isNotEmpty());
     mvc.perform(get(NEIGHBOURHOOD, tenantId, "simulation", simulationId).with(csrf()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.graph_focus").value("SIMULATION:" + simulationId))

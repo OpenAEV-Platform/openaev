@@ -30,8 +30,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The asset links routes follow the asset capabilities for a non-admin caller (#10301): reading
- * the links needs ACCESS_ASSETS, adding or removing one needs MANAGE_ASSETS (ASSET WRITE).
+ * The asset links routes follow the asset capabilities for a non-admin caller (#10301): reading the
+ * links needs ACCESS_ASSETS, adding or removing one needs MANAGE_ASSETS (ASSET WRITE).
  */
 @Transactional
 @WithMockUser(isAdmin = false)
@@ -70,7 +70,8 @@ class AssetLinkAccessApiTest extends IntegrationTest {
   }
 
   @Test
-  @DisplayName("given ACCESS_ASSETS only, should list the links and refuse POST and DELETE with 403")
+  @DisplayName(
+      "given ACCESS_ASSETS only, should list the links and refuse POST and DELETE with 403")
   void given_accessAssetsOnly_should_refuseWrites() throws Exception {
     seed(Set.of(Capability.ACCESS_ASSETS));
 
