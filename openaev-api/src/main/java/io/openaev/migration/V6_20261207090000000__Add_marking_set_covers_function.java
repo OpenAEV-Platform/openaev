@@ -22,7 +22,7 @@ import org.springframework.stereotype.Component;
  * the ids it is given and returns nothing else. Idempotent ({@code CREATE OR REPLACE}).
  */
 @Component
-public class V6_20261204100000000__Add_marking_set_covers_function extends BaseJavaMigration {
+public class V6_20261207090000000__Add_marking_set_covers_function extends BaseJavaMigration {
 
   @Override
   public void migrate(Context context) throws Exception {
