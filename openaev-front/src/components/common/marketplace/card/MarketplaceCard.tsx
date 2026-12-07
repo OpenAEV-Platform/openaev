@@ -84,8 +84,7 @@ const MarketplaceCard: FunctionComponent<Props> = ({
         {tags.map(tag => <Chip key={tag} label={tag} />)}
       </CardTags>
     )}
-    {/* FDS-WORKAROUND: CardDescription grows in an equal-height grid and shows a 4th line under its ellipsis */}
-    {description && <CardDescription style={{ flex: 'none' }}>{description}</CardDescription>}
+    {description && <CardDescription>{description}</CardDescription>}
     {info && (
       <CardInfoGroup type="block">
         {info.map(item => <CardInfo key={item.label} label={item.label} value={item.value} />)}
