@@ -657,6 +657,7 @@ class TenantScopedEntrypointsTxCtxArchTest {
           "io.openaev.rest.finding.FindingApi#findingsByScenario",
           "io.openaev.rest.finding.FindingApi#findingsBySimulation",
           "io.openaev.api.findings.FindingOccurrenceApi#searchOccurrences",
+          "io.openaev.api.findings.FindingFacetApi#countFacets",
           "io.openaev.rest.organization.OrganizationApi#searchInjectsForOrganization",
           "io.openaev.rest.scenario.ScenarioApi#assetGroupsByIds",
           "io.openaev.rest.tag_rule.TagRuleApi#createTagRule",
