@@ -3,11 +3,9 @@ import { Text } from '@filigran/design-system';
 import { type NewsFeedCategory } from '../../../../actions/news_feed/news-feed-actions';
 import Breadcrumbs from '../../../../components/Breadcrumbs';
 import { useFormatter } from '../../../../components/i18n';
-import NotFound from '../../../../components/NotFound';
 import useAuth from '../../../../utils/hooks/useAuth';
 import { useAbility } from '../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../utils/permissions/types';
-import { isFeatureEnabled } from '../../../../utils/utils';
 import useNewsFeedUnreadCount from '../../nav/useNewsFeedUnreadCount';
 import NewsFeedBlogPosts from './NewsFeedBlogPosts';
 import NewsFeedGithubReleases from './NewsFeedGithubReleases';
@@ -48,7 +46,7 @@ const buildItemsToMark = (displayedTab: NewsFeedTab | undefined, isBlogPostAvail
  * categories no tab shows: the resources, and the types XTM Hub does not provision, so that the top bar counter goes
  * back to 0. Without any tab with items, a visit marks every item read.
  */
-const NewsFeedPage = ({ tab }: Props) => {
+const NewsFeed = ({ tab }: Props) => {
   const { t } = useFormatter();
   const ability = useAbility();
   // Changes on every navigation to the page, including a click on a link to the page already shown, but
@@ -128,14 +126,6 @@ const NewsFeedPage = ({ tab }: Props) => {
       </div>
     </>
   );
-};
-
-/** Route guard: the page only exists when the news feed feature is enabled. */
-const NewsFeed = ({ tab }: Props) => {
-  if (!isFeatureEnabled('XTM_HUB_NEWS_FEED')) {
-    return <NotFound />;
-  }
-  return <NewsFeedPage tab={tab} />;
 };
 
 export default NewsFeed;
