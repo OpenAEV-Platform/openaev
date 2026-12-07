@@ -129,6 +129,13 @@ const Drawer: FunctionComponent<DrawerProps> = ({
         '& .MuiDrawer-paper': {
           ...layerInputVars,
           top: bannerHeightNumber,
+          // MUI gives the paper `height: 100%`: shifted down by `top`, its bottom (and the
+          // form footer buttons) would end up below the viewport. Pin it to the bottom edge
+          // and let the height follow, so the paper spans exactly the space left under the banner.
+          bottom: 0,
+          height: 'auto',
+          // Not redundant: the paper classes set `minHeight: 100vh`, which wins over the
+          // stretch given by `top` + `bottom` and would push the bottom off screen again.
           minHeight: `calc(100vh - ${bannerHeightNumber}px)`,
         },
       }}
