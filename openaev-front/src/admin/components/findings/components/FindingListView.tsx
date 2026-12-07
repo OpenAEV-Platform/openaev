@@ -161,7 +161,7 @@ const FindingListView = ({ loading, findings, queryableHelpers, hiddenFields = [
   );
 
   return (
-    <List>
+    <List disablePadding>
       <ListItem
         sx={{
           textTransform: 'uppercase',
