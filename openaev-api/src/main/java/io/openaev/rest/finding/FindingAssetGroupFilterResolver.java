@@ -41,7 +41,9 @@ public class FindingAssetGroupFilterResolver {
    * finding_asset_groups} replaced by a filter on {@code finding_assets}; the input itself is left
    * unchanged. Other operators ({@code empty}, {@code not_empty}) keep the static path.
    *
-   * <p>{@code contains} is what the asset group detail page sends.
+   * <p>{@code contains} is what the asset group detail page sends. The rewritten filter is an exact
+   * id match ({@code eq}, or {@code not_eq}), never {@code contains}: the member ids are exact ids,
+   * and a {@code contains} on hundreds of them became one LIKE subquery per id (#10346).
    */
   public SearchPaginationInput resolve(final SearchPaginationInput input) {
     if (input == null || Filters.isEmptyFilterGroup(input.getFilterGroup())) {
@@ -95,6 +97,11 @@ public class FindingAssetGroupFilterResolver {
     return groupIds.stream().map(groupId -> assetsFilter(filter, List.of(groupId))).toList();
   }
 
+  /** {@code not_eq} stays a "none of these assets"; {@code eq} and {@code contains} match ids. */
+  static FilterOperator assetsOperator(final FilterOperator groupOperator) {
+    return groupOperator == FilterOperator.not_eq ? FilterOperator.not_eq : FilterOperator.eq;
+  }
+
   private Filter assetsFilter(final Filter filter, final List<String> groupIds) {
     Set<String> members = this.assetGroupService.memberAssetIds(groupIds);
     List<String> values = members.isEmpty() ? List.of(NO_MEMBER) : new ArrayList<>(members);
@@ -102,7 +109,7 @@ public class FindingAssetGroupFilterResolver {
         .id(filter.getId() != null ? filter.getId() : UUID.randomUUID().toString())
         .key(ASSETS_KEY)
         .mode(FilterMode.or)
-        .operator(filter.getOperator())
+        .operator(assetsOperator(filter.getOperator()))
         .values(values)
         .build();
   }
