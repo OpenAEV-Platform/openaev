@@ -810,6 +810,43 @@ public class InjectService {
   }
 
   /**
+   * The assets of the inject's tenant whose hostname is exactly one of {@code hostnames}, keyed by
+   * that hostname (lower case), kept only when the launcher of the inject may see them: the same
+   * live clearance as the dispatch ({@link #launchableUnderClearance}). An injector that matches a
+   * host it scanned to an asset asks here rather than searching the inventory with its own
+   * account, which sees every marking of the tenant: a host whose only asset is one the launcher
+   * cannot see is answered with no match and stays a manual target. Security platforms are never
+   * matched. A hostname with no visible asset is absent from the result.
+   */
+  public Map<String, List<Asset>> matchHostnamesForLauncher(
+      @NotNull final Inject inject, @NotNull final Collection<String> hostnames) {
+    Set<String> keys =
+        hostnames.stream()
+            .filter(Objects::nonNull)
+            .map(hostname -> hostname.trim().toLowerCase(Locale.ROOT))
+            .filter(hostname -> !hostname.isEmpty())
+            .collect(Collectors.toCollection(LinkedHashSet::new));
+    if (keys.isEmpty()) {
+      return Map.of();
+    }
+    String tenantId = inject.getTenant().getId();
+    java.util.function.Predicate<Asset> launchable = launchableUnderClearance(inject);
+    Map<String, List<Asset>> matches = new LinkedHashMap<>();
+    for (Asset asset : assetService.findAllByHostnameIn(keys)) {
+      if (asset.getHostname() == null
+          || !keys.contains(asset.getHostname())
+          || AssetType.Values.SECURITY_PLATFORM_TYPE.equals(asset.getType())
+          || asset.getTenant() == null
+          || !tenantId.equals(asset.getTenant().getId())
+          || !launchable.test(asset)) {
+        continue;
+      }
+      matches.computeIfAbsent(asset.getHostname(), key -> new ArrayList<>()).add(asset);
+    }
+    return matches;
+  }
+
+  /**
    * Resolve the AI target ({@link Asset} with {@code category = AI_TARGET}) referenced from the
    * inject content, if any. The key parsing is shared with {@code AiTargetSearchAdaptor} (via
    * {@link InjectContentUtils}) so display and execution agree on which AI target the inject
