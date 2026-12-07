@@ -148,6 +148,27 @@ class InjectHostnameMatchClearanceTest extends IntegrationTest {
   }
 
   @Test
+  @DisplayName("given an asset only the caller can see, should not answer it for the launcher")
+  void given_assetAboveTheLaunchersClearance_should_notMatch() throws Exception {
+    // -- PREPARE --
+    // The opposite of the case above: the caller is cleared RED, the launcher GREEN only
+    grant(callerGroup, tlpRed, callerId);
+    revoke(launcherGroup, tlpRed, launcher.getId());
+    Endpoint red = endpoint(tlpRed);
+    Endpoint green = endpoint(tlpGreen);
+    Inject inject = injectLaunchedByTheLauncher();
+
+    // -- EXECUTE --
+    String response = match(inject, List.of(red.getHostname(), green.getHostname()));
+
+    // -- ASSERT --
+    List<String> assetIds = JsonPath.read(response, "$[*].asset_id");
+    assertThat(assetIds)
+        .as("caller (RED) and launcher (GREEN): only the GREEN asset both can see")
+        .containsExactly(green.getId());
+  }
+
+  @Test
   @WithMockUser(withCapabilities = {Capability.MANAGE_ASSESSMENT})
   @DisplayName("given WRITE on the inject and no asset search right, should refuse the match")
   void given_noAssetSearchRight_should_refuse() throws Exception {
@@ -221,6 +242,15 @@ class InjectHostnameMatchClearanceTest extends IntegrationTest {
   private void grant(Group group, MarkingDefinition marking, String userId) {
     jdbc.update(
         "INSERT INTO groups_markings (group_id, marking_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
+        group.getId(),
+        marking.getId());
+    clearanceCache.evictForUser(userId);
+  }
+
+  /** Takes a marking back from a group, and drops the cached clearance of its user. */
+  private void revoke(Group group, MarkingDefinition marking, String userId) {
+    jdbc.update(
+        "DELETE FROM groups_markings WHERE group_id = ? AND marking_id = ?",
         group.getId(),
         marking.getId());
     clearanceCache.evictForUser(userId);
