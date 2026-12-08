@@ -810,9 +810,9 @@ public class GraphExplorationService {
           + " ORDER BY a.name";
 
   /**
-   * The assets a person or a team owns or manages ({@code assets_owners}), drawn from the
-   * asset to the owner as on the asset side. {@code query} is {@link #ASSETS_OWNED_BY_USER} or
-   * {@link #ASSETS_OWNED_BY_TEAM}: a constant, never built from input.
+   * The assets a person or a team owns or manages ({@code assets_owners}), drawn from the asset to
+   * the owner as on the asset side. {@code query} is {@link #ASSETS_OWNED_BY_USER} or {@link
+   * #ASSETS_OWNED_BY_TEAM}: a constant, never built from input.
    */
   private void ownedAssets(
       Slice slice,
@@ -1135,8 +1135,8 @@ public class GraphExplorationService {
   }
 
   /**
-   * The people and teams that own or manage an asset ({@code assets_owners}), drawn from the
-   * asset to its owner with the owner's role as the edge type.
+   * The people and teams that own or manage an asset ({@code assets_owners}), drawn from the asset
+   * to its owner with the owner's role as the edge type.
    */
   private void owners(
       Slice slice,
