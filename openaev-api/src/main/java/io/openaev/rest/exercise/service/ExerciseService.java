@@ -246,10 +246,13 @@ public class ExerciseService {
         .orElseThrow(() -> new ElementNotFoundException("Exercise not found"));
   }
 
-  /** Validates that the exercise exists inside the request's tenant scope. Throws if not. */
+  /**
+   * Validates that the exercise exists inside the request's tenant scope, without loading it. An
+   * empty scope refuses without a query. Throws if not found there.
+   */
   public void existsInScope(@NotNull final TxCtx ctx, @NotBlank final String exerciseId) {
-    if (!this.exerciseRepository.existsByIdAndTenantIdIn(
-        exerciseId, TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx))) {
+    Set<String> scope = TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
+    if (scope.isEmpty() || !this.exerciseRepository.existsByIdAndTenantIdIn(exerciseId, scope)) {
       throw new ElementNotFoundException("Exercise not found");
     }
   }
@@ -558,7 +561,7 @@ public class ExerciseService {
   }
 
   private void getListOfVariables(Exercise exercise, Exercise exerciseOrigin) {
-    List<Variable> variables = variableService.variablesFromExercise(exerciseOrigin.getId());
+    List<Variable> variables = variableService.variablesOfSimulation(exerciseOrigin);
     List<Variable> variableList =
         variables.stream()
             .map(
