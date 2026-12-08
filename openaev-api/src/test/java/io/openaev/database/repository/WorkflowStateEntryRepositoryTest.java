@@ -261,9 +261,7 @@ class WorkflowStateEntryRepositoryTest extends IntegrationTest {
           workflowStateEntryRepository.insertInputs(
               workflowState.getId(),
               new String[] {"IPv4", "IPv4"},
-              new String[] {"10.0.0.1", "10.0.0.2"},
-              new String[0],
-              false);
+              new String[] {"10.0.0.1", "10.0.0.2"});
 
       // Assert
       assertThat(inserted).isEqualTo(1);
@@ -282,8 +280,8 @@ class WorkflowStateEntryRepositoryTest extends IntegrationTest {
     }
 
     private int insertPort(String value, String... markingIds) {
-      return workflowStateEntryRepository.insertInputs(
-          workflowState.getId(), new String[] {"Port"}, new String[] {value}, markingIds, true);
+      return workflowStateEntryRepository.insertMarkedInputs(
+          workflowState.getId(), new String[] {"Port"}, new String[] {value}, markingIds);
     }
 
     @Test
@@ -364,11 +362,7 @@ class WorkflowStateEntryRepositoryTest extends IntegrationTest {
       // Act
       int rewritten =
           workflowStateEntryRepository.insertInputs(
-              workflowState.getId(),
-              new String[] {"Port"},
-              new String[] {"445"},
-              new String[0],
-              false);
+              workflowState.getId(), new String[] {"Port"}, new String[] {"445"});
 
       // Assert
       assertThat(rewritten).isZero();
@@ -379,24 +373,22 @@ class WorkflowStateEntryRepositoryTest extends IntegrationTest {
     @DisplayName("insertCorrelated lowers the marking of a tuple field like insertInputs")
     void given_tupleFieldFoundByUnmarkedStep_should_dropTheMarking() {
       // Arrange
-      workflowStateEntryRepository.insertCorrelated(
+      workflowStateEntryRepository.insertMarkedCorrelated(
           workflowState.getId(),
           new String[] {"IPv4", "Port"},
           new String[] {"10.0.0.1", "445"},
           new String[] {CORRELATION_HASH, CORRELATION_HASH},
           new String[] {"PortsScan", "PortsScan"},
-          new String[] {"red"},
-          true);
+          new String[] {"red"});
 
       // Act
-      workflowStateEntryRepository.insertCorrelated(
+      workflowStateEntryRepository.insertMarkedCorrelated(
           workflowState.getId(),
           new String[] {"IPv4", "Port"},
           new String[] {"10.0.0.1", "445"},
           new String[] {CORRELATION_HASH, CORRELATION_HASH},
           new String[] {"PortsScan", "PortsScan"},
-          new String[0],
-          true);
+          new String[0]);
 
       // Assert
       assertThat(

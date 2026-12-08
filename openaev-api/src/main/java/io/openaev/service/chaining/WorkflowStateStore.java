@@ -89,8 +89,8 @@ public class WorkflowStateStore {
    * {@link #commitExecutionHashes}.
    */
   public void append(String stateId, WorkflowStateEntries delta) {
-    appendInputs(stateId, delta.getInputs(), new String[0], false);
-    appendCorrelated(stateId, delta.getCorrelated(), new String[0], false);
+    appendInputs(stateId, delta.getInputs(), null);
+    appendCorrelated(stateId, delta.getCorrelated(), null);
   }
 
   /**
@@ -102,12 +102,13 @@ public class WorkflowStateStore {
   public void append(String stateId, WorkflowStateEntries delta, Collection<String> markingIds) {
     String[] markings =
         ChainingMarkings.union(Collections.singletonList(markingIds)).toArray(String[]::new);
-    appendInputs(stateId, delta.getInputs(), markings, true);
-    appendCorrelated(stateId, delta.getCorrelated(), markings, true);
+    appendInputs(stateId, delta.getInputs(), markings);
+    appendCorrelated(stateId, delta.getCorrelated(), markings);
   }
 
+  /** {@code markings} null: the writer does not track markings, stored ones are left alone. */
   private void appendInputs(
-      String stateId, List<WorkflowStateEntries.Input> inputs, String[] markings, boolean tracked) {
+      String stateId, List<WorkflowStateEntries.Input> inputs, String[] markings) {
     if (inputs == null || inputs.isEmpty()) {
       return;
     }
@@ -124,17 +125,20 @@ public class WorkflowStateStore {
         }
       }
     }
-    if (!keys.isEmpty()) {
+    if (keys.isEmpty()) {
+      return;
+    }
+    if (markings == null) {
       workflowStateEntryRepository.insertInputs(
-          stateId, keys.toArray(String[]::new), values.toArray(String[]::new), markings, tracked);
+          stateId, keys.toArray(String[]::new), values.toArray(String[]::new));
+    } else {
+      workflowStateEntryRepository.insertMarkedInputs(
+          stateId, keys.toArray(String[]::new), values.toArray(String[]::new), markings);
     }
   }
 
   private void appendCorrelated(
-      String stateId,
-      List<WorkflowStateEntries.Correlated> tuples,
-      String[] markings,
-      boolean tracked) {
+      String stateId, List<WorkflowStateEntries.Correlated> tuples, String[] markings) {
     if (tuples == null || tuples.isEmpty()) {
       return;
     }
@@ -168,15 +172,24 @@ public class WorkflowStateStore {
         types.add(tuple.getType());
       }
     }
-    if (!keys.isEmpty()) {
+    if (keys.isEmpty()) {
+      return;
+    }
+    if (markings == null) {
       workflowStateEntryRepository.insertCorrelated(
           stateId,
           keys.toArray(String[]::new),
           values.toArray(String[]::new),
           hashes.toArray(String[]::new),
+          types.toArray(String[]::new));
+    } else {
+      workflowStateEntryRepository.insertMarkedCorrelated(
+          stateId,
+          keys.toArray(String[]::new),
+          values.toArray(String[]::new),
+          hashes.toArray(String[]::new),
           types.toArray(String[]::new),
-          markings,
-          tracked);
+          markings);
     }
   }
 

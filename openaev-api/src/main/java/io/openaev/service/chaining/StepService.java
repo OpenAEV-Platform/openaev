@@ -562,7 +562,8 @@ public class StepService {
     batches.forEach(
         batch -> markingByHash.put(batch.hash(), ChainingMarkings.fromJson(batch.inputString())));
     List<Step> executed =
-        stepRepository.findAllByStepTemplateIdAndWorkflowId(template.getId(), workflowRun.getId());
+        stepRepository.findMarkedByStepTemplateIdAndWorkflowIdAndHashes(
+            template.getId(), workflowRun.getId(), markingByHash.keySet().toArray(String[]::new));
     Map<Step, List<String>> candidates = new HashMap<>();
     for (Step step : executed) {
       List<String> marking = markingByHash.get(getField(step.getData(), EXECUTION_HASH_KEY));

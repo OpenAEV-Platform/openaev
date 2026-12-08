@@ -765,7 +765,8 @@ class StepServiceTest {
         executed.setData(
             ChainingMarkings.addToJson(
                 "{\"" + StepService.EXECUTION_HASH_KEY + "\":\"" + committedHash + "\"}", stored));
-        when(stepRepository.findAllByStepTemplateIdAndWorkflowId(stepId, workflowId))
+        when(stepRepository.findMarkedByStepTemplateIdAndWorkflowIdAndHashes(
+                stepId, workflowId, new String[] {committedHash}))
             .thenReturn(List.of(executed));
         // The replacement runs in its own transaction, on the step reloaded there.
         lenient()

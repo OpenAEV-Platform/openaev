@@ -92,27 +92,43 @@ public interface WorkflowStateEntryRepository extends JpaRepository<WorkflowStat
 
   /**
    * The conflict branch of the two marked inserts: one row per value, holding the least restrictive
-   * marking any producer gave it. The row is rewritten only when {@code tracked} (the MARKING
-   * feature is on for the writer) and the new marking is strictly less restrictive: every reader
-   * who sees the stored marking sees the new one, and not the other way round ({@code
-   * marking_set_covers}: a reader holds every id of a row, and a held marking covers the lower ones
-   * of its type, so {@code {green}} is less restrictive than {@code {red}}, and empty than both). A
-   * wider, equal or incomparable marking keeps the stored one, so a marking only ever decreases, a
-   * replay writes nothing and the cost of a sync does not depend on the size of the state. A stored
-   * NULL is already the least restrictive and is never rewritten.
+   * marking any producer gave it. The row is rewritten only when the new marking is strictly less
+   * restrictive: every reader who sees the stored marking sees the new one, and not the other way
+   * round ({@code marking_set_covers}: a reader holds every id of a row, and a held marking covers
+   * the lower ones of its type, so {@code {green}} is less restrictive than {@code {red}}, and
+   * empty than both). A wider, equal or incomparable marking keeps the stored one, so a marking
+   * only ever decreases, a replay writes nothing and the cost of a sync does not depend on the size
+   * of the state. A stored NULL is already the least restrictive and is never rewritten.
    */
   String LOWER_MARKING_ON_CONFLICT =
       " DO UPDATE SET marking_ids = NULLIF(CAST(:markingIds AS text[]), CAST('{}' AS text[]))"
-          + " WHERE CAST(:tracked AS boolean)"
-          + " AND marking_set_covers(workflow_state_entries.marking_ids, CAST(:markingIds AS text[]))"
+          + " WHERE marking_set_covers(workflow_state_entries.marking_ids, CAST(:markingIds AS text[]))"
           + " AND NOT marking_set_covers("
           + "CAST(:markingIds AS text[]), workflow_state_entries.marking_ids)";
+
+  /** Inserts INPUT rows ({@code keys[i]} = {@code values[i]}), ignoring the ones already stored. */
+  // Native: atomic insert-or-ignore (ON CONFLICT) over unnest() arrays, not expressible in JPA;
+  // rows are not indexed, audited nor streamed.
+  @Transactional
+  @Modifying
+  @Query(
+      value =
+          "INSERT INTO workflow_state_entries (workflow_state_id, entry_type, entry_key, entry_value)"
+              + " SELECT :stateId, 'INPUT', t.k, t.v"
+              + " FROM unnest(CAST(:keys AS text[]), CAST(:values AS text[])) AS t(k, v)"
+              + " ORDER BY t.k, t.v"
+              + " ON CONFLICT DO NOTHING",
+      nativeQuery = true)
+  int insertInputs(
+      @Param("stateId") String stateId,
+      @Param("keys") String[] keys,
+      @Param("values") String[] values);
 
   /**
    * Inserts INPUT rows ({@code keys[i]} = {@code values[i]}) under the marking {@code markingIds}
    * (empty = unmarked). A value already stored keeps its row, which takes the new marking only when
-   * it is less restrictive, see {@link #LOWER_MARKING_ON_CONFLICT}. {@code tracked} is false when
-   * the writer does not track markings (feature off): the stored marking is then left alone.
+   * it is less restrictive, see {@link #LOWER_MARKING_ON_CONFLICT}. The conflict branch locks every
+   * row it meets, so a writer that does not track markings uses {@link #insertInputs} instead.
    */
   // Native: atomic insert-or-merge (ON CONFLICT DO UPDATE) over unnest() arrays, not expressible in
   // JPA; rows are not indexed, audited nor streamed.
@@ -130,17 +146,43 @@ public interface WorkflowStateEntryRepository extends JpaRepository<WorkflowStat
               + " WHERE entry_type = 'INPUT'"
               + LOWER_MARKING_ON_CONFLICT,
       nativeQuery = true)
-  int insertInputs(
+  int insertMarkedInputs(
       @Param("stateId") String stateId,
       @Param("keys") String[] keys,
       @Param("values") String[] values,
-      @Param("markingIds") String[] markingIds,
-      @Param("tracked") boolean tracked);
+      @Param("markingIds") String[] markingIds);
 
   /**
    * Inserts CORRELATED rows, one per tuple field (all fields of a tuple share its hash and type),
-   * under the marking {@code markingIds} (empty = unmarked), lowered like {@link #insertInputs}.
-   * The rows must be distinct: a conflict branch cannot touch a row twice in one statement.
+   * ignoring the ones already stored.
+   */
+  // Native: atomic insert-or-ignore (ON CONFLICT) over unnest() arrays, not expressible in JPA;
+  // rows are not indexed, audited nor streamed.
+  @Transactional
+  @Modifying
+  @Query(
+      value =
+          "INSERT INTO workflow_state_entries"
+              + " (workflow_state_id, entry_type, entry_key, entry_value,"
+              + " correlation_hash, correlation_type)"
+              + " SELECT :stateId, 'CORRELATED', t.k, t.v, t.h, t.ty"
+              + " FROM unnest(CAST(:keys AS text[]), CAST(:values AS text[]),"
+              + " CAST(:hashes AS text[]), CAST(:types AS text[])) AS t(k, v, h, ty)"
+              + " ORDER BY t.h, t.k, t.v"
+              + " ON CONFLICT DO NOTHING",
+      nativeQuery = true)
+  int insertCorrelated(
+      @Param("stateId") String stateId,
+      @Param("keys") String[] keys,
+      @Param("values") String[] values,
+      @Param("hashes") String[] hashes,
+      @Param("types") String[] types);
+
+  /**
+   * Inserts CORRELATED rows, one per tuple field (all fields of a tuple share its hash and type),
+   * under the marking {@code markingIds} (empty = unmarked), lowered like {@link
+   * #insertMarkedInputs}. The rows must be distinct: a conflict branch cannot touch a row twice in
+   * one statement.
    */
   // Native: atomic insert-or-merge (ON CONFLICT DO UPDATE) over unnest() arrays, not expressible in
   // JPA; rows are not indexed, audited nor streamed.
@@ -160,14 +202,13 @@ public interface WorkflowStateEntryRepository extends JpaRepository<WorkflowStat
               + " WHERE entry_type = 'CORRELATED'"
               + LOWER_MARKING_ON_CONFLICT,
       nativeQuery = true)
-  int insertCorrelated(
+  int insertMarkedCorrelated(
       @Param("stateId") String stateId,
       @Param("keys") String[] keys,
       @Param("values") String[] values,
       @Param("hashes") String[] hashes,
       @Param("types") String[] types,
-      @Param("markingIds") String[] markingIds,
-      @Param("tracked") boolean tracked);
+      @Param("markingIds") String[] markingIds);
 
   /**
    * Inserts execution hashes and returns only the ones actually inserted. This is the anti-replay
