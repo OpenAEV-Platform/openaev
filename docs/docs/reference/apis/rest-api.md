@@ -292,14 +292,14 @@ DELETE /api/assets/{assetId}/links/{linkedAssetId}/{linkType}
 
 ## Asset owners
 
-A person or a Team owns an Asset as business owner (`OWNED_BY`) or technical owner (`MANAGED_BY`); an Asset can have several owners. Part of the exploration graph preview feature like the Asset links (`404` while `EXPLORATION_GRAPH` is off); the graph draws `OWNED_BY` and `MANAGED_BY` edges from the Asset to the person or Team. Each endpoint is also available under the Tenant prefix.
+A person or a Team owns an Asset as business owner (`OWNED_BY`) or technical owner (`MANAGED_BY`); an Asset can have several owners. Part of the exploration graph preview feature like the Asset links (`404` while `EXPLORATION_GRAPH` is off); the graph draws `OWNED_BY` and `MANAGED_BY` edges from the Asset to the person or Team. Owners are Tenant data: each endpoint is available under the Tenant prefix only.
 
 ```http
-GET /api/assets/{assetId}/owners
-POST /api/assets/{assetId}/owners
-DELETE /api/assets/{assetId}/owners/{ownerId}
-GET /api/users/{userId}/owned-assets
-GET /api/teams/{teamId}/owned-assets
+GET /api/tenants/{tenantId}/assets/{assetId}/owners
+POST /api/tenants/{tenantId}/assets/{assetId}/owners
+DELETE /api/tenants/{tenantId}/assets/{assetId}/owners/{ownerId}
+GET /api/tenants/{tenantId}/users/{userId}/owned-assets
+GET /api/tenants/{tenantId}/teams/{teamId}/owned-assets
 ```
 
 - **Body** of `POST`: `{"asset_owner_user_id": "<user-uuid>", "asset_owner_role": "OWNED_BY"}` or `{"asset_owner_team_id": "<team-uuid>", "asset_owner_role": "MANAGED_BY"}`, with an optional `asset_owner_source` (`MANUAL` by default, `COLLECTOR` or `SYNC` for an automated writer). Adding an owner that exists returns it unchanged.

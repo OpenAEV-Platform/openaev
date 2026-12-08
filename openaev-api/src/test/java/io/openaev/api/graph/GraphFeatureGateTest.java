@@ -35,7 +35,7 @@ class GraphFeatureGateTest extends IntegrationTest {
 
   static final String STORY = TENANT_PREFIX + "/graph/story";
   static final String LINKS = "/api/assets/{assetId}/links";
-  static final String OWNERS = "/api/assets/{assetId}/owners";
+  static final String OWNERS = TENANT_PREFIX + "/assets/{assetId}/owners";
   static final String CONNECTIONS = TENANT_PREFIX + "/xtm/connections";
   static final String LOCAL_ASSETS = TENANT_PREFIX + "/xtm/objects/assets";
 
@@ -69,7 +69,8 @@ class GraphFeatureGateTest extends IntegrationTest {
   @Test
   @DisplayName("given the flag off, the owners of an existing asset are not found")
   void given_flagOff_should_refuseAssetOwners() throws Exception {
-    mvc.perform(get(OWNERS, assetId).with(csrf())).andExpect(status().isNotFound());
+    mvc.perform(get(OWNERS, DEFAULT_TENANT_UUID, assetId).with(csrf()))
+        .andExpect(status().isNotFound());
   }
 
   @Test

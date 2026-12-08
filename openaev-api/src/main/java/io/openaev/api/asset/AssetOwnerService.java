@@ -18,7 +18,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 /**
- * Owners of assets (#9725): a person or a team, as business owner ({@link AssetOwnerRole#OWNED_BY})
+ * Owners of assets: a person or a team, as business owner ({@link AssetOwnerRole#OWNED_BY})
  * or technical owner ({@link AssetOwnerRole#MANAGED_BY}), several per asset.
  *
  * <p>{@code assets_owners} has no tenant column: every read and write goes through the asset, whose

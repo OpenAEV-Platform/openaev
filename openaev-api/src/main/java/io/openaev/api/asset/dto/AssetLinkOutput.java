@@ -8,7 +8,7 @@ import java.time.Instant;
 /**
  * One link between two assets, with both ends named so the asset page can list it without a second
  * read. The direction is the stored one: {@code source} is the asset the link was added from; the
- * origin of the link (a person, an agent) is {@code asset_link_origin} (#9725).
+ * origin of the link (a person, an agent) is {@code asset_link_origin}.
  */
 public record AssetLinkOutput(
     @JsonProperty("asset_link_source_id") String sourceId,

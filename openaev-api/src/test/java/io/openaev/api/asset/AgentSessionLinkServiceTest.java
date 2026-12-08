@@ -34,7 +34,7 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Automatic LOGGED_ON links from the account an agent runs as (#9725). */
+/** Automatic LOGGED_ON links from the account an agent runs as. */
 @Transactional
 @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
 @TestPropertySource(properties = "openaev.enabled-dev-features=MARKING,EXPLORATION_GRAPH")

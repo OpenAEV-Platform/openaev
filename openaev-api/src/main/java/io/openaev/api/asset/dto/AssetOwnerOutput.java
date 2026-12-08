@@ -6,7 +6,7 @@ import io.openaev.database.model.AssetRelationSource;
 import java.time.Instant;
 
 /**
- * One owner of an asset (#9725), with the asset and the owner named so a page or a sync reads it
+ * One owner of an asset, with the asset and the owner named so a page or a sync reads it
  * without a second call. {@code asset_owner_kind} is {@code USER} or {@code TEAM}; the id of the
  * other kind is null.
  */

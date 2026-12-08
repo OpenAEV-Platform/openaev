@@ -1,6 +1,5 @@
 package io.openaev.api.asset;
 
-import static io.openaev.api.asset.AssetOptionsApi.ASSET_URI;
 import static io.openaev.api.asset.AssetOptionsApi.TENANT_ASSET_URI;
 import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 
@@ -32,7 +31,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Owners of assets (#9725): a person or a team, as business owner ({@code OWNED_BY}) or technical
+ * Owners of assets: a person or a team, as business owner ({@code OWNED_BY}) or technical
  * owner ({@code MANAGED_BY}), each with its source. Part of the exploration graph preview feature,
  * like the asset links: a 404 while {@code EXPLORATION_GRAPH} is off (the default).
  */
@@ -42,12 +41,13 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "Asset owners", description = "The people and teams that own or manage an asset.")
 public class AssetOwnerApi extends RestBehavior {
 
-  static final String USER_OWNED_URI = "/api/users/{userId}/owned-assets";
-  static final String TEAM_OWNED_URI = "/api/teams/{teamId}/owned-assets";
+  static final String OWNERS_URI = TENANT_ASSET_URI + "/{assetId}/owners";
+  static final String USER_OWNED_URI = TENANT_PREFIX + "/users/{userId}/owned-assets";
+  static final String TEAM_OWNED_URI = TENANT_PREFIX + "/teams/{teamId}/owned-assets";
 
   private final AssetOwnerService assetOwnerService;
 
-  @GetMapping({ASSET_URI + "/{assetId}/owners", TENANT_ASSET_URI + "/{assetId}/owners"})
+  @GetMapping(OWNERS_URI)
   @Transactional(readOnly = true)
   @LogExecutionTime
   @AccessControl(
@@ -65,7 +65,7 @@ public class AssetOwnerApi extends RestBehavior {
     return assetOwnerService.owners(assetId);
   }
 
-  @PostMapping({ASSET_URI + "/{assetId}/owners", TENANT_ASSET_URI + "/{assetId}/owners"})
+  @PostMapping(OWNERS_URI)
   @Transactional(rollbackFor = Exception.class)
   @LogExecutionTime
   @AccessControl(
@@ -88,10 +88,7 @@ public class AssetOwnerApi extends RestBehavior {
     return assetOwnerService.addOwner(assetId, input);
   }
 
-  @DeleteMapping({
-    ASSET_URI + "/{assetId}/owners/{ownerId}",
-    TENANT_ASSET_URI + "/{assetId}/owners/{ownerId}"
-  })
+  @DeleteMapping(OWNERS_URI + "/{ownerId}")
   @Transactional(rollbackFor = Exception.class)
   @LogExecutionTime
   @AccessControl(
@@ -111,7 +108,7 @@ public class AssetOwnerApi extends RestBehavior {
     assetOwnerService.deleteOwner(assetId, ownerId);
   }
 
-  @GetMapping({USER_OWNED_URI, TENANT_PREFIX + "/users/{userId}/owned-assets"})
+  @GetMapping(USER_OWNED_URI)
   @Transactional(readOnly = true)
   @LogExecutionTime
   @AccessControl(actionPerformed = Action.SEARCH, resourceType = ResourceType.ASSET)
@@ -121,7 +118,7 @@ public class AssetOwnerApi extends RestBehavior {
     return assetOwnerService.ownedByUser(userId);
   }
 
-  @GetMapping({TEAM_OWNED_URI, TENANT_PREFIX + "/teams/{teamId}/owned-assets"})
+  @GetMapping(TEAM_OWNED_URI)
   @Transactional(readOnly = true)
   @LogExecutionTime
   @AccessControl(actionPerformed = Action.SEARCH, resourceType = ResourceType.ASSET)

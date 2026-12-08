@@ -120,7 +120,7 @@ public class EndpointApi extends RestBehavior {
     input.setSeenIp(HttpReqRespUtils.getClientIpAddressIfServletRequestExist());
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     Endpoint endpoint = this.endpointService.register(input, tenantId);
-    // The account the agent runs as has a session on the endpoint (#9725).
+    // The account the agent runs as has a session on the endpoint.
     agentSessionLinkService.recordSession(
         endpoint, input.getExecutedByUser(), java.time.Instant.now());
     return endpoint;

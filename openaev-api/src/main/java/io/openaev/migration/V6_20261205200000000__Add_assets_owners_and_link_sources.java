@@ -6,7 +6,7 @@ import org.flywaydb.core.api.migration.Context;
 import org.springframework.stereotype.Component;
 
 /**
- * Asset ownership (#9725): an asset owned (business owner) or managed (technical owner) by a person
+ * Asset ownership: an asset owned (business owner) or managed (technical owner) by a person
  * or a team, and the source of every asset link, so a link an agent reported can be refreshed and a
  * manual removal of it kept.
  *

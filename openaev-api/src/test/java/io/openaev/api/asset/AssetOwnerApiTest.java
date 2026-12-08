@@ -40,7 +40,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
-/** {@code /api/assets/{id}/owners} (#9725): people and teams owning or managing an asset. */
+/** {@code /api/tenants/{tenantId}/assets/{id}/owners}: people and teams owning an asset. */
 @Transactional
 @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
 @TestPropertySource(properties = "openaev.enabled-dev-features=MARKING,EXPLORATION_GRAPH")
@@ -104,10 +104,18 @@ class AssetOwnerApiTest extends IntegrationTest {
         .andExpect(jsonPath("$.length()").value(2))
         .andExpect(jsonPath("$[0].asset_owner_user_id").value(person.getId()))
         .andExpect(jsonPath("$[1].asset_owner_team_id").value(team.getId()));
-    mvc.perform(get("/api/users/{userId}/owned-assets", person.getId()))
+    mvc.perform(
+            get(
+                "/api/tenants/{tenantId}/users/{userId}/owned-assets",
+                DEFAULT_TENANT_UUID,
+                person.getId()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[0].asset_id").value(server.getId()));
-    mvc.perform(get("/api/teams/{teamId}/owned-assets", team.getId()))
+    mvc.perform(
+            get(
+                "/api/tenants/{tenantId}/teams/{teamId}/owned-assets",
+                DEFAULT_TENANT_UUID,
+                team.getId()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[0].asset_owner_role").value("MANAGED_BY"));
   }

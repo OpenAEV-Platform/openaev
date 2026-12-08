@@ -5,7 +5,7 @@ import java.time.Instant;
 import lombok.Data;
 
 /**
- * A person or a team owning an asset (#9725), as business owner ({@link AssetOwnerRole#OWNED_BY})
+ * A person or a team owning an asset, as business owner ({@link AssetOwnerRole#OWNED_BY})
  * or technical owner ({@link AssetOwnerRole#MANAGED_BY}). Exactly one of {@code userId} and {@code
  * teamId} is set.
  *

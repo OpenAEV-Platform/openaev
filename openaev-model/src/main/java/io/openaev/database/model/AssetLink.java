@@ -37,7 +37,7 @@ public class AssetLink {
   @Column(name = "asset_link_created_at", updatable = false)
   private Instant createdAt = Instant.now();
 
-  /** Who added the link (#9725): a person, or an automatic source such as an agent. */
+  /** Who added the link: a person, or an automatic source such as an agent. */
   @Column(name = "asset_link_source", nullable = false)
   @Enumerated(EnumType.STRING)
   private AssetRelationSource source = AssetRelationSource.MANUAL;

@@ -19,7 +19,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 /**
- * Automatic {@code LOGGED_ON} links from what OpenAEV agents report (#9725).
+ * Automatic {@code LOGGED_ON} links from what OpenAEV agents report.
  *
  * <p>An agent reports, at each registration, the OS account it runs as ({@code executed_by_user}):
  * that is the only session data agents send today. When exactly one IDENTITY asset of the
