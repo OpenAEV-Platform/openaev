@@ -27,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 class MarkingLevelFunctionsTest {
 
   private static final String TENANT = "2cffad3a-0001-4078-b0e2-ef74274022c3";
+  private static final String OTHER_TENANT = "marking-level-functions-other-tenant";
 
   @Autowired private EntityManager entityManager;
 
@@ -39,6 +40,10 @@ class MarkingLevelFunctionsTest {
   }
 
   private void definition(String id, String type, int order) {
+    definition(id, type, order, TENANT);
+  }
+
+  private void definition(String id, String type, int order, String tenantId) {
     entityManager
         .createNativeQuery(
             "INSERT INTO marking_definitions (marking_definition_id, marking_definition_type,"
@@ -48,7 +53,7 @@ class MarkingLevelFunctionsTest {
         .setParameter(2, type)
         .setParameter(3, id)
         .setParameter(4, order)
-        .setParameter(5, TENANT)
+        .setParameter(5, tenantId)
         .executeUpdate();
   }
 
@@ -125,6 +130,30 @@ class MarkingLevelFunctionsTest {
       assertThat(allowed("another-tenant", "LVL:X:3"))
           .as("the definitions of another tenant do not count")
           .isTrue();
+    }
+
+    @Test
+    @DisplayName("a definition held in another tenant does not cover the row's level")
+    void given_higherClearanceInAnotherTenant_should_notCoverTheRow() {
+      // Arrange: the same scale in a second tenant, where the reader holds only the lowest level
+      entityManager
+          .createNativeQuery(
+              "INSERT INTO tenants (tenant_id, tenant_name, tenant_created_at, tenant_updated_at)"
+                  + " VALUES (:id, :id, now(), now())")
+          .setParameter("id", OTHER_TENANT)
+          .executeUpdate();
+      definition("other-low", "LVL:X", 1, OTHER_TENANT);
+      definition("other-top", "LVL:X", 3, OTHER_TENANT);
+
+      // Act: a clearance spanning both tenants, the top level in the first only
+      holding("lvl-top", "other-low");
+
+      // Assert
+      assertThat(allowed(TENANT, "LVL:X:3")).as("the tenant where the top level is held").isTrue();
+      assertThat(allowed(OTHER_TENANT, "LVL:X:3"))
+          .as("the tenant where only the lowest level is held")
+          .isFalse();
+      assertThat(allowed(OTHER_TENANT, "LVL:X:1")).isTrue();
     }
   }
 

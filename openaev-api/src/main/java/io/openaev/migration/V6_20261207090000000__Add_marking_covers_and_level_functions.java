@@ -27,10 +27,11 @@ import org.springframework.stereotype.Component;
  *       lookup: the attack-path writers lower a finding with it.
  *   <li>{@code is_marking_level_set_allowed(levels, row_tenant_id)} is the read predicate of a
  *       table with levels: every level must be covered by a definition of the clearance in {@code
- *       app.current_markings} of the same type and an order at least as high. A level above every
- *       definition left of its type (the top one was deleted) is covered by the highest of them,
- *       and a level of a type with no definition left in the row's tenant covers nothing to hide:
- *       deleting a definition never hides a past result from everyone.
+ *       app.current_markings}, in the row's tenant (a clearance spans the tenants of a request, and
+ *       a level, unlike an id, does not name its tenant), of the same type and an order at least as
+ *       high. A level above every definition left of its type (the top one was deleted) is covered
+ *       by the highest of them, and a level of a type with no definition left in the row's tenant
+ *       covers nothing to hide: deleting a definition never hides a past result from everyone.
  * </ul>
  *
  * <p>A level is {@code TYPE:ORDER}; the type may itself hold a colon, so the order is the digits
@@ -101,7 +102,8 @@ public class V6_20261207090000000__Add_marking_covers_and_level_functions
                 AND NOT EXISTS (
                   SELECT 1
                   FROM marking_definitions hd
-                  WHERE hd.marking_definition_id = ANY (COALESCE(
+                  WHERE hd.tenant_id = row_tenant_id
+                    AND hd.marking_definition_id = ANY (COALESCE(
                           string_to_array(
                             NULLIF(current_setting('app.current_markings', true), ''), ','),
                           '{}'::text[]))
