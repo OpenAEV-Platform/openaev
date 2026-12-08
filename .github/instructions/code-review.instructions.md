@@ -23,12 +23,14 @@ Key checks: N+1 queries, `@Fetch(FetchMode.SUBSELECT)` on collections, `FetchTyp
 
 Key checks: layering (Controller → Service → Repository, never skip), JPA entities never returned from controllers (use DTOs), `@Transactional` self-call (Spring proxy bypass), no new code in `openaev-framework` (deprecated), no new code in `io.openaev.rest` (legacy — use `io.openaev.api` instead), backend EE-only behavior explicitly marked with `@AccessControl(..., isEnterpriseEdition = true)` so Enterprise Edition validation is enforced.
 
+Check that the application architecture layers are respected. Flag infractions found in existing code that was not introduced in the reviewed patch, and advise to either fix or open an issue (search for an existing issue first where possible). 
+
 ## Multi-Tenancy
 
 > Full rules: [multi-tenancy.instructions.md](multi-tenancy.instructions.md)
 > Review skill: [review-multi-tenancy](../../.claude/skills/review-multi-tenancy/SKILL.md)
 
-Key checks: tenant-scoped entities extend `TenantBase` and declare no Hibernate `@Filter`, entrypoints reaching an active table carry a `TxCtx`, writes name their tenant explicitly, tenant resolved in API layer and passed as argument to services (services never call `TenantContext` directly), native `@Query`: `WHERE tenant_id` on a self-isolated table, a shape the inspector accepts elsewhere, no `tenant_id` in API responses (`@JsonIgnore`), unique constraints are composite `(field, tenant_id)`, background jobs write through `TenantScopedJobRunner` + pass tenant as arg, caches include tenant key. **Dual-scope entities** (Settings, User, Role, Group): implement `DualScopeBase`, nullable `tenant_id`, repository extends `DualScopeRepository`, two services (`PlatformXxxService` / `TenantXxxService`), two APIs, no unscoped `findAll()`.
+Key checks: tenant-scoped entities extend `TenantBase` and declare no Hibernate `@Filter`, entrypoints reaching a gated tenant table carry a `TxCtx`, writes name their tenant explicitly, tenant resolved in API layer and passed as argument to services (services never resolve it themselves), native `@Query`: `WHERE tenant_id` on a self-isolated table, a shape the inspector accepts elsewhere, no `tenant_id` in API responses (`@JsonIgnore`), unique constraints are composite `(field, tenant_id)`, background jobs run in a transaction scoped to their tenant (`TenantScopedJobRunner`) and name the tenant of every row they write, caches include tenant key. **Dual-scope entities** (Settings, User, Role, Group): implement `DualScopeBase`, nullable `tenant_id`, repository extends `DualScopeRepository`, two services (`PlatformXxxService` / `TenantXxxService`), two APIs, no unscoped `findAll()`.
 
 ## Test Quality
 
@@ -58,11 +60,20 @@ EE check: chaining EE-only endpoints/operations are explicitly marked with `@Acc
 
 Key checks: no `${{ }}` expression inside a `run:` script or a `github-script` `script:` (pass it through the step `env:` and read a quoted `"$VAR"`), secrets never written into script text, arguments built as bash arrays rather than pre-quoted strings passed between steps.
 
+## Refactoring in Progress
+
+> Ongoing work: [AGENTS.md › Before Starting a Task](../../AGENTS.md#before-starting-a-task)
+> Findings: [findings-refactoring.instructions.md](findings-refactoring.instructions.md)
+
+Key checks: a PR that is not part of an open `refactoring-in-progress` issue and changes the paths it covers,
+or builds on the model it replaces, is blocking until the refactoring owners agree. On findings, no new reader or
+writer of what the refactoring removes.
+
 ## Documentation
 
 > Agent: `docs-reviewer`
 
-Key checks: a user-facing change (new endpoint, UI page, injector, collector or executor; changed default, field or workflow; new configuration parameter or CLI flag, new or changed environment variable) updates `docs/` in the same PR or links a follow-up doc issue. Refactors with no visible effect, tests, CI and dependency bumps need none.
+Key checks: a user-facing change (UI page, injector, collector or executor; changed default, field or workflow; new configuration parameter or CLI flag, new or changed environment variable) updates `docs/` in the same PR or links a follow-up doc issue. Refactors with no visible effect, tests, CI and dependency bumps need none. Endpoints are documented by Swagger only, never in `docs/`.
 
 ## Review Style
 

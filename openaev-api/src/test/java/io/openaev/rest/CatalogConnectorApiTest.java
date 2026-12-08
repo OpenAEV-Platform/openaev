@@ -240,10 +240,10 @@ public class CatalogConnectorApiTest extends IntegrationTest {
       catalogConnectorPrivilegeService.getOrCreateToken(
           TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), Tenant.DEFAULT_TENANT_UUID);
       Tenant otherTenant = tenantIsolationHelper.createTenant("Other tenant");
-      tenantIsolationHelper.switchToTenant(otherTenant.getId(), entityManager);
       ConnectorInstanceConfiguration otherTenantConfiguration =
           givenInstanceHoldingToken(otherTenant.getId(), "other-tenant-token");
-      tenantIsolationHelper.switchToTenant(Tenant.DEFAULT_TENANT_UUID, entityManager);
+      entityManager.flush();
+      entityManager.clear();
 
       // Act
       mvc.perform(post(ROTATE_URI).with(csrf())).andExpect(status().isNoContent());

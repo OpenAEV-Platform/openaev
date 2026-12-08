@@ -51,7 +51,7 @@ class DebugModeOffE2ETest extends IntegrationTest {
   @DisplayName("datasource is not proxied and no debug beans exist")
   void noDebugFootprintByDefault() {
     if (detectorInstrumentingSuite()) {
-      // An opt-in suite-wide detector (fail-closed or write-attribution) proxies every datasource;
+      // A suite-wide detector (fail-closed or write-attribution) proxies every datasource;
       // that is test instrumentation, not a debug footprint. The debug guarantee still holds: no
       // debug SQL-logging listener rides on that proxy.
       if (dataSource instanceof ProxyDataSource proxy) {
@@ -77,7 +77,7 @@ class DebugModeOffE2ETest extends IntegrationTest {
   }
 
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   @DisplayName("a real request produces no debug log lines at all (no slowdown by default)")
   void noDebugLogsByDefault() throws Exception {
     Logger debugLogger = (Logger) LoggerFactory.getLogger("io.openaev.debug");

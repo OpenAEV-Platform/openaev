@@ -15,10 +15,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.openaev.ProductionTablesIntegrationTest;
+import io.openaev.IntegrationTest;
 import io.openaev.api.users.dto.UserInput;
 import io.openaev.config.OpenAEVPrincipal;
-import io.openaev.context.TenantContext;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.Tag;
 import io.openaev.database.model.Team;
@@ -73,7 +72,7 @@ import reactor.core.publisher.FluxSink;
 @RecordApplicationEvents
 @WithMockUser(isAdmin = true)
 @DisplayName("Stream delivery of a tenant user update after the session is closed")
-public class UserUpdateStreamAfterSessionTest extends ProductionTablesIntegrationTest {
+public class UserUpdateStreamAfterSessionTest extends IntegrationTest {
 
   @Autowired private MockMvc mvc;
   @Autowired private ObjectMapper mapper;
@@ -106,12 +105,10 @@ public class UserUpdateStreamAfterSessionTest extends ProductionTablesIntegratio
     team = teamRepository.save(team);
     jdbc.update(
         "INSERT INTO users_teams (user_id, team_id) VALUES (?, ?)", member.getId(), team.getId());
-    TenantContext.clearCurrentTenant();
   }
 
   @AfterEach
   void cleanup() {
-    TenantContext.clearCurrentTenant();
     jdbc.update("DELETE FROM users_teams WHERE user_id = ?", member.getId());
     jdbc.update("DELETE FROM users_tags WHERE user_id = ?", member.getId());
     jdbc.update("DELETE FROM users_tenants WHERE user_id = ?", member.getId());
@@ -161,10 +158,10 @@ public class UserUpdateStreamAfterSessionTest extends ProductionTablesIntegratio
     // -- PREPARE --
     PermissionService permissions = mock(PermissionService.class);
     when(permissions.hasPermissionInTenant(any(), any(), any(), any(), any())).thenReturn(true);
-    when(permissions.inTenant(any(), any()))
+    when(permissions.rightsIn(any(), any()))
         .thenAnswer(
             invocation ->
-                permissionService.inTenant(invocation.getArgument(0), invocation.getArgument(1)));
+                permissionService.rightsIn(invocation.getArgument(0), invocation.getArgument(1)));
     StreamService stream =
         new StreamService(
             permissions,

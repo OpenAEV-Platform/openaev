@@ -3,7 +3,6 @@ package io.openaev.service.attackpath.ingestion;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.service.attackpath.AttackPathIds;
 import io.openaev.service.attackpath.ingestion.AttackPathFindingWriter.FindingRow;
@@ -18,7 +17,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 
 /**
  * The batched snapshot inserts are idempotent. A finding row is deduped on its primary key, which
@@ -29,8 +27,6 @@ import org.springframework.test.context.TestPropertySource;
  * re-discovered finding's new link reach a polling client. Read back through raw JDBC; not
  * {@code @Transactional} (the inserts are asserted after they commit).
  */
-@TestPropertySource(
-    properties = {"openaev.tenant.active-tables=attackpath_execution,attackpath_finding"})
 @WithMockUser(isAdmin = true)
 @DisplayName("attack path: the batched snapshot inserts are idempotent")
 class AttackPathFindingWriterTest extends IntegrationTest {
@@ -48,7 +44,6 @@ class AttackPathFindingWriterTest extends IntegrationTest {
   void setUp() throws Exception {
     jdbc = new JdbcTemplate(dataSource);
     tenant = tenantHelper.createTenantWithCurrentUser("ap-writer-idem");
-    TenantContext.setCurrentTenant(tenant.getId());
   }
 
   @AfterEach
@@ -57,7 +52,6 @@ class AttackPathFindingWriterTest extends IntegrationTest {
         "DELETE FROM attackpath_execution WHERE attackpath_execution_simulation_id = ?", SIM);
     jdbc.update("DELETE FROM attackpath_finding WHERE attackpath_finding_simulation_id = ?", SIM);
     tenantHelper.deleteCommittedTenants(tenant.getId());
-    TenantContext.clearCurrentTenant();
   }
 
   @Test

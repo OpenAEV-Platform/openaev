@@ -22,12 +22,14 @@ import io.openaev.service.SecurityCoverageSendJobService;
 import io.openaev.service.chaining.WorkflowService;
 import io.openaev.service.settings.InjectExecutionThresholdService;
 import io.openaev.utils.ExecutionTraceUtils;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.quartz.DisallowConcurrentExecution;
@@ -80,9 +82,17 @@ public class InjectsFinalizationJob implements Job {
     // inject's
     // injector contract: once that table is tenant-isolated, an unscoped merge cannot load it and
     // throws, which stops execute() before the phases below, for every tenant.
+    //
+    // The sweep selects in SQL only the injects with nothing left to collect, as ids: the injects
+    // that keep collecting, most of them on every run, are never loaded. The ones it returns are
+    // checked again below on the loaded entities before they are completed.
     Map<String, List<String>> collectingIdsByTenant =
         tenantScopedJobRunner.supplyAcrossTenants(
-            () -> idsByTenant(injectService.getExecutedAndNotFinished()));
+            () ->
+                idsByTenant(
+                    injectService.findFinishedCollections(),
+                    InjectRepository.InjectTenantRef::getTenantId,
+                    InjectRepository.InjectTenantRef::getId));
     collectingIdsByTenant.forEach(
         (tenantId, injectIds) ->
             tenantScopedJobRunner.runInTenant(
@@ -196,7 +206,9 @@ public class InjectsFinalizationJob implements Job {
     // and the finalization would see an agentless inject where there are agents.
     //
     // The threshold is a platform setting an administrator changes at runtime: it is read once per
-    // run (no restart), and the same value selects the injects and names the timeout traces.
+    // run (no restart). An inject may override it, or inherit its injector contract's default: the
+    // sweep returns those injects early and each one is kept only past its own effective threshold,
+    // which also names its timeout traces.
     int thresholdMinutes = injectExecutionThresholdService.thresholdMinutes();
     Map<String, List<String>> pendingIdsByTenant =
         tenantScopedJobRunner.supplyAcrossTenants(
@@ -209,17 +221,38 @@ public class InjectsFinalizationJob implements Job {
             tenantScopedJobRunner.runInTenant(
                 tenantId,
                 () ->
-                    injectRepository
-                        .findAllById(injectIds)
-                        .forEach(inject -> finalizePendingInject(inject, thresholdMinutes))));
+                    injectRepository.findAllById(injectIds).stream()
+                        .filter(inject -> isPastEffectiveThreshold(inject, thresholdMinutes, now()))
+                        .forEach(
+                            inject ->
+                                finalizePendingInject(
+                                    inject,
+                                    inject.effectiveExecutionThresholdMinutes(thresholdMinutes)))));
+  }
+
+  /**
+   * Whether a pending inject was sent longer ago than its effective threshold: its own override,
+   * else its injector contract's default, else the platform value.
+   */
+  @VisibleForTesting
+  static boolean isPastEffectiveThreshold(Inject inject, int platformMinutes, Instant now) {
+    Instant sentAt = inject.getStatus().map(InjectStatus::getTrackingSentDate).orElse(null);
+    if (sentAt == null) {
+      return false;
+    }
+    int effectiveMinutes = inject.effectiveExecutionThresholdMinutes(platformMinutes);
+    return sentAt.isBefore(now.minus(Duration.ofMinutes(effectiveMinutes)));
   }
 
   private static Map<String, List<String>> idsByTenant(List<? extends TenantBase> rows) {
+    return idsByTenant(rows, row -> row.getTenant().getId(), TenantBase::getId);
+  }
+
+  private static <T> Map<String, List<String>> idsByTenant(
+      List<T> rows, Function<T, String> tenantId, Function<T, String> id) {
     Map<String, List<String>> idsByTenant = new LinkedHashMap<>();
-    for (TenantBase row : rows) {
-      idsByTenant
-          .computeIfAbsent(row.getTenant().getId(), key -> new ArrayList<>())
-          .add(row.getId());
+    for (T row : rows) {
+      idsByTenant.computeIfAbsent(tenantId.apply(row), key -> new ArrayList<>()).add(id.apply(row));
     }
     return idsByTenant;
   }

@@ -14,6 +14,7 @@ public enum ComplexType {
   PortsScan,
   Sid,
   Vulnerability,
+  Weakness,
   Share,
   Username,
   KerberoastableAccount,

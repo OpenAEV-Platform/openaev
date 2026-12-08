@@ -21,8 +21,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.config.ProductionActiveTables;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Asset;
@@ -61,8 +59,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -77,9 +73,6 @@ import org.springframework.test.web.servlet.ResultActions;
  * assets. {@link io.openaev.service.AssetGroupService} loads them inside the scoped transaction to
  * prevent it. Assets and tags are the only lazy associations an asset group serializes.
  *
- * <p>The tests run with the production list of isolated tables, read from {@code
- * application.properties}, so they follow any later activation.
- *
  * <p>The class is deliberately NOT {@code @Transactional}: a rolled-back test transaction never
  * commits, so the tenant-local GUC would stay alive through serialization and MASK the very failure
  * this pins. Seeding, checks and cleanup therefore run in committed transactions opened through
@@ -88,12 +81,6 @@ import org.springframework.test.web.servlet.ResultActions;
 @WithMockUser(isAdmin = true)
 @DisplayName("Asset groups of a simulation or a scenario serialize their assets and tags")
 class ContextAssetGroupLinksSerializationTenantScopeTest extends IntegrationTest {
-
-  @DynamicPropertySource
-  static void productionActiveTables(DynamicPropertyRegistry registry) {
-    String activeTables = String.join(",", ProductionActiveTables.names());
-    registry.add("openaev.tenant.active-tables", () -> activeTables);
-  }
 
   @Autowired private MockMvc mvc;
   @Autowired private TenantIsolationTestHelper tenantHelper;
@@ -381,17 +368,9 @@ class ContextAssetGroupLinksSerializationTenantScopeTest extends IntegrationTest
     return tagComposer.forTag(tag);
   }
 
-  /**
-   * Runs the work in a committed transaction scoped to the test tenant. The composers still read
-   * the v1 thread-local tenant to attribute some rows, so it is set too.
-   */
+  /** Runs the work in a committed transaction scoped to the test tenant. */
   private <T> T inTenantScope(Supplier<T> work) {
-    TenantContext.setCurrentTenant(tenant);
-    try {
-      return tenantTx.execute(TxCtx.forTenant(tenant), work);
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    return tenantTx.execute(TxCtx.forTenant(tenant), work);
   }
 
   // -- CALLS AND ASSERTIONS --

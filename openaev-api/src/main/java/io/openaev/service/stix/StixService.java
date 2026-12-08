@@ -2,6 +2,7 @@ package io.openaev.service.stix;
 
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Scenario;
+import io.openaev.database.model.User;
 import io.openaev.opencti.errors.ConnectorError;
 import io.openaev.service.stix.error.BundleValidationError;
 import io.openaev.stix.objects.Bundle;
@@ -28,23 +29,24 @@ public class StixService {
    *
    * @param ctx the transaction scope; the tenant of every row written is resolved from it
    * @param stixJson string form of the provided stix bundle
+   * @param caller the user who submitted the bundle, recorded as scheduler of a recurring scenario
    * @return Scenario
    */
-  public Scenario processBundle(TxCtx ctx, String stixJson)
+  public Scenario processBundle(TxCtx ctx, String stixJson, User caller)
       throws IOException, ParsingException, ConnectorError, BundleValidationError {
     Bundle bundle = stixParser.parseBundle(stixJson);
 
-    return processSecurityCoverage(ctx, bundle);
+    return processSecurityCoverage(ctx, bundle, caller);
   }
 
-  private Scenario processSecurityCoverage(TxCtx ctx, Bundle bundle)
+  private Scenario processSecurityCoverage(TxCtx ctx, Bundle bundle, User caller)
       throws BundleValidationError, ParsingException, ConnectorError, IOException {
     ObjectBase securityCoverageObj = securityCoverageUtils.extractAndValidateCoverage(bundle);
     String securityCoverageStixId =
         securityCoverageObj.getRequiredProperty(CommonProperties.ID.toString());
 
     return securityCoverageService.handleSecurityCoverageProcessing(
-        ctx, securityCoverageStixId, securityCoverageObj, bundle);
+        ctx, securityCoverageStixId, securityCoverageObj, bundle, caller);
   }
 
   /**

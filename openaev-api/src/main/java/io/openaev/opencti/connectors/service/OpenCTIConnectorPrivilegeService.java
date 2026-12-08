@@ -81,8 +81,7 @@ public class OpenCTIConnectorPrivilegeService extends AbstractPrivilegeService {
     TxCtx ctx = TxCtx.forTenant(connector.getTenantId());
     tenantTx.setScopeOnCurrentTransaction(ctx);
 
-    String email =
-        ReservedServiceAccount.OPENCTI_CONNECTOR.emailPattern().formatted(connector.getId());
+    String email = ReservedServiceAccount.OPENCTI_CONNECTOR.emailFor(connector.getId());
 
     // TODO: remove once all deployments have been migrated to multi-tenant
     legacyOpenCTIConnectorMigration.deleteLegacyConnectorIfExists(email);
@@ -119,7 +118,7 @@ public class OpenCTIConnectorPrivilegeService extends AbstractPrivilegeService {
       // No user exists — create one
       User user =
           userService.createInternalUser(
-              email, CONNECTOR_FIRSTNAME, CONNECTOR_LASTNAME, false, connector.getToken());
+              email, CONNECTOR_FIRSTNAME, CONNECTOR_LASTNAME, connector.getToken());
       joinGroupAsNewAccount(user, group);
       User savedUser = userService.saveUser(user);
       tenantUserService.attachToTenant(savedUser.getId(), connector.getTenantId());

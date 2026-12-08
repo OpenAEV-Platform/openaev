@@ -19,11 +19,12 @@ import static java.util.Collections.emptyList;
 import static java.util.Optional.ofNullable;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import io.openaev.api.url_access_token.UrlAccessTokenService;
 import io.openaev.config.cache.LicenseCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
+import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.audit.IndexEvent;
 import io.openaev.database.audit.ModelBaseListener;
 import io.openaev.database.model.*;
@@ -162,6 +163,7 @@ public class ExerciseService {
   private final HealthCheckUtils healthCheckUtils;
 
   private final ApplicationEventPublisher eventPublisher;
+  private final ObjectMapper mapper;
 
   private final io.openaev.database.repository.autonomous.AutonomousRunRepository
       autonomousRunRepository;
@@ -213,25 +215,13 @@ public class ExerciseService {
   // -- READ --
 
   /**
-   * Loads an exercise in the current tenant. For work that runs without a request scope and sets
-   * the ambient tenant itself; a request uses {@link #exercise(TxCtx, String)}.
-   */
-  public Exercise exercise(@NotBlank final String exerciseId) {
-    return this.exerciseRepository
-        .findByIdAndTenantId(exerciseId, TenantContext.getCurrentTenant())
-        .orElseThrow(() -> new ElementNotFoundException("Exercise not found"));
-  }
-
-  /**
    * Looks an exercise up by id inside the request's tenant scope: the path tenant on the tenant
    * route, the {@code X-Tenant-Ids} selector or the caller's memberships on the non-prefixed route.
-   * The v1 ambient tenant is set only on the tenant route, so it does not carry the request scope
-   * on the other one.
    */
   public Optional<Exercise> findInScope(
       @NotNull final TxCtx ctx, @NotBlank final String exerciseId) {
     return this.exerciseRepository.findByIdAndTenantIdIn(
-        exerciseId, TxCtxScopeUtils.requestReadScope(ctx));
+        exerciseId, TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx));
   }
 
   /**
@@ -244,7 +234,7 @@ public class ExerciseService {
   @Transactional(readOnly = true)
   public Optional<Exercise> findByIdInScope(
       @NotNull final TxCtx ctx, @NotBlank final String exerciseId) {
-    Set<String> scope = TxCtxScopeUtils.requestReadScope(ctx);
+    Set<String> scope = TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
     return this.exerciseRepository
         .findById(exerciseId)
         .filter(exercise -> scope.contains(exercise.getTenant().getId()));
@@ -259,7 +249,7 @@ public class ExerciseService {
   /** Validates that the exercise exists inside the request's tenant scope. Throws if not. */
   public void existsInScope(@NotNull final TxCtx ctx, @NotBlank final String exerciseId) {
     if (!this.exerciseRepository.existsByIdAndTenantIdIn(
-        exerciseId, TxCtxScopeUtils.requestReadScope(ctx))) {
+        exerciseId, TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx))) {
       throw new ElementNotFoundException("Exercise not found");
     }
   }
@@ -341,8 +331,8 @@ public class ExerciseService {
    * Duplicates a simulation in full: its authored content, plus the logic map when it is chained.
    *
    * <p>This is the entry point for the duplicate endpoint. The metadata-only {@link
-   * #getDuplicateExercise(String)} stays separate so that no other caller of it silently gains a
-   * second workflow copy.
+   * #getDuplicateExercise(TxCtx, String)} stays separate so that no other caller of it silently
+   * gains a second workflow copy.
    *
    * @param exerciseId the source simulation
    * @return the persisted duplicate
@@ -388,12 +378,13 @@ public class ExerciseService {
    * Duplicates a simulation's authored content only, without its chaining logic map. Use {@link
    * #duplicateExercise(TxCtx, String)} for the full duplicate.
    *
+   * @param ctx the request's tenant scope
    * @param exerciseId the source simulation
    * @return the persisted duplicate
    */
   @Transactional
-  public Exercise getDuplicateExercise(@NotBlank String exerciseId) {
-    return copyExerciseContent(exerciseId);
+  public Exercise getDuplicateExercise(@NotNull TxCtx ctx, @NotBlank String exerciseId) {
+    return copyExerciseContent(ctx, exerciseId);
   }
 
   /**
@@ -403,11 +394,6 @@ public class ExerciseService {
    */
   Exercise copyExerciseContent(@NotNull TxCtx ctx, @NotBlank String exerciseId) {
     return copyExerciseContent(exercise(ctx, exerciseId));
-  }
-
-  /** The metadata copy of a simulation of the current tenant, for work without a request scope. */
-  Exercise copyExerciseContent(@NotBlank String exerciseId) {
-    return copyExerciseContent(exercise(exerciseId));
   }
 
   private Exercise copyExerciseContent(@NotNull Exercise exerciseOrigin) {
@@ -742,15 +728,6 @@ public class ExerciseService {
   }
 
   /**
-   * @deprecated Use {@link #exercise(String)} instead — kept temporarily for backward
-   *     compatibility.
-   */
-  @Deprecated(forRemoval = true)
-  public Exercise findById(String simulationId) {
-    return exercise(simulationId);
-  }
-
-  /**
    * Save a simulation
    *
    * @param simulation simulation to save
@@ -771,17 +748,7 @@ public class ExerciseService {
     delete(exercise(ctx, simulationId));
   }
 
-  /**
-   * Delete a simulation of the current tenant, for work that runs without a request scope.
-   *
-   * @param simulationId ID of the simulation to delete
-   */
-  @Transactional(rollbackFor = Exception.class)
-  public void deleteById(String simulationId) {
-    delete(exercise(simulationId));
-  }
-
-  // The simulation is loaded by the caller, in the request scope or in the current tenant, so the
+  // The simulation is loaded by the caller, in the request scope, so the
   // tenant check and the workflow sweep's tenant come from the same row.
   private void delete(Exercise simulation) {
     String simulationId = simulation.getId();
@@ -799,7 +766,18 @@ public class ExerciseService {
     // must be notified explicitly or the simulation (and its cascade-deleted injects,
     // expectations, findings...) would remain in the indexes forever.
     eventPublisher.publishEvent(new IndexEvent(ModelBaseListener.DATA_DELETE, simulationId));
+    // The same reason holds for the stream. The event is built from an id and a tenant only:
+    // serializing the loaded simulation reads every inject, which the native delete avoids.
+    eventPublisher.publishEvent(
+        new BaseEvent(ModelBaseListener.DATA_DELETE, deletedSimulationOf(simulation), mapper));
     log.info("Simulation {} deleted by user {}", simulationId, currentUser().getId());
+  }
+
+  private static Exercise deletedSimulationOf(Exercise simulation) {
+    Exercise deleted = new Exercise();
+    deleted.setId(simulation.getId());
+    deleted.setTenant(new Tenant(simulation.getTenant().getId()));
+    return deleted;
   }
 
   /**
@@ -878,23 +856,7 @@ public class ExerciseService {
   @Transactional(rollbackFor = Exception.class)
   public Exercise changeExerciseStatus(TxCtx ctx, ExerciseStatus status, String exerciseId)
       throws ChainingException {
-    return changeExerciseStatus(status, exerciseId, id -> this.exercise(ctx, id));
-  }
-
-  /**
-   * Changes the status of an exercise of the current tenant, for work that runs without a request
-   * scope.
-   */
-  @Transactional(rollbackFor = Exception.class)
-  public Exercise changeExerciseStatus(ExerciseStatus status, String exerciseId)
-      throws ChainingException {
-    return changeExerciseStatus(status, exerciseId, this::exercise);
-  }
-
-  private Exercise changeExerciseStatus(
-      ExerciseStatus status, String exerciseId, Function<String, Exercise> loadExercise)
-      throws ChainingException {
-    Exercise exercise = loadExercise.apply(exerciseId);
+    Exercise exercise = exercise(ctx, exerciseId);
     // Check if next status is possible
     List<ExerciseStatus> nextPossibleStatus = exercise.nextPossibleStatus();
     if (!nextPossibleStatus.contains(status)) {
@@ -932,14 +894,14 @@ public class ExerciseService {
       entityManager.clear();
       // Reload exercise after clearing entity manager to avoid detached entity issues and to ensure
       // the reset values are re-applied on a fresh managed instance before the final save.
-      exercise = loadExercise.apply(exerciseId);
+      exercise = exercise(ctx, exerciseId);
       exercise.setStart(null);
       exercise.setEnd(null);
       exercise.setCurrentPause(null);
       exerciseRepository.save(exercise);
       // Captured now, before the afterCommit callback below: the entity is not safe to read once
       // the transaction has committed, and the directory must be removed from the exercise's own
-      // tenant path, not the caller's ambient one (it differs on the non-prefixed route).
+      // tenant path.
       final String exerciseTenantId = exercise.getTenant().getId();
       // Delete exercise transient files (communications, ...) AFTER commit: this is an external
       // MinIO/S3 call. Running it inside the transaction pinned the DB connection and every row
@@ -1009,9 +971,8 @@ public class ExerciseService {
             workflowOwnerScope.call(
                 exercise, () -> workflowPauseService.resumeSimulationWorkflowRuns(exerciseId));
         if (isEnded) {
-          return loadExercise.apply(
-              exerciseId); // Reload the exercise to get the updated status after the workflow has
-          // ended
+          // Reload the exercise to get the updated status after the workflow has ended
+          return exercise(ctx, exerciseId);
         }
       }
     }
@@ -1469,17 +1430,6 @@ public class ExerciseService {
     return enablePlayers(this.exercise(ctx, exerciseId), team, playerIds);
   }
 
-  /**
-   * Enables players of a team on an exercise of the current tenant, for work that runs without a
-   * request scope.
-   */
-  public Exercise enablePlayers(
-      @NotBlank final String exerciseId,
-      @NotNull final Team team,
-      @NotNull final List<String> playerIds) {
-    return enablePlayers(this.exercise(exerciseId), team, playerIds);
-  }
-
   private Exercise enablePlayers(
       @NotNull final Exercise exercise,
       @NotNull final Team team,
@@ -1648,8 +1598,7 @@ public class ExerciseService {
     }
 
     List<HealthCheck> healthChecks = new ArrayList<>();
-    healthChecks.addAll(
-        healthCheckUtils.runRevocationChecks(injectRepository.findByExerciseId(exerciseId)));
+    healthChecks.addAll(healthCheckUtils.runSimulationRevocationChecks(exerciseId));
 
     // Scope definition check
     workflowService

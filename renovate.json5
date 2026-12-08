@@ -186,6 +186,17 @@
             ],
             minimumReleaseAge: null,
         },
+        // Kibana refuses to start on an older Elasticsearch, so both images move in one PR.
+        // The 8.x Elasticsearch image is left out: it tests the 8 client and has no Kibana.
+        {
+            description: 'Elasticsearch 9 and Kibana images move together',
+            matchPackageNames: [
+                'docker.elastic.co/elasticsearch/elasticsearch',
+                'docker.elastic.co/kibana/kibana',
+            ],
+            matchCurrentVersion: '/^9\\./',
+            groupName: 'elastic stack',
+        },
         {
             description: 'openaev-es8-client holds the Elasticsearch 8 client next to the 9 one in openaev-es9-client, so it stays on 8.x (#8900)',
             matchFileNames: [
@@ -450,6 +461,16 @@
                 'axios',
                 'ipaddr.js',
                 '@filigran/chatbot',
+            ],
+            groupName: null,
+        },
+        {
+            description: 'Front dependencies whose last update broke the front tests keep their own PR, so they do not hold the front batch',
+            matchDepNames: [
+                // 4.2.x fails to load in the front unit tests
+                '@uiw/react-md-editor',
+                // 7.92.0: the second Threat Arsenal argument never shows up in the E2E tests
+                'react-hook-form',
             ],
             groupName: null,
         },

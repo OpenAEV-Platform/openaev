@@ -7,6 +7,7 @@ import io.openaev.database.raw.RawInjectExpectationIndexing;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -61,6 +62,15 @@ public interface InjectExpectationRepository
 
   @NotNull
   Optional<BaseInjectExpectation> findById(@NotNull String id);
+
+  // An expectation has no tenant column: the join on its inject, a gated table, limits the result
+  // to the
+  // expectations of an inject in the scope of the transaction.
+  @Query("SELECT e FROM InjectExpectation e JOIN e.inject i WHERE e.id = :id")
+  Optional<BaseInjectExpectation> findByIdOfInjectInScope(@Param("id") String id);
+
+  @Query("SELECT e FROM InjectExpectation e JOIN e.inject i WHERE e.id IN :ids")
+  List<BaseInjectExpectation> findAllByIdOfInjectInScope(@Param("ids") Collection<String> ids);
 
   // -- COLLECTOR-POLLED "NOT FILLED" QUERIES --
   // These used to load the entire expectation table for a type and filter in Java; the
@@ -300,6 +310,24 @@ public interface InjectExpectationRepository
               + "WHERE i.tenant_id = :tenantId "
               + "AND e.inject_expectation_score IS NULL "
               + "AND e.inject_expectation_created_at + (e.inject_expiration_time * interval '1 second') < now() "
+              // Already closed as untested (BaseInjectExpectation.UNTESTED_RESULT_PREFIX): its null
+              // score is an unknown outcome, not a pending one. A later proof re-scores it from
+              // the trace-ingestion path (findUntestedLeavesByInjectId)
+              + "AND NOT EXISTS (SELECT 1 FROM inject_expectation_results r "
+              + "  WHERE r.inject_expectation_result_inject_expectation_id = e.inject_expectation_id "
+              + "  AND r.inject_expectation_result_result LIKE 'Untested%') "
+              // A vulnerability expectation never expires while its execution on the target can
+              // still end: the inject is in progress and the target has no COMPLETE trace yet (the
+              // timeout reaper closes it at the execution timeout)
+              + "AND NOT (e.inject_expectation_type = 'VULNERABILITY' "
+              + "  AND EXISTS (SELECT 1 FROM injects_statuses s "
+              + "    WHERE s.status_inject = e.inject_id "
+              + "    AND s.status_name IN ('QUEUING', 'EXECUTING', 'PENDING') "
+              + "    AND (e.agent_id IS NULL OR NOT EXISTS (SELECT 1 FROM execution_traces t "
+              + "      WHERE t.execution_inject_status_id = s.status_id "
+              + "      AND t.tenant_id = :tenantId "
+              + "      AND t.execution_agent_id = e.agent_id "
+              + "      AND t.execution_action = 'COMPLETE')))) "
               + "AND NOT (e.asset_group_id IS NOT NULL "
               + "  AND e.asset_id IS NULL AND e.agent_id IS NULL) "
               + "AND NOT (e.asset_id IS NOT NULL AND e.agent_id IS NULL "
@@ -338,8 +366,22 @@ public interface InjectExpectationRepository
    */
   @Query(
       "SELECT COUNT(i) FROM InjectExpectation i WHERE i.exercise.id = :exerciseId "
-          + "AND i.score IS NULL")
+          + "AND i.score IS NULL "
+          // An untested expectation (BaseInjectExpectation.UNTESTED_RESULT_PREFIX) is closed
+          + "AND NOT EXISTS (SELECT r FROM InjectExpectationResult r "
+          + "  WHERE r.injectExpectation = i AND r.result LIKE 'Untested%')")
   long countOpenByExerciseId(@Param("exerciseId") String exerciseId);
+
+  /**
+   * The expectations of an inject closed as untested (no score, an untested result line, see
+   * BaseInjectExpectation.UNTESTED_RESULT_PREFIX): the candidates for a re-score when a proof that
+   * the test completed (a SUCCESS execution trace) arrives after the expiration.
+   */
+  @Query(
+      "SELECT DISTINCT i FROM InjectExpectation i JOIN i.results r "
+          + "WHERE i.inject.id = :injectId AND i.score IS NULL "
+          + "AND r.result LIKE 'Untested%'")
+  List<BaseInjectExpectation> findUntestedLeavesByInjectId(@Param("injectId") String injectId);
 
   @Query(value = "select i from InjectExpectation i where i.inject.id = :injectId")
   List<BaseInjectExpectation> findAllByInjectId(@Param("injectId") @NotBlank final String injectId);
@@ -600,6 +642,22 @@ public interface InjectExpectationRepository
               WHERE child_ie.inject_id = parent_ie.inject_id
                 AND child_ie.agent_id IS NOT NULL
                 AND child_ie.inject_expectation_updated_at > :from)
+        UNION
+        -- An asset-group expectation rolls up its asset-level children too (an agentless asset
+        -- is its own leaf, see agent_security_platforms below): reindex it when one of them
+        -- changed, not only when an agent-level child did.
+        SELECT parent_ie.inject_expectation_id
+          FROM injects_expectations parent_ie
+          WHERE parent_ie.agent_id IS NULL AND parent_ie.user_id IS NULL
+            AND parent_ie.asset_id IS NULL AND parent_ie.asset_group_id IS NOT NULL
+            AND EXISTS (
+              SELECT 1 FROM injects_expectations child_ie
+              WHERE child_ie.inject_id = parent_ie.inject_id
+                AND child_ie.agent_id IS NULL AND child_ie.user_id IS NULL
+                AND child_ie.asset_id IS NOT NULL
+                AND child_ie.asset_group_id = parent_ie.asset_group_id
+                AND child_ie.inject_expectation_type = parent_ie.inject_expectation_type
+                AND child_ie.inject_expectation_updated_at > :from)
     ),
     ranked_expectations AS (
         SELECT ce.inject_expectation_id,
@@ -672,22 +730,36 @@ public interface InjectExpectationRepository
         GROUP BY b.inject_expectation_id
     ),
     agent_security_platforms AS (
-        -- Security platforms contributed by agent-level children, scoped to the SAME expectation
-        -- type and (when the parent is asset-level) the SAME asset - or (when the parent is
-        -- asset-group-level) the SAME asset group - as the parent doc. Keyed per parent
-        -- expectation: joining only on inject_id would attribute every platform that returned
-        -- any result for any expectation of the inject (e.g. blame a platform that detected for
-        -- a prevention miss on another asset, or on an asset of another targeted group).
+        -- Security platforms contributed by the LEAVES of the parent doc, scoped to the SAME
+        -- expectation type and (when the parent is asset-level) the SAME asset - or (when the
+        -- parent is asset-group-level) the SAME asset group - as the parent doc. The leaves are
+        -- those of ExpectationBehavior.getLeaves: the agent-level children, and for an
+        -- asset-group parent also each asset-level child whose asset has no agent-level
+        -- expectation (an agentless asset is its own leaf: its results sit on the asset row, and
+        -- the asset-group row carries only the rolled-up score). Keyed per parent expectation:
+        -- joining only on inject_id would attribute every platform that returned any result for
+        -- any expectation of the inject (e.g. blame a platform that detected for a prevention
+        -- miss on another asset, or on an asset of another targeted group).
         SELECT b.inject_expectation_id,
                COALESCE(array_agg(DISTINCT child_c.collector_security_platform::text) FILTER (WHERE child_c.collector_security_platform IS NOT NULL), ARRAY[]::text[])
                || COALESCE(array_agg(DISTINCT child_a.asset_id::text) FILTER (WHERE child_a.asset_id IS NOT NULL), ARRAY[]::text[]) AS security_platform_ids
         FROM base b
         JOIN injects_expectations child_ie
           ON child_ie.inject_id = b.inject_id
-         AND child_ie.agent_id IS NOT NULL
+         AND child_ie.user_id IS NULL
          AND child_ie.inject_expectation_type = b.inject_expectation_type
          AND (b.asset_id IS NULL OR child_ie.asset_id = b.asset_id)
          AND (b.asset_group_id IS NULL OR child_ie.asset_group_id = b.asset_group_id)
+         AND (
+           child_ie.agent_id IS NOT NULL
+           OR (b.asset_id IS NULL AND b.asset_group_id IS NOT NULL
+               AND child_ie.asset_id IS NOT NULL
+               AND NOT EXISTS (
+                 SELECT 1 FROM injects_expectations agent_ie
+                 WHERE agent_ie.inject_id = child_ie.inject_id
+                   AND agent_ie.agent_id IS NOT NULL
+                   AND agent_ie.asset_id = child_ie.asset_id
+                   AND agent_ie.inject_expectation_type = child_ie.inject_expectation_type)))
         LEFT JOIN inject_expectation_results child_ier ON child_ie.inject_expectation_id = child_ier.inject_expectation_result_inject_expectation_id
         LEFT JOIN collectors child_c ON child_ier.inject_expectation_result_source_id = child_c.collector_id::text
                                     AND child_c.tenant_id = b.tenant_id

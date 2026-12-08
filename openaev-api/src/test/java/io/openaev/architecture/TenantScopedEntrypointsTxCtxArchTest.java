@@ -641,20 +641,23 @@ class TenantScopedEntrypointsTxCtxArchTest {
           "io.openaev.rest.asset_group.AssetGroupApi#createAssetGroup",
           "io.openaev.rest.asset_group.AssetGroupApi#deleteAssetGroup",
           "io.openaev.rest.asset_group.AssetGroupApi#findAssetGroups",
+          "io.openaev.rest.asset_group.AssetGroupApi#findingOptionsByName",
           "io.openaev.rest.asset_group.AssetGroupApi#optionsById",
           "io.openaev.rest.asset_group.AssetGroupApi#optionsByName",
-          "io.openaev.rest.asset_group.AssetGroupApi#optionsByNameLinkedToFindings",
           "io.openaev.rest.asset_group.AssetGroupApi#searchInjectsForAssetGroup",
           "io.openaev.rest.asset_group.AssetGroupApi#updateAssetGroup",
           "io.openaev.rest.asset_group.AssetGroupApi#updateAssetsOnAssetGroup",
           "io.openaev.rest.atomic_testing.AtomicTestingApi#findAllAtomicTestings",
           "io.openaev.rest.exercise.ExerciseApi#assetGroupsByIds",
+          "io.openaev.rest.finding.FindingApi#finding",
           "io.openaev.rest.finding.FindingApi#findingSummary",
-          "io.openaev.rest.finding.FindingSearchApi#findings",
-          "io.openaev.rest.finding.FindingSearchApi#findingsByEndpoint",
-          "io.openaev.rest.finding.FindingSearchApi#findingsByInject",
-          "io.openaev.rest.finding.FindingSearchApi#findingsByScenario",
-          "io.openaev.rest.finding.FindingSearchApi#findingsBySimulation",
+          "io.openaev.rest.finding.FindingApi#findings",
+          "io.openaev.rest.finding.FindingApi#findingsByEndpoint",
+          "io.openaev.rest.finding.FindingApi#findingsByInject",
+          "io.openaev.rest.finding.FindingApi#findingsByScenario",
+          "io.openaev.rest.finding.FindingApi#findingsBySimulation",
+          "io.openaev.api.findings.FindingOccurrenceApi#searchOccurrences",
+          "io.openaev.api.findings.FindingFacetApi#countFacets",
           "io.openaev.rest.organization.OrganizationApi#searchInjectsForOrganization",
           "io.openaev.rest.scenario.ScenarioApi#assetGroupsByIds",
           "io.openaev.rest.tag_rule.TagRuleApi#createTagRule",
@@ -718,7 +721,6 @@ class TenantScopedEntrypointsTxCtxArchTest {
           // catalog_items, scenario_identities: the Available tab of the Scenarios page.
           "io.openaev.api.catalog.scenario.CatalogScenarioApi#searchScenarios",
           "io.openaev.api.catalog.scenario.CatalogScenarioApi#scenarioFacetCounts",
-          "io.openaev.api.catalog.scenario.CatalogScenarioApi#scenarioVersions",
           // exercises, injects: a scenario launched with targets for its simulation only.
           "io.openaev.api.scenario.ScenarioLaunchApi#launch",
           // injects, payload_revocations, catalog_items: what a scenario launch meets.
@@ -739,6 +741,8 @@ class TenantScopedEntrypointsTxCtxArchTest {
           "io.openaev.api.threat_arsenal.ThreatArsenalVersionApi#changes",
           "io.openaev.api.threat_arsenal.ThreatArsenalVersionApi#keepOlderVersions",
           "io.openaev.api.threat_arsenal.ThreatArsenalVersionApi#showOlderVersions",
+          // injects, steps: the usages of each version counted.
+          "io.openaev.api.threat_arsenal.ThreatArsenalVersionApi#usageCounts",
           // scenario_revisions, scenarios, catalog_items, payloads: a catalogue scenario updated
           // to a version or rolled back to a revision.
           "io.openaev.api.scenario.ScenarioUpdateApi#revisions",

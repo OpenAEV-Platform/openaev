@@ -4,7 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.openaev.ProductionTablesIntegrationTest;
+import io.openaev.IntegrationTest;
+import io.openaev.config.ExpectsEmptyScopeReads;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Setting;
@@ -35,7 +36,7 @@ import org.springframework.beans.factory.annotation.Autowired;
  */
 @WithoutTenantScope
 @DisplayName("parameters read and written with no scope")
-class PlatformSettingsUnscopedAccessTest extends ProductionTablesIntegrationTest {
+class PlatformSettingsUnscopedAccessTest extends IntegrationTest {
 
   private static final String TENANT_ONLY_KEY = "platform-read-test-tenant-only";
 
@@ -167,6 +168,7 @@ class PlatformSettingsUnscopedAccessTest extends ProductionTablesIntegrationTest
               .isEmpty());
     }
 
+    @ExpectsEmptyScopeReads("a delete with no platform marker and no scope is refused")
     @Test
     @DisplayName("given_noPlatformWriteMarker_should_refuseDeletingAPlatformRowWithAnError")
     void given_noPlatformWriteMarker_should_refuseDeletingAPlatformRowWithAnError() {

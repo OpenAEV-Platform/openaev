@@ -1,8 +1,8 @@
 import { Map, OrderedMap } from 'immutable';
 import { describe, expect, it } from 'vitest';
 
-import { DATA_DELETE_BATCH_SUCCESS } from '../../constants/ActionTypes';
-import referential, { applyLruEviction, ENTITY_SIZE_SOFT_CAP } from '../../reducers/Referential';
+import { DATA_DELETE_BATCH_SUCCESS, DATA_FETCH_ERROR, TENANT_SWITCH_SUCCESS } from '../../constants/ActionTypes';
+import referential, { applyLruEviction, entitiesInitializer, ENTITY_SIZE_SOFT_CAP } from '../../reducers/Referential';
 
 const buildState = (entityType: string, entries: [string, unknown][], ordered = true) =>
   Map({ entities: Map({ [entityType]: ordered ? OrderedMap(entries) : Map(entries) }) });
@@ -112,5 +112,28 @@ describe('referential DATA_DELETE_BATCH_SUCCESS', () => {
       payload: [],
     });
     expect(next).toBe(state);
+  });
+});
+
+describe('referential public platform parameters', () => {
+  it('keeps the public platform parameters through a tenant switch and the 401 that follows', () => {
+    // The login screen reads them after a 401, when refetching them can be refused by the
+    // anonymous rate limit: they must still be in the store.
+    const publicParameters = Map({ parameters: Map({ auth_local_enable: true }) });
+    const state = entitiesInitializer
+      .setIn(['entities', 'publicPlatformParameters'], publicParameters)
+      .setIn(['entities', 'scenarios'], Map({ s1: Map({ scenario_id: 's1' }) }));
+
+    const switched = referential(state, {
+      type: TENANT_SWITCH_SUCCESS,
+      payload: { tenantId: 't1' },
+    });
+    const loggedOut = referential(switched, {
+      type: DATA_FETCH_ERROR,
+      payload: { status: 401 },
+    });
+
+    expect(switched.getIn(['entities', 'scenarios']).size).toBe(0);
+    expect(loggedOut.getIn(['entities', 'publicPlatformParameters'])).toBe(publicParameters);
   });
 });

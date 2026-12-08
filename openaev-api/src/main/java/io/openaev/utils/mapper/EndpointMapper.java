@@ -14,6 +14,7 @@ import io.openaev.rest.asset.endpoint.form.EndpointSimple;
 import io.openaev.rest.asset.endpoint.output.EndpointTargetOutput;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
@@ -66,7 +67,18 @@ public class EndpointMapper {
         .linkedPerson(endpoint.getLinkedPerson())
         .status(endpoint.getActivityStatus())
         .lastSeen(endpoint.getLastSeen())
+        .ips(ipSet(endpoint.getIps()))
+        .seenIp(endpoint.getSeenIp())
+        .macAddresses(macSet(endpoint.getMacAddresses()))
         .build();
+  }
+
+  private static Set<String> ipSet(String[] ips) {
+    return ips != null ? new HashSet<>(Arrays.asList(setIps(ips))) : null;
+  }
+
+  private static Set<String> macSet(String[] macs) {
+    return macs != null ? new HashSet<>(Arrays.asList(setMacAddresses(macs))) : null;
   }
 
   /**
@@ -96,6 +108,9 @@ public class EndpointMapper {
         .internetFacing(asset.getInternetFacing())
         .status(asset.getActivityStatus())
         .lastSeen(asset.getLastSeen())
+        .ips(ipSet(asset.getIps()))
+        .seenIp(asset.getSeenIp())
+        .macAddresses(macSet(asset.getMacAddresses()))
         .build();
   }
 

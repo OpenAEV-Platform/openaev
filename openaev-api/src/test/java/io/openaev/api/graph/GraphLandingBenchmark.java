@@ -4,7 +4,7 @@ import io.openaev.IntegrationTest;
 import io.openaev.api.graph.dto.GraphOutput;
 import io.openaev.api.graph.dto.GraphOverviewOutput;
 import io.openaev.api.graph.dto.GraphStartingPointsOutput;
-import io.openaev.context.TenantContext;
+import io.openaev.database.model.Tenant;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.ArrayList;
@@ -58,7 +58,7 @@ class GraphLandingBenchmark extends IntegrationTest {
   @Test
   void benchmark() {
     Preset preset = preset();
-    String tenant = TenantContext.getCurrentTenant();
+    String tenant = Tenant.DEFAULT_TENANT_UUID;
     tenantHelper.attachCurrentUserToTenant(tenant);
     List<String> scope = List.of(tenant);
     StringBuilder out = new StringBuilder();

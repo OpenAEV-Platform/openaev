@@ -380,7 +380,7 @@ hardening).**
   platform group is dual-scope and can grant markings across many tenants at once (see
   `task2/implementation-plan.md:68-72`).
   `TenantGroupService.updateGroupUsers`, `updateGroupMarkings` and `delete` are tenant-scoped by
-  construction — they already resolve `TenantContext.getCurrentTenant()` or receive `tenantId` as a
+  construction — they already resolve the tenant of the request or receive `tenantId` as a
   parameter — yet call the same broad `evictForUsers`, paying for an unnecessary
   `findTenantIdsByUserId` lookup plus evictions in every unrelated tenant the user happens to belong to.
   Over-eviction is not a correctness bug — it never fails open — just wasted work.

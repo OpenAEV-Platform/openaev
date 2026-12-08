@@ -1,6 +1,7 @@
 package io.openaev.injectors.email.model;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.openaev.database.model.Inject;
 import io.openaev.execution.ExecutableInject;
 import io.openaev.injectors.common.model.BaseInjectContent;
 import java.util.Arrays;
@@ -16,6 +17,7 @@ public class EmailContent extends BaseInjectContent {
 
   private static final String HEADER_DIV =
       "<div style=\"text-align: center; margin-bottom: 10px;\">";
+  private static final String FOOTER_DIV = "<div style=\"text-align: center; margin-top: 10px;\">";
   private static final String START_DIV = "<div>";
   private static final String END_DIV = "</div>";
 
@@ -64,13 +66,17 @@ public class EmailContent extends BaseInjectContent {
     // just the non-configurable Exercise defaults ("SIMULATION HEADER" ...) leaking into the mail.
     // For a chained execution, send the authored content only - no header, no internal footer.
     boolean chained = injection.isChainingExecution();
-    // String footer = inject.getFooter();
-    String header = injection.getInjection().getInject().getHeader();
+    Inject inject = injection.getInjection().getInject();
+    String header = inject.getHeader();
+    String footer = inject.getFooter();
     StringBuilder data = new StringBuilder();
     if (!chained && StringUtils.hasLength(header)) {
       data.append(HEADER_DIV).append(header).append(END_DIV);
     }
     data.append(START_DIV).append(body).append(END_DIV);
+    if (!chained && StringUtils.hasLength(footer)) {
+      data.append(FOOTER_DIV).append(footer).append(END_DIV);
+    }
     if (!chained && injection.isRuntime()) {
       data.append(START_DIV)
           .append("<br/><br/><br/><br/>")

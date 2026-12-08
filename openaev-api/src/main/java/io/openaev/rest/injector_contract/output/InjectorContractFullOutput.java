@@ -61,6 +61,10 @@ public class InjectorContractFullOutput extends InjectorContractBaseOutput {
   @JsonProperty("injector_contract_injectors")
   private List<String> injectorIds;
 
+  @Schema(description = "True if the contract was created by a user")
+  @JsonProperty("injector_contract_custom")
+  private boolean custom;
+
   public InjectorContractFullOutput(
       String id,
       String externalId,
@@ -75,7 +79,8 @@ public class InjectorContractFullOutput extends InjectorContractBaseOutput {
       String[] domains,
       Instant updatedAt,
       Payload.PAYLOAD_EXECUTION_ARCH arch,
-      Map<String, String> injectorNames) {
+      Map<String, String> injectorNames,
+      Boolean custom) {
     super(id, externalId, updatedAt);
     this.setLabels(labels);
     this.setContent(content);
@@ -92,6 +97,7 @@ public class InjectorContractFullOutput extends InjectorContractBaseOutput {
     this.setInjectorNames(
         injectorNames != null ? new LinkedHashMap<>(injectorNames) : new LinkedHashMap<>());
     this.setInjectorIds(new ArrayList<>(this.getInjectorNames().keySet()));
+    this.setCustom(Boolean.TRUE.equals(custom));
     this.setHasFullDetails(true);
   }
 
@@ -121,6 +127,7 @@ public class InjectorContractFullOutput extends InjectorContractBaseOutput {
         sourceContract.getDomains().stream().map(Domain::getId).toList().toArray(new String[0]),
         sourceContract.getUpdatedAt(),
         sourceContract.getPayload() == null ? null : sourceContract.getPayload().getExecutionArch(),
-        injectorNamesMap);
+        injectorNamesMap,
+        sourceContract.getCustom());
   }
 }

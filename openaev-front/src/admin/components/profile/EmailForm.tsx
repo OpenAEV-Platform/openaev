@@ -1,55 +1,74 @@
+import { Button } from '@filigran/design-system';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Button } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
-import { type FunctionComponent, type SyntheticEvent, useEffect } from 'react';
+import { type FunctionComponent, type SyntheticEvent, useEffect, useMemo } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { z } from 'zod';
 
 import TextFieldController from '../../../components/fields/TextFieldController';
 import { useFormatter } from '../../../components/i18n';
-import type { UpdateMeEmailInput, User } from '../../../utils/api-types';
+import type { UpdateMeEmailInput } from '../../../utils/api-types';
 import { zodImplement } from '../../../utils/Zod';
 
-interface UserFormProps {
-  onSubmit: (data: UpdateMeEmailInput) => void;
-  initialValues: User;
+interface EmailFormProps {
+  /** Resolves to true when the email was updated. */
+  onSubmit: (data: UpdateMeEmailInput) => Promise<boolean>;
+  email: string;
 }
 
-const EmailForm: FunctionComponent<UserFormProps> = ({
+const EmailForm: FunctionComponent<EmailFormProps> = ({
   onSubmit,
-  initialValues,
+  email,
 }) => {
   const { t } = useFormatter();
   const theme = useTheme();
 
+  const schema = useMemo(() => zodImplement<UpdateMeEmailInput>().with({
+    user_email: z.email(t('Should be a valid email address')).min(1, { message: t('Should not be empty') }),
+    user_current_password: z.string().min(1, { message: t('Should not be empty') }),
+  }), [t]);
+
   const methods = useForm<UpdateMeEmailInput>({
     mode: 'onTouched',
-    resolver: zodResolver(
-      zodImplement<UpdateMeEmailInput>().with({
-        user_email: z.email(t('Should be a valid email address')).min(1, { message: t('Should not be empty') }),
-        user_current_password: z.string().min(1, { message: t('Should not be empty') }),
-      }),
-    ),
-    defaultValues: initialValues,
+    resolver: zodResolver(schema),
+    defaultValues: {
+      user_email: email,
+      user_current_password: '',
+    },
   });
   const {
     handleSubmit,
     formState: { isValid, isSubmitting },
     reset,
   } = methods;
+
+  useEffect(() => {
+    reset({
+      user_email: email,
+      user_current_password: '',
+    });
+  }, [email, reset]);
+
+  // Clear the password once saved; keep the values on error so the user can fix them.
+  const submit = async (data: UpdateMeEmailInput) => {
+    if (await onSubmit(data)) {
+      reset({
+        user_email: data.user_email,
+        user_current_password: '',
+      });
+    }
+  };
+
   const handleSubmitWithoutPropagation = (e: SyntheticEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    handleSubmit(onSubmit)(e);
-    reset(initialValues);
+    handleSubmit(submit)(e);
   };
-  useEffect(() => {
-    reset(initialValues);
-  }, [initialValues, reset]);
 
   return (
     <FormProvider {...methods}>
       <form
+        noValidate
         id="emailForm"
         onSubmit={handleSubmitWithoutPropagation}
         style={{
@@ -61,13 +80,12 @@ const EmailForm: FunctionComponent<UserFormProps> = ({
       >
         <TextFieldController required type="password" name="user_current_password" label={t('Current password')} />
         <TextFieldController required name="user_email" label={t('Email')} />
-        <div>
-          <Button
-            variant="contained"
-            color="primary"
-            type="submit"
-            disabled={!isValid || isSubmitting}
-          >
+        <div style={{
+          display: 'flex',
+          justifyContent: 'flex-end',
+        }}
+        >
+          <Button type="submit" size="sm" disabled={!isValid || isSubmitting}>
             {t('Update')}
           </Button>
         </div>

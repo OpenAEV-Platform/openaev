@@ -13,7 +13,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Grant;
 import io.openaev.database.model.Group;
 import io.openaev.database.model.Tenant;
@@ -135,20 +134,15 @@ class PayloadIdentityGrantTest extends IntegrationTest {
   }
 
   private void grantOnIdentity() {
-    String previous = TenantContext.getCurrentTenant();
-    TenantContext.setCurrentTenant(tenant.getId());
-    try {
-      Group group = TenantGroupFixture.getGroup("Identity grant holders");
-      group.setUsers(new ArrayList<>(List.of(testUserHolder.get())));
-      tenantGroupComposer
-          .forGroup(group)
-          .withGrant(
-              grantComposer.forGrant(
-                  GrantFixture.getGrantForThreatArsenal(identityId, Grant.GRANT_TYPE.OBSERVER)))
-          .persist();
-    } finally {
-      TenantContext.setCurrentTenant(previous);
-    }
+    Group group = TenantGroupFixture.getGroup("Identity grant holders");
+    group.setUsers(new ArrayList<>(List.of(testUserHolder.get())));
+    tenantGroupComposer
+        .forGroup(group)
+        .withTenant(tenant)
+        .withGrant(
+            grantComposer.forGrant(
+                GrantFixture.getGrantForThreatArsenal(identityId, Grant.GRANT_TYPE.OBSERVER)))
+        .persist();
     entityManager.flush();
     entityManager.clear();
     testUserHolder.refreshSecurityContext();

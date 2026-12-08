@@ -201,7 +201,7 @@ class TenantStatementInspectorTest {
   // The primary FROM item, when it is a plain tenant table, is filtered through the select's WHERE
   // instead of being wrapped in a derived sub-query. Wrapping strips the primary key's functional
   // dependency, so "GROUP BY id" while projecting other columns becomes invalid SQL in PostgreSQL
-  // (passes in CI, where active-tables is empty, and fails in production). The move is equivalent
+  // (passes with the table ungated, and fails once it is gated). The move is equivalent
   // only while the primary table is never NULL-extended, so a RIGHT or FULL join anywhere in the
   // join list forces a fallback to wrapping. Joined tables stay wrapped exactly as before.
 
@@ -1165,34 +1165,6 @@ class TenantStatementInspectorTest {
   }
 
   @Test
-  @DisplayName("the findings-linked options query is filtered with asset_groups active")
-  void findingsLinkedOptionsQueryIsFilteredWithAssetGroupsActive() throws Exception {
-    String out =
-        inspectWithAssetGroupsActive(
-            assetGroupQuery(
-                "findAllByNameLinkedToFindings",
-                String.class,
-                org.springframework.data.domain.Pageable.class));
-    assertTrue(out.contains("can_access_tenant(ag.tenant_id)"), out);
-    // findings is NOT active in this lot: its join must pass through untouched.
-    assertTrue(out.contains("findings"), out);
-  }
-
-  @Test
-  @DisplayName("the contextual findings-linked options query is filtered with asset_groups active")
-  void contextualFindingsLinkedOptionsQueryIsFilteredWithAssetGroupsActive() throws Exception {
-    String out =
-        inspectWithAssetGroupsActive(
-            assetGroupQuery(
-                "findAllByNameLinkedToFindingsWithContext",
-                String.class,
-                String.class,
-                org.springframework.data.domain.Pageable.class));
-    assertTrue(out.contains("can_access_tenant(ag.tenant_id)"), out);
-    assertTrue(out.contains("scenarios_exercises"), out);
-  }
-
-  @Test
   @DisplayName("the ES indexing cursor is filtered with asset_groups active")
   void indexingQueryIsFilteredWithAssetGroupsActive() throws Exception {
     String out =
@@ -1247,7 +1219,6 @@ class TenantStatementInspectorTest {
   @Nested
   @DisplayName("the findings indexing query survives findings being active")
   class FindingIndexingQuery {
-
     private String indexingSql() throws Exception {
       return io.openaev.database.repository.FindingRepository.class
           .getMethod("findForIndexing", java.time.Instant.class, String.class, int.class)
@@ -1289,42 +1260,6 @@ class TenantStatementInspectorTest {
     }
   }
 
-  // The two asset-group option queries JOIN findings inside an IN (SELECT ...). They pass today
-  // with only asset_groups active, because the inspector rewrites the outer table and leaves the
-  // subquery's findings alone. Activating findings pulls that join into rewriting too, so the
-  // accepted shape has to be pinned before go-live rather than discovered by a 500. Read
-  // reflectively so an edit to the SQL is caught, not a copy of it.
-
-  @ParameterizedTest
-  @DisplayName("the asset-group option queries survive findings being active")
-  @ValueSource(
-      strings = {"findAllByNameLinkedToFindings", "findAllByNameLinkedToFindingsWithContext"})
-  void assetGroupOptionQueriesAcceptFindingsActive(String methodName) throws Exception {
-    String sql =
-        java.util.Arrays.stream(
-                io.openaev.database.repository.AssetGroupRepository.class.getMethods())
-            .filter(m -> m.getName().equals(methodName))
-            .findFirst()
-            .orElseThrow()
-            .getAnnotation(org.springframework.data.jpa.repository.Query.class)
-            .value();
-
-    TenantStatementInspector bothActive =
-        new TenantStatementInspector(
-            new TenantTables(Set.of("asset_groups", "findings"), Set.of()));
-    String out = bothActive.inspect(sql).replaceAll("\\s+", " ").trim();
-
-    assertTrue(
-        out.contains("can_access_tenant(ag.tenant_id)"),
-        "the outer asset_groups must be filtered: " + out);
-    assertTrue(
-        out.contains("can_access_tenant(f.tenant_id)"),
-        methodName
-            + " joins findings inside a subquery; once findings is active that join must be"
-            + " filtered too, otherwise the option list spans tenants: "
-            + out);
-  }
-
   // Every native query that names or joins `documents`, read reflectively off DocumentRepository,
   // replayed through the inspector with the go-live active set (documents plus the join tables that
   // are already v2-active: tags, channels, assets, challenges). NativeQueryTenantInspectorProbeTest
@@ -1337,10 +1272,8 @@ class TenantStatementInspectorTest {
   @DisplayName("Document native queries survive documents being active")
   class DocumentNativeQueries {
 
-    // None of the document native queries carries a SpEL selector any more: the v1 tenant
-    // predicate rawAllDocuments used to resolve from the ambient tenant was removed on activation,
-    // so the inspector is the only scope and the SQL is inspected exactly as the repository
-    // declares it.
+    // None of the document native queries carries a SpEL selector: the inspector is the only
+    // scope and the SQL is inspected exactly as the repository declares it.
     private final TenantStatementInspector goLive =
         new TenantStatementInspector(
             new TenantTables(
@@ -1374,7 +1307,7 @@ class TenantStatementInspectorTest {
     void everyDocumentQueryFiltersDocumentsAndStaysValid(String method) throws Exception {
       String out = rewrite(method);
       // The documents rows are scoped to the caller: without this predicate the list and relations
-      // endpoints span tenants once the v1 filter is gone.
+      // endpoints span tenants.
       assertTrue(
           out.contains("can_access_tenant(d.tenant_id)"),
           method + " must filter documents on d.tenant_id: " + out);

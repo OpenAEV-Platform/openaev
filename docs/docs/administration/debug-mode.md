@@ -48,7 +48,9 @@ WARN  [OpenAEV API] [http-nio-exec-3] [6a3c4dea…0b-7bd42e33…] ...debug.orm  
 ```
 
 The console slot is just `[traceId-spanId]` (no tenant). The tenant is carried in the MDC and rendered
-only in the SQL file below, which uses its own pattern.
+only in the SQL file below, which uses its own pattern. The tag is the tenant the request names, in
+its path or its `X-Tenant-Ids` header: a request on the regular path with no header shows an empty
+`tenant=`.
 
 The rotated SQL file `openaev-debug-sql.log`, one line per statement, with masked parameters:
 

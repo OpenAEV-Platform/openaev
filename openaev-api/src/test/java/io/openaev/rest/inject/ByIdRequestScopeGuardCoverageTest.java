@@ -18,10 +18,12 @@ import io.openaev.rest.atomic_testing.form.InjectRecurrenceInput;
 import io.openaev.rest.inject.form.InjectAttachmentInput;
 import io.openaev.rest.inject.form.InjectExecutionAction;
 import io.openaev.rest.inject.form.InjectExecutionInput;
+import io.openaev.rest.inject.form.InjectHostnameMatchInput;
 import io.openaev.rest.inject.form.InjectIndividualExportRequestInput;
 import io.openaev.rest.inject.form.InjectReceptionInput;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utils.pagination.SearchPaginationInput;
+import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Function;
@@ -49,7 +51,7 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
  */
 @WithMockUser(isAdmin = true)
 @DisplayName("The by-id scope guard covers every endpoint an admin reaches with no parent load")
-class ByIdRequestScopeGuardCoverageTest extends ByIdRequestScopeProductionTablesTestBase {
+class ByIdRequestScopeGuardCoverageTest extends ByIdRequestScopeTestBase {
 
   private interface Call {
     int status(ByIdRequestScopeGuardCoverageTest test, Route route, String injectId)
@@ -81,6 +83,9 @@ class ByIdRequestScopeGuardCoverageTest extends ByIdRequestScopeProductionTables
         Arguments.of(
             "POST /injects/execution/callback/{injectId}",
             (Call) ByIdRequestScopeGuardCoverageTest::postExecutionCallback),
+        Arguments.of(
+            "POST /injects/{injectId}/assets/hostname-match",
+            (Call) ByIdRequestScopeGuardCoverageTest::postHostnameMatch),
         Arguments.of(
             "POST /findings/injects/{injectId}/search",
             (Call) ByIdRequestScopeGuardCoverageTest::searchFindingsByInject),
@@ -328,8 +333,8 @@ class ByIdRequestScopeGuardCoverageTest extends ByIdRequestScopeProductionTables
   }
 
   /**
-   * A tenant BYPASS holds in the tenant of its group, so it skips the parent load on the tenant
-   * route only: on the non-prefixed route the ambient tenant is the default one.
+   * A tenant BYPASS holds in the tenant of its group, so it skips the parent load in a request
+   * whose scope is that tenant: the tenant route, here.
    */
   @ParameterizedTest(name = "{0}")
   @MethodSource("io.openaev.rest.inject.ParentedInjectEndpoints#endpoints")
@@ -414,6 +419,16 @@ class ByIdRequestScopeGuardCoverageTest extends ByIdRequestScopeProductionTables
     return status(
         route.with(
             post(injectsBaseUri(route) + "/execution/callback/" + injectId)
+                .content(asJsonString(input))
+                .contentType(MediaType.APPLICATION_JSON)));
+  }
+
+  private int postHostnameMatch(Route route, String injectId) throws Exception {
+    InjectHostnameMatchInput input = new InjectHostnameMatchInput();
+    input.setHostnames(List.of("host.example.com"));
+    return status(
+        route.with(
+            post(injectsBaseUri(route) + "/" + injectId + "/assets/hostname-match")
                 .content(asJsonString(input))
                 .contentType(MediaType.APPLICATION_JSON)));
   }

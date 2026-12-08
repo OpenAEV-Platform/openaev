@@ -3,7 +3,6 @@ package io.openaev.rest.reporting.service;
 import static org.springframework.util.StringUtils.hasText;
 
 import io.openaev.config.OpenAEVConfig;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.DataAttachment;
 import io.openaev.database.model.Document;
 import io.openaev.database.model.Execution;
@@ -117,13 +116,9 @@ public class ReportingScheduleService {
   private void executeSchedule(ReportingSchedule schedule, Instant dueMinute) {
     String tenantId = schedule.getTenant().getId();
     try {
-      // Generations run under the owner's identity so RBAC and tenant checks apply as if the
-      // owner had requested the report manually. This ambient tenant is unrelated to the v2
-      // primitive below: RBAC/session lookups still read it, while every read or write of the
-      // now-active reporting_schedules/reportings/reporting_generations tables carries its own
-      // scope through TenantScopedJobRunner, which a table read via findByIdAndTenantId's own
-      // predicate needs in addition to (not instead of) that explicit predicate.
-      TenantContext.setCurrentTenant(tenantId);
+      // Generations run under the owner's identity so RBAC applies as if the owner had requested
+      // the report manually; the subject check reads the owner's rights in the reporting's tenant.
+      // Every read and write runs in a transaction scoped to the schedule's tenant.
       userService.createUserSession(schedule.getOwner());
       tenantScopedJobRunner.runInTenant(
           tenantId, () -> reportingScheduleLoader.markLastRun(schedule.getId(), dueMinute));
@@ -150,7 +145,6 @@ public class ReportingScheduleService {
       log.error("Reporting schedule {} execution failed", schedule.getId(), e);
     } finally {
       SecurityContextHolder.clearContext();
-      TenantContext.clearCurrentTenant();
     }
   }
 

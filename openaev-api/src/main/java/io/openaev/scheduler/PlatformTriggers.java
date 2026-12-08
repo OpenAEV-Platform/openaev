@@ -15,6 +15,7 @@ import static org.quartz.CronScheduleBuilder.cronSchedule;
 import static org.quartz.SimpleScheduleBuilder.*;
 import static org.quartz.TriggerBuilder.newTrigger;
 
+import io.openaev.collectors.expectations_expiration_manager.config.ExpectationsExpirationManagerConfig;
 import org.quartz.SimpleScheduleBuilder;
 import org.quartz.Trigger;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,6 +32,8 @@ public class PlatformTriggers {
 
   private PlatformJobDefinitions platformJobs;
 
+  private ExpectationsExpirationManagerConfig expectationsExpirationManagerConfig;
+
   @Value("${openaev.cron.config.steps.delay.queue.polling.interval:10000}")
   private int stepDelayQueue;
 
@@ -46,6 +49,22 @@ public class PlatformTriggers {
   @Autowired
   public void setPlatformJobs(PlatformJobDefinitions platformJobs) {
     this.platformJobs = platformJobs;
+  }
+
+  @Autowired
+  public void setExpectationsExpirationManagerConfig(
+      ExpectationsExpirationManagerConfig expectationsExpirationManagerConfig) {
+    this.expectationsExpirationManagerConfig = expectationsExpirationManagerConfig;
+  }
+
+  @Bean
+  @Profile("!test")
+  public Trigger expectationsExpirationTrigger() {
+    return newTrigger()
+        .forJob(platformJobs.getExpectationsExpiration())
+        .withIdentity("ExpectationsExpirationTrigger")
+        .withSchedule(repeatSecondlyForever(expectationsExpirationManagerConfig.getInterval()))
+        .build();
   }
 
   @Bean

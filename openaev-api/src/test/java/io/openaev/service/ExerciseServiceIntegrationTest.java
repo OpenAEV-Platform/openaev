@@ -14,10 +14,10 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
 import io.openaev.api.url_access_token.UrlAccessTokenService;
 import io.openaev.config.cache.LicenseCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
@@ -127,6 +127,7 @@ class ExerciseServiceIntegrationTest extends IntegrationTest {
   @Autowired private WorkflowRepository workflowRepository;
   @Autowired private io.openaev.healthcheck.utils.HealthCheckUtils healthCheckUtils;
   @Autowired private ApplicationEventPublisher eventPublisher;
+  @Autowired private ObjectMapper mapper;
   @Autowired private AttackPathExecutionIngestionService attackPathExecutionService;
   @Autowired private AutonomousRunRepository autonomousRunRepository;
   @Autowired private BulkDeleteExecutor bulkDeleteExecutor;
@@ -188,6 +189,7 @@ class ExerciseServiceIntegrationTest extends IntegrationTest {
         fileService,
         healthCheckUtils,
         eventPublisher,
+        mapper,
         autonomousRunRepository,
         permissionServiceProvider);
   }
@@ -220,7 +222,9 @@ class ExerciseServiceIntegrationTest extends IntegrationTest {
     entityManager.flush();
 
     // -- EXECUTE --
-    Exercise exerciseDuplicated = exerciseService.getDuplicateExercise(exercise.getId());
+    Exercise exerciseDuplicated =
+        exerciseService.getDuplicateExercise(
+            TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), exercise.getId());
 
     // -- ASSERT --
     assertNotEquals(exercise.getId(), exerciseDuplicated.getId());
@@ -257,7 +261,9 @@ class ExerciseServiceIntegrationTest extends IntegrationTest {
 
     entityManager.flush();
 
-    Exercise exerciseDuplicated = exerciseService.getDuplicateExercise(exercise.getId());
+    Exercise exerciseDuplicated =
+        exerciseService.getDuplicateExercise(
+            TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), exercise.getId());
 
     assertNotEquals(exercise.getId(), exerciseDuplicated.getId());
     assertFalse(exerciseDuplicated.isLessonsEnabled());
@@ -290,7 +296,10 @@ class ExerciseServiceIntegrationTest extends IntegrationTest {
     entityManager.flush();
 
     // -- EXECUTE --
-    this.exerciseService.changeExerciseStatus(ExerciseStatus.CANCELED, exerciseSaved.getId());
+    this.exerciseService.changeExerciseStatus(
+        TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+        ExerciseStatus.CANCELED,
+        exerciseSaved.getId());
     entityManager.flush();
 
     // -- ASSERT --
@@ -354,20 +363,15 @@ class ExerciseServiceIntegrationTest extends IntegrationTest {
 
   /**
    * The repository returns simulations of the default tenant and of B together, as the list query
-   * does once {@code exercises} is activated. Until then its native predicate on the ambient tenant
-   * returns the rows of one tenant only, which is why the rows are stubbed here: through the real
-   * repository a decision taken in the ambient tenant would pass this test.
+   * does for a scope that names both tenants. Under the test transaction's ambient scope its native
+   * query reads the rows of the default tenant only, which is why the rows are stubbed here:
+   * through the real repository a decision taken in the default tenant would pass this test.
    */
   @Nested
   @Transactional
   @DisplayName("Simulation list decision")
   @WithMockUser(withCapabilities = {Capability.ACCESS_ASSESSMENT})
   class SimulationListDecision {
-
-    @AfterEach
-    void clearAmbientTenant() {
-      TenantContext.clearCurrentTenant();
-    }
 
     @Test
     @DisplayName(
@@ -381,7 +385,6 @@ class ExerciseServiceIntegrationTest extends IntegrationTest {
           tenantIsolationTestHelper
               .createTenantWithCurrentUser("simulation-list-decision-b")
               .getId();
-      TenantContext.setCurrentTenant(Tenant.DEFAULT_TENANT_UUID);
       RawExerciseSimple ofDefault =
           rawSimulation("simulation-of-default", Tenant.DEFAULT_TENANT_UUID);
       RawExerciseSimple ofB = rawSimulation("simulation-of-b", tenantB);
@@ -408,8 +411,9 @@ class ExerciseServiceIntegrationTest extends IntegrationTest {
     @DisplayName("given a simulation should list it with its tenant")
     void given_simulation_should_listItWithItsTenant() {
       // -- ARRANGE --
-      TenantContext.setCurrentTenant(Tenant.DEFAULT_TENANT_UUID);
-      String simulationId = exerciseRepository.saveAndFlush(getExercise()).getId();
+      Exercise simulation = getExercise();
+      simulation.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
+      String simulationId = exerciseRepository.saveAndFlush(simulation).getId();
 
       // -- ACT --
       List<RawExerciseSimple> listed = exerciseRepository.rawAll();

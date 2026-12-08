@@ -1,4 +1,4 @@
-import { Button, Chip, Tooltip, TooltipContent, TooltipTrigger } from '@filigran/design-system';
+import { Button, Chip } from '@filigran/design-system';
 import { Box } from '@mui/material';
 import { type FunctionComponent, useMemo } from 'react';
 
@@ -77,16 +77,7 @@ const ThreatArsenalCard: FunctionComponent<Props> = ({
       subtitle={action.action_author_name ? `${t('by')} ${action.action_author_name}` : undefined}
       onClick={onSelect}
       banner={banner}
-      chips={techniques.length > 0 && (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <span className="inline-flex">
-              <Chip label={techniques.length > 1 ? `${techniques[0]} +${techniques.length - 1}` : techniques[0]} />
-            </span>
-          </TooltipTrigger>
-          <TooltipContent>{techniques.join(', ')}</TooltipContent>
-        </Tooltip>
-      )}
+      tags={techniques}
       info={[
         ...(catalog
           ? [{

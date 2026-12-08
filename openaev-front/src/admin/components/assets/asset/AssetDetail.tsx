@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 
 import { fetchAssetOverview, searchInjectsForAsset } from '../../../../actions/assets/endpoint-actions';
-import { searchDistinctFindingsOnEndpoint } from '../../../../actions/findings/finding-actions';
+import { searchFindingsOnEndpoint } from '../../../../actions/findings/finding-actions';
 import { type UserHelper } from '../../../../actions/helper';
 import { fetchPlayers } from '../../../../actions/users/User';
 import Breadcrumbs from '../../../../components/Breadcrumbs';
@@ -35,7 +35,6 @@ import {
 } from '../../../../utils/api-types';
 import { useAppDispatch } from '../../../../utils/hooks';
 import useDataLoader from '../../../../utils/hooks/useDataLoader';
-import useExplorationGraph from '../../../../utils/hooks/useExplorationGraph';
 import useSearchTotal from '../../../../utils/hooks/useSearchTotal';
 import { useAbility } from '../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../utils/permissions/types';
@@ -131,7 +130,7 @@ const AssetDetail = () => {
   // Headline hero counts: size-1 probes of the same searches feeding the lists
   // below, plus the expectation posture aggregated by the dashboard engine.
   const findingsTotal = useSearchTotal(useCallback(
-    (input: SearchPaginationInput) => searchDistinctFindingsOnEndpoint(id, input),
+    (input: SearchPaginationInput) => searchFindingsOnEndpoint(id, input),
     [id],
   ));
   const injectsTotal = useSearchTotal(fetchInjectsPlayed);
@@ -141,9 +140,7 @@ const AssetDetail = () => {
   // charts without eating vertical space on the main tab. Tabs are routed
   // (/admin/assets/:id[/statistics]) so they can be deep-linked like the
   // atomic testing and scenario tabs.
-  // The Graph tab and the asset links belong to the exploration graph preview feature (off by default).
-  const graphEnabled = useExplorationGraph();
-  const { currentTab, handleChangeTab } = useRoutedTabs(graphEnabled ? ['overview', 'graph', 'statistics'] : ['overview', 'statistics'], 'overview');
+  const { currentTab, handleChangeTab } = useRoutedTabs(['overview', 'graph', 'statistics'], 'overview');
 
   if (loading && !asset) {
     return <Loader />;
@@ -265,12 +262,10 @@ const AssetDetail = () => {
             key: 'overview',
             label: t('Overview'),
           },
-          ...(graphEnabled
-            ? [{
-                key: 'graph',
-                label: t('Graph'),
-              }]
-            : []),
+          {
+            key: 'graph',
+            label: t('Graph'),
+          },
           {
             key: 'statistics',
             label: t('Statistics'),
@@ -280,7 +275,7 @@ const AssetDetail = () => {
         onChange={handleChangeTab}
       />
 
-      {graphEnabled && currentTab === 'graph' && <EntityGraph type="ASSET" entityId={id} variant="embedded" />}
+      {currentTab === 'graph' && <EntityGraph type="ASSET" entityId={id} variant="embedded" />}
 
       {currentTab === 'statistics' && (
         // Two simple 50/50 time series: the posture-score evolution (same
@@ -453,13 +448,11 @@ const AssetDetail = () => {
 
           {/* Asset-to-asset links (hosts, uses, logged on...), both directions, read-only and
               compact; edited in the Manage links drawer only. The graph lives in the Graph tab. */}
-          {graphEnabled && (
-            <AssetLinks
-              assetId={id}
-              assetName={asset.asset_name}
-              canManage={ability.can(ACTIONS.MANAGE, SUBJECTS.ASSETS)}
-            />
-          )}
+          <AssetLinks
+            assetId={id}
+            assetName={asset.asset_name}
+            canManage={ability.can(ACTIONS.MANAGE, SUBJECTS.ASSETS)}
+          />
 
           {hasAgents && (
             <SectionBlock title={t('Agents')}>
@@ -470,7 +463,7 @@ const AssetDetail = () => {
           <SectionBlock title={t('Findings')}>
             <FindingList
               filterLocalStorageKey="endpoint-findings"
-              searchDistinctFindings={(input: SearchPaginationInput) => searchDistinctFindingsOnEndpoint(id, input)}
+              searchFindings={(input: SearchPaginationInput) => searchFindingsOnEndpoint(id, input)}
               contextId={id}
             />
           </SectionBlock>

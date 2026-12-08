@@ -5,7 +5,6 @@ import static io.openaev.rest.exercise.ExerciseApi.TENANT_EXERCISE_URI;
 import static io.openaev.rest.scenario.ScenarioApi.SCENARIO_URI;
 import static io.openaev.rest.scenario.ScenarioApi.TENANT_SCENARIO_URI;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -16,9 +15,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.database.model.CustomDashboard;
+import io.openaev.database.model.Injector;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.CustomDashboardRepository;
@@ -26,11 +25,11 @@ import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.CustomDashboardFixture;
 import io.openaev.utils.fixtures.InjectorContractFixture;
+import io.openaev.utils.fixtures.InjectorFixture;
 import io.openaev.utils.fixtures.composers.InjectorContractComposer;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
 import java.util.Map;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -54,16 +53,15 @@ import org.springframework.transaction.annotation.Transactional;
  * created with a scenario from injector contracts follow their scenario, and so does the workflow
  * of a chained simulation or scenario. The prefixed route is the control.
  *
- * <p>{@code injectors_contracts} is tenant-active: the test classpath arms no active-tables list by
- * default, so this class arms the production one, or the injector-contract search behind the
- * "scenario from injector contracts" create runs unscoped and matches the default tenant's copy of
- * the built-in contract regardless of the request scope (#8485).
+ * <p>{@code injectors_contracts} is gated: without the scope, the injector-contract search behind
+ * the "scenario from injector contracts" create matches the default tenant's copy of the built-in
+ * contract regardless of the request scope (#8485).
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Transactional
 @WithMockUser(isAdmin = true)
 @DisplayName("Simulation and scenario creates take their tenant from the request scope")
-class NonPrefixedCreateTenantPostureTest extends ProductionTablesIntegrationTest {
+class NonPrefixedCreateTenantPostureTest extends IntegrationTest {
 
   private static final String DEFAULT_TENANT = Tenant.DEFAULT_TENANT_UUID;
   private static final String TENANT_IDS_HEADER = "X-Tenant-Ids";
@@ -190,11 +188,6 @@ class NonPrefixedCreateTenantPostureTest extends ProductionTablesIntegrationTest
           + contractId
           + "\"]}}";
     }
-  }
-
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -369,7 +362,6 @@ class NonPrefixedCreateTenantPostureTest extends ProductionTablesIntegrationTest
     void given_prefixedRoute_should_writeInPathTenant(Create create) throws Exception {
       // Arrange
       String tenantB = joinDefaultAndOtherTenant();
-      TenantContext.clearCurrentTenant();
 
       // Act
       String id =
@@ -483,7 +475,6 @@ class NonPrefixedCreateTenantPostureTest extends ProductionTablesIntegrationTest
       // Arrange
       String tenantB = joinDefaultAndOtherTenant();
       String id = createInHeaderRoute(create, tenantB);
-      TenantContext.clearCurrentTenant();
 
       // Act & Assert
       mvc.perform(get(create.readUri + "/{id}", id).header(TENANT_IDS_HEADER, tenantB))
@@ -497,7 +488,6 @@ class NonPrefixedCreateTenantPostureTest extends ProductionTablesIntegrationTest
       // Arrange
       String tenantB = joinDefaultAndOtherTenant();
       String id = createInHeaderRoute(create, tenantB);
-      TenantContext.clearCurrentTenant();
 
       // Act
       mvc.perform(
@@ -512,7 +502,6 @@ class NonPrefixedCreateTenantPostureTest extends ProductionTablesIntegrationTest
       String id =
           createdId(create, nonPrefixed(create, create.body()).header(TENANT_IDS_HEADER, tenantB));
       entityManager.flush();
-      TenantContext.clearCurrentTenant();
       return id;
     }
   }
@@ -555,7 +544,6 @@ class NonPrefixedCreateTenantPostureTest extends ProductionTablesIntegrationTest
                   .header(TENANT_IDS_HEADER, tenantB));
       entityManager.flush();
       entityManager.clear();
-      TenantContext.clearCurrentTenant();
 
       // Act & Assert
       mvc.perform(get(create.tenantReadUri + "/{id}/injects/simple", tenantB, id))
@@ -589,7 +577,6 @@ class NonPrefixedCreateTenantPostureTest extends ProductionTablesIntegrationTest
       // Arrange
       String tenantB = joinDefaultAndOtherTenant();
       String contractId = contractIn(tenantB);
-      TenantContext.clearCurrentTenant();
 
       // Act
       String id =
@@ -619,18 +606,22 @@ class NonPrefixedCreateTenantPostureTest extends ProductionTablesIntegrationTest
   }
 
   private String contractIn(String tenantId) {
-    // The contract and its injector take the ambient tenant at build and persist time.
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      InjectorContract contract = InjectorContractFixture.createDefaultInjectorContract();
-      contract.setLabels(Map.of("en", "posture contract"));
-      String id = injectorContractComposer.forInjectorContract(contract).persist().get().getId();
-      // Written here, not inside the request: the fixture's link rows belong to the fixture.
-      entityManager.flush();
-      return id;
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    // The contract and its injector are both built for the given tenant.
+    InjectorContract contract = InjectorContractFixture.createDefaultInjectorContract();
+    contract.setLabels(Map.of("en", "posture contract"));
+    Injector injector = InjectorFixture.createDefaultPayloadInjector();
+    injector.setTenantId(tenantId);
+    String id =
+        injectorContractComposer
+            .forInjectorContract(contract)
+            .withTenant(new Tenant(tenantId))
+            .withInjector(injector)
+            .persist()
+            .get()
+            .getId();
+    // Written here, not inside the request: the fixture's link rows belong to the fixture.
+    entityManager.flush();
+    return id;
   }
 
   private String joinDefaultAndOtherTenant() throws Exception {
@@ -646,10 +637,6 @@ class NonPrefixedCreateTenantPostureTest extends ProductionTablesIntegrationTest
   }
 
   private MockHttpServletRequestBuilder nonPrefixed(Create create, String body) {
-    // The non-prefixed route never sets the ambient tenant: reproduce production's empty
-    // thread-local instead of inheriting what the fixtures left on the test thread.
-    TenantContext.clearCurrentTenant();
-    assertFalse(TenantContext.hasCurrentTenant(), "precondition: no ambient tenant");
     return post(create.uri).contentType(MediaType.APPLICATION_JSON).content(body).with(csrf());
   }
 

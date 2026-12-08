@@ -9,8 +9,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.database.model.AssetGroup;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Tag;
@@ -34,7 +33,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.hibernate.Session;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -53,12 +51,12 @@ import org.springframework.transaction.annotation.Transactional;
  * resolve in the tenant of the rule or of the group written alone: an id outside that tenant is
  * treated as an unknown id (a 404 for a tag rule, skipped for an asset group). The links are read
  * from the join tables through JDBC on the test connection, which the statement inspector does not
- * rewrite. The class arms the production list.
+ * rewrite.
  */
 @Transactional
 @WithMockUser(isAdmin = true)
 @DisplayName("Tag rules and asset groups link only the rows of their own tenant")
-class AssetGroupLinksTenantTest extends ProductionTablesIntegrationTest {
+class AssetGroupLinksTenantTest extends IntegrationTest {
 
   private static final String TENANT_HEADER = "X-Tenant-Ids";
   private static final String TAG_RULE_GROUPS =
@@ -91,11 +89,6 @@ class AssetGroupLinksTenantTest extends ProductionTablesIntegrationTest {
     groupInDefault = saveAssetGroup(Tenant.DEFAULT_TENANT_UUID, List.of());
     assetInB = saveEndpoint(tenantB);
     assetInDefault = saveEndpoint(Tenant.DEFAULT_TENANT_UUID);
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -579,8 +572,8 @@ class AssetGroupLinksTenantTest extends ProductionTablesIntegrationTest {
   }
 
   /**
-   * The rows the scenario relies on carry the tenant it expects, then the ambient tenant is reset
-   * to the default one the request thread of the header route carries.
+   * The rows the scenario relies on carry the tenant it expects: B for the rows of B, the default
+   * tenant for the others.
    */
   private void armCommon() {
     assertThat(tenantOf("asset_groups", "asset_group_id", groupInB)).containsExactly(tenantB);
@@ -589,8 +582,6 @@ class AssetGroupLinksTenantTest extends ProductionTablesIntegrationTest {
     assertThat(tenantOf("assets", "asset_id", assetInB)).containsExactly(tenantB);
     assertThat(tenantOf("assets", "asset_id", assetInDefault))
         .containsExactly(Tenant.DEFAULT_TENANT_UUID);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 
   private void armTagRule(String rule, String ruleTenant, Tag tag, String... linkedGroups) {

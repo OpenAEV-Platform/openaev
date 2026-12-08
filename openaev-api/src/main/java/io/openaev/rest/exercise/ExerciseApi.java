@@ -256,7 +256,9 @@ public class ExerciseApi extends RestBehavior {
       resourceType = ResourceType.SIMULATION)
   @Transactional(rollbackFor = Exception.class)
   public Log createLog(
-      TxCtx ctx, @PathVariable String exerciseId, @Valid @RequestBody LogCreateInput input) {
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable String exerciseId,
+      @Valid @RequestBody LogCreateInput input) {
     Exercise exercise = exerciseService.exercise(ctx, exerciseId);
     Log log = new Log();
     log.setUpdateAttributes(input);
@@ -281,7 +283,7 @@ public class ExerciseApi extends RestBehavior {
       resourceType = ResourceType.SIMULATION)
   @Transactional(rollbackFor = Exception.class)
   public Log updateLog(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String exerciseId,
       @PathVariable String logId,
       @Valid @RequestBody LogCreateInput input) {
@@ -303,7 +305,10 @@ public class ExerciseApi extends RestBehavior {
       actionPerformed = Action.DELETE,
       resourceType = ResourceType.SIMULATION)
   @Transactional(rollbackFor = Exception.class)
-  public void deleteLog(TxCtx ctx, @PathVariable String exerciseId, @PathVariable String logId) {
+  public void deleteLog(
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable String exerciseId,
+      @PathVariable String logId) {
     requireSimulationInScope(ctx, exerciseId);
     logRepository.delete(logOfExercise(exerciseId, logId));
   }
@@ -586,6 +591,9 @@ public class ExerciseApi extends RestBehavior {
       description =
           "Duplicates a simulation's authored content. A chained simulation also gets a copy of its logic map (workflow, steps and conditions); execution artefacts - including its runtime-generated injects - are never copied. Requires an Enterprise Edition license when the simulation is chained.")
   public Exercise duplicateExercise(TxCtx ctx, @PathVariable @NotBlank final String exerciseId) {
+    // The copy takes the tenant of its origin, read in the request scope. The resolver refuses a
+    // scope of several tenants, so a copy never lands in a tenant the caller did not choose.
+    writeScopeResolver.tenantForWrite(ctx, null);
     // A faithful copy keeps the targets the user is not cleared for; the response is read back
     // under their clearance. The copy starts from a cleared persistence context, so the simulation
     // is resolved in the request scope by id inside it.
@@ -1039,15 +1047,12 @@ public class ExerciseApi extends RestBehavior {
   @GetMapping("/api/communications/attachment")
   @Transactional
   @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.SIMULATION)
-  //
   public void downloadAttachment(TxCtx ctx, @RequestParam String file, HttpServletResponse response)
       throws IOException {
-    // The communication id is embedded in the attachment path: a primary-key lookup (bypassing the
-    // Hibernate tenant filter, same as the inject load below), avoiding a scan of every
-    // communication's attachment array. This endpoint has no tenant-prefixed route, so the ambient
-    // TenantContext always falls back to the default tenant; the explicit scope check below
-    // refuses a caller resolving (and downloading) an attachment of a tenant outside its own
-    // authorized scope, whatever tenant the path happens to name.
+    // The communication id is embedded in the attachment path: a primary-key lookup, avoiding a
+    // scan of every communication's attachment array. This endpoint has no tenant-prefixed route;
+    // the explicit scope check below refuses a caller resolving (and downloading) an attachment of
+    // a tenant outside its own authorized scope, whatever tenant the path happens to name.
     Matcher matcher = COMMUNICATION_ID_IN_ATTACHMENT_PATTERN.matcher(file);
     if (!matcher.find()) {
       throw new ElementNotFoundException();
@@ -1058,7 +1063,7 @@ public class ExerciseApi extends RestBehavior {
             .filter(c -> hasAttachment(c, file))
             .orElseThrow(ElementNotFoundException::new);
     String tenantId = communication.getInject().getTenant().getId();
-    if (!TxCtxScopeUtils.requestReadScope(ctx).contains(tenantId)) {
+    if (!TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx).contains(tenantId)) {
       throw new ElementNotFoundException();
     }
     // Attachments uploaded before the storage path fix (#7961) were written under the default
@@ -1124,8 +1129,8 @@ public class ExerciseApi extends RestBehavior {
   @PostMapping({EXERCISE_URI + "/import", TENANT_EXERCISE_URI + "/import"})
   @Transactional
   @AccessControl(actionPerformed = Action.CREATE, resourceType = ResourceType.SIMULATION)
-  public ImportResult exerciseImport(
-      @RequireTenantSelector TxCtx ctx, @RequestPart("file") MultipartFile file) throws Exception {
+  public ImportResult exerciseImport(TxCtx ctx, @RequestPart("file") MultipartFile file)
+      throws Exception {
     return importService.handleFileImport(ctx, file, null, null);
   }
 

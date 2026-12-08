@@ -10,8 +10,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.database.model.Tenant;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -48,7 +47,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  */
 @WithMockUser(isAdmin = true)
 @DisplayName("Teams of a simulation inject are linked within the tenant of the inject")
-class SimulationInjectTeamsTenantScopeTest extends ProductionTablesIntegrationTest {
+class SimulationInjectTeamsTenantScopeTest extends IntegrationTest {
 
   private static final String TENANT_HEADER = "X-Tenant-Ids";
   private static final String DEFAULT_TENANT = Tenant.DEFAULT_TENANT_UUID;
@@ -201,8 +200,6 @@ class SimulationInjectTeamsTenantScopeTest extends ProductionTablesIntegrationTe
   }
 
   private void arrangeHeaderRoute() {
-    TenantContext.clearCurrentTenant();
-    assertEquals(DEFAULT_TENANT, TenantContext.getCurrentTenant());
     assertSeededTenants();
   }
 

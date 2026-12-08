@@ -1,5 +1,4 @@
 import { useTheme } from '@mui/material/styles';
-import * as R from 'ramda';
 import { type FunctionComponent } from 'react';
 
 import { type InjectHelper } from '../../../../../actions/injects/inject-helper';
@@ -12,7 +11,7 @@ import { horizontalBarsChartOptions } from '../../../../../utils/Charts';
 import { sampleHorizontalBarHeight, sampleHorizontalBarSeries } from '../../../../../utils/SampleCharts';
 import { descendBy } from '../../../../../utils/Sorting';
 import SamplePreview from '../../../workspaces/custom_dashboards/widgets/viz/sample/SamplePreview';
-import { computeTeamsColors } from './DistributionUtils';
+import { computeTeamsColors, computeTeamsExpectedScores, isTeamExpectation } from './DistributionUtils';
 
 interface Props { exerciseId: Exercise['exercise_id'] }
 
@@ -28,28 +27,24 @@ const ExerciseDistributionScoreByTeamInPercentage: FunctionComponent<Props> = ({
     teamsMap: helper.getTeamsMap(),
   }));
 
-  const teamsByPercentScore = R.pipe(
-    (expectationsList: InjectExpectationOutput[]) => expectationsList.filter((n: InjectExpectationOutput) => !!n.inject_expectation_team && n.inject_expectation_user === null),
-    (list: InjectExpectationOutput[]) => Object.groupBy(list, (n: InjectExpectationOutput) => n.inject_expectation_team ?? ''),
-    Object.entries,
+  const teamExpectations = injectExpectations.filter(isTeamExpectation);
+  const expectationsByTeam = Object.groupBy(teamExpectations, (n: InjectExpectationOutput) => n.inject_expectation_team ?? '');
+  const evaluatedTeams = Object.entries(expectationsByTeam).filter(
     // A team shows up once at least one of its expectations has been evaluated
-    (pairs: [string, InjectExpectationOutput[]][]) => pairs.filter(
-      ([, expectations]: [string, InjectExpectationOutput[]]) => expectations.some(e => e.inject_expectation_score != null),
-    ),
-    (pairs: [string, InjectExpectationOutput[]][]) => pairs.map(([teamId, expectations]: [string, InjectExpectationOutput[]]) => {
-      const reachedScore = expectations.map(e => e.inject_expectation_score ?? 0).reduce((acc, value) => acc + value, 0);
-      const expectedScore = expectations.map(e => e.inject_expectation_expected_score).reduce((acc, value) => acc + value, 0);
-      return {
-        ...teamsMap[teamId],
-        team_total_percent_score: Math.round((reachedScore * 100) / (expectedScore || 1)),
-      };
-    }),
-  )(injectExpectations);
+    ([, expectations = []]) => expectations.some(e => e.inject_expectation_score != null),
+  );
+  const expectedScoresByTeam = computeTeamsExpectedScores(injectExpectations);
+  const teamsByPercentScore = evaluatedTeams.map(([teamId, expectations = []]) => {
+    const reachedScore = expectations.map(e => e.inject_expectation_score ?? 0).reduce((acc, value) => acc + value, 0);
+    const expectedScore = expectedScoresByTeam[teamId] || 1;
+    return {
+      ...teamsMap[teamId],
+      team_total_percent_score: Math.round((reachedScore * 100) / expectedScore),
+    };
+  });
 
   const teamsColors = computeTeamsColors(teams, theme);
-  const sortedTeamsByPercentScore = R.pipe(
-    (items: Array<Team & { team_total_percent_score: number }>) => items.toSorted(descendBy('team_total_percent_score')).slice(0, 10),
-  )(teamsByPercentScore || []);
+  const sortedTeamsByPercentScore = teamsByPercentScore.toSorted(descendBy('team_total_percent_score')).slice(0, 10);
   const percentScoreByTeamData = [
     {
       name: t('Percent of reached score'),

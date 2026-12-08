@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest';
 
+import { NODE_WIDTH } from '../../../../admin/components/graph/graph-edge-geometry';
+import { fittingZoom } from '../../../../admin/components/graph/graph-fit';
 import {
+  components,
   distances,
   entering,
   interpolate,
   isPortrait,
+  layoutBounds,
   layoutFrames,
   layoutGraph,
   MIN_NODE_DX,
   MIN_NODE_DY,
+  packComponents,
   type Point,
   quarterTurn,
   separate,
@@ -234,6 +239,74 @@ describe('graph-layout', () => {
     const xs = [...positions.values()].map(p => p.x);
     const ys = [...positions.values()].map(p => p.y);
     expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(Math.max(...ys) - Math.min(...ys));
+  });
+
+  it('splits a graph into its connected components', () => {
+    expect(components(['a', 'b', 'c', 'd'], [edge('e1', 'a', 'b'), edge('e2', 'd', 'c')])).toEqual([['a', 'b'], ['c', 'd']]);
+    expect(components(['a'], [edge('e1', 'a', 'gone')])).toEqual([['a']]);
+  });
+
+  it('packs two disconnected clusters so the landing story fits at its 0.75 floor (UX round 1 B1 of #10311)', () => {
+    // The landing story: an attack path and an inject with no edge. Before the packing the force
+    // layout pushed them ~1,800 flow units apart and the 1728 px fit fell to 0.52.
+    const story = [
+      node('SIMULATION:s1', 'SIMULATION'),
+      node('INJECT:i1', 'INJECT'),
+      node('ASSET:lab-agent-01', 'ASSET'),
+      node('INJECT:lonely', 'INJECT'),
+    ];
+    const links = [edge('e1', 'SIMULATION:s1', 'INJECT:i1'), edge('e2', 'INJECT:i1', 'ASSET:lab-agent-01')];
+    const positions = layoutGraph('force', story, links);
+    const bounds = layoutBounds(positions, NODE_WIDTH, 120) as NonNullable<ReturnType<typeof layoutBounds>>;
+    // 1728 px window: the card less the Start here panel, the page padding of Graph.tsx.
+    const zoom = fittingZoom(bounds, {
+      width: 1527,
+      height: 714,
+    }, {
+      top: '80px',
+      right: '333px',
+      bottom: '10%',
+      left: '10%',
+    }) as number;
+    expect(zoom).toBeGreaterThanOrEqual(0.75);
+    // Packed, never overlapping.
+    const ids = [...positions.keys()];
+    ids.forEach((a, i) => ids.slice(i + 1).forEach((b) => {
+      const pa = positions.get(a) as Point;
+      const pb = positions.get(b) as Point;
+      expect(Math.abs(pa.x - pb.x) >= MIN_NODE_DX || Math.abs(pa.y - pb.y) >= MIN_NODE_DY).toBe(true);
+    }));
+  });
+
+  it('keeps the component of the focus in place and moves the others beside it', () => {
+    const positions = new Map<string, Point>([
+      ['a', {
+        x: 0,
+        y: 0,
+      }],
+      ['b', {
+        x: 150,
+        y: 0,
+      }],
+      ['far', {
+        x: 5000,
+        y: -3000,
+      }],
+    ]);
+    packComponents(positions, [edge('e1', 'a', 'b')], 'a');
+    expect(positions.get('a')).toEqual({
+      x: 0,
+      y: 0,
+    });
+    expect(positions.get('b')).toEqual({
+      x: 150,
+      y: 0,
+    });
+    // Under the pair, centred, a node box and a half apart: closer to 16:9 than on its right.
+    expect(positions.get('far')).toEqual({
+      x: 75,
+      y: MIN_NODE_DY * 1.5,
+    });
   });
 
   it('detects a portrait placement and turns it a quarter turn about a centre', () => {

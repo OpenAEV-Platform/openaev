@@ -8,31 +8,18 @@ import io.openaev.rest.exception.AgentException;
 import java.util.List;
 import java.util.Set;
 
+/** Each executor launches one agent at a time, and can also launch all its agents at once. */
 public abstract class ExecutorContextService {
 
-  /**
-   * Launch one attack for one agent, deprecation in progress, only used by Caldera/OpenAEV agent
-   *
-   * @param inject to launch for the attack
-   * @param assetEndpoint concerned by the attack
-   * @param agent concerned by the attack
-   * @throws AgentException if problem
-   */
+  /** Launches the inject on one agent: called for each agent the batch launch did not take. */
   public abstract void launchExecutorSubprocess(
       Inject inject, Endpoint assetEndpoint, Agent agent, String token) throws AgentException;
 
-  /**
-   * To use when possible for better performance, launch one attack for X agents, used by
-   * Tanium/SentinelOne/Crowdstrike/PaloAltoCortex
-   *
-   * @param inject to launch for the attack
-   * @param agents concerned by the attack
-   * @param injectStatus concerned by the attack
-   * @return agents
-   * @throws InterruptedException if problem
-   */
-  public abstract List<Agent> launchBatchExecutorSubprocess(
-      Inject inject, Set<Agent> agents, InjectStatus injectStatus, String token);
+  /** Launches the inject on all the agents at once. Returns the agents it took. */
+  public List<Agent> launchBatchExecutorSubprocess(
+      Inject inject, InjectStatus injectStatus, Set<Agent> agents, String token) {
+    return List.of();
+  }
 
   /**
    * Release the resources this context service owns, called when its executor integration stops. A

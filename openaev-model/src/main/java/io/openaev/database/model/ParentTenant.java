@@ -1,12 +1,10 @@
 package io.openaev.database.model;
 
 /**
- * Attribution of a chaining row: it belongs to its parent's tenant. Taken from the parent row
- * rather than from the tenant of the request or job thread, which background and scheduled paths do
- * not always carry.
+ * Attribution of a chaining row: it belongs to its parent's tenant. Taken from the parent row,
+ * whatever scope the request or job runs in.
  *
- * <p>No {@code TenantBaseListener} on these entities on purpose: its thread-local fallback would
- * hide a write path that has no parent to take a tenant from. Such a write is refused instead.
+ * <p>A write path that has no parent to take a tenant from is refused.
  */
 final class ParentTenant {
 

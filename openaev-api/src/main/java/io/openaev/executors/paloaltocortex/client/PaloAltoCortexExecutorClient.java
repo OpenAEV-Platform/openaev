@@ -1,11 +1,17 @@
 package io.openaev.executors.paloaltocortex.client;
 
+import static io.openaev.executors.utils.EdrHttpUtils.EDR_QUERY_TIMEOUT;
+import static io.openaev.executors.utils.EdrHttpUtils.EDR_SEND_TIMEOUT;
+import static io.openaev.executors.utils.EdrHttpUtils.edrHttpClient;
+import static io.openaev.executors.utils.EdrHttpUtils.failOnErrorStatus;
 import static io.openaev.integration.impl.executors.paloaltocortex.PaloAltoCortexExecutorIntegration.PALOALTOCORTEX_EXECUTOR_NAME;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.authorisation.HttpClientFactory;
+import io.openaev.executors.edr.EdrHttpClient.Response;
 import io.openaev.executors.exception.ExecutorException;
+import io.openaev.executors.exception.ExecutorRefusedException;
 import io.openaev.executors.paloaltocortex.config.PaloAltoCortexExecutorConfig;
 import io.openaev.executors.paloaltocortex.model.*;
 import io.openaev.service.EndpointService;
@@ -21,6 +27,7 @@ import org.apache.hc.client5.http.classic.methods.HttpPost;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.core5.http.io.entity.EntityUtils;
 import org.apache.hc.core5.http.io.entity.StringEntity;
+import org.apache.hc.core5.util.Timeout;
 import org.springframework.stereotype.Service;
 
 @RequiredArgsConstructor
@@ -97,7 +104,12 @@ public class PaloAltoCortexExecutorClient {
       bodyEndpoint.setFilters(List.of(filterGroupName, filterLastSeen));
       Map<String, Object> bodyCommand = new HashMap<>();
       bodyCommand.put("request_data", bodyEndpoint);
-      String jsonResponse = this.post(ENDPOINTS_URI, bodyCommand);
+      Response answer = this.post(ENDPOINTS_URI, bodyCommand, EDR_QUERY_TIMEOUT);
+      // An error answer carries err_code: the group is logged and skipped below.
+      if (!answer.isSuccess()) {
+        log.warn("Palo Alto Cortex endpoints API answered HTTP {}", answer.status());
+      }
+      String jsonResponse = answer.body();
       if (jsonResponse.isBlank()) {
         ResponseEndpoint response = new ResponseEndpoint();
         response.setReply(new PaloAltoCortexEndpointReply());
@@ -134,7 +146,9 @@ public class PaloAltoCortexExecutorClient {
       bodyScriptRun.setFilters(List.of(filter));
       Map<String, Object> bodyCommand = new HashMap<>();
       bodyCommand.put("request_data", bodyScriptRun);
-      String jsonResponse = this.post(RUN_SCRIPT_URI, bodyCommand);
+      Response answer = this.post(RUN_SCRIPT_URI, bodyCommand, EDR_SEND_TIMEOUT);
+      failOnErrorStatus(answer.status(), "POST " + RUN_SCRIPT_URI, PALOALTOCORTEX_EXECUTOR_NAME);
+      String jsonResponse = answer.body();
       ResponseScriptRun response =
           this.objectMapper.readValue(jsonResponse, new TypeReference<>() {});
       if (response == null || response.getReply() == null) {
@@ -144,31 +158,27 @@ public class PaloAltoCortexExecutorClient {
                 + " and agent "
                 + agentExternalReference);
       } else if (response.getReply().getErr_code() != null) {
-        log.error(
-            "Error occurred while executing Palo Alto Cortex API run script for script "
+        throw new ExecutorRefusedException(
+            "refused the script (code " + response.getReply().getErr_code() + ")",
+            "script "
                 + scriptId
                 + " and agent "
                 + agentExternalReference
-                + "\nError: "
-                + response.getReply().getErr_code()
-                + " - "
+                + ": "
                 + response.getReply().getErr_msg()
                 + " - "
-                + response.getReply().getErr_extra());
+                + response.getReply().getErr_extra(),
+            PALOALTOCORTEX_EXECUTOR_NAME);
       }
     } catch (IOException e) {
-      log.error(
-          String.format(
-              "Error occurred during Palo Alto Cortex runScript API request. Error: %s",
-              e.getMessage()),
-          e);
       throw new ExecutorException(e, e.getMessage(), PALOALTOCORTEX_EXECUTOR_NAME);
     }
   }
 
-  private String post(@NotBlank final String uri, @NotNull final Map<String, Object> body)
+  private Response post(
+      @NotBlank final String uri, @NotNull final Map<String, Object> body, Timeout readTimeout)
       throws IOException {
-    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom()) {
+    try (CloseableHttpClient httpClient = edrHttpClient(httpClientFactory, readTimeout)) {
       HttpPost httpPost = new HttpPost(this.config.getApiUrl() + uri);
       // Headers
       httpPost.addHeader("x-xdr-auth-id", this.config.getApiKeyId());
@@ -179,19 +189,7 @@ public class PaloAltoCortexExecutorClient {
       httpPost.setEntity(entity);
       return httpClient.execute(
           httpPost,
-          response -> {
-            if (response.getCode() == 401) {
-              log.error(
-                  "Palo Alto Cortex authentication failed: API key is invalid or expired"
-                      + " (HTTP 401).");
-            } else if (response.getCode() >= 400) {
-              log.warn(
-                  "Unexpected response for HTTP POST Palo Alto Cortex: {} {}",
-                  response.getCode(),
-                  response.getReasonPhrase());
-            }
-            return EntityUtils.toString(response.getEntity());
-          });
+          response -> new Response(response.getCode(), EntityUtils.toString(response.getEntity())));
     } catch (IOException e) {
       throw new ClientProtocolException("Unexpected response for HTTP POST Palo Alto Cortex", e);
     }

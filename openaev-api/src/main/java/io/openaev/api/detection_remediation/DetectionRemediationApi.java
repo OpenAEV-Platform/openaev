@@ -6,6 +6,7 @@ import io.openaev.aop.AccessControl;
 import io.openaev.aop.LogExecutionTime;
 import io.openaev.api.detection_remediation.dto.DetectionRemediationAIOutput;
 import io.openaev.api.detection_remediation.dto.PayloadInput;
+import io.openaev.config.RequireTenantSelector;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.rest.inject.service.InjectService;
@@ -155,7 +156,7 @@ public class DetectionRemediationApi {
   @Transactional
   public ResponseEntity<DetectionRemediationOutput>
       postRuleDetectionRemediationByInjectIdAndSecurityPlatformId(
-          TxCtx ctx,
+          @RequireTenantSelector(singleTenant = true) TxCtx ctx,
           @PathVariable @NotBlank String injectId,
           @PathVariable @NotBlank String securityPlatformId,
           @RequestParam(value = "agent_slug", required = false) String agentSlug) {

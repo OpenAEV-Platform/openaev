@@ -16,7 +16,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.architecture.CoversTenantIsolation;
-import io.openaev.config.ProductionActiveTables;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.AssetAgentJobRepository;
 import io.openaev.database.repository.CredentialSecretReferenceRepository;
@@ -46,8 +45,6 @@ import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -64,12 +61,6 @@ import org.springframework.transaction.annotation.Transactional;
 @TestInstance(PER_CLASS)
 @Transactional
 public class AtomicTestingApiTest extends IntegrationTest {
-
-  @DynamicPropertySource
-  static void productionActiveTables(DynamicPropertyRegistry registry) {
-    registry.add(
-        "openaev.tenant.active-tables", () -> String.join(",", ProductionActiveTables.names()));
-  }
 
   static Inject INJECT_WITH_STATUS_AND_COMMAND_LINES;
   static Inject INJECT_WITHOUT_STATUS;
@@ -243,6 +234,24 @@ public class AtomicTestingApiTest extends IntegrationTest {
     assertEquals("test2", JsonPath.read(response, "$.inject_title"));
     documentIds = JsonPath.read(response, "$.injects_documents");
     assertEquals(0, documentIds.size());
+  }
+
+  @Test
+  @DisplayName("Should refuse an atomic testing on a contract made for simulations only")
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+  void given_simulationOnlyContract_should_refuseTheAtomicTesting() throws Exception {
+    // -- ARRANGE --
+    AtomicTestingInput input = InjectFixture.createAtomicTesting("challenge", null);
+    input.setInjectorContract(
+        injectorContractFixture.getWellKnownChallengePublishContract().getId());
+
+    // -- ACT & ASSERT --
+    mvc.perform(
+            post(ATOMIC_TESTING_URI)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(asJsonString(input))
+                .with(csrf()))
+        .andExpect(status().isBadRequest());
   }
 
   @Test
@@ -599,7 +608,7 @@ public class AtomicTestingApiTest extends IntegrationTest {
 
   @Test
   @DisplayName("Refuse a recurrence the scheduler cannot parse, accept a cron or a period")
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   void updateAtomicTestingRecurrenceValidatesTheExpression() throws Exception {
     Inject atomicTesting =
         getAtomicTestingWrapper(InjectStatusFixture.createQueuingInjectStatus(), null)
@@ -876,7 +885,7 @@ public class AtomicTestingApiTest extends IntegrationTest {
 
   @Nested
   @DisplayName("Expectation results computation")
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   public class ExpectationResultsComputation {
 
     @Nested
@@ -1499,7 +1508,6 @@ public class AtomicTestingApiTest extends IntegrationTest {
     @Autowired private TenantIsolationTestHelper tenantIsolationHelper;
 
     private Inject createInjectInTenant(Tenant tenant) {
-      tenantIsolationHelper.switchToTenant(tenant.getId(), entityManager);
       Inject inject = InjectFixture.getDefaultInject();
       inject.setTenant(tenant);
       Inject persisted = injectComposer.forInject(inject).persist().get();

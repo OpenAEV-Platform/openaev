@@ -1,7 +1,7 @@
 package io.openaev.utils.fixtures;
 
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Injector;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.InjectorRepository;
 import io.openaev.injectors.email.EmailContract;
 import io.openaev.injectors.openaev.OpenAEVImplantContract;
@@ -43,7 +43,7 @@ public class InjectorFixture {
     injector.setCreatedAt(Instant.now());
     injector.setUpdatedAt(Instant.now());
     // Write attribution is explicit since injectors went fully v2 (no listener stamps the tenant).
-    injector.setTenantId(TenantContext.getCurrentTenant());
+    injector.setTenantId(Tenant.DEFAULT_TENANT_UUID);
     return injector;
   }
 
@@ -63,6 +63,22 @@ public class InjectorFixture {
     return input;
   }
 
+  public static InjectorCreateInput createInjectorCreateInput(
+      String id,
+      String name,
+      String type,
+      String author,
+      String commit,
+      List<InjectorContractInput> contracts) {
+    InjectorCreateInput input = createDefaultInjectorCreateInput(id, name, type, null);
+    input.setAuthor(author);
+    input.setCommit(commit);
+    input.setCustomContracts(false);
+    input.setPayloads(false);
+    input.setContracts(contracts);
+    return input;
+  }
+
   public static InjectorContractInput createDefaultInjectorContractInput(String contractId) {
     InjectorContractInput contract = new InjectorContractInput();
     contract.setId(contractId);
@@ -72,16 +88,16 @@ public class InjectorFixture {
   }
 
   private Injector initializeBuiltInInjector(
-      BuiltinIntegrationFactory factory, String injectorType) {
+      BuiltinIntegrationFactory factory, String injectorType, String tenantId) {
     try {
-      builtinConnectorRegistration.register(factory, TenantContext.getCurrentTenant());
+      builtinConnectorRegistration.register(factory, tenantId);
     } catch (Exception e) {
       throw new RuntimeException("Failed to initialize injector: " + injectorType, e);
     }
 
     return injectorRepository.findAll().stream()
         .filter(i -> injectorType.equals(i.getType()))
-        .filter(i -> TenantContext.getCurrentTenant().equals(i.getTenantId()))
+        .filter(i -> tenantId.equals(i.getTenantId()))
         .findFirst()
         .orElseThrow(
             () ->
@@ -90,13 +106,13 @@ public class InjectorFixture {
   }
 
   private Injector getWellKnownInjector(
-      String injectorType, BuiltinIntegrationFactory factory, boolean isPayload) {
+      String injectorType, BuiltinIntegrationFactory factory, boolean isPayload, String tenantId) {
     Injector injector =
         injectorRepository.findAll().stream()
             .filter(i -> injectorType.equals(i.getType()))
-            .filter(i -> TenantContext.getCurrentTenant().equals(i.getTenantId()))
+            .filter(i -> tenantId.equals(i.getTenantId()))
             .findFirst()
-            .orElseGet(() -> initializeBuiltInInjector(factory, injectorType));
+            .orElseGet(() -> initializeBuiltInInjector(factory, injectorType, tenantId));
     // ensure the injector is marked for payloads
     // some tests not running in a transaction may flip this
     injector.setPayloads(isPayload);
@@ -105,12 +121,18 @@ public class InjectorFixture {
 
   @org.springframework.transaction.annotation.Transactional
   public Injector getWellKnownOaevImplantInjector() {
+    return getWellKnownOaevImplantInjector(Tenant.DEFAULT_TENANT_UUID);
+  }
+
+  @org.springframework.transaction.annotation.Transactional
+  public Injector getWellKnownOaevImplantInjector(String tenantId) {
     return getWellKnownInjector(
-        OpenAEVImplantContract.TYPE, openaevInjectorIntegrationFactory, true);
+        OpenAEVImplantContract.TYPE, openaevInjectorIntegrationFactory, true, tenantId);
   }
 
   @org.springframework.transaction.annotation.Transactional
   public Injector getWellKnownEmailInjector(boolean isPayload) {
-    return getWellKnownInjector(EmailContract.TYPE, emailInjectorIntegrationFactory, isPayload);
+    return getWellKnownInjector(
+        EmailContract.TYPE, emailInjectorIntegrationFactory, isPayload, Tenant.DEFAULT_TENANT_UUID);
   }
 }

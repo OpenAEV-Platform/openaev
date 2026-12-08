@@ -1,8 +1,8 @@
 package io.openaev.migration;
 
+import static io.openaev.migration.MigrationTestHelper.contextOn;
 import static io.openaev.migration.V6_20261023184049806__Add_expectation_results_table.CREATE_TABLE;
 import static io.openaev.migration.V6_20261023184049806__Add_expectation_results_table.EXPECTATION_INJECT_MODEL;
-import static io.openaev.migration.V6_20261023184049806__Add_expectation_results_table.FOREIGN_KEY_VIOLATION;
 import static io.openaev.migration.V6_20261023184049806__Add_expectation_results_table.INDEX;
 import static io.openaev.migration.V6_20261023184049806__Add_expectation_results_table.JSON_COLUMN;
 import static io.openaev.migration.V6_20261023184049806__Add_expectation_results_table.RANGE_INSERT;
@@ -18,7 +18,6 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import io.openaev.IntegrationTest;
-import io.openaev.migration.V6_20261023184049806__Add_expectation_results_table.TableSize;
 import io.openaev.migration.V6_20261023184049806__Add_expectation_results_table.WalGuard;
 import io.openaev.service.EsIndexingUtils;
 import java.lang.reflect.InvocationTargetException;
@@ -36,8 +35,6 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.sql.DataSource;
-import org.flywaydb.core.api.configuration.Configuration;
-import org.flywaydb.core.api.migration.Context;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -1263,19 +1260,5 @@ class AddExpectationResultsTableMigrationTest extends IntegrationTest {
       }
     }
     return rows;
-  }
-
-  private static Context contextOn(Connection connection) {
-    return new Context() {
-      @Override
-      public Configuration getConfiguration() {
-        return null;
-      }
-
-      @Override
-      public Connection getConnection() {
-        return connection;
-      }
-    };
   }
 }

@@ -15,10 +15,9 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Proves the inject creation rule selects the code units that create or attach an inject and flags
- * those that leave the tenant to the listener. {@link InjectCreationTenantArchTest} runs it over
- * production.
+ * those that leave the tenant unset. {@link InjectCreationTenantArchTest} runs it over production.
  */
-@DisplayName("Inject creation rule: it flags an inject whose tenant is left to the listener")
+@DisplayName("Inject creation rule: it flags an inject whose tenant is left unset")
 class InjectCreationTenantRulesTest {
 
   private static final JavaClasses FIXTURE_CLASSES =
@@ -44,10 +43,10 @@ class InjectCreationTenantRulesTest {
       assertThat(selected)
           .contains(
               "createsAndStamps",
-              "createsAndLeavesTheTenantToTheListener",
+              "createsAndLeavesTheTenantUnset",
               "createsAndAttachesThroughTheHelper",
-              "attachesAndLeavesTheTenantToTheListener",
-              "attachesInALambdaAndLeavesTheTenantToTheListener")
+              "attachesAndLeavesTheTenantUnset",
+              "attachesInALambdaAndLeavesTheTenantUnset")
           .doesNotContain("attachesThroughTheHelper", "unrelated");
     }
   }
@@ -70,10 +69,9 @@ class InjectCreationTenantRulesTest {
       // Assert
       assertThat(result.getFailureReport().getDetails())
           .hasSize(3)
-          .anyMatch(detail -> detail.contains("#createsAndLeavesTheTenantToTheListener "))
-          .anyMatch(detail -> detail.contains("#attachesAndLeavesTheTenantToTheListener "))
-          .anyMatch(
-              detail -> detail.contains("#attachesInALambdaAndLeavesTheTenantToTheListener "));
+          .anyMatch(detail -> detail.contains("#createsAndLeavesTheTenantUnset "))
+          .anyMatch(detail -> detail.contains("#attachesAndLeavesTheTenantUnset "))
+          .anyMatch(detail -> detail.contains("#attachesInALambdaAndLeavesTheTenantUnset "));
     }
   }
 }

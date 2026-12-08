@@ -65,6 +65,9 @@ erDiagram
         varchar target_ip
         text prevention_status
         text detection_status
+{%- if feature_visible("LOGGING_EXPECTATION") %}
+        text logging_status
+{%- endif %}
         timestamp executed_at
         text command "short; Read A skips it too"
         text terminal_output "heavy, TOASTed, never read by the graph"
@@ -205,11 +208,27 @@ In full mode the service computes this per execution and folds to the worst; in 
 `GROUP BY` counts, per endpoint, the executions that are RED and those that are ORANGE (null-safe: a
 missing status counts as "not prevented" / "not detected"), and the worst non-zero bucket wins.
 
+{% if feature_visible("LOGGING_EXPECTATION") %}
+With the Logging expectation, `attackpath_execution_logging_status` stores the logging result of each
+execution and a fourth severity sits between ORANGE and RED:
+
+- **YELLOW** — logged only: the security tool recorded the attack, without blocking or detecting it.
+- **RED** then means not prevented, detected or logged.
+
+The order becomes `RED > YELLOW > ORANGE > GREEN`, and the collapsed `GROUP BY` also counts the YELLOW
+executions. An execution recorded before the column existed has no logging status and counts as not
+logged.
+{% endif %}
+
 ## 6. Tenant isolation (multi-tenancy v2)
 
-Isolation is **not** written by hand in the queries. The `attackpath_*` tables are declared tenant-active
-(`openaev.tenant.active-tables`), and every read goes through Hibernate, so the **statement inspector**
-rewrites each query to add `can_access_tenant(tenant_id)` against the tenant scope of the request.
+Isolation is **not** written by hand in the queries. Every read goes through
+Hibernate, and the **statement inspector** gates the `attackpath_*` tables that carry a `tenant_id`
+column: it rewrites each query to add `can_access_tenant(tenant_id)` against the tenant scope of the
+request. The link table `attackpath_execution_finding` has no `tenant_id` and is reached through the
+tenant-scoped tables it joins. `attackpath_graph_version` is a self-isolated table (see
+`TenantTables`): its upsert is a shape the inspector cannot rewrite, so every statement on it carries
+its own tenant predicate.
 
 ```mermaid
 flowchart TB
@@ -318,7 +337,7 @@ proxies `/api` to the backend on 8080). The tab appears on every simulation page
 
 ### Seed demo data
 
-The `attackpath_*` tables are tenant-active, so a simulation's rows are only visible under **your own
+The inspector gates the tenant-scoped `attackpath_*` tables, so a simulation's rows are only visible under **your own
 tenant**. The seed endpoint therefore takes a `tenantId`: pass yours (the single-tenant default is
 `2cffad3a-0001-4078-b0e2-ef74274022c3`, also the `{tenantId}` segment in the URLs the front calls) so the
 seeded simulations show up in your tab. `POST /api/attack-path/seed` is admin-only — authenticate

@@ -10,12 +10,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.config.ProductionActiveTables;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.Step;
-import io.openaev.database.model.Tenant;
 import io.openaev.database.model.Workflow;
 import io.openaev.database.repository.ScenarioRepository;
 import io.openaev.database.repository.StepRepository;
@@ -38,8 +35,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -73,12 +68,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 class InjectorContractDeletionSweepsItsStepsTest extends IntegrationTest {
 
   private static final String WRITE_SCOPE_ERROR = "TENANT_WRITE_SCOPE";
-
-  @DynamicPropertySource
-  static void productionActiveTables(DynamicPropertyRegistry registry) {
-    registry.add(
-        "openaev.tenant.active-tables", () -> String.join(",", ProductionActiveTables.names()));
-  }
 
   @Autowired private MockMvc mvc;
   @Autowired private InjectorContractComposer injectorContractComposer;
@@ -114,7 +103,6 @@ class InjectorContractDeletionSweepsItsStepsTest extends IntegrationTest {
    * withInjector} is false: an orphaned action, which the bulk delete removes for every caller.
    */
   private ContractInLogicMap commitContractInLogicMap(boolean withInjector) {
-    TenantContext.clearCurrentTenant();
     return new TransactionTemplate(transactionManager)
         .execute(
             status -> {
@@ -148,7 +136,7 @@ class InjectorContractDeletionSweepsItsStepsTest extends IntegrationTest {
             });
   }
 
-  /** Sends the deletion with no tenant prefix, from the request thread's empty ambient tenant. */
+  /** Sends the deletion with no tenant prefix. */
   private int deleteContract(String contractId) throws Exception {
     return send(delete(INJECTOR_CONTRACT_URL + "/" + contractId));
   }
@@ -168,12 +156,8 @@ class InjectorContractDeletionSweepsItsStepsTest extends IntegrationTest {
     return sendRaw(request).getStatus();
   }
 
-  /**
-   * Sends the request from the request thread's empty ambient tenant, keeping the full response.
-   */
+  /** Sends the request, keeping the full response. */
   private MockHttpServletResponse sendRaw(MockHttpServletRequestBuilder request) throws Exception {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     return mvc.perform(request.with(csrf())).andReturn().getResponse();
   }
 

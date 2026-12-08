@@ -3,8 +3,7 @@ package io.openaev.service.stix;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.SecurityCoverage;
@@ -31,10 +30,9 @@ import org.springframework.transaction.annotation.Transactional;
  * {@code injectors_contracts} is tenant-active and the manual built-in contract id repeats across
  * tenants (#8485), so a caller resolving it for a parent row it already holds (here, the scenario a
  * security-coverage inject is created on) must stay in that parent's own tenant regardless of the
- * ambient scope. This test arms the production active-tables list (not just {@code
- * injectors_contracts} alone, so the class follows production as it activates further tables) and a
- * scope spanning both tenants that hold a copy of the built-in contract, the shape a bare
- * id/external-id lookup cannot resolve, to pin {@code
+ * ambient scope. This test runs with every tenant table gated, as in production, and a scope
+ * spanning both tenants that hold a copy of the built-in contract, the shape a bare id/external-id
+ * lookup cannot resolve, to pin {@code
  * SecurityCoverageInjectService#createdInjectsForScenarioAndSecurityCoverage}'s resolution to the
  * scenario's own tenant.
  */
@@ -42,7 +40,7 @@ import org.springframework.transaction.annotation.Transactional;
 @WithMockUser(isAdmin = true)
 @DisplayName(
     "SecurityCoverageInjectService resolves the built-in contract in the scenario's own tenant")
-class SecurityCoverageInjectServiceWriteTenantContractTest extends ProductionTablesIntegrationTest {
+class SecurityCoverageInjectServiceWriteTenantContractTest extends IntegrationTest {
 
   @Autowired private SecurityCoverageInjectService securityCoverageInjectService;
   @Autowired private ScenarioRepository scenarioRepository;
@@ -83,12 +81,10 @@ class SecurityCoverageInjectServiceWriteTenantContractTest extends ProductionTab
             new StixRefToExternalRef(
                 "vulnerability--" + UUID.randomUUID(), List.of(missingVulnerabilityExternalId))));
 
-    // A background-shaped call: no ambient tenant (falls back to the default). The v2 scope spans
-    // BOTH tenants that hold a copy of the built-in contract: a bare id/external-id lookup (the
+    // The v2 scope spans BOTH tenants that hold a copy of the built-in contract: a bare
+    // id/external-id lookup (the
     // pre-fix code) cannot pick one and throws, while the fix resolves it explicitly in the
     // scenario's own tenant regardless of how many other tenants share the request scope.
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
     armScopeOn(otherTenantId + "," + Tenant.DEFAULT_TENANT_UUID);
 
     // -- ACT / ASSERT --
@@ -119,10 +115,8 @@ class SecurityCoverageInjectServiceWriteTenantContractTest extends ProductionTab
                 + " resolved for the scenario's own tenant")
         .isEqualTo(1L);
 
-    // The inject's own tenant_id must be the scenario's tenant, not whatever the caller's ambient
-    // TenantContext happened to carry: TenantBaseListener only stamps a tenant when none is set
-    // explicitly, so an unset tenant here would silently land in the ambient default instead of
-    // the scenario's own (non-default) tenant.
+    // The inject's own tenant_id is the scenario's tenant, set by the creator from its parent; an
+    // inject that names no tenant is refused by the NOT NULL column.
     Number placeholderInjectInScenarioTenant =
         (Number)
             entityManager
@@ -143,8 +137,8 @@ class SecurityCoverageInjectServiceWriteTenantContractTest extends ProductionTab
 
   @Test
   @DisplayName(
-      "given no ambient tenant and unresolved attack-pattern and artifact refs, should attribute"
-          + " every placeholder inject to the scenario's own tenant")
+      "given unresolved attack-pattern and artifact refs, should attribute every placeholder"
+          + " inject to the scenario's own tenant")
   void
       given_scenarioOfANonDefaultTenantWithUnresolvedAttackPatternAndArtifactRefs_should_attributeEveryPlaceholderInjectToTheScenarioTenant() {
     // -- ARRANGE --
@@ -171,10 +165,8 @@ class SecurityCoverageInjectServiceWriteTenantContractTest extends ProductionTab
             new StixRefToExternalRef(
                 "artifact--" + UUID.randomUUID(), List.of(missingDocumentId))));
 
-    // A background-shaped call: no ambient tenant (falls back to the default). The v2 scope spans
-    // BOTH tenants that hold a copy of the built-in contract, exactly like the sibling test above.
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
+    // The v2 scope spans BOTH tenants that hold a copy of the built-in contract, exactly like the
+    // sibling test above.
     armScopeOn(otherTenantId + "," + Tenant.DEFAULT_TENANT_UUID);
 
     // -- ACT --

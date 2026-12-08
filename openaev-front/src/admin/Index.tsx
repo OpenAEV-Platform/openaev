@@ -122,7 +122,6 @@ const Index = () => {
   const chatbotTransition = useChatbotContentTransition(theme);
   const isCredentialAssetEnabled = isFeatureEnabled('CREDENTIAL_ASSET');
   const isCatalogEnabled = isFeatureEnabled('CATALOG');
-  const isExplorationGraphEnabled = isFeatureEnabled('EXPLORATION_GRAPH');
   const isMarkingEnabled = isFeatureEnabled('MARKING');
 
   const { currentUserTenant } = useAuth();
@@ -189,28 +188,26 @@ const Index = () => {
             {/* Static segments rank above the profile wildcard in React Router */}
             <Route path="profile/notifications" element={errorWrapper(ProfileNotifications)()} />
             <Route path="profile/triggers" element={errorWrapper(ProfileTriggers)()} />
-            <Route path="profile/news-feed" element={errorWrapper(ProfileNewsFeed)({ tab: 'items' })} />
+            <Route path="profile/news-feed" element={errorWrapper(ProfileNewsFeed)({ tab: 'blog_posts' })} />
+            <Route path="profile/news-feed/github-releases" element={errorWrapper(ProfileNewsFeed)({ tab: 'github_releases' })} />
             <Route path="profile/news-feed/settings" element={errorWrapper(ProfileNewsFeed)({ tab: 'settings' })} />
             <Route path="profile/*" element={errorWrapper(IndexProfile)()} />
             {/* Home guards itself: the capability depends on which home dashboard it resolves */}
             <Route path="" element={errorWrapper(Home)()} />
             <Route path="results" element={errorWrapper(DashboardResults)()} />
             <Route path="fulltextsearch" element={errorWrapper(FullTextSearch)()} />
-            {/* The Graph page exists only with the exploration graph preview feature on. */}
-            {isExplorationGraphEnabled && (
-              <Route
-                path="graph"
-                element={(
-                  <ProtectedRoute
-                    checks={[{
-                      action: ACTIONS.ACCESS,
-                      subject: SUBJECTS.ASSETS,
-                    }]}
-                    Component={errorWrapper(Graph)()}
-                  />
-                )}
-              />
-            )}
+            <Route
+              path="graph"
+              element={(
+                <ProtectedRoute
+                  checks={[{
+                    action: ACTIONS.ACCESS,
+                    subject: SUBJECTS.ASSETS,
+                  }]}
+                  Component={errorWrapper(Graph)()}
+                />
+              )}
+            />
             <Route
               path="findings"
               element={(

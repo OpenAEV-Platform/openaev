@@ -14,8 +14,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.database.model.Asset;
 import io.openaev.database.model.AssetCategory;
 import io.openaev.database.model.AssetGroup;
@@ -37,7 +36,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -54,13 +52,12 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>On the non-prefixed route {@code X-Tenant-Ids} can name several tenants. The tag ids of the
  * body resolve in the tenant of the entity written alone. The links are read from the join tables
- * through JDBC on the test connection, which the statement inspector does not rewrite. The class
- * arms the production list.
+ * through JDBC on the test connection, which the statement inspector does not rewrite.
  */
 @Transactional
 @WithMockUser(isAdmin = true)
 @DisplayName("Asset updates link only the tags of the entity tenant")
-class AssetTagLinkTenantTest extends ProductionTablesIntegrationTest {
+class AssetTagLinkTenantTest extends IntegrationTest {
 
   private static final String TENANT_HEADER = "X-Tenant-Ids";
   private static final String ASSETS_TAGS = "SELECT tag_id FROM assets_tags WHERE asset_id = ?";
@@ -85,11 +82,6 @@ class AssetTagLinkTenantTest extends ProductionTablesIntegrationTest {
     tenantB = tenantHelper.createTenantWithCurrentUser("asset-tag-link-b").getId();
     tagInB = saveTag(tagRepository, tenantB);
     tagInDefault = saveTag(tagRepository, Tenant.DEFAULT_TENANT_UUID);
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -136,25 +128,22 @@ class AssetTagLinkTenantTest extends ProductionTablesIntegrationTest {
 
     @Test
     @DisplayName(
-        "given an upsert naming a security platform of B when the body names a tag of each tenant"
-            + " then only the tag of B is linked")
-    void given_securityPlatformUpsertOfB_should_linkOnlyTheTagOfB() throws Exception {
+        "given an upsert matching a security platform of B when the header names two tenants then"
+            + " the upsert is refused and links no tag")
+    void given_securityPlatformUpsertOnTwoTenants_should_refuseAndLinkNothing() throws Exception {
       // -- Arrange --
       String reference = "asset-tag-link-" + UUID.randomUUID();
       String platform = saveSecurityPlatform(tenantB, reference);
       armRequest("assets", "asset_id", platform, tenantB);
 
       // -- Act --
+      // An upsert resolves the one tenant it writes to before it looks the platform up.
       Map<String, Object> body = securityPlatformBody(bothTags());
       body.put("asset_external_reference", reference);
-      postOnHeaderRoute(SECURITY_PLATFORM_URI + "/upsert", body).andExpect(status().isOk());
+      postOnHeaderRoute(SECURITY_PLATFORM_URI + "/upsert", body).andExpect(status().isBadRequest());
 
       // -- Assert --
-      assertThat(column(entityManager, ASSETS_TAGS, platform))
-          .as(
-              "tags linked to the security platform of B: kept %s, dropped %s",
-              tagInB, tagInDefault)
-          .containsExactly(tagInB);
+      assertThat(column(entityManager, ASSETS_TAGS, platform)).isEmpty();
     }
 
     @Test
@@ -250,6 +239,34 @@ class AssetTagLinkTenantTest extends ProductionTablesIntegrationTest {
 
       // -- Assert --
       assertThat(column(entityManager, ASSETS_TAGS, aiTarget)).containsExactly(tagInB);
+    }
+
+    @Test
+    @DisplayName(
+        "given an upsert under the path of B matching a security platform of B when the body names"
+            + " a tag of each tenant then only the tag of B is linked")
+    void given_securityPlatformUpsertOfB_should_linkOnlyTheTagOfB() throws Exception {
+      // -- Arrange --
+      String reference = "asset-tag-link-" + UUID.randomUUID();
+      String platform = saveSecurityPlatform(tenantB, reference);
+      armRequest("assets", "asset_id", platform, tenantB);
+      Map<String, Object> body = securityPlatformBody(bothTags());
+      body.put("asset_external_reference", reference);
+
+      // -- Act --
+      mvc.perform(
+              post(TENANT_PREFIX + "/security_platforms/upsert", tenantB)
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(objectMapper.writeValueAsString(body))
+                  .with(csrf()))
+          .andExpect(status().isOk());
+
+      // -- Assert --
+      assertThat(column(entityManager, ASSETS_TAGS, platform))
+          .as(
+              "tags linked to the security platform of B: kept %s, dropped %s",
+              tagInB, tagInDefault)
+          .containsExactly(tagInB);
     }
   }
 
@@ -365,8 +382,8 @@ class AssetTagLinkTenantTest extends ProductionTablesIntegrationTest {
   }
 
   /**
-   * Each tag and the owner carry the tenant the scenario relies on, then the ambient tenant is
-   * reset to the default one the request thread of the header route carries.
+   * Checks that each tag and the owner carry the tenant the scenario relies on: one tag in B, one
+   * in the default tenant, and the owner in its own tenant.
    */
   private void armRequest(String table, String idColumn, String ownerId, String ownerTenant) {
     assertThat(column(entityManager, "SELECT tenant_id FROM tags WHERE tag_id = ?", tagInB))
@@ -379,7 +396,5 @@ class AssetTagLinkTenantTest extends ProductionTablesIntegrationTest {
                 "SELECT tenant_id FROM " + table + " WHERE " + idColumn + " = ?",
                 ownerId))
         .containsExactly(ownerTenant);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 }

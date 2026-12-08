@@ -11,8 +11,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.InjectorContract;
+import io.openaev.database.model.Tenant;
 import io.openaev.integration.impl.injectors.challenge.ChallengeInjectorIntegrationFactory;
 import io.openaev.integration.impl.injectors.channel.ChannelInjectorIntegrationFactory;
 import io.openaev.integration.impl.injectors.email.EmailInjectorIntegrationFactory;
@@ -50,13 +50,13 @@ class InjectorContratApiTest extends IntegrationTest {
   public void before() throws Exception {
     injectorContractComposer.reset();
     builtinConnectorRegistration.register(
-        emailInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        emailInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     builtinConnectorRegistration.register(
-        challengeInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        challengeInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     builtinConnectorRegistration.register(
-        channelInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        channelInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     builtinConnectorRegistration.register(
-        manualInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        manualInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
   }
 
   @Nested
@@ -218,6 +218,45 @@ class InjectorContratApiTest extends IntegrationTest {
             .andExpect(status().is2xxSuccessful())
             .andExpect(jsonPath("$.totalElements").value(1))
             .andExpect(jsonPath("$.content.[0].injector_contract_id").value(linked.getId()));
+      }
+    }
+
+    @Nested
+    @DisplayName("Exposing the custom flag of contracts")
+    class ExposingCustomFlagOfContracts {
+
+      private void assertSearchReturnsCustomFlag(boolean custom) throws Exception {
+        // Arrange
+        String label = UUID.randomUUID().toString();
+        InjectorContract contract =
+            InjectorContractFixture.createInjectorContract(Map.of("en", label));
+        contract.setCustom(custom);
+        injectorContractComposer.forInjectorContract(contract).persist();
+        SearchPaginationInput searchPaginationInput =
+            PaginationFixture.getDefault().textSearch(label).build();
+
+        // Act + Assert
+        mvc.perform(
+                post("/api/injector_contracts/search")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(asJsonString(searchPaginationInput))
+                    .with(csrf()))
+            .andExpect(status().is2xxSuccessful())
+            .andExpect(jsonPath("$.totalElements").value(1))
+            .andExpect(jsonPath("$.content.[0].injector_contract_id").value(contract.getId()))
+            .andExpect(jsonPath("$.content.[0].injector_contract_custom").value(custom));
+      }
+
+      @Test
+      @DisplayName("A custom contract is returned with the custom flag set")
+      void given_custom_contract_should_return_custom_flag_true() throws Exception {
+        assertSearchReturnsCustomFlag(true);
+      }
+
+      @Test
+      @DisplayName("A built-in contract is returned with the custom flag unset")
+      void given_builtin_contract_should_return_custom_flag_false() throws Exception {
+        assertSearchReturnsCustomFlag(false);
       }
     }
 

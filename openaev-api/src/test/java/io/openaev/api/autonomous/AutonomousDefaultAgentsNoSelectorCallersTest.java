@@ -7,8 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.database.model.Setting;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.TenantSettingKeys;
@@ -17,8 +16,6 @@ import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.xtmone.XtmOneClient;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -46,7 +43,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 @WithMockUser(isAdmin = true)
 @DisplayName("autonomous default agents, the callers that name no tenant")
-class AutonomousDefaultAgentsNoSelectorCallersTest extends ProductionTablesIntegrationTest {
+class AutonomousDefaultAgentsNoSelectorCallersTest extends IntegrationTest {
 
   private static final String PLAIN = AutonomousRunApi.AUTONOMOUS_URI + "/default-agents";
   private static final String KEY = TenantSettingKeys.AUTONOMOUS_ADDITIONAL_AGENTS.key();
@@ -59,20 +56,8 @@ class AutonomousDefaultAgentsNoSelectorCallersTest extends ProductionTablesInteg
   @MockitoBean private EnterpriseEditionService enterpriseEditionService;
   @MockitoBean private XtmOneClient xtmOneClient;
 
-  @BeforeEach
-  void startWithTheEmptyThreadLocalOfProduction() {
-    TenantContext.clearCurrentTenant();
-  }
-
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-  }
-
   private String createTenant(String name) throws Exception {
     String id = tenantHelper.createTenantWithCurrentUser(name).getId();
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.hasCurrentTenant()).isFalse();
     return id;
   }
 

@@ -397,8 +397,7 @@ public class AttackPatternService {
 
   /**
    * Resolves external ids within the transaction's scope. The tenant is not named here on purpose:
-   * on the non-prefixed route the v1 thread-local resolves to the default tenant while the scope is
-   * the one the caller selected, and the two disagreeing is a read that returns nothing.
+   * the statement inspector restricts the rows to the scope the caller selected.
    */
   public List<AttackPattern> getAttackPatternsByExternalIds(Set<String> ids) {
     if (ids.isEmpty()) {

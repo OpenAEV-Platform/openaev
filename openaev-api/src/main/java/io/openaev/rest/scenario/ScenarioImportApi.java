@@ -4,6 +4,7 @@ import static io.openaev.rest.scenario.ScenarioApi.SCENARIO_URI;
 import static io.openaev.rest.scenario.ScenarioApi.TENANT_SCENARIO_URI;
 
 import io.openaev.aop.AccessControl;
+import io.openaev.config.RequireTenantSelector;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.ImportMapper;
@@ -148,7 +149,7 @@ public class ScenarioImportApi extends RestBehavior {
       // which the importer reads InjectorContract#getFirstInjector() to attach an injector to
       // each imported inject and writes in the scenario's tenant. The scenario itself is looked
       // up in that same scope, so a scenario outside it is not found.
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @RequestPart("file") MultipartFile file,
       @PathVariable @NotBlank final String scenarioId,
       HttpServletResponse response)

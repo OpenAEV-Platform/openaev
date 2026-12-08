@@ -23,8 +23,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.openaev.api.users.dto.UserMapper;
 import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.context.TxCtx;
+import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.*;
 import io.openaev.database.model.scenario.ScenarioIdentity;
 import io.openaev.database.raw.RawCatalogInstalledScenario;
@@ -185,6 +187,15 @@ public class ScenarioService {
   @Transactional
   public Scenario createScenario(@NotNull final Scenario scenario) {
     authorService.authorByCurrentUser(scenario);
+    return computeAndCreateScenario(scenario);
+  }
+
+  /**
+   * Authored by {@code author}, resolved by the caller rather than read from the security context.
+   */
+  @Transactional
+  public Scenario createScenario(@NotNull final Scenario scenario, @NotNull final User author) {
+    authorService.authorBy(scenario, author);
     return computeAndCreateScenario(scenario);
   }
 
@@ -579,13 +590,11 @@ public class ScenarioService {
   /**
    * Looks a scenario up by id inside the request's tenant scope: the path tenant on the tenant
    * route, the {@code X-Tenant-Ids} selector or the caller's memberships on the non-prefixed route.
-   * The v1 ambient tenant is set only on the tenant route, so it does not carry the request scope
-   * on the other one.
    */
   public Optional<Scenario> findInScope(
       @NotNull final TxCtx ctx, @NotBlank final String scenarioId) {
     return this.scenarioRepository.findByIdAndTenantIdIn(
-        scenarioId, TxCtxScopeUtils.requestReadScope(ctx));
+        scenarioId, TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx));
   }
 
   /**
@@ -598,7 +607,7 @@ public class ScenarioService {
   @Transactional(readOnly = true)
   public Optional<Scenario> findByIdInScope(
       @NotNull final TxCtx ctx, @NotBlank final String scenarioId) {
-    Set<String> scope = TxCtxScopeUtils.requestReadScope(ctx);
+    Set<String> scope = TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
     return this.scenarioRepository
         .findById(scenarioId)
         .filter(scenario -> scope.contains(scenario.getTenant().getId()));
@@ -612,9 +621,9 @@ public class ScenarioService {
 
   /**
    * Returns the tenant of a scenario, provided it is one of the given tenants. The scenario is
-   * resolved by its id whatever the ambient tenant, so a request whose scope spans several tenants
-   * finds it in any of them. A scenario outside those tenants is reported as not found, exactly
-   * like one that does not exist.
+   * resolved by its id alone, so a request whose scope spans several tenants finds it in any of
+   * them. A scenario outside those tenants is reported as not found, exactly like one that does not
+   * exist.
    *
    * @param scenarioId the scenario to locate
    * @param tenantIds the tenants the caller may work in
@@ -733,7 +742,7 @@ public class ScenarioService {
   /** The scenario of a simulation, provided it lies inside the request's tenant scope. */
   public Scenario scenarioFromSimulationId(
       @NotNull final TxCtx ctx, @NotBlank final String simulationId) {
-    Set<String> scope = TxCtxScopeUtils.requestReadScope(ctx);
+    Set<String> scope = TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
     return this.scenarioRepository
         .findByExercises_Id(simulationId)
         .filter(scenario -> scope.contains(scenario.getTenant().getId()))
@@ -808,7 +817,7 @@ public class ScenarioService {
   /** Validates that the scenario exists inside the request's tenant scope. Throws if not. */
   public void existsInScope(@NotNull final TxCtx ctx, @NotBlank final String scenarioId) {
     if (!this.scenarioRepository.existsByIdAndTenantIdIn(
-        scenarioId, TxCtxScopeUtils.requestReadScope(ctx))) {
+        scenarioId, TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx))) {
       throw new ElementNotFoundException("Scenario not found");
     }
   }
@@ -821,7 +830,10 @@ public class ScenarioService {
 
   // Non-transactional body shared by both @Transactional entry points (no self-invocation).
   private void deleteScenarioInScope(final TxCtx ctx, final String scenarioId) {
-    existsInScope(ctx, scenarioId);
+    String scenarioTenantId = scenario(ctx, scenarioId).getTenant().getId();
+    // The objectives, lessons and expectations the delete cascades to have no tenant column: under
+    // a scope of several tenants their events take the tenant of the scenario.
+    BaseEvent.attributeRequestEventsTo(scenarioTenantId, Base.class);
     this.scenarioRepository.deleteById(scenarioId);
   }
 
@@ -925,10 +937,27 @@ public class ScenarioService {
     return scenarioRepository.existsByCatalogIdentityId(identity.getId());
   }
 
-  /** The scenarios of the tenant installed from the catalogue, with the version each runs. */
+  /**
+   * The scenarios of the tenant installed from these catalogue items, with the version each runs.
+   */
   @Transactional(readOnly = true)
-  public List<RawCatalogInstalledScenario> installedFromCatalog(String tenantId) {
-    return scenarioRepository.findInstalledFromCatalog(tenantId);
+  public List<RawCatalogInstalledScenario> installedFromCatalog(
+      String tenantId, Collection<String> externalIds) {
+    return scenarioRepository.findInstalledFromCatalogByTenantIdAndExternalIdIn(
+        tenantId, externalIds);
+  }
+
+  @Transactional(readOnly = true)
+  public List<RawCatalogInstalledScenario> installedFromCatalog(
+      String tenantId, String repository) {
+    return scenarioRepository.findInstalledFromCatalogByTenantIdAndRepository(tenantId, repository);
+  }
+
+  /** Of these scenarios, the ones installed from the catalogue. */
+  @Transactional(readOnly = true)
+  public List<RawCatalogInstalledScenario> installedFromCatalogAmong(
+      String tenantId, Collection<String> scenarioIds) {
+    return scenarioRepository.findInstalledFromCatalogByTenantIdAndIdIn(tenantId, scenarioIds);
   }
 
   // -- EXPORT --
@@ -1061,6 +1090,7 @@ public class ScenarioService {
           scenario.getTeams().stream()
               .flatMap(team -> team.getUsers().stream())
               .distinct()
+              .map(user -> UserMapper.toResponseView(user, scenario.getTenant().getId()))
               .toList();
       scenarioFileExport.setUsers(players);
       objectMapper.addMixIn(User.class, Mixins.User.class);
@@ -1709,10 +1739,8 @@ public class ScenarioService {
     // add them to the result
     List<HealthCheck> injectsHealthChecks =
         healthCheckUtils.removeDuplicates(
-            scenario.getInjects().stream()
-                .filter(Inject::isEnabled)
-                .flatMap(inject -> injectService.runChecks(inject).stream())
-                .toList());
+            injectService.runChecksOfInjects(
+                scenario.getInjects().stream().filter(Inject::isEnabled).toList()));
 
     // Since Injects healthchecks now have the "Missing Content" (and maybe others) checks details,
     // we dont want them into the Scenario checks.

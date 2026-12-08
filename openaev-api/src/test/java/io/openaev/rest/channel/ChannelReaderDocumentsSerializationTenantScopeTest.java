@@ -7,14 +7,12 @@ import static io.openaev.rest.channel.ChannelApi.TENANT_OBSERVER_CHANNEL_URI;
 import static io.openaev.rest.channel.ChannelApi.TENANT_PLAYER_CHANNEL_URI;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.hasItem;
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -31,7 +29,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -54,7 +51,6 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  * <p>On the non-prefixed route the parent simulation is looked up in the request's tenant scope, so
  * the header-route cases seed in the default tenant and select it through {@code X-Tenant-Ids}.
  */
-@TestPropertySource(properties = "openaev.tenant.active-tables=documents")
 @WithMockUser(isAdmin = true)
 @DisplayName("Channel reader endpoints serialize their document links with documents v2-activated")
 class ChannelReaderDocumentsSerializationTenantScopeTest extends IntegrationTest {
@@ -230,18 +226,14 @@ class ChannelReaderDocumentsSerializationTenantScopeTest extends IntegrationTest
   }
 
   @Nested
-  @DisplayName("Header route, ambient tenant on the default one")
+  @DisplayName("Header route, rows in the default tenant")
   class HeaderRoute {
 
     @BeforeEach
     void selectDefaultTenantThroughHeader() {
-      // The parent simulation is looked up in the ambient tenant on this route, so the rows live in
-      // the default tenant and the caller must be a member of it to select it through the header.
+      // The rows live in the default tenant, so the caller must be a member of it to select it
+      // through the header.
       tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
-      // The tenant fixtures leave a tenant on the test thread; the request thread of the header
-      // route carries none, so the ambient tenant must fall back to the default one here.
-      TenantContext.clearCurrentTenant();
-      assertEquals(DEFAULT_TENANT, TenantContext.getCurrentTenant());
     }
 
     @Test

@@ -11,7 +11,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.config.WriteAttrDetectorRecorder.Violation;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.Tenant;
 import io.openaev.service.scenario.ScenarioService;
@@ -88,7 +87,6 @@ class WriteAttrDeferredAttributionTest extends IntegrationTest {
 
   @AfterEach
   void clear() {
-    TenantContext.clearCurrentTenant();
     WriteAttrDetectorRecorder.stop();
   }
 
@@ -97,7 +95,6 @@ class WriteAttrDeferredAttributionTest extends IntegrationTest {
       "a production persist flushed at a later test-frame read is attributed to the service")
   void given_persistFlushedFromTestFrame_should_attributeToTheService() {
     // Arrange
-    TenantContext.clearCurrentTenant();
     WriteAttrDetectorRecorder.start();
     setScope(tenantB);
     Scenario scenario = ScenarioFixture.getScenario();

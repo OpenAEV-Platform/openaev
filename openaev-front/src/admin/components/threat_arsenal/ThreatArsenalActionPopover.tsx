@@ -19,7 +19,8 @@ import { ACTIONS, SUBJECTS } from '../../../utils/permissions/types';
 import { download, isFeatureEnabled } from '../../../utils/utils';
 import useCanUpdateAction from './hook/useCanUpdateAction';
 import { type OpenedTab } from './hook/useOpenedAction';
-import PayloadRevocationDialog from './revocation/PayloadRevocationDialog';
+import PayloadLiftDialog from './revocation/PayloadLiftDialog';
+import PayloadRevokeDialog from './revocation/PayloadRevokeDialog';
 import usePayloadRevocation from './revocation/usePayloadRevocation';
 import ThreatArsenalActionEditDrawer from './ThreatArsenalActionEditDrawer';
 import { isCustomizedCopy } from './utils/threatArsenalStatusUtils';
@@ -59,7 +60,8 @@ const ThreatArsenalActionPopover = ({
   const isFromCollector = action.action_payload?.payload_collector_type != null;
   const catalog = isFeatureEnabled('CATALOG');
   const customized = isCustomizedCopy(action);
-  const disableUpdate = isFromCollector || isUnregistered;
+  // A Filigran payload changes only through Customize.
+  const disableUpdate = isFromCollector || isUnregistered || (catalog && !!action.action_payload_managed);
   const disableDuplicate = action.action_payload == null || isUnregistered;
   const disableJsonExport = action.action_payload == null || isUnregistered;
   // Orphaned actions can always be purged; collector actions only once deprecated.
@@ -175,11 +177,19 @@ const ThreatArsenalActionPopover = ({
         </MenuContent>
       </Menu>
 
-      <PayloadRevocationDialog
-        open={revocation !== null}
+      <PayloadRevokeDialog
+        open={revocation === 'revoke'}
         name={name}
-        lift={revocation === 'lift'}
-        versions={revocation === 'lift' ? liftable : revocable}
+        versions={revocable}
+        currentPayloadId={payloadId}
+        actionId={actionId}
+        onClose={closeRevocation}
+        onDone={revocationDone}
+      />
+      <PayloadLiftDialog
+        open={revocation === 'lift'}
+        name={name}
+        versions={liftable}
         currentPayloadId={payloadId}
         actionId={actionId}
         onClose={closeRevocation}

@@ -6,14 +6,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Asset;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Inject;
+import io.openaev.database.model.Injector;
 import io.openaev.database.model.MarkingDefinition;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.InjectRepository;
 import io.openaev.execution.ExecutableInject;
@@ -102,8 +103,9 @@ class InjectLaunchClearanceOutsideSessionTest extends IntegrationTest {
           green = endpoint("green");
           red = endpoint("red");
           TenantGroupComposer.Composer group =
-              tenantGroupComposer.forGroup(
-                  TenantGroupFixture.getGroup("launch-clearance-" + UUID.randomUUID()));
+              tenantGroupComposer
+                  .forGroup(TenantGroupFixture.getGroup("launch-clearance-" + UUID.randomUUID()))
+                  .withTenant(new Tenant(tenantId));
           User launcher =
               userComposer
                   .forUser(
@@ -122,16 +124,15 @@ class InjectLaunchClearanceOutsideSessionTest extends IntegrationTest {
           InjectComposer.Composer injectComposed =
               injectComposer
                   .forInject(inject)
-                  .withInjectorContract(
-                      injectorContractComposer
-                          .forInjectorContract(
-                              InjectorContractFixture.createDefaultInjectorContract())
-                          .withInjector(
-                              InjectorFixture.createDefaultInjector(
-                                  "launch-clearance-" + UUID.randomUUID())));
+                  .withTenant(new Tenant(tenantId))
+                  .withInjectorContract(contractOfTheTenant());
           Exercise simulation = ExerciseFixture.createDefaultExercise();
           simulation.setLaunchedBy(launcher);
-          exerciseComposer.forExercise(simulation).withInject(injectComposed).persist();
+          exerciseComposer
+              .forExercise(simulation)
+              .withTenant(new Tenant(tenantId))
+              .withInject(injectComposed)
+              .persist();
           injectId = injectComposed.get().getId();
           return null;
         });
@@ -151,7 +152,6 @@ class InjectLaunchClearanceOutsideSessionTest extends IntegrationTest {
     tenantHelper.deleteCommittedTenants(tenantId);
     jdbc.update("DELETE FROM users WHERE user_id = ?", launcherId);
     clearanceCache.evictForUser(launcherId);
-    TenantContext.clearCurrentTenant();
   }
 
   @Test
@@ -211,16 +211,15 @@ class InjectLaunchClearanceOutsideSessionTest extends IntegrationTest {
               InjectComposer.Composer composed =
                   injectComposer
                       .forInject(inject)
-                      .withInjectorContract(
-                          injectorContractComposer
-                              .forInjectorContract(
-                                  InjectorContractFixture.createDefaultInjectorContract())
-                              .withInjector(
-                                  InjectorFixture.createDefaultInjector(
-                                      "launch-clearance-" + UUID.randomUUID())));
+                      .withTenant(new Tenant(tenantId))
+                      .withInjectorContract(contractOfTheTenant());
               Exercise simulation = ExerciseFixture.createDefaultExercise();
               simulation.setLaunchedBy(launcherUser);
-              exerciseComposer.forExercise(simulation).withInject(composed).persist();
+              exerciseComposer
+                  .forExercise(simulation)
+                  .withTenant(new Tenant(tenantId))
+                  .withInject(composed)
+                  .persist();
               entityManager.flush();
               return tenantTx.executeNew(
                   TxCtx.forTenant(tenantId),
@@ -267,16 +266,22 @@ class InjectLaunchClearanceOutsideSessionTest extends IntegrationTest {
     return endpointComposer
         .forEndpoint(
             EndpointFixture.createEndpoint("launch-clearance-" + name + "-" + UUID.randomUUID()))
+        .withTenant(new Tenant(tenantId))
         .persist()
         .get();
   }
 
+  private InjectorContractComposer.Composer contractOfTheTenant() {
+    Injector injector =
+        InjectorFixture.createDefaultInjector("launch-clearance-" + UUID.randomUUID());
+    injector.setTenantId(tenantId);
+    return injectorContractComposer
+        .forInjectorContract(InjectorContractFixture.createDefaultInjectorContract())
+        .withTenant(new Tenant(tenantId))
+        .withInjector(injector);
+  }
+
   private <T> T inTenant(Supplier<T> work) {
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      return tenantTx.execute(TxCtx.forTenant(tenantId), work);
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    return tenantTx.execute(TxCtx.forTenant(tenantId), work);
   }
 }

@@ -9,13 +9,15 @@ import static org.springframework.util.StringUtils.hasLength;
 import io.openaev.aop.AccessControl;
 import io.openaev.api.tenants.TenantMapper;
 import io.openaev.api.tenants.TenantOutput;
-import io.openaev.api.users.dto.UserMapper;
 import io.openaev.config.OpenAEVConfig;
+import io.openaev.config.OpenToCallerOfNoTenant;
 import io.openaev.config.SessionManager;
 import io.openaev.config.TenantWriteScopeResolver;
+import io.openaev.config.TxCtxArgumentResolver;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.ResourceType;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.model.Token;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.OrganizationRepository;
@@ -67,12 +69,13 @@ public class MeApi extends RestBehavior {
   @GetMapping({ME_URI, TENANT_ME_URI})
   @Transactional
   @AccessControl(skipRBAC = true)
-  public User me(TxCtx ctx) {
+  @OpenToCallerOfNoTenant
+  public User me(TxCtx ctx, HttpServletRequest request) {
     User user =
         userRepository
             .findById(currentUser().getId())
             .orElseThrow(() -> new ElementNotFoundException("Current user not found"));
-    return hydrateUserForResponse(permissionService.withRolesInAmbientTenant(user, ctx));
+    return hydrateUserForResponse(describedIn(user, ctx, request));
   }
 
   // A user holds one organization per tenant. Setting one needs the single tenant of the request's
@@ -82,7 +85,8 @@ public class MeApi extends RestBehavior {
   // Adding actionPerformed in the AccessControl annotation allows this endpoint to be audit logged.
   @Transactional
   @AccessControl(skipRBAC = true, actionPerformed = Action.WRITE, resourceType = ResourceType.USER)
-  public User updateProfile(TxCtx ctx, @Valid @RequestBody UpdateProfileInput input) {
+  public User updateProfile(
+      TxCtx ctx, @Valid @RequestBody UpdateProfileInput input, HttpServletRequest request) {
     User user =
         userRepository
             .findById(currentUser().getId())
@@ -105,11 +109,9 @@ public class MeApi extends RestBehavior {
     }
     User savedUser = userRepository.save(user);
     sessionManager.refreshUserSessions(savedUser);
-    User response = permissionService.withRolesInAmbientTenant(savedUser, ctx);
-    if (organizationTenantId != null) {
-      response = UserMapper.toResponseView(response, organizationTenantId);
-    }
-    return hydrateUserForResponse(response);
+    String describedTenantId =
+        organizationTenantId != null ? organizationTenantId : describedTenantOf(request);
+    return hydrateUserForResponse(permissionService.describedIn(savedUser, ctx, describedTenantId));
   }
 
   // Tenant variant: the response carries the organization of the tenant it is read in.
@@ -117,7 +119,8 @@ public class MeApi extends RestBehavior {
   // Adding actionPerformed in the AccessControl annotation allows this endpoint to be audit logged.
   @Transactional
   @AccessControl(skipRBAC = true, actionPerformed = Action.WRITE, resourceType = ResourceType.USER)
-  public User updateInformation(TxCtx ctx, @Valid @RequestBody UpdateUserInfoInput input) {
+  public User updateInformation(
+      TxCtx ctx, @Valid @RequestBody UpdateUserInfoInput input, HttpServletRequest request) {
     User user =
         userRepository
             .findById(currentUser().getId())
@@ -125,7 +128,7 @@ public class MeApi extends RestBehavior {
     user.setUpdateAttributes(input);
     User savedUser = userRepository.save(user);
     sessionManager.refreshUserSessions(savedUser);
-    return hydrateUserForResponse(permissionService.withRolesInAmbientTenant(savedUser, ctx));
+    return hydrateUserForResponse(describedIn(savedUser, ctx, request));
   }
 
   @PutMapping({ME_URI + "/password", TENANT_ME_URI + "/password"})
@@ -144,7 +147,7 @@ public class MeApi extends RestBehavior {
               return user;
             },
             httpRequest.getSession().getId());
-    return hydrateUserForResponse(permissionService.withRolesInAmbientTenant(savedUser, ctx));
+    return hydrateUserForResponse(describedIn(savedUser, ctx, httpRequest));
   }
 
   @PutMapping({ME_URI + "/email", TENANT_ME_URI + "/email"})
@@ -163,7 +166,7 @@ public class MeApi extends RestBehavior {
               return user;
             },
             httpRequest.getSession().getId());
-    return hydrateUserForResponse(permissionService.withRolesInAmbientTenant(savedUser, ctx));
+    return hydrateUserForResponse(describedIn(savedUser, ctx, httpRequest));
   }
 
   @GetMapping(ME_URI + "/confirm-email-change/{confirmationCode}")
@@ -226,5 +229,14 @@ public class MeApi extends RestBehavior {
   @AccessControl(skipRBAC = true)
   public List<Token> tokens(TxCtx ctx) {
     return tokenRepository.findAll(fromUser(currentUser().getId()));
+  }
+
+  /** The tenant the request names, else the default tenant: the one the response describes. */
+  private static String describedTenantOf(HttpServletRequest request) {
+    return TxCtxArgumentResolver.tenantNamedBy(request).orElse(Tenant.DEFAULT_TENANT_UUID);
+  }
+
+  private User describedIn(User user, TxCtx ctx, HttpServletRequest request) {
+    return permissionService.describedIn(user, ctx, describedTenantOf(request));
   }
 }

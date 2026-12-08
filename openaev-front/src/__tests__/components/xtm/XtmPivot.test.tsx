@@ -9,8 +9,6 @@ import { CONNECT_OPENCTI_DOC_URL, OpenCtiMatchPreview, OpenCtiPivotView, OpenCti
 
 const can = vi.fn();
 const useCounterpartMock = vi.fn();
-const graphEnabled = vi.fn(() => false);
-vi.mock('../../../utils/hooks/useExplorationGraph', () => ({ default: () => graphEnabled() }));
 vi.mock('../../../components/xtm/useCounterpart', () => ({
   default: (...args: unknown[]) => useCounterpartMock(...args),
   OPENCTI_PRODUCT: 'opencti',
@@ -232,11 +230,10 @@ describe('OpenCtiRowMark', () => {
     },
   };
 
-  it('given the exploration graph feature off should still look the object up and draw the mark', () => {
+  it('given a match should look the object up and draw the mark', () => {
     useCounterpartMock.mockClear();
     useCounterpartMock.mockReturnValue(match);
     renderPivot(<OpenCtiRowMark kind="alerts" objectKey="https://edr/1" reserveSlot />);
-    expect(graphEnabled()).toBe(false);
     expect(screen.getByTestId('xtm-row-mark')).toBeTruthy();
     expect(useCounterpartMock).toHaveBeenCalled();
   });

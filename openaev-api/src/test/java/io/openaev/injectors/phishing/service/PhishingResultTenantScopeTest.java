@@ -4,10 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
 import io.openaev.architecture.CoversTenantIsolation;
-import io.openaev.context.TenantContext;
+import io.openaev.config.ExpectsEmptyScopeReads;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.PhishingResult;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.InjectRepository;
 import io.openaev.utils.fixtures.InjectFixture;
 import io.openaev.utils.fixtures.composers.InjectComposer;
@@ -24,7 +25,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 
 /**
  * Read and write isolation for {@code phishing_results} under an explicit tenant scope.
@@ -48,7 +48,6 @@ import org.springframework.test.context.TestPropertySource;
  * one. Seeding and cleanup run through auto-committed JDBC.
  */
 @CoversTenantIsolation("phishing_results")
-@TestPropertySource(properties = "openaev.tenant.active-tables=phishing_results")
 @DisplayName("phishing_results isolation when the scope does not match the token's tenant")
 class PhishingResultTenantScopeTest extends IntegrationTest {
 
@@ -76,7 +75,6 @@ class PhishingResultTenantScopeTest extends IntegrationTest {
     tokenB = "tok-scope-b-" + UUID.randomUUID();
     seedPhishingResult(tenantA, tokenA, injectA.getId());
     seedPhishingResult(tenantB, tokenB, injectB.getId());
-    TenantContext.clearCurrentTenant();
   }
 
   @AfterEach
@@ -84,7 +82,6 @@ class PhishingResultTenantScopeTest extends IntegrationTest {
     jdbc.update("DELETE FROM phishing_results WHERE tenant_id IN (?, ?)", tenantA, tenantB);
     injectRepository.deleteAllById(List.of(injectA.getId(), injectB.getId()));
     jdbc.update("DELETE FROM tenants WHERE tenant_id IN (?, ?)", tenantA, tenantB);
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -111,10 +108,11 @@ class PhishingResultTenantScopeTest extends IntegrationTest {
     }
 
     @Test
+    @ExpectsEmptyScopeReads("the token lookup with no scope is the subject: it answers nothing")
     @DisplayName("with no scope at all: even the token's own tenant resolves to nothing")
     void given_noScopeSet_should_failClosedOnItsOwnToken() {
-      // Act & Assert - the control for the test above, on a different line than the active-tables
-      // property: the resolve succeeds BECAUSE a scope is set.
+      // Act & Assert - the control for the test above: the resolve succeeds BECAUSE a scope is
+      // set.
       assertThat(phishingTrackingService.resolveAndBackfillByToken(TxCtx.missing(), tokenB))
           .as("an active-table token lookup with no tenant scope must fail closed")
           .isEmpty();
@@ -158,17 +156,11 @@ class PhishingResultTenantScopeTest extends IntegrationTest {
   }
 
   private Inject persistInject(String tenantId) {
-    String previous = TenantContext.hasCurrentTenant() ? TenantContext.getCurrentTenant() : null;
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      return injectComposer.forInject(InjectFixture.getDefaultInject()).persist().get();
-    } finally {
-      if (previous == null) {
-        TenantContext.clearCurrentTenant();
-      } else {
-        TenantContext.setCurrentTenant(previous);
-      }
-    }
+    return injectComposer
+        .forInject(InjectFixture.getDefaultInject())
+        .withTenant(new Tenant(tenantId))
+        .persist()
+        .get();
   }
 
   private void seedPhishingResult(String tenantId, String token, String injectId) {
