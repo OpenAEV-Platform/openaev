@@ -240,8 +240,7 @@ class DashboardApiTest extends IntegrationTest {
           endpointComposer.forEndpoint(EndpointFixture.createEndpoint());
       epWrapper2.get().setHostname("ep2");
 
-      // single simulation with two findings
-      // each referencing the same two endpoints
+      // single simulation with one finding on each of two endpoints
       ExerciseComposer.Composer exerciseWrapper1 =
           exerciseComposer
               .forExercise(ExerciseFixture.createDefaultExercise())
@@ -251,12 +250,10 @@ class DashboardApiTest extends IntegrationTest {
                       .withFinding(
                           findingComposer
                               .forFinding(FindingFixture.createDefaultCveFindingWithRandomTitle())
-                              .withEndpoint(epWrapper1)
-                              .withEndpoint(epWrapper2))
+                              .withEndpoint(epWrapper1))
                       .withFinding(
                           findingComposer
                               .forFinding(FindingFixture.createDefaultCveFindingWithRandomTitle())
-                              .withEndpoint(epWrapper1)
                               .withEndpoint(epWrapper2)))
               .persist();
 

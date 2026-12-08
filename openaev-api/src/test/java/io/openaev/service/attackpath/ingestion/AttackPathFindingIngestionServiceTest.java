@@ -229,8 +229,8 @@ class AttackPathFindingIngestionServiceTest extends IntegrationTest {
   @DisplayName("a finding on a user with no PERSON row is attached to the TEAM row of its team")
   void given_findingOnTeamMemberWithoutPersonRow_should_attachToTeamRow() {
     // -- ARRANGE --
-    User member = persistUser();
-    Team team = persistTeamOf(member);
+    Team team = persistTeamWithNewMember();
+    User member = team.getUsers().getFirst();
     User recipient = persistUser();
     Inject inject = persistInjectWithCredentials("team-member", member);
     freezeTeamExecution("exec-team", team.getId());
@@ -406,13 +406,18 @@ class AttackPathFindingIngestionServiceTest extends IntegrationTest {
         .get();
   }
 
-  private Team persistTeamOf(User member) {
-    return teamComposer
-        .forTeam(TeamFixture.createTeamWithName(null))
-        .withTenant(tenant)
-        .withUser(userComposer.forUser(member))
-        .persist()
-        .get();
+  // The member is inserted with the team: saving an already-committed user merges it, and the merge
+  // reads its organizations outside any tenant scope.
+  private Team persistTeamWithNewMember() {
+    Team team =
+        teamComposer
+            .forTeam(TeamFixture.createTeamWithName(null))
+            .withTenant(tenant)
+            .withUser(userComposer.forUser(UserFixture.getUserWithDefaultEmail()))
+            .persist()
+            .get();
+    userIds.add(team.getUsers().getFirst().getId());
+    return team;
   }
 
   private User persistUser() {
