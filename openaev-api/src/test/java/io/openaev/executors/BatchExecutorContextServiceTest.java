@@ -286,6 +286,23 @@ class BatchExecutorContextServiceTest {
   }
 
   @Test
+  @DisplayName("Tries the cancel once more when the EDR is busy")
+  void given_busyEdrAtCancel_should_retryTheCancelOnce() {
+    // Arrange
+    executor.timeLimit = Duration.ofMillis(200);
+    executor.followActions = true;
+    executor.cancelBusyTimes.set(1);
+    executor.pendingActions.add("device-1#a");
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1#a")));
+
+    // Assert
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.cancelCalls.get() == 2);
+    assertThat(executor.cancelled).contains("device-1#a");
+  }
+
+  @Test
   @DisplayName("Leaves an action already running at the deadline, then sends next")
   void given_runningActionAtDeadline_should_notCancelItAndSendNext() {
     // Arrange
@@ -424,6 +441,8 @@ class BatchExecutorContextServiceTest {
     private final Set<String> pendingActions = ConcurrentHashMap.newKeySet();
     private final Set<String> cancelled = ConcurrentHashMap.newKeySet();
     private volatile boolean cancelFails;
+    private final AtomicInteger cancelBusyTimes = new AtomicInteger();
+    private final AtomicInteger cancelCalls = new AtomicInteger();
 
     private final Map<String, Integer> busyLeft = new ConcurrentHashMap<>();
     private final Map<String, AtomicInteger> attempts = new ConcurrentHashMap<>();
@@ -492,6 +511,10 @@ class BatchExecutorContextServiceTest {
 
     @Override
     protected void cancel(String edrActionId) {
+      cancelCalls.incrementAndGet();
+      if (cancelBusyTimes.getAndUpdate(n -> Math.max(0, n - 1)) > 0) {
+        throw new ExecutorBusyException("busy", "test");
+      }
       cancelled.add(edrActionId);
       if (cancelFails) {
         throw new IllegalStateException("cancel refused");

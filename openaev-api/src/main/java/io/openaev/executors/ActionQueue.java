@@ -196,7 +196,7 @@ class ActionQueue<A> {
       if (status != null && status.state() == BatchExecutorContextService.ActionState.PENDING) {
         log.warn("EDR action {} on device {} not started at the deadline", actionId, deviceId);
         writeErrorTrace(task, edr.executorName() + NOT_STARTED);
-        cancel(actionId, deviceId);
+        cancel(actionId, deviceId, true);
       } else {
         log.warn("EDR action {} on device {} still running at the deadline", actionId, deviceId);
       }
@@ -205,10 +205,21 @@ class ActionQueue<A> {
     return false;
   }
 
-  // A cancel that fails must not keep the next task waiting.
-  private void cancel(String actionId, String deviceId) {
+  // A cancel that fails must not keep the next task waiting; a busy EDR gets one more try.
+  private void cancel(String actionId, String deviceId, boolean retry) {
     try {
       edr.cancel(actionId);
+    } catch (ExecutorBusyException e) {
+      if (retry) {
+        log.warn("EDR busy, retrying the cancel of action {} on device {}", actionId, deviceId);
+        schedule(() -> cancel(actionId, deviceId, false), edr.retryDelay());
+      } else {
+        log.warn(
+            "Could not cancel EDR action {} on device {}: {}",
+            actionId,
+            deviceId,
+            e.getMessage());
+      }
     } catch (RuntimeException e) {
       log.warn(
           "Could not cancel EDR action {} on device {}: {}", actionId, deviceId, e.getMessage());
