@@ -22,7 +22,7 @@ import org.hibernate.annotations.Type;
 @AllArgsConstructor
 @Builder
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
-public class WorkflowStateEntry implements Marked {
+public class WorkflowStateEntry {
 
   public enum EntryType {
     INPUT,
@@ -64,11 +64,12 @@ public class WorkflowStateEntry implements Marked {
   /**
    * The marking ids the producing step inherited. When a value is produced again under a strictly
    * less restrictive marking, it takes that one: a row only ever becomes more visible. Engine-only:
-   * the table is never listed in {@code openaev.marking.active-tables}, so the engine reads every
-   * entry whatever the caller's clearance.
+   * the column is not named {@code marking_ids}, so the marking design never filters the table nor
+   * scrubs a deleted definition from it, and the engine reads every entry whatever the caller's
+   * clearance.
    */
   @Type(StringArrayType.class)
-  @Column(name = "marking_ids", columnDefinition = "text[]")
+  @Column(name = "chaining_marking_ids", columnDefinition = "text[]")
   private String[] markingIds;
 
   @Column(name = "created_at", nullable = false, updatable = false)

@@ -59,7 +59,7 @@ class ChainedRunInheritedMarkingFlagOffTest extends ChainedRunMarkingScenario {
             jdbc.queryForObject(
                 "SELECT count(*) FROM workflow_state_entries e"
                     + " JOIN workflow_states s ON s.workflow_state_id = e.workflow_state_id"
-                    + " WHERE s.workflow_execution_id = ? AND e.marking_ids IS NOT NULL",
+                    + " WHERE s.workflow_execution_id = ? AND e.chaining_marking_ids IS NOT NULL",
                 Integer.class,
                 workflowId))
         .as("the state entries")
