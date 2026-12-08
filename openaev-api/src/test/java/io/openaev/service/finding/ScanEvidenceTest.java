@@ -37,7 +37,8 @@ class ScanEvidenceTest {
   }
 
   private static ExecutionTrace globalComplete(ExecutionTraceStatus status) {
-    return new ExecutionTrace(null, status, null, "done", ExecutionTraceAction.COMPLETE, null, null);
+    return new ExecutionTrace(
+        null, status, null, "done", ExecutionTraceAction.COMPLETE, null, null);
   }
 
   private static Finding findingOn(String... assetIds) {
@@ -86,7 +87,8 @@ class ScanEvidenceTest {
         ScanEvidence.of(
             ExecutionStatus.EXECUTED,
             List.of(
-                scoped(ExecutionTraceStatus.INFO, "a"), scoped(ExecutionTraceStatus.EXECUTED, "b")));
+                scoped(ExecutionTraceStatus.INFO, "a"),
+                scoped(ExecutionTraceStatus.EXECUTED, "b")));
 
     assertThat(evidence.observed("a")).isFalse();
     assertThat(evidence.proves(findingOn("b"))).isTrue();
