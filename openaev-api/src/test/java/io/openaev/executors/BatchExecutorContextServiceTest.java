@@ -49,6 +49,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -260,12 +261,14 @@ class BatchExecutorContextServiceTest {
         .saveErrorTrace(anyString(), anyString(), anyString(), anyString());
   }
 
-  @Test
-  @DisplayName("Frees a device whose action still runs at the deadline, without an error")
-  void given_actionStillRunningAtDeadline_should_sendNextWithoutError() {
+  @ParameterizedTest(name = "cancel fails: {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName("Cancels an action still running at the deadline, then sends next without an error")
+  void given_actionStillRunningAtDeadline_should_cancelItAndSendNext(boolean cancelFails) {
     // Arrange
     executor.timeLimit = Duration.ofMillis(200);
     executor.followActions = true;
+    executor.cancelFails = cancelFails;
     executor.dispatch(inject(), List.of(agentAction("device-1#a")));
     await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#a"));
 
@@ -274,6 +277,7 @@ class BatchExecutorContextServiceTest {
 
     // Assert
     await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#b"));
+    assertThat(executor.cancelled).contains("device-1#a");
     verify(executor.executorService, never())
         .saveErrorTrace(any(), any(), eq("agent-device-1#a"), any());
   }
@@ -395,6 +399,8 @@ class BatchExecutorContextServiceTest {
     private final Set<String> finished = ConcurrentHashMap.newKeySet();
     private final Set<String> notRunActions = ConcurrentHashMap.newKeySet();
     private final Set<String> unreadableActions = ConcurrentHashMap.newKeySet();
+    private final Set<String> cancelled = ConcurrentHashMap.newKeySet();
+    private volatile boolean cancelFails;
 
     private final Map<String, Integer> busyLeft = new ConcurrentHashMap<>();
     private final Map<String, AtomicInteger> attempts = new ConcurrentHashMap<>();
@@ -456,6 +462,14 @@ class BatchExecutorContextServiceTest {
       }
       return new ActionStatus(
           finished.contains(edrActionId) ? ActionState.ENDED : ActionState.RUNNING, null);
+    }
+
+    @Override
+    protected void cancel(String edrActionId) {
+      cancelled.add(edrActionId);
+      if (cancelFails) {
+        throw new IllegalStateException("cancel refused");
+      }
     }
 
     // "device-1#a" is the action "a" on the device "device-1".

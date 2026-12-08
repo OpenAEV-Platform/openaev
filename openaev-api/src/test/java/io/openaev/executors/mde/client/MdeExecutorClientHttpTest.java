@@ -90,6 +90,19 @@ class MdeExecutorClientHttpTest {
   }
 
   @Test
+  @DisplayName("Cancels an action of the device")
+  void given_action_should_cancelIt() throws Exception {
+    // Arrange
+    givenReplies(httpClient, AUTHENTICATED, reply(201, "{}"));
+
+    // Act
+    client.cancelMachineAction("action-1");
+
+    // Assert
+    assertThat(requestPaths()).endsWith("/api/machineactions/action-1/cancel");
+  }
+
+  @Test
   @DisplayName("Keeps one HTTP client for every call")
   void given_severalCalls_should_reuseOneHttpClient() throws Exception {
     // Arrange
