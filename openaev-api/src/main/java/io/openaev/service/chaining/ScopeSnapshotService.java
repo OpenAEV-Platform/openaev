@@ -12,6 +12,7 @@ import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.service.AssetGroupService;
 import io.openaev.service.AssetService;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
@@ -460,6 +461,10 @@ public class ScopeSnapshotService {
         .name(asset.getName())
         .agentsCount(agentsCount)
         .executors(executors)
+        .markingIds(
+            asset.getMarkingIds() == null
+                ? List.of()
+                : Arrays.stream(asset.getMarkingIds()).sorted().toList())
         .build();
   }
 

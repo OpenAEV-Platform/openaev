@@ -7,6 +7,7 @@ import com.google.gson.JsonObject;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.ChainingMappedType;
 import io.openaev.database.model.PrimitiveType;
+import io.openaev.database.model.ScopeRuleSnapshot;
 import io.openaev.database.model.Step;
 import io.openaev.database.model.Workflow;
 import io.openaev.service.attackpath.dto.AttackPathDTO;
@@ -488,6 +489,45 @@ class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
     // Assert
     assertThat(levelsOf(rows.discovery())).as("only RED, which no longer exists").isNull();
     assertThat(levelsOf(rows.consumer())).as("the GREEN asset it targets").isEqualTo("TLP:80");
+  }
+
+  @Test
+  @DisplayName("a step takes the marking its target had at launch, not the one it has now")
+  void given_assetMarkedRedAfterTheLaunch_should_giveTheStepItsLaunchMarking() {
+    // Arrange: the RED asset was GREEN when the run was launched
+    inTenant(
+        () -> {
+          freezeLaunchMarking(red.getId(), tlpGreen);
+          return null;
+        });
+
+    // Act
+    Step step = inTenant(() -> ready(workflow(), "on-red", red, List.of(noInput())));
+
+    // Assert
+    assertThat(ChainingMarkings.fromJson(step.getData())).containsExactly(tlpGreen);
+  }
+
+  /** Gives the scope rule of an asset a launch photo in which the asset holds {@code marking}. */
+  private void freezeLaunchMarking(String assetId, String marking) {
+    workflowScopeRuleRepository.findAllByWorkflowId(workflowId).stream()
+        .filter(rule -> assetId.equals(rule.getRuleValue()))
+        .forEach(
+            rule -> {
+              rule.setSnapshotStart(
+                  ScopeRuleSnapshot.builder()
+                      .label(assetId)
+                      .assets(
+                          List.of(
+                              ScopeRuleSnapshot.AssetSnapshot.builder()
+                                  .id(assetId)
+                                  .name(assetId)
+                                  .executors(List.of())
+                                  .markingIds(List.of(marking))
+                                  .build()))
+                      .build());
+              workflowScopeRuleRepository.save(rule);
+            });
   }
 
   /** Deletes the RED definition as the RED reader would, through a request of theirs. */

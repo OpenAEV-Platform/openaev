@@ -1004,6 +1004,9 @@ public class InjectExecutionStep implements ActionStep {
     // marking too: the target is data the step only reaches through it. Computed only when the
     // MARKING feature is on, and only the IPs of the global pool cost a read.
     boolean markingsOn = previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING);
+    // The marking of an asset is the one frozen at launch: a change during the run never applies.
+    Map<String, List<String>> launchMarkings =
+        markingsOn ? scopeService.getLaunchMarkingsByAssetId(workflowId) : Map.of();
     WorkflowStateEntries discoveredIps =
         markingsOn && !validManualTargets.isEmpty()
             ? workflowStateService.loadGlobalEntries(
@@ -1025,10 +1028,7 @@ public class InjectExecutionStep implements ActionStep {
         JsonObject target = new JsonObject();
         target.addProperty("type", "ASSET");
         target.addProperty("assetId", asset.getId());
-        List<String> assetMarkings =
-            markingsOn && asset.getMarkingIds() != null
-                ? Arrays.asList(asset.getMarkingIds())
-                : List.of();
+        List<String> assetMarkings = markingsOn ? markingsOf(asset, launchMarkings) : List.of();
         expanded.add(
             new ConditionService.ExecutionBatch(
                 addTargetToInput(batch.inputString(), target, assetMarkings),
@@ -1074,6 +1074,18 @@ public class InjectExecutionStep implements ActionStep {
    */
   private String perTargetHash(String comboHash, String targetId) {
     return (comboHash != null ? comboHash : "") + ":" + targetId;
+  }
+
+  /**
+   * The marking of a target asset: the one frozen in the launch photo, else its live one (a photo
+   * taken before photos carried markings, or an asset that entered the scope after the launch).
+   */
+  private static List<String> markingsOf(Asset asset, Map<String, List<String>> launchMarkings) {
+    List<String> frozen = launchMarkings.get(asset.getId());
+    if (frozen != null) {
+      return frozen;
+    }
+    return asset.getMarkingIds() == null ? List.of() : Arrays.asList(asset.getMarkingIds());
   }
 
   /**
