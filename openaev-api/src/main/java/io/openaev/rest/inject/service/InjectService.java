@@ -582,16 +582,36 @@ public class InjectService {
    *
    * @param injectorContract the InjectorContract to build the Inject from
    * @param identifier the AttackPattern or Vulnerability associated with the Inject
-   * @param name the AttackPattern or Vulnerability associated with the Inject
+   * @param name the AttackPattern or Vulnerability associated with the Inject; when blank (a
+   *     vulnerability with no CISA name) the title carries the identifier and the contract label
+   *     only, never {@code null}
    * @return the built Inject object
    */
   public Inject buildTechnicalInject(
       InjectorContract injectorContract, String identifier, String name) {
     return buildInject(
-        injectorContract,
-        String.format("[%s] %s - %s", identifier, name, injectorContract.getLabels().get("en")),
-        null,
-        true);
+        injectorContract, technicalInjectTitle(injectorContract, identifier, name), null, true);
+  }
+
+  /** The title of a technical inject: {@code [identifier] name - contract label}, no blank part. */
+  static String technicalInjectTitle(
+      InjectorContract injectorContract, String identifier, String name) {
+    String contractLabel =
+        injectorContract.getLabels() == null ? null : injectorContract.getLabels().get("en");
+    StringBuilder title = new StringBuilder();
+    if (identifier != null && !identifier.isBlank()) {
+      title.append('[').append(identifier.trim()).append(']');
+    }
+    for (String part : new String[] {name, contractLabel}) {
+      if (part == null || part.isBlank()) {
+        continue;
+      }
+      if (!title.isEmpty()) {
+        title.append(title.charAt(title.length() - 1) == ']' ? " " : " - ");
+      }
+      title.append(part.trim());
+    }
+    return title.toString();
   }
 
   /** Deletes the given injects. */
