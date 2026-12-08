@@ -219,6 +219,11 @@ const AssetOwnersDrawer: FunctionComponent<Props> = ({ open, onClose, assetId, a
                 margin: 0,
                 marginTop: 8,
                 padding: 0,
+                // One grid for every row: the role chip column takes the width of
+                // its widest chip, so the names start on one column in every locale.
+                display: 'grid',
+                gridTemplateColumns: 'auto auto minmax(0, 1fr) auto',
+                columnGap: 8,
               }}
             >
               {rows.map((row) => {
@@ -228,8 +233,8 @@ const AssetOwnersDrawer: FunctionComponent<Props> = ({ open, onClose, assetId, a
                     data-testid="asset-owner-drawer-row"
                     style={{
                       display: 'grid',
-                      gridTemplateColumns: 'auto auto minmax(0, 1fr) auto',
-                      gap: 8,
+                      gridColumn: '1 / -1',
+                      gridTemplateColumns: 'subgrid',
                       alignItems: 'center',
                       paddingTop: 4,
                       paddingBottom: 4,
@@ -239,7 +244,10 @@ const AssetOwnersDrawer: FunctionComponent<Props> = ({ open, onClose, assetId, a
                     {row.kind === 'team'
                       ? <GroupsOutlined fontSize="small" aria-label={t('Team')} />
                       : <PersonOutlined fontSize="small" aria-label={t('Person')} />}
-                    <Chip label={t(assetOwnerRoleLabel(row.role))} />
+                    {/* The wrapper fills the shared column; a narrower chip keeps its own width. */}
+                    <span style={{ display: 'flex' }}>
+                      <Chip label={t(assetOwnerRoleLabel(row.role))} />
+                    </span>
                     <Text variant="content-base" className="truncate">{row.name}</Text>
                     <Tooltip>
                       <TooltipTrigger asChild>
