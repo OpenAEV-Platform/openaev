@@ -36,9 +36,9 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The owner edges of the exploration graph (#9725): an asset owned by a person ({@code OWNED_BY})
- * and managed by a team ({@code MANAGED_BY}) draws both edges from the asset ring, and the person
- * and team rings draw them back to the asset; a relation filter keeps only the asked role.
+ * The owner edges of the exploration graph: an asset owned by a person ({@code OWNED_BY}) and
+ * managed by a team ({@code MANAGED_BY}) draws both edges from the asset ring, and the person and
+ * team rings draw them back to the asset; a relation filter keeps only the asked role.
  */
 @Transactional
 @WithMockUser(isAdmin = true)
