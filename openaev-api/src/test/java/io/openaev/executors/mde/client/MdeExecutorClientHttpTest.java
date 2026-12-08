@@ -144,6 +144,21 @@ class MdeExecutorClientHttpTest {
   }
 
   @Test
+  @DisplayName("Does not call a cancel that cannot reach MDE a refusal")
+  void given_cancelNetworkError_should_notRefuse() throws Exception {
+    // Arrange
+    givenReplies(
+        httpClient,
+        AUTHENTICATED,
+        invocation -> {
+          throw new IOException("MDE unreachable");
+        });
+
+    // Act & Assert
+    assertNotRefused(() -> client.cancelAtThreshold("action-1"));
+  }
+
+  @Test
   @DisplayName("Does not call a cancel that fails on the MDE side a refusal")
   void given_cancelServerError_should_notRefuse() throws Exception {
     // Arrange

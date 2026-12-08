@@ -324,6 +324,47 @@ class BatchExecutorContextServiceTest {
   }
 
   @Test
+  @DisplayName("Gives up the cancel when the EDR is still busy, then sends next")
+  void given_busyEdrTwiceAtCancel_should_giveUpAndSendNext() {
+    // Arrange
+    executor.timeLimit = Duration.ofMillis(200);
+    executor.followActions = true;
+    executor.cancelBusyTimes.set(2);
+    executor.pendingActions.add("device-1#a");
+    executor.dispatch(inject(), List.of(agentAction("device-1#a")));
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#a"));
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1#b")));
+
+    // Assert
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#b"));
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.cancelCalls.get() == 2);
+    assertThat(executor.cancelled).isEmpty();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(strings = {"refused", "default"})
+  @DisplayName("Sends next when the action cannot be cancelled")
+  void given_actionNotCancellable_should_sendNext(String reason) {
+    // Arrange
+    executor.timeLimit = Duration.ofMillis(200);
+    executor.followActions = true;
+    executor.cancelRefused = reason.equals("refused");
+    executor.defaultCancel = reason.equals("default");
+    executor.pendingActions.add("device-1#a");
+    executor.dispatch(inject(), List.of(agentAction("device-1#a")));
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#a"));
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1#b")));
+
+    // Assert
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#b"));
+    assertThat(executor.cancelled).isEmpty();
+  }
+
+  @Test
   @DisplayName("Never cancels a cleanup, even never started at the deadline")
   void given_pendingCleanupAtDeadline_should_notCancelIt() {
     // Arrange
@@ -481,6 +522,8 @@ class BatchExecutorContextServiceTest {
     private final Set<String> pendingActions = ConcurrentHashMap.newKeySet();
     private final Set<String> cancelled = ConcurrentHashMap.newKeySet();
     private volatile boolean cancelFails;
+    private volatile boolean cancelRefused;
+    private volatile boolean defaultCancel;
     private final AtomicInteger cancelBusyTimes = new AtomicInteger();
     private final AtomicInteger cancelCalls = new AtomicInteger();
 
@@ -551,7 +594,14 @@ class BatchExecutorContextServiceTest {
 
     @Override
     protected void cancel(String edrActionId) {
+      if (defaultCancel) {
+        super.cancel(edrActionId);
+        return;
+      }
       cancelCalls.incrementAndGet();
+      if (cancelRefused) {
+        throw refused(edrActionId);
+      }
       if (cancelBusyTimes.getAndUpdate(n -> Math.max(0, n - 1)) > 0) {
         throw new ExecutorBusyException("busy", "test");
       }
