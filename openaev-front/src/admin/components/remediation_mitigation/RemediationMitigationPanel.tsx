@@ -308,7 +308,7 @@ const RemediationMitigationPanel = ({
     // Made once for the action: when it exists it never changes and there is nothing to ask again. With no patch
     // (or nothing asked yet) the user can ask XTM One again.
     return pane(
-      t('Patch or fix'),
+      undefined,
       patchItems.length === 0
         ? (
             <GenerateAiButton onClick={() => openDialog()}>

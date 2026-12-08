@@ -1,4 +1,4 @@
-import { Button, Chip, type ChipSeverity, Icon, Paper, Text } from '@filigran/design-system';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, Button, Chip, type ChipSeverity, Icon, Paper, Text } from '@filigran/design-system';
 import { CheckIndeterminateIcon, EditIcon } from 'filigran-icon';
 import { type FunctionComponent, type ReactNode, useState } from 'react';
 
@@ -37,12 +37,12 @@ const Collapsible: FunctionComponent<{
   title: string;
   children: ReactNode;
 }> = ({ title, children }) => (
-  <details>
-    <summary style={{ cursor: 'pointer' }}>
-      <Text variant="content-caption" className="text-default-secondary">{title}</Text>
-    </summary>
-    <div style={{ marginTop: 6 }}>{children}</div>
-  </details>
+  <Accordion type="single" collapsible>
+    <AccordionItem value="details">
+      <AccordionTrigger as="h4">{title}</AccordionTrigger>
+      <AccordionContent>{children}</AccordionContent>
+    </AccordionItem>
+  </Accordion>
 );
 
 const RISK_SEVERITY: Record<string, ChipSeverity> = {
