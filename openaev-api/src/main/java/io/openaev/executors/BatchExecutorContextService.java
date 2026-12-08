@@ -109,6 +109,8 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
   /** Where an action stands on its device. */
   protected enum ActionState {
     RUNNING,
+    // The device has not picked it up: the payload never ran, so it is safe to cancel.
+    PENDING,
     // Whether or not the payload ran: the implant report decides.
     ENDED,
     NOT_RUN
@@ -137,7 +139,7 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
     return ActionStatus.ENDED;
   }
 
-  // Frees the device when the action still runs at the deadline; nothing to do by default.
+  // Called for a PENDING action at the deadline; nothing to do by default.
   protected void cancel(String actionId) {}
 
   protected abstract String deviceId(A action);

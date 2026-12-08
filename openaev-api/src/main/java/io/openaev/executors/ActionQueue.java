@@ -40,6 +40,8 @@ class ActionQueue<A> {
   private static final String TOO_LATE =
       "The payload could not be sent before the inject execution threshold";
   private static final String STOPPED = "The executor stopped before the payload was sent";
+  private static final String NOT_STARTED =
+      " did not start the action before the inject execution threshold, it was cancelled";
   private static final String NOT_RUN = " ended the action without running the payload";
 
   private final BatchExecutorContextService<A> edr;
@@ -164,8 +166,9 @@ class ActionQueue<A> {
   // After the time limit, we stop waiting: the implant report or the inject timeout decides.
   private boolean isDone(Task<A> task, String actionId) {
     String deviceId = edr.deviceId(task.action());
+    BatchExecutorContextService.ActionStatus status = null;
     try {
-      BatchExecutorContextService.ActionStatus status = edr.actionStatus(actionId);
+      status = edr.actionStatus(actionId);
       boolean ended =
           switch (status.state()) {
             case ENDED -> true;
@@ -178,7 +181,7 @@ class ActionQueue<A> {
               writeErrorTrace(task, edr.executorName() + NOT_RUN + " (" + status.edrStatus() + ")");
               yield true;
             }
-            case RUNNING -> false;
+            case RUNNING, PENDING -> false;
           };
       if (ended) {
         return true;
@@ -190,8 +193,13 @@ class ActionQueue<A> {
       log.warn("Could not read EDR action {} on device {}: {}", actionId, deviceId, e.getMessage());
     }
     if (isTooLate(task)) {
-      log.warn("EDR action {} on device {} still running at the deadline", actionId, deviceId);
-      cancel(actionId, deviceId);
+      if (status != null && status.state() == BatchExecutorContextService.ActionState.PENDING) {
+        log.warn("EDR action {} on device {} not started at the deadline", actionId, deviceId);
+        writeErrorTrace(task, edr.executorName() + NOT_STARTED);
+        cancel(actionId, deviceId);
+      } else {
+        log.warn("EDR action {} on device {} still running at the deadline", actionId, deviceId);
+      }
       return true;
     }
     return false;

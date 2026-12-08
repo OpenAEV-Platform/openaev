@@ -37,6 +37,7 @@ public class MdeExecutorContextService extends BatchExecutorContextService<MdeAc
 
   private static final Map<String, ActionState> STATES =
       Map.of(
+          "Pending", ActionState.PENDING,
           "Succeeded", ActionState.ENDED,
           "Failed", ActionState.NOT_RUN,
           "TimeOut", ActionState.NOT_RUN,

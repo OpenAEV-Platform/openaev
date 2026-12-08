@@ -263,12 +263,34 @@ class BatchExecutorContextServiceTest {
 
   @ParameterizedTest(name = "cancel fails: {0}")
   @ValueSource(booleans = {false, true})
-  @DisplayName("Cancels an action still running at the deadline, then sends next without an error")
-  void given_actionStillRunningAtDeadline_should_cancelItAndSendNext(boolean cancelFails) {
+  @DisplayName("Cancels an action never started at the deadline, then sends next")
+  void given_pendingActionAtDeadline_should_cancelItReportAndSendNext(boolean cancelFails) {
     // Arrange
     executor.timeLimit = Duration.ofMillis(200);
     executor.followActions = true;
     executor.cancelFails = cancelFails;
+    executor.pendingActions.add("device-1#a");
+    executor.dispatch(inject(), List.of(agentAction("device-1#a")));
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#a"));
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1#b")));
+
+    // Assert
+    ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
+    verify(executor.executorService, timeout(5000))
+        .saveErrorTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1#a"), message.capture());
+    assertThat(message.getValue()).contains("it was cancelled");
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#b"));
+    assertThat(executor.cancelled).contains("device-1#a");
+  }
+
+  @Test
+  @DisplayName("Leaves an action already running at the deadline, then sends next")
+  void given_runningActionAtDeadline_should_notCancelItAndSendNext() {
+    // Arrange
+    executor.timeLimit = Duration.ofMillis(200);
+    executor.followActions = true;
     executor.dispatch(inject(), List.of(agentAction("device-1#a")));
     await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#a"));
 
@@ -277,7 +299,7 @@ class BatchExecutorContextServiceTest {
 
     // Assert
     await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#b"));
-    assertThat(executor.cancelled).contains("device-1#a");
+    assertThat(executor.cancelled).isEmpty();
     verify(executor.executorService, never())
         .saveErrorTrace(any(), any(), eq("agent-device-1#a"), any());
   }
@@ -399,6 +421,7 @@ class BatchExecutorContextServiceTest {
     private final Set<String> finished = ConcurrentHashMap.newKeySet();
     private final Set<String> notRunActions = ConcurrentHashMap.newKeySet();
     private final Set<String> unreadableActions = ConcurrentHashMap.newKeySet();
+    private final Set<String> pendingActions = ConcurrentHashMap.newKeySet();
     private final Set<String> cancelled = ConcurrentHashMap.newKeySet();
     private volatile boolean cancelFails;
 
@@ -459,6 +482,9 @@ class BatchExecutorContextServiceTest {
       }
       if (notRunActions.contains(edrActionId)) {
         return new ActionStatus(ActionState.NOT_RUN, "expired");
+      }
+      if (pendingActions.contains(edrActionId)) {
+        return new ActionStatus(ActionState.PENDING, "pending");
       }
       return new ActionStatus(
           finished.contains(edrActionId) ? ActionState.ENDED : ActionState.RUNNING, null);
