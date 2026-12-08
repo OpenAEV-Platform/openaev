@@ -4574,6 +4574,7 @@
   "The graph could not be loaded": "Не удалось загрузить граф",
   "The group is reserved for system use and cannot be used.": "Группа зарезервирована для системного использования и не может быть использована.",
   "The host this finding was found on, shown as its IP address and platform (operating system family). \"Unknown\" means the platform could not be determined from the data collected during the run.": "Хост, на котором было обнаружено данное нарушение, указан в виде его IP-адреса и платформы (семейства операционных систем). «Неизвестно» означает, что платформу не удалось определить по данным, собранным во время выполнения.",
+  "The hostname must be a valid host name: letters, digits, hyphens and dots, without spaces.": "Имя хоста должно представлять собой допустимое имя хоста: буквы, цифры, дефисы и точки, без пробелов.",
   "The hostname your recipients will see, e.g. security.acme.com": "Имя хоста, которое увидят ваши получатели, например security.acme.com",
   "The implant injector is required by the platform and cannot be deleted": "Инжектор имплантатов требуется платформе и не может быть удален",
   "The import is partial, the following actions could not be created:": "Импорт выполнен частично, не удалось создать следующие действия:",

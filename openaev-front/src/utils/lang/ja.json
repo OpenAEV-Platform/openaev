@@ -4574,6 +4574,7 @@
   "The graph could not be loaded": "グラフを読み込めませんでした",
   "The group is reserved for system use and cannot be used.": "このグループはシステム専用として予約されており、使用できません。",
   "The host this finding was found on, shown as its IP address and platform (operating system family). \"Unknown\" means the platform could not be determined from the data collected during the run.": "このファインディングが確認されたホスト。IPアドレスとプラットフォーム（OSファミリー）で表示されます。「不明」は、実行中に収集されたデータからプラットフォームを特定できなかったことを意味します。",
+  "The hostname must be a valid host name: letters, digits, hyphens and dots, without spaces.": "ホスト名は、有効なホスト名である必要があります。つまり、英字、数字、ハイフン、ドットのみで構成され、スペースを含まないものでなければなりません。",
   "The hostname your recipients will see, e.g. security.acme.com": "受信者に表示されるホスト名（例：security.acme.com）",
   "The implant injector is required by the platform and cannot be deleted": "インプラントインジェクターはプラットフォームで必須であり、削除できません",
   "The import is partial, the following actions could not be created:": "インポートは一部のみ完了しました。次のアクションを作成できませんでした：",

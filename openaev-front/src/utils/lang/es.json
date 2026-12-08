@@ -4574,6 +4574,7 @@
   "The graph could not be loaded": "No se pudo cargar el grafo",
   "The group is reserved for system use and cannot be used.": "El grupo está reservado para uso del sistema y no se puede utilizar.",
   "The host this finding was found on, shown as its IP address and platform (operating system family). \"Unknown\" means the platform could not be determined from the data collected during the run.": "El host en el que se ha detectado este hallazgo, mostrado como su dirección IP y plataforma (familia de sistemas operativos). «Desconocido» significa que no se ha podido determinar la plataforma a partir de los datos recopilados durante la ejecución.",
+  "The hostname must be a valid host name: letters, digits, hyphens and dots, without spaces.": "El nombre de host debe ser un nombre de host válido: letras, números, guiones y puntos, sin espacios.",
   "The hostname your recipients will see, e.g. security.acme.com": "El nombre de host que verán sus destinatarios, p. ej., security.acme.com",
   "The implant injector is required by the platform and cannot be deleted": "El inyector de implantes es obligatorio para la plataforma y no se puede eliminar",
   "The import is partial, the following actions could not be created:": "La importación es parcial, no se pudieron crear las siguientes acciones:",
