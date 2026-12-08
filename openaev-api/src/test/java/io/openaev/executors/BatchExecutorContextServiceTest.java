@@ -332,11 +332,14 @@ class BatchExecutorContextServiceTest {
     executor.pendingActions.add("device-1");
 
     // Act
-    executor.dispatchCleanup(List.of("device-1", "device-1"));
+    executor.dispatchCleanup(List.of("device-1"));
 
     // Assert
-    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.size() == 2);
-    assertThat(executor.cancelled).isEmpty();
+    await()
+        .during(Duration.ofMillis(600))
+        .atMost(Duration.ofSeconds(5))
+        .until(() -> executor.cancelled.isEmpty());
+    assertThat(executor.sent).containsExactly("device-1");
   }
 
   @Test
