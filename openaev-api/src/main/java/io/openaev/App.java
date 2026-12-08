@@ -75,6 +75,9 @@ public class App {
    * context.initializer.classes does not run under {@code @SpringBootTest}).
    */
   static SpringApplicationBuilder application() {
+    // commons-codec 1.23.0 decodes Base64 strictly and rejects the SAML metadata certificates that
+    // OpenSAML trims; shib-support 9.3.0 can strip whitespace first. Read on first decode.
+    System.setProperty("net.shibboleth.shared.codec.base64.sanitizeWhitespace", "true");
     return new SpringApplicationBuilder(App.class)
         .initializers(new DebugTracingContextInitializer())
         .listeners(new DebugLogCorrelationListener());
