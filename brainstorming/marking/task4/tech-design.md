@@ -1327,7 +1327,7 @@ sequenceDiagram
     SS->>CS: checkCondition
     CS-->>SS: batches + markings of consumed values and filters (hash without marking)
     SS->>IES: expandTargetBatches
-    IES-->>SS: + target marking (launch photo, else live; discovered IP: its value's marking)
+    IES-->>SS: + target marking (asset: launch photo, else live, or discovered IP: its value marking)
     SS->>SS: READY step, step_data += _chaining_markings, _chaining_hash
     IES->>AP: onRun: execution rows, marking_levels = levelsOf(step marking)
     IES->>ST: syncState(outputs, step marking): insert, or lower if strictly lower
@@ -1388,3 +1388,81 @@ sequenceDiagram
 - Two markings of unrelated types: the stored one is kept (order-dependent, fail-closed).
 - Lowering is re-propagated at most one pass per template: beyond, the higher marking stays (fail-closed).
 - Elasticsearch reads (dashboards) are not filtered by marking (issue #3768).
+
+### Findings: propagating `marking_levels` (issue #9978)
+
+> Proposal, not implemented. Builds on the findings model of #7848 (PR #10367) and on the attack path design above
+> (ADR-026). To agree with the #7848 owners before coding.
+
+**Gap.** After #10367, a finding is visible when its location asset is (`findings` → `finding_locations` →
+`assets`, derived). It never asks *how* the finding was found: a RED chain's finding on a GREEN asset is hidden in
+the attack path but visible in the Findings menu and on the asset page.
+
+**Model.**
+
+| Table | One row per | Marking |
+|---|---|---|
+| `finding_locations` | Asset, user or unknown place, shared by its findings | Unchanged: derived, `linkedTo` assets |
+| `finding_occurrences` | Detection of a finding by an inject | **`marking_levels`**: frozen at detection |
+| `findings` | Value at a location, shared across simulations | **`marking_levels`**: least restrictive level of its occurrences |
+
+`findings` and `finding_occurrences` leave `MarkingDerivedTables` (a table has one shape). Their `marking_levels`
+columns are detected from the schema and always filtered while `MARKING` is on, like `attackpath_*`.
+
+**The rule: one formula, no branch on the simulation type.**
+
+```
+path(occurrence)    = marking of the chained step that ran the inject      // {} for a time-based inject, or flag off
+marking(occurrence) = levelsOf( marking(location asset) ∪ path(occurrence) ) // {} for a user or unknown location
+marking(finding)    = lowest( marking(o) for each occurrence o )           // attached or detached
+```
+
+| Case | Occurrence | Finding in the menu, GREEN reader |
+|---|---|---|
+| Time-based, finding on a RED asset | `TLP:4` | Hidden (as today) |
+| Time-based, user or unknown location | `{}` | Visible (as today) |
+| Chained step marked RED, finding on a GREEN asset | `TLP:4` | **Hidden** (today: visible) |
+| Same finding also found by a GREEN time-based scan | `TLP:4` and `TLP:2` | Visible: lowest wins; the RED occurrence stays hidden |
+
+**Write paths.**
+
+```mermaid
+sequenceDiagram
+    participant OP as Output processor
+    participant REC as FindingRecordingService
+    participant DB as finding_occurrences and findings
+    participant IES as InjectExecutionStep.replaceMarking
+    OP->>REC: recordFindingsByInject(inject, detections)
+    REC->>REC: path = _chaining_markings of the inject's step, if any (StepRepository.findStepIdByInjectId)
+    REC->>REC: levels = levelsOf(location asset markings + path)
+    REC->>DB: INSERT occurrence with marking_levels (same transaction)
+    REC->>DB: new finding takes them, existing finding lowered (marking_level_set_covers)
+    Note over IES,DB: a chained step's marking is lowered later
+    IES->>DB: lower the occurrences of the step's inject, then their findings
+```
+
+- **Fail closed.** The levels are written by the occurrence's `INSERT`, never by a later pass.
+- **Path lookup.** Findings are recorded by the output processors, not by the chaining engine, so the recording
+  path resolves the step from the inject (scoped `findStepIdByInjectId`, a JSONB path query: check its cost).
+- **Backfill.** Occurrences take their location asset's current levels, findings the lowest: visibility unchanged.
+- **Deleted definitions.** Levels outlive them, as for `attackpath_*`.
+
+**Decision to take: re-marking a location asset.** Frozen levels make the Findings menu a snapshot: re-marking an
+asset RED no longer hides the findings already detected on it, which it does today for time-based simulations.
+
+| | (a) Full snapshot | (b) Freeze the path, follow the asset (recommended) |
+|---|---|---|
+| Rule | Levels fixed at detection | On an asset marking change, its occurrences become `levelsOf(new asset marking) ∪ path levels`, findings recomputed |
+| Fits ADR-026 | Yes | Yes: the path, which RED data led there, stays frozen |
+| Findings menu | Regression: no longer follows the asset's access policy | Same as today |
+| Cost | None | A `finding_occurrence_path_levels` column (unfiltered: not named `marking_levels`), a hook on asset marking updates in `AssetService` |
+
+**To check.**
+
+- `StreamMarkingRules` / `StreamVisibility`: a `Finding` row rule on `marking_levels` (today the stream compares ids).
+- The cost of resolving the step on every recording (JSONB path query), or pass the step down from the chaining path.
+- Elasticsearch (dashboards) stays unfiltered (#3768).
+
+**Scope.** Migration (two columns, backfill), `MarkingDerivedTables`, `FindingRecordingService` and
+`FindingOccurrenceService`, `InjectExecutionStep.replaceMarking`, `AssetService` for (b), stream rules, tests (RED chain
+on a GREEN asset, GREEN and RED occurrences of one finding, lowering, asset re-marked, simulation reset, flag off).
