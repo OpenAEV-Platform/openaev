@@ -5,6 +5,11 @@ description: "Frontend React/TypeScript conventions: components, Filigran Design
 
 # Frontend Conventions
 
+## Scope of a Pull Request
+
+- **Search before writing**: reuse the existing component, hook, helper or constant before adding one; when two
+  places need the same code, extract one shared version. A copied block is blocking in review.
+
 ## File Structure
 
 - Use `snake_case` for folder names, one folder per feature, one file per behavior
