@@ -5,7 +5,6 @@ import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.LogExecutionTime;
-import io.openaev.aop.RequirePreviewFeature;
 import io.openaev.api.asset.dto.AssetOwnerInput;
 import io.openaev.api.asset.dto.AssetOwnerOutput;
 import io.openaev.config.RequireTenantSelector;
@@ -13,7 +12,6 @@ import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.ResourceType;
 import io.openaev.rest.helper.RestBehavior;
-import io.openaev.rest.settings.PreviewFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
@@ -31,12 +29,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Owners of assets: a person or a team, as business owner ({@code OWNED_BY}) or technical
- * owner ({@code MANAGED_BY}), each with its source. Part of the exploration graph preview feature,
- * like the asset links: a 404 while {@code EXPLORATION_GRAPH} is off (the default).
+ * Owners of assets: a person or a team, as business owner ({@code OWNED_BY}) or technical owner
+ * ({@code MANAGED_BY}), each with its source. Part of the exploration graph, like the asset links.
  */
 @RestController
-@RequirePreviewFeature(PreviewFeature.EXPLORATION_GRAPH)
 @RequiredArgsConstructor
 @Tag(name = "Asset owners", description = "The people and teams that own or manage an asset.")
 public class AssetOwnerApi extends RestBehavior {

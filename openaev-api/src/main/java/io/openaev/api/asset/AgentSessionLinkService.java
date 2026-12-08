@@ -5,8 +5,6 @@ import io.openaev.database.model.AssetCategory;
 import io.openaev.database.model.AssetLinkType;
 import io.openaev.database.model.AssetRelationSource;
 import io.openaev.database.model.Endpoint;
-import io.openaev.rest.settings.PreviewFeature;
-import io.openaev.service.PreviewFeatureService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.time.Instant;
@@ -28,9 +26,6 @@ import org.springframework.stereotype.Service;
  * ({@code root}, {@code nt authority\system}) are never linked, and a name matching several
  * identities is left alone rather than guessed. A link a person removed stays removed ({@link
  * AssetLinkService#reportLink}).
- *
- * <p>Part of the exploration graph preview feature, like the asset links: nothing is written while
- * {@code EXPLORATION_GRAPH} is off.
  */
 @Slf4j
 @Service
@@ -46,7 +41,6 @@ public class AgentSessionLinkService {
           "network service");
 
   private final AssetLinkService assetLinkService;
-  private final PreviewFeatureService previewFeatureService;
 
   @PersistenceContext private EntityManager entityManager;
 
@@ -56,9 +50,7 @@ public class AgentSessionLinkService {
    * @return the id of the identity asset linked, or null when nothing was linked
    */
   public String recordSession(Endpoint endpoint, String account, Instant seenAt) {
-    if (endpoint == null
-        || endpoint.getTenant() == null
-        || !previewFeatureService.isFeatureEnabled(PreviewFeature.EXPLORATION_GRAPH)) {
+    if (endpoint == null || endpoint.getTenant() == null) {
       return null;
     }
     Set<String> names = accountNames(account);

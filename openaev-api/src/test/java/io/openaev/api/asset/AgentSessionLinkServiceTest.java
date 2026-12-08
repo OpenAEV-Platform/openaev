@@ -37,7 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
 /** Automatic LOGGED_ON links from the account an agent runs as. */
 @Transactional
 @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
-@TestPropertySource(properties = "openaev.enabled-dev-features=MARKING,EXPLORATION_GRAPH")
+@TestPropertySource(properties = "openaev.enabled-dev-features=MARKING")
 @DisplayName("Agent session links")
 class AgentSessionLinkServiceTest extends IntegrationTest {
 

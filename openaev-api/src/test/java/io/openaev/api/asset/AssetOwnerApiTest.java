@@ -43,7 +43,7 @@ import org.springframework.transaction.annotation.Transactional;
 /** {@code /api/tenants/{tenantId}/assets/{id}/owners}: people and teams owning an asset. */
 @Transactional
 @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
-@TestPropertySource(properties = "openaev.enabled-dev-features=MARKING,EXPLORATION_GRAPH")
+@TestPropertySource(properties = "openaev.enabled-dev-features=MARKING")
 @DisplayName("Asset owners API")
 class AssetOwnerApiTest extends IntegrationTest {
 

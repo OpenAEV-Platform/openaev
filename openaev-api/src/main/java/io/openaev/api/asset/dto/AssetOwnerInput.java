@@ -6,8 +6,8 @@ import io.openaev.database.model.AssetRelationSource;
 import jakarta.validation.constraints.NotNull;
 
 /**
- * An owner to add to an asset: exactly one of a person ({@code asset_owner_user_id}) and a
- * team ({@code asset_owner_team_id}). The source defaults to manual; a sync or a collector writing
+ * An owner to add to an asset: exactly one of a person ({@code asset_owner_user_id}) and a team
+ * ({@code asset_owner_team_id}). The source defaults to manual; a sync or a collector writing
  * through the API names itself.
  */
 public record AssetOwnerInput(

@@ -22,10 +22,10 @@ import org.springframework.stereotype.Service;
  * read is "not found", and a link between two tenants is refused, so a link can neither reveal nor
  * reach an asset outside the caller's scope.
  *
- * <p>Each link carries its origin. A person always wins over an automatic source: a person
- * adding a link an agent reported takes it over as manual, an agent never downgrades a manual link,
- * and a person removing an automatic link leaves it suppressed (hidden everywhere) so the next
- * report does not bring it back.
+ * <p>Each link carries its origin. A person always wins over an automatic source: a person adding a
+ * link an agent reported takes it over as manual, an agent never downgrades a manual link, and a
+ * person removing an automatic link leaves it suppressed (hidden everywhere) so the next report
+ * does not bring it back.
  */
 @Service
 public class AssetLinkService {

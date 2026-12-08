@@ -6,8 +6,8 @@ import org.flywaydb.core.api.migration.Context;
 import org.springframework.stereotype.Component;
 
 /**
- * Asset ownership: an asset owned (business owner) or managed (technical owner) by a person
- * or a team, and the source of every asset link, so a link an agent reported can be refreshed and a
+ * Asset ownership: an asset owned (business owner) or managed (technical owner) by a person or a
+ * team, and the source of every asset link, so a link an agent reported can be refreshed and a
  * manual removal of it kept.
  *
  * <p>{@code assets_owners} is a join table like {@code assets_links}: no tenant column, the asset
