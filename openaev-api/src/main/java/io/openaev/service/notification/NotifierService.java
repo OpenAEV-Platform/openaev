@@ -30,6 +30,7 @@ import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -106,12 +107,19 @@ public class NotifierService {
     triggerCacheService.invalidateAfterCommit();
   }
 
+  /** A sample notification ready to dispatch, holding no entity. */
+  public record NotifierTest(
+      ResolvedNotificationTrigger trigger,
+      List<String> recipientUserIds,
+      List<NotificationContent.Group> groups) {}
+
   /**
-   * Sends a canned sample notification through the real dispatch pipeline to the current user,
-   * mirroring OpenCTI's notifier test endpoint. Deliberately not transactional: webhook/email
-   * dispatch is blocking I/O and must not hold a database connection for its duration.
+   * Builds the sample notification of the notifier test endpoint, mirroring OpenCTI's. Its read
+   * transaction must commit before {@link #test} runs: webhook/email dispatch is blocking I/O and
+   * must not hold a database connection for its duration.
    */
-  public void test(@NotNull final TxCtx ctx, @NotBlank final String id) {
+  @Transactional(readOnly = true)
+  public NotifierTest prepareTest(@NotNull final TxCtx ctx, @NotBlank final String id) {
     Notifier notifier =
         findById(id).orElseThrow(() -> new ElementNotFoundException("Notifier not found: " + id));
     String userId = userService.currentUser().getId();
@@ -139,8 +147,21 @@ public class NotifierService {
                     "[scenario] Sample scenario created",
                     ResourceType.SCENARIO,
                     "sample-scenario-id")));
+    return new NotifierTest(sampleTrigger, List.of(userId), List.of(group));
+  }
+
+  /**
+   * Sends a sample notification built by {@link #prepareTest} to its recipient, off the request
+   * thread: the request's open-in-view session would otherwise keep its database connection for the
+   * whole delivery.
+   */
+  @Async("notificationEngineExecutor")
+  public void test(@NotNull final NotifierTest notifierTest) {
     notificationDispatchService.dispatch(
-        sampleTrigger, NotificationTriggerType.LIVE, List.of(userId), List.of(group));
+        notifierTest.trigger(),
+        NotificationTriggerType.LIVE,
+        notifierTest.recipientUserIds(),
+        notifierTest.groups());
   }
 
   /** Idempotently creates the built-in UI and email notifiers for the given tenant. */

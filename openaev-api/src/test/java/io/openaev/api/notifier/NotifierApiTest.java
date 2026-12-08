@@ -3,8 +3,13 @@ package io.openaev.api.notifier;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -21,20 +26,28 @@ import io.openaev.database.model.Notifier;
 import io.openaev.database.model.NotifierType;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.NotifierRepository;
+import io.openaev.notification.engine.NotificationDispatchService;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utilstest.RabbitMQTestListener;
 import io.openaev.utilstest.RowTenantScope;
+import jakarta.persistence.EntityManagerFactory;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
+import org.hibernate.engine.spi.SessionImplementor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.orm.jpa.EntityManagerHolder;
 import org.springframework.test.context.TestExecutionListeners;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * Notifier CRUD through the API. Methods that create a notifier, or that rely on the list endpoint
@@ -56,6 +69,8 @@ public class NotifierApiTest extends IntegrationTest {
   @Autowired private NotifierRepository notifierRepository;
   @Autowired private RowTenantScope rowTenantScope;
   @Autowired private TenantScopedTransaction tenantTx;
+  @Autowired private EntityManagerFactory entityManagerFactory;
+  @MockitoSpyBean private NotificationDispatchService notificationDispatchService;
 
   @AfterEach
   void afterEach() {
@@ -118,13 +133,61 @@ public class NotifierApiTest extends IntegrationTest {
     assertTrue(response.contains("secret-token"));
   }
 
-  private void seedWebhookNotifierWithSecret() {
+  private Notifier seedWebhookNotifierWithSecret() {
     Notifier webhook = new Notifier();
     webhook.setName("Secret webhook");
     webhook.setType(NotifierType.WEBHOOK);
     webhook.setConfiguration(Map.of("url", "https://hooks.example.org/secret-token"));
     webhook.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     rowTenantScope.write(Tenant.DEFAULT_TENANT_UUID, () -> notifierRepository.save(webhook));
+    return webhook;
+  }
+
+  @Nested
+  @DisplayName("Test endpoint")
+  class TestEndpoint {
+
+    @Test
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+    @DisplayName("Dispatching a test notification does not hold a database connection")
+    void given_notifier_should_dispatch_test_without_holding_a_database_connection()
+        throws Exception {
+      // Arrange
+      String notifierId = seedWebhookNotifierWithSecret().getId();
+      AtomicReference<Boolean> connectionHeld = new AtomicReference<>();
+      AtomicReference<Thread> dispatchThread = new AtomicReference<>();
+      doAnswer(
+              invocation -> {
+                dispatchThread.set(Thread.currentThread());
+                connectionHeld.set(currentThreadHoldsConnection());
+                return null;
+              })
+          .when(notificationDispatchService)
+          .dispatch(any(), any(), any(), any());
+
+      // Act
+      mvc.perform(post(NOTIFIER_URI + "/" + notifierId + "/test").with(csrf()))
+          .andExpect(status().is2xxSuccessful());
+
+      // Assert
+      verify(notificationDispatchService, timeout(10_000)).dispatch(any(), any(), any(), any());
+      assertNotEquals(Thread.currentThread(), dispatchThread.get());
+      assertEquals(Boolean.FALSE, connectionHeld.get());
+    }
+  }
+
+  // Dispatch is blocking I/O (webhook, SMTP): no session bound to its thread may hold a physical
+  // connection while it runs.
+  private boolean currentThreadHoldsConnection() {
+    EntityManagerHolder holder =
+        (EntityManagerHolder) TransactionSynchronizationManager.getResource(entityManagerFactory);
+    return holder != null
+        && holder
+            .getEntityManager()
+            .unwrap(SessionImplementor.class)
+            .getJdbcCoordinator()
+            .getLogicalConnection()
+            .isPhysicallyConnected();
   }
 
   @Test

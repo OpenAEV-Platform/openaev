@@ -2,8 +2,11 @@ package io.openaev.notification.engine;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.config.OpenAEVConfig;
+import io.openaev.context.TenantScopedTransaction;
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.Notification;
 import io.openaev.database.model.NotificationTriggerType;
+import io.openaev.database.model.NotifierType;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.NotificationRepository;
@@ -24,6 +27,7 @@ import java.net.SocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -94,6 +98,7 @@ public class NotificationDispatchService {
   private final ObjectMapper mapper;
   private final OpenAEVConfig openAEVConfig;
   private final WebhookTargetValidator webhookTargetValidator;
+  private final TenantScopedTransaction tenantTx;
 
   // Two clients: the direct one resolves the host through the shared resolver; the other one only
   // sends through the proxy the JVM selects (the proxy resolves the target, as before).
@@ -121,7 +126,8 @@ public class NotificationDispatchService {
       ResourceLoader resourceLoader,
       ObjectMapper mapper,
       OpenAEVConfig openAEVConfig,
-      WebhookTargetValidator webhookTargetValidator) {
+      WebhookTargetValidator webhookTargetValidator,
+      TenantScopedTransaction tenantTx) {
     this(
         notificationRepository,
         userRepository,
@@ -130,6 +136,7 @@ public class NotificationDispatchService {
         mapper,
         openAEVConfig,
         webhookTargetValidator,
+        tenantTx,
         webhookDnsResolver(webhookTargetValidator.allowsInternalTargets(), createBoundedLookup()),
         // The JVM selection (http(s).proxyHost, nonProxyHosts), as the JDK client had. Tests do
         // not set these system properties, so they pass their own selector.
@@ -146,6 +153,7 @@ public class NotificationDispatchService {
       ObjectMapper mapper,
       OpenAEVConfig openAEVConfig,
       WebhookTargetValidator webhookTargetValidator,
+      TenantScopedTransaction tenantTx,
       DnsResolver webhookDnsResolver,
       Supplier<ProxySelector> proxySelector,
       Duration callDeadline) {
@@ -156,6 +164,7 @@ public class NotificationDispatchService {
     this.mapper = mapper;
     this.openAEVConfig = openAEVConfig;
     this.webhookTargetValidator = webhookTargetValidator;
+    this.tenantTx = tenantTx;
     this.proxySelector = proxySelector;
     this.callDeadline = callDeadline;
     this.deadlines =
@@ -297,6 +306,10 @@ public class NotificationDispatchService {
   /**
    * Delivers the given content groups to every recipient of the trigger through each of its
    * notifiers. Falls back to no-op when the trigger has no notifiers.
+   *
+   * <p>Must be called outside any transaction. Recipients are read and UI notifications written in
+   * a short transaction scoped to the trigger's tenant; emails and webhooks are rendered and sent
+   * after it commits, so no database connection is held while they run.
    */
   public void dispatch(
       ResolvedNotificationTrigger trigger,
@@ -306,31 +319,69 @@ public class NotificationDispatchService {
     if (groups.isEmpty() || trigger.notifiers().isEmpty()) {
       return;
     }
+    List<Delivery> deliveries =
+        tenantTx.execute(
+            TxCtx.forTenant(trigger.tenantId()),
+            () -> notifyInPlatform(trigger, notificationType, recipientUserIds, groups));
+    for (Delivery delivery : deliveries) {
+      try {
+        switch (delivery.notifier().type()) {
+          case EMAIL ->
+              handleEmailNotification(
+                  trigger, notificationType, delivery.user(), delivery.notifier(), groups);
+          case WEBHOOK ->
+              handleWebhookNotification(
+                  trigger, notificationType, delivery.user(), delivery.notifier(), groups);
+          case UI -> {
+            // Written in the platform before any outbound delivery
+          }
+        }
+      } catch (Exception | StackOverflowError | OutOfMemoryError e) {
+        // A failing render or send costs this delivery only, never the engine thread
+        logDeliveryFailure(trigger, delivery.notifier(), delivery.user().getId(), e);
+      }
+    }
+  }
+
+  /** An outbound (email or webhook) delivery to one recipient. */
+  private record Delivery(User user, ResolvedNotifier notifier) {}
+
+  // Runs in the trigger's scope: writes the UI notifications and returns the outbound deliveries
+  private List<Delivery> notifyInPlatform(
+      ResolvedNotificationTrigger trigger,
+      NotificationTriggerType notificationType,
+      List<String> recipientUserIds,
+      List<NotificationContent.Group> groups) {
+    List<Delivery> deliveries = new ArrayList<>();
     for (String userId : recipientUserIds) {
       Optional<User> user = userRepository.findById(userId);
       if (user.isEmpty()) {
         continue;
       }
       for (ResolvedNotifier notifier : trigger.notifiers()) {
+        if (notifier.type() != NotifierType.UI) {
+          deliveries.add(new Delivery(user.get(), notifier));
+          continue;
+        }
         try {
-          switch (notifier.type()) {
-            case UI -> handleUiNotification(trigger, notificationType, user.get(), groups);
-            case EMAIL ->
-                handleEmailNotification(trigger, notificationType, user.get(), notifier, groups);
-            case WEBHOOK ->
-                handleWebhookNotification(trigger, notificationType, user.get(), notifier, groups);
-          }
+          handleUiNotification(trigger, notificationType, user.get(), groups);
         } catch (Exception e) {
-          log.error(
-              "Notification dispatch failed (trigger {}, notifier {} [{}], user {})",
-              trigger.id(),
-              notifier.id(),
-              notifier.type(),
-              userId,
-              e);
+          logDeliveryFailure(trigger, notifier, userId, e);
         }
       }
     }
+    return deliveries;
+  }
+
+  private void logDeliveryFailure(
+      ResolvedNotificationTrigger trigger, ResolvedNotifier notifier, String userId, Throwable e) {
+    log.error(
+        "Notification dispatch failed (trigger {}, notifier {} [{}], user {})",
+        trigger.id(),
+        notifier.id(),
+        notifier.type(),
+        userId,
+        e);
   }
 
   // -- UI --
@@ -366,7 +417,10 @@ public class NotificationDispatchService {
     String bodyTemplate = stringConfig(notifier, "template").orElseGet(this::defaultEmailTemplate);
     String subject = TemplateHelper.buildContentWithDataMap(subjectTemplate, data);
     String body = TemplateHelper.buildContentWithDataMap(bodyTemplate, data);
-    mailingService.sendEmail(subject, body, List.of(user), trigger.tenantId());
+    // The send reads the tenant's email integration, so it runs in its own short scope
+    tenantTx.execute(
+        TxCtx.forTenant(trigger.tenantId()),
+        () -> mailingService.sendEmail(subject, body, List.of(user), trigger.tenantId()));
   }
 
   // The classpath template is static: read it once (racing threads would just read it twice)
