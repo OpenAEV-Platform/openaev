@@ -456,6 +456,34 @@ export interface ArticleUpdateInput {
   article_shares?: number;
 }
 
+export interface AsmCoverageRequestOutput {
+  asm_coverage_request_output_scenario?: ScenarioSimple;
+}
+
+export interface AsmFindingOutput {
+  /** @minLength 1 */
+  asm_finding_asset_id: string;
+  /** Id of the finding in the ASM source, e.g. a CVE id */
+  asm_finding_external_id?: string;
+  asm_finding_external_uri?: string;
+  /** The OpenAEV finding that validated it, null while not validated */
+  asm_finding_finding_id?: string;
+  /** @minLength 1 */
+  asm_finding_id: string;
+  /** @format date-time */
+  asm_finding_last_seen?: string;
+  asm_finding_severity: "INFO" | "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+  asm_finding_status: "VALIDATED" | "NOT_VALIDATED";
+  /** @minLength 1 */
+  asm_finding_title: string;
+  asm_finding_type?:
+    | "CVE"
+    | "SSL_CERTIFICATE"
+    | "EXPOSED_SERVICE"
+    | "MISCONFIGURATION"
+    | "INFORMATION_DISCLOSURE";
+}
+
 export interface Asset {
   ai_target_configuration?: Record<string, any>;
   ai_target_endpoint?: string;
@@ -475,6 +503,7 @@ export interface Asset {
     | "XTM_ONE";
   ai_target_system_prompt?: string;
   ai_target_token?: string;
+  asset_asm_findings?: string[];
   asset_category?:
     | "HOST"
     | "CONTAINER_WORKLOAD"
@@ -4505,6 +4534,7 @@ export interface Endpoint {
   ai_target_system_prompt?: string;
   ai_target_token?: string;
   asset_agents?: Agent[];
+  asset_asm_findings?: string[];
   asset_category?:
     | "HOST"
     | "CONTAINER_WORKLOAD"
@@ -9900,6 +9930,25 @@ export interface OutputParserSimple {
   output_parser_type: "REGEX";
 }
 
+export interface PageAsmFindingOutput {
+  content?: AsmFindingOutput[];
+  empty?: boolean;
+  first?: boolean;
+  last?: boolean;
+  /** @format int32 */
+  number?: number;
+  /** @format int32 */
+  numberOfElements?: number;
+  pageable?: PageableObject;
+  /** @format int32 */
+  size?: number;
+  sort?: SortObject;
+  /** @format int64 */
+  totalElements?: number;
+  /** @format int32 */
+  totalPages?: number;
+}
+
 export interface PageAsset {
   content?: Asset[];
   empty?: boolean;
@@ -13268,6 +13317,7 @@ export interface SecurityPlatform {
     | "XTM_ONE";
   ai_target_system_prompt?: string;
   ai_target_token?: string;
+  asset_asm_findings?: string[];
   asset_category?:
     | "HOST"
     | "CONTAINER_WORKLOAD"

@@ -1,11 +1,13 @@
-import { Chip } from '@filigran/design-system';
-import { DevicesOtherOutlined, TrackChangesOutlined } from '@mui/icons-material';
+import { Button, Chip } from '@filigran/design-system';
+import { DevicesOtherOutlined, GppGoodOutlined, TrackChangesOutlined } from '@mui/icons-material';
 import { Alert, AlertTitle, Box, Typography } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { Binoculars, SelectGroup } from 'mdi-material-ui';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 
+import { type AsmCoverageResult, coverAsmFindingsOnAsset } from '../../../../actions/asm/asm-coverage-actions';
+import { searchAsmFindingsOnAsset } from '../../../../actions/asm/asm-finding-actions';
 import { fetchAssetOverview, searchInjectsForAsset } from '../../../../actions/assets/endpoint-actions';
 import { searchFindingsOnEndpoint } from '../../../../actions/findings/finding-actions';
 import { type UserHelper } from '../../../../actions/helper';
@@ -46,6 +48,7 @@ import FindingList from '../../findings/FindingList';
 import EntityGraph from '../../graph/EntityGraph';
 import ExploreInGraphButton from '../../graph/ExploreInGraphButton';
 import EntityReportsPanel from '../../reporting/EntityReportsPanel';
+import AsmFindingList from '../asm/AsmFindingList';
 import { humanizeEnum } from '../asset-categories';
 import AssetCategoryIcon from '../AssetCategoryIcon';
 import AssetPopover, { type AssetPopoverProps } from '../endpoints/AssetPopover';
@@ -101,6 +104,21 @@ const AssetDetail = () => {
     loadAsset();
   }, [loadAsset]);
 
+  // The coverage creates a scenario: same capability as the scenario creation (Scenarios.tsx).
+  const canCoverAsmFindings = ability.can(ACTIONS.MANAGE, SUBJECTS.ASSESSMENT);
+  const [covering, setCovering] = useState(false);
+  const handleCoverAsmFindings = () => {
+    setCovering(true);
+    dispatch(coverAsmFindingsOnAsset(id))
+      .then((response: AsmCoverageResult) => {
+        const scenarioId = response.result?.asm_coverage_request_output_scenario;
+        if (scenarioId) {
+          navigate(`/admin/scenarios/${scenarioId}`);
+        }
+      })
+      .finally(() => setCovering(false));
+  };
+
   const markingEnabled = isFeatureEnabled('MARKING');
 
   // Resolve the linked person (identity assets) to a readable name.
@@ -131,6 +149,10 @@ const AssetDetail = () => {
   // below, plus the expectation posture aggregated by the dashboard engine.
   const findingsTotal = useSearchTotal(useCallback(
     (input: SearchPaginationInput) => searchFindingsOnEndpoint(id, input),
+    [id],
+  ));
+  const asmFindingsTotal = useSearchTotal(useCallback(
+    (input: SearchPaginationInput) => searchAsmFindingsOnAsset(id, input),
     [id],
   ));
   const injectsTotal = useSearchTotal(fetchInjectsPlayed);
@@ -209,6 +231,18 @@ const AssetDetail = () => {
         title={asset.asset_name}
         action={(
           <>
+            {/* Creates a scenario covering the asset's ASM findings, then opens it. */}
+            {canCoverAsmFindings && (
+              <Button
+                type="button"
+                priority="primary"
+                startIcon={<GppGoodOutlined fontSize="small" />}
+                disabled={covering || !asmFindingsTotal}
+                onClick={handleCoverAsmFindings}
+              >
+                {t('Validate ASM findings')}
+              </Button>
+            )}
             {/* The single XTM One emblem comes first, leftmost, before the page's own actions; its
                 surface lists XTM One, OpenCTI and OpenCRQ. An asset imported from one of them is
                 found from its source link first (rule 5); OpenCRQ keys its supporting assets by
@@ -459,6 +493,11 @@ const AssetDetail = () => {
               <AgentList agents={asset.asset_agents} />
             </SectionBlock>
           )}
+
+          {/* Step 2/6 mock: findings reported by Attack Surface Management sources for this asset. */}
+          <SectionBlock title={t('ASM findings')}>
+            <AsmFindingList assetId={id} />
+          </SectionBlock>
 
           <SectionBlock title={t('Findings')}>
             <FindingList

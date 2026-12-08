@@ -498,6 +498,7 @@ public class SecurityCoverageInjectService {
               scenario,
               missingVulns,
               requiredAssetGroupMap,
+              List.of(),
               TARGET_NUMBER_OF_INJECTS,
               contractForPlaceholder));
     }

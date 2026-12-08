@@ -1,14 +1,16 @@
 package io.openaev.output_processor;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import io.openaev.database.model.ContractOutputField;
-import io.openaev.database.model.ContractOutputTechnicalType;
-import io.openaev.database.model.ContractOutputType;
+import io.openaev.asm.AsmFindingService;
+import io.openaev.database.model.*;
+import io.openaev.database.repository.AsmFindingRepository;
 import io.openaev.rest.finding.FindingService;
+import io.openaev.rest.inject.service.ContractOutputContext;
 import io.openaev.rest.inject.service.ExecutionProcessingContext;
 import io.openaev.service.InjectExpectationService;
 import java.util.List;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 @Component
 public class CVEOutputProcessor extends FindingCapableOutputProcessor {
@@ -21,9 +23,14 @@ public class CVEOutputProcessor extends FindingCapableOutputProcessor {
   public static final String SEVERITY = "severity";
 
   private final InjectExpectationService injectExpectationService;
+  private final AsmFindingService asmFindingService;
+  private final AsmFindingRepository asmFindingRepository;
 
   public CVEOutputProcessor(
-      FindingService findingService, InjectExpectationService injectExpectationService) {
+      FindingService findingService,
+      InjectExpectationService injectExpectationService,
+      AsmFindingService asmFindingService,
+      AsmFindingRepository asmFindingRepository) {
     super(
         ContractOutputType.CVE,
         ContractOutputTechnicalType.Object,
@@ -34,6 +41,8 @@ public class CVEOutputProcessor extends FindingCapableOutputProcessor {
             new ContractOutputField(SEVERITY, ContractOutputTechnicalType.Text, true)),
         findingService);
     this.injectExpectationService = injectExpectationService;
+    this.asmFindingService = asmFindingService;
+    this.asmFindingRepository = asmFindingRepository;
   }
 
   @Override
@@ -52,5 +61,36 @@ public class CVEOutputProcessor extends FindingCapableOutputProcessor {
   @Override
   public String toFindingValue(JsonNode jsonNode) {
     return buildString(jsonNode, ID);
+  }
+
+  @Override
+  @Transactional
+  public void process(
+      ExecutionProcessingContext executionContext,
+      ContractOutputContext contractOutputContext,
+      JsonNode structuredOutputNode) {
+    List<Finding> findings =
+        findingService.generateFindings(
+            executionContext,
+            contractOutputContext,
+            structuredOutputNode,
+            this::validate,
+            this::toFindingValue,
+            this::toFindingLocations);
+
+    for (Finding finding : findings) {
+      FindingLocation findingLocation = finding.getLocation();
+      if (findingLocation.getAsset() != null) {
+        Asset asset = findingLocation.getAsset();
+        List<AsmFinding> asmFindings = asset.getAsmFindings();
+        for (AsmFinding asmFinding : asmFindings) {
+          if (asmFinding.getExternalId().equals(finding.getValue())) {
+            asmFinding.setFinding(finding);
+          }
+        }
+        asmFindingRepository.saveAll(asmFindings);
+      }
+    }
+    afterFindings(executionContext, structuredOutputNode);
   }
 }
