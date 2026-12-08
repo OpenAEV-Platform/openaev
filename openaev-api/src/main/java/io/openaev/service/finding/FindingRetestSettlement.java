@@ -25,10 +25,10 @@ import org.springframework.stereotype.Component;
  * <p><b>Re-tests.</b> A re-test that detected the finding again already set it {@link
  * FindingStatus#OPEN} with the re-test inject as its run, through the recording path ({@link
  * FindingRetestService#markDetected}). A re-test that did not detect it sets {@link
- * FindingStatus#NOT_REPRODUCED} with the re-test inject as its run only when it observed every
- * asset of the finding ({@link ScanEvidence}): a target that gave no answer, or a re-test that
- * ended in error, proves nothing and the status is kept. In every case the pending re-test is
- * cleared and the re-test date stamped.
+ * FindingStatus#NOT_REPRODUCED} with the re-test inject as its run only when it observed the
+ * finding's asset ({@link ScanEvidence}): a target that gave no answer, or a re-test that ended in
+ * error, proves nothing and the status is kept. In every case the pending re-test is cleared and
+ * the re-test date stamped.
  *
  * <p><b>Recurring scans.</b> A regular run of a port scan (not a re-test) also settles the {@link
  * FindingStatus#OPEN} port findings of the same scan (same injector contract and content) on the
@@ -93,7 +93,7 @@ public class FindingRetestSettlement {
     }
     if (!conclusive) {
       log.info(
-          "Re-test {} of finding {} is inconclusive: an asset of the finding was not observed,"
+          "Re-test {} of finding {} is inconclusive: its asset was not observed,"
               + " status {} kept",
           retestInjectId,
           finding.getId(),
@@ -135,7 +135,7 @@ public class FindingRetestSettlement {
   /**
    * An open finding the given regular run disproves: produced by the same scan (same contract and
    * content, so the same ports in scope), not detected by this run, not under a pending re-test,
-   * and every asset of it observed by this run.
+   * and its asset observed by this run.
    */
   static boolean notSeenByRescan(Finding finding, Inject run, ScanEvidence evidence) {
     if (finding.getStatus() != FindingStatus.OPEN
