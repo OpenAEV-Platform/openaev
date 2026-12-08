@@ -200,16 +200,21 @@ public class InjectStatusService {
     injectStatus.getInject().setUpdatedAt(Instant.now());
     deleteInjectAuthorisationIfExecutionEnded(injectStatus);
     logInjectStatusTransition(injectStatus.getInject(), previousStatus, finalStatus, agent);
-    settleFindingRetests(injectStatus.getInject(), finalStatus);
+    settleFindings(injectStatus, finalStatus);
   }
 
-  /** Settles the findings this inject was re-testing, in the transaction that finalized it. */
-  private void settleFindingRetests(Inject inject, ExecutionStatus finalStatus) {
+  /**
+   * Settles the findings on the evidence of this inject, in the transaction that finalized it: the
+   * findings it was re-testing, or the open port findings of the same scan it observed and did not
+   * see again. Read per asset from its traces, never from its final status alone.
+   */
+  private void settleFindings(InjectStatus injectStatus, ExecutionStatus finalStatus) {
+    Inject inject = injectStatus.getInject();
     if (inject == null || inject.getId() == null || inject.getTenant() == null) {
       return;
     }
-    findingRetestSettlement.settleRetestsOf(
-        inject.getId(), inject.getTenant().getId(), finalStatus);
+    findingRetestSettlement.settleFindingsOf(
+        inject, inject.getTenant().getId(), finalStatus, injectStatus.getTraces());
   }
 
   /**
@@ -474,34 +479,6 @@ public class InjectStatusService {
     publishInjectStatusUpdate(inject);
     logInjectStatusTransition(inject, previousStatus, ExecutionStatus.ERROR, null);
     return saved;
-  }
-
-  /**
-   * Fails the PENDING injects of an external injector acknowledged before its process restarted at
-   * {@code startedAt}: the previous process died with them, nothing else would complete them.
-   */
-  public void failInjectsLostByRestart(@NotNull Injector injector, @NotNull Instant startedAt) {
-    List<InjectStatus> lost =
-        injectStatusRepository.findPendingByInjectorSentBefore(
-            injector.getId(), injector.getTenantId(), startedAt);
-    String message = injectorRestartMessage(injector, startedAt);
-    for (InjectStatus status : lost) {
-      Inject inject = status.getInject();
-      failInjectStatus(inject, message);
-      log.warn(
-          "Inject {} failed: injector {} restarted at {} while executing it",
-          inject.getId(),
-          injector.getId(),
-          startedAt);
-    }
-  }
-
-  static String injectorRestartMessage(Injector injector, Instant startedAt) {
-    return "The injector "
-        + injector.getName()
-        + " restarted at "
-        + startedAt
-        + " while executing this inject: the execution was lost. Relaunch the inject.";
   }
 
   @Transactional(propagation = Propagation.MANDATORY)

@@ -10,6 +10,7 @@ import io.openaev.database.audit.AuditLoggedService;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.AttackPatternRepository;
 import io.openaev.database.repository.ConnectorInstanceConfigurationRepository;
+import io.openaev.database.repository.InjectStatusRepository;
 import io.openaev.database.repository.InjectorContractRepository;
 import io.openaev.database.repository.InjectorRepository;
 import io.openaev.healthcheck.enums.ExternalServiceDependency;
@@ -90,6 +91,8 @@ public class InjectorService extends AbstractConnectorService<Injector, Injector
 
   private final ChainingStepCleanupService chainingStepCleanupService;
 
+  private final InjectStatusRepository injectStatusRepository;
+
   private final InjectStatusService injectStatusService;
 
   @Autowired
@@ -110,6 +113,7 @@ public class InjectorService extends AbstractConnectorService<Injector, Injector
       EntityManager entityManager,
       InjectIndexCleanupService injectIndexCleanupService,
       ChainingStepCleanupService chainingStepCleanupService,
+      InjectStatusRepository injectStatusRepository,
       @Lazy InjectStatusService injectStatusService) {
     super(
         ConnectorType.INJECTOR,
@@ -129,6 +133,7 @@ public class InjectorService extends AbstractConnectorService<Injector, Injector
     this.entityManager = entityManager;
     this.injectIndexCleanupService = injectIndexCleanupService;
     this.chainingStepCleanupService = chainingStepCleanupService;
+    this.injectStatusRepository = injectStatusRepository;
     this.injectStatusService = injectStatusService;
   }
 
@@ -391,7 +396,26 @@ public class InjectorService extends AbstractConnectorService<Injector, Injector
       // First start time seen: nothing to compare with, the injects in flight may be its own.
       return;
     }
-    injectStatusService.failInjectsLostByRestart(injector, startedAt);
+    List<InjectStatus> lost =
+        injectStatusRepository.findPendingByInjectorSentBefore(
+            injector.getId(), injector.getTenantId(), startedAt);
+    for (InjectStatus status : lost) {
+      Inject inject = status.getInject();
+      injectStatusService.failInjectStatus(inject, injectorRestartMessage(injector, startedAt));
+      log.warn(
+          "Inject {} failed: injector {} restarted at {} while executing it",
+          inject.getId(),
+          injector.getId(),
+          startedAt);
+    }
+  }
+
+  static String injectorRestartMessage(Injector injector, Instant startedAt) {
+    return "The injector "
+        + injector.getName()
+        + " restarted at "
+        + startedAt
+        + " while executing this inject: the execution was lost. Relaunch the inject.";
   }
 
   private static boolean isContractSyncUpToDate(Injector injector, String fingerprint) {
