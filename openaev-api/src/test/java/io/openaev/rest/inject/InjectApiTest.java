@@ -220,6 +220,51 @@ class InjectApiTest extends IntegrationTest {
 
   @Nested
   @Transactional
+  @DisplayName("Host name match for an inject")
+  class InjectHostnameMatchTest {
+
+    @Test
+    @WithMockUser(isAdmin = true)
+    @DisplayName("given a scanned host name, should answer the unmarked asset of that host name")
+    void given_scannedHostname_should_answerTheMatchingAsset() throws Exception {
+      // -- PREPARE --
+      Endpoint endpoint = EndpointFixture.createEndpoint("Hostname match endpoint");
+      endpoint.setHostname("hostname-match-10361.test");
+      Endpoint savedEndpoint = endpointRepository.save(endpoint);
+      Inject inject =
+          injectComposer
+              .forInject(InjectFixture.getDefaultInject())
+              .withExercise(exerciseComposer.forExercise(EXERCISE))
+              .persist()
+              .get();
+      InjectHostnameMatchInput input = new InjectHostnameMatchInput();
+      input.setHostnames(List.of(" Hostname-Match-10361.test ", "unknown-10361.test"));
+      entityManager.flush();
+      entityManager.clear();
+
+      // -- EXECUTE --
+      String response =
+          mvc.perform(
+                  post(INJECT_URI + "/" + inject.getId() + "/assets/hostname-match")
+                      .content(asJsonString(input))
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .accept(MediaType.APPLICATION_JSON)
+                      .with(csrf()))
+              .andExpect(status().is2xxSuccessful())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // -- ASSERT --
+      List<String> assetIds = JsonPath.read(response, "$[*].asset_id");
+      assertEquals(List.of(savedEndpoint.getId()), assetIds);
+      assertEquals("hostname-match-10361.test", JsonPath.read(response, "$[0].hostname"));
+      assertEquals("Hostname match endpoint", JsonPath.read(response, "$[0].asset_name"));
+    }
+  }
+
+  @Nested
+  @Transactional
   @DisplayName("Inject lifecycle cleanup")
   class InjectLifecycleCleanupTest {
 

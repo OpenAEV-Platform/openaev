@@ -15,8 +15,8 @@ import { useHelper } from '../../../../store';
 import { type Exercise as ExerciseType, type SimulationDetails } from '../../../../utils/api-types';
 import { useAppDispatch } from '../../../../utils/hooks';
 import useDataLoader from '../../../../utils/hooks/useDataLoader';
-import useExplorationGraph from '../../../../utils/hooks/useExplorationGraph';
-import { INHERITED_CONTEXT } from '../../../../utils/permissions/types';
+import { useAbility } from '../../../../utils/permissions/permissionsContext';
+import { ACTIONS, INHERITED_CONTEXT, SUBJECTS } from '../../../../utils/permissions/types';
 import useSimulationPermissions from '../../../../utils/permissions/useSimulationPermissions';
 import { AutonomousContext } from '../../autonomous/AutonomousContext';
 import AutonomousOverview from '../../autonomous/AutonomousOverview';
@@ -59,8 +59,10 @@ const IndexComponent: FunctionComponent<{
 }> = ({ exercise, autonomousRun, onAutonomousRunUpdate }) => {
   const location = useLocation();
   const permissions = useSimulationPermissions(exercise.exercise_id, exercise);
+  const ability = useAbility();
+  // The Graph tab reads the graph routes, which need READ on assets (ACCESS_ASSETS).
+  const canAccessAssets = ability.can(ACTIONS.ACCESS, SUBJECTS.ASSETS);
   const isAutonomous = !!autonomousRun;
-  const graphEnabled = useExplorationGraph();
   // Lifted so the overview shares the cockpit's stream instead of starting a second
   // full-from-cursor-0 poll of the same endpoint (#7472).
   const cockpitActive = isAutonomousRunActive(autonomousRun);
@@ -154,7 +156,7 @@ const IndexComponent: FunctionComponent<{
                   {/* Simulation-scoped custom dashboard, surfaced as the Statistics tab. */}
                   <Route path="statistics" element={errorWrapper(SimulationStatistics)()} />
                   {/* The simulation's graph: its injects, their targets and the run's results. */}
-                  {graphEnabled && <Route path="graph" element={<EntityGraph type="SIMULATION" entityId={exercise.exercise_id} variant="embedded" />} />}
+                  {canAccessAssets && <Route path="graph" element={<EntityGraph type="SIMULATION" entityId={exercise.exercise_id} variant="embedded" />} />}
                   {/* Statistics replaced the hero dashboard quick action and the old
                     Analysis tab; keep redirects for old links. */}
                   <Route path="dashboard" element={<Navigate to={`/admin/simulations/${exercise.exercise_id}/statistics`} replace />} />

@@ -137,6 +137,7 @@ public class AtomicTestingService {
         injectorContractService
             .injectorContractByIdInTenant(input.getInjectorContract(), injectTenantId)
             .orElseThrow(ElementNotFoundException::new);
+    throwIfNotForAtomicTesting(injectorContract);
     ObjectNode finalContent = input.getContent();
     // Set expectations
     if (isCreate) {
@@ -273,8 +274,19 @@ public class AtomicTestingService {
   }
 
   public InjectResultOverviewOutput launch(TxCtx ctx, String id) {
-    throwIfMandatoryFieldsMissing(findInject(ctx, id));
+    throwIfNotRunnable(findInject(ctx, id));
     return injectService.launch(id);
+  }
+
+  private void throwIfNotRunnable(Inject inject) {
+    inject.getInjectorContract().ifPresent(AtomicTestingService::throwIfNotForAtomicTesting);
+    throwIfMandatoryFieldsMissing(inject);
+  }
+
+  private static void throwIfNotForAtomicTesting(InjectorContract injectorContract) {
+    if (!injectorContract.getAtomicTestingEffective()) {
+      throw new BadRequestException("This injector contract cannot be used for an atomic testing");
+    }
   }
 
   /**
@@ -317,7 +329,7 @@ public class AtomicTestingService {
    */
   public void throwIfNotLaunchable(TxCtx ctx, String id) {
     Inject inject = findInject(ctx, id);
-    throwIfMandatoryFieldsMissing(inject);
+    throwIfNotRunnable(inject);
     injectService.throwIfInjectNotLaunchable(inject);
   }
 

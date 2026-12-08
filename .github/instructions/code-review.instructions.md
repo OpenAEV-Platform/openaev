@@ -73,7 +73,7 @@ writer of what the refactoring removes.
 
 > Agent: `docs-reviewer`
 
-Key checks: a user-facing change (new endpoint, UI page, injector, collector or executor; changed default, field or workflow; new configuration parameter or CLI flag, new or changed environment variable) updates `docs/` in the same PR or links a follow-up doc issue. Refactors with no visible effect, tests, CI and dependency bumps need none.
+Key checks: a user-facing change (UI page, injector, collector or executor; changed default, field or workflow; new configuration parameter or CLI flag, new or changed environment variable) updates `docs/` in the same PR or links a follow-up doc issue. Refactors with no visible effect, tests, CI and dependency bumps need none. Endpoints are documented by Swagger only, never in `docs/`.
 
 ## Review Style
 

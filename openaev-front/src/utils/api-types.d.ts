@@ -6565,6 +6565,11 @@ export interface FilterGroup {
   mode: "and" | "or";
 }
 
+export interface FindingFacetCountsOutput {
+  /** Number of findings per type label, the type filter left out */
+  types: Record<string, number>;
+}
+
 export interface FindingOccurrenceContext {
   /** @minLength 1 */
   context_id: string;
@@ -7746,6 +7751,24 @@ export interface InjectExportRequestInput {
 
 export interface InjectExportTarget {
   inject_id?: string;
+}
+
+export interface InjectHostnameMatchInput {
+  /**
+   * Host names to match, compared to the asset hostname case-insensitively
+   * @maxItems 1000
+   * @minItems 0
+   */
+  hostnames: string[];
+}
+
+export interface InjectHostnameMatchOutput {
+  /** Id of an asset whose hostname is exactly that name */
+  asset_id?: string;
+  /** Name of that asset */
+  asset_name?: string;
+  /** The host name asked, in lower case */
+  hostname?: string;
 }
 
 export interface InjectImporter {
@@ -11559,7 +11582,6 @@ export interface PlatformSettings {
     | "XTM_HUB_NEWS_FEED"
     | "LOGGING_EXPECTATION"
     | "CATALOG"
-    | "EXPLORATION_GRAPH"
     | "XTM_COUNTERPARTS"
   )[];
   /** True if the Tanium Executor is enabled */
@@ -11975,7 +11997,6 @@ export interface PublicPlatformSettings {
     | "XTM_HUB_NEWS_FEED"
     | "LOGGING_EXPECTATION"
     | "CATALOG"
-    | "EXPLORATION_GRAPH"
     | "XTM_COUNTERPARTS"
   )[];
   /** Map of the messages to display on the screen by their level (the level available are DEBUG, INFO, WARN, ERROR, FATAL) */
