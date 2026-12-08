@@ -1,5 +1,6 @@
 package io.openaev.service.endpoint_import;
 
+import static io.openaev.rest.asset.endpoint.form.EndpointExportImport.COLUMN_MARKING_DEFINITIONS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -229,6 +230,6 @@ class EndpointImportDeciderTest {
 
     // Assert
     assertEquals(ImportRowReason.INVALID_VALUE, of(decisions, 1).reason());
-    assertEquals(Map.of("column", "asset_marking_definitions"), of(decisions, 1).params());
+    assertEquals(Map.of("column", COLUMN_MARKING_DEFINITIONS), of(decisions, 1).params());
   }
 }

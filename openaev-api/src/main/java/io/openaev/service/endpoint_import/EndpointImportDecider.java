@@ -1,5 +1,6 @@
 package io.openaev.service.endpoint_import;
 
+import static io.openaev.rest.asset.endpoint.form.EndpointExportImport.COLUMN_MARKING_DEFINITIONS;
 import static io.openaev.service.marking_definition.MarkingDefinitionNormalizer.normalize;
 
 import io.openaev.service.endpoint_import.EndpointMarkingCells.ExtractedMarkings;
@@ -23,7 +24,6 @@ import java.util.Set;
  */
 final class EndpointImportDecider {
 
-  static final String MARKINGS_COLUMN = "asset_marking_definitions";
   static final String PARAM_COLUMN = "column";
   static final String PARAM_MARKING_TYPE = "marking_type";
   static final String PARAM_MARKING_DEFINITION = "marking_definition";
@@ -101,7 +101,9 @@ final class EndpointImportDecider {
     }
     if (markings.invalidEndpoints().contains(position)) {
       return new EndpointDecision(
-          position, ImportRowReason.INVALID_VALUE, Map.of(PARAM_COLUMN, MARKINGS_COLUMN));
+          position,
+          ImportRowReason.INVALID_VALUE,
+          Map.of(PARAM_COLUMN, COLUMN_MARKING_DEFINITIONS));
     }
     for (int index : markings.rowIndexesByEndpoint().getOrDefault(position, List.of())) {
       Optional<Refusal> refusal = refusals.get(index);

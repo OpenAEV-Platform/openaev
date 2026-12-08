@@ -260,8 +260,7 @@ public class MapperApi extends RestBehavior {
   @LogExecutionTime
   @Transactional(rollbackFor = Exception.class)
   public EndpointImportReport importEndpoints(
-      TxCtx ctx, @RequestParam CsvType csvType, @RequestPart("file") @NotNull MultipartFile file)
-      throws Exception {
+      TxCtx ctx, @RequestParam CsvType csvType, @RequestPart("file") @NotNull MultipartFile file) {
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     return endpointCsvImportService
         .importCsv(ctx, csvType, tenantId, userService.currentUser(), file)

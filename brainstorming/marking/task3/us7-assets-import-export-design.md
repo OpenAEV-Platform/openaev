@@ -88,18 +88,17 @@ A file that disagrees with itself (`TLP:AMBER` order 2 on one row, 3 on another)
 - If the dialog must also list created markings, that is one optional generic prop (e.g. a summary slot). Builder.
 
 ### 5.4 Placement and guards
-- **The existing route is reused (user's decision): `POST /api/mappers/import/csv?csvType=ENDPOINTS`** (legacy `MapperApi#importEndpoints`), rather than a new API in `io.openaev.api`. API clients keep one import route. `MapperApi` resolves the tenant (`writeScopeResolver.tenantForWrite(ctx, null)`) and calls `EndpointCsvImportService.importCsv` once. With `MARKING` on and `csvType=ENDPOINTS`, the service runs the import above and the route returns the report. Otherwise it hands over to the legacy `MapperService.importMappersCsv` and the response stays empty. The dispatch lives in the endpoint import service because that service already depends on `MapperService` (`buildEndpoint`), so the reverse call would be a constructor cycle.
+- **The existing route is reused (user's decision): `POST /api/mappers/import/csv?csvType=ENDPOINTS`** (legacy `MapperApi#importEndpoints`), rather than a new API in `io.openaev.api`. API clients keep one import route. `MapperApi` resolves the tenant (`writeScopeResolver.tenantForWrite(ctx, null)`) and calls `EndpointCsvImportService.importCsv` once. With `MARKING` on and `csvType=ENDPOINTS`, the service runs the import above and the route returns the report. With `MARKING` off, the same service imports the file with the same reader and the same row check, all-or-nothing: the first refused row, or a filled marking column, fails the file with a 400 before any write, and the response stays empty. The legacy `MapperService.importMappersCsv` is removed (review: one reader and one row check for both paths, so removing the flag deletes one branch). Any other `csvType` is refused with a 400.
 - Costs accepted: the route stays in the legacy package; its permission stays `@AccessControl(Action.WRITE, ResourceType.MAPPER)` (`MANAGE_TENANT_SETTINGS`, as today); a generic route returns an endpoint-specific report; behind the flag, API clients get a report body instead of an empty one.
 - `@Transactional(rollbackFor = Exception.class)`.
 - File validation: CSV extension only, **no 1 MB cap** (large migrations must pass; today's endpoint import has none) *(my call)*.
-- **A filled marking column on a path that cannot apply it is refused with a 400 and a clear message (user's decision).** This is the legacy import, which the route runs when `MARKING` is off. An empty or absent column behaves as today. Column 13 is new, so nothing existing breaks. `importEndpointsCsv` must read column 13 to detect it.
+- **A filled marking column on a path that cannot apply it is refused with a 400 and a clear message (user's decision).** This is the import the route runs when `MARKING` is off. An empty or absent column behaves as today. Column 13 is new, so nothing existing breaks.
 - An old file without column 13 imports with no markings, as today.
 
 ## 6. Left to the builder
 - How created markings appear in the response and the dialog.
 - How "would hold after auto-grant" is predicted for a new type (`TenantGroupService` auto-new-marking groups and the caller's groups).
 - Export cleanup: the `ctx` `TODO`, `findAllByIdInTenant` on the union of ids instead of `listAssignable`, and an ordered list instead of a `HashSet` for a stable file.
-- Fixing the wrong "export" message in the legacy import.
 - i18n keys in `en.json` (then the DeepL run by a human).
 
 ## 7. Calls made without asking (check these while reading)

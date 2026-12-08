@@ -14,7 +14,6 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.opencsv.CSVReaderBuilder;
 import io.openaev.IntegrationTest;
-import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.AttackPattern;
 import io.openaev.database.model.Domain;
@@ -41,7 +40,6 @@ import io.openaev.utils.pagination.SearchPaginationInput;
 import io.openaev.utilstest.RabbitMQTestListener;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.StringReader;
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -58,7 +56,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.jpa.domain.Specification;
-import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.TestExecutionListeners;
 
 @SpringBootTest
@@ -72,10 +69,8 @@ public class MapperServiceTest extends IntegrationTest {
   @Mock private InjectorContractRepository injectorContractRepository;
   @Mock private EndpointRepository endpointRepository;
   @Mock private ObjectMapper objectMapper;
-  @Mock private EndpointService endpointService;
   @Mock private MarkingDefinitionService markingDefinitionService;
   @Mock private PreviewFeatureService previewFeatureService;
-  @Mock private TenantWriteScopeResolver writeScopeResolver;
   @Mock private UserService userService;
   @Mock private TagService tagService;
 
@@ -89,10 +84,8 @@ public class MapperServiceTest extends IntegrationTest {
             importMapperRepository,
             injectorContractRepository,
             endpointRepository,
-            endpointService,
             markingDefinitionService,
             previewFeatureService,
-            writeScopeResolver,
             userService,
             tagService,
             objectMapper);
@@ -390,21 +383,6 @@ public class MapperServiceTest extends IntegrationTest {
                 TxCtx.forTenant("tenant-test"),
                 response));
     verifyNoInteractions(endpointRepository, injectorContractRepository);
-  }
-
-  @DisplayName("given_unsupportedTargetType_should_throwBadRequestException_whenImportMappersCsv")
-  @Test
-  void given_unsupportedTargetType_should_throwBadRequestException_whenImportMappersCsv() {
-    // Arrange
-    MockMultipartFile csvFile =
-        new MockMultipartFile(
-            "file", "mappers.csv", "text/csv", "header\nvalue".getBytes(StandardCharsets.UTF_8));
-
-    // Act / Assert
-    assertThrows(
-        BadRequestException.class,
-        () ->
-            mapperService.importMappersCsv(TxCtx.forTenant("tenant-test"), csvFile, CsvType.AGENT));
   }
 
   @DisplayName("given_mappersInput_should_appendImportedSuffix_whenImportMappers")

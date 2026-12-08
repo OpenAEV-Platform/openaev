@@ -1,6 +1,12 @@
 package io.openaev.service.endpoint_import;
 
-import static io.openaev.service.endpoint_import.EndpointImportDecider.MARKINGS_COLUMN;
+import static io.openaev.rest.asset.endpoint.form.EndpointExportImport.COLUMN_HOSTNAME;
+import static io.openaev.rest.asset.endpoint.form.EndpointExportImport.COLUMN_IPS;
+import static io.openaev.rest.asset.endpoint.form.EndpointExportImport.COLUMN_MAC_ADDRESSES;
+import static io.openaev.rest.asset.endpoint.form.EndpointExportImport.COLUMN_MARKING_DEFINITIONS;
+import static io.openaev.rest.asset.endpoint.form.EndpointExportImport.COLUMN_NAME;
+import static io.openaev.rest.asset.endpoint.form.EndpointExportImport.COLUMN_SUBCATEGORY;
+import static io.openaev.rest.asset.endpoint.form.EndpointExportImport.COLUMN_TAGS;
 import static io.openaev.service.endpoint_import.EndpointImportDecider.PARAM_COLUMN;
 import static io.openaev.service.marking_definition.MarkingDefinitionNormalizer.normalize;
 
@@ -83,14 +89,13 @@ public class EndpointCsvImportService {
 
   static final List<String> COLUMNS = columnsOf(EndpointExportImport.class);
   private static final List<String> FILE_EXTENSIONS = List.of("csv");
-  private static final String NAME_COLUMN = "asset_name";
-  private static final String HOSTNAME_COLUMN = "asset_hostname";
-  private static final String IPS_COLUMN = "asset_ips";
+  // Its column is left out of the export when markings are off.
+  private static final String MARKED_FILE_REFUSED =
+      "This file carries markings, which are disabled on this platform: remove the "
+          + COLUMN_MARKING_DEFINITIONS
+          + " column to import it";
   // The rule of Asset.hostname, checked before any write.
   private static final DomainValidator HOSTNAME_VALIDATOR = new DomainValidator();
-  private static final String MAC_ADDRESSES_COLUMN = "asset_mac_addresses";
-  private static final String TAGS_COLUMN = "asset_tags";
-  private static final String SUBCATEGORY_COLUMN = "asset_subcategory";
 
   private final MapperService mapperService;
   private final MarkingDefinitionService markingDefinitionService;
@@ -116,33 +121,56 @@ public class EndpointCsvImportService {
   // -- CREATE --
 
   /**
-   * Imports a CSV file of the given type. With the marking feature on, an endpoint file is imported
-   * with its markings and the report is returned; otherwise the legacy import runs, which refuses a
-   * file carrying markings, and nothing is returned.
+   * Imports an endpoint file. With the marking feature on, it is imported with its markings and the
+   * report is returned. Otherwise every row is checked before the first write: a bad row or a
+   * filled markings column refuses the whole file, and nothing is returned.
    *
-   * @throws BadRequestException when the file cannot be read or its type is not supported
+   * @throws BadRequestException when the file cannot be read, its type is not supported, or, with
+   *     the marking feature off, one of its rows is refused
    */
   public Optional<EndpointImportResult> importCsv(
       @NotNull TxCtx ctx,
       @NotNull CsvType csvType,
       @NotBlank String tenantId,
       @NotNull User caller,
-      @NotNull MultipartFile file)
-      throws Exception {
-    if (csvType != CsvType.ENDPOINTS
-        || !previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)) {
-      mapperService.importMappersCsv(ctx, file, csvType);
+      @NotNull MultipartFile file) {
+    if (csvType != CsvType.ENDPOINTS) {
+      throw new BadRequestException("CsvType type " + csvType + " for CSV import is not supported");
+    }
+    UploadedFileUtils.validateExtension(file, FILE_EXTENSIONS);
+    List<ParsedRow> rows = parseRows(readLines(file));
+    if (!previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)) {
+      importEndpointsWithoutMarkings(ctx, tenantId, rows);
       return Optional.empty();
     }
-    return Optional.of(importEndpoints(ctx, tenantId, caller, file));
+    return Optional.of(importEndpoints(ctx, tenantId, caller, rows));
+  }
+
+  private void importEndpointsWithoutMarkings(TxCtx ctx, String tenantId, List<ParsedRow> rows) {
+    for (ParsedRow row : rows) {
+      if (row.refusal() != null) {
+        throw new BadRequestException(refusalMessage(row.refusal()));
+      }
+      if (StringUtils.isNotBlank(row.values().get(COLUMN_MARKING_DEFINITIONS))) {
+        throw new BadRequestException(MARKED_FILE_REFUSED);
+      }
+    }
+    rows.forEach(row -> createEndpoint(ctx, tenantId, row, null));
+  }
+
+  private static String refusalMessage(EndpointDecision refusal) {
+    String column = refusal.params().get(PARAM_COLUMN);
+    return "Row "
+        + refusal.position()
+        + " cannot be imported: "
+        + refusal.reason().name().toLowerCase().replace('_', ' ')
+        + (column == null ? "" : " in " + column);
   }
 
   private EndpointImportResult importEndpoints(
-      TxCtx ctx, String tenantId, User caller, MultipartFile file) {
-    UploadedFileUtils.validateExtension(file, FILE_EXTENSIONS);
-    List<ParsedRow> rows = parseRows(readLines(file));
+      TxCtx ctx, String tenantId, User caller, List<ParsedRow> rows) {
     List<String> markingCells =
-        rows.stream().map(row -> row.values().get(MARKINGS_COLUMN)).toList();
+        rows.stream().map(row -> row.values().get(COLUMN_MARKING_DEFINITIONS)).toList();
 
     ExtractedMarkings markings = EndpointMarkingCells.extract(markingCells, objectMapper);
     RowImportResult preview =
@@ -209,7 +237,8 @@ public class EndpointCsvImportService {
   // A row the bean mapping, its JSON cells or its classification refuse is skipped, not the file.
   private List<ParsedRow> parseRows(List<String[]> lines) {
     ColumnPositionMappingStrategy<EndpointExportImport> strategy =
-        MapperService.createEndpointsMappingStrategy();
+        new ColumnPositionMappingStrategy<>();
+    strategy.setType(EndpointExportImport.class);
     List<ParsedRow> rows = new ArrayList<>();
     for (int i = 0; i < lines.size(); i++) {
       int position = i + 1;
@@ -245,28 +274,28 @@ public class EndpointCsvImportService {
       int position, Map<String, String> values, EndpointExportImport bean) {
     if (StringUtils.isBlank(bean.getName())) {
       return new EndpointDecision(
-          position, ImportRowReason.MISSING_FIELD, Map.of(PARAM_COLUMN, NAME_COLUMN));
+          position, ImportRowReason.MISSING_FIELD, Map.of(PARAM_COLUMN, COLUMN_NAME));
     }
     if (!HOSTNAME_VALIDATOR.isValid(bean.getHostname(), null)) {
-      return invalidValue(position, HOSTNAME_COLUMN);
+      return invalidValue(position, COLUMN_HOSTNAME);
     }
-    String[] ips = read(values.get(IPS_COLUMN), new TypeReference<String[]>() {});
+    String[] ips = read(values.get(COLUMN_IPS), new TypeReference<String[]>() {});
     if (hasNull(ips) || !Arrays.stream(EndpointMapper.setIps(ips)).allMatch(this::isIp)) {
-      return invalidValue(position, IPS_COLUMN);
+      return invalidValue(position, COLUMN_IPS);
     }
-    if (hasNull(read(values.get(MAC_ADDRESSES_COLUMN), new TypeReference<String[]>() {}))) {
-      return invalidValue(position, MAC_ADDRESSES_COLUMN);
+    if (hasNull(read(values.get(COLUMN_MAC_ADDRESSES), new TypeReference<String[]>() {}))) {
+      return invalidValue(position, COLUMN_MAC_ADDRESSES);
     }
     Set<TagExportImport> tags =
-        read(values.get(TAGS_COLUMN), new TypeReference<Set<TagExportImport>>() {});
+        read(values.get(COLUMN_TAGS), new TypeReference<Set<TagExportImport>>() {});
     if (tags == null
         || tags.stream().anyMatch(tag -> tag == null || StringUtils.isBlank(tag.getName()))) {
-      return invalidValue(position, TAGS_COLUMN);
+      return invalidValue(position, COLUMN_TAGS);
     }
     try {
       AssetCategorizationValidator.validate(bean.getCategory(), bean.getSubcategory());
     } catch (BadRequestException e) {
-      return invalidValue(position, SUBCATEGORY_COLUMN);
+      return invalidValue(position, COLUMN_SUBCATEGORY);
     }
     return null;
   }
@@ -310,12 +339,8 @@ public class EndpointCsvImportService {
 
   private ImportRights rightsOf(String tenantId, User caller) {
     boolean canCreateDefinitions =
-        permissionService.holdsInTenant(
-            tenantId,
-            caller,
-            user ->
-                permissionService.hasCapabilityPermission(
-                    user, ResourceType.MARKING_DEFINITION, Action.WRITE));
+        permissionService.holdsCapabilityInTenant(
+            tenantId, caller, ResourceType.MARKING_DEFINITION, Action.WRITE);
     return new ImportRights(
         canCreateDefinitions,
         assetMarkingsService.hasMarkingAssignmentCapability(tenantId, caller),

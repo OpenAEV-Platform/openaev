@@ -1,5 +1,19 @@
 package io.openaev.rest;
 
+import static io.openaev.rest.asset.endpoint.form.EndpointExportImport.COLUMN_ARCH;
+import static io.openaev.rest.asset.endpoint.form.EndpointExportImport.COLUMN_CATEGORY;
+import static io.openaev.rest.asset.endpoint.form.EndpointExportImport.COLUMN_DESCRIPTION;
+import static io.openaev.rest.asset.endpoint.form.EndpointExportImport.COLUMN_HOSTNAME;
+import static io.openaev.rest.asset.endpoint.form.EndpointExportImport.COLUMN_INTERNET_FACING;
+import static io.openaev.rest.asset.endpoint.form.EndpointExportImport.COLUMN_IPS;
+import static io.openaev.rest.asset.endpoint.form.EndpointExportImport.COLUMN_IS_EOL;
+import static io.openaev.rest.asset.endpoint.form.EndpointExportImport.COLUMN_MAC_ADDRESSES;
+import static io.openaev.rest.asset.endpoint.form.EndpointExportImport.COLUMN_MARKING_DEFINITIONS;
+import static io.openaev.rest.asset.endpoint.form.EndpointExportImport.COLUMN_NAME;
+import static io.openaev.rest.asset.endpoint.form.EndpointExportImport.COLUMN_PLATFORM;
+import static io.openaev.rest.asset.endpoint.form.EndpointExportImport.COLUMN_SUBCATEGORY;
+import static io.openaev.rest.asset.endpoint.form.EndpointExportImport.COLUMN_TAGS;
+import static io.openaev.rest.asset.endpoint.form.EndpointExportImport.COLUMN_URL;
 import static io.openaev.utils.fixtures.MarkingDefinitionFixture.createMarkingDefinition;
 import static io.openaev.utils.fixtures.MarkingDefinitionFixture.uniqueDefinition;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
@@ -403,15 +417,15 @@ class EndpointImportMarkingsApiTest extends IntegrationTest {
 
     static Stream<Arguments> badRows() {
       return Stream.of(
-          Arguments.of("asset_name", "", "MISSING_FIELD"),
-          Arguments.of("asset_tags", "[\"prod\"]", "INVALID_VALUE"),
-          Arguments.of("asset_tags", "[{\"tag_color\":\"#ffffff\"}]", "INVALID_VALUE"),
-          Arguments.of("asset_ips", "[\"1.1.1\"]", "INVALID_VALUE"),
-          Arguments.of("asset_ips", "not json", "INVALID_VALUE"),
-          Arguments.of("asset_ips", "[null]", "INVALID_VALUE"),
-          Arguments.of("asset_mac_addresses", "[null]", "INVALID_VALUE"),
-          Arguments.of("asset_hostname", "bad host", "INVALID_VALUE"),
-          Arguments.of("asset_subcategory", "WORKSTATION", "INVALID_VALUE"));
+          Arguments.of(COLUMN_NAME, "", "MISSING_FIELD"),
+          Arguments.of(COLUMN_TAGS, "[\"prod\"]", "INVALID_VALUE"),
+          Arguments.of(COLUMN_TAGS, "[{\"tag_color\":\"#ffffff\"}]", "INVALID_VALUE"),
+          Arguments.of(COLUMN_IPS, "[\"1.1.1\"]", "INVALID_VALUE"),
+          Arguments.of(COLUMN_IPS, "not json", "INVALID_VALUE"),
+          Arguments.of(COLUMN_IPS, "[null]", "INVALID_VALUE"),
+          Arguments.of(COLUMN_MAC_ADDRESSES, "[null]", "INVALID_VALUE"),
+          Arguments.of(COLUMN_HOSTNAME, "bad host", "INVALID_VALUE"),
+          Arguments.of(COLUMN_SUBCATEGORY, "WORKSTATION", "INVALID_VALUE"));
     }
 
     @ParameterizedTest(name = "{0} = {1}")
@@ -422,7 +436,7 @@ class EndpointImportMarkingsApiTest extends IntegrationTest {
       // Arrange
       String bad = endpointName();
       String good = endpointName();
-      Map<String, String> cells = new HashMap<>(Map.of("asset_name", bad));
+      Map<String, String> cells = new HashMap<>(Map.of(COLUMN_NAME, bad));
       cells.put(column, value);
 
       // Act
@@ -453,7 +467,7 @@ class EndpointImportMarkingsApiTest extends IntegrationTest {
       String name = endpointName();
 
       // Act
-      importCsv(rowOf(Map.of("asset_name", name, "asset_description", "'- Domain controller")))
+      importCsv(rowOf(Map.of(COLUMN_NAME, name, COLUMN_DESCRIPTION, "'- Domain controller")))
           .andExpect(status().isOk());
 
       // Assert
@@ -498,6 +512,27 @@ class EndpointImportMarkingsApiTest extends IntegrationTest {
       }
     }
 
+    @ParameterizedTest(name = "{0} = {1}")
+    @MethodSource("badRows")
+    @DisplayName("given the marking feature off and a bad row, should refuse the whole file")
+    void given_markingFlagOffAndBadCell_should_refuseFile(
+        String column, String value, String reason) throws Exception {
+      // Arrange
+      String good = endpointName();
+      Map<String, String> cells = new HashMap<>(Map.of(COLUMN_NAME, endpointName()));
+      cells.put(column, value);
+      String features = openAEVConfig.getEnabledDevFeatures();
+      setDevFeatures("");
+
+      try {
+        // Act / Assert
+        importCsv(row(good, ""), rowOf(cells)).andExpect(status().isBadRequest());
+        assertEquals(0, endpointsNamed(good));
+      } finally {
+        setDevFeatures(features);
+      }
+    }
+
     @Test
     @DisplayName("given the marking feature off and an unmarked file, should import it")
     void given_markingFlagOffAndUnmarkedFile_should_importIt() throws Exception {
@@ -508,7 +543,7 @@ class EndpointImportMarkingsApiTest extends IntegrationTest {
 
       try {
         // Act
-        importCsv(rowOf(Map.of("asset_name", name, "asset_hostname", "dc-01")))
+        importCsv(rowOf(Map.of(COLUMN_NAME, name, COLUMN_HOSTNAME, "dc-01")))
             .andExpect(status().isOk());
 
         // Assert
@@ -541,7 +576,7 @@ class EndpointImportMarkingsApiTest extends IntegrationTest {
           column -> {
             header.add(column.asText());
             String value = values.path(column.asText()).asText("");
-            if ("asset_marking_definitions".equals(column.asText())) {
+            if (COLUMN_MARKING_DEFINITIONS.equals(column.asText())) {
               value = cellOf(held);
             }
             cells.add("\"" + value.replace("\"", "\"\"") + "\"");
@@ -586,26 +621,26 @@ class EndpointImportMarkingsApiTest extends IntegrationTest {
   }
 
   private static String row(String name, String markingCell) {
-    return rowOf(Map.of("asset_name", name, "asset_marking_definitions", markingCell));
+    return rowOf(Map.of(COLUMN_NAME, name, COLUMN_MARKING_DEFINITIONS, markingCell));
   }
 
   // A valid endpoint row, with the given cells in place of the defaults.
   private static String rowOf(Map<String, String> cells) {
     Map<String, String> row = new LinkedHashMap<>();
-    row.put("asset_name", "");
-    row.put("asset_description", "desc");
-    row.put("asset_hostname", "host");
-    row.put("asset_ips", "[\"1.1.1.1\"]");
-    row.put("endpoint_platform", "Windows");
-    row.put("endpoint_arch", "x86_64");
-    row.put("asset_mac_addresses", "[]");
-    row.put("asset_tags", "[]");
-    row.put("endpoint_is_eol", "false");
-    row.put("asset_category", "");
-    row.put("asset_subcategory", "");
-    row.put("asset_url", "");
-    row.put("asset_internet_facing", "");
-    row.put("asset_marking_definitions", "");
+    row.put(COLUMN_NAME, "");
+    row.put(COLUMN_DESCRIPTION, "desc");
+    row.put(COLUMN_HOSTNAME, "host");
+    row.put(COLUMN_IPS, "[\"1.1.1.1\"]");
+    row.put(COLUMN_PLATFORM, "Windows");
+    row.put(COLUMN_ARCH, "x86_64");
+    row.put(COLUMN_MAC_ADDRESSES, "[]");
+    row.put(COLUMN_TAGS, "[]");
+    row.put(COLUMN_IS_EOL, "false");
+    row.put(COLUMN_CATEGORY, "");
+    row.put(COLUMN_SUBCATEGORY, "");
+    row.put(COLUMN_URL, "");
+    row.put(COLUMN_INTERNET_FACING, "");
+    row.put(COLUMN_MARKING_DEFINITIONS, "");
     row.putAll(cells);
     return row.values().stream()
         .map(value -> "\"" + value.replace("\"", "\"\"") + "\"")

@@ -122,12 +122,8 @@ public class AssetMarkingsService {
   /** {@code MANAGE_MARKING_ASSIGNMENT}, read as granted in {@code tenantId}. */
   public boolean hasMarkingAssignmentCapability(
       @NotBlank final String tenantId, @NotNull final User user) {
-    return permissionService.holdsInTenant(
-        tenantId,
-        user,
-        caller ->
-            permissionService.hasCapabilityPermission(
-                caller, ResourceType.MARKING_ASSIGNMENT, Action.WRITE));
+    return permissionService.holdsCapabilityInTenant(
+        tenantId, user, ResourceType.MARKING_ASSIGNMENT, Action.WRITE);
   }
 
   /**
