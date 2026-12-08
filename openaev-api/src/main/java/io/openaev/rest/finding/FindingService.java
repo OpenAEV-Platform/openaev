@@ -59,6 +59,7 @@ public class FindingService {
   private final FindingRepository findingRepository;
   private final FindingRecordingService findingRecordingService;
   private final FindingAssetGroupFilterResolver assetGroupFilterResolver;
+  private final FindingTeamFilterResolver teamFilterResolver;
 
   // -- CRUD --
 
@@ -88,8 +89,9 @@ public class FindingService {
       @NotNull final Specification<Finding> scope,
       @NotNull final SearchPaginationInput searchPaginationInput) {
     SearchPaginationInput input =
-        this.assetGroupFilterResolver.resolve(
-            translateFields(searchPaginationInput, RENAMED_FILTER_KEYS));
+        this.teamFilterResolver.resolve(
+            this.assetGroupFilterResolver.resolve(
+                translateFields(searchPaginationInput, RENAMED_FILTER_KEYS)));
     return buildPaginationJPA(
         (specification, pageable) ->
             this.findingRepository.findAll(

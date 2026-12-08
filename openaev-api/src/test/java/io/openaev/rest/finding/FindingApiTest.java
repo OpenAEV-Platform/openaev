@@ -83,6 +83,8 @@ class FindingApiTest extends IntegrationTest {
   @Autowired private ExerciseComposer simulationComposer;
   @Autowired private AgentComposer agentComposer;
   @Autowired private TagComposer tagComposer;
+  @Autowired private TeamComposer teamComposer;
+  @Autowired private UserComposer userComposer;
   @Autowired private InjectorFixture injectorFixture;
   @Autowired private FindingRepository findingRepository;
   @Autowired private FindingMapper findingMapper;
@@ -134,6 +136,8 @@ class FindingApiTest extends IntegrationTest {
     simulationComposer.reset();
     injectComposer.reset();
     tagComposer.reset();
+    teamComposer.reset();
+    userComposer.reset();
     agentComposer.reset();
     findingComposer.reset();
     endpointComposer.reset();
@@ -1261,6 +1265,82 @@ class FindingApiTest extends IntegrationTest {
       performCallbackRequest(FINDING_URI + "/search", input)
           .andExpect(jsonPath("$.totalElements").value(1))
           .andExpect(jsonPath("$.content.[0].finding_id").value(onSavedEndpoint.getId()));
+    }
+
+    // Alice is in teams A and B, Bob in A only, Dave in C only; each has one finding
+    @ParameterizedTest(name = "{0} {1} {2} -> {3}")
+    @CsvSource({
+      "eq, or, A, Alice;Bob",
+      "contains, or, A, Alice;Bob",
+      "eq, and, A;B, Alice",
+      "eq, and, A;C, ''",
+      "not_eq, and, A, Dave",
+      "not_contains, or, A, Dave",
+    })
+    @DisplayName("A teams filter keeps its meaning for a player in several teams")
+    void given_teamsFilterOnMultiTeamPlayer_should_matchByMembership(
+        Filters.FilterOperator operator,
+        Filters.FilterMode mode,
+        String teamNames,
+        String expectedUsers)
+        throws Exception {
+      // Arrange
+      Map<String, UserComposer.Composer> users = new HashMap<>();
+      for (String name : List.of("Alice", "Bob", "Dave")) {
+        users.put(name, userComposer.forUser(UserFixture.getUserWithDefaultEmail()));
+      }
+      Map<String, Team> teams = new HashMap<>();
+      teams.put("A", persistTeamOf(users.get("Alice"), users.get("Bob")));
+      teams.put("B", persistTeamOf(users.get("Alice")));
+      teams.put("C", persistTeamOf(users.get("Dave")));
+      Map<String, String> findingIdByUser = new HashMap<>();
+      users.forEach(
+          (name, user) ->
+              findingIdByUser.put(
+                  name,
+                  findingComposer
+                      .forFinding(createDefaultTextFindingWithRandomValue())
+                      .withUser(user)
+                      .withInject(injectWrapper)
+                      .persist()
+                      .get()
+                      .getId()));
+      List<String> teamIds =
+          Arrays.stream(teamNames.split(";")).map(name -> teams.get(name).getId()).toList();
+      Filters.Filter filter =
+          Filters.Filter.builder()
+              .key("finding_teams")
+              .mode(mode)
+              .operator(operator)
+              .values(teamIds)
+              .build();
+      SearchPaginationInput input = new SearchPaginationInput();
+      input.setFilterGroup(new Filters.FilterGroup(Filters.FilterMode.and, List.of(filter)));
+      entityManager.flush();
+      entityManager.clear();
+
+      // Act: on the inject of the test, so a not_eq does not reach the findings of other tests
+      String response =
+          performCallbackRequest(
+                  FINDING_URI + "/injects/" + injectWrapper.get().getId() + "/search", input)
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // Assert
+      List<String> expectedIds =
+          Arrays.stream(expectedUsers.split(";"))
+              .filter(name -> !name.isBlank())
+              .map(findingIdByUser::get)
+              .toList();
+      List<String> ids = JsonPath.read(response, "$.content[*].finding_id");
+      assertThat(ids).containsExactlyInAnyOrderElementsOf(expectedIds);
+    }
+
+    private Team persistTeamOf(UserComposer.Composer... members) {
+      TeamComposer.Composer team = teamComposer.forTeam(TeamFixture.createTeamWithName(null));
+      Arrays.stream(members).forEach(team::withUser);
+      return team.persist().get();
     }
 
     private SearchPaginationInput assetGroupsInput(

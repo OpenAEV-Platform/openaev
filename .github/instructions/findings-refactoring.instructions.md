@@ -41,8 +41,10 @@ propose an alternative, or reopen one of its decisions, in code, in a pull reque
 comment. The decisions below are settled:
 
 - the identity is Type + normalized Value + Location, per tenant; the inject is not part of it;
-- a location is one asset or one user (phishing), never a team or an asset group; team-only findings were attached
-  to each user of the team;
+- a location is one asset or one user (phishing), never a team or an asset group;
+- a team-only finding (linked to teams, with no asset nor user) could exist before this refactor, and no longer can.
+  The conversion put the existing ones on the `unknown` location, not on each user of the team: the users of the team
+  at the migration are not necessarily those at the detection;
 - no legacy model is kept in parallel and no feature flag exists for this refactor: every reader moves to the new
   model, and existing dashboards and API read it directly;
 - deleting an inject sets the inject of its occurrences to null: neither the occurrence nor the finding is deleted;
