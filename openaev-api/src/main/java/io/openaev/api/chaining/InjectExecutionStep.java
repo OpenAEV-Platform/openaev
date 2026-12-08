@@ -610,13 +610,10 @@ public class InjectExecutionStep implements ActionStep {
    * @param markingIds the new marking, strictly less restrictive than the step's
    */
   public void replaceMarking(Step step, List<String> markingIds) {
+    // Not caught: a failure must leave the step data unchanged, so the replacement is retried.
     step.setData(ChainingMarkings.replaceInJson(step.getData(), markingIds));
-    String tenantId = step.getWorkflow().getTenant().getId();
-    try {
-      attackPathFindingIngestion.replaceStepMarking(step.getId(), tenantId, markingIds);
-    } catch (Exception e) {
-      log.warn("Attack-path marking replacement skipped for step {} (non-fatal)", step.getId(), e);
-    }
+    attackPathFindingIngestion.replaceStepMarking(
+        step.getId(), step.getWorkflow().getTenant().getId(), markingIds);
     String injectId = StepService.getField(step.getData(), "inject_id");
     if (step.getOutput() == null || injectId == null || injectId.isBlank()) {
       return; // nothing produced yet: the outputs to come are synced under the new marking

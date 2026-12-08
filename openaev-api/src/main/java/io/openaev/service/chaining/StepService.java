@@ -9,6 +9,8 @@ import io.openaev.api.chaining.dto.ConditionCreateInput;
 import io.openaev.api.chaining.dto.StepInput;
 import io.openaev.api.chaining.dto.StepOutput;
 import io.openaev.api.chaining.dto.StepsCreateInput;
+import io.openaev.context.TenantScopedTransaction;
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.StepRepository;
 import io.openaev.rest.exception.BadRequestException;
@@ -45,6 +47,7 @@ public class StepService {
   private final SimulationRateLimitService simulationRateLimitService;
   private final PreviewFeatureService previewFeatureService;
   private final MarkingDefinitionService markingDefinitionService;
+  private final TenantScopedTransaction tenantScopedTransaction;
 
   private final StepRepository stepRepository;
 
@@ -447,6 +450,7 @@ public class StepService {
     if (executionBatches == null || executionBatches.isEmpty()) {
       return List.of();
     }
+    Map<String, List<String>> markingReplacements = Map.of();
 
     // Expand each condition batch into one batch per scope target so that each READY step handles
     // exactly one inject → one execution unit. The injector-vs-payload targeting policy (external
@@ -483,17 +487,19 @@ public class StepService {
       Set<String> committedTargetHashes =
           conditionService.getCommittedHashes(persistedTemplate, workflowRun);
       if (!committedTargetHashes.isEmpty()) {
-        replaceMarkingOfExecutedSteps(
-            persistedTemplate,
-            workflowRun,
-            executionBatches.stream()
-                .filter(batch -> committedTargetHashes.contains(batch.hash()))
-                .toList());
+        markingReplacements =
+            markingReplacementsOfExecutedSteps(
+                persistedTemplate,
+                workflowRun,
+                executionBatches.stream()
+                    .filter(batch -> committedTargetHashes.contains(batch.hash()))
+                    .toList());
         executionBatches =
             executionBatches.stream()
                 .filter(batch -> !committedTargetHashes.contains(batch.hash()))
                 .toList();
         if (executionBatches.isEmpty()) {
+          replaceMarkingOfExecutedSteps(workflowRun, markingReplacements);
           return List.of();
         }
       }
@@ -532,6 +538,7 @@ public class StepService {
         stepReadys.add(createReadyStepFromBatch(actionStep, persistedTemplate, workflowRun, batch));
       }
     }
+    replaceMarkingOfExecutedSteps(workflowRun, markingReplacements);
 
     return stepReadys;
   }
@@ -544,30 +551,31 @@ public class StepService {
    * follows. Nothing runs again.
    *
    * @param batches the batches dropped because their hash is already committed
+   * @return the new marking of each executed step to lower, by step id
    */
-  private void replaceMarkingOfExecutedSteps(
+  private Map<String, List<String>> markingReplacementsOfExecutedSteps(
       Step template, Workflow workflowRun, List<ConditionService.ExecutionBatch> batches) {
     if (batches.isEmpty() || !previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)) {
-      return;
+      return Map.of();
     }
     Map<String, List<String>> markingByHash = new HashMap<>();
     batches.forEach(
         batch -> markingByHash.put(batch.hash(), ChainingMarkings.fromJson(batch.inputString())));
     List<Step> executed =
         stepRepository.findAllByStepTemplateIdAndWorkflowId(template.getId(), workflowRun.getId());
-    Map<Step, List<String>> toReplace = new HashMap<>();
+    Map<Step, List<String>> candidates = new HashMap<>();
     for (Step step : executed) {
       List<String> marking = markingByHash.get(getField(step.getData(), EXECUTION_HASH_KEY));
       if (marking != null && !marking.equals(ChainingMarkings.fromJson(step.getData()))) {
-        toReplace.put(step, marking);
+        candidates.put(step, marking);
       }
     }
-    if (toReplace.isEmpty()) {
-      return;
+    if (candidates.isEmpty()) {
+      return Map.of();
     }
     List<String> ids =
         ChainingMarkings.union(
-            toReplace.entrySet().stream()
+            candidates.entrySet().stream()
                 .flatMap(
                     entry ->
                         Stream.of(
@@ -576,12 +584,43 @@ public class StepService {
     Map<String, MarkingDefinition> definitions =
         markingDefinitionService.findAllByIds(ids, workflowRun.getTenant().getId()).stream()
             .collect(Collectors.toMap(MarkingDefinition::getId, definition -> definition));
-    toReplace.forEach(
+    Map<String, List<String>> replacements = new HashMap<>();
+    candidates.forEach(
         (step, marking) -> {
           if (ChainingMarkings.isStrictlyBelow(
               definitions, marking, ChainingMarkings.fromJson(step.getData()))) {
-            injectExecutionStep.replaceMarking(step, marking);
-            saveStep(step);
+            replacements.put(step.getId(), marking);
+          }
+        });
+    return replacements;
+  }
+
+  /**
+   * Gives each executed step its new marking, after the steps of this evaluation are created, each
+   * in its own transaction: a step that fails keeps its marking and is retried on the next
+   * evaluation, without undoing this one.
+   */
+  private void replaceMarkingOfExecutedSteps(
+      Workflow workflowRun, Map<String, List<String>> replacements) {
+    TxCtx ctx = TxCtx.forTenant(workflowRun.getTenant().getId());
+    replacements.forEach(
+        (stepId, marking) -> {
+          try {
+            tenantScopedTransaction.executeNew(
+                ctx,
+                () ->
+                    stepRepository
+                        .findById(stepId)
+                        .ifPresent(
+                            step -> {
+                              injectExecutionStep.replaceMarking(step, marking);
+                              stepRepository.save(step);
+                            }));
+          } catch (RuntimeException e) {
+            log.warn(
+                "[Chaining] Marking replacement of step {} failed, retried on the next evaluation",
+                stepId,
+                e);
           }
         });
   }

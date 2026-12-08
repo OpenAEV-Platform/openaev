@@ -764,6 +764,16 @@ class StepServiceTest {
                 "{\"" + StepService.EXECUTION_HASH_KEY + "\":\"" + committedHash + "\"}", stored));
         when(stepRepository.findAllByStepTemplateIdAndWorkflowId(stepId, workflowId))
             .thenReturn(List.of(executed));
+        // The replacement runs in its own transaction, on the step reloaded there.
+        lenient()
+            .doAnswer(
+                invocation -> {
+                  invocation.<Runnable>getArgument(1).run();
+                  return null;
+                })
+            .when(tenantScopedTransaction)
+            .executeNew(any(TxCtx.class), any(Runnable.class));
+        lenient().when(stepRepository.findById(executed.getId())).thenReturn(Optional.of(executed));
         when(previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)).thenReturn(true);
         when(markingDefinitionService.findAllByIds(any(), eq(Tenant.DEFAULT_TENANT_UUID)))
             .thenReturn(List.of(markingDefinition("green", 1), markingDefinition("red", 4)));
@@ -793,6 +803,22 @@ class StepServiceTest {
 
         // Assert
         verify(injectExecutionStep).replaceMarking(executed, List.of("green"));
+      }
+
+      @Test
+      void given_markingReplacementFailing_should_notFailTheEvaluationNorSaveTheStep()
+          throws Exception {
+        // Arrange
+        doThrow(new IllegalStateException("inject deleted"))
+            .when(injectExecutionStep)
+            .replaceMarking(any(), any());
+
+        // Act
+        Step executed = executedUnderThenFoundAgain(List.of("green", "red"), List.of("green"));
+
+        // Assert
+        verify(injectExecutionStep).replaceMarking(executed, List.of("green"));
+        verify(stepRepository, never()).save(executed);
       }
 
       @Test
