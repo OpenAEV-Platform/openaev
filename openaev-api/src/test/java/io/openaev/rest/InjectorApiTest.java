@@ -56,6 +56,7 @@ import jakarta.persistence.EntityManager;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -96,6 +97,7 @@ public class InjectorApiTest extends IntegrationTest {
   @Autowired private CatalogConnectorRepository catalogConnectorRepository;
 
   @Autowired private InjectComposer injectComposer;
+  @Autowired private InjectStatusComposer injectStatusComposer;
   @Autowired private EndpointComposer endpointComposer;
   @Autowired private AgentComposer agentComposer;
   @Autowired private CatalogConnectorComposer catalogConnectorComposer;
@@ -508,6 +510,136 @@ public class InjectorApiTest extends IntegrationTest {
       assertThat(persisted.get().getName()).isEqualTo("Updated Name");
       assertThat(persisted.get().getCategory()).isEqualTo("updated-category");
       assertThat(persisted.get().isExternal()).isTrue();
+    }
+
+    private void registerWithStart(String injectorId, Instant startedAt) throws Exception {
+      InjectorCreateInput input = new InjectorCreateInput();
+      input.setId(injectorId);
+      input.setName("Restarting Injector");
+      input.setType("openaev_restarting");
+      input.setContracts(List.of(buildContractInput("restarting-contract")));
+      input.setStartedAt(startedAt);
+      mvc.perform(
+              multipart("/api/tenants/" + tenantId + "/injectors")
+                  .file(buildInputPart(input))
+                  .file(buildEmptyIconPart())
+                  .accept(MediaType.APPLICATION_JSON)
+                  .with(csrf()))
+          .andExpect(status().is2xxSuccessful());
+    }
+
+    private Inject persistInjectOfInjector(
+        String injectorId, ExecutionStatus statusName, Instant sentAt) {
+      Injector injector =
+          injectorRepository.findByIdAndTenantId(injectorId, tenantId).orElseThrow();
+      Inject inject = InjectFixture.getDefaultInject();
+      inject.setInjector(injector);
+      InjectStatus status = new InjectStatus();
+      status.setName(statusName);
+      status.setTrackingSentDate(sentAt);
+      injectComposer
+          .forInject(inject)
+          .withTenant(new Tenant(tenantId))
+          .withInjectStatus(injectStatusComposer.forInjectStatus(status))
+          .persist();
+      em.flush();
+      return inject;
+    }
+
+    private InjectStatus reloadStatus(Inject inject) {
+      em.flush();
+      em.clear();
+      return injectRepository.findById(inject.getId()).orElseThrow().getStatus().orElseThrow();
+    }
+
+    @Test
+    @DisplayName(
+        "Given an injector restart, the injects its previous process received fail with a restart trace")
+    void given_injectorRestart_should_failInjectsReceivedByThePreviousProcess() throws Exception {
+      // -- ARRANGE --
+      String injectorId = "restarting-injector-lost";
+      Instant firstStart = Instant.now().minus(Duration.ofHours(1)).truncatedTo(ChronoUnit.SECONDS);
+      registerWithStart(injectorId, firstStart);
+      Inject lost =
+          persistInjectOfInjector(
+              injectorId, ExecutionStatus.PENDING, Instant.now().minus(Duration.ofMinutes(10)));
+      Instant restart = Instant.now().minus(Duration.ofMinutes(1)).truncatedTo(ChronoUnit.SECONDS);
+
+      // -- ACT --
+      registerWithStart(injectorId, restart);
+
+      // -- ASSERT --
+      InjectStatus status = reloadStatus(lost);
+      assertThat(status.getName()).isEqualTo(ExecutionStatus.ERROR);
+      assertThat(status.getTrackingEndDate()).isNotNull();
+      assertThat(status.getTraces())
+          .anySatisfy(
+              trace -> {
+                assertThat(trace.getStatus()).isEqualTo(ExecutionTraceStatus.ERROR);
+                assertThat(trace.getMessage()).contains("restarted at " + restart);
+              });
+      assertThat(injectorRepository.findByIdAndTenantId(injectorId, tenantId).orElseThrow())
+          .extracting(Injector::getStartedAt)
+          .isEqualTo(restart);
+    }
+
+    @Test
+    @DisplayName(
+        "Given the same process pinging again, the injects it is executing stay in execution")
+    void given_samePingStart_should_keepInjectsInExecution() throws Exception {
+      // -- ARRANGE --
+      String injectorId = "restarting-injector-same";
+      Instant start = Instant.now().minus(Duration.ofHours(1)).truncatedTo(ChronoUnit.SECONDS);
+      registerWithStart(injectorId, start);
+      Inject running =
+          persistInjectOfInjector(
+              injectorId, ExecutionStatus.PENDING, Instant.now().minus(Duration.ofMinutes(10)));
+
+      // -- ACT --
+      registerWithStart(injectorId, start);
+
+      // -- ASSERT --
+      assertThat(reloadStatus(running).getName()).isEqualTo(ExecutionStatus.PENDING);
+    }
+
+    @Test
+    @DisplayName(
+        "Given a restart, an inject sent after the restart or not received yet stays in execution")
+    void given_restart_should_keepInjectsSentAfterItOrNotReceived() throws Exception {
+      // -- ARRANGE --
+      String injectorId = "restarting-injector-after";
+      registerWithStart(injectorId, Instant.now().minus(Duration.ofHours(1)));
+      Instant restart = Instant.now().minus(Duration.ofMinutes(5)).truncatedTo(ChronoUnit.SECONDS);
+      Inject sentAfter =
+          persistInjectOfInjector(
+              injectorId, ExecutionStatus.PENDING, Instant.now().minus(Duration.ofMinutes(1)));
+      Inject notReceived =
+          persistInjectOfInjector(
+              injectorId, ExecutionStatus.EXECUTING, Instant.now().minus(Duration.ofMinutes(10)));
+
+      // -- ACT --
+      registerWithStart(injectorId, restart);
+
+      // -- ASSERT --
+      assertThat(reloadStatus(sentAfter).getName()).isEqualTo(ExecutionStatus.PENDING);
+      assertThat(reloadStatus(notReceived).getName()).isEqualTo(ExecutionStatus.EXECUTING);
+    }
+
+    @Test
+    @DisplayName("Given an injector that sends no start time, its injects stay in execution")
+    void given_noStartTime_should_keepInjectsInExecution() throws Exception {
+      // -- ARRANGE --
+      String injectorId = "restarting-injector-legacy";
+      registerWithStart(injectorId, null);
+      Inject running =
+          persistInjectOfInjector(
+              injectorId, ExecutionStatus.PENDING, Instant.now().minus(Duration.ofMinutes(10)));
+
+      // -- ACT --
+      registerWithStart(injectorId, null);
+
+      // -- ASSERT --
+      assertThat(reloadStatus(running).getName()).isEqualTo(ExecutionStatus.PENDING);
     }
 
     @Test

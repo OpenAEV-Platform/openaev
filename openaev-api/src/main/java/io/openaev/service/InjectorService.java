@@ -10,6 +10,7 @@ import io.openaev.database.audit.AuditLoggedService;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.AttackPatternRepository;
 import io.openaev.database.repository.ConnectorInstanceConfigurationRepository;
+import io.openaev.database.repository.InjectStatusRepository;
 import io.openaev.database.repository.InjectorContractRepository;
 import io.openaev.database.repository.InjectorRepository;
 import io.openaev.healthcheck.enums.ExternalServiceDependency;
@@ -20,6 +21,7 @@ import io.openaev.rest.domain.DomainService;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.inject.service.InjectIndexCleanupService;
+import io.openaev.rest.inject.service.InjectStatusService;
 import io.openaev.rest.injector.form.InjectorCreateInput;
 import io.openaev.rest.injector.form.InjectorOutput;
 import io.openaev.rest.injector.response.InjectorRegistration;
@@ -89,6 +91,10 @@ public class InjectorService extends AbstractConnectorService<Injector, Injector
 
   private final ChainingStepCleanupService chainingStepCleanupService;
 
+  private final InjectStatusRepository injectStatusRepository;
+
+  private final InjectStatusService injectStatusService;
+
   @Autowired
   public InjectorService(
       InjectorRepository injectorRepository,
@@ -106,7 +112,9 @@ public class InjectorService extends AbstractConnectorService<Injector, Injector
       RabbitmqService rabbitmqService,
       EntityManager entityManager,
       InjectIndexCleanupService injectIndexCleanupService,
-      ChainingStepCleanupService chainingStepCleanupService) {
+      ChainingStepCleanupService chainingStepCleanupService,
+      InjectStatusRepository injectStatusRepository,
+      @Lazy InjectStatusService injectStatusService) {
     super(
         ConnectorType.INJECTOR,
         connectorInstanceConfigurationRepository,
@@ -125,6 +133,8 @@ public class InjectorService extends AbstractConnectorService<Injector, Injector
     this.entityManager = entityManager;
     this.injectIndexCleanupService = injectIndexCleanupService;
     this.chainingStepCleanupService = chainingStepCleanupService;
+    this.injectStatusRepository = injectStatusRepository;
+    this.injectStatusService = injectStatusService;
   }
 
   @Override
@@ -296,6 +306,9 @@ public class InjectorService extends AbstractConnectorService<Injector, Injector
       // We need to support upsert for registration
       Injector injector =
           injectorRepository.findByIdAndTenantId(input.getId(), tenantId).orElse(null);
+      if (injector != null) {
+        failInjectsLostByRestart(injector, input.getStartedAt());
+      }
       if (injector == null) {
         createExternalInjector(
             input, resolveInjectorAuthor(author, tenantId), fingerprint, tenantId);
@@ -345,6 +358,7 @@ public class InjectorService extends AbstractConnectorService<Injector, Injector
     newInjector.setExecutorClearCommands(input.getExecutorClearCommands());
     newInjector.setPayloads(input.getPayloads());
     newInjector.setCommit(input.getCommit());
+    newInjector.setStartedAt(input.getStartedAt());
     newInjector.setTenantId(tenantId);
     markContractsSynced(newInjector, fingerprint);
     Injector savedInjector = injectorRepository.save(newInjector);
@@ -359,6 +373,49 @@ public class InjectorService extends AbstractConnectorService<Injector, Injector
     // the starter pack before this registration are merged by id and adopted here.
     injectorContracts.forEach(savedInjector::linkContract);
     injectorRepository.save(savedInjector);
+  }
+
+  /**
+   * An external injector acknowledges an inject (status PENDING) and executes it in its own
+   * process. When that process dies, the inject is never completed and would only end as a TIMEOUT
+   * once the execution threshold passes. Every registration and ping carries the process start
+   * time: a start later than the one stored means a new process, so the injects the previous one
+   * acknowledged before that start are failed now, with a trace naming the restart. The new process
+   * registers before it listens to its queue, so it holds no inject of its own yet.
+   */
+  private void failInjectsLostByRestart(Injector injector, Instant startedAt) {
+    if (startedAt == null) {
+      return;
+    }
+    Instant previousStart = injector.getStartedAt();
+    if (previousStart != null && !startedAt.isAfter(previousStart)) {
+      return;
+    }
+    injector.setStartedAt(startedAt);
+    if (previousStart == null) {
+      // First start time seen: nothing to compare with, the injects in flight may be its own.
+      return;
+    }
+    List<InjectStatus> lost =
+        injectStatusRepository.findPendingByInjectorSentBefore(
+            injector.getId(), injector.getTenantId(), startedAt);
+    for (InjectStatus status : lost) {
+      Inject inject = status.getInject();
+      injectStatusService.failInjectStatus(inject, injectorRestartMessage(injector, startedAt));
+      log.warn(
+          "Inject {} failed: injector {} restarted at {} while executing it",
+          inject.getId(),
+          injector.getId(),
+          startedAt);
+    }
+  }
+
+  static String injectorRestartMessage(Injector injector, Instant startedAt) {
+    return "The injector "
+        + injector.getName()
+        + " restarted at "
+        + startedAt
+        + " while executing this inject: the execution was lost. Relaunch the inject.";
   }
 
   private static boolean isContractSyncUpToDate(Injector injector, String fingerprint) {
