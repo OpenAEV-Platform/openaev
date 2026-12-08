@@ -14,6 +14,7 @@ import io.openaev.utils.CustomDashboardTimeRange;
 import io.openaev.utils.fixtures.composers.CustomDashboardComposer;
 import io.openaev.utils.fixtures.composers.WidgetComposer;
 import io.openaev.utils.mockUser.WithMockUser;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -47,6 +48,8 @@ class RepointImportedWidgetsFromEndpointToAssetMigrationTest extends Integration
         .withWidget(widgetComposer.forWidget(userTitled))
         .persist();
     entityManager.flush();
+    String vulnerableEndpointBefore = config(vulnerableEndpoint);
+    String userTitledBefore = config(userTitled);
 
     // Act
     migrate();
@@ -59,8 +62,36 @@ class RepointImportedWidgetsFromEndpointToAssetMigrationTest extends Integration
         .contains("\"name\": \"assets\"")
         .doesNotContain("\"endpoint\"")
         .doesNotContain("\"endpoints\"");
-    assertThat(config(vulnerableEndpoint)).contains("\"values\": [\"vulnerable-endpoint\"]");
-    assertThat(config(userTitled)).contains("\"title\": \"My endpoints\"");
+    assertThat(config(vulnerableEndpoint)).isEqualTo(vulnerableEndpointBefore);
+    assertThat(config(userTitled)).isEqualTo(userTitledBefore);
+  }
+
+  @Test
+  @DisplayName(
+      "given a base_entity filter listing endpoint more than once, should repoint every occurrence")
+  void given_endpointListedTwice_should_repointEveryOccurrence() {
+    // Arrange
+    Widget widget = widget("endpoint", "endpoints");
+    ((WidgetConfigurationWithSeries) widget.getWidgetConfiguration())
+        .getSeries()
+        .getFirst()
+        .getFilter()
+        .getFilters()
+        .getFirst()
+        .setValues(List.of("endpoint", "inject", "endpoint"));
+    customDashboardComposer
+        .forCustomDashboard(createDefaultCustomDashboard())
+        .withWidget(widgetComposer.forWidget(widget))
+        .persist();
+    entityManager.flush();
+
+    // Act
+    migrate();
+
+    // Assert
+    assertThat(config(widget))
+        .contains("\"values\": [\"asset\", \"inject\", \"asset\"]")
+        .doesNotContain("\"endpoint\"");
   }
 
   private Widget widget(String entity, String title) {
