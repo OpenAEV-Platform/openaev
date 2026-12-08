@@ -22,6 +22,7 @@ import io.openaev.database.model.Document;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.Injector;
+import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.MarkingDefinition;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.Tag;
@@ -432,9 +433,15 @@ class FaithfulCopyIntegrationTest extends IntegrationTest {
         .withTenant(owner())
         .withInjectorContract(
             injectorContractComposer
-                .forInjectorContract(InjectorContractFixture.createDefaultInjectorContract())
+                .forInjectorContract(atomicTestingContract())
                 .withTenant(owner())
                 .withInjector(injectorOfTheTenant()));
+  }
+
+  private static InjectorContract atomicTestingContract() {
+    InjectorContract contract = InjectorContractFixture.createDefaultInjectorContract();
+    contract.setAtomicTesting(true);
+    return contract;
   }
 
   private Inject atomicTesting() {

@@ -9,7 +9,7 @@ public class CatalogPayloadReadOnlyException extends ActionRefusedException {
 
   public static CatalogPayloadReadOnlyException onChange() {
     return new CatalogPayloadReadOnlyException(
-        "This action comes from the Filigran catalogue: duplicate it to change it.");
+        "This action comes from the Filigran catalogue: customize it to change it.");
   }
 
   public static CatalogPayloadReadOnlyException onDelete() {

@@ -1225,6 +1225,67 @@ class FindingApiTest extends IntegrationTest {
           .andExpect(jsonPath("$.totalElements").value(0));
     }
 
+    // A dynamic group of 1,000+ members: the rewritten filter is one IN list, not one subquery per
+    // member (#10346: 790 members with contains took the database down).
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(
+        value = Filters.FilterOperator.class,
+        names = {"eq", "contains"})
+    @DisplayName("An asset groups filter on a group of 1,000+ members matches its members (#10346)")
+    void given_assetGroupsFilterOnLargeDynamicGroup_should_matchItsMembers(
+        Filters.FilterOperator operator) throws Exception {
+      // Arrange: 1,050 agentless endpoints whose hostname the group's filter matches.
+      String prefix = "large-group-" + UUID.randomUUID();
+      List<Endpoint> members = new ArrayList<>();
+      for (int i = 0; i < 1050; i++) {
+        Endpoint endpoint = EndpointFixture.createEndpoint();
+        endpoint.setHostname(prefix + "-" + i);
+        entityManager.persist(endpoint);
+        members.add(endpoint);
+      }
+      Filters.FilterGroup dynamicFilter =
+          Filters.FilterGroup.builder()
+              .filters(
+                  List.of(
+                      Filters.Filter.builder()
+                          .key("asset_hostname")
+                          .operator(Filters.FilterOperator.contains)
+                          .values(List.of(prefix))
+                          .build()))
+              .build();
+      AssetGroup largeGroup =
+          assetGroupComposer
+              .forAssetGroup(
+                  AssetGroupFixture.createAssetGroupWithDynamicFilter(
+                      "large-" + UUID.randomUUID(), dynamicFilter))
+              .persist()
+              .get();
+      Finding memberFinding =
+          findingComposer
+              .forFinding(createDefaultTextFindingWithRandomValue())
+              .withEndpoint(endpointComposer.forEndpoint(members.get(members.size() - 1)))
+              .withInject(injectWrapper)
+              .persist()
+              .get();
+      savedEndpoint.setHostname("outside-" + UUID.randomUUID());
+      Finding outsideFinding =
+          findingComposer
+              .forFinding(createDefaultTextFindingWithRandomValue())
+              .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
+              .withInject(injectWrapper2)
+              .persist()
+              .get();
+      entityManager.flush();
+      entityManager.clear();
+
+      // Act & Assert: the member's finding alone, never the finding of the endpoint outside.
+      performCallbackRequest(
+              FINDING_URI + "/search", assetGroupsInput(largeGroup.getId(), operator))
+          .andExpect(jsonPath("$.totalElements").value(1))
+          .andExpect(jsonPath("$.content.[0].finding_id").value(memberFinding.getId()));
+      assertThat(outsideFinding.getId()).isNotEqualTo(memberFinding.getId());
+    }
+
     private SearchPaginationInput assetGroupsInput(
         String assetGroupId, Filters.FilterOperator operator) {
       SearchPaginationInput input = new SearchPaginationInput();

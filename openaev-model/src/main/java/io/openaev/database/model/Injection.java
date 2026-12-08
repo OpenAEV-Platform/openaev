@@ -8,6 +8,14 @@ public interface Injection {
 
   Exercise getExercise();
 
+  default Exercise requireExercise() {
+    Exercise exercise = getExercise();
+    if (exercise == null) {
+      throw new UnsupportedOperationException("This inject can only be sent inside a simulation");
+    }
+    return exercise;
+  }
+
   Scenario getScenario();
 
   Optional<Instant> getDate(Instant stableNowReference);

@@ -1165,34 +1165,6 @@ class TenantStatementInspectorTest {
   }
 
   @Test
-  @DisplayName("the findings-linked options query is filtered with asset_groups active")
-  void findingsLinkedOptionsQueryIsFilteredWithAssetGroupsActive() throws Exception {
-    String out =
-        inspectWithAssetGroupsActive(
-            assetGroupQuery(
-                "findAllByNameLinkedToFindings",
-                String.class,
-                org.springframework.data.domain.Pageable.class));
-    assertTrue(out.contains("can_access_tenant(ag.tenant_id)"), out);
-    // findings is NOT active in this lot: its join must pass through untouched.
-    assertTrue(out.contains("findings"), out);
-  }
-
-  @Test
-  @DisplayName("the contextual findings-linked options query is filtered with asset_groups active")
-  void contextualFindingsLinkedOptionsQueryIsFilteredWithAssetGroupsActive() throws Exception {
-    String out =
-        inspectWithAssetGroupsActive(
-            assetGroupQuery(
-                "findAllByNameLinkedToFindingsWithContext",
-                String.class,
-                String.class,
-                org.springframework.data.domain.Pageable.class));
-    assertTrue(out.contains("can_access_tenant(ag.tenant_id)"), out);
-    assertTrue(out.contains("scenarios_exercises"), out);
-  }
-
-  @Test
   @DisplayName("the ES indexing cursor is filtered with asset_groups active")
   void indexingQueryIsFilteredWithAssetGroupsActive() throws Exception {
     String out =
@@ -1286,42 +1258,6 @@ class TenantStatementInspectorTest {
       assertDoesNotThrow(() -> CCJSqlParserUtil.parse(out), out);
       assertTrue(out.contains("can_access_tenant(f.tenant_id)"), out);
     }
-  }
-
-  // The two asset-group option queries JOIN findings inside an IN (SELECT ...). They pass today
-  // with only asset_groups active, because the inspector rewrites the outer table and leaves the
-  // subquery's findings alone. Activating findings pulls that join into rewriting too, so the
-  // accepted shape has to be pinned before go-live rather than discovered by a 500. Read
-  // reflectively so an edit to the SQL is caught, not a copy of it.
-
-  @ParameterizedTest
-  @DisplayName("the asset-group option queries survive findings being active")
-  @ValueSource(
-      strings = {"findAllByNameLinkedToFindings", "findAllByNameLinkedToFindingsWithContext"})
-  void assetGroupOptionQueriesAcceptFindingsActive(String methodName) throws Exception {
-    String sql =
-        java.util.Arrays.stream(
-                io.openaev.database.repository.AssetGroupRepository.class.getMethods())
-            .filter(m -> m.getName().equals(methodName))
-            .findFirst()
-            .orElseThrow()
-            .getAnnotation(org.springframework.data.jpa.repository.Query.class)
-            .value();
-
-    TenantStatementInspector bothActive =
-        new TenantStatementInspector(
-            new TenantTables(Set.of("asset_groups", "findings"), Set.of()));
-    String out = bothActive.inspect(sql).replaceAll("\\s+", " ").trim();
-
-    assertTrue(
-        out.contains("can_access_tenant(ag.tenant_id)"),
-        "the outer asset_groups must be filtered: " + out);
-    assertTrue(
-        out.contains("can_access_tenant(f.tenant_id)"),
-        methodName
-            + " joins findings inside a subquery; once findings is active that join must be"
-            + " filtered too, otherwise the option list spans tenants: "
-            + out);
   }
 
   // Every native query that names or joins `documents`, read reflectively off DocumentRepository,

@@ -642,6 +642,22 @@ public interface InjectExpectationRepository
               WHERE child_ie.inject_id = parent_ie.inject_id
                 AND child_ie.agent_id IS NOT NULL
                 AND child_ie.inject_expectation_updated_at > :from)
+        UNION
+        -- An asset-group expectation rolls up its asset-level children too (an agentless asset
+        -- is its own leaf, see agent_security_platforms below): reindex it when one of them
+        -- changed, not only when an agent-level child did.
+        SELECT parent_ie.inject_expectation_id
+          FROM injects_expectations parent_ie
+          WHERE parent_ie.agent_id IS NULL AND parent_ie.user_id IS NULL
+            AND parent_ie.asset_id IS NULL AND parent_ie.asset_group_id IS NOT NULL
+            AND EXISTS (
+              SELECT 1 FROM injects_expectations child_ie
+              WHERE child_ie.inject_id = parent_ie.inject_id
+                AND child_ie.agent_id IS NULL AND child_ie.user_id IS NULL
+                AND child_ie.asset_id IS NOT NULL
+                AND child_ie.asset_group_id = parent_ie.asset_group_id
+                AND child_ie.inject_expectation_type = parent_ie.inject_expectation_type
+                AND child_ie.inject_expectation_updated_at > :from)
     ),
     ranked_expectations AS (
         SELECT ce.inject_expectation_id,
@@ -714,22 +730,36 @@ public interface InjectExpectationRepository
         GROUP BY b.inject_expectation_id
     ),
     agent_security_platforms AS (
-        -- Security platforms contributed by agent-level children, scoped to the SAME expectation
-        -- type and (when the parent is asset-level) the SAME asset - or (when the parent is
-        -- asset-group-level) the SAME asset group - as the parent doc. Keyed per parent
-        -- expectation: joining only on inject_id would attribute every platform that returned
-        -- any result for any expectation of the inject (e.g. blame a platform that detected for
-        -- a prevention miss on another asset, or on an asset of another targeted group).
+        -- Security platforms contributed by the LEAVES of the parent doc, scoped to the SAME
+        -- expectation type and (when the parent is asset-level) the SAME asset - or (when the
+        -- parent is asset-group-level) the SAME asset group - as the parent doc. The leaves are
+        -- those of ExpectationBehavior.getLeaves: the agent-level children, and for an
+        -- asset-group parent also each asset-level child whose asset has no agent-level
+        -- expectation (an agentless asset is its own leaf: its results sit on the asset row, and
+        -- the asset-group row carries only the rolled-up score). Keyed per parent expectation:
+        -- joining only on inject_id would attribute every platform that returned any result for
+        -- any expectation of the inject (e.g. blame a platform that detected for a prevention
+        -- miss on another asset, or on an asset of another targeted group).
         SELECT b.inject_expectation_id,
                COALESCE(array_agg(DISTINCT child_c.collector_security_platform::text) FILTER (WHERE child_c.collector_security_platform IS NOT NULL), ARRAY[]::text[])
                || COALESCE(array_agg(DISTINCT child_a.asset_id::text) FILTER (WHERE child_a.asset_id IS NOT NULL), ARRAY[]::text[]) AS security_platform_ids
         FROM base b
         JOIN injects_expectations child_ie
           ON child_ie.inject_id = b.inject_id
-         AND child_ie.agent_id IS NOT NULL
+         AND child_ie.user_id IS NULL
          AND child_ie.inject_expectation_type = b.inject_expectation_type
          AND (b.asset_id IS NULL OR child_ie.asset_id = b.asset_id)
          AND (b.asset_group_id IS NULL OR child_ie.asset_group_id = b.asset_group_id)
+         AND (
+           child_ie.agent_id IS NOT NULL
+           OR (b.asset_id IS NULL AND b.asset_group_id IS NOT NULL
+               AND child_ie.asset_id IS NOT NULL
+               AND NOT EXISTS (
+                 SELECT 1 FROM injects_expectations agent_ie
+                 WHERE agent_ie.inject_id = child_ie.inject_id
+                   AND agent_ie.agent_id IS NOT NULL
+                   AND agent_ie.asset_id = child_ie.asset_id
+                   AND agent_ie.inject_expectation_type = child_ie.inject_expectation_type)))
         LEFT JOIN inject_expectation_results child_ier ON child_ie.inject_expectation_id = child_ier.inject_expectation_result_inject_expectation_id
         LEFT JOIN collectors child_c ON child_ier.inject_expectation_result_source_id = child_c.collector_id::text
                                     AND child_c.tenant_id = b.tenant_id

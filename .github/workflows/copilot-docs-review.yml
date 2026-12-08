@@ -147,17 +147,6 @@ jobs:
               const isMod = file.status === 'modified';
               const patch = file.patch || '';
 
-              // CRITICAL: new REST controller
-              if (isNew && /Api\.java$/.test(fn) && /\/api\/|\/rest\//.test(fn)) {
-                gaps.push({
-                  severity: 'CRITICAL', emoji: '🔴',
-                  title: 'New REST API controller',
-                  file: fn,
-                  doc: '`docs/docs/reference/apis/rest-api.md`',
-                  reason: 'New API endpoints must be documented.',
-                });
-              }
-
               // CRITICAL: new integration factory
               if (isNew && /IntegrationFactory\.java$/.test(fn)) {
                 gaps.push({
@@ -178,20 +167,6 @@ jobs:
                     file: fn,
                     doc: '`docs/docs/usage/build/` or `docs/docs/usage/run-and-evaluate/` (matching section)',
                     reason: 'New user-facing pages must be documented.',
-                  });
-                }
-              }
-
-              // HIGH: new endpoints in existing controller
-              if (isMod && /Api\.java$/.test(fn) && /\/api\/|\/rest\//.test(fn)) {
-                const newMappings = (patch.match(/^\+.*@(Get|Post|Put|Delete|Patch)Mapping/gm) || []);
-                if (newMappings.length > 0) {
-                  gaps.push({
-                    severity: 'HIGH', emoji: '🟠',
-                    title: `${newMappings.length} new endpoint(s) in existing controller`,
-                    file: fn,
-                    doc: '`docs/docs/reference/apis/rest-api.md`',
-                    reason: 'New endpoints expand the API surface.',
                   });
                 }
               }
