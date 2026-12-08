@@ -1,3 +1,5 @@
+import '@testing-library/jest-dom/vitest';
+
 import { TooltipProvider } from '@filigran/design-system';
 import { createTheme, ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -38,6 +40,21 @@ const renderReset = () => render(
     </TooltipProvider>
   </ThemeProvider>,
 );
+
+// The API answers a refused reset with its error bag, keyed by field
+const refuseReset = () => dispatch.mockImplementation((action: unknown) => Promise.resolve((action as { kind: string }).kind === 'reset'
+  ? {
+      password_validation: 'Bad password validation',
+      [FORM_ERROR]: 'Bad password validation',
+    }
+  : action));
+
+const goToPasswordStep = async () => {
+  fireEvent.click(screen.getByRole('button', { name: 'I already have a code' }));
+  fireEvent.change(await screen.findByLabelText('Enter code'), { target: { value: '123456' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  await screen.findByLabelText('Password');
+};
 
 describe('Reset', () => {
   afterEach(() => {
@@ -88,40 +105,92 @@ describe('Reset', () => {
     expect(validateResetToken).toHaveBeenCalledWith('wrong');
   });
 
-  it('given passwords refused by the API should show its message under the validation field', async () => {
-    // Arrange: the API answers with its error bag, keyed by field
-    dispatch.mockImplementation((action: unknown) => Promise.resolve((action as { kind: string }).kind === 'reset'
-      ? {
-          password_validation: 'Bad password validation',
-          [FORM_ERROR]: 'Bad password validation',
-        }
-      : action));
+  it('given passwords refused by the API should show its message under the validation field and keep the values', async () => {
+    // Arrange
+    refuseReset();
     renderReset();
-    fireEvent.click(screen.getByRole('button', { name: 'I already have a code' }));
-    fireEvent.change(await screen.findByLabelText('Enter code'), { target: { value: '123456' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await goToPasswordStep();
 
     // Act
-    fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'newpass' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'newpass' } });
     fireEvent.change(screen.getByLabelText('Password validation'), { target: { value: 'other' } });
     fireEvent.click(screen.getByRole('button', { name: 'Change your password' }));
 
     // Assert
-    expect(await screen.findByText('Bad password validation')).toBeTruthy();
+    await waitFor(() => expect(screen.getByLabelText('Password validation')).toHaveAccessibleDescription('Bad password validation'));
+    expect(screen.getByLabelText('Password')).toHaveValue('newpass');
+    expect(screen.getByLabelText('Password validation')).toHaveValue('other');
   });
 
-  it('given an empty login should show the required error and not call the API', async () => {
+  // Intended difference with main (final-form kept the message until the next submit)
+  it('given refused passwords then an edit of the validation should clear the message and submit again', async () => {
     // Arrange
+    refuseReset();
     renderReset();
+    await goToPasswordStep();
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'newpass' } });
+    fireEvent.change(screen.getByLabelText('Password validation'), { target: { value: 'other' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Change your password' }));
+    await waitFor(() => expect(screen.getByLabelText('Password validation')).toHaveAccessibleDescription('Bad password validation'));
 
-    // Act: touch then leave the field empty
-    const input = screen.getByLabelText('Email address');
-    fireEvent.change(input, { target: { value: 'a' } });
-    fireEvent.change(input, { target: { value: '' } });
-    fireEvent.blur(input);
+    // Act: edit the validation
+    fireEvent.change(screen.getByLabelText('Password validation'), { target: { value: 'newpass' } });
 
-    // Assert
-    expect(await screen.findByText('This field is required.')).toBeTruthy();
-    expect(askReset).not.toHaveBeenCalled();
+    // Assert: the message is gone before any new request
+    await waitFor(() => expect(screen.queryByText('Bad password validation')).toBeNull());
+    expect(resetPassword).toHaveBeenCalledTimes(1);
+
+    // Act: submit again
+    fireEvent.click(screen.getByRole('button', { name: 'Change your password' }));
+
+    // Assert: a new request is sent with the edited validation
+    await waitFor(() => expect(resetPassword).toHaveBeenCalledTimes(2));
+    expect(resetPassword).toHaveBeenLastCalledWith('123456', {
+      password: 'newpass',
+      password_validation: 'newpass',
+    });
+  });
+
+  // Each step has its own form: each one must refuse an empty field before calling the API
+  describe.each([
+    {
+      label: 'Email address',
+      action: askReset,
+      goToStep: async () => {},
+    },
+    {
+      label: 'Enter code',
+      action: validateResetToken,
+      goToStep: async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'I already have a code' }));
+        await screen.findByLabelText('Enter code');
+      },
+    },
+    {
+      label: 'Password',
+      action: resetPassword,
+      goToStep: goToPasswordStep,
+    },
+    {
+      label: 'Password validation',
+      action: resetPassword,
+      goToStep: goToPasswordStep,
+    },
+  ])('given an empty $label', ({ label, action, goToStep }) => {
+    it('should show the required error under the field and not call the API', async () => {
+      // Arrange
+      renderReset();
+      await goToStep();
+
+      // Act: touch then leave the field empty
+      const input = screen.getByLabelText(label);
+      fireEvent.change(input, { target: { value: 'a' } });
+      fireEvent.change(input, { target: { value: '' } });
+      fireEvent.blur(input);
+
+      // Assert
+      await waitFor(() => expect(screen.getByLabelText(label)).toHaveAccessibleDescription('This field is required.'));
+      expect(action).not.toHaveBeenCalled();
+    });
   });
 });

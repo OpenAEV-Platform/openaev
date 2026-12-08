@@ -1,3 +1,5 @@
+import '@testing-library/jest-dom/vitest';
+
 import { TooltipProvider } from '@filigran/design-system';
 import { createTheme, ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -25,6 +27,11 @@ const renderForm = (onSubmit = vi.fn()) => {
   };
 };
 
+const refusingSubmit = () => vi.fn(() => Promise.resolve({
+  username: 'Invalid user or password',
+  [FORM_ERROR]: 'AUTHENTICATION_FAILED',
+}));
+
 describe('LoginForm', () => {
   afterEach(() => {
     cleanup();
@@ -35,7 +42,7 @@ describe('LoginForm', () => {
     renderForm();
 
     // Assert
-    expect((screen.getByRole('button', { name: 'Sign in' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeDisabled();
   });
 
   it('given a missing password should show the required error and not submit', async () => {
@@ -68,12 +75,9 @@ describe('LoginForm', () => {
     });
   });
 
-  it('given credentials refused by the API should show its message under the login field', async () => {
+  it('given credentials refused by the API should show its message under the login field and keep the values', async () => {
     // Arrange: the API answers with its error bag, keyed by the backend name of the login field
-    renderForm(vi.fn(() => Promise.resolve({
-      username: 'Invalid user or password',
-      [FORM_ERROR]: 'AUTHENTICATION_FAILED',
-    })));
+    renderForm(refusingSubmit());
 
     // Act
     fireEvent.change(screen.getByLabelText('Login'), { target: { value: 'admin@example.com' } });
@@ -81,7 +85,36 @@ describe('LoginForm', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
 
     // Assert
-    expect(await screen.findByText('Invalid user or password')).toBeTruthy();
+    await waitFor(() => expect(screen.getByLabelText('Login')).toHaveAccessibleDescription('Invalid user or password'));
+    expect(screen.getByLabelText('Login')).toHaveValue('admin@example.com');
+    expect(screen.getByLabelText('Password')).toHaveValue('wrong');
+  });
+
+  // Intended difference with main (final-form kept the message until the next submit)
+  it('given a refused login then an edit of the login should clear the message and submit again', async () => {
+    // Arrange
+    const { onSubmit } = renderForm(refusingSubmit());
+    fireEvent.change(screen.getByLabelText('Login'), { target: { value: 'admin@example.com' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'wrong' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    await waitFor(() => expect(screen.getByLabelText('Login')).toHaveAccessibleDescription('Invalid user or password'));
+
+    // Act: edit the login
+    fireEvent.change(screen.getByLabelText('Login'), { target: { value: 'admin@example.co' } });
+
+    // Assert: the message is gone before any new request
+    await waitFor(() => expect(screen.queryByText('Invalid user or password')).toBeNull());
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+
+    // Act: submit again
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    // Assert: a new request is sent with the edited login
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
+    expect(onSubmit.mock.calls[1][0]).toEqual({
+      login: 'admin@example.co',
+      password: 'wrong',
+    });
   });
 
   it('given a click on forgot password should call onResetPassword', () => {
