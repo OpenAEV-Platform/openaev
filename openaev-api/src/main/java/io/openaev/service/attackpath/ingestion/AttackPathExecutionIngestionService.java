@@ -1,7 +1,5 @@
 package io.openaev.service.attackpath.ingestion;
 
-import static io.openaev.utils.InjectContentUtils.TARGET_SELECTOR_CONTENT_KEY;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -577,7 +575,7 @@ public class AttackPathExecutionIngestionService {
           attackPathExecution.setTargetDiscoveredInformation(injectorTargets);
           attackPathExecutions.add(attackPathExecution);
         }
-      } else if (selectsAssets(inject)) {
+      } else if (InjectContentUtils.contentSelectsAssets(inject.getContent())) {
         // The injector "assets" selector (the only stored value; the contract choices are
         // {assets, manual}) targets both the inject's direct assets and its asset groups. Resolve
         // both, exactly as the executor path does via getAgentsAndAgentlessAssetsByInject.
@@ -594,14 +592,6 @@ public class AttackPathExecutionIngestionService {
       }
     }
     return attackPathExecutions;
-  }
-
-  /** Whether the inject content selects its assets and asset groups as targets. */
-  private static boolean selectsAssets(Inject inject) {
-    ObjectNode content = inject.getContent();
-    String targetSelector =
-        content == null ? null : content.path(TARGET_SELECTOR_CONTENT_KEY).asText(null);
-    return "assets".equals(targetSelector) || "asset_group".equals(targetSelector);
   }
 
   /**
@@ -744,7 +734,7 @@ public class AttackPathExecutionIngestionService {
         return AttackPathIds.executionNode(
             inject.getId(), manualTargets.getFirst(), inject.getInjector().getId());
 
-      } else if (selectsAssets(inject)) { // ASSET
+      } else if (InjectContentUtils.contentSelectsAssets(inject.getContent())) { // ASSET
         if (inject.getAssets().isEmpty()) return null;
         target = inject.getAssets().getFirst().getId();
         return AttackPathIds.executionNode(inject.getId(), target, inject.getInjector().getId());

@@ -801,6 +801,8 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
             "manual with blank targets",
             json.objectNode().put("target_selector", "manual").put("targets", "  ")),
         Arguments.of("null target_selector", json.objectNode().putNull("target_selector")),
+        Arguments.of(
+            "assets selector without asset", json.objectNode().put("target_selector", "assets")),
         Arguments.of("no content", null));
   }
 
