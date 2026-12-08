@@ -32,6 +32,7 @@ import io.openaev.rest.inject.service.InjectService;
 import io.openaev.security.error.AuthenticationError;
 import io.openaev.service.ChannelService;
 import io.openaev.service.FileService;
+import io.openaev.service.PlayerAccessService;
 import io.openaev.service.scenario.ScenarioService;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import io.swagger.v3.oas.annotations.Operation;
@@ -92,6 +93,7 @@ public class DocumentApi extends RestBehavior {
   private final FileService fileService;
   private final InjectService injectService;
   private final ChannelService channelService;
+  private final PlayerAccessService playerAccessService;
   private final TenantWriteScopeResolver writeScopeResolver;
 
   @PostMapping({DOCUMENT_API, TENANT_DOCUMENT_API})
@@ -565,7 +567,7 @@ public class DocumentApi extends RestBehavior {
   @GetMapping({PLAYER_DOCUMENTS_API, TENANT_PLAYER_DOCUMENTS_API})
   @Transactional
   @AccessControl(skipRBAC = true)
-  @UrlAccessControl(userId = "#userId")
+  @UrlAccessControl(exerciseId = "#exerciseOrScenarioId", userId = "#userId")
   public List<Document> playerDocuments(
       TxCtx ctx, @PathVariable String exerciseOrScenarioId, @RequestParam Optional<String> userId)
       throws AuthenticationError {
@@ -575,16 +577,10 @@ public class DocumentApi extends RestBehavior {
     final User user = impersonateUser(userRepository, userId);
 
     if (exerciseOpt.isPresent()) {
-      if (!exerciseOpt.get().isUserHasAccess(user)
-          && !exerciseOpt.get().getUsers().contains(user)) {
-        throw new AuthenticationError("The given player is not in this exercise");
-      }
+      playerAccessService.requireAccess(ctx, exerciseOpt.get(), user);
       return getExercisePlayerDocuments(exerciseOpt.get());
     } else if (scenarioOpt.isPresent()) {
-      if (!scenarioOpt.get().isUserHasAccess(user)
-          && !scenarioOpt.get().getUsers().contains(user)) {
-        throw new AuthenticationError("The given player is not in this exercise");
-      }
+      playerAccessService.requireAccess(ctx, scenarioOpt.get(), user);
       return getScenarioPlayerDocuments(scenarioOpt.get());
     } else {
       throw new ElementNotFoundException("Exercise or scenario not found");
@@ -597,7 +593,7 @@ public class DocumentApi extends RestBehavior {
   })
   @Transactional
   @AccessControl(skipRBAC = true)
-  @UrlAccessControl(userId = "#userId")
+  @UrlAccessControl(exerciseId = "#exerciseOrScenarioId", userId = "#userId")
   public ResponseEntity<InputStreamResource> downloadPlayerDocument(
       TxCtx ctx,
       @PathVariable String exerciseOrScenarioId,
@@ -611,19 +607,13 @@ public class DocumentApi extends RestBehavior {
 
     Optional<Document> document = Optional.empty();
     if (exerciseOpt.isPresent()) {
-      if (!exerciseOpt.get().isUserHasAccess(user)
-          && !exerciseOpt.get().getUsers().contains(user)) {
-        throw new AuthenticationError("The given player is not in this exercise");
-      }
+      playerAccessService.requireAccess(ctx, exerciseOpt.get(), user);
       document =
           getExercisePlayerDocuments(exerciseOpt.get()).stream()
               .filter(doc -> doc.getId().equals(documentId))
               .findFirst();
     } else if (scenarioOpt.isPresent()) {
-      if (!scenarioOpt.get().isUserHasAccess(user)
-          && !scenarioOpt.get().getUsers().contains(user)) {
-        throw new AuthenticationError("The given player is not in this exercise");
-      }
+      playerAccessService.requireAccess(ctx, scenarioOpt.get(), user);
       document =
           getScenarioPlayerDocuments(scenarioOpt.get()).stream()
               .filter(doc -> doc.getId().equals(documentId))
