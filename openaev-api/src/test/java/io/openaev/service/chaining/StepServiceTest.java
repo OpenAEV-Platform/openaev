@@ -718,12 +718,18 @@ class StepServiceTest {
         return definition;
       }
 
-      /**
-       * The step created from {@link #HASH} under {@code stored}, and its combination found again
-       * under {@code found}: the hash is committed, so nothing runs again.
-       */
       private Step executedUnderThenFoundAgain(List<String> stored, List<String> found)
           throws Exception {
+        return executedUnderThenFoundAgain(stored, found, HASH);
+      }
+
+      /**
+       * The step created from a batch under {@code stored}, and the same batch found again under
+       * {@code found}: its hash is committed, so nothing runs again. A {@code null} batch hash is a
+       * step without mapper, deduplicated on the fallback hash of its unmarked input.
+       */
+      private Step executedUnderThenFoundAgain(
+          List<String> stored, List<String> found, String batchHash) throws Exception {
         Step nextStepTemplateToExecute = mock(Step.class);
         Step persistedTemplate = mock(Step.class);
         Workflow workflowRun = mock(Workflow.class);
@@ -739,21 +745,23 @@ class StepServiceTest {
         when(workflowRun.getId()).thenReturn(workflowId);
         when(workflowRun.getTenant()).thenReturn(new Tenant(Tenant.DEFAULT_TENANT_UUID));
 
+        String committedHash =
+            batchHash != null ? batchHash : StepService.fallbackHash(stepId, "{}");
         ConditionService.ExecutionBatch foundAgain =
             new ConditionService.ExecutionBatch(
-                ChainingMarkings.addToJson("{}", found), List.of(), HASH);
+                ChainingMarkings.addToJson("{}", found), List.of(), batchHash);
         when(conditionService.checkCondition(persistedTemplate, workflowRun, "{}"))
             .thenReturn(List.of(foundAgain));
         when(injectExecutionStep.expandTargetBatches(any(), eq(workflowRun), eq(persistedTemplate)))
             .thenAnswer(invocation -> invocation.getArgument(0));
         when(conditionService.getCommittedHashes(persistedTemplate, workflowRun))
-            .thenReturn(Set.of(HASH));
+            .thenReturn(Set.of(committedHash));
 
         Step executed = new Step();
         executed.setId(UUID.randomUUID().toString());
         executed.setData(
             ChainingMarkings.addToJson(
-                "{\"" + StepService.EXECUTION_HASH_KEY + "\":\"" + HASH + "\"}", stored));
+                "{\"" + StepService.EXECUTION_HASH_KEY + "\":\"" + committedHash + "\"}", stored));
         when(stepRepository.findAllByStepTemplateIdAndWorkflowId(stepId, workflowId))
             .thenReturn(List.of(executed));
         when(previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)).thenReturn(true);
@@ -770,6 +778,18 @@ class StepServiceTest {
           throws Exception {
         // Arrange / Act
         Step executed = executedUnderThenFoundAgain(List.of("green", "red"), List.of("green"));
+
+        // Assert
+        verify(injectExecutionStep).replaceMarking(executed, List.of("green"));
+      }
+
+      @Test
+      void
+          given_stepWithoutMapperFoundAgainUnderALowerMarking_should_replaceItsMarkingWithoutRunning()
+              throws Exception {
+        // Arrange / Act
+        Step executed =
+            executedUnderThenFoundAgain(List.of("green", "red"), List.of("green"), null);
 
         // Assert
         verify(injectExecutionStep).replaceMarking(executed, List.of("green"));

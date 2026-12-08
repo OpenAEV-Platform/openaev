@@ -601,11 +601,23 @@ public class StepService {
     if (batch.hash() != null) {
       return batch;
     }
-    String input = batch.inputString() != null ? batch.inputString() : "";
-    String fallbackHash =
-        "direct:" + template.getId() + ":" + Integer.toHexString(input.hashCode());
     return new ConditionService.ExecutionBatch(
-        batch.inputString(), batch.usedMappers(), fallbackHash);
+        batch.inputString(),
+        batch.usedMappers(),
+        fallbackHash(template.getId(), batch.inputString()));
+  }
+
+  /**
+   * The fallback hash of a step template and its input, without the marking the input carries: an
+   * action never runs again because the same input is found under another marking. An unmarked
+   * input is hashed as is, so the hashes already committed stay valid.
+   */
+  static String fallbackHash(String templateId, String inputString) {
+    String input = inputString != null ? inputString : "";
+    if (!ChainingMarkings.fromJson(input).isEmpty()) {
+      input = ChainingMarkings.replaceInJson(input, List.of());
+    }
+    return "direct:" + templateId + ":" + Integer.toHexString(input.hashCode());
   }
 
   /**
