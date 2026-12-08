@@ -5,6 +5,7 @@ import static io.openaev.rest.exercise.ExerciseApi.EXERCISE_URI;
 import static io.openaev.rest.scenario.ScenarioApi.SCENARIO_URI;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static io.openaev.utils.SensitiveValueMaskingUtils.MASK;
+import static io.openaev.utils.fixtures.FindingFixture.TEXT_FIELD;
 import static io.openaev.utils.fixtures.FindingFixture.createDefaultTextFindingWithRandomValue;
 import static io.openaev.utils.fixtures.FindingOccurrenceFixture.createOccurrence;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
@@ -1637,7 +1638,7 @@ class FindingApiTest extends IntegrationTest {
         Instant now = Instant.now();
         findings.forEach(
             finding ->
-                entityManager.persist(createOccurrence(finding, inject, now, finding.getField())));
+                entityManager.persist(createOccurrence(finding, inject, now, TEXT_FIELD)));
       }
 
       private SearchPaginationInput adminSearch() {
