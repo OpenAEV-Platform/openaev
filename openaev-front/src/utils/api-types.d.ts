@@ -8516,6 +8516,8 @@ export interface InjectorCreateInput {
   /** @minLength 1 */
   injector_name: string;
   injector_payloads?: boolean;
+  /** @format date-time */
+  injector_started_at?: string;
   /** @minLength 1 */
   injector_type: string;
 }
