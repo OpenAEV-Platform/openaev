@@ -3,8 +3,10 @@ package io.openaev.scheduler.jobs;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
 
 import io.openaev.IntegrationTest;
 import io.openaev.context.TenantScopedTransaction;
@@ -38,6 +40,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -188,6 +191,36 @@ class QueueChainingJobPendingChangesTest extends IntegrationTest {
       // Assert
       assertThat(storedStatus(stepOfTenantA)).isEqualTo(StepStatus.END.name());
       assertThat(storedStatus(stepOfTenantB)).isEqualTo(StepStatus.END.name());
+    }
+
+    @Test
+    @DisplayName(
+        "given the publish failing should evaluate the run of the ended step once it is ended")
+    void given_publishFailing_should_evaluateTheRunOfTheEndedStep() throws Exception {
+      // Arrange: no event of the ended step will wake the steps that depend on its template
+      String stepId = persistDueEntryOf(persistTenant());
+      String runId = readyStepByTemplateId.values().iterator().next().getWorkflow().getId();
+      doAnswer(
+              invocation ->
+                  List.of(readyStepByTemplateId.get(invocation.<Step>getArgument(0).getId())))
+          .when(stepService)
+          .createReadySteps(any(), any(), any());
+      doThrow(new IOException("broker down")).when(queueChainingService).publishReadyEvent(any());
+      AtomicReference<String> statusWhenEvaluated = new AtomicReference<>();
+      doAnswer(
+              invocation -> {
+                statusWhenEvaluated.set(storedStatus(stepId));
+                return invocation.getArgument(0);
+              })
+          .when(workflowService)
+          .evaluateWorkflowProgress(any());
+
+      // Act
+      job.execute(null);
+
+      // Assert
+      verify(workflowService).evaluateWorkflowProgress(argThat(run -> runId.equals(run.getId())));
+      assertThat(statusWhenEvaluated).hasValue(StepStatus.END.name());
     }
   }
 }
