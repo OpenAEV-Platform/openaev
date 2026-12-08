@@ -396,26 +396,7 @@ public class InjectorService extends AbstractConnectorService<Injector, Injector
       // First start time seen: nothing to compare with, the injects in flight may be its own.
       return;
     }
-    List<InjectStatus> lost =
-        injectStatusRepository.findPendingByInjectorSentBefore(
-            injector.getId(), injector.getTenantId(), startedAt);
-    for (InjectStatus status : lost) {
-      Inject inject = status.getInject();
-      injectStatusService.failInjectStatus(inject, injectorRestartMessage(injector, startedAt));
-      log.warn(
-          "Inject {} failed: injector {} restarted at {} while executing it",
-          inject.getId(),
-          injector.getId(),
-          startedAt);
-    }
-  }
-
-  static String injectorRestartMessage(Injector injector, Instant startedAt) {
-    return "The injector "
-        + injector.getName()
-        + " restarted at "
-        + startedAt
-        + " while executing this inject: the execution was lost. Relaunch the inject.";
+    injectStatusService.failInjectsLostByRestart(injector, startedAt);
   }
 
   private static boolean isContractSyncUpToDate(Injector injector, String fingerprint) {

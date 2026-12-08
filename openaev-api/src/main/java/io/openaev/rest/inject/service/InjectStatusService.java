@@ -481,6 +481,34 @@ public class InjectStatusService {
     return saved;
   }
 
+  /**
+   * Fails the PENDING injects of an external injector acknowledged before its process restarted at
+   * {@code startedAt}: the previous process died with them, nothing else would complete them.
+   */
+  public void failInjectsLostByRestart(@NotNull Injector injector, @NotNull Instant startedAt) {
+    List<InjectStatus> lost =
+        injectStatusRepository.findPendingByInjectorSentBefore(
+            injector.getId(), injector.getTenantId(), startedAt);
+    String message = injectorRestartMessage(injector, startedAt);
+    for (InjectStatus status : lost) {
+      Inject inject = status.getInject();
+      failInjectStatus(inject, message);
+      log.warn(
+          "Inject {} failed: injector {} restarted at {} while executing it",
+          inject.getId(),
+          injector.getId(),
+          startedAt);
+    }
+  }
+
+  static String injectorRestartMessage(Injector injector, Instant startedAt) {
+    return "The injector "
+        + injector.getName()
+        + " restarted at "
+        + startedAt
+        + " while executing this inject: the execution was lost. Relaunch the inject.";
+  }
+
   @Transactional(propagation = Propagation.MANDATORY)
   public InjectStatus persistErrorStatusInTransaction(
       @NotNull String injectId, @Nullable String message) {

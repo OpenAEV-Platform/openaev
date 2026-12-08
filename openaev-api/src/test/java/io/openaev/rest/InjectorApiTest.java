@@ -46,6 +46,7 @@ import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.AgentFixture;
 import io.openaev.utils.fixtures.EndpointFixture;
 import io.openaev.utils.fixtures.InjectFixture;
+import io.openaev.utils.fixtures.InjectStatusFixture;
 import io.openaev.utils.fixtures.InjectorContractFixture;
 import io.openaev.utils.fixtures.composers.*;
 import io.openaev.utils.fixtures.composers.CatalogConnectorComposer;
@@ -528,15 +529,11 @@ public class InjectorApiTest extends IntegrationTest {
           .andExpect(status().is2xxSuccessful());
     }
 
-    private Inject persistInjectOfInjector(
-        String injectorId, ExecutionStatus statusName, Instant sentAt) {
+    private Inject persistInjectOfInjector(String injectorId, InjectStatus status) {
       Injector injector =
           injectorRepository.findByIdAndTenantId(injectorId, tenantId).orElseThrow();
       Inject inject = InjectFixture.getDefaultInject();
       inject.setInjector(injector);
-      InjectStatus status = new InjectStatus();
-      status.setName(statusName);
-      status.setTrackingSentDate(sentAt);
       injectComposer
           .forInject(inject)
           .withTenant(new Tenant(tenantId))
@@ -562,7 +559,9 @@ public class InjectorApiTest extends IntegrationTest {
       registerWithStart(injectorId, firstStart);
       Inject lost =
           persistInjectOfInjector(
-              injectorId, ExecutionStatus.PENDING, Instant.now().minus(Duration.ofMinutes(10)));
+              injectorId,
+              InjectStatusFixture.createPendingInjectStatusSentAt(
+                  Instant.now().minus(Duration.ofMinutes(10))));
       Instant restart = Instant.now().minus(Duration.ofMinutes(1)).truncatedTo(ChronoUnit.SECONDS);
 
       // -- ACT --
@@ -593,7 +592,9 @@ public class InjectorApiTest extends IntegrationTest {
       registerWithStart(injectorId, start);
       Inject running =
           persistInjectOfInjector(
-              injectorId, ExecutionStatus.PENDING, Instant.now().minus(Duration.ofMinutes(10)));
+              injectorId,
+              InjectStatusFixture.createPendingInjectStatusSentAt(
+                  Instant.now().minus(Duration.ofMinutes(10))));
 
       // -- ACT --
       registerWithStart(injectorId, start);
@@ -612,10 +613,14 @@ public class InjectorApiTest extends IntegrationTest {
       Instant restart = Instant.now().minus(Duration.ofMinutes(5)).truncatedTo(ChronoUnit.SECONDS);
       Inject sentAfter =
           persistInjectOfInjector(
-              injectorId, ExecutionStatus.PENDING, Instant.now().minus(Duration.ofMinutes(1)));
+              injectorId,
+              InjectStatusFixture.createPendingInjectStatusSentAt(
+                  Instant.now().minus(Duration.ofMinutes(1))));
       Inject notReceived =
           persistInjectOfInjector(
-              injectorId, ExecutionStatus.EXECUTING, Instant.now().minus(Duration.ofMinutes(10)));
+              injectorId,
+              InjectStatusFixture.createExecutingInjectStatusSentAt(
+                  Instant.now().minus(Duration.ofMinutes(10))));
 
       // -- ACT --
       registerWithStart(injectorId, restart);
@@ -633,7 +638,9 @@ public class InjectorApiTest extends IntegrationTest {
       registerWithStart(injectorId, null);
       Inject running =
           persistInjectOfInjector(
-              injectorId, ExecutionStatus.PENDING, Instant.now().minus(Duration.ofMinutes(10)));
+              injectorId,
+              InjectStatusFixture.createPendingInjectStatusSentAt(
+                  Instant.now().minus(Duration.ofMinutes(10))));
 
       // -- ACT --
       registerWithStart(injectorId, null);
