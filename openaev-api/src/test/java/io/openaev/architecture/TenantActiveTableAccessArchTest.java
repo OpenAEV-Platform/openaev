@@ -3635,7 +3635,8 @@ class TenantActiveTableAccessArchTest {
         at(io.openaev.service.MailingService.class, "sendTemplatedEmail"),
         at(
             io.openaev.notification.engine.NotificationDispatchService.class,
-            "handleEmailNotification"),
+            "handleEmailNotification",
+            Scope.OPENED_AROUND_LAMBDA),
         at(
             io.openaev.service.UserService.class,
             "sendPasswordResetEmail",
@@ -3664,25 +3665,6 @@ class TenantActiveTableAccessArchTest {
         at(
             io.openaev.rest.lessons.ExerciseLessonsApi.class,
             "sendExerciseLessons",
-            Scope.TX_CTX_ENTRY_POINT)),
-    claim(
-        io.openaev.notification.engine.NotificationDispatchService.class,
-        "handleEmailNotification",
-        at(io.openaev.notification.engine.NotificationDispatchService.class, "dispatch")),
-    claim(
-        io.openaev.notification.engine.NotificationDispatchService.class,
-        "dispatch",
-        at(
-            io.openaev.notification.engine.NotificationDigestService.class,
-            "processDigest",
-            Scope.OPENED_AROUND_LAMBDA),
-        at(
-            io.openaev.notification.engine.NotificationEngineService.class,
-            "inTriggerScope",
-            Scope.OPENED_AROUND_LAMBDA),
-        at(
-            io.openaev.service.notification.NotifierService.class,
-            "test",
             Scope.TX_CTX_ENTRY_POINT)),
     // The scenario of the STIX bundle import: the method that reads the documents takes the
     // TxCtx the import runs under.
