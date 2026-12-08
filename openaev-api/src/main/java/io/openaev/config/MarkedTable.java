@@ -38,7 +38,8 @@ public record MarkedTable(
   /**
    * The column holding the marking of a marked row as frozen {@code TYPE:ORDER} levels rather than
    * ids: a simulation result, which deleting a definition must neither rewrite nor hide. Never
-   * scrubbed, and filtered by {@code is_marking_level_set_allowed}.
+   * scrubbed, filtered by {@code is_marking_level_set_allowed}, and always filtered while the
+   * MARKING feature is on (never listed in {@code openaev.marking.active-tables}).
    */
   public static final String LEVEL_COLUMN = "marking_levels";
 

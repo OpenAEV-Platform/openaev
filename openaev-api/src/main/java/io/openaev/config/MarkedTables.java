@@ -88,8 +88,6 @@ public record MarkedTables(Map<String, MarkedTable> byTable) {
       throw new IllegalArgumentException(
           "marking active-tables have no "
               + MarkedTable.MARKING_COLUMN
-              + " or "
-              + MarkedTable.LEVEL_COLUMN
               + " column: "
               + unknown
               + " (a table derived from a marked one is filtered with it and is not listed)");
