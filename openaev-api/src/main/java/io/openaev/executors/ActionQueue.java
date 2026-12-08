@@ -220,6 +220,8 @@ class ActionQueue<A> {
             deviceId,
             e.getMessage());
       }
+    } catch (ExecutorRefusedException e) {
+      log.info("EDR action {} on device {} is no longer cancellable", actionId, deviceId);
     } catch (RuntimeException e) {
       log.warn(
           "Could not cancel EDR action {} on device {}: {}", actionId, deviceId, e.getMessage());
