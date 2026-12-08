@@ -46,6 +46,7 @@ public class AssetOwnerApi extends RestBehavior {
   static final String TEAM_OWNED_URI = TENANT_PREFIX + "/teams/{teamId}/owned-assets";
 
   private final AssetOwnerService assetOwnerService;
+  private final AssetOwnerMapper assetOwnerMapper;
 
   @GetMapping(OWNERS_URI)
   @Transactional(readOnly = true)
@@ -62,7 +63,7 @@ public class AssetOwnerApi extends RestBehavior {
       })
   public List<AssetOwnerOutput> assetOwners(
       TxCtx ctx, @PathVariable @NotBlank final String assetId) {
-    return assetOwnerService.owners(assetId);
+    return assetOwnerMapper.toOutputs(assetOwnerService.owners(assetId));
   }
 
   @PostMapping(OWNERS_URI)
@@ -85,7 +86,7 @@ public class AssetOwnerApi extends RestBehavior {
       @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable @NotBlank final String assetId,
       @Valid @RequestBody final AssetOwnerInput input) {
-    return assetOwnerService.addOwner(assetId, input);
+    return assetOwnerMapper.toOutput(assetOwnerService.addOwner(ctx, assetId, input));
   }
 
   @DeleteMapping(OWNERS_URI + "/{ownerId}")
@@ -115,7 +116,7 @@ public class AssetOwnerApi extends RestBehavior {
   @Operation(summary = "List the assets a person owns or manages")
   public List<AssetOwnerOutput> userOwnedAssets(
       TxCtx ctx, @PathVariable @NotBlank final String userId) {
-    return assetOwnerService.ownedByUser(userId);
+    return assetOwnerMapper.toOutputs(assetOwnerService.ownedByUser(userId));
   }
 
   @GetMapping(TEAM_OWNED_URI)
@@ -130,6 +131,6 @@ public class AssetOwnerApi extends RestBehavior {
       })
   public List<AssetOwnerOutput> teamOwnedAssets(
       TxCtx ctx, @PathVariable @NotBlank final String teamId) {
-    return assetOwnerService.ownedByTeam(teamId);
+    return assetOwnerMapper.toOutputs(assetOwnerService.ownedByTeam(ctx, teamId));
   }
 }

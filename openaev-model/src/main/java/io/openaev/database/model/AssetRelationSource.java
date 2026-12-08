@@ -1,9 +1,9 @@
 package io.openaev.database.model;
 
 /**
- * Where an asset link or an asset owner comes from. A manual entry always wins: an
- * automatic source refreshes a manual link without taking it over, and a manual removal of an
- * automatic link is kept, so the next report does not bring it back.
+ * Where an asset link or an asset owner comes from. A manual entry always wins: an automatic source
+ * refreshes a manual link without taking it over, and a manual removal of an automatic link is
+ * kept, so the next report does not bring it back.
  */
 public enum AssetRelationSource {
   /** Added by a person, from the UI or the API. */
