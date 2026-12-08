@@ -7,6 +7,7 @@ import static io.openaev.schema.SchemaUtils.retrieveProperty;
 import static io.openaev.utils.JpaUtils.toPath;
 import static io.openaev.utils.OperationUtilsJpa.*;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import io.openaev.database.model.Base;
 import io.openaev.database.model.Filters.Filter;
 import io.openaev.database.model.Filters.FilterGroup;
@@ -222,7 +223,44 @@ public final class FilterUtilsJpa {
     }
     BiFunction<Expression<U>, List<String>, Predicate> operation =
         computeOperation(operator, cb, type, filter, root, query, propertySchema);
-    return operation.apply(paths, filter.getValues());
+    return operation.apply(paths, toEnumConstantNames(type, filter.getValues()));
+  }
+
+  /**
+   * The values of a filter on an enum column, as the column stores them. An {@code
+   * Enumerated(EnumType.STRING)} column holds the constant name ({@code PortsScan}), while clients
+   * send the JSON value the API serializes ({@code portscan}); the comparison is case-insensitive
+   * but cannot reconcile the two when they differ by more than case (#10415). A value matching a
+   * constant's name or its {@link JsonProperty} value is replaced by the constant name; any other
+   * value (a partial text for {@code contains}) is kept as sent.
+   */
+  static List<String> toEnumConstantNames(Class<?> type, List<String> values) {
+    if (type == null || !type.isEnum() || values == null || values.isEmpty()) {
+      return values;
+    }
+    return values.stream().map(value -> enumConstantName(type, value)).toList();
+  }
+
+  private static String enumConstantName(Class<?> type, String value) {
+    if (value == null) {
+      return null;
+    }
+    for (Object constant : type.getEnumConstants()) {
+      String name = ((Enum<?>) constant).name();
+      if (name.equalsIgnoreCase(value) || value.equalsIgnoreCase(jsonValueOf(type, name))) {
+        return name;
+      }
+    }
+    return value;
+  }
+
+  private static String jsonValueOf(Class<?> type, String constantName) {
+    try {
+      JsonProperty property = type.getField(constantName).getAnnotation(JsonProperty.class);
+      return property == null ? null : property.value();
+    } catch (NoSuchFieldException e) {
+      return null;
+    }
   }
 
   // -- OPERATOR --

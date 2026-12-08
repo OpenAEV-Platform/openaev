@@ -1,3 +1,4 @@
+import { Alert } from '@mui/material';
 import { useState } from 'react';
 
 import { searchFindings } from '../../../actions/findings/finding-actions';
@@ -49,6 +50,8 @@ const SORT_OPTIONS = [
 const Findings = () => {
   const { t } = useFormatter();
   const [loading, setLoading] = useState<boolean>(true);
+  // A failed search is shown as an error, never as an empty list (#10415).
+  const [searchFailed, setSearchFailed] = useState<boolean>(false);
   const { viewMode, handleViewModeChange } = useMarketplaceView('findings:view-mode');
   const [findings, setFindings] = useState<FindingSimple[]>([]);
 
@@ -60,7 +63,13 @@ const Findings = () => {
 
   const search = (input: SearchPaginationInput) => {
     setLoading(true);
-    return searchFindings(input).finally(() => setLoading(false));
+    setSearchFailed(false);
+    return searchFindings(input)
+      .catch((error: unknown) => {
+        setSearchFailed(true);
+        throw error;
+      })
+      .finally(() => setLoading(false));
   };
 
   const loadingFirstPage = loading && searchPaginationInput.page === 0;
@@ -99,22 +108,26 @@ const Findings = () => {
           />
         )}
       >
-        {viewMode === 'list'
-          ? (
-              <FindingListView
-                loading={loadingFirstPage}
-                findings={findings}
-                queryableHelpers={queryableHelpers}
-              />
-            )
-          : (
-              <FindingCardView
-                loading={loadingFirstPage}
-                findings={findings}
-              />
-            )}
+        {searchFailed && !loading && (
+          <Alert severity="error" variant="outlined" data-testid="findings-search-error">
+            {t('The findings could not be loaded.')}
+          </Alert>
+        )}
+        {!searchFailed && viewMode === 'list' && (
+          <FindingListView
+            loading={loadingFirstPage}
+            findings={findings}
+            queryableHelpers={queryableHelpers}
+          />
+        )}
+        {!searchFailed && viewMode !== 'list' && (
+          <FindingCardView
+            loading={loadingFirstPage}
+            findings={findings}
+          />
+        )}
         <MarketplaceLoadMore
-          hasMore={findings.length < totalElements}
+          hasMore={!searchFailed && findings.length < totalElements}
           loading={loading && searchPaginationInput.page > 0}
           paused={loadingFirstPage}
           onLoadMore={() => queryableHelpers.paginationHelpers.handleChangePage(searchPaginationInput.page + 1)}

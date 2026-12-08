@@ -4570,6 +4570,7 @@
   "The generation is still running - check the report page for the result.": "La generazione è ancora in corso: controlla la pagina dei report per il risultato.",
   "The generation is taking longer than expected - its result will appear in the generations list.": "La generazione sta richiedendo più tempo del previsto - il suo risultato apparirà nell'elenco delle generazioni.",
   "The graph could not be loaded": "Impossibile caricare il grafo",
+  "The findings could not be loaded.": "Impossibile caricare i risultati.",
   "The group is reserved for system use and cannot be used.": "Il gruppo è riservato all’uso del sistema e non può essere utilizzato.",
   "The host this finding was found on, shown as its IP address and platform (operating system family). \"Unknown\" means the platform could not be determined from the data collected during the run.": "L'host su cui è stato rilevato questo risultato, indicato con il suo indirizzo IP e la piattaforma (famiglia di sistemi operativi). \"Sconosciuto\" significa che non è stato possibile determinare la piattaforma dai dati raccolti durante l'esecuzione.",
   "The hostname your recipients will see, e.g. security.acme.com": "Il nome host che vedranno i destinatari, ad esempio security.acme.com",
