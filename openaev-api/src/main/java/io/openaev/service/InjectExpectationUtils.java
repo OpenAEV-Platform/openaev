@@ -125,12 +125,7 @@ public class InjectExpectationUtils {
         childrenExpectations.stream().map(BaseInjectExpectation::getScore).toList());
   }
 
-  /**
-   * Same decision as {@link #computeChildrenScore}, from raw scores instead of entities: shared by
-   * the entity read path and the raw-projection read path ({@link
-   * #recomputeRawGroupScoreFromVisibleChildren}), which have no common supertype to share {@link
-   * BaseInjectExpectation#getScore()} against.
-   */
+  /** Same decision as {@link #computeChildrenScore}, from raw scores instead of entities. */
   public static Double computeChildrenScoreFromScores(
       boolean isGroupExpectation,
       @NotNull Double expectedScore,
@@ -182,18 +177,8 @@ public class InjectExpectationUtils {
 
   /**
    * Recomputes an asset-group expectation's score from only the asset-level children present in
-   * {@code visibleChildren}. Marking clearance already excludes a restricted member's own
-   * expectation row from a caller's read, but not the group row, whose stored score was rolled up
-   * from every member at write time: a lower-clearance viewer fed the group's full child list would
-   * get a verdict driven by a member they cannot see (see ADR-016, "Stored aggregates are not
-   * filtered"). Feeding only the children the caller's own read already surfaced produces the
-   * verdict those visible members justify instead.
-   *
-   * @param groupExpectation the group expectation whose displayed score is recomputed
-   * @param visibleChildren the group's own-type asset-level children, already filtered by the
-   *     caller's read to what marking clearance allows
-   * @return a detached clone of {@code groupExpectation} carrying the recomputed score; never
-   *     persisted
+   * {@code visibleChildren}, instead of trusting the stored score rolled up from every member at
+   * write time (see ADR-016, "Stored aggregates are not filtered").
    */
   public static BaseInjectExpectation recomputeGroupScoreFromVisibleChildren(
       @NotNull final BaseInjectExpectation groupExpectation,
@@ -216,16 +201,8 @@ public class InjectExpectationUtils {
 
   /**
    * Batch variant of {@link #recomputeGroupScoreFromVisibleChildren}: groups {@code
-   * childExpectations} by inject, asset group and type once, then recomputes every group
-   * expectation of {@code groupExpectations} from its own bucket. A non-asset-level, agent-level or
-   * groupless row in {@code childExpectations} is not a scoring input for any group and is dropped
-   * from the grouping.
-   *
-   * @param groupExpectations the asset-group expectations to recompute
-   * @param childExpectations candidate children of those groups (agent and asset levels, possibly
-   *     spanning several injects/groups), already filtered by the caller's read to what marking
-   *     clearance allows
-   * @return one detached, recomputed clone per entry of {@code groupExpectations}, same order
+   * childExpectations} by inject, asset group and type once, then recomputes each of {@code
+   * groupExpectations} from its own bucket.
    */
   public static List<BaseInjectExpectation> recomputeGroupScoresFromVisibleChildren(
       @NotNull final List<? extends BaseInjectExpectation> groupExpectations,
@@ -277,20 +254,10 @@ public class InjectExpectationUtils {
   }
 
   /**
-   * Raw-projection counterpart of {@link #recomputeGroupScoreFromVisibleChildren}, for the
-   * list-view global score built from {@code rawForComputeGlobalByExerciseIds} (see {@code
-   * ExerciseService#setGlobalScore}): same marking-aware recompute, on the lightweight raw shape
-   * instead of loaded entities. The projection carries no {@code results}, so neither the "untested
-   * child" distinction nor a direct legacy vulnerable verdict (see {@link
-   * #reconcileWithDirectVulnerableVerdict}) can be read back here; a {@code null}-score child
-   * already contributes neither success nor failure to {@link #computeChildrenScoreFromScores}, so
-   * this is a narrower, not an incorrect, recompute.
-   *
-   * @param groupExpectation the group expectation whose displayed score is recomputed
-   * @param visibleChildren the group's own-type asset-level children, already filtered by the
-   *     caller's read to what marking clearance allows
-   * @return a view of {@code groupExpectation} carrying the recomputed score; every other property
-   *     delegates to it unchanged
+   * Raw-projection counterpart of {@link #recomputeGroupScoreFromVisibleChildren}. The projection
+   * carries no {@code results}, so the "untested child" distinction and a direct legacy vulnerable
+   * verdict (see {@link #reconcileWithDirectVulnerableVerdict}) can't be read back here - a
+   * narrower, not incorrect, recompute.
    */
   public static RawInjectExpectationIndexing recomputeRawGroupScoreFromVisibleChildren(
       @NotNull final RawInjectExpectationIndexing groupExpectation,
@@ -347,12 +314,7 @@ public class InjectExpectationUtils {
                     : method.invoke(row, args));
   }
 
-  /**
-   * Variant of {@link #recomputeGroupScoresFromVisibleChildren} for a scoring view mixing group and
-   * non-group rows: recomputes only the asset-group rows of {@code expectationsForScoring} from
-   * {@code candidateChildren} (a repository read or an inject's own loaded collection), passing
-   * every other row through unchanged.
-   */
+  /** Recomputes only the asset-group rows of {@code expectationsForScoring}, the rest unchanged. */
   public static List<BaseInjectExpectation> recomputeGroupScoresFromChildren(
       @NotNull final List<BaseInjectExpectation> expectationsForScoring,
       @NotNull final List<? extends BaseInjectExpectation> candidateChildren) {
@@ -423,12 +385,7 @@ public class InjectExpectationUtils {
 
   // -- END MARKING-AWARE READ-TIME RECOMPUTE --
 
-  /**
-   * Retrieve all asset ids from a stream of inject expectations
-   *
-   * @param injectExpectations stream of inject expecations to extract
-   * @return distinct asset ids list
-   */
+  /** Retrieve all asset ids from a stream of inject expectations */
   public static Set<String> extractAssetIdsFromInjectExpectationsResults(
       @NotNull final Stream<BaseInjectExpectation> injectExpectations) {
     return injectExpectations
