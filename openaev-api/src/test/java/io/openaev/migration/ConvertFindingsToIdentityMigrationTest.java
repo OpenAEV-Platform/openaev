@@ -206,6 +206,9 @@ class ConvertFindingsToIdentityMigrationTest extends IntegrationTest {
     void given_walkInterruptedOnALaterPage_should_resumeAndMerge() throws Exception {
       // Arrange: ids descend while pages ascend, so id order and physical order disagree
       String value = marker + "-value";
+      // Compacted first: rows deleted by earlier tests leave free space on lower pages, where the
+      // last row seeded could land and leave no seeded row on a page before its own.
+      execute("VACUUM FULL findings");
       List<String> ids = new ArrayList<>();
       for (int row = 9; row >= 0; row--) {
         ids.add(seedOldFinding(String.valueOf(row), value, DAY_2, DAY_2, occurrence(0, DAY_2)));
