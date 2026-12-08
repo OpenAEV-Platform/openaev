@@ -13,6 +13,7 @@ description: "Testing conventions: integration tests, unit tests, fixtures, comp
 - Test through the public API: no direct test of a private method, of framework behaviour (Spring Security
   config, Hibernate internals) or of exact error wording (assert the status and error structure)
 - Delete the tests of removed code in the same PR
+- A new test fails when the code it covers is removed: run it once without the change. An assertion that an earlier check, a mock or the setup already answers proves nothing
 
 ## Integration Tests (API)
 
