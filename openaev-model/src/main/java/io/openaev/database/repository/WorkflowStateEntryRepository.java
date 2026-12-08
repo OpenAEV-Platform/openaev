@@ -73,7 +73,7 @@ public interface WorkflowStateEntryRepository extends JpaRepository<WorkflowStat
           "SELECT entry_key AS \"entryKey\", entry_value AS \"entryValue\","
               + " correlation_hash AS \"correlationHash\","
               + " correlation_type AS \"correlationType\","
-              + " array_to_string(marking_ids, ',') AS \"markingIds\""
+              + " array_to_string(chaining_marking_ids, ',') AS \"markingIds\""
               + " FROM workflow_state_entries"
               + " WHERE workflow_state_id = :stateId AND entry_type = 'CORRELATED'"
               + " AND correlation_hash = ANY(CAST(:hashes AS text[]))",
@@ -101,10 +101,10 @@ public interface WorkflowStateEntryRepository extends JpaRepository<WorkflowStat
    * of the state. A stored NULL is already the least restrictive and is never rewritten.
    */
   String LOWER_MARKING_ON_CONFLICT =
-      " DO UPDATE SET marking_ids = NULLIF(CAST(:markingIds AS text[]), CAST('{}' AS text[]))"
-          + " WHERE marking_set_covers(workflow_state_entries.marking_ids, CAST(:markingIds AS text[]))"
+      " DO UPDATE SET chaining_marking_ids = NULLIF(CAST(:markingIds AS text[]), CAST('{}' AS text[]))"
+          + " WHERE marking_set_covers(workflow_state_entries.chaining_marking_ids, CAST(:markingIds AS text[]))"
           + " AND NOT marking_set_covers("
-          + "CAST(:markingIds AS text[]), workflow_state_entries.marking_ids)";
+          + "CAST(:markingIds AS text[]), workflow_state_entries.chaining_marking_ids)";
 
   /** Inserts INPUT rows ({@code keys[i]} = {@code values[i]}), ignoring the ones already stored. */
   // Native: atomic insert-or-ignore (ON CONFLICT) over unnest() arrays, not expressible in JPA;
@@ -137,7 +137,7 @@ public interface WorkflowStateEntryRepository extends JpaRepository<WorkflowStat
   @Query(
       value =
           "INSERT INTO workflow_state_entries"
-              + " (workflow_state_id, entry_type, entry_key, entry_value, marking_ids)"
+              + " (workflow_state_id, entry_type, entry_key, entry_value, chaining_marking_ids)"
               + " SELECT :stateId, 'INPUT', t.k, t.v,"
               + " NULLIF(CAST(:markingIds AS text[]), CAST('{}' AS text[]))"
               + " FROM unnest(CAST(:keys AS text[]), CAST(:values AS text[])) AS t(k, v)"
@@ -192,7 +192,7 @@ public interface WorkflowStateEntryRepository extends JpaRepository<WorkflowStat
       value =
           "INSERT INTO workflow_state_entries"
               + " (workflow_state_id, entry_type, entry_key, entry_value,"
-              + " correlation_hash, correlation_type, marking_ids)"
+              + " correlation_hash, correlation_type, chaining_marking_ids)"
               + " SELECT :stateId, 'CORRELATED', t.k, t.v, t.h, t.ty,"
               + " NULLIF(CAST(:markingIds AS text[]), CAST('{}' AS text[]))"
               + " FROM unnest(CAST(:keys AS text[]), CAST(:values AS text[]),"

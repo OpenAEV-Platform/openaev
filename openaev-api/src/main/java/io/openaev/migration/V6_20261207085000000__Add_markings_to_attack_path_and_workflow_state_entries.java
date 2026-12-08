@@ -18,8 +18,10 @@ import org.springframework.stereotype.Component;
  *       marking definition scrubs every {@code marking_ids} column, which would rewrite and expose
  *       these rows, while a frozen value survives it. The column is deliberately not named {@code
  *       marking_ids}, so the scrub and the id filter never touch it.
- *   <li>{@code workflow_state_entries} (the engine's own state, never filtered) gets {@code
- *       marking_ids}: a run reads it while it runs, with the live definitions.
+ *   <li>{@code workflow_state_entries} (the engine's own state) gets {@code chaining_marking_ids}:
+ *       a run reads it while it runs, with the live definitions. It is not named {@code
+ *       marking_ids} either: the marking design never filters this table (the engine would silently
+ *       drop entries) nor scrubs it when a definition is deleted.
  * </ul>
  *
  * <p>Each column is nullable, with no default and no backfill, so the change only touches the
@@ -31,8 +33,7 @@ import org.springframework.stereotype.Component;
  * behind a long transaction (every later query on it would wait behind the queued request). The
  * migration therefore runs outside a transaction: a failed attempt must not abort the next one.
  *
- * <p>No index: the delete scrub of a marking definition scans {@code workflow_state_entries}, which
- * is a rare admin action, and a GIN index would cost every state insert.
+ * <p>No index: nothing searches by marking, and a GIN index would cost every state insert.
  */
 @Slf4j
 @Component
@@ -43,7 +44,7 @@ public class V6_20261207085000000__Add_markings_to_attack_path_and_workflow_stat
   private static final String[][] COLUMNS = {
     {"attackpath_execution", "marking_levels"},
     {"attackpath_finding", "marking_levels"},
-    {"workflow_state_entries", "marking_ids"}
+    {"workflow_state_entries", "chaining_marking_ids"}
   };
 
   private static final String LOCK_TIMEOUT = "5s";
