@@ -1,4 +1,4 @@
-import { Alert } from '@mui/material';
+import { Alert } from '@filigran/design-system';
 import { useState } from 'react';
 
 import { searchFindings } from '../../../actions/findings/finding-actions';
@@ -93,7 +93,8 @@ const Findings = () => {
         )}
         toolbar={(
           <PaginationComponentV2
-            resultsCount
+            // The count comes from the last successful search: hidden while the search failed (#10415).
+            resultsCount={!searchFailed}
             infiniteScroll
             topBarButtons={<MarketplaceViewToggle value={viewMode} onChange={handleViewModeChange} />}
             fetch={search}
@@ -109,9 +110,7 @@ const Findings = () => {
         )}
       >
         {searchFailed && !loading && (
-          <Alert severity="error" variant="outlined" data-testid="findings-search-error">
-            {t('The findings could not be loaded.')}
-          </Alert>
+          <Alert severity="error" title={t('The findings could not be loaded.')} data-testid="findings-search-error" />
         )}
         {!searchFailed && viewMode === 'list' && (
           <FindingListView
