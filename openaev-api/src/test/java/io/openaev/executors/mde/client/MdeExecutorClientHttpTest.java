@@ -96,7 +96,7 @@ class MdeExecutorClientHttpTest {
     givenReplies(httpClient, AUTHENTICATED, reply(201, "{}"));
 
     // Act
-    client.cancelMachineAction("action-1");
+    client.cancelAtThreshold("action-1");
 
     // Assert
     assertThat(requestPaths()).endsWith("/api/machineactions/action-1/cancel");

@@ -82,7 +82,7 @@ public class MdeExecutorContextService extends BatchExecutorContextService<MdeAc
 
   @Override
   protected void cancel(String actionId) {
-    client.cancelMachineAction(actionId);
+    client.cancelAtThreshold(actionId);
   }
 
   @Override
