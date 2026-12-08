@@ -52,6 +52,7 @@ public class FindingService {
   private static final String TYPE_FILTER = "finding_type";
 
   private final EntityManager entityManager;
+
   /** Former filter keys, still accepted by the search and the notification triggers. */
   public static final Map<String, String> RENAMED_FILTER_KEYS =
       Map.of("finding_assets", "finding_asset", "finding_users", "finding_user");
