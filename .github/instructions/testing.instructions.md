@@ -109,7 +109,7 @@ For entities with nullable `tenant_id` (Settings, User, Role, Group):
 - Group related tests with nested `describe` blocks
 - Use `describe.each` for parameterised tests over similar inputs
 - **AAA pattern**: Arrange / Act / Assert (same as backend)
-- Clean up shared state in `beforeEach` / `afterEach` (e.g. `localStorage.clear()`, `vi.restoreAllMocks()`)
+- Clean up shared state in `beforeEach` / `afterEach` (e.g. `localStorage.clear()`). `vi.restoreAllMocks()` restores `vi.spyOn` spies only: clear or reset every shared `vi.fn()` yourself, or an assertion can pass on the previous test's calls
 
 ### Design system components in unit tests
 
