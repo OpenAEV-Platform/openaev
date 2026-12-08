@@ -138,8 +138,7 @@ class ScanEvidenceTest {
     assertThat(ScanEvidence.of(ExecutionStatus.EXECUTED, List.of(plain)).proves(findingOn("a")))
         .isTrue();
     assertThat(
-            ScanEvidence.of(ExecutionStatus.EXECUTED, List.of(plain))
-                .proves(findingWithoutAsset()))
+            ScanEvidence.of(ExecutionStatus.EXECUTED, List.of(plain)).proves(findingWithoutAsset()))
         .isTrue();
     assertThat(ScanEvidence.of(ExecutionStatus.EXECUTED, List.of(warning)).proves(findingOn("a")))
         .isFalse();
