@@ -302,6 +302,27 @@ class BatchExecutorContextServiceTest {
     assertThat(executor.cancelled).contains("device-1#a");
   }
 
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(strings = {"ended", "notRun", "unreadable"})
+  @DisplayName("Never cancels an action that ended or cannot be read")
+  void given_actionEndedOrUnreadable_should_notCancelIt(String outcome) {
+    // Arrange
+    executor.timeLimit = Duration.ofMillis(200);
+    executor.followActions = true;
+    switch (outcome) {
+      case "ended" -> executor.finished.add("device-1#a");
+      case "notRun" -> executor.notRunActions.add("device-1#a");
+      default -> executor.unreadableActions.add("device-1#a");
+    }
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1#a"), agentAction("device-1#b")));
+
+    // Assert
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#b"));
+    assertThat(executor.cancelled).isEmpty();
+  }
+
   @Test
   @DisplayName("Never cancels a cleanup, even never started at the deadline")
   void given_pendingCleanupAtDeadline_should_notCancelIt() {
