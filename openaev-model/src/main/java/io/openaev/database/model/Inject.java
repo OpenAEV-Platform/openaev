@@ -18,6 +18,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.persistence.*;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Table;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -187,6 +188,20 @@ public class Inject implements GrantableBase, Injection, TenantBase {
   @Min(value = 0L, message = "The value must be positive")
   @Queryable(sortable = true)
   private Long dependsDuration;
+
+  // Per-inject execution threshold, in minutes: how long this inject, once sent, waits for its
+  // result before it is finalized in timeout. Null falls back to the injector contract's default,
+  // then to the platform setting inject_execution_threshold_minutes.
+  @Getter
+  @Column(name = "inject_execution_threshold_minutes")
+  @JsonProperty("inject_execution_threshold_minutes")
+  @Min(value = 1L, message = "The value must be between 1 and 1440")
+  @Max(value = 1440L, message = "The value must be between 1 and 1440")
+  @Schema(
+      description =
+          "Execution threshold of this inject in minutes (1 to 1440). Null uses the injector"
+              + " contract's default, then the platform setting")
+  private Integer executionThresholdMinutes;
 
   @ManyToOne(fetch = FetchType.EAGER)
   @JoinColumnsOrFormulas({
@@ -577,6 +592,22 @@ public class Inject implements GrantableBase, Injection, TenantBase {
 
   public Optional<InjectorContract> getInjectorContract() {
     return Optional.ofNullable(this.injectorContract);
+  }
+
+  /**
+   * The execution threshold in force for this inject, in minutes: its own override, else its
+   * injector contract's default, else the platform value.
+   *
+   * @param platformThresholdMinutes the platform setting inject_execution_threshold_minutes
+   */
+  @JsonIgnore
+  public int effectiveExecutionThresholdMinutes(int platformThresholdMinutes) {
+    if (this.executionThresholdMinutes != null) {
+      return this.executionThresholdMinutes;
+    }
+    return getInjectorContract()
+        .map(InjectorContract::getExecutionThresholdMinutes)
+        .orElse(platformThresholdMinutes);
   }
 
   public Optional<InjectStatus> getStatus() {

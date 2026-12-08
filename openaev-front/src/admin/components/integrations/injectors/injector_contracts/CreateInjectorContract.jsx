@@ -9,6 +9,7 @@ import { addInjectorContract } from '../../../../../actions/InjectorContracts.ts
 import ButtonCreate from '../../../../../components/common/ButtonCreate';
 import Drawer from '../../../../../components/common/Drawer';
 import inject18n from '../../../../../components/i18n';
+import { parseExecutionThresholdMinutes } from '../../../../../utils/executionThreshold';
 import InjectorContractCustomForm from './InjectorContractCustomForm';
 
 class CreateInjectorContractComponent extends Component {
@@ -87,6 +88,8 @@ class CreateInjectorContractComponent extends Component {
       contract_attack_patterns_external_ids:
         data.injector_contract_attack_patterns?.map(p => p.id),
       contract_content: JSON.stringify(newInjectorContractContent),
+      // Empty = no contract default: the platform setting applies.
+      contract_execution_threshold_minutes: parseExecutionThresholdMinutes(data.injector_contract_execution_threshold_minutes),
       contract_domains: data.injector_contract_domains.map((d) => {
         return {
           domain_id: d.domain_id,

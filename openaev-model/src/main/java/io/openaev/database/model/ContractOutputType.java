@@ -64,6 +64,11 @@ public enum ContractOutputType {
   @JsonProperty("vulnerability")
   Vulnerability("vulnerability"),
 
+  // A weakness that is not a CVE (a weak certificate, a weak configuration): generic, with a
+  // name and a severity, so configuration debt is not reported as a vulnerability.
+  @JsonProperty("weakness")
+  Weakness("weakness"),
+
   @JsonProperty("account_with_password_not_required")
   AccountWithPasswordNotRequired("account_with_password_not_required"),
 

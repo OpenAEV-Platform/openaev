@@ -49,6 +49,7 @@ class TxCtxArgumentResolverTest {
 
   @Mock private TenantMembershipCacheManager membershipCache;
   @Mock private AutonomousRunTenantLocator runTenantLocator;
+  @Mock private InjectTenantLocator injectTenantLocator;
   @Mock private MethodParameter parameter;
   @Mock private NativeWebRequest webRequest;
 
@@ -57,7 +58,8 @@ class TxCtxArgumentResolverTest {
   @BeforeEach
   void setUp() {
     resolver =
-        new TxCtxArgumentResolver(new TenantScopeResolver(), membershipCache, runTenantLocator);
+        new TxCtxArgumentResolver(
+            new TenantScopeResolver(), membershipCache, runTenantLocator, injectTenantLocator);
     OpenAEVPrincipal principal = mock(OpenAEVPrincipal.class);
     // lenient: the run-tenant-scope path returns before it ever resolves the current user, so these
     // are unused by those cases (and MockitoExtension strict stubbing would otherwise flag them).
@@ -98,6 +100,21 @@ class TxCtxArgumentResolverTest {
 
   @SuppressWarnings("unused")
   private void refusing(@RequireTenantSelector TxCtx ctx) {}
+
+  @SuppressWarnings("unused")
+  private void injectScopedHandler(
+      @InjectTenantScope @RequireTenantSelector(singleTenant = true) TxCtx ctx) {}
+
+  private InjectTenantScope injectScopeAnnotation() {
+    try {
+      return getClass()
+          .getDeclaredMethod("injectScopedHandler", TxCtx.class)
+          .getParameters()[0]
+          .getAnnotation(InjectTenantScope.class);
+    } catch (NoSuchMethodException e) {
+      throw new IllegalStateException(e);
+    }
+  }
 
   @SuppressWarnings("unused")
   private void fullSet(@RequireTenantSelector(refuseAmbiguousCaller = false) TxCtx ctx) {}
@@ -155,6 +172,106 @@ class TxCtxArgumentResolverTest {
     authorizeTenants("tenant-1", "tenant-2");
 
     assertThat(resolve().toGuc()).isEqualTo("tenant-1,tenant-2");
+  }
+
+  @Nested
+  @DisplayName("an inject-tenant-scoped parameter with no selector (#10371)")
+  class InjectTenantScoped {
+
+    private void injectScoped(String injectId) {
+      requireSelector();
+      lenient()
+          .when(parameter.getParameterAnnotation(InjectTenantScope.class))
+          .thenReturn(injectScopeAnnotation());
+      lenient()
+          .when(
+              webRequest.getAttribute(
+                  HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE, RequestAttributes.SCOPE_REQUEST))
+          .thenReturn(Map.of("injectId", injectId));
+    }
+
+    @Test
+    @DisplayName(
+        "given a multi-tenant caller member of the inject's tenant, should resolve that tenant")
+    void given_memberOfTheInjectTenant_should_resolveTheInjectTenant() {
+      // Arrange
+      authorizeTenants("tenant-1", Tenant.DEFAULT_TENANT_UUID, "tenant-2");
+      injectScoped("inject-1");
+      when(injectTenantLocator.findInjectTenant("inject-1")).thenReturn(Optional.of("tenant-2"));
+
+      // Act
+      TxCtx resolved = resolve();
+
+      // Assert
+      assertThat(resolved.toGuc()).isEqualTo("tenant-2");
+    }
+
+    @Test
+    @DisplayName(
+        "given a caller without the default tenant, should resolve the inject's tenant, not refuse")
+    void given_callerWithoutDefaultTenant_should_resolveTheInjectTenant() {
+      // Arrange
+      authorizeTenants("tenant-1", "tenant-2");
+      injectScoped("inject-1");
+      when(injectTenantLocator.findInjectTenant("inject-1")).thenReturn(Optional.of("tenant-1"));
+
+      // Act
+      TxCtx resolved = resolve();
+
+      // Assert
+      assertThat(resolved.toGuc()).isEqualTo("tenant-1");
+    }
+
+    @Test
+    @DisplayName(
+        "given an inject of a tenant the caller is not a member of, should keep the standard"
+            + " fallback")
+    void given_injectOfAForeignTenant_should_keepTheStandardFallback() {
+      // Arrange
+      authorizeTenants("tenant-1", Tenant.DEFAULT_TENANT_UUID);
+      injectScoped("inject-1");
+      when(injectTenantLocator.findInjectTenant("inject-1")).thenReturn(Optional.of("foreign"));
+
+      // Act
+      TxCtx resolved = resolve();
+
+      // Assert
+      assertThat(resolved.toGuc()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
+    }
+
+    @Test
+    @DisplayName("given an unknown inject, should keep the standard fallback")
+    void given_unknownInject_should_keepTheStandardFallback() {
+      // Arrange
+      authorizeTenants("tenant-1", Tenant.DEFAULT_TENANT_UUID);
+      injectScoped("ghost");
+      when(injectTenantLocator.findInjectTenant("ghost")).thenReturn(Optional.empty());
+
+      // Act
+      TxCtx resolved = resolve();
+
+      // Assert
+      assertThat(resolved.toGuc()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
+    }
+
+    @Test
+    @DisplayName("given an explicit selector, should never consult the inject's tenant")
+    void given_explicitSelector_should_notConsultTheInject() {
+      // Arrange
+      authorizeTenants("tenant-1", "tenant-2");
+      requireSelector();
+      lenient()
+          .when(parameter.getParameterAnnotation(InjectTenantScope.class))
+          .thenReturn(injectScopeAnnotation());
+      when(webRequest.getHeader(TxCtxArgumentResolver.TENANT_IDS_HEADER)).thenReturn("tenant-1");
+
+      // Act
+      TxCtx resolved = resolve();
+
+      // Assert
+      assertThat(resolved.toGuc()).isEqualTo("tenant-1");
+      verifyNoInteractions(injectTenantLocator);
+    }
   }
 
   private void runTenantScoped() {

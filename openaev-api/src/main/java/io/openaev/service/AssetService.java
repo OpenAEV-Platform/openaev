@@ -374,4 +374,9 @@ public class AssetService {
   public List<Asset> findAllByHostnameIn(Collection<String> hostnames) {
     return assetRepository.findAllByHostnameIn(hostnames);
   }
+
+  /** The assets of one tenant whose hostname is one of the given lower-case keys. */
+  public List<Asset> findAllByTenantIdAndHostnameIn(String tenantId, Collection<String> hostnames) {
+    return assetRepository.findAllByTenantIdAndHostnameIn(tenantId, hostnames);
+  }
 }

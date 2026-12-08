@@ -812,10 +812,24 @@ public class PayloadService {
   public Optional<InjectorContract> installedVersionCheckContract(
       String tenantId, Endpoint.PLATFORM_TYPE platform) {
     String payloadId = installedVersionCheckIdFor(tenantId, platform);
+    Optional<Payload> existing = payloadRepository.findById(payloadId);
+    if (existing.isPresent()
+        && existing.get() instanceof Command command
+        && !InstalledVersionCheckScripts.isCurrent(
+            command.getExecutor(), command.getContent(), platform)) {
+      // The check row is created once per tenant and platform: a tenant upgraded from a version
+      // with an older script would run it against a specification it cannot read (a single
+      // affected version read as a closed range concludes NOT_VULNERABLE). Bring it to the script
+      // of this version before any inject uses it.
+      command.setExecutor(InstalledVersionCheckScripts.executorFor(platform));
+      command.setContent(InstalledVersionCheckScripts.scriptFor(platform));
+      Optional<InjectorContract> rebuilt = saveAndRebuildContract(command);
+      if (rebuilt.isPresent()) {
+        return rebuilt;
+      }
+    }
     Payload payload =
-        payloadRepository
-            .findById(payloadId)
-            .orElseGet(() -> createInstalledVersionCheckPayload(tenantId, platform, payloadId));
+        existing.orElseGet(() -> createInstalledVersionCheckPayload(tenantId, platform, payloadId));
     return injectorContractRepository
         .findInjectorContractByPayload(payload)
         .or(

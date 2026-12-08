@@ -3,8 +3,8 @@ import { type ReactNode } from 'react';
 import MarketplaceCard from '../../../../components/common/marketplace/card/MarketplaceCard';
 import { useFormatter } from '../../../../components/i18n';
 import usePlatformVersion from '../../../../utils/hooks/usePlatformVersion';
-import { type ConnectorItem } from './catalog-facets';
-import { CollapsedUseCaseChips, ConnectorLogo } from './ConnectorParts';
+import { type ConnectorItem, prettifyUseCase } from './catalog-facets';
+import { ConnectorLogo, ConnectorSupportIcon } from './ConnectorParts';
 import useConnectorTypeLabels from './useConnectorTypeLabels';
 
 interface Props {
@@ -23,10 +23,9 @@ const CatalogConnectorCard = ({ connector, action }: Props) => {
       icon={<ConnectorLogo connector={connector} />}
       overline={typeLabels[connector.type]}
       title={connector.title}
-      // Support as OpenCTI: verified means supported by Filigran.
-      subtitle={connector.verified ? `${t('by')} Filigran` : `${t('by')} ${t('Community')}`}
       description={connector.description}
-      chips={<CollapsedUseCaseChips useCases={connector.useCases} />}
+      tags={connector.useCases.map(prettifyUseCase)}
+      footerStart={<ConnectorSupportIcon connector={connector} />}
       action={action}
       info={[
         {

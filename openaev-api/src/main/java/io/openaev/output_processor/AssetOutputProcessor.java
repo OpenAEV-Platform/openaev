@@ -85,6 +85,8 @@ public class AssetOutputProcessor extends AbstractOutputProcessor {
           "Expected an array node for asset output, got: {}", structuredOutputNode.getNodeType());
       return;
     }
+    String tenantId = executionContext.inject().getTenant().getId();
+    List<EndpointInput> endpoints = new ArrayList<>();
     for (JsonNode assetNode : structuredOutputNode) {
       if (!validate(assetNode)) {
         log.warn("Invalid asset node, skipping: {}", assetNode);
@@ -92,20 +94,30 @@ public class AssetOutputProcessor extends AbstractOutputProcessor {
       }
       String type = assetNode.path(TYPE).asText();
       switch (type) {
-        case ENDPOINT_TYPE -> processEndpoint(executionContext, assetNode);
+        case ENDPOINT_TYPE -> endpoints.add(buildEndpointInput(assetNode, tenantId));
         case SECURITY_PLATFORM_TYPE -> log.info("SecurityPlatform not yet supported, skipping");
       }
     }
+    if (endpoints.isEmpty()) {
+      return;
+    }
+    // Every host of this output is locked up front, in one order, so two callbacks reporting the
+    // same hosts in a different order cannot deadlock on each other's creation locks.
+    endpointService.lockEndpointCreations(endpoints, tenantId);
+    endpoints.forEach(input -> processEndpoint(input, tenantId));
   }
 
   /**
-   * Processes a single endpoint asset node. Creates the endpoint if it does not already exist.
+   * Processes a single endpoint asset. Creates the endpoint if it does not already exist.
    *
-   * @param assetNode The JSON node representing the endpoint asset
+   * <p>Runs with the creation lock of the host held (taken by {@link #process}), so two callbacks
+   * reporting the same host at once (two discovery injects of a simulation, #10306) create it once:
+   * the second one waits for the first one's transaction and finds its endpoint.
+   *
+   * @param input the endpoint built from the asset node
+   * @param tenantId the tenant of the inject being processed
    */
-  private void processEndpoint(ExecutionProcessingContext executionContext, JsonNode assetNode) {
-    String tenantId = executionContext.inject().getTenant().getId();
-    EndpointInput input = buildEndpointInput(assetNode, tenantId);
+  private void processEndpoint(EndpointInput input, String tenantId) {
     Optional<Endpoint> existing = endpointService.findExistingEndpoint(input, tenantId);
     if (existing.isPresent()) {
       log.info("Endpoint already exists: {} (id={})", input.getName(), existing.get().getId());

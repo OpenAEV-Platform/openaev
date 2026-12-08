@@ -1769,7 +1769,8 @@ export interface AutonomousInputMapping {
     | "username"
     | "value"
     | "vulnerability_name"
-    | "vulnerability_status";
+    | "vulnerability_status"
+    | "weakness_name";
   /** Where to read the value from: GLOBAL (workflow-wide finding pool, the default and usual choice), LOCAL (this step's own matched values), or DEFAULT (static). */
   mapping_type?: "DEFAULT" | "LOCAL" | "GLOBAL";
 }
@@ -2067,7 +2068,8 @@ export interface AutonomousTriggerFilter {
     | "username"
     | "value"
     | "vulnerability_name"
-    | "vulnerability_status";
+    | "vulnerability_status"
+    | "weakness_name";
   /** Comparison: EQ, NEQ, IS_NULL, IS_NOT_NULL, GT, GTE, LT, LTE, IN, NIN. Defaults to IS_NOT_NULL (fire as soon as the finding carries this key_type at all). */
   operator?:
     | "AND"
@@ -3261,6 +3263,7 @@ export interface ConditionCreateInput {
     | "value"
     | "vulnerability_name"
     | "vulnerability_status"
+    | "weakness_name"
   )[];
   /** Mapping type: DEFAULT, LOCAL, or GLOBAL. Required when condition type is MAPPER, must be null otherwise. */
   condition_mapping_type?: "DEFAULT" | "LOCAL" | "GLOBAL";
@@ -3333,6 +3336,7 @@ export interface ConditionOutput {
     | "value"
     | "vulnerability_name"
     | "vulnerability_status"
+    | "weakness_name"
   )[];
   condition_mapping_type?: "DEFAULT" | "LOCAL" | "GLOBAL";
   condition_parent_id?: string;
@@ -3527,6 +3531,7 @@ export interface ContractOutputElement {
     | "delegation"
     | "sid"
     | "vulnerability"
+    | "weakness"
     | "account_with_password_not_required"
     | "asreproastable_account"
     | "kerberoastable_account"
@@ -3584,6 +3589,7 @@ export interface ContractOutputElementInput {
     | "delegation"
     | "sid"
     | "vulnerability"
+    | "weakness"
     | "account_with_password_not_required"
     | "asreproastable_account"
     | "kerberoastable_account"
@@ -3639,6 +3645,7 @@ export interface ContractOutputElementSimple {
     | "delegation"
     | "sid"
     | "vulnerability"
+    | "weakness"
     | "account_with_password_not_required"
     | "asreproastable_account"
     | "kerberoastable_account"
@@ -4864,12 +4871,22 @@ export interface EndpointOutput {
   /** Whether the asset is internet-facing */
   asset_internet_facing?: boolean;
   /**
+   * IP addresses of the asset
+   * @uniqueItems true
+   */
+  asset_ips?: string[];
+  /**
    * Last time a source observed the asset
    * @format date-time
    */
   asset_last_seen?: string;
   /** Linked person (user id) for identity assets */
   asset_linked_person?: string;
+  /**
+   * MAC addresses of the asset
+   * @uniqueItems true
+   */
+  asset_mac_addresses?: string[];
   /**
    * Marking definition ids carried by the asset
    * @uniqueItems true
@@ -4880,6 +4897,8 @@ export interface EndpointOutput {
    * @minLength 1
    */
   asset_name: string;
+  /** Last IP the asset was seen with */
+  asset_seen_ip?: string;
   /** Activity status: STALE when unseen past the tenant threshold, else derived from agents (ACTIVE / INACTIVE / AGENTLESS) */
   asset_status?: "ACTIVE" | "INACTIVE" | "AGENTLESS" | "STALE";
   /** Asset subcategory */
@@ -6162,6 +6181,8 @@ export interface ExecutionTraceOutput {
     | "PARTIAL"
     | "MAYBE_PREVENTED"
     | "MAYBE_PARTIAL_PREVENTED";
+  /** The structured output the injector or agent reported with this trace (the parsed JSON report, e.g. a tls-pqc measurement), absent when none was reported */
+  execution_structured_output?: object;
   /** @format date-time */
   execution_time: string;
 }
@@ -6568,6 +6589,11 @@ export interface FilterGroup {
   mode: "and" | "or";
 }
 
+export interface FindingFacetCountsOutput {
+  /** Number of findings per type label, the type filter left out */
+  types: Record<string, number>;
+}
+
 export interface FindingOccurrenceContext {
   /** @minLength 1 */
   context_id: string;
@@ -6684,6 +6710,7 @@ export interface FindingOutput {
     | "delegation"
     | "sid"
     | "vulnerability"
+    | "weakness"
     | "account_with_password_not_required"
     | "asreproastable_account"
     | "kerberoastable_account"
@@ -6832,6 +6859,7 @@ export interface FindingSimple {
     | "delegation"
     | "sid"
     | "vulnerability"
+    | "weakness"
     | "account_with_password_not_required"
     | "asreproastable_account"
     | "kerberoastable_account"
@@ -6905,6 +6933,7 @@ export interface FindingSummaryOutput {
     | "delegation"
     | "sid"
     | "vulnerability"
+    | "weakness"
     | "account_with_password_not_required"
     | "asreproastable_account"
     | "kerberoastable_account"
@@ -7335,6 +7364,13 @@ export interface Inject {
   inject_description?: string;
   inject_documents?: string[];
   inject_enabled?: boolean;
+  /**
+   * Execution threshold of this inject in minutes (1 to 1440). Null uses the injector contract's default, then the platform setting
+   * @format int32
+   * @min 1
+   * @max 1440
+   */
+  inject_execution_threshold_minutes?: number;
   inject_exercise?: string;
   inject_expectations?: string[];
   inject_expectations_drift_dismissed?: boolean;
@@ -7743,6 +7779,24 @@ export interface InjectExportTarget {
   inject_id?: string;
 }
 
+export interface InjectHostnameMatchInput {
+  /**
+   * Host names to match, compared to the asset hostname case-insensitively
+   * @maxItems 1000
+   * @minItems 0
+   */
+  hostnames: string[];
+}
+
+export interface InjectHostnameMatchOutput {
+  /** Id of an asset whose hostname is exactly that name */
+  asset_id?: string;
+  /** Name of that asset */
+  asset_name?: string;
+  /** The host name asked, in lower case */
+  hostname?: string;
+}
+
 export interface InjectImporter {
   /** @format date-time */
   inject_importer_created_at?: string;
@@ -7793,6 +7847,12 @@ export interface InjectInput {
   inject_description?: string;
   inject_documents?: InjectDocumentInput[];
   inject_enabled?: boolean;
+  /**
+   * @format int32
+   * @min 1
+   * @max 1440
+   */
+  inject_execution_threshold_minutes?: number;
   inject_injector?: string;
   inject_injector_contract?: string;
   inject_secret_references?: string[];
@@ -8147,6 +8207,13 @@ export interface InjectorContract {
   injector_contract_created_at: string;
   injector_contract_custom?: boolean;
   injector_contract_domains?: string[];
+  /**
+   * Default execution threshold in minutes (1 to 1440) of the injects of this contract. Null uses the platform setting
+   * @format int32
+   * @min 1
+   * @max 1440
+   */
+  injector_contract_execution_threshold_minutes?: number;
   injector_contract_external_id?: string | null;
   /** @minLength 1 */
   injector_contract_id: string;
@@ -8195,6 +8262,7 @@ export interface InjectorContract {
     | "delegation"
     | "sid"
     | "vulnerability"
+    | "weakness"
     | "account_with_password_not_required"
     | "asreproastable_account"
     | "kerberoastable_account"
@@ -8214,6 +8282,12 @@ export interface InjectorContractAddInput {
   contract_content: string;
   /** @uniqueItems true */
   contract_domains: InjectorContractDomainDTO[];
+  /**
+   * @format int32
+   * @min 1
+   * @max 1440
+   */
+  contract_execution_threshold_minutes?: number;
   /** @minLength 1 */
   contract_id: string;
   contract_labels?: Record<string, string>;
@@ -8348,6 +8422,12 @@ export interface InjectorContractInput {
   contract_content: string;
   /** @uniqueItems true */
   contract_domains?: InjectorContractDomainDTO[];
+  /**
+   * @format int32
+   * @min 1
+   * @max 1440
+   */
+  contract_execution_threshold_minutes?: number;
   /** @minLength 1 */
   contract_id: string;
   contract_labels?: Record<string, string>;
@@ -8427,6 +8507,12 @@ export interface InjectorContractUpdateInput {
   contract_content: string;
   /** @uniqueItems true */
   contract_domains?: InjectorContractDomainDTO[];
+  /**
+   * @format int32
+   * @min 1
+   * @max 1440
+   */
+  contract_execution_threshold_minutes?: number;
   contract_labels?: Record<string, string>;
   contract_manual?: boolean;
   contract_platforms?: string[];
@@ -9024,6 +9110,7 @@ export interface MapperConditionOutput {
     | "value"
     | "vulnerability_name"
     | "vulnerability_status"
+    | "weakness_name"
   )[];
   condition_mapping_type?: "DEFAULT" | "LOCAL" | "GLOBAL";
   condition_value?: string;
@@ -10836,7 +10923,8 @@ export interface PayloadArgument {
     | "username"
     | "value"
     | "vulnerability_name"
-    | "vulnerability_status";
+    | "vulnerability_status"
+    | "weakness_name";
 }
 
 export interface PayloadCommandBlock {
@@ -11520,7 +11608,6 @@ export interface PlatformSettings {
     | "XTM_HUB_NEWS_FEED"
     | "LOGGING_EXPECTATION"
     | "CATALOG"
-    | "EXPLORATION_GRAPH"
     | "XTM_COUNTERPARTS"
   )[];
   /** True if the Tanium Executor is enabled */
@@ -11816,7 +11903,8 @@ export interface PrimitiveTypeDescriptorOutput {
     | "username"
     | "value"
     | "vulnerability_name"
-    | "vulnerability_status";
+    | "vulnerability_status"
+    | "weakness_name";
   /** What the user can do with values of this type. */
   primitive_type_capabilities?: PrimitiveTypeCapabilitiesOutput;
   /** How a value of this type is validated. */
@@ -11935,7 +12023,6 @@ export interface PublicPlatformSettings {
     | "XTM_HUB_NEWS_FEED"
     | "LOGGING_EXPECTATION"
     | "CATALOG"
-    | "EXPLORATION_GRAPH"
     | "XTM_COUNTERPARTS"
   )[];
   /** Map of the messages to display on the screen by their level (the level available are DEBUG, INFO, WARN, ERROR, FATAL) */
@@ -13005,7 +13092,8 @@ export interface ScopeVariable {
     | "username"
     | "value"
     | "vulnerability_name"
-    | "vulnerability_status";
+    | "vulnerability_status"
+    | "weakness_name";
   /** @format date-time */
   scope_variable_updated_at?: string;
   scope_variable_value?: string;
@@ -13060,7 +13148,8 @@ export interface ScopeVariableInput {
     | "username"
     | "value"
     | "vulnerability_name"
-    | "vulnerability_status";
+    | "vulnerability_status"
+    | "weakness_name";
   /**
    * Value of the variable.
    * @minLength 1
@@ -13113,7 +13202,8 @@ export interface ScopeVariableOutput {
     | "username"
     | "value"
     | "vulnerability_name"
-    | "vulnerability_status";
+    | "vulnerability_status"
+    | "weakness_name";
   /** Value of the variable. */
   scope_variable_value?: string;
 }
@@ -13793,6 +13883,7 @@ export interface Step {
     | "value"
     | "vulnerability_name"
     | "vulnerability_status"
+    | "weakness_name"
   )[];
   step_conditions?: Condition[];
   /**
@@ -13873,6 +13964,7 @@ export interface StepOutput {
     | "value"
     | "vulnerability_name"
     | "vulnerability_status"
+    | "weakness_name"
   )[];
   /** @format date-time */
   step_created_at?: string;
@@ -14627,6 +14719,7 @@ export interface ThreatArsenalActionFullOutput {
     | "delegation"
     | "sid"
     | "vulnerability"
+    | "weakness"
     | "account_with_password_not_required"
     | "asreproastable_account"
     | "kerberoastable_account"

@@ -4,10 +4,17 @@ import { Dialog, DialogActions, DialogContent, DialogContentText, Menu, MenuItem
 import { useMemo, useState } from 'react';
 import { useDispatch } from 'react-redux';
 
-import { deleteInjectorContract, updateInjectorContract, updateInjectorContractMapping } from '../../../../../actions/InjectorContracts.ts';
+import {
+  deleteInjectorContract,
+  directFetchInjectorContract,
+  updateInjectorContract,
+  updateInjectorContractMapping,
+} from '../../../../../actions/InjectorContracts.ts';
 import Drawer from '../../../../../components/common/Drawer';
 import Transition from '../../../../../components/common/Transition';
 import { useFormatter } from '../../../../../components/i18n';
+import Loader from '../../../../../components/Loader';
+import { executionThresholdFieldValue, parseExecutionThresholdMinutes } from '../../../../../utils/executionThreshold';
 import { attackPatternOptions } from '../../../../../utils/Option';
 import { Can } from '../../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../../utils/permissions/types';
@@ -24,6 +31,9 @@ const InjectorContractPopover = ({
 }) => {
   const [openDelete, setOpenDelete] = useState(false);
   const [openEdit, setOpenEdit] = useState(false);
+  // The contracts search row has no execution threshold: the custom form loads the contract by id first,
+  // so that Update shows the stored default and does not save it back as empty. undefined = not loaded.
+  const [storedThreshold, setStoredThreshold] = useState(undefined);
   const [anchorEl, setAnchorEl] = useState(null);
   const dispatch = useDispatch();
   const { t } = useFormatter();
@@ -35,6 +45,14 @@ const InjectorContractPopover = ({
   const handleOpenEdit = () => {
     setOpenEdit(true);
     handlePopoverClose();
+    if (injectorContract.injector_contract_custom) {
+      setStoredThreshold(undefined);
+      directFetchInjectorContract(injectorContract.injector_contract_id)
+        .then(result => setStoredThreshold(
+          executionThresholdFieldValue(result.data?.injector_contract_execution_threshold_minutes),
+        ))
+        .catch(() => setOpenEdit(false)); // never open a form that would save the default as empty
+    }
   };
   const handleCloseEdit = () => setOpenEdit(false);
 
@@ -79,6 +97,8 @@ const InjectorContractPopover = ({
       contract_labels: { en: data.injector_contract_name },
       contract_attack_patterns_ids: data.injector_contract_attack_patterns.map(item => item.id),
       contract_content: JSON.stringify(newInjectorContractContent),
+      // Empty = no contract default: the platform setting applies.
+      contract_execution_threshold_minutes: parseExecutionThresholdMinutes(data.injector_contract_execution_threshold_minutes),
       contract_domains: data.injector_contract_domains.map((d) => {
         return {
           domain_id: d.domain_id,
@@ -118,6 +138,7 @@ const InjectorContractPopover = ({
       ? {
           ...injectorContract,
           injector_contract_name: injectorContract.injector_contract_labels.en,
+          injector_contract_execution_threshold_minutes: storedThreshold ?? '',
           // The custom form fields hold attack pattern options and domain objects, while the contracts search
           // returns ids (and an updated contract returns domain objects). An id not resolved yet stays an option,
           // so that saving before the attack patterns are loaded does not drop it.
@@ -129,7 +150,7 @@ const InjectorContractPopover = ({
           injector_contract_domains: domains.filter(d => injectorContract.injector_contract_domains.some(v => (v.domain_id ?? v) === d.domain_id)),
         }
       : {}),
-  }), [injectorContract, attackPatternsMap, killChainPhasesMap, domains]);
+  }), [injectorContract, attackPatternsMap, killChainPhasesMap, domains, storedThreshold]);
 
   return (
     <>
@@ -174,27 +195,36 @@ const InjectorContractPopover = ({
           </Button>
         </DialogActions>
       </Dialog>
+      {/* Drawer takes ONE child, here its render function: a list of conditional siblings crashes it. */}
       <Drawer
         open={openEdit}
         handleClose={handleCloseEdit}
         title={t('Update the injector contract')}
       >
-        {injectorContract.injector_contract_custom ? (
-          <InjectorContractCustomForm
-            initialValues={initialValues}
-            editing
-            onSubmit={onSubmitInjectorCustomFormEdit}
-            handleClose={handleCloseEdit}
-            contractTemplate={injectorContract}
-          />
-        ) : (
-          <InjectorContractForm
-            initialValues={initialValues}
-            editing
-            onSubmit={onSubmitInjectorContractEdit}
-            handleClose={handleCloseEdit}
-          />
-        )}
+        {() => {
+          if (!injectorContract.injector_contract_custom) {
+            return (
+              <InjectorContractForm
+                initialValues={initialValues}
+                editing
+                onSubmit={onSubmitInjectorContractEdit}
+                handleClose={handleCloseEdit}
+              />
+            );
+          }
+          if (storedThreshold === undefined) {
+            return <Loader variant="inElement" />;
+          }
+          return (
+            <InjectorContractCustomForm
+              initialValues={initialValues}
+              editing
+              onSubmit={onSubmitInjectorCustomFormEdit}
+              handleClose={handleCloseEdit}
+              contractTemplate={injectorContract}
+            />
+          );
+        }}
       </Drawer>
     </>
   );

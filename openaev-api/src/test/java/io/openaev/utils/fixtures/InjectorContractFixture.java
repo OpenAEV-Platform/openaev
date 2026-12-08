@@ -11,6 +11,7 @@ import static io.openaev.injector_contract.fields.ContractAsset.assetField;
 import static io.openaev.injector_contract.fields.ContractAssetGroup.assetGroupField;
 import static io.openaev.injector_contract.fields.ContractExpectations.expectationsField;
 import static io.openaev.injector_contract.fields.ContractSelect.selectFieldWithDefault;
+import static io.openaev.injectors.challenge.ChallengeContract.CHALLENGE_PUBLISH;
 import static io.openaev.injectors.email.EmailContract.EMAIL_DEFAULT;
 import static io.openaev.injectors.email.EmailContract.EMAIL_GLOBAL;
 import static io.openaev.injectors.manual.ManualContract.MANUAL_DEFAULT;
@@ -33,6 +34,8 @@ import io.openaev.injector_contract.fields.*;
 import io.openaev.injector_contract.fields.ContractElement;
 import io.openaev.injector_contract.fields.ContractSelect;
 import io.openaev.injector_contract.fields.ContractTargetedAsset;
+import io.openaev.integration.BuiltinIntegrationFactory;
+import io.openaev.integration.impl.injectors.challenge.ChallengeInjectorIntegrationFactory;
 import io.openaev.integration.impl.injectors.email.EmailInjectorIntegrationFactory;
 import io.openaev.integration.impl.injectors.manual.ManualInjectorIntegrationFactory;
 import io.openaev.rest.domain.enums.PresetDomain;
@@ -52,6 +55,7 @@ public class InjectorContractFixture {
   @Autowired private BuiltinConnectorRegistration builtinConnectorRegistration;
   @Autowired private EmailInjectorIntegrationFactory emailInjectorIntegrationFactory;
   @Autowired private ManualInjectorIntegrationFactory manualInjectorIntegrationFactory;
+  @Autowired private ChallengeInjectorIntegrationFactory challengeInjectorIntegrationFactory;
 
   public InjectorContract getWellKnownSingleEmailContract() {
     return getWellKnownSingleEmailContract(Tenant.DEFAULT_TENANT_UUID);
@@ -446,16 +450,25 @@ public class InjectorContractFixture {
   }
 
   public InjectorContract getWellKnownSingleManualContract() {
+    return getWellKnownContract(MANUAL_DEFAULT, manualInjectorIntegrationFactory);
+  }
+
+  public InjectorContract getWellKnownChallengePublishContract() {
+    return getWellKnownContract(CHALLENGE_PUBLISH, challengeInjectorIntegrationFactory);
+  }
+
+  private InjectorContract getWellKnownContract(
+      String contractId, BuiltinIntegrationFactory integrationFactory) {
     String tenantId = Tenant.DEFAULT_TENANT_UUID;
     Optional<InjectorContract> injectorContract =
-        injectorContractRepository.findByContractIdAndTenant(MANUAL_DEFAULT, tenantId);
+        injectorContractRepository.findByContractIdAndTenant(contractId, tenantId);
     if (injectorContract.isPresent()) {
       return injectorContract.get();
     }
     try {
-      builtinConnectorRegistration.register(manualInjectorIntegrationFactory, tenantId);
+      builtinConnectorRegistration.register(integrationFactory, tenantId);
       return injectorContractRepository
-          .findByContractIdAndTenant(MANUAL_DEFAULT, tenantId)
+          .findByContractIdAndTenant(contractId, tenantId)
           .orElseThrow();
     } catch (Exception e) {
       throw new RuntimeException(e);

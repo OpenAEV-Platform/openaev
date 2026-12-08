@@ -1754,7 +1754,7 @@
         {
             "title": "Censys",
             "slug": "openaev_censys",
-            "description": "This injector queries the Censys Search API to discover an organization's external attack surface (exposed hosts, open ports and certificates), complementing the Shodan injector. Its Domain discovery contract starts from a seed domain and can auto-create the hosts it finds as assets, inside a scope guard: only the seed domain and its subdomains by default, out-of-scope hosts listed to confirm.",
+            "description": "This injector queries the Censys Platform API to discover an organization's external attack surface (exposed hosts, open ports, certificates and the TLS posture of each service, post-quantum key exchange included), complementing the Shodan injector. A classical-only key exchange or a protocol older than TLS 1.2 is a high finding scored by its vulnerability expectation. Its Domain discovery contract starts from a seed domain and can auto-create the hosts it finds as assets, inside a scope guard: only the seed domain and its subdomains by default, out-of-scope hosts listed to confirm.",
             "short_description": "Discover external attack surface with Censys",
             "use_cases": [
                 "Reconnaissance"
@@ -1819,19 +1819,32 @@
                         "format": "duration",
                         "type": "string"
                     },
+                    "CENSYS_API_TOKEN": {
+                        "description": "Censys Platform API personal access token.",
+                        "format": "password",
+                        "type": "string",
+                        "writeOnly": true
+                    },
+                    "CENSYS_ORGANIZATION_ID": {
+                        "default": null,
+                        "description": "Censys organization id (optional): the searches bill the organization's credits instead of the user's.",
+                        "type": "string"
+                    },
                     "CENSYS_BASE_URL": {
-                        "default": "https://search.censys.io",
-                        "description": "Base URL for the Censys Search API.",
+                        "default": null,
+                        "description": "Base URL of the Censys API (default: https://api.platform.censys.io, or https://search.censys.io for the deprecated ID and secret).",
                         "type": "string"
                     },
                     "CENSYS_API_ID": {
-                        "description": "Censys Search API ID.",
+                        "default": null,
+                        "description": "Deprecated: Censys Search API ID (legacy API), used only without CENSYS_API_TOKEN.",
                         "format": "password",
                         "type": "string",
                         "writeOnly": true
                     },
                     "CENSYS_API_SECRET": {
-                        "description": "Censys Search API secret.",
+                        "default": null,
+                        "description": "Deprecated: Censys Search API secret (legacy API), used only without CENSYS_API_TOKEN.",
                         "format": "password",
                         "type": "string",
                         "writeOnly": true
@@ -1843,7 +1856,7 @@
                     },
                     "CENSYS_MAX_PAGES": {
                         "default": 10,
-                        "description": "Maximum number of result pages to follow via the Censys cursor before stopping (bounds API usage on broad queries).",
+                        "description": "Maximum number of result pages to follow before stopping (bounds API usage on broad queries).",
                         "type": "integer"
                     }
                 },
@@ -1851,8 +1864,7 @@
                     "OPENAEV_URL",
                     "OPENAEV_TOKEN",
                     "INJECTOR_ID",
-                    "CENSYS_API_ID",
-                    "CENSYS_API_SECRET"
+                    "CENSYS_API_TOKEN"
                 ],
                 "additionalProperties": true
             }
@@ -1957,7 +1969,7 @@
         {
             "title": "TLS and post-quantum readiness",
             "slug": "openaev_tls_pqc",
-            "description": "Check what your TLS endpoints actually negotiate: accepted protocol versions, the hybrid post-quantum key exchange X25519MLKEM768, and the certificate chain (key algorithms and sizes, CA certificates on ECDSA P-256 keys that Chrome distrusts from March 2027). Replay the inject after a change to prove it. A scope guard limits the probes to the domains you set and the hosts you confirmed.",
+            "description": "Check what your TLS endpoints actually negotiate: accepted protocol versions, the hybrid post-quantum key exchange X25519MLKEM768, and the certificate chain (key algorithms and sizes, CA certificates on ECDSA P-256 keys that Chrome distrusts from March 2027). Each target is scored with a vulnerability expectation: a classical-only key exchange or a protocol older than TLS 1.2 fails it, certificate keys below RSA 3072 are medium findings. Replay the inject after a change to prove it. A scope guard limits the probes to the domains you set and the hosts you confirmed.",
             "short_description": "Check TLS endpoints for post-quantum readiness",
             "use_cases": [
                 "Technical"

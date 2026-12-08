@@ -350,6 +350,12 @@ public final class FilterUtilsJpa {
     return cb.exists(subquery);
   }
 
+  /**
+   * "Any of these values" (mode or) is ONE correlated EXISTS with an {@code IN} list, never one
+   * EXISTS per value: a filter carrying hundreds of ids (the members of an asset group, #10346)
+   * otherwise builds hundreds of correlated subqueries, evaluated per row, in the count and the
+   * page query. "Every one of these values" (mode and) needs one EXISTS per value.
+   */
   private static <T> Predicate equalsTextsOnJoinRelation(
       Root<T> root,
       CriteriaQuery<?> query,
@@ -360,6 +366,15 @@ public final class FilterUtilsJpa {
       FilterMode mode) {
     if (texts == null || texts.isEmpty()) {
       return cb.conjunction();
+    }
+
+    if (!FilterMode.and.equals(mode)) {
+      // A blank value matches everything, as its own term did in the OR it was part of.
+      if (texts.stream().anyMatch(text -> text == null || text.isBlank())) {
+        return cb.conjunction();
+      }
+      List<String> values = loweredNonBlank(texts);
+      return cb.exists(inSubqueryOnJoinRelation(root, query, cb, joinRelation, labelPath, values));
     }
 
     Predicate[] predicates =
@@ -579,7 +594,8 @@ public final class FilterUtilsJpa {
 
   /**
    * Negative operators combine values with AND (NOT IN semantics): see {@link
-   * OperationUtilsJpa#notEqualsTexts(Expression, CriteriaBuilder, List, Class)}.
+   * OperationUtilsJpa#notEqualsTexts(Expression, CriteriaBuilder, List, Class)}. "None of these
+   * values" is ONE correlated NOT EXISTS with an {@code IN} list (#10346).
    */
   private static <T> Predicate notEqualsTextsOnJoinRelation(
       Root<T> root,
@@ -592,36 +608,52 @@ public final class FilterUtilsJpa {
       return cb.conjunction();
     }
 
-    Predicate[] predicates =
-        texts.stream()
-            .map(
-                text -> notEqualsTextOnJoinRelation(root, query, cb, joinRelation, labelPath, text))
-            .toArray(Predicate[]::new);
-
-    return cb.and(predicates);
+    List<String> values = loweredNonBlank(texts);
+    if (values.isEmpty()) {
+      return cb.conjunction();
+    }
+    return cb.not(
+        cb.exists(inSubqueryOnJoinRelation(root, query, cb, joinRelation, labelPath, values)));
   }
 
-  private static <T, U> Predicate notEqualsTextOnJoinRelation(
+  /** Largest {@code IN} list of one predicate; longer lists are OR'd chunks of this size. */
+  static final int IN_LIST_CHUNK = 1000;
+
+  /**
+   * {@code select 1 from <root> join <relation> where lower(<label>) in (<values>)}, correlated to
+   * the root, the values already lower-cased; a list over {@link #IN_LIST_CHUNK} is split in OR'd
+   * {@code IN} chunks inside the same subquery.
+   */
+  private static <T, U> Subquery<Integer> inSubqueryOnJoinRelation(
       Root<T> root,
       CriteriaQuery<?> query,
       CriteriaBuilder cb,
       String joinRelation,
       String labelPath,
-      String text) {
-    if (text == null || text.isBlank()) {
-      return cb.conjunction();
-    }
-
-    String expectedValue = text.toLowerCase();
-
+      List<String> loweredValues) {
     Subquery<Integer> subquery = query.subquery(Integer.class);
     Root<T> subRoot = subquery.correlate(root);
     Join<T, U> join = subRoot.join(joinRelation);
+    Expression<String> label = cb.lower(join.get(labelPath).as(String.class));
 
+    List<Predicate> chunks = new ArrayList<>();
+    for (int from = 0; from < loweredValues.size(); from += IN_LIST_CHUNK) {
+      List<String> chunk =
+          loweredValues.subList(from, Math.min(from + IN_LIST_CHUNK, loweredValues.size()));
+      chunks.add(label.in(chunk));
+    }
     subquery
         .select(cb.literal(1))
-        .where(cb.equal(cb.lower(join.get(labelPath).as(String.class)), expectedValue));
+        .where(chunks.size() == 1 ? chunks.getFirst() : cb.or(chunks.toArray(Predicate[]::new)));
+    return subquery;
+  }
 
-    return cb.not(cb.exists(subquery));
+  /** The non-blank values, lower-cased, without duplicates, in their first order. */
+  static List<String> loweredNonBlank(final List<String> texts) {
+    return texts.stream()
+        .filter(text -> text != null && !text.isBlank())
+        .map(String::toLowerCase)
+        .distinct()
+        .toList();
   }
 }

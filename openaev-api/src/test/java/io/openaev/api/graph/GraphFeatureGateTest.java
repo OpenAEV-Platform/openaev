@@ -2,6 +2,7 @@ package io.openaev.api.graph;
 
 import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 import static io.openaev.database.model.Tenant.DEFAULT_TENANT_UUID;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -9,6 +10,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.openaev.IntegrationTest;
 import io.openaev.database.model.Endpoint;
+import io.openaev.rest.settings.PreviewFeature;
+import io.openaev.service.PlatformSettingsService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.EndpointFixture;
 import io.openaev.utils.fixtures.composers.EndpointComposer;
@@ -18,19 +21,22 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The exploration graph preview feature ({@code EXPLORATION_GRAPH}) with its default, off: the
- * graph and asset link routes answer a 404 as if they did not exist. The XTM counterpart routes
- * have their own flag, {@code XTM_COUNTERPARTS} (Sam, 23 Nov 2026), also off by default: they
- * answer a 404 too, so no call goes out to a connected product. The flag-on side is {@link
- * GraphFeatureOnTest}.
+ * The exploration graph is generally available (#10301): the graph and asset link routes are served
+ * with no preview feature set. The configuration below still lists the retired {@code
+ * EXPLORATION_GRAPH} flag, as an instance upgraded from a version that had it would: the name is
+ * ignored and the platform keeps reading its settings. The XTM counterpart routes keep their own
+ * flag, {@code XTM_COUNTERPARTS}, off by default: they answer a 404, so no call goes out to a
+ * connected product.
  */
 @Transactional
 @WithMockUser(isAdmin = true)
-@DisplayName("Exploration graph feature flag: off by default")
+@TestPropertySource(properties = "openaev.enabled-dev-features=MARKING,EXPLORATION_GRAPH")
+@DisplayName("Exploration graph: generally available")
 class GraphFeatureGateTest extends IntegrationTest {
 
   static final String STORY = TENANT_PREFIX + "/graph/story";
@@ -42,6 +48,7 @@ class GraphFeatureGateTest extends IntegrationTest {
   @Autowired private MockMvc mvc;
   @Autowired private TenantIsolationTestHelper tenantHelper;
   @Autowired private EndpointComposer endpointComposer;
+  @Autowired private PlatformSettingsService platformSettingsService;
 
   private String assetId;
 
@@ -55,15 +62,22 @@ class GraphFeatureGateTest extends IntegrationTest {
   }
 
   @Test
-  @DisplayName("given the flag off, the graph landing story is not found")
-  void given_flagOff_should_refuseTheGraph() throws Exception {
-    mvc.perform(get(STORY, DEFAULT_TENANT_UUID).with(csrf())).andExpect(status().isNotFound());
+  @DisplayName("the graph landing story is served with no preview feature for it")
+  void given_noGraphFlag_should_serveTheGraph() throws Exception {
+    mvc.perform(get(STORY, DEFAULT_TENANT_UUID).with(csrf())).andExpect(status().isOk());
   }
 
   @Test
-  @DisplayName("given the flag off, the links of an existing asset are not found")
-  void given_flagOff_should_refuseAssetLinks() throws Exception {
-    mvc.perform(get(LINKS, assetId).with(csrf())).andExpect(status().isNotFound());
+  @DisplayName("the links of an existing asset are served with no preview feature for them")
+  void given_noGraphFlag_should_serveAssetLinks() throws Exception {
+    mvc.perform(get(LINKS, assetId).with(csrf())).andExpect(status().isOk());
+  }
+
+  @Test
+  @DisplayName("given the retired EXPLORATION_GRAPH flag still configured, settings are read")
+  void given_retiredFlagConfigured_should_ignoreItAndKeepTheOthers() {
+    assertThat(platformSettingsService.findSettings().getEnabledDevFeatures())
+        .containsExactly(PreviewFeature.MARKING);
   }
 
   @Test
