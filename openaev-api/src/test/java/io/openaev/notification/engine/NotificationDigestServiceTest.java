@@ -1,5 +1,6 @@
 package io.openaev.notification.engine;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -25,6 +26,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -34,6 +37,7 @@ class NotificationDigestServiceTest {
 
   private NotificationTriggerLoader triggerLoader;
   private NotificationDispatchService dispatchService;
+  private final AtomicBoolean inScope = new AtomicBoolean();
   private NotificationRecipientFilter recipientFilter;
   private NotificationDigestService digestService;
 
@@ -48,14 +52,30 @@ class NotificationDigestServiceTest {
     // Every recipient still reads every object unless a test says otherwise.
     when(recipientFilter.canRead(anyString(), anyString(), any(), anyString())).thenReturn(true);
     TenantScopedTransaction tenantTx = mock(TenantScopedTransaction.class);
-    // Stand in for the real primitive: just run the work on this thread.
+    // Stand in for the real primitive: run the work on this thread, flagging the scope
     doAnswer(
             invocation -> {
-              invocation.getArgument(1, Runnable.class).run();
+              inScope.set(true);
+              try {
+                invocation.getArgument(1, Runnable.class).run();
+              } finally {
+                inScope.set(false);
+              }
               return null;
             })
         .when(tenantTx)
         .execute(any(TxCtx.class), any(Runnable.class));
+    doAnswer(
+            invocation -> {
+              inScope.set(true);
+              try {
+                return invocation.getArgument(1, Supplier.class).get();
+              } finally {
+                inScope.set(false);
+              }
+            })
+        .when(tenantTx)
+        .execute(any(TxCtx.class), any(Supplier.class));
     digestService =
         new NotificationDigestService(triggerLoader, dispatchService, recipientFilter, tenantTx);
   }
@@ -116,6 +136,32 @@ class NotificationDigestServiceTest {
                         && "Live trigger".equals(groups.getFirst().title())
                         && groups.getFirst().events().size() == 2));
     verify(dispatchService, never()).dispatch(any(), any(), eq(List.of("user-2")), anyList());
+  }
+
+  @Test
+  @DisplayName("A due digest is dispatched after the tenant scope commits, not inside it")
+  void given_dueDigest_should_dispatchOutsideTheTenantScope() {
+    // Arrange
+    ResolvedNotificationTrigger digest = digest(List.of("child-1"), List.of("user-1"));
+    when(triggerLoader.loadEnabledTriggers(NotificationTriggerType.DIGEST))
+        .thenReturn(List.of(digest));
+    when(triggerLoader.loadEventsWindow(eq(List.of("child-1")), any(), any()))
+        .thenReturn(List.of(event("Live trigger", "user-1")));
+    AtomicBoolean dispatchedInScope = new AtomicBoolean(true);
+    doAnswer(
+            invocation -> {
+              dispatchedInScope.set(inScope.get());
+              return null;
+            })
+        .when(dispatchService)
+        .dispatch(any(), any(), anyList(), anyList());
+
+    // Act
+    digestService.runDigests(DUE);
+
+    // Assert
+    verify(dispatchService).dispatch(any(), any(), anyList(), anyList());
+    assertFalse(dispatchedInScope.get());
   }
 
   @Test
