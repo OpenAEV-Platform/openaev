@@ -37,6 +37,7 @@ public class EmailExecutor extends Injector {
 
   private void sendMulti(
       Execution execution,
+      boolean preRendered,
       List<ExecutionContext> users,
       String from,
       String fromName,
@@ -46,8 +47,13 @@ public class EmailExecutor extends Injector {
       String message,
       List<DataAttachment> attachments) {
     try {
-      emailService.sendEmail(
-          execution, users, from, fromName, replyTos, inReplyTo, subject, message, attachments);
+      if (preRendered) {
+        emailService.sendPreRenderedEmail(
+            execution, users, from, fromName, replyTos, inReplyTo, subject, message, attachments);
+      } else {
+        emailService.sendEmail(
+            execution, users, from, fromName, replyTos, inReplyTo, subject, message, attachments);
+      }
     } catch (Exception e) {
       execution.addTrace(getNewErrorTrace(e.getMessage(), ExecutionTraceAction.COMPLETE));
     }
@@ -55,6 +61,7 @@ public class EmailExecutor extends Injector {
 
   private void sendSingle(
       Execution execution,
+      boolean preRendered,
       List<ExecutionContext> users,
       String from,
       String fromName,
@@ -67,17 +74,30 @@ public class EmailExecutor extends Injector {
     users.forEach(
         user -> {
           try {
-            emailService.sendEmail(
-                execution,
-                List.of(user),
-                from,
-                fromName,
-                replyTos,
-                inReplyTo,
-                mustBeEncrypted,
-                subject,
-                message,
-                attachments);
+            if (preRendered) {
+              emailService.sendPreRenderedEmail(
+                  execution,
+                  List.of(user),
+                  from,
+                  fromName,
+                  replyTos,
+                  inReplyTo,
+                  subject,
+                  message,
+                  attachments);
+            } else {
+              emailService.sendEmail(
+                  execution,
+                  List.of(user),
+                  from,
+                  fromName,
+                  replyTos,
+                  inReplyTo,
+                  mustBeEncrypted,
+                  subject,
+                  message,
+                  attachments);
+            }
           } catch (Exception e) {
             execution.addTrace(getNewErrorTrace(e.getMessage(), ExecutionTraceAction.COMPLETE));
           }
@@ -155,10 +175,20 @@ public class EmailExecutor extends Injector {
         .orElseThrow(() -> new UnsupportedOperationException("Inject does not have a contract"))) {
       case EMAIL_GLOBAL ->
           sendMulti(
-              execution, users, from, fromName, replyTos, inReplyTo, subject, message, attachments);
+              execution,
+              injection.isPreRendered(),
+              users,
+              from,
+              fromName,
+              replyTos,
+              inReplyTo,
+              subject,
+              message,
+              attachments);
       default ->
           sendSingle(
               execution,
+              injection.isPreRendered(),
               users,
               from,
               fromName,
