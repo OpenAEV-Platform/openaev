@@ -3,7 +3,7 @@ import { type AssetOwnerInput } from '../../utils/api-types';
 import { buildTenantApiPath } from '../../utils/url-helper';
 
 // Owners of an asset: a person (OpenAEV user) or a team, as business owner (OWNED_BY) or technical
-// owner (MANAGED_BY). Behind the exploration graph preview feature, like the asset links.
+// owner (MANAGED_BY).
 export const fetchAssetOwners = (assetId: string) => {
   return simpleCall(buildTenantApiPath(`/api/assets/${assetId}/owners`));
 };
