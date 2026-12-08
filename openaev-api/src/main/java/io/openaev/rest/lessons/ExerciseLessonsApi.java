@@ -1,7 +1,5 @@
 package io.openaev.rest.lessons;
 
-import static io.openaev.config.OpenAEVAnonymous.ANONYMOUS;
-import static io.openaev.config.SessionHelper.currentUser;
 import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 import static io.openaev.helper.StreamHelper.fromIterable;
 import static io.openaev.rest.lessons.LessonsCategoryHydration.hydrateForResponse;
@@ -9,6 +7,7 @@ import static java.time.Instant.now;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.UrlAccessControl;
+import io.openaev.config.RequireTenantSelector;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.*;
@@ -20,8 +19,8 @@ import io.openaev.rest.exercise.service.ExerciseService;
 import io.openaev.rest.helper.RestBehavior;
 import io.openaev.rest.lessons.form.*;
 import io.openaev.security.error.AuthenticationError;
-import io.openaev.service.GrantService;
 import io.openaev.service.MailingService;
+import io.openaev.service.PlayerAccessService;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Optional;
@@ -37,7 +36,7 @@ public class ExerciseLessonsApi extends RestBehavior {
   private static final String TENANT_EXERCISE_URL = TENANT_PREFIX + "/exercises/";
 
   private final ExerciseService exerciseService;
-  private final GrantService grantService;
+  private final PlayerAccessService playerAccessService;
   private final TeamRepository teamRepository;
   private final LessonsTemplateRepository lessonsTemplateRepository;
   private final LessonsCategoryRepository lessonsCategoryRepository;
@@ -73,7 +72,9 @@ public class ExerciseLessonsApi extends RestBehavior {
   @Transactional(rollbackFor = Exception.class)
   // TxCtx scopes the template lookup so a cross-tenant template is not found. Not used directly.
   public Iterable<LessonsCategory> applyExerciseLessonsTemplate(
-      TxCtx ctx, @PathVariable String exerciseId, @PathVariable String lessonsTemplateId) {
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable String exerciseId,
+      @PathVariable String lessonsTemplateId) {
     Exercise exercise =
         exerciseService.findByIdInScope(ctx, exerciseId).orElseThrow(ElementNotFoundException::new);
     LessonsTemplate lessonsTemplate =
@@ -117,7 +118,7 @@ public class ExerciseLessonsApi extends RestBehavior {
       resourceType = ResourceType.SIMULATION)
   @Transactional(rollbackFor = Exception.class)
   public LessonsCategory createExerciseLessonsCategory(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String exerciseId,
       @Valid @RequestBody LessonsCategoryCreateInput input) {
     Exercise exercise =
@@ -138,7 +139,7 @@ public class ExerciseLessonsApi extends RestBehavior {
       resourceType = ResourceType.SIMULATION)
   @Transactional(rollbackFor = Exception.class)
   public Iterable<LessonsCategory> resetExerciseLessonsAnswers(
-      TxCtx ctx, @PathVariable String exerciseId) {
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx, @PathVariable String exerciseId) {
     exerciseService.findByIdInScope(ctx, exerciseId).orElseThrow(ElementNotFoundException::new);
     List<LessonsAnswer> lessonsAnswers =
         lessonsCategoryRepository
@@ -172,7 +173,7 @@ public class ExerciseLessonsApi extends RestBehavior {
       resourceType = ResourceType.SIMULATION)
   @Transactional(rollbackFor = Exception.class)
   public Iterable<LessonsCategory> emptyExerciseLessons(
-      TxCtx ctx, @PathVariable String exerciseId) {
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx, @PathVariable String exerciseId) {
     exerciseService.findByIdInScope(ctx, exerciseId).orElseThrow(ElementNotFoundException::new);
     List<LessonsCategory> lessonsCategories =
         lessonsCategoryRepository
@@ -198,7 +199,7 @@ public class ExerciseLessonsApi extends RestBehavior {
       resourceType = ResourceType.SIMULATION)
   @Transactional(rollbackFor = Exception.class)
   public LessonsCategory updateExerciseLessonsCategory(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String exerciseId,
       @PathVariable String lessonsCategoryId,
       @Valid @RequestBody LessonsCategoryUpdateInput input) {
@@ -219,7 +220,9 @@ public class ExerciseLessonsApi extends RestBehavior {
       resourceType = ResourceType.SIMULATION)
   @Transactional(rollbackFor = Exception.class)
   public void deleteExerciseLessonsCategory(
-      TxCtx ctx, @PathVariable String exerciseId, @PathVariable String lessonsCategoryId) {
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable String exerciseId,
+      @PathVariable String lessonsCategoryId) {
     exerciseService.findByIdInScope(ctx, exerciseId).orElseThrow(ElementNotFoundException::new);
     lessonsCategoryRepository.delete(categoryOfExercise(exerciseId, lessonsCategoryId));
   }
@@ -234,7 +237,7 @@ public class ExerciseLessonsApi extends RestBehavior {
       resourceType = ResourceType.SIMULATION)
   @Transactional(rollbackFor = Exception.class)
   public LessonsCategory updateExerciseLessonsCategoryTeams(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String exerciseId,
       @PathVariable String lessonsCategoryId,
       @Valid @RequestBody LessonsCategoryTeamsInput input) {
@@ -297,7 +300,7 @@ public class ExerciseLessonsApi extends RestBehavior {
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.SIMULATION)
   public LessonsQuestion createExerciseLessonsQuestion(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String exerciseId,
       @PathVariable String lessonsCategoryId,
       @Valid @RequestBody LessonsQuestionCreateInput input) {
@@ -321,7 +324,7 @@ public class ExerciseLessonsApi extends RestBehavior {
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.SIMULATION)
   public LessonsQuestion updateExerciseLessonsQuestion(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String exerciseId,
       @PathVariable String lessonsCategoryId,
       @PathVariable String lessonsQuestionId,
@@ -346,7 +349,7 @@ public class ExerciseLessonsApi extends RestBehavior {
       resourceType = ResourceType.SIMULATION)
   @Transactional(rollbackFor = Exception.class)
   public void deleteExerciseLessonsQuestion(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String exerciseId,
       @PathVariable String lessonsCategoryId,
       @PathVariable String lessonsQuestionId) {
@@ -428,8 +431,8 @@ public class ExerciseLessonsApi extends RestBehavior {
       TxCtx ctx, @PathVariable String exerciseId, @RequestParam Optional<String> userId)
       throws AuthenticationError {
     final User user = impersonateUser(userRepository, userId);
-    final Exercise exercise = playerExercise(ctx, exerciseId, user);
-    final boolean seesEveryCategory = canReadSimulation(exercise, user);
+    final Exercise exercise = playerAccessService.simulation(ctx, exerciseId, user);
+    final boolean seesEveryCategory = playerAccessService.canRead(ctx, exercise, user);
     // Hydrate the lazy lessons_category_teams inside the transaction. When seesEveryCategory is
     // true the filter never walks getTeams(), so without this the teams and users arrays serialize
     // empty through open-in-view once the request scope is gone, as in the other handlers.
@@ -455,7 +458,7 @@ public class ExerciseLessonsApi extends RestBehavior {
   public List<LessonsQuestion> playerLessonsQuestions(
       TxCtx ctx, @PathVariable String exerciseId, @RequestParam Optional<String> userId)
       throws AuthenticationError {
-    playerExercise(ctx, exerciseId, impersonateUser(userRepository, userId));
+    playerAccessService.simulation(ctx, exerciseId, impersonateUser(userRepository, userId));
     return lessonsCategoryRepository
         .findAll(LessonsCategorySpecification.fromExercise(exerciseId))
         .stream()
@@ -478,7 +481,7 @@ public class ExerciseLessonsApi extends RestBehavior {
       TxCtx ctx, @PathVariable String exerciseId, @RequestParam Optional<String> userId)
       throws AuthenticationError {
     final User user = impersonateUser(userRepository, userId);
-    playerExercise(ctx, exerciseId, user);
+    playerAccessService.simulation(ctx, exerciseId, user);
     return lessonsCategoryRepository
         .findAll(LessonsCategorySpecification.fromExercise(exerciseId))
         .stream()
@@ -509,8 +512,8 @@ public class ExerciseLessonsApi extends RestBehavior {
   @Transactional
   @AccessControl(skipRBAC = true)
   @UrlAccessControl(exerciseId = "#exerciseId", userId = "#userId")
-  public LessonsAnswer createExerciseLessonsQuestion(
-      TxCtx ctx,
+  public LessonsAnswer createPlayerLessonsAnswer(
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String exerciseId,
       @PathVariable String lessonsCategoryId,
       @PathVariable String lessonsQuestionId,
@@ -518,7 +521,7 @@ public class ExerciseLessonsApi extends RestBehavior {
       @RequestParam Optional<String> userId)
       throws AuthenticationError {
     final User user = impersonateUser(userRepository, userId);
-    playerExercise(ctx, exerciseId, user);
+    playerAccessService.simulation(ctx, exerciseId, user);
     LessonsQuestion lessonsQuestion =
         lessonsQuestionRepository
             .findById(lessonsQuestionId)
@@ -570,34 +573,5 @@ public class ExerciseLessonsApi extends RestBehavior {
                     && question.getCategory().getExercise() != null
                     && exerciseId.equals(question.getCategory().getExercise().getId()))
         .orElseThrow(ElementNotFoundException::new);
-  }
-
-  /**
-   * Resolves the simulation of a player route within the request's tenant scope. A classically
-   * authenticated caller must be a player of the simulation or hold a read grant on it (observer or
-   * higher, so a launcher too), as {@code DocumentApi#playerDocuments} requires; an anonymous
-   * caller is already bound to the simulation by its url access token, so the token carries the
-   * authorization.
-   */
-  private Exercise playerExercise(TxCtx ctx, String exerciseId, User user)
-      throws AuthenticationError {
-    Exercise exercise =
-        exerciseService.findByIdInScope(ctx, exerciseId).orElseThrow(ElementNotFoundException::new);
-    if (!ANONYMOUS.equals(currentUser().getId())
-        && !canReadSimulation(exercise, user)
-        && !exercise.getUsers().contains(user)) {
-      throw new AuthenticationError("The given player is not in this exercise");
-    }
-    return exercise;
-  }
-
-  /**
-   * An administrator, or a user holding a read grant on the simulation, launcher included. A player
-   * route carries no tenant, so the user's scoped tenant is the default one: the grant is read in
-   * the tenant of the simulation, where the group that holds it lives.
-   */
-  private boolean canReadSimulation(Exercise exercise, User user) {
-    return user.isAdmin()
-        || grantService.hasReadGrantInTenant(exercise.getId(), user, exercise.getTenant().getId());
   }
 }

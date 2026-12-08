@@ -8,8 +8,7 @@ import static org.awaitility.Awaitility.await;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
@@ -57,7 +56,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 @TestExecutionListeners(
     value = {RabbitMQTestListener.class},
     mergeMode = TestExecutionListeners.MergeMode.MERGE_WITH_DEFAULTS)
-class EndpointDeleteIndexEventTest extends ProductionTablesIntegrationTest {
+class EndpointDeleteIndexEventTest extends IntegrationTest {
 
   private static final String TENANT_ENDPOINT_URI = TENANT_PREFIX + "/endpoints";
 
@@ -295,7 +294,6 @@ class EndpointDeleteIndexEventTest extends ProductionTablesIntegrationTest {
 
   /** Deletes the asset through the endpoint routes, with {@code scopeTenant} as the scope. */
   private int deleteAsset(Route route, String scopeTenant, String assetId) throws Exception {
-    TenantContext.clearCurrentTenant();
     MockHttpServletRequestBuilder request =
         switch (route) {
           case TENANT_PREFIXED ->

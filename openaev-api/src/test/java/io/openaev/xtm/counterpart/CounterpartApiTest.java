@@ -79,15 +79,23 @@ class CounterpartApiTest {
   @Test
   @DisplayName("connections list every product, with its url when connected, never a credential")
   void connections() {
-    List<XtmConnectionOutput> out = api.connections(null, "t");
+    List<XtmConnectionOutput> out = api.connections(TxCtx.forTenant("t"), "t");
 
     assertThat(out).hasSize(2);
     assertThat(out.get(0)).isEqualTo(new XtmConnectionOutput("opencti", true, "https://octi/"));
     assertThat(out.get(1)).isEqualTo(new XtmConnectionOutput("opencrq", true, "https://ocrq/"));
 
     provider.connected = false;
-    assertThat(api.connections(null, "t").get(0))
+    assertThat(api.connections(TxCtx.forTenant("t"), "t").get(0))
         .isEqualTo(new XtmConnectionOutput("opencti", false, null));
+  }
+
+  @Test
+  @DisplayName("given a scope that does not hold the tenant, should list no connection")
+  void given_scopeWithoutTheTenant_should_listNoConnection() {
+    // Act & Assert
+    assertThat(api.connections(TxCtx.missing(), "t")).isEmpty();
+    assertThat(api.connections(TxCtx.forTenant("other"), "t")).isEmpty();
   }
 
   @Test

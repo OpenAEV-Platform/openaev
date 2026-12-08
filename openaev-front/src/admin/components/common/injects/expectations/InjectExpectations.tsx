@@ -16,7 +16,7 @@ import { truncate } from '../../../../../utils/String';
 import { PermissionsContext } from '../../Context';
 import { type ExpectationInput } from './Expectation';
 import ExpectationPopover from './ExpectationPopover';
-import { isAutomatic, isTechnicalExpectation, typeIcon } from './ExpectationUtils';
+import { hasSeveralDefinitions, isAutomatic, isSameDefinition, isTechnicalExpectation, typeIcon } from './ExpectationUtils';
 import InjectAddExpectation from './InjectAddExpectation';
 
 const useStyles = makeStyles()(theme => ({
@@ -60,11 +60,15 @@ const InjectExpectations: FunctionComponent<InjectExpectationsProps> = ({
 
   // Filter contract available expectations already included into current inject expectations.
   // expectation_is_multi_selectable=true means the type can be selected multiple times.
+  // A type the contract declares several times (e.g. the phishing steps) is filtered per definition.
   const addableAvailableExpectations = useMemo(() => {
     const selectedTypes = new Set(sortedExpectations.map(e => e.expectation_type));
     return availableExpectations.filter((expectation) => {
       const isMultiSelectable = expectation.expectation_is_multi_selectable ?? false;
-      return isMultiSelectable || !selectedTypes.has(expectation.expectation_type);
+      const isIncluded = hasSeveralDefinitions(availableExpectations, expectation.expectation_type)
+        ? sortedExpectations.some(e => isSameDefinition(e, expectation))
+        : selectedTypes.has(expectation.expectation_type);
+      return isMultiSelectable || !isIncluded;
     });
   }, [sortedExpectations, availableExpectations]);
 
@@ -134,6 +138,7 @@ const InjectExpectations: FunctionComponent<InjectExpectationsProps> = ({
               disabled={readOnly}
               handleAddExpectation={handleAddExpectation}
               availableExpectations={addableAvailableExpectations}
+              contractExpectations={availableExpectations}
               inline
             />
           )}
@@ -208,6 +213,7 @@ const InjectExpectations: FunctionComponent<InjectExpectationsProps> = ({
           disabled={readOnly}
           handleAddExpectation={handleAddExpectation}
           availableExpectations={addableAvailableExpectations}
+          contractExpectations={availableExpectations}
         />
       )}
     </>

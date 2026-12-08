@@ -116,6 +116,18 @@ public class EndpointOutput {
   @JsonProperty("asset_last_seen")
   private Instant lastSeen;
 
+  @Schema(description = "IP addresses of the asset")
+  @JsonProperty("asset_ips")
+  private Set<String> ips;
+
+  @Schema(description = "Last IP the asset was seen with")
+  @JsonProperty("asset_seen_ip")
+  private String seenIp;
+
+  @Schema(description = "MAC addresses of the asset")
+  @JsonProperty("asset_mac_addresses")
+  private Set<String> macAddresses;
+
   @Schema(description = "Linked person (user id) for identity assets")
   @JsonProperty("asset_linked_person")
   private String linkedPerson;

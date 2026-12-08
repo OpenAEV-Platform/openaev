@@ -16,14 +16,15 @@ import io.openaev.api.chaining.dto.WorkflowConfigurationOutput;
 import io.openaev.api.chaining.dto.WorkflowScopeRuleInput;
 import io.openaev.api.chaining.dto.WorkflowScopeRuleOutput;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Asset;
+import io.openaev.database.model.AssetGroup;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.ExerciseStatus;
 import io.openaev.database.model.Inject;
+import io.openaev.database.model.Injector;
 import io.openaev.database.model.MarkingDefinition;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.ScopeRuleSelectedMode;
@@ -224,7 +225,6 @@ class ChainedRunDispatchParityTest extends IntegrationTest {
       jdbc.update("DELETE FROM users WHERE user_id = ?", launcher.getId());
       clearanceCache.evictForUser(launcher.getId());
     }
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -437,7 +437,7 @@ class ChainedRunDispatchParityTest extends IntegrationTest {
             Workflow template =
                 workflowComposer
                     .forWorkflow(WorkflowFixture.getDefaultWorkflowTemplate())
-                    .withSimulation(exerciseComposer.forExercise(simulation))
+                    .withSimulation(exerciseComposer.forExercise(simulation).withTenant(owner()))
                     .persist()
                     .get();
             rule(template, ScopeRuleSelectedMode.ALLOWLIST, green);
@@ -488,7 +488,8 @@ class ChainedRunDispatchParityTest extends IntegrationTest {
           user,
           () -> {
             try {
-              return exerciseService.changeExerciseStatus(ExerciseStatus.SCHEDULED, simulationId);
+              return exerciseService.changeExerciseStatus(
+                  TxCtx.forTenant(tenantId), ExerciseStatus.SCHEDULED, simulationId);
             } catch (ChainingException e) {
               throw new IllegalStateException(e);
             }
@@ -639,18 +640,17 @@ class ChainedRunDispatchParityTest extends IntegrationTest {
                 workflowComposer
                     .forWorkflow(WorkflowFixture.getDefaultWorkflowTemplate())
                     .withSimulation(
-                        exerciseComposer.forExercise(ExerciseFixture.createDefaultExercise()))
+                        exerciseComposer
+                            .forExercise(ExerciseFixture.createDefaultExercise())
+                            .withTenant(owner()))
                     .persist()
                     .get();
             rule(template, ScopeRuleSelectedMode.ALLOWLIST, green);
             rule(template, ScopeRuleSelectedMode.ALLOWLIST, red);
-            groupId =
-                assetGroupComposer
-                    .forAssetGroup(
-                        AssetGroupFixture.createDefaultAssetGroup("scope-" + UUID.randomUUID()))
-                    .persist()
-                    .get()
-                    .getId();
+            AssetGroup assetGroup =
+                AssetGroupFixture.createDefaultAssetGroup("scope-" + UUID.randomUUID());
+            assetGroup.setTenant(owner());
+            groupId = assetGroupComposer.forAssetGroup(assetGroup).persist().get().getId();
             workflowScopeRuleRepository.save(
                 WorkflowScopeRule.builder()
                     .tenant(new Tenant(tenantId))
@@ -996,12 +996,10 @@ class ChainedRunDispatchParityTest extends IntegrationTest {
     Authentication previous = SecurityContextHolder.getContext().getAuthentication();
     SecurityContextHolder.getContext()
         .setAuthentication(UserService.buildAuthenticationToken(launcher));
-    TenantContext.setCurrentTenant(tenantId);
     try {
       return requestOf.run(TxCtx.forTenant(tenantId), work);
     } finally {
       SecurityContextHolder.getContext().setAuthentication(previous);
-      TenantContext.clearCurrentTenant();
     }
   }
 
@@ -1060,13 +1058,8 @@ class ChainedRunDispatchParityTest extends IntegrationTest {
           InjectComposer.Composer composed =
               injectComposer
                   .forInject(inject)
-                  .withInjectorContract(
-                      injectorContractComposer
-                          .forInjectorContract(
-                              InjectorContractFixture.createDefaultInjectorContract())
-                          .withInjector(
-                              InjectorFixture.createDefaultInjector(
-                                  "dispatch-parity-" + UUID.randomUUID())));
+                  .withTenant(owner())
+                  .withInjectorContract(contractOfTheTenant());
           Scenario scenario = ScenarioFixture.getScenario();
           scenario.setTenant(new Tenant(tenantId));
           return scenarioComposer
@@ -1099,7 +1092,8 @@ class ChainedRunDispatchParityTest extends IntegrationTest {
         () -> {
           Exercise simulation = ExerciseFixture.createDefaultExercise();
           simulation.setLaunchedBy(launcher);
-          ExerciseComposer.Composer simulationComposed = exerciseComposer.forExercise(simulation);
+          ExerciseComposer.Composer simulationComposed =
+              exerciseComposer.forExercise(simulation).withTenant(owner());
           List<InjectComposer.Composer> injects = new ArrayList<>();
           for (String assetId : expanded) {
             Inject inject = InjectFixture.getInjectWithoutContract();
@@ -1108,13 +1102,8 @@ class ChainedRunDispatchParityTest extends IntegrationTest {
             InjectComposer.Composer composed =
                 injectComposer
                     .forInject(inject)
-                    .withInjectorContract(
-                        injectorContractComposer
-                            .forInjectorContract(
-                                InjectorContractFixture.createDefaultInjectorContract())
-                            .withInjector(
-                                InjectorFixture.createDefaultInjector(
-                                    "dispatch-parity-" + UUID.randomUUID())));
+                    .withTenant(owner())
+                    .withInjectorContract(contractOfTheTenant());
             simulationComposed.withInject(composed);
             injects.add(composed);
           }
@@ -1145,7 +1134,9 @@ class ChainedRunDispatchParityTest extends IntegrationTest {
               workflowComposer
                   .forWorkflow(WorkflowFixture.getDefaultWorkflowExecution(WorkflowStatus.RUN))
                   .withSimulation(
-                      exerciseComposer.forExercise(ExerciseFixture.createDefaultExercise()))
+                      exerciseComposer
+                          .forExercise(ExerciseFixture.createDefaultExercise())
+                          .withTenant(owner()))
                   .persist()
                   .get();
           rule(workflow, ScopeRuleSelectedMode.ALLOWLIST, green);
@@ -1184,13 +1175,15 @@ class ChainedRunDispatchParityTest extends IntegrationTest {
     return endpointComposer
         .forEndpoint(
             EndpointFixture.createEndpoint("dispatch-parity-" + name + "-" + UUID.randomUUID()))
+        .withTenant(owner())
         .persist()
         .get();
   }
 
   private TenantGroupComposer.Composer group(String name) {
-    return tenantGroupComposer.forGroup(
-        TenantGroupFixture.getGroup("dispatch-parity-" + name + "-" + UUID.randomUUID()));
+    return tenantGroupComposer
+        .forGroup(TenantGroupFixture.getGroup("dispatch-parity-" + name + "-" + UUID.randomUUID()))
+        .withTenant(new Tenant(tenantId));
   }
 
   private User launcher(String name, TenantGroupComposer.Composer group) {
@@ -1204,11 +1197,21 @@ class ChainedRunDispatchParityTest extends IntegrationTest {
   }
 
   private <T> T inTenant(Supplier<T> work) {
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      return tenantTx.execute(TxCtx.forTenant(tenantId), work);
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    return tenantTx.execute(TxCtx.forTenant(tenantId), work);
+  }
+
+  private Tenant owner() {
+    return new Tenant(tenantId);
+  }
+
+  /** A contract of the tenant, linked to an injector of the same tenant. */
+  private InjectorContractComposer.Composer contractOfTheTenant() {
+    Injector injector =
+        InjectorFixture.createDefaultInjector("dispatch-parity-" + UUID.randomUUID());
+    injector.setTenantId(tenantId);
+    return injectorContractComposer
+        .forInjectorContract(InjectorContractFixture.createDefaultInjectorContract())
+        .withTenant(owner())
+        .withInjector(injector);
   }
 }

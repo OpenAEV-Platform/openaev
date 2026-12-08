@@ -9,9 +9,9 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * {@code GROUP BY simulation_id}, tenant-filtered by the inspector.
  *
  * <p>{@code tenantId} is the tenant the row was read in, so the caller's right on the simulation is
- * decided there rather than in the ambient tenant: a request scope can name several tenants and the
- * rows then come from all of them. It is a read-side key, never an API field, so it stays out of
- * the response and out of the OpenAPI schema.
+ * decided in that tenant: a request scope can name several tenants and the rows then come from all
+ * of them. It is a read-side key, never an API field, so it stays out of the response and out of
+ * the OpenAPI schema.
  */
 public record AttackPathSimSummaryRow(
     String simulationId,

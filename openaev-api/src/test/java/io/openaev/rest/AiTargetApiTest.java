@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.database.model.Asset;
+import io.openaev.database.model.Capability;
 import io.openaev.database.model.CredentialSecretReference;
 import io.openaev.database.model.CredentialSecretReference.CREDENTIAL_AUTH_METHOD;
 import io.openaev.database.model.CredentialSecretReference.CREDENTIAL_TYPE;
@@ -234,6 +235,19 @@ class AiTargetApiTest extends IntegrationTest {
 
       // Act & Assert
       create(credentialId).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @WithMockUser(
+        withCapabilities = {Capability.MANAGE_ASSETS},
+        autoJoinDefaultTenant = true)
+    @DisplayName("given a caller without access to credentials, should refuse with 403")
+    void given_noCredentialAccess_should_forbid() throws Exception {
+      // Arrange
+      String credentialId = saveCredential(CREDENTIAL_TYPE.API, CREDENTIAL_AUTH_METHOD.API_TOKEN);
+
+      // Act & Assert
+      create(credentialId).andExpect(status().isForbidden());
     }
 
     @Test

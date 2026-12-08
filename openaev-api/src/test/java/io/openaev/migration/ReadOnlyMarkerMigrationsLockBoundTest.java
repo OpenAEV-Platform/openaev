@@ -1,7 +1,7 @@
 package io.openaev.migration;
 
-import static io.openaev.migration.MigrationSessions.backendPid;
-import static io.openaev.migration.MigrationSessions.read;
+import static io.openaev.migration.MigrationTestHelper.backendPid;
+import static io.openaev.migration.MigrationTestHelper.read;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 

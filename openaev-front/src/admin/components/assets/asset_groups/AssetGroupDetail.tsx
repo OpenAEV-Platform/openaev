@@ -7,7 +7,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 
 import { fetchAssetGroup, searchEndpointsFromAssetGroup, searchInjectsForAssetGroup } from '../../../../actions/asset_groups/assetgroup-action';
 import { type AssetGroupsHelper } from '../../../../actions/asset_groups/assetgroup-helper';
-import { searchDistinctFindings } from '../../../../actions/findings/finding-actions';
+import { searchFindings } from '../../../../actions/findings/finding-actions';
 import Breadcrumbs from '../../../../components/Breadcrumbs';
 import { DetailHero, DetailSections, Field, HeroStat, InformationGrid, SectionBlock } from '../../../../components/common/detail/EntityDetailCommon';
 import AssetTypeFragment from '../../../../components/common/list/fragments/AssetTypeFragment';
@@ -33,7 +33,6 @@ import { useHelper } from '../../../../store';
 import { type AssetOutput, type Filter, type InjectResultOutput, type SearchPaginationInput } from '../../../../utils/api-types';
 import { useAppDispatch } from '../../../../utils/hooks';
 import useDataLoader from '../../../../utils/hooks/useDataLoader';
-import useExplorationGraph from '../../../../utils/hooks/useExplorationGraph';
 import useSearchTotal from '../../../../utils/hooks/useSearchTotal';
 import { isFeatureEnabled } from '../../../../utils/utils';
 import InjectResultList from '../../atomic_testings/InjectResultList';
@@ -96,7 +95,7 @@ const AssetGroupDetail = () => {
     [assetGroupId],
   ));
   const findingsTotal = useSearchTotal(useCallback(
-    (input: SearchPaginationInput) => searchDistinctFindings(withFilter(input, 'finding_asset_groups', [assetGroupId])),
+    (input: SearchPaginationInput) => searchFindings(withFilter(input, 'finding_asset_groups', [assetGroupId])),
     [assetGroupId],
   ));
   const posture = useExpectationPosture('base_asset_group_side', assetGroupId);
@@ -105,9 +104,7 @@ const AssetGroupDetail = () => {
   // charts without eating vertical space on the main tab. Tabs are routed
   // (/admin/asset_groups/:id[/statistics]) so they can be deep-linked like the
   // atomic testing and scenario tabs.
-  // The Graph tab belongs to the exploration graph preview feature (off by default).
-  const graphEnabled = useExplorationGraph();
-  const { currentTab, handleChangeTab } = useRoutedTabs(graphEnabled ? ['overview', 'graph', 'statistics'] : ['overview', 'statistics'], 'overview');
+  const { currentTab, handleChangeTab } = useRoutedTabs(['overview', 'graph', 'statistics'], 'overview');
 
   // Injects played: the same scoped search as the hero count above, but
   // server-paginated for the full list section below.
@@ -248,12 +245,10 @@ const AssetGroupDetail = () => {
             key: 'overview',
             label: t('Overview'),
           },
-          ...(graphEnabled
-            ? [{
-                key: 'graph',
-                label: t('Graph'),
-              }]
-            : []),
+          {
+            key: 'graph',
+            label: t('Graph'),
+          },
           {
             key: 'statistics',
             label: t('Statistics'),
@@ -263,7 +258,7 @@ const AssetGroupDetail = () => {
         onChange={handleChangeTab}
       />
 
-      {graphEnabled && currentTab === 'graph' && <EntityGraph type="ASSET_GROUP" entityId={assetGroupId} variant="embedded" />}
+      {currentTab === 'graph' && <EntityGraph type="ASSET_GROUP" entityId={assetGroupId} variant="embedded" />}
 
       {currentTab === 'statistics' && (
         // Two simple 50/50 time series: the posture-score evolution (same
@@ -364,7 +359,7 @@ const AssetGroupDetail = () => {
           <SectionBlock title={t('Findings')}>
             <FindingList
               filterLocalStorageKey="asset-group-findings"
-              searchDistinctFindings={(input: SearchPaginationInput) => searchDistinctFindings(withFilter(input, 'finding_asset_groups', [assetGroupId]))}
+              searchFindings={(input: SearchPaginationInput) => searchFindings(withFilter(input, 'finding_asset_groups', [assetGroupId]))}
               contextId={assetGroupId}
             />
           </SectionBlock>
@@ -372,11 +367,14 @@ const AssetGroupDetail = () => {
           <SectionBlock title={t('Expectations')}>
             {/* Every expectation evaluated against this asset group - same
                 scope as the posture score and the hero counter, so the KPIs
-                and the list stay consistent. */}
+                and the list stay consistent. Each run lists one row per member
+                asset plus the group rollup row: the Target column tells them
+                apart. */}
             <ExpectationList
               filterLocalStorageKey="asset-group-expectations"
               scopeField="base_asset_group_side"
               entityId={assetGroupId}
+              showTarget
             />
           </SectionBlock>
 

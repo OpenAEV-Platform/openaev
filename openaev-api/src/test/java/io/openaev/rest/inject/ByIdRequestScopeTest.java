@@ -9,17 +9,17 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Atomic testing and plain-inject by-id reads resolve the row inside the request's tenant scope,
- * with the production list of isolated tables, which now includes {@code injects}. On the tenant
- * route the scope is the path tenant, so nothing changes there. On the non-prefixed route the scope
- * is the {@code X-Tenant-Ids} selector, or the caller's memberships when it names none: a row
- * outside that scope is not found by id. A caller with no selector and no tenant membership at all
- * now gets an empty scope and finds nothing, proven instead by {@link ByIdRequestScopeArmedTest
+ * with {@code injects} gated by the statement inspector. On the tenant route the scope is the path
+ * tenant, so nothing changes there. On the non-prefixed route the scope is the {@code X-Tenant-Ids}
+ * selector, or the caller's memberships when it names none: a row outside that scope is not found
+ * by id. A caller with no selector and no tenant membership at all now gets an empty scope and
+ * finds nothing, proven instead by {@link ByIdRequestScopeArmedTest
  * #given_callerWithNoMembershipAndNoSelector_should_notFindDefaultTenantRow}, which predates this
  * table's own activation and is unchanged by it.
  */
 @WithMockUser(isAdmin = true)
 @DisplayName("Atomic testing and inject by-id reads in the request scope, production tables")
-class ByIdRequestScopeTest extends ByIdRequestScopeProductionTablesTestBase {
+class ByIdRequestScopeTest extends ByIdRequestScopeTestBase {
 
   @Nested
   @DisplayName("Tenant route")
@@ -73,8 +73,8 @@ class ByIdRequestScopeTest extends ByIdRequestScopeProductionTablesTestBase {
             + " not found by id")
     void given_defaultTenantInjectOnRouteOfAnotherTenant_should_notBeFoundByPlainInjectRead()
         throws Exception {
-      // Arrange: InjectApi#inject now keys its read on the v1 ambient tenant (the path tenant,
-      // here), the same scope AtomicTestingApi already used.
+      // Arrange: InjectApi#inject keys its read on the request scope (the path tenant, here),
+      // the same scope AtomicTestingApi uses.
       String injectId = seedAtomicTesting(DEFAULT_TENANT);
       Route route = tenantRoute(memberTenant);
 
@@ -174,7 +174,7 @@ class ByIdRequestScopeTest extends ByIdRequestScopeProductionTablesTestBase {
     void given_memberTenantAtomicTestingAndSelectorNamingIt_should_beReadUpdatedAndDeleted()
         throws Exception {
       // Arrange: memberTenant is not the default tenant, so this exercises the by-id load's own
-      // scope check rather than the ambient tenant the non-prefixed route falls back to.
+      // scope check rather than a lookup keyed on the default tenant.
       String injectId = seedAtomicTesting(memberTenant);
       Route route = headerRoute(memberTenant);
 

@@ -7,18 +7,22 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import io.openaev.aop.AccessControl;
 import io.openaev.config.cache.TenantMembershipCacheManager;
 import io.openaev.context.TxCtx;
+import io.openaev.database.model.Action;
 import io.openaev.database.model.Tenant;
 import io.openaev.rest.exception.TenantAccessDeniedException;
 import io.openaev.rest.exception.TenantSelectorRequiredException;
 import io.openaev.security.token.XtmJwksExtractor;
+import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -45,6 +49,7 @@ class TxCtxArgumentResolverTest {
 
   @Mock private TenantMembershipCacheManager membershipCache;
   @Mock private AutonomousRunTenantLocator runTenantLocator;
+  @Mock private InjectTenantLocator injectTenantLocator;
   @Mock private MethodParameter parameter;
   @Mock private NativeWebRequest webRequest;
 
@@ -53,7 +58,8 @@ class TxCtxArgumentResolverTest {
   @BeforeEach
   void setUp() {
     resolver =
-        new TxCtxArgumentResolver(new TenantScopeResolver(), membershipCache, runTenantLocator);
+        new TxCtxArgumentResolver(
+            new TenantScopeResolver(), membershipCache, runTenantLocator, injectTenantLocator);
     OpenAEVPrincipal principal = mock(OpenAEVPrincipal.class);
     // lenient: the run-tenant-scope path returns before it ever resolves the current user, so these
     // are unused by those cases (and MockitoExtension strict stubbing would otherwise flag them).
@@ -73,11 +79,45 @@ class TxCtxArgumentResolverTest {
   }
 
   private void requireSelector() {
-    // lenient: the resolver now checks @RunTenantScope first, so hasParameterAnnotation is also
-    // invoked with RunTenantScope.class - which must not trip strict stubbing's PotentialStubbing
-    // guard on this RequireTenantSelector stub.
-    lenient().when(parameter.hasParameterAnnotation(RequireTenantSelector.class)).thenReturn(true);
+    requireSelector("refusing");
   }
+
+  /** Stubs the annotation of the parameter of one of the two handlers below. */
+  private void requireSelector(String handler) {
+    try {
+      RequireTenantSelector annotation =
+          getClass()
+              .getDeclaredMethod(handler, TxCtx.class)
+              .getParameters()[0]
+              .getAnnotation(RequireTenantSelector.class);
+      lenient()
+          .when(parameter.getParameterAnnotation(RequireTenantSelector.class))
+          .thenReturn(annotation);
+    } catch (NoSuchMethodException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  @SuppressWarnings("unused")
+  private void refusing(@RequireTenantSelector TxCtx ctx) {}
+
+  @SuppressWarnings("unused")
+  private void injectScopedHandler(
+      @InjectTenantScope @RequireTenantSelector(singleTenant = true) TxCtx ctx) {}
+
+  private InjectTenantScope injectScopeAnnotation() {
+    try {
+      return getClass()
+          .getDeclaredMethod("injectScopedHandler", TxCtx.class)
+          .getParameters()[0]
+          .getAnnotation(InjectTenantScope.class);
+    } catch (NoSuchMethodException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  @SuppressWarnings("unused")
+  private void fullSet(@RequireTenantSelector(refuseAmbiguousCaller = false) TxCtx ctx) {}
 
   private TxCtx resolve() {
     return (TxCtx) resolver.resolveArgument(parameter, null, webRequest, null);
@@ -111,11 +151,127 @@ class TxCtxArgumentResolverTest {
   }
 
   @Test
+  @DisplayName(
+      "given a parameter that accepts the ambiguous caller, should resolve a multi-tenant caller"
+          + " without default-tenant access to its full allowed set")
+  void given_parameterAcceptingTheAmbiguousCaller_should_resolveItsFullAllowedSet() {
+    // Arrange
+    authorizeTenants("tenant-1", "tenant-2");
+    requireSelector("fullSet");
+
+    // Act
+    TxCtx resolved = resolve();
+
+    // Assert
+    assertThat(resolved.toGuc()).isEqualTo("tenant-1,tenant-2");
+  }
+
+  @Test
   @DisplayName("without the annotation, no selector still yields the full allowed set")
   void withoutAnnotationNoSelectorYieldsFullSet() {
     authorizeTenants("tenant-1", "tenant-2");
 
     assertThat(resolve().toGuc()).isEqualTo("tenant-1,tenant-2");
+  }
+
+  @Nested
+  @DisplayName("an inject-tenant-scoped parameter with no selector (#10371)")
+  class InjectTenantScoped {
+
+    private void injectScoped(String injectId) {
+      requireSelector();
+      lenient()
+          .when(parameter.getParameterAnnotation(InjectTenantScope.class))
+          .thenReturn(injectScopeAnnotation());
+      lenient()
+          .when(
+              webRequest.getAttribute(
+                  HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE, RequestAttributes.SCOPE_REQUEST))
+          .thenReturn(Map.of("injectId", injectId));
+    }
+
+    @Test
+    @DisplayName(
+        "given a multi-tenant caller member of the inject's tenant, should resolve that tenant")
+    void given_memberOfTheInjectTenant_should_resolveTheInjectTenant() {
+      // Arrange
+      authorizeTenants("tenant-1", Tenant.DEFAULT_TENANT_UUID, "tenant-2");
+      injectScoped("inject-1");
+      when(injectTenantLocator.findInjectTenant("inject-1")).thenReturn(Optional.of("tenant-2"));
+
+      // Act
+      TxCtx resolved = resolve();
+
+      // Assert
+      assertThat(resolved.toGuc()).isEqualTo("tenant-2");
+    }
+
+    @Test
+    @DisplayName(
+        "given a caller without the default tenant, should resolve the inject's tenant, not refuse")
+    void given_callerWithoutDefaultTenant_should_resolveTheInjectTenant() {
+      // Arrange
+      authorizeTenants("tenant-1", "tenant-2");
+      injectScoped("inject-1");
+      when(injectTenantLocator.findInjectTenant("inject-1")).thenReturn(Optional.of("tenant-1"));
+
+      // Act
+      TxCtx resolved = resolve();
+
+      // Assert
+      assertThat(resolved.toGuc()).isEqualTo("tenant-1");
+    }
+
+    @Test
+    @DisplayName(
+        "given an inject of a tenant the caller is not a member of, should keep the standard"
+            + " fallback")
+    void given_injectOfAForeignTenant_should_keepTheStandardFallback() {
+      // Arrange
+      authorizeTenants("tenant-1", Tenant.DEFAULT_TENANT_UUID);
+      injectScoped("inject-1");
+      when(injectTenantLocator.findInjectTenant("inject-1")).thenReturn(Optional.of("foreign"));
+
+      // Act
+      TxCtx resolved = resolve();
+
+      // Assert
+      assertThat(resolved.toGuc()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
+    }
+
+    @Test
+    @DisplayName("given an unknown inject, should keep the standard fallback")
+    void given_unknownInject_should_keepTheStandardFallback() {
+      // Arrange
+      authorizeTenants("tenant-1", Tenant.DEFAULT_TENANT_UUID);
+      injectScoped("ghost");
+      when(injectTenantLocator.findInjectTenant("ghost")).thenReturn(Optional.empty());
+
+      // Act
+      TxCtx resolved = resolve();
+
+      // Assert
+      assertThat(resolved.toGuc()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
+    }
+
+    @Test
+    @DisplayName("given an explicit selector, should never consult the inject's tenant")
+    void given_explicitSelector_should_notConsultTheInject() {
+      // Arrange
+      authorizeTenants("tenant-1", "tenant-2");
+      requireSelector();
+      lenient()
+          .when(parameter.getParameterAnnotation(InjectTenantScope.class))
+          .thenReturn(injectScopeAnnotation());
+      when(webRequest.getHeader(TxCtxArgumentResolver.TENANT_IDS_HEADER)).thenReturn("tenant-1");
+
+      // Act
+      TxCtx resolved = resolve();
+
+      // Assert
+      assertThat(resolved.toGuc()).isEqualTo("tenant-1");
+      verifyNoInteractions(injectTenantLocator);
+    }
   }
 
   private void runTenantScoped() {
@@ -248,9 +404,9 @@ class TxCtxArgumentResolverTest {
       "an anonymous caller on a tenant-prefixed permitAll() route trusts the path tenant, no"
           + " membership check")
   void anonymousCallerTrustsPathTenant() {
-    // Mirrors the long-standing v1 TenantInterceptor behavior for the same permitAll() routes
-    // (agent installer, phishing tracking, URL-access redirect, player pages...): there is no
-    // caller identity to check tenant membership against, so the path tenant is trusted outright.
+    // The permitAll() routes (agent installer, phishing tracking, URL-access redirect, player
+    // pages...) have no caller identity to check tenant membership against, so the path tenant is
+    // trusted outright.
     // Before this carve-out, membershipCache.findTenantIdsByUserId("anonymous") always returned
     // an empty authorized set, so this always threw TenantAccessDeniedException.
     anonymousCaller();
@@ -283,5 +439,135 @@ class TxCtxArgumentResolverTest {
 
     assertThat(resolve()).isInstanceOf(TxCtx.Missing.class);
     verifyNoInteractions(membershipCache);
+  }
+
+  @SuppressWarnings("unused")
+  @AccessControl(skipRBAC = true)
+  private void openRoute() {}
+
+  @SuppressWarnings("unused")
+  @AccessControl(skipRBAC = true)
+  @OpenToCallerOfNoTenant
+  private void openMarkedRoute() {}
+
+  @SuppressWarnings("unused")
+  @AccessControl(actionPerformed = Action.READ)
+  @OpenToCallerOfNoTenant
+  private void guardedRoute() {}
+
+  /** Stubs the handler of the parameter and the route pattern the request matched. */
+  private void route(String handler, String pattern) {
+    try {
+      Method method = getClass().getDeclaredMethod(handler);
+      lenient()
+          .when(parameter.getMethodAnnotation(AccessControl.class))
+          .thenReturn(method.getAnnotation(AccessControl.class));
+      lenient().when(parameter.getMethod()).thenReturn(method);
+    } catch (NoSuchMethodException e) {
+      throw new IllegalStateException(e);
+    }
+    lenient()
+        .when(
+            webRequest.getAttribute(
+                HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, RequestAttributes.SCOPE_REQUEST))
+        .thenReturn(pattern);
+  }
+
+  @Nested
+  @DisplayName("Caller of no tenant")
+  class CallerOfNoTenant {
+
+    private static final String PREFIXED = "/api/tenants/{tenantId}/tenant-settings";
+
+    @Test
+    @DisplayName(
+        "given an open prefixed route, should resolve the missing scope, not the path tenant")
+    void given_openPrefixedRoute_should_resolveTheMissingScope() {
+      // Arrange
+      authorizeTenants();
+      route("openMarkedRoute", PREFIXED);
+      pathVariables(Map.of("tenantId", "tenant-1"));
+
+      // Act
+      TxCtx resolved = resolve();
+
+      // Assert
+      assertThat(resolved).isInstanceOf(TxCtx.Missing.class);
+      assertThat(resolved.toGuc()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("given an open prefixed route with no marker, should refuse the path tenant")
+    void given_openPrefixedRouteWithoutMarker_should_refuseThePathTenant() {
+      // Arrange
+      authorizeTenants();
+      route("openRoute", PREFIXED);
+      pathVariables(Map.of("tenantId", "tenant-1"));
+
+      // Act & Assert
+      assertThatThrownBy(() -> resolve()).isInstanceOf(TenantAccessDeniedException.class);
+    }
+
+    @Test
+    @DisplayName("given a guarded prefixed route, should refuse the path tenant")
+    void given_guardedPrefixedRoute_should_refuseThePathTenant() {
+      // Arrange
+      authorizeTenants();
+      route("guardedRoute", PREFIXED);
+      pathVariables(Map.of("tenantId", "tenant-1"));
+
+      // Act & Assert
+      assertThatThrownBy(() -> resolve()).isInstanceOf(TenantAccessDeniedException.class);
+    }
+
+    @Test
+    @DisplayName("given an open route outside the tenant prefix, should refuse the path tenant")
+    void given_openRouteOutsideThePrefix_should_refuseThePathTenant() {
+      // Arrange
+      authorizeTenants();
+      route("openMarkedRoute", "/api/phishing/{tenantId}/o/{token}");
+      pathVariables(Map.of("tenantId", "tenant-1"));
+
+      // Act & Assert
+      assertThatThrownBy(() -> resolve()).isInstanceOf(TenantAccessDeniedException.class);
+    }
+
+    @Test
+    @DisplayName("given an open route and a tenant named by header, should refuse it")
+    void given_openRouteAndHeader_should_refuseTheHeaderTenant() {
+      // Arrange
+      authorizeTenants();
+      route("openMarkedRoute", "/api/bulk-operations");
+      pathVariables(Map.of());
+      when(webRequest.getHeader("X-Tenant-Ids")).thenReturn("tenant-1");
+
+      // Act & Assert
+      assertThatThrownBy(() -> resolve()).isInstanceOf(TenantAccessDeniedException.class);
+    }
+
+    @Test
+    @DisplayName("given a member of another tenant on an open route, should refuse the path tenant")
+    void given_memberOfAnotherTenant_should_refuseThePathTenant() {
+      // Arrange
+      authorizeTenants("tenant-2");
+      route("openMarkedRoute", PREFIXED);
+      pathVariables(Map.of("tenantId", "tenant-1"));
+
+      // Act & Assert
+      assertThatThrownBy(() -> resolve()).isInstanceOf(TenantAccessDeniedException.class);
+    }
+
+    @Test
+    @DisplayName(
+        "given an anonymous caller on an open prefixed route, should trust the path tenant")
+    void given_anonymousCaller_should_trustThePathTenant() {
+      // Arrange
+      anonymousCaller();
+      route("openRoute", PREFIXED);
+      pathVariables(Map.of("tenantId", "tenant-1"));
+
+      // Act & Assert
+      assertThat(resolve().toGuc()).isEqualTo("tenant-1");
+    }
   }
 }

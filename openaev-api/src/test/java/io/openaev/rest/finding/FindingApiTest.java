@@ -4,6 +4,7 @@ import static io.openaev.helper.StreamHelper.fromIterable;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static io.openaev.utils.SensitiveValueMaskingUtils.MASK;
 import static io.openaev.utils.fixtures.FindingFixture.createDefaultTextFindingWithRandomValue;
+import static io.openaev.utils.fixtures.FindingOccurrenceFixture.createOccurrence;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -15,17 +16,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
-import io.openaev.ProductionTablesIntegrationTest;
+import io.openaev.IntegrationTest;
 import io.openaev.architecture.CoversTenantIsolation;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.FindingRepository;
-import io.openaev.database.specification.FindingSpecification;
-import io.openaev.rest.finding.form.AggregatedFindingOutput;
-import io.openaev.rest.finding.form.RelatedFindingOutput;
+import io.openaev.rest.finding.form.FindingOutputDeprecatedAttribute;
+import io.openaev.rest.finding.form.FindingSearchInput;
+import io.openaev.rest.finding.form.FindingSimple;
+import io.openaev.rest.finding.form.FindingSimpleDeprecatedAttribute;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.*;
 import io.openaev.utils.fixtures.composers.*;
@@ -41,13 +42,15 @@ import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
 import net.javacrumbs.jsonunit.core.Option;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.domain.Page;
-import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -59,10 +62,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 @WithMockUser(isAdmin = true)
 @DisplayName("Findings search tests")
-class FindingApiTest extends ProductionTablesIntegrationTest {
+class FindingApiTest extends IntegrationTest {
 
-  // The test profile declares no active tables, so the suite registers the production list: with
-  // no list, the search isolation below would assert what nothing enforces.
+  // The statement inspector gates the findings table, which is what the search isolation below
+  // asserts.
   private static final String FINDING_URI = "/api/findings";
 
   @Resource protected ObjectMapper mapper;
@@ -80,7 +83,6 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
   @Autowired private InjectorFixture injectorFixture;
   @Autowired private FindingRepository findingRepository;
   @Autowired private FindingMapper findingMapper;
-  @Autowired private FindingDistinctSearchService findingDistinctSearchService;
   @Autowired private EntityManager entityManager;
   @Autowired private TenantIsolationTestHelper tenantIsolationHelper;
   @Autowired private TenantScopedTransaction tenantTx;
@@ -90,14 +92,14 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
   @Autowired private TestUserHolder testUserHolder;
 
   /**
-   * Scopes the test's own transaction, for the tests that query the repository directly instead of
-   * going through HTTP. Production reaches those queries through a scoped handler; without this the
-   * read is denied and the test sees an empty result. It is deliberately NOT a {@code @BeforeEach}:
-   * an HTTP test whose request addresses another tenant must let the handler set the scope, and a
-   * class-wide pin makes the aspect refuse that as a redefinition.
+   * Scopes the test's own transaction to the default tenant, for the tests that query the
+   * repository directly, not through HTTP. Production reaches those queries through a scoped
+   * handler; without this the read is denied and the test sees an empty result. It is deliberately
+   * NOT a {@code @BeforeEach}: an HTTP test whose request addresses another tenant must let the
+   * handler set the scope, and a class-wide pin makes the aspect refuse that as a redefinition.
    */
-  private void scopeToAmbientTenant() {
-    tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(TenantContext.getCurrentTenant()));
+  private void scopeToDefaultTenant() {
+    tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID));
   }
 
   private MarkingDefinition persistClearedMarking() {
@@ -124,7 +126,7 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
     // state (V4_95__Migrate_users_to_default_tenant attaches every user to the default tenant), so
     // without this the suite asserts against an empty result on both sides and passes for the wrong
     // reason.
-    tenantIsolationHelper.attachCurrentUserToTenant(TenantContext.getCurrentTenant());
+    tenantIsolationHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);
     scenarioComposer.reset();
     simulationComposer.reset();
     injectComposer.reset();
@@ -266,9 +268,9 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
                 .getContentAsString();
 
         // every finding is visible, whatever the simulation it comes from
-        List<RelatedFindingOutput> expectedFindings =
+        List<FindingSimple> expectedFindings =
             fromIterable(findingRepository.findAll()).stream()
-                .map(findingMapper::toRelatedFindingOutput)
+                .map(findingMapper::toFindingSimple)
                 .toList();
 
         // The expectation is read through the SAME transaction the request just scoped: the aspect
@@ -338,9 +340,9 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
                 .getContentAsString();
 
         // every finding is visible, including those of the running simulations
-        List<RelatedFindingOutput> expectedFindings =
+        List<FindingSimple> expectedFindings =
             fromIterable(findingRepository.findAll()).stream()
-                .map(findingMapper::toRelatedFindingOutput)
+                .map(findingMapper::toFindingSimple)
                 .toList();
 
         // The expectation is read through the SAME transaction the request just scoped: the aspect
@@ -400,9 +402,9 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
                 .getResponse()
                 .getContentAsString();
 
-        List<RelatedFindingOutput> expectedFindings =
+        List<FindingSimple> expectedFindings =
             fromIterable(findingRepository.findAllById(expectedFindingIds)).stream()
-                .map(findingMapper::toRelatedFindingOutput)
+                .map(findingMapper::toFindingSimple)
                 .toList();
 
         // The expectation is read through the SAME transaction the request just scoped: the aspect
@@ -453,21 +455,17 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
                 .getResponse()
                 .getContentAsString();
 
-        List<RelatedFindingOutput> expectedFindings =
+        List<FindingSimple> expectedFindings =
             fromIterable(
                     findingRepository.findAllById(
                         ex.getInjects().stream()
                             .flatMap(inject -> findingsOf(inject).stream().map(Finding::getId))
                             .toList()))
                 .stream()
-                .map(findingMapper::toRelatedFindingOutput)
                 .sorted(
-                    (o1, o2) -> {
-                      if (o1.getCreationDate().equals(o2.getCreationDate())) {
-                        return o1.getValue().compareTo(o2.getValue());
-                      }
-                      return o1.getCreationDate().compareTo(o2.getCreationDate());
-                    })
+                    Comparator.comparing(Finding::getCreationDate)
+                        .thenComparing(Finding::getValueDisplay))
+                .map(findingMapper::toFindingSimple)
                 .limit(input.getSize())
                 .toList();
 
@@ -516,12 +514,12 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
                 .getResponse()
                 .getContentAsString();
 
-        List<RelatedFindingOutput> expectedFindings =
+        List<FindingSimple> expectedFindings =
             fromIterable(
                     findingRepository.findAllById(
                         findingsOf(inject).stream().map(Finding::getId).toList()))
                 .stream()
-                .map(findingMapper::toRelatedFindingOutput)
+                .map(findingMapper::toFindingSimple)
                 .limit(input.getSize())
                 .toList();
 
@@ -612,9 +610,9 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
         previousSimulationFindings.forEach(finding -> expectedFindingIds.add(finding.getId()));
         latestFindingWrappers.forEach(wrapper -> expectedFindingIds.add(wrapper.get().getId()));
 
-        List<RelatedFindingOutput> expectedFindings =
+        List<FindingSimple> expectedFindings =
             fromIterable(findingRepository.findAllById(expectedFindingIds)).stream()
-                .map(findingMapper::toRelatedFindingOutput)
+                .map(findingMapper::toFindingSimple)
                 .toList();
 
         // The expectation is read through the SAME transaction the request just scoped: the aspect
@@ -691,9 +689,9 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
         previousSimulationFindings.forEach(finding -> expectedFindingIds.add(finding.getId()));
         atomicFindingWrappers.forEach(wrapper -> expectedFindingIds.add(wrapper.get().getId()));
 
-        List<RelatedFindingOutput> expectedFindings =
+        List<FindingSimple> expectedFindings =
             fromIterable(findingRepository.findAllById(expectedFindingIds)).stream()
-                .map(findingMapper::toRelatedFindingOutput)
+                .map(findingMapper::toFindingSimple)
                 .toList();
 
         // The expectation is read through the SAME transaction the request just scoped: the aspect
@@ -794,9 +792,9 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
         previousSimulationFindings.forEach(finding -> expectedFindingIds.add(finding.getId()));
         latestFindingWrappers.forEach(wrapper -> expectedFindingIds.add(wrapper.get().getId()));
 
-        List<RelatedFindingOutput> expectedFindings =
+        List<FindingSimple> expectedFindings =
             fromIterable(findingRepository.findAllById(expectedFindingIds)).stream()
-                .map(findingMapper::toRelatedFindingOutput)
+                .map(findingMapper::toFindingSimple)
                 .toList();
 
         // The expectation is read through the SAME transaction the request just scoped: the aspect
@@ -828,20 +826,16 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
   class TenantIsolation {
 
     private Finding createFindingInTenant(String tenantId) {
-      String previousTenant = TenantContext.getCurrentTenant();
-      tenantIsolationHelper.switchToTenant(tenantId, entityManager);
-
       InjectComposer.Composer injectWrapper =
-          injectComposer.forInject(InjectFixture.getDefaultInject()).persist();
-      Finding finding =
-          findingComposer
-              .forFinding(createDefaultTextFindingWithRandomValue())
-              .withInject(injectWrapper)
-              .persist()
-              .get();
-
-      tenantIsolationHelper.switchToTenant(previousTenant, entityManager);
-      return finding;
+          injectComposer
+              .forInject(InjectFixture.getDefaultInject())
+              .withTenant(new Tenant(tenantId))
+              .persist();
+      return findingComposer
+          .forFinding(createDefaultTextFindingWithRandomValue())
+          .withInject(injectWrapper)
+          .persist()
+          .get();
     }
 
     @Test
@@ -918,6 +912,98 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
           .andExpect(status().is2xxSuccessful())
           .andExpect(jsonPath("$.totalElements").value(0));
     }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"scenarios", "exercises", "injects", "endpoints"})
+    @DisplayName("Finding search scoped to a container of tenant X should NOT answer from tenant Y")
+    void given_containerInTenantX_should_notBeSearchableFromTenantY(String container)
+        throws Exception {
+      // -------- Arrange --------
+      Tenant tenantX =
+          tenantIsolationHelper.createTenantWithCapabilities(
+              "Tenant X",
+              Set.of(
+                  Capability.ACCESS_FINDINGS,
+                  Capability.ACCESS_ASSESSMENT,
+                  Capability.ACCESS_ASSETS,
+                  Capability.MANAGE_ASSESSMENT));
+      Tenant tenantY =
+          tenantIsolationHelper.createTenantWithCapabilities(
+              "Tenant Y",
+              Set.of(
+                  Capability.ACCESS_FINDINGS,
+                  Capability.ACCESS_ASSESSMENT,
+                  Capability.ACCESS_ASSETS));
+      ContainerIds ids = createContainersWithFindingInTenant(tenantX.getId());
+      entityManager.flush();
+      entityManager.clear();
+      String containerId =
+          switch (container) {
+            case "scenarios" -> ids.scenarioId();
+            case "exercises" -> ids.simulationId();
+            case "injects" -> ids.injectId();
+            default -> ids.endpointId();
+          };
+
+      // -------- Act --------
+      int contentLength =
+          mvc.perform(
+                  post("/api/tenants/"
+                          + tenantY.getId()
+                          + "/findings/"
+                          + container
+                          + "/"
+                          + containerId
+                          + "/search")
+                      .content(asJsonString(PaginationFixture.getDefault().build()))
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .accept(MediaType.APPLICATION_JSON)
+                      .with(csrf()))
+              .andReturn()
+              .getResponse()
+              .getContentLength();
+
+      // -------- Assert --------
+      assertThat(contentLength).isZero();
+    }
+
+    private record ContainerIds(
+        String scenarioId, String simulationId, String injectId, String endpointId) {}
+
+    private ContainerIds createContainersWithFindingInTenant(String tenantId) {
+      Tenant tenant = new Tenant(tenantId);
+      EndpointComposer.Composer endpointWrapper =
+          endpointComposer.forEndpoint(EndpointFixture.createEndpoint()).withTenant(tenant);
+      FindingComposer.Composer findingWrapper =
+          findingComposer
+              .forFinding(createDefaultTextFindingWithRandomValue())
+              .withEndpoint(endpointWrapper);
+      InjectComposer.Composer injectWrapper =
+          injectComposer
+              .forInject(InjectFixture.getDefaultInject())
+              .withTenant(tenant)
+              .withEndpoint(endpointWrapper)
+              .withFinding(findingWrapper);
+      Scenario scenario =
+          scenarioComposer
+              .forScenario(ScenarioFixture.getScenario())
+              .withTenant(tenant)
+              .withSimulation(
+                  simulationComposer
+                      .forExercise(ExerciseFixture.createFinishedAttackExercise())
+                      .withTenant(tenant)
+                      .withInject(injectWrapper))
+              .persist()
+              .get();
+      Exercise simulation = scenario.getExercises().iterator().next();
+      Inject inject = simulation.getInjects().getFirst();
+
+      return new ContainerIds(
+          scenario.getId(),
+          simulation.getId(),
+          inject.getId(),
+          inject.getAssets().getFirst().getId());
+    }
   }
 
   @Nested
@@ -972,11 +1058,13 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
     @DisplayName("Search global findings")
     @Test
     public void given_a_search_input_should_return_page_of_findings() throws Exception {
+      Finding finding = FindingFixture.createDefaultTextFinding();
+      finding.setLocation(persistAssetLocation(savedEndpoint));
       MarkingDefinition marking = persistClearedMarking();
       savedEndpoint.setMarkingIds(new String[] {marking.getId()});
       Finding savedFinding =
           findingComposer
-              .forFinding(FindingFixture.createDefaultTextFinding())
+              .forFinding(finding)
               .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
               .withInject(injectWrapper)
               .withTag(tagComposer.forTag(TagFixture.getTagWithText("Finding")))
@@ -1014,6 +1102,39 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
     }
 
     @Test
+    @DisplayName("Should read a finding with its dates, occurrence count and location")
+    void given_twoOccurrences_should_returnDatesCountAndLocation() throws Exception {
+      // Arrange
+      Instant firstSeen = Instant.now().truncatedTo(ChronoUnit.SECONDS).minus(3, ChronoUnit.DAYS);
+      Instant lastSeen = firstSeen.plus(1, ChronoUnit.DAYS);
+      Finding finding = createDefaultTextFindingWithRandomValue();
+      finding.setLocation(persistAssetLocation(savedEndpoint));
+      finding.setFirstSeen(firstSeen);
+      finding.setLastSeen(lastSeen);
+      findingComposer.forFinding(finding).persist();
+      entityManager.persist(createOccurrence(finding, null, lastSeen, "field"));
+      entityManager.persist(createOccurrence(finding, null, firstSeen, "field"));
+      entityManager.flush();
+      entityManager.clear();
+
+      // Act
+      String response =
+          mvc.perform(get(FINDING_URI + "/" + finding.getId()).with(csrf()))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // Assert
+      assertThat(Instant.parse(JsonPath.read(response, "$.finding_first_seen")))
+          .isEqualTo(firstSeen);
+      assertThat(Instant.parse(JsonPath.read(response, "$.finding_last_seen"))).isEqualTo(lastSeen);
+      assertThat((Integer) JsonPath.read(response, "$.finding_occurrences_count")).isEqualTo(2);
+      assertThat((String) JsonPath.read(response, "$.finding_location.target_id"))
+          .isEqualTo(savedEndpoint.getId());
+    }
+
+    @Test
     @DisplayName("Multi-value not_eq filter excludes every listed value (NOT IN semantics)")
     void given_multiValueNotEqFilter_should_excludeAllListedValues() throws Exception {
       // Three findings with distinct values; the filter must keep only the one whose
@@ -1045,10 +1166,14 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
           .andExpect(jsonPath("$.content.[0].finding_value").value("8080"));
     }
 
-    @Test
+    // contains is what the asset group detail page sends
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(
+        value = Filters.FilterOperator.class,
+        names = {"eq", "contains"})
     @DisplayName("An asset groups filter matches a finding of a dynamic group member (#9850)")
-    void given_assetGroupsFilterOnDynamicGroup_should_returnFindingsOfItsMembers()
-        throws Exception {
+    void given_assetGroupsFilterOnDynamicGroup_should_returnFindingsOfItsMembers(
+        Filters.FilterOperator operator) throws Exception {
       // Arrange: a group with no static asset whose filter matches the hostname of savedEndpoint.
       String hostname = "dyn-finding-" + UUID.randomUUID();
       savedEndpoint.setHostname(hostname);
@@ -1086,25 +1211,88 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
       entityManager.clear();
 
       // Act & Assert: the dynamic group's member finding is returned, in list and distinct mode.
-      performCallbackRequest(FINDING_URI + "/search", assetGroupsInput(dynamicGroup.getId()))
+      performCallbackRequest(
+              FINDING_URI + "/search", assetGroupsInput(dynamicGroup.getId(), operator))
           .andExpect(jsonPath("$.totalElements").value(1))
           .andExpect(jsonPath("$.content.[0].finding_id").value(finding.getId()));
       performCallbackRequest(
-              FINDING_URI + "/search?distinct=true", assetGroupsInput(dynamicGroup.getId()))
+              FINDING_URI + "/search?distinct=true",
+              assetGroupsInput(dynamicGroup.getId(), operator))
           .andExpect(jsonPath("$.totalElements").value(1));
       // A group with no member filters every finding out.
-      performCallbackRequest(FINDING_URI + "/search", assetGroupsInput(emptyGroup.getId()))
+      performCallbackRequest(
+              FINDING_URI + "/search", assetGroupsInput(emptyGroup.getId(), operator))
           .andExpect(jsonPath("$.totalElements").value(0));
     }
 
-    private SearchPaginationInput assetGroupsInput(String assetGroupId) {
+    // A dynamic group of 1,000+ members: the rewritten filter is one IN list, not one subquery per
+    // member (#10346: 790 members with contains took the database down).
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(
+        value = Filters.FilterOperator.class,
+        names = {"eq", "contains"})
+    @DisplayName("An asset groups filter on a group of 1,000+ members matches its members (#10346)")
+    void given_assetGroupsFilterOnLargeDynamicGroup_should_matchItsMembers(
+        Filters.FilterOperator operator) throws Exception {
+      // Arrange: 1,050 agentless endpoints whose hostname the group's filter matches.
+      String prefix = "large-group-" + UUID.randomUUID();
+      List<Endpoint> members = new ArrayList<>();
+      for (int i = 0; i < 1050; i++) {
+        Endpoint endpoint = EndpointFixture.createEndpoint();
+        endpoint.setHostname(prefix + "-" + i);
+        entityManager.persist(endpoint);
+        members.add(endpoint);
+      }
+      Filters.FilterGroup dynamicFilter =
+          Filters.FilterGroup.builder()
+              .filters(
+                  List.of(
+                      Filters.Filter.builder()
+                          .key("asset_hostname")
+                          .operator(Filters.FilterOperator.contains)
+                          .values(List.of(prefix))
+                          .build()))
+              .build();
+      AssetGroup largeGroup =
+          assetGroupComposer
+              .forAssetGroup(
+                  AssetGroupFixture.createAssetGroupWithDynamicFilter(
+                      "large-" + UUID.randomUUID(), dynamicFilter))
+              .persist()
+              .get();
+      Finding memberFinding =
+          findingComposer
+              .forFinding(createDefaultTextFindingWithRandomValue())
+              .withEndpoint(endpointComposer.forEndpoint(members.get(members.size() - 1)))
+              .withInject(injectWrapper)
+              .persist()
+              .get();
+      savedEndpoint.setHostname("outside-" + UUID.randomUUID());
+      Finding outsideFinding =
+          findingComposer
+              .forFinding(createDefaultTextFindingWithRandomValue())
+              .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
+              .withInject(injectWrapper2)
+              .persist()
+              .get();
+      entityManager.flush();
+      entityManager.clear();
+
+      // Act & Assert: the member's finding alone, never the finding of the endpoint outside.
+      performCallbackRequest(
+              FINDING_URI + "/search", assetGroupsInput(largeGroup.getId(), operator))
+          .andExpect(jsonPath("$.totalElements").value(1))
+          .andExpect(jsonPath("$.content.[0].finding_id").value(memberFinding.getId()));
+      assertThat(outsideFinding.getId()).isNotEqualTo(memberFinding.getId());
+    }
+
+    private SearchPaginationInput assetGroupsInput(
+        String assetGroupId, Filters.FilterOperator operator) {
       SearchPaginationInput input = new SearchPaginationInput();
       Filters.FilterGroup group = new Filters.FilterGroup();
       group.setMode(Filters.FilterMode.and);
       group.setFilters(
-          List.of(
-              buildFilter(
-                  "finding_asset_groups", Filters.FilterOperator.eq, List.of(assetGroupId))));
+          List.of(buildFilter("finding_asset_groups", operator, List.of(assetGroupId))));
       input.setFilterGroup(group);
       return input;
     }
@@ -1158,8 +1346,7 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
       entityManager.clear();
 
       performCallbackRequest(FINDING_URI + "/scenarios/" + savedScenario.getId() + "/search", input)
-          .andExpect(
-              jsonPath("$.content.[0].finding_scenario.scenario_id").value(savedScenario.getId()))
+          .andExpect(jsonPath("$.content.[0].finding_id").value(savedFinding.getId()))
           .andExpect(
               jsonPath("$.content.[0].finding_type").value(savedFinding.getType().getLabel()))
           // Credentials hold secret material: the API never returns the cleartext value.
@@ -1169,9 +1356,11 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
     @Test
     @DisplayName("Search findings by endpoint")
     void should_return_findings_by_endpoint() throws Exception {
+      Finding finding = FindingFixture.createDefaultTextFinding();
+      finding.setLocation(persistAssetLocation(savedEndpoint));
       Finding savedFinding =
           findingComposer
-              .forFinding(FindingFixture.createDefaultTextFinding())
+              .forFinding(finding)
               .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
               .withInject(injectWrapper)
               .withTag(tagComposer.forTag(TagFixture.getTagWithText("Finding Text")))
@@ -1182,179 +1371,176 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
               ContractOutputType.Text, savedFinding, null, null, savedEndpoint, null);
 
       performCallbackRequest(FINDING_URI + "/endpoints/" + savedEndpoint.getId() + "/search", input)
-          .andExpect(
-              jsonPath("$.content.[0].finding_assets.[0].asset_id").value(savedEndpoint.getId()))
+          .andExpect(jsonPath("$.content.[0].finding_asset.asset_id").value(savedEndpoint.getId()))
           .andExpect(
               jsonPath("$.content.[0].finding_type").value(savedFinding.getType().getLabel()))
           .andExpect(jsonPath("$.content.[0].finding_value").value("text_value"));
     }
 
-    @Test
-    void distinctTypeValueWithFilter_returnsDistinctFindings() {
-      scopeToAmbientTenant();
-      // Create two findings with the same type and value (duplicates)
-      Finding f1 =
-          findingComposer
-              .forFinding(FindingFixture.createDefaultTextFinding())
-              .withInject(injectWrapper)
-              .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
-              .persist()
-              .get();
+    @Nested
+    @DisplayName("When choosing the deprecated attributes to include")
+    class WhenChoosingTheIncludedAttributes {
 
-      Finding f2 =
-          findingComposer
-              .forFinding(FindingFixture.createDefaultTextFinding())
-              .withInject(injectWrapper2)
-              .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
-              .persist()
-              .get();
+      private Finding persistedFinding;
 
-      // Create a unique finding with different type or value
-      Finding f3 =
-          findingComposer
-              .forFinding(FindingFixture.createDefaultIPV6Finding())
-              .withInject(injectWrapper)
-              .persist()
-              .get();
+      @BeforeEach
+      void persistFinding() {
+        Finding finding = FindingFixture.createDefaultTextFinding();
+        finding.setLocation(persistAssetLocation(savedEndpoint));
+        persistedFinding =
+            findingComposer
+                .forFinding(finding)
+                .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
+                .withInject(injectWrapper)
+                .withTag(tagComposer.forTag(TagFixture.getTagWithText("Finding")))
+                .persist()
+                .get();
+        entityManager.flush();
+        entityManager.clear();
+      }
 
-      // base specification can be null (no additional filtering)
-      Specification<Finding> baseSpec = null;
+      // A null list is every attribute: what the clients that predate the field read
+      private Set<String> namedNames(String included) {
+        if (included == null) {
+          return null;
+        }
+        return included.isEmpty() ? Set.of() : Set.of(included.split(","));
+      }
 
-      Specification<Finding> distinctSpec =
-          FindingSpecification.distinctTypeValueWithFilter(baseSpec);
+      private FindingSearchInput searchInput(String included) {
+        SearchPaginationInput filters =
+            buildDefaultFilters(
+                ContractOutputType.Text,
+                persistedFinding,
+                savedSimulation,
+                savedScenario,
+                savedEndpoint,
+                savedAssetGroup);
+        FindingSearchInput input = new FindingSearchInput();
+        input.setFilterGroup(filters.getFilterGroup());
+        Set<String> names = namedNames(included);
+        input.setIncludedAttributeValues(
+            names == null
+                ? null
+                : Arrays.stream(FindingSimpleDeprecatedAttribute.values())
+                    .filter(attribute -> names.contains(attribute.getJsonName()))
+                    .collect(Collectors.toSet()));
+        return input;
+      }
 
-      List<Finding> results = findingRepository.findAll(distinctSpec);
+      private long statementsToSearch(String included) throws Exception {
+        entityManager.flush();
+        entityManager.clear();
+        Statistics stats =
+            entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true);
+        stats.clear();
+        performCallbackRequest(FINDING_URI + "/search", searchInput(included));
+        return stats.getPrepareStatementCount();
+      }
 
-      // Should return only 2 distinct findings (f1/f2 collapse to one)
-      assertThat(results).hasSize(2);
+      @ParameterizedTest(name = "included_attribute_values = [{0}]")
+      @NullAndEmptySource
+      @ValueSource(strings = {"finding_scenario", "finding_asset_groups,finding_simulation"})
+      @DisplayName("A search fills only the deprecated attributes it names")
+      void given_includedAttributes_should_fillOnlyTheDeprecatedAttributesNamedInSearch(
+          String included) throws Exception {
+        // Act
+        String response =
+            performCallbackRequest(FINDING_URI + "/search", searchInput(included))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
 
-      Set<String> distinctPairs =
-          results.stream()
-              .map(f -> f.getType().getLabel() + "::" + f.getValue())
-              .collect(Collectors.toSet());
+        // Assert
+        Map<String, Object> row = JsonPath.read(response, "$.content[0]");
+        assertThat(row)
+            .containsKeys(
+                "finding_id",
+                "finding_type",
+                "finding_value",
+                "finding_asset",
+                "finding_first_seen",
+                "finding_last_seen");
+        Set<String> names = namedNames(included);
+        for (FindingSimpleDeprecatedAttribute attribute :
+            FindingSimpleDeprecatedAttribute.values()) {
+          assertThat(row.containsKey(attribute.getJsonName()))
+              .as(attribute.getJsonName())
+              .isEqualTo(names == null || names.contains(attribute.getJsonName()));
+        }
+      }
 
-      assertThat(distinctPairs)
-          .containsExactlyInAnyOrder(
-              f1.getType().getLabel() + "::" + f1.getValue(),
-              f3.getType().getLabel() + "::" + f3.getValue());
-    }
+      @Test
+      @DisplayName("A search that names no deprecated attribute runs fewer statements than all")
+      void given_noIncludedAttribute_should_runFewerStatementsThanAllAttributes() throws Exception {
+        // Act
+        long all = statementsToSearch(null);
+        long none = statementsToSearch("");
 
-    @Test
-    @DisplayName("Distinct list uses the most recent occurrence as representative (issue #7273)")
-    void distinctList_usesMostRecentOccurrenceAsRepresentative() {
-      scopeToAmbientTenant();
-      // Group A: the SAME (type, value) reported by two injects, i.e. two runs. finding_updated_at
-      // is set via native SQL because the JPA listeners overwrite it on persist.
-      Finding olderA =
-          findingComposer
-              .forFinding(FindingFixture.createDefaultTextFinding())
-              .withInject(injectWrapper)
-              .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
-              .persist()
-              .get();
-      Finding newerA =
-          findingComposer
-              .forFinding(FindingFixture.createDefaultTextFinding())
-              .withInject(injectWrapper2)
-              .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
-              .persist()
-              .get();
-      // Group B: a single, different (type, value) whose last seen sits between group A's two runs,
-      // so a correct sort by finding_updated_at DESC must place group A (latest run) before it.
-      Finding onlyB =
-          findingComposer
-              .forFinding(FindingFixture.createDefaultIPV6Finding())
-              .withInject(injectWrapper)
-              .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
-              .persist()
-              .get();
+        // Assert
+        assertThat(none).isLessThan(all);
+      }
 
-      Instant aCreatedEarliest = Instant.parse("2026-01-01T00:00:00Z");
-      Instant aUpdatedOlder = Instant.parse("2026-01-02T00:00:00Z");
-      Instant aCreatedLater = Instant.parse("2026-03-01T00:00:00Z");
-      Instant aUpdatedNewest = Instant.parse("2026-03-02T00:00:00Z");
-      Instant bUpdated = Instant.parse("2026-02-01T00:00:00Z");
-      setFindingDates(olderA.getId(), aCreatedEarliest, aUpdatedOlder);
-      setFindingDates(newerA.getId(), aCreatedLater, aUpdatedNewest);
-      setFindingDates(onlyB.getId(), bUpdated, bUpdated);
+      @Test
+      @DisplayName("A search naming an unknown attribute is refused")
+      void given_unknownIncludedAttribute_should_refuseTheSearch() throws Exception {
+        // Act & Assert
+        mvc.perform(
+                post(FINDING_URI + "/search")
+                    .content("{\"included_attribute_values\":[\"finding_unknown\"]}")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .with(csrf()))
+            .andExpect(status().isBadRequest());
+      }
 
-      entityManager.flush();
-      entityManager.clear();
+      @ParameterizedTest(name = "included_attribute_values = [{0}]")
+      @NullAndEmptySource
+      @ValueSource(strings = {"finding_scenario", "finding_asset_groups,finding_simulation"})
+      @DisplayName("A read fills only the deprecated attributes it names")
+      void given_includedAttributes_should_fillOnlyTheDeprecatedAttributesNamedInRead(
+          String included) throws Exception {
+        // Arrange
+        var request = get(FINDING_URI + "/" + persistedFinding.getId()).with(csrf());
+        if (included != null) {
+          request = request.param("included_attribute_values", included);
+        }
 
-      SearchPaginationInput input = PaginationFixture.getDefault().size(500).build();
-      input.setSorts(List.of(new SortField("finding_updated_at", "desc", null)));
+        // Act
+        String response =
+            mvc.perform(request)
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
 
-      Page<AggregatedFindingOutput> page =
-          findingDistinctSearchService.searchDistinctFindings(input);
+        // Assert
+        Map<String, Object> finding = JsonPath.read(response, "$");
+        assertThat(finding).containsKeys("finding_id", "finding_type", "finding_value");
+        Set<String> names = namedNames(included);
+        for (FindingOutputDeprecatedAttribute attribute :
+            FindingOutputDeprecatedAttribute.values()) {
+          // The contract output field of the fixture occurrence may be empty, which is left out
+          // even when asked for: it is only checked when it must be absent
+          if (names == null && attribute == FindingOutputDeprecatedAttribute.FIELD) {
+            continue;
+          }
+          assertThat(finding.containsKey(attribute.getJsonName()))
+              .as(attribute.getJsonName())
+              .isEqualTo(names == null || names.contains(attribute.getJsonName()));
+        }
+      }
 
-      // Exactly two groups, none duplicated
-      assertThat(page.getContent()).hasSize(2);
-      List<AggregatedFindingOutput> groupA =
-          page.getContent().stream().filter(o -> o.getValue().equals(olderA.getValue())).toList();
-      assertThat(groupA).as("group A must appear exactly once").hasSize(1);
-      AggregatedFindingOutput representativeA = groupA.getFirst();
-
-      // (a) the representative is the MOST RECENT occurrence
-      assertThat(representativeA.getId()).isEqualTo(newerA.getId());
-      // (b) displayed last seen == latest updateDate, first seen == earliest creationDate
-      assertThat(representativeA.getUpdateDate()).isEqualTo(aUpdatedNewest);
-      assertThat(representativeA.getCreationDate()).isEqualTo(aCreatedEarliest);
-      // (c) sort by finding_updated_at DESC orders groups by their group-wide last seen: group A
-      // (last seen 2026-03-02) must come before group B (last seen 2026-02-01)
-      assertThat(page.getContent().getFirst().getValue()).isEqualTo(olderA.getValue());
-      assertThat(page.getContent().getLast().getValue()).isEqualTo(onlyB.getValue());
-    }
-
-    @Test
-    @DisplayName("A group does not vanish when a filter matches only an older occurrence (#7273)")
-    void distinctList_groupSurvivesFilterMatchingOnlyOlderOccurrence() {
-      scopeToAmbientTenant();
-      Finding olderA =
-          findingComposer
-              .forFinding(FindingFixture.createDefaultTextFinding())
-              .withInject(injectWrapper)
-              .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
-              .persist()
-              .get();
-      Finding newerA =
-          findingComposer
-              .forFinding(FindingFixture.createDefaultTextFinding())
-              .withInject(injectWrapper2)
-              .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
-              .persist()
-              .get();
-
-      setFindingDates(
-          olderA.getId(),
-          Instant.parse("2026-01-01T00:00:00Z"),
-          Instant.parse("2026-01-02T00:00:00Z"));
-      setFindingDates(
-          newerA.getId(),
-          Instant.parse("2026-03-01T00:00:00Z"),
-          Instant.parse("2026-03-02T00:00:00Z"));
-
-      entityManager.flush();
-      entityManager.clear();
-
-      // Filter matches only the OLDER occurrence (its own inject). The group must still appear,
-      // with
-      // the older occurrence promoted to representative (most recent among the matching rows).
-      SearchPaginationInput input = new SearchPaginationInput();
-      Filters.FilterGroup group = new Filters.FilterGroup();
-      group.setMode(Filters.FilterMode.and);
-      group.setFilters(
-          List.of(
-              buildFilter(
-                  "finding_inject_id",
-                  Filters.FilterOperator.contains,
-                  List.of(olderA.getInject().getId()))));
-      input.setFilterGroup(group);
-
-      Page<AggregatedFindingOutput> page =
-          findingDistinctSearchService.searchDistinctFindings(input);
-
-      assertThat(page.getContent()).hasSize(1);
-      assertThat(page.getContent().getFirst().getId()).isEqualTo(olderA.getId());
+      @Test
+      @DisplayName("A read naming an unknown attribute is refused")
+      void given_unknownIncludedAttribute_should_refuseTheRead() throws Exception {
+        // Act & Assert
+        mvc.perform(
+                get(FINDING_URI + "/" + persistedFinding.getId())
+                    .param("included_attribute_values", "finding_unknown")
+                    .with(csrf()))
+            .andExpect(status().isBadRequest());
+      }
     }
 
     @Nested
@@ -1387,18 +1573,6 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
       }
 
       @Test
-      @DisplayName("Should mask the value in the finding summary")
-      void given_aSensitiveFinding_should_maskTheValueInTheSummary() throws Exception {
-        // -------- Arrange --------
-        Finding finding = persistSensitiveFinding();
-
-        // -------- Act & Assert --------
-        mvc.perform(get(FINDING_URI + "/" + finding.getId() + "/summary").with(csrf()))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.finding_value").value("admin:ad" + MASK));
-      }
-
-      @Test
       @DisplayName("Should keep the cleartext value in database")
       void given_aSensitiveFinding_should_keepTheCleartextValueInDatabase() {
         // -------- Arrange --------
@@ -1409,7 +1583,7 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
         // handler sets the scope, the statement inspector fail-closes the query and the row comes
         // back missing rather than unmasked - which would make this assertion pass for the wrong
         // reason if it ever asserted absence.
-        scopeToAmbientTenant();
+        scopeToDefaultTenant();
         Object storedValue =
             entityManager
                 .createNativeQuery("SELECT finding_value FROM findings WHERE finding_id = :id")
@@ -1438,6 +1612,93 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
         mvc.perform(get(FINDING_URI + "/" + finding.getId()).with(csrf()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.finding_value").value("text_value"));
+      }
+    }
+
+    @Nested
+    @DisplayName("When text searching a tenant of a few thousand findings (#10292, #10293)")
+    class WhenTextSearchingALargeTenant {
+
+      private static final int LARGE = 1080;
+      private static final int SMALL = 50;
+      private Inject smallInject;
+
+      // A DNS enumeration run: about 1,000 text findings on one inject of the simulation, one in
+      // ten holding "admin"; and about 50 on an inject of no simulation, one in five holding it.
+      @BeforeEach
+      void seedALargeSimulationAndASmallInject() {
+        Inject largeInject = injectWrapper.get();
+        smallInject = injectWrapper2.persist().get();
+        seed(largeInject, LARGE, 10, "dns-enum");
+        seed(smallInject, SMALL, 5, "small");
+        entityManager.flush();
+        entityManager.clear();
+      }
+
+      private void seed(Inject inject, int count, int adminEvery, String label) {
+        List<Finding> findings = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+          Finding finding = FindingFixture.createDefaultTextFinding();
+          String host = (i % adminEvery == 0 ? "admin-" : "host-") + i;
+          finding.setValue(host + "." + label + ".example.com");
+          findings.add(finding);
+        }
+        findingRepository.saveAll(findings);
+        Instant now = Instant.now();
+        findings.forEach(
+            finding ->
+                entityManager.persist(createOccurrence(finding, inject, now, finding.getField())));
+      }
+
+      private SearchPaginationInput adminSearch() {
+        SearchPaginationInput input = PaginationFixture.getDefault().size(20).build();
+        input.setTextSearch("admin");
+        return input;
+      }
+
+      private long timed(String uri, int expectedTotal) throws Exception {
+        long start = System.nanoTime();
+        performCallbackRequest(uri, adminSearch())
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.totalElements").value(expectedTotal))
+            .andExpect(jsonPath("$.content.length()").value(Math.min(20, expectedTotal)));
+        return (System.nanoTime() - start) / 1_000_000;
+      }
+
+      @Test
+      @DisplayName("Tenant-wide, it answers in bounded time with every matching finding")
+      void given_aTenantWideTextSearch_should_answerInBoundedTime() throws Exception {
+        // The bound of the acceptance tests of #10034 and #10292; the query ran past 30 s
+        assertThat(timed(FINDING_URI + "/search", LARGE / 10 + SMALL / 5)).isLessThan(5_000);
+      }
+
+      @Test
+      @DisplayName("Scoped to the large simulation, it answers in bounded time with its findings")
+      void given_aSimulationScopedTextSearch_should_answerInBoundedTime() throws Exception {
+        String uri = FINDING_URI + "/exercises/" + savedSimulation.getId() + "/search";
+        assertThat(timed(uri, LARGE / 10)).isLessThan(5_000);
+      }
+
+      @Test
+      @DisplayName("Scoped to a small inject, it reads only that inject's findings")
+      void given_anInjectScopedTextSearch_should_answerAtOnce() throws Exception {
+        String uri = FINDING_URI + "/injects/" + smallInject.getId() + "/search";
+        assertThat(timed(uri, SMALL / 5)).isLessThan(1_000);
+      }
+
+      @Test
+      @DisplayName("The text search still matches the title of an occurrence's inject")
+      void given_theInjectTitle_should_findItsFindings() throws Exception {
+        String title = "Small inject " + UUID.randomUUID();
+        smallInject = entityManager.find(Inject.class, smallInject.getId());
+        smallInject.setTitle(title);
+        entityManager.flush();
+        entityManager.clear();
+        SearchPaginationInput input = PaginationFixture.getDefault().size(20).build();
+        input.setTextSearch(title);
+
+        performCallbackRequest(FINDING_URI + "/search", input)
+            .andExpect(jsonPath("$.totalElements").value(SMALL));
       }
     }
 
@@ -1571,42 +1832,6 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
       }
 
       @Test
-      @DisplayName("Should group two secrets displayed alike into one row in distinct mode")
-      void given_twoSecretsDisplayedAlike_should_formOneRowInDistinctMode() throws Exception {
-        // -------- Arrange --------
-        persistFinding(FindingFixture.createCredentialsFinding("jdoe:Su111"));
-        persistFinding(FindingFixture.createCredentialsFinding("jdoe:Su222"));
-        flushAndClear();
-
-        // -------- Act & Assert --------
-        performCallbackRequest(FINDING_URI + "/search?distinct=true", new SearchPaginationInput())
-            .andExpect(jsonPath("$.totalElements").value(1))
-            .andExpect(jsonPath("$.content.[0].finding_value").value("jdoe:Su" + MASK));
-      }
-
-      @Test
-      @DisplayName(
-          "Should leave out of distinct mode the findings without a displayed value, rather than"
-              + " list each one apart")
-      void given_findingsWithoutDisplayedValue_should_notBeListedInDistinctMode() throws Exception {
-        // -------- Arrange --------
-        Finding first = persistFinding(FindingFixture.createCredentialsFinding("jdoe:Su111"));
-        Finding second = persistFinding(FindingFixture.createCredentialsFinding("jdoe:Su222"));
-        entityManager.flush();
-        // What a pod of the previous version writes during a rolling deploy
-        entityManager
-            .createNativeQuery(
-                "UPDATE findings SET finding_value_display = NULL WHERE finding_id IN (:ids)")
-            .setParameter("ids", List.of(first.getId(), second.getId()))
-            .executeUpdate();
-        entityManager.clear();
-
-        // -------- Act & Assert --------
-        performCallbackRequest(FINDING_URI + "/search?distinct=true", new SearchPaginationInput())
-            .andExpect(jsonPath("$.totalElements").value(0));
-      }
-
-      @Test
       @DisplayName(
           "Should list every occurrence of a displayed value, as the Occurrences drawer does")
       void given_theDisplayedValue_should_listEveryOccurrence() throws Exception {
@@ -1619,21 +1844,6 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
         performCallbackRequest(
                 FINDING_URI + "/search", valueFilter(Filters.FilterOperator.eq, "jdoe:Su" + MASK))
             .andExpect(jsonPath("$.totalElements").value(2));
-      }
-
-      @Test
-      @DisplayName("Should count the same occurrences in the summary as in the grouped row")
-      void given_twoSecretsDisplayedAlike_should_countBothInTheSummary() throws Exception {
-        // -------- Arrange --------
-        Finding finding = persistFinding(FindingFixture.createCredentialsFinding("jdoe:Su111"));
-        persistFinding(FindingFixture.createCredentialsFinding("jdoe:Su222"));
-        flushAndClear();
-
-        // -------- Act & Assert --------
-        mvc.perform(get(FINDING_URI + "/" + finding.getId() + "/summary").with(csrf()))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.finding_value").value("jdoe:Su" + MASK))
-            .andExpect(jsonPath("$.finding_occurrences").value(2));
       }
 
       @ParameterizedTest(name = "\"{0}\" searched with \"{1}\" -> {2}")
@@ -1670,51 +1880,6 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
                 FINDING_URI + "/search", valueFilter(Filters.FilterOperator.eq, "text_value"))
             .andExpect(jsonPath("$.totalElements").value(1));
       }
-    }
-
-    @Test
-    @DisplayName("The summary reads first/last seen, not the row's update time (#9822)")
-    void summaryAggregate_readsLastSeenNotUpdateDate() {
-      scopeToAmbientTenant();
-      Finding detected =
-          findingComposer
-              .forFinding(FindingFixture.createDefaultTextFinding())
-              .withInject(injectWrapper)
-              .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
-              .persist()
-              .get();
-      Finding legacy =
-          findingComposer
-              .forFinding(FindingFixture.createDefaultTextFinding())
-              .withInject(injectWrapper2)
-              .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
-              .persist()
-              .get();
-
-      // A migration rewrote the detected row late: its update time is not a detection.
-      Instant rewrittenAt = Instant.parse("2026-11-24T22:28:00Z");
-      setFindingDates(detected.getId(), Instant.parse("2026-01-05T00:00:00Z"), rewrittenAt);
-      setFindingSeen(
-          detected.getId(),
-          Instant.parse("2026-01-01T00:00:00Z"),
-          Instant.parse("2026-03-02T00:00:00Z"));
-      // A row without first/last seen falls back to its creation and update times.
-      setFindingDates(
-          legacy.getId(),
-          Instant.parse("2026-02-01T00:00:00Z"),
-          Instant.parse("2026-02-02T00:00:00Z"));
-      setFindingSeen(legacy.getId(), null, null);
-
-      entityManager.flush();
-      entityManager.clear();
-
-      FindingRepository.FindingSeenAggregate seen =
-          findingRepository.findSeenAggregate(
-              detected.getType(), detected.getValueDisplay(), TenantContext.getCurrentTenant());
-
-      assertThat(seen.getOccurrences()).isEqualTo(2);
-      assertThat(seen.getFirstSeen()).isEqualTo(Instant.parse("2026-01-01T00:00:00Z"));
-      assertThat(seen.getLastSeen()).isEqualTo(Instant.parse("2026-03-02T00:00:00Z"));
     }
 
     @Test
@@ -1768,6 +1933,8 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
               .getContentAsString();
       assertThat(readInstant(summaryBody, "$.finding_last_seen")).isEqualTo(lastSeenT1);
       assertThat(readInstant(summaryBody, "$.finding_first_seen")).isEqualTo(firstSeen);
+      // The summary counts the occurrences of this finding, not the findings of the same value
+      assertThat(JsonPath.<Integer>read(summaryBody, "$.finding_occurrences")).isEqualTo(1);
     }
 
     @Test
@@ -1807,59 +1974,86 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
     }
 
     @Test
-    @DisplayName("Distinct search aggregates detection times across a group (#9846)")
-    void given_aGroupOfOccurrences_should_aggregateSeenWithFallback() {
-      scopeToAmbientTenant();
-      Finding detected =
+    @DisplayName("Search rows keep the deprecated fields API clients read, distinct flag included")
+    void given_aFinding_should_keepTheDeprecatedFieldsOnSearchRows() throws Exception {
+      // Arrange
+      Finding finding =
           findingComposer
-              .forFinding(FindingFixture.createDefaultTextFinding())
+              .forFinding(findingOnSavedEndpoint())
               .withInject(injectWrapper)
               .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
               .persist()
               .get();
-      Finding legacy =
-          findingComposer
-              .forFinding(FindingFixture.createDefaultTextFinding())
-              .withInject(injectWrapper2)
-              .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
-              .persist()
-              .get();
-      // The detected row was rewritten late (T2); the legacy row has no detection times.
-      setFindingDates(
-          detected.getId(),
-          Instant.parse("2026-01-05T00:00:00Z"),
-          Instant.parse("2026-11-24T22:28:00Z"));
-      setFindingSeen(
-          detected.getId(),
-          Instant.parse("2026-01-01T00:00:00Z"),
-          Instant.parse("2026-03-02T00:00:00Z"));
-      setFindingDates(
-          legacy.getId(),
-          Instant.parse("2026-02-01T00:00:00Z"),
-          Instant.parse("2026-04-01T00:00:00Z"));
-      setFindingSeen(legacy.getId(), null, null);
-
       entityManager.flush();
       entityManager.clear();
 
-      Page<AggregatedFindingOutput> page =
-          findingDistinctSearchService.searchDistinctFindings(new SearchPaginationInput());
+      // Act
+      String body =
+          performCallbackRequest(FINDING_URI + "/search?distinct=true", new SearchPaginationInput())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
 
-      assertThat(page.getContent()).hasSize(1);
-      AggregatedFindingOutput group = page.getContent().getFirst();
-      // MIN(COALESCE(firstSeen, creationDate)) and MAX(COALESCE(lastSeen, updateDate)), the rule
-      // of the summary aggregate: the legacy row's update time wins over the detected row's last
-      // seen, the detected row's late write does not count as a detection.
-      assertThat(group.getFirstSeen()).isEqualTo(Instant.parse("2026-01-01T00:00:00Z"));
-      assertThat(group.getLastSeen()).isEqualTo(Instant.parse("2026-04-01T00:00:00Z"));
-      assertThat(group.getCreationDate()).isEqualTo(Instant.parse("2026-01-05T00:00:00Z"));
-      assertThat(group.getUpdateDate()).isEqualTo(Instant.parse("2026-11-24T22:28:00Z"));
+      // Assert
+      assertThat(JsonPath.<Integer>read(body, "$.content.length()")).isEqualTo(1);
+      assertThat(JsonPath.<String>read(body, "$.content[0].finding_assets[0].asset_id"))
+          .isEqualTo(savedEndpoint.getId());
+      assertThat(JsonPath.<String>read(body, "$.content[0].finding_assets[0].asset_type"))
+          .isEqualTo(AssetType.Values.ENDPOINT_TYPE);
+      assertThat(JsonPath.<String>read(body, "$.content[0].finding_asset_groups[0].asset_group_id"))
+          .isEqualTo(savedAssetGroup.getId());
+      assertThat(JsonPath.<String>read(body, "$.content[0].finding_inject.inject_id"))
+          .isEqualTo(finding.getInject().getId());
+      assertThat(JsonPath.<String>read(body, "$.content[0].finding_simulation.exercise_id"))
+          .isEqualTo(savedSimulation.getId());
+      assertThat(JsonPath.<String>read(body, "$.content[0].finding_scenario.scenario_id"))
+          .isEqualTo(savedScenario.getId());
+      assertThat(JsonPath.<String>read(body, "$.content[0].finding_created_at")).isNotBlank();
+      assertThat(JsonPath.<String>read(body, "$.content[0].finding_updated_at")).isNotBlank();
+    }
 
-      FindingRepository.FindingSeenAggregate seen =
-          findingRepository.findSeenAggregate(
-              detected.getType(), detected.getValueDisplay(), TenantContext.getCurrentTenant());
-      assertThat(seen.getFirstSeen()).isEqualTo(group.getFirstSeen());
-      assertThat(seen.getLastSeen()).isEqualTo(group.getLastSeen());
+    @Test
+    @DisplayName("Get keeps the lifecycle fields and the deprecated links of the former output")
+    void given_aFinding_should_keepTheLifecycleAndDeprecatedFieldsOnGet() throws Exception {
+      // Arrange
+      Finding finding =
+          findingComposer
+              .forFinding(findingOnSavedEndpoint())
+              .withInject(injectWrapper)
+              .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
+              .persist()
+              .get();
+      entityManager.flush();
+      entityManager.clear();
+
+      // Act
+      String body =
+          mvc.perform(get(FINDING_URI + "/" + finding.getId()).with(csrf()))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // Assert
+      assertThat(JsonPath.<String>read(body, "$.finding_status")).isEqualTo("OPEN");
+      assertThat(JsonPath.<String>read(body, "$.finding_inject_id"))
+          .isEqualTo(finding.getInject().getId());
+      assertThat(JsonPath.<List<String>>read(body, "$.finding_assets"))
+          .containsExactly(savedEndpoint.getId());
+      assertThat(JsonPath.<String>read(body, "$.finding_simulation.exercise_id"))
+          .isEqualTo(savedSimulation.getId());
+      assertThat(JsonPath.<String>read(body, "$.finding_scenario.scenario_id"))
+          .isEqualTo(savedScenario.getId());
+      assertThat(JsonPath.<String>read(body, "$.finding_asset_groups[0].asset_group_id"))
+          .isEqualTo(savedAssetGroup.getId());
+      assertThat(JsonPath.<String>read(body, "$.finding_updated_at")).isNotBlank();
+    }
+
+    // The asset of a finding is the one of its location
+    private Finding findingOnSavedEndpoint() {
+      Finding finding = FindingFixture.createDefaultTextFinding();
+      finding.setLocation(persistAssetLocation(savedEndpoint));
+      return finding;
     }
 
     private Instant readInstant(String json, String path) {
@@ -1955,6 +2149,14 @@ class FindingApiTest extends ProductionTablesIntegrationTest {
     filter.setOperator(operator);
     filter.setValues(values);
     return filter;
+  }
+
+  private FindingLocation persistAssetLocation(Asset asset) {
+    FindingLocation location = new FindingLocation();
+    location.setAsset(asset);
+    location.setLocationKey(FindingLocationKeys.keyOf(asset.getId(), null));
+    entityManager.persist(location);
+    return location;
   }
 
   private ResultActions performCallbackRequest(String uri, SearchPaginationInput input)

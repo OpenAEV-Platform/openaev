@@ -1,6 +1,5 @@
 package io.openaev.utils.fixtures;
 
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Agent;
 import io.openaev.database.model.AgentStatus;
 import io.openaev.database.model.Asset;
@@ -13,12 +12,11 @@ public class AgentFixture {
   /**
    * agents is a v2-active table, so the entity carries no listener to stamp the owning tenant: a
    * fixture that does not set it writes NULL and the NOT NULL constraint refuses the insert. The
-   * ambient tenant is what the removed listener used, so a test that does not care about the tenant
-   * keeps the row it had before. A test that does care sets its own afterwards.
+   * agent takes the default tenant, and a test that needs another sets its own afterwards.
    */
   private static Agent newAgent() {
     Agent agent = new Agent();
-    agent.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+    agent.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     return agent;
   }
 

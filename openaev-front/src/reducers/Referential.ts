@@ -142,6 +142,7 @@ const mergeDeepOverwriteLists = (a: any, b: any, deep = 0) => {
  * These are preserved when switching tenant so the user session is not lost.
  */
 const PLATFORM_ENTITIES = [
+  'publicPlatformParameters',
   'platformParameters',
   'users',
   'tokens',

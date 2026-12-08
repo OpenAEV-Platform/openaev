@@ -22,7 +22,6 @@ import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.api.credentials.form.CredentialBulkProcessingInput;
 import io.openaev.api.credentials.form.CredentialInput;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.model.Tag;
 import io.openaev.database.repository.CredentialSecretReferenceRepository;
@@ -531,10 +530,7 @@ class CredentialApiTest extends IntegrationTest {
       String tenantId = tenant.getId();
       String uniqueSuffix = UUID.randomUUID().toString().substring(0, 8);
       String credentialName = "cred-a-" + uniqueSuffix;
-      // The ambient tenant falls back to the default one: the secret and its reference must
-      // take the tenant of the request, with nothing ambient to stamp them.
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
+      // The secret and its reference take the tenant of the request, not the default tenant.
 
       // Act
       CredentialInput input =
@@ -1433,7 +1429,6 @@ class CredentialApiTest extends IntegrationTest {
     void given_existingCredential_should_updateMetadataAndSecret() throws Exception {
       // Arrange
       Tenant tenant = createCommittedTenantWithCurrentUser("credential-update");
-      tenantIsolationTestHelper.switchToTenantNoFlush(tenant.getId());
 
       UsernamePasswordSecret initialSecret = new UsernamePasswordSecret();
       initialSecret.setTenant(tenant);
@@ -1546,7 +1541,6 @@ class CredentialApiTest extends IntegrationTest {
         throws Exception {
       // Arrange
       Tenant tenant = createCommittedTenantWithCurrentUser("credential-update");
-      tenantIsolationTestHelper.switchToTenantNoFlush(tenant.getId());
 
       UsernamePasswordSecret initialSecret = new UsernamePasswordSecret();
       initialSecret.setTenant(tenant);
@@ -1605,7 +1599,6 @@ class CredentialApiTest extends IntegrationTest {
         throws Exception {
       // Arrange
       Tenant tenant = createCommittedTenantWithCurrentUser("credential-update");
-      tenantIsolationTestHelper.switchToTenantNoFlush(tenant.getId());
 
       UsernamePasswordSecret initialSecret = new UsernamePasswordSecret();
       initialSecret.setTenant(tenant);

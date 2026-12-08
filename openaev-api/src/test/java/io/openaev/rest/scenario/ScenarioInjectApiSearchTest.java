@@ -47,9 +47,9 @@ public class ScenarioInjectApiSearchTest extends IntegrationTest {
 
   @BeforeAll
   void beforeAll() {
-    // @BeforeAll runs before the per-test mock-user listener sets an ambient tenant, so this
-    // class-wide fixture runs in the default tenant's scope: the contract lookup reads
-    // injectors_contracts, which returns nothing outside a scope.
+    // @BeforeAll runs before the per-test mock-user listener opens the test transaction's ambient
+    // scope, so this class-wide fixture runs in the default tenant's scope: the contract lookup
+    // reads injectors_contracts, which returns nothing outside a scope.
     rowTenantScope.write(
         Tenant.DEFAULT_TENANT_UUID,
         () -> {

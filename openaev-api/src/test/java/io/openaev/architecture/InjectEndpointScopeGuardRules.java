@@ -34,8 +34,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
  * testing, which is an inject) as its resource, or an implant's JOB endpoint that takes an inject
  * id, must load <em>that inject</em> inside the request's tenant scope, before it writes anything.
  * {@code PermissionService#checkPermission} lets an admin or a BYPASS caller through without
- * resolving the resource's parent, and a primary-key load is not narrowed by the v1 tenant filter,
- * so the guard is the only tenant check those callers meet.
+ * resolving the resource's parent, so the guard is the only tenant check those callers meet.
  *
  * <p>A guard is one of the scoped lookups of {@code InjectService}: {@code inject(TxCtx, String)},
  * {@code findInScope}, {@code existsInScope} and, for the implant endpoints, {@code

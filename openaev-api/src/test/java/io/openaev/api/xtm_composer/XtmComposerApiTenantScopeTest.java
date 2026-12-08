@@ -5,7 +5,7 @@ import static io.openaev.api.xtm_composer.XtmComposerApi.XTMCOMPOSER_URI;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import io.openaev.ProductionTablesIntegrationTest;
+import io.openaev.IntegrationTest;
 import io.openaev.database.model.Capability;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -18,7 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Transactional
 @DisplayName("XTM Composer API tenant scope tests")
-class XtmComposerApiTenantScopeTest extends ProductionTablesIntegrationTest {
+class XtmComposerApiTenantScopeTest extends IntegrationTest {
 
   @Autowired private MockMvc mvc;
   @Autowired private TenantIsolationTestHelper tenantIsolationTestHelper;
@@ -31,17 +31,22 @@ class XtmComposerApiTenantScopeTest extends ProductionTablesIntegrationTest {
     mvc.perform(get(tenantUri(TENANT_XTMCOMPOSER_URI + "/reachable"))).andExpect(status().isOk());
   }
 
+  /**
+   * The access check reads the caller's rights in the tenants of the request scope. A caller whose
+   * only membership holds the right is allowed on the regular path, which takes its memberships as
+   * the scope, as on the tenant path.
+   */
   @Test
   @WithMockUser
-  @DisplayName("given_NoDefaultTenantScopedReachableRoute_should_allow_catalogReaders")
-  void given_NoDefaultTenantScopedReachableRoute_should_allow_catalogReaders() throws Exception {
-    // -- ACT & ASSERT --
+  @DisplayName("given_CapabilityInTheOnlyTenantOfTheCaller_should_allow_catalogReadersOnBothRoutes")
+  void given_CapabilityInTheOnlyTenantOfTheCaller_should_allow_catalogReadersOnBothRoutes()
+      throws Exception {
+    // -- ARRANGE --
     var tenant =
         tenantIsolationTestHelper.createTenantWithCapabilities(
             "xtm-composer", Set.of(Capability.ACCESS_TENANT_SETTINGS));
-    // Act & Assert: legacy (unscoped) route should be forbidden for tenant-only users
-    mvc.perform(get(XTMCOMPOSER_URI + "/reachable")).andExpect(status().isForbidden());
-    // Act & Assert: tenant-scoped route should be allowed
+    // -- ACT & ASSERT --
+    mvc.perform(get(XTMCOMPOSER_URI + "/reachable")).andExpect(status().isOk());
     mvc.perform(get((TENANT_XTMCOMPOSER_URI + "/reachable").replace("{tenantId}", tenant.getId())))
         .andExpect(status().isOk());
   }

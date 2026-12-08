@@ -7,8 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.database.model.Document;
 import io.openaev.database.model.SecurityPlatform;
 import io.openaev.database.model.Tenant;
@@ -24,7 +23,6 @@ import io.openaev.utils.mockUser.WithMockUser;
 import jakarta.persistence.EntityManager;
 import java.util.List;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -46,7 +44,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 @WithMockUser(isAdmin = true)
 @DisplayName("A security platform's logos resolve their documents within the platform's own tenant")
-class SecurityPlatformLogoDocumentLinkTenantTest extends ProductionTablesIntegrationTest {
+class SecurityPlatformLogoDocumentLinkTenantTest extends IntegrationTest {
 
   private static final String TENANT_HEADER = "X-Tenant-Ids";
   private static final String LOGO_DARK =
@@ -82,12 +80,6 @@ class SecurityPlatformLogoDocumentLinkTenantTest extends ProductionTablesIntegra
     documentInDefault = saveDocument(Tenant.DEFAULT_TENANT_UUID);
 
     entityManager.flush();
-    TenantContext.clearCurrentTenant();
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Test

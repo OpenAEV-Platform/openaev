@@ -13,6 +13,7 @@ import io.openaev.rest.helper.RestBehavior;
 import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.PermissionService;
 import io.openaev.service.UserService;
+import io.openaev.utils.TxCtxScopeUtils;
 import io.openaev.xtm.counterpart.form.CounterpartLookupInput;
 import io.openaev.xtm.counterpart.form.CounterpartOutput;
 import io.openaev.xtm.counterpart.form.LocalObjectOutput;
@@ -31,8 +32,8 @@ import org.springframework.web.bind.annotation.*;
  * Cross-platform awareness: which connected XTM products this tenant reaches, and which of our
  * objects they also hold. Each lookup is guarded by the right to search the object kind it reads.
  * Behind the dedicated preview feature {@code XTM_COUNTERPARTS} (off by default; Sam, 23 Nov 2026),
- * apart from the exploration graph ({@code EXPLORATION_GRAPH}): while it is off every route answers
- * a 404 before any lookup runs, so no call goes out to a connected product.
+ * apart from the exploration graph, which is generally available: while it is off every route
+ * answers a 404 before any lookup runs, so no call goes out to a connected product.
  *
  * <p>The counterpart lookups call the connected products over the network and read no table, so
  * they run outside any database transaction: a slow remote product never holds a connection of the
@@ -60,6 +61,11 @@ public class CounterpartApi extends RestBehavior {
   @AccessControl(skipRBAC = true)
   @Operation(summary = "List the XTM products this tenant is connected to")
   public List<XtmConnectionOutput> connections(TxCtx ctx, @PathVariable String tenantId) {
+    // The connections come from configuration, not from a scoped table: a caller whose scope does
+    // not hold the tenant, such as a caller of no tenant, gets none.
+    if (!TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx).contains(tenantId)) {
+      return List.of();
+    }
     return counterpartService.connections(tenantId).stream()
         .map(XtmConnectionOutput::from)
         .toList();

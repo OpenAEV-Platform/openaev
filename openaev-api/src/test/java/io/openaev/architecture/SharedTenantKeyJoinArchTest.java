@@ -8,7 +8,6 @@ import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
-import io.openaev.config.ProductionActiveTables;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Method;
@@ -79,7 +78,11 @@ class SharedTenantKeyJoinArchTest {
    */
   private static final List<String> CLASSIFICATIONS =
       List.of(
-          "reaches-active-table:", "dead-code", "not-established", "fixed-pending:", GRANT_READER);
+          "reaches-active-table:",
+          "tenant-correlated:",
+          "dead-code",
+          "fixed-pending:",
+          GRANT_READER);
 
   /**
    * A reference to the grants table, not a qualifier: {@code grants gr}, {@code grants AS gr}, or
@@ -130,9 +133,6 @@ class SharedTenantKeyJoinArchTest {
           Pattern.CASE_INSENSITIVE);
 
   /** {@code <entry> # <reason>}: the hash that opens the reason is the one with space before it. */
-  /** The table an "until-active:<table>" deferral names, token-bounded like the guard baselines. */
-  private static final Pattern UNTIL_ACTIVE = Pattern.compile("until-active:([A-Za-z0-9_]+)");
-
   private static final Pattern WAIVER_LINE = Pattern.compile("(.*?)\\s+#\\s*(.*)");
 
   /** Spring resolves a SpEL selector into a bind parameter long before the SQL is parsed. */
@@ -559,8 +559,8 @@ class SharedTenantKeyJoinArchTest {
 
   /**
    * The rules a single waiver must satisfy, as a pure function so each one can be shown to fire.
-   * {@code activeTables} is the production activation list: the two reasons that depend on it
-   * expire mechanically rather than when someone remembers them.
+   * {@code activeTables} is the set of gated tenant tables: the reasons that name a table are
+   * judged against it mechanically, not when someone remembers them.
    */
   static List<String> waiverViolations(String key, String reason, Set<String> activeTables) {
     return waiverViolations(key, reason, activeTables, Map.of());
@@ -591,15 +591,13 @@ class SharedTenantKeyJoinArchTest {
     if (rest.replaceAll("[^A-Za-z]", "").length() < 25) {
       malformed.add(key + " :: classification with no reason behind it: " + reason);
     }
-    if (reason.startsWith("not-established") && !reason.contains("until-active:")) {
-      malformed.add(
-          key
-              + " :: an unestablished waiver must name the table whose activation retires it,"
-              + " as until-active:<table>");
-    }
     if (reason.startsWith("reaches-active-table:")
         && reason.substring("reaches-active-table:".length()).split("[ ,:]")[0].isBlank()) {
       malformed.add(key + " :: reaches-active-table must name the table");
+    }
+    if (reason.startsWith("tenant-correlated:")
+        && reason.substring("tenant-correlated:".length()).split("[ ,:]")[0].isBlank()) {
+      malformed.add(key + " :: tenant-correlated must name the table pinned to the row's tenant");
     }
     if (reason.startsWith("fixed-pending:")
         && !reason.substring("fixed-pending:".length()).matches("#\\d+\\b.*")) {
@@ -608,10 +606,9 @@ class SharedTenantKeyJoinArchTest {
               + " :: fixed-pending must name the pull request that repairs it, as"
               + " fixed-pending:#<number>");
     }
-    // The two reasons that depend on the activation list expire with it, so the list decides,
-    // not whoever does the activation. Without this the format check passes forever: a waiver
-    // could claim attenuation by a table nobody activated, and a deferral could outlive the
-    // activation that was supposed to retire it, both on a green build.
+    // The reasons that name a table are checked against the gated tenant tables, so the gated set
+    // decides, not whoever writes the waiver. Without this the format check passes forever: a
+    // waiver claims attenuation by a table nothing gates, on a green build.
     if (reason.startsWith("reaches-active-table:")) {
       String named = reason.substring("reaches-active-table:".length()).split("[ ,:]")[0].trim();
       if (!named.isBlank() && !activeTables.contains(named.toLowerCase(Locale.ROOT))) {
@@ -619,8 +616,19 @@ class SharedTenantKeyJoinArchTest {
             key
                 + " :: reaches-active-table names "
                 + named
-                + ", which is not in openaev.tenant.active-tables. The attenuation this waiver"
+                + ", which the statement inspector does not gate. The attenuation this waiver"
                 + " claims does not hold, so the join is unprotected");
+      }
+    }
+    if (reason.startsWith("tenant-correlated:")) {
+      String named = reason.substring("tenant-correlated:".length()).split("[ ,:]")[0].trim();
+      if (!named.isBlank() && !activeTables.contains(named.toLowerCase(Locale.ROOT))) {
+        malformed.add(
+            key
+                + " :: tenant-correlated names "
+                + named
+                + ", which is not a tenant table: a table with no tenant column cannot be pinned"
+                + " to the row's tenant");
       }
     }
     // grants has no tenant column, so this analyser can never place a grant in a tenant class. The
@@ -649,18 +657,6 @@ class SharedTenantKeyJoinArchTest {
         }
       }
     }
-    Matcher untilActive = UNTIL_ACTIVE.matcher(reason);
-    if (untilActive.find()) {
-      String named = untilActive.group(1).toLowerCase(Locale.ROOT);
-      if (activeTables.contains(named)) {
-        malformed.add(
-            key
-                + " :: until-active names "
-                + named
-                + ", which is now active. The deferral has expired: settle this join or"
-                + " reclassify it");
-      }
-    }
     return malformed;
   }
 
@@ -668,7 +664,7 @@ class SharedTenantKeyJoinArchTest {
   @DisplayName("every waiver carries a classification and a reason")
   void everyWaiverCarriesAClassificationAndAReason() throws IOException {
     List<String> malformed = new ArrayList<>();
-    Set<String> activeTables = ProductionActiveTables.names();
+    Set<String> activeTables = BackgroundEntrypointTenantScopeArchTest.gatedTenantTables();
     Map<String, String> waivers = waivers();
     Map<String, Set<String>> groupTenantGrantAliases = groupTenantGrantAliases(waivers);
     malformed.addAll(grantReaderWaiversBeyondOnePerStatement(waivers));
@@ -1315,10 +1311,10 @@ class SharedTenantKeyJoinArchTest {
   }
 
   @Nested
-  @DisplayName("A waiver that depends on the activation list expires with it")
-  class WaiverExpiry {
+  @DisplayName("A waiver that names a table is judged against the gated tables")
+  class WaiverTables {
 
-    private static final Set<String> ACTIVE = Set.of("attack_patterns", "documents");
+    private static final Set<String> ACTIVE = Set.of("attack_patterns", "collectors", "documents");
 
     @Test
     @DisplayName("given reaches-active-table on a table that is not active, then it is flagged")
@@ -1330,8 +1326,8 @@ class SharedTenantKeyJoinArchTest {
                   + " foreign row is removed there before it can matter here",
               ACTIVE);
       assertTrue(
-          found.stream().anyMatch(v -> v.contains("not in openaev.tenant.active-tables")),
-          "a waiver claiming attenuation by a table nobody activated must fail. Got: " + found);
+          found.stream().anyMatch(v -> v.contains("the statement inspector does not gate")),
+          "a waiver claiming attenuation by a table nothing gates must fail. Got: " + found);
     }
 
     @Test
@@ -1347,8 +1343,48 @@ class SharedTenantKeyJoinArchTest {
     }
 
     @Test
-    @DisplayName("given until-active on a table that is now active, then it is flagged")
-    void givenDeferralOnAnActivatedTable_shouldBeFlagged() {
+    @DisplayName("given tenant-correlated naming a table and a reason, then it is not flagged")
+    void givenTenantCorrelatedWithATable_shouldNotBeFlagged() {
+      List<String> found =
+          waiverViolations(
+              "SomeRepository#someQuery shared_key a=b",
+              "tenant-correlated:collectors : the shared-key side carries tenant_id = base.tenant_id"
+                  + " and the other side is a child row reached by the primary key of the base row",
+              ACTIVE);
+      assertTrue(found.isEmpty(), "a named, reasoned correlation is well formed. Got: " + found);
+    }
+
+    @Test
+    @DisplayName("given tenant-correlated naming a table with no tenant column, then it is flagged")
+    void givenTenantCorrelatedWithATableThatIsNotATenantTable_shouldBeFlagged() {
+      List<String> found =
+          waiverViolations(
+              "SomeRepository#someQuery shared_key a=b",
+              "tenant-correlated:inject_expectation_results : the shared-key side carries"
+                  + " tenant_id = base.tenant_id and the other side is a child row of the base row",
+              ACTIVE);
+      assertTrue(
+          found.stream().anyMatch(v -> v.contains("is not a tenant table")),
+          "a correlation on a table with no tenant column must fail. Got: " + found);
+    }
+
+    @Test
+    @DisplayName("given tenant-correlated naming no table, then it is flagged")
+    void givenTenantCorrelatedWithoutATable_shouldBeFlagged() {
+      List<String> found =
+          waiverViolations(
+              "SomeRepository#someQuery shared_key a=b",
+              "tenant-correlated: : the shared-key side carries tenant_id = base.tenant_id and the"
+                  + " other side is a child row reached by the primary key of the base row",
+              ACTIVE);
+      assertTrue(
+          found.stream().anyMatch(v -> v.contains("must name the table")),
+          "a correlation that names no table must fail. Got: " + found);
+    }
+
+    @Test
+    @DisplayName("given a not-established reason, then it is not a classification")
+    void givenANotEstablishedReason_shouldBeFlagged() {
       List<String> found =
           waiverViolations(
               "SomeRepository#someQuery shared_key a=b",
@@ -1356,21 +1392,8 @@ class SharedTenantKeyJoinArchTest {
                   + " actually see another tenant row, so it waits for that activation",
               ACTIVE);
       assertTrue(
-          found.stream().anyMatch(v -> v.contains("is now active")),
-          "a deferral whose table was activated must fail. Got: " + found);
-    }
-
-    @Test
-    @DisplayName("given until-active on a table that is still inactive, then it is not flagged")
-    void givenDeferralOnAnInactiveTable_shouldNotBeFlagged() {
-      List<String> found =
-          waiverViolations(
-              "SomeRepository#someQuery shared_key a=b",
-              "not-established until-active:injectors_contracts : nobody has measured whether this"
-                  + " one can actually see another tenant row, so it waits for that activation",
-              ACTIVE);
-      assertTrue(
-          found.isEmpty(), "a deferral on a table still inactive is legitimate. Got: " + found);
+          found.stream().anyMatch(v -> v.contains("does not begin with a classification")),
+          "a deferral is not a classification. Got: " + found);
     }
   }
 

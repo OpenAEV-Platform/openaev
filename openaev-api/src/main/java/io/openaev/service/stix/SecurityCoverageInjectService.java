@@ -85,8 +85,9 @@ public class SecurityCoverageInjectService {
   public Set<Inject> createdInjectsForScenarioAndSecurityCoverage(
       TxCtx ctx, Scenario scenario, SecurityCoverage securityCoverage) {
 
-    // 1. Remove all inject placeholders
+    // 1. Remove all inject placeholders and installed-version checks, generated again below
     cleanInjectPlaceholders(scenario.getId());
+    cleanInstalledVersionChecks(scenario);
 
     // 2. Fetch asset groups via tag rules
     Set<AssetGroup> assetGroups = assetGroupService.fetchAssetGroupsFromScenarioTagRules(scenario);
@@ -141,6 +142,26 @@ public class SecurityCoverageInjectService {
             ManualContract.MANUAL_DEFAULT, scenarioId);
     injectRepository.deleteAllByScenarioIdAndInjectorContract(
         ManualContract.MANUAL_DEFAULT, scenarioId);
+    notifyEngineOfDeletedInjects(deletedIds);
+  }
+
+  /**
+   * Removes the installed-version checks of the scenario. Like a placeholder, a check stands in for
+   * a contract the vulnerability does not have, and its contract links no vulnerability: the
+   * covered-vulnerability map cannot see it, so it is regenerated at each synchronisation instead
+   * of being matched, and a synchronisation never adds a second one.
+   */
+  private void cleanInstalledVersionChecks(Scenario scenario) {
+    List<String> deletedIds = new ArrayList<>();
+    for (String contractId :
+        payloadService.existingInstalledVersionCheckContractIds(scenario.getTenant().getId())) {
+      deletedIds.addAll(
+          injectRepository.findInjectIdsByScenarioIdAndInjectorContract(
+              contractId, scenario.getId()));
+      injectRepository.deleteAllByScenarioIdAndInjectorContract(contractId, scenario.getId());
+    }
+    // Same as the placeholders: the scenario's in-memory list is left as it is, the covered
+    // vulnerability map never counts a check since its contract links no vulnerability.
     notifyEngineOfDeletedInjects(deletedIds);
   }
 
@@ -446,8 +467,10 @@ public class SecurityCoverageInjectService {
             .flatMap(
                 vulnerabilityId ->
                     Stream.of(
-                        injectAssistantService.buildManualInject(
-                            contractForPlaceholder, vulnerabilityId, null, null, null)))
+                        injectAssistantService.buildVulnerabilityPlaceholder(
+                            contractForPlaceholder,
+                            vulnerabilityId,
+                            InjectAssistantService.VulnerabilityPlaceholderReason.UNKNOWN)))
             .peek(inject -> InjectUtils.attachToScenario(inject, scenario))
             .toList();
     injectService.saveAll(placeholdersInject);

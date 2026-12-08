@@ -5,7 +5,7 @@ import { Binoculars } from 'mdi-material-ui';
 import { type CSSProperties, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 
-import { searchDistinctFindings } from '../../../../actions/findings/finding-actions';
+import { searchFindings } from '../../../../actions/findings/finding-actions';
 import type { UserHelper } from '../../../../actions/helper';
 import { fetchOrganization, searchInjectsForOrganization } from '../../../../actions/organizations/organization-actions';
 import { searchPlayers } from '../../../../actions/players/player-actions';
@@ -33,11 +33,12 @@ import Loader from '../../../../components/Loader';
 import PaginatedListLoader from '../../../../components/PaginatedListLoader';
 import { ORGANIZATION_BASE_URL, PERSON_BASE_URL } from '../../../../constants/BaseUrls';
 import { useHelper } from '../../../../store';
-import { type AggregatedFindingOutput, type Filter, type InjectResultOutput, type Organization, type PlayerOutput, type SearchPaginationInput, type Team, type User } from '../../../../utils/api-types';
+import { type Filter, type FindingSimple, type InjectResultOutput, type Organization, type PlayerOutput, type SearchPaginationInput, type Team, type User } from '../../../../utils/api-types';
 import { useAppDispatch } from '../../../../utils/hooks';
 import useDataLoader from '../../../../utils/hooks/useDataLoader';
-import useExplorationGraph from '../../../../utils/hooks/useExplorationGraph';
 import useSearchTotal from '../../../../utils/hooks/useSearchTotal';
+import { useAbility } from '../../../../utils/permissions/permissionsContext';
+import { ACTIONS, SUBJECTS } from '../../../../utils/permissions/types';
 import InjectResultList from '../../atomic_testings/InjectResultList';
 import injectResultDetailPath from '../../atomic_testings/injectResultUtils';
 import FindingList from '../../findings/FindingList';
@@ -66,7 +67,9 @@ const equals = (key: string, values: string[]): Filter => ({
 });
 
 // Routed tabs (/admin/organizations/:id[/graph]): the Graph tab of #9447 sits beside the overview.
+// The Graph tab reads the graph routes, which need READ on assets (ACCESS_ASSETS).
 const ORGANIZATION_TABS = ['overview', 'graph'];
+const ORGANIZATION_TABS_WITHOUT_GRAPH = ['overview'];
 
 // Business-side organization detail (left menu > Organizations). Deliberately
 // separated from the admin Settings > Security > Organizations detail: no
@@ -79,10 +82,9 @@ const OrganizationDetailContent = () => {
   const navigate = useNavigate();
   const bodyItemsStyles = useBodyItemsStyles();
   const { organizationId } = useParams() as { organizationId: string };
-  // The tab bar (Overview | Graph) exists only with the exploration graph preview feature on; off,
-  // the page is the overview alone, as before it.
-  const graphEnabled = useExplorationGraph();
-  const { currentTab, handleChangeTab } = useRoutedTabs(graphEnabled ? ORGANIZATION_TABS : ['overview'], 'overview');
+  const ability = useAbility();
+  const canAccessAssets = ability.can(ACTIONS.ACCESS, SUBJECTS.ASSETS);
+  const { currentTab, handleChangeTab } = useRoutedTabs(canAccessAssets ? ORGANIZATION_TABS : ORGANIZATION_TABS_WITHOUT_GRAPH, 'overview');
 
   const [organization, setOrganization] = useState<Organization | null>(null);
   useEffect(() => {
@@ -196,7 +198,7 @@ const OrganizationDetailContent = () => {
   const findingsTotal = useSearchTotal(useCallback(
     (input: SearchPaginationInput) => (teamIds.length === 0
       ? Promise.resolve({ data: { totalElements: 0 } })
-      : searchDistinctFindings(withTeamsScope(input, 'finding_teams'))),
+      : searchFindings(withTeamsScope(input, 'finding_teams'))),
     [teamIds, withTeamsScope],
   ));
 
@@ -214,9 +216,9 @@ const OrganizationDetailContent = () => {
   // scope would match everything - so short-circuit to an empty page while
   // keeping the list (search, filters, pagination) rendered.
   const fetchOrganizationFindings = useCallback(
-    (input: SearchPaginationInput): Promise<{ data: Page<AggregatedFindingOutput> }> => (teamIds.length === 0
-      ? Promise.resolve(buildEmptyPage<AggregatedFindingOutput>(input))
-      : searchDistinctFindings(withTeamsScope(input, 'finding_teams'))),
+    (input: SearchPaginationInput): Promise<{ data: Page<FindingSimple> }> => (teamIds.length === 0
+      ? Promise.resolve(buildEmptyPage<FindingSimple>(input))
+      : searchFindings(withTeamsScope(input, 'finding_teams'))),
     [teamIds, withTeamsScope],
   );
 
@@ -270,24 +272,24 @@ const OrganizationDetailContent = () => {
           )}
         />
 
-        {graphEnabled && (
-          <Tabs
-            entries={[
-              {
-                key: 'overview',
-                label: t('Overview'),
-              },
-              {
-                key: 'graph',
-                label: t('Graph'),
-              },
-            ]}
-            currentTab={currentTab}
-            onChange={handleChangeTab}
-          />
-        )}
+        <Tabs
+          entries={[
+            {
+              key: 'overview',
+              label: t('Overview'),
+            },
+            ...(canAccessAssets
+              ? [{
+                  key: 'graph',
+                  label: t('Graph'),
+                }]
+              : []),
+          ]}
+          currentTab={currentTab}
+          onChange={handleChangeTab}
+        />
 
-        {graphEnabled && currentTab === 'graph' && <EntityGraph type="ORGANIZATION" entityId={organizationId} variant="embedded" />}
+        {canAccessAssets && currentTab === 'graph' && <EntityGraph type="ORGANIZATION" entityId={organizationId} variant="embedded" />}
 
         {currentTab === 'overview' && (
           <>
@@ -376,7 +378,7 @@ const OrganizationDetailContent = () => {
             <SectionBlock title={t('Findings')}>
               <FindingList
                 filterLocalStorageKey="organization-findings"
-                searchDistinctFindings={fetchOrganizationFindings}
+                searchFindings={fetchOrganizationFindings}
                 contextId={organizationId}
               />
             </SectionBlock>

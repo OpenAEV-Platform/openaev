@@ -10,7 +10,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 import io.openaev.IntegrationTest;
-import io.openaev.config.ProductionActiveTables;
 import io.openaev.opencti.client.OpenCTIClient;
 import io.openaev.opencti.client.mutations.Ping;
 import io.openaev.opencti.client.mutations.RegisterConnector;
@@ -26,22 +25,20 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /**
- * Pins the legacy-connector cleanup to the default tenant, with the production {@code
- * active-tables} list (so {@code roles} is armed) and a connector of a NON-default tenant.
+ * Pins the legacy-connector cleanup to the default tenant, with {@code roles} gated like every
+ * tenant table and a connector of a NON-default tenant.
  *
  * <p>{@link OpenCTIConnectorPrivilegeService#ensurePrivilegedUserExistsForConnector} scopes its
  * transaction to the connector's own tenant before calling {@link
  * LegacyOpenCTIConnectorMigration#deleteLegacyConnectorIfExists}, which deletes the
- * pre-multi-tenant role through {@link io.openaev.service.TenantRoleService#delete} in the default
- * tenant. With {@code roles} armed, a read scoped to the connector's tenant cannot see a role of
- * the default tenant, so an unscoped cleanup call comes back empty and throws, rolling back the
- * whole provisioning.
+ * pre-multi-tenant role through {@link io.openaev.service.TenantRoleService#deleteInternal} in the
+ * default tenant. With {@code roles} armed, a read scoped to the connector's tenant cannot see a
+ * role of the default tenant, so an unscoped cleanup call comes back empty and throws, rolling back
+ * the whole provisioning.
  */
 @TestPropertySource(
     properties = {
@@ -71,13 +68,6 @@ class LegacyOpenCTIConnectorMigrationTenantScopeTest extends IntegrationTest {
   private static final String CONNECTOR_ROLE_ID =
       AbstractPrivilegeService.getUUIDFromName(
           OPENCTI_CONNECTOR.access().roleId(), CONNECTOR_TENANT_ID);
-
-  @DynamicPropertySource
-  static void activeTables(DynamicPropertyRegistry registry) {
-    // The production list, roles included, as the activation left it.
-    registry.add(
-        "openaev.tenant.active-tables", () -> String.join(",", ProductionActiveTables.names()));
-  }
 
   @Autowired private OpenCTIConnectorService openCTIConnectorService;
   @Autowired private DataSource dataSource;
@@ -148,7 +138,7 @@ class LegacyOpenCTIConnectorMigrationTenantScopeTest extends IntegrationTest {
         "DELETE FROM users WHERE user_id = ? OR user_email = ?", legacyUserId, LEGACY_EMAIL);
     jdbc.update(
         "DELETE FROM users WHERE user_email = ?",
-        OPENCTI_CONNECTOR.emailPattern().formatted(connectorUnderTest().getId()));
+        OPENCTI_CONNECTOR.emailFor(connectorUnderTest().getId()));
     jdbc.update("DELETE FROM groups WHERE group_id = ?", OPENCTI_CONNECTOR.access().groupId());
     jdbc.update("DELETE FROM roles WHERE role_id = ?", OPENCTI_CONNECTOR.access().roleId());
     // Cascades the connector tenant's own well-known group/role and any remaining users_tenants
@@ -157,7 +147,7 @@ class LegacyOpenCTIConnectorMigrationTenantScopeTest extends IntegrationTest {
   }
 
   private String connectorEmail() {
-    return OPENCTI_CONNECTOR.emailPattern().formatted(connectorUnderTest().getId());
+    return OPENCTI_CONNECTOR.emailFor(connectorUnderTest().getId());
   }
 
   private ConnectorBase connectorUnderTest() {

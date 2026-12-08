@@ -9,6 +9,7 @@ import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.*;
 import io.openaev.service.expectation.ExpectationVerdict;
+import io.openaev.utils.InjectUtils;
 import io.openaev.utils.fixtures.InjectExpectationFixture;
 import io.openaev.utils.fixtures.InjectorContractFixture;
 import io.openaev.utils.fixtures.TeamFixture;
@@ -103,7 +104,7 @@ public class ExerciseExpectationServiceTest extends IntegrationTest {
     Inject inject = new Inject();
     inject.setTitle("test");
     inject.setInjectorContract(injectorContractFixture.getWellKnownSingleEmailContract());
-    inject.setExercise(exerciseCreated);
+    InjectUtils.attachToExercise(inject, exerciseCreated);
     inject.setDependsDuration(0L);
     return this.injectRepository.save(inject);
   }

@@ -3,9 +3,9 @@ package io.openaev.database.specification;
 import static io.openaev.database.model.ExerciseStatus.RUNNING;
 
 import io.openaev.database.model.BaseInjectExpectation;
-import io.openaev.database.model.CollectExecutionStatus;
 import io.openaev.database.model.ExecutionStatus;
 import io.openaev.database.model.Inject;
+import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.TableTopInjectExpectation;
 import io.openaev.database.model.TechnicalInjectExpectation;
 import io.openaev.database.model.Workflow;
@@ -13,6 +13,7 @@ import io.openaev.database.model.WorkflowStatus;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Expression;
+import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Predicate;
@@ -24,7 +25,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
 import org.apache.commons.lang3.StringUtils;
@@ -38,10 +38,6 @@ public class InjectSpecification {
 
   public static Specification<Inject> fromSimulation(String simulationId) {
     return (root, query, cb) -> cb.equal(root.get("exercise").get("id"), simulationId);
-  }
-
-  public static Specification<Inject> fromRunningSimulation() {
-    return (root, query, cb) -> cb.equal(root.get("exercise").get("status"), RUNNING);
   }
 
   public static Specification<Inject> fromScenario(String scenarioId) {
@@ -127,9 +123,36 @@ public class InjectSpecification {
                 cb.notEqual(root.get("status").get("name"), ExecutionStatus.PENDING));
   }
 
+  /**
+   * Pending injects sent long enough ago to be finalized in timeout.
+   *
+   * <p>The threshold of an inject is its own {@code inject_execution_threshold_minutes}, else its
+   * injector contract's {@code injector_contract_execution_threshold_minutes}, else the platform
+   * value given here. An inject without either override is selected past the platform value. An
+   * inject with an override is selected once it is past the smallest threshold allowed (one
+   * minute): the caller keeps it only past its own effective threshold ({@link
+   * Inject#effectiveExecutionThresholdMinutes(int)}), as the override is not comparable in SQL
+   * without a per-row interval. Overrides are rare, so the extra rows stay few.
+   */
   public static Specification<Inject> pendingInjectWithThresholdMinutes(int thresholdMinutes) {
     return (root, query, cb) -> {
-      Instant thresholdInstant = Instant.now().minus(Duration.ofMinutes(thresholdMinutes));
+      Instant now = Instant.now();
+      Instant thresholdInstant = now.minus(Duration.ofMinutes(thresholdMinutes));
+      Instant smallestThresholdInstant = now.minus(Duration.ofMinutes(1));
+      Join<Inject, InjectorContract> contract = root.join("injectorContract", JoinType.LEFT);
+      Predicate hasOverride =
+          cb.or(
+              cb.isNotNull(root.get("executionThresholdMinutes")),
+              cb.isNotNull(contract.get("executionThresholdMinutes")));
+      Predicate pastThreshold =
+          cb.or(
+              cb.and(
+                  cb.not(hasOverride),
+                  cb.lessThan(root.get("status").get("trackingSentDate"), thresholdInstant)),
+              cb.and(
+                  hasOverride,
+                  cb.lessThan(
+                      root.get("status").get("trackingSentDate"), smallestThresholdInstant)));
 
       // Subquery: simulation IDs that have an active chaining workflow (status = RUN).
       // The time-based engine must never touch injects owned by the chaining engine.
@@ -141,19 +164,11 @@ public class InjectSpecification {
 
       return cb.and(
           cb.equal(root.get("status").get("name"), ExecutionStatus.PENDING),
-          cb.lessThan(root.get("status").get("trackingSentDate"), thresholdInstant),
+          pastThreshold,
           cb.or(
               cb.isNull(root.get("exercise")),
               cb.not(root.get("exercise").get("id").in(chainingSimIds))));
     };
-  }
-
-  public static Specification<Inject> hasStatus(List<ExecutionStatus> statuses) {
-    return (root, query, cb) -> root.get("status").get("name").in(statuses);
-  }
-
-  public static Specification<Inject> hasCollectingStatus(List<CollectExecutionStatus> statuses) {
-    return (root, query, cb) -> root.get("collectExecutionStatus").in(statuses);
   }
 
   // -- CONTRACT --

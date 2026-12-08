@@ -17,6 +17,12 @@ import {
   type Variable,
 } from '../../../../../utils/api-types';
 import { type ContractElement, type EnhancedContractElement, type InjectorContractConverted } from '../../../../../utils/api-types-custom';
+import {
+  EXECUTION_THRESHOLD_MAX,
+  EXECUTION_THRESHOLD_MIN,
+  isValidExecutionThresholdMinutes,
+  parseExecutionThresholdMinutes,
+} from '../../../../../utils/executionThreshold';
 import { splitDuration } from '../../../../../utils/Time';
 import { PermissionsContext } from '../../Context';
 import { getValidatingRule, isInjectContentType, isRequiredField, isVisibleField, normalizeSingleSelectValue } from '../utils';
@@ -56,10 +62,12 @@ type FieldValue = string | number | boolean | string[] | AttackPattern[] | objec
   type?: string;
 }[];
 
-type InjectInputForm = Omit<InjectInput, 'inject_depends_duration'> & {
+type InjectInputForm = Omit<InjectInput, 'inject_depends_duration' | 'inject_execution_threshold_minutes'> & {
   inject_depends_duration_days?: string;
   inject_depends_duration_hours?: string;
   inject_depends_duration_minutes?: string;
+  // Typed as text by the number field; empty means "use the contract default, then the platform setting".
+  inject_execution_threshold_minutes?: string | number | null;
 };
 
 interface Props {
@@ -126,6 +134,7 @@ const InjectForm = ({
       inject_depends_duration_days: duration.days,
       inject_depends_duration_hours: duration.hours,
       inject_depends_duration_minutes: duration.minutes,
+      inject_execution_threshold_minutes: defaultInject?.inject_execution_threshold_minutes ?? '',
       inject_all_teams: defaultInject?.inject_all_teams ?? false,
       inject_teams: defaultInject?.inject_teams ?? [],
       inject_injector: (defaultInject as Inject)?.inject_injector ?? (Object.keys(injectorNames).length > 0 ? Object.keys(injectorNames)[0] : ''),
@@ -193,6 +202,8 @@ const InjectForm = ({
     inject_depends_duration_days: z.string().min(1, { message: t('This field is required.') }).optional(),
     inject_depends_duration_hours: z.string().min(1, { message: t('This field is required.') }).optional(),
     inject_depends_duration_minutes: z.string().min(1, { message: t('This field is required.') }).optional(),
+    inject_execution_threshold_minutes: z.union([z.string(), z.number(), z.null()]).optional()
+      .refine(isValidExecutionThresholdMinutes, { message: t('The value must be between 1 and 1440') }),
   };
 
   const methods = useForm<InjectInputForm>({
@@ -274,6 +285,10 @@ const InjectForm = ({
       setError('inject_title', { message: t('This field is required.') });
       return;
     }
+    if (!isValidExecutionThresholdMinutes(data.inject_execution_threshold_minutes)) {
+      setError('inject_execution_threshold_minutes', { message: t('The value must be between 1 and 1440') });
+      return;
+    }
     if (injectorContractContent) {
       const inject_depends_duration = Number(data.inject_depends_duration_days) * 3600 * 24
         + Number(data.inject_depends_duration_hours) * 3600
@@ -291,6 +306,8 @@ const InjectForm = ({
         inject_secret_references: data.inject_secret_references,
         inject_documents: data.inject_documents,
         inject_depends_duration,
+        // Empty = no override: the contract default, then the platform setting, applies.
+        inject_execution_threshold_minutes: parseExecutionThresholdMinutes(data.inject_execution_threshold_minutes) ?? undefined,
         inject_depends_on: data.inject_depends_on ? data.inject_depends_on : [],
         // Preserve the activation state: the backend input defaults inject_enabled to true, so
         // omitting it would silently re-enable a disabled inject on every update.
@@ -505,6 +522,25 @@ const InjectForm = ({
               <TextFieldController name="inject_depends_duration_hours" label={t('Hours')} type="number" disabled={permissions.readOnly || disabled} />
               <TextFieldController name="inject_depends_duration_minutes" label={t('Minutes')} type="number" disabled={permissions.readOnly || disabled} />
             </div>
+          </InjectFormSection>
+        )}
+
+        {!isAtomic && (
+          <InjectFormSection
+            title={t('Execution')}
+            helper={t('Time this inject waits for its result before it ends in error, from 1 to 1440 minutes. Example: 60 for an Nmap scan of more than 100 hosts.')}
+          >
+            <TextFieldController
+              name="inject_execution_threshold_minutes"
+              label={t('Execution threshold (minutes)')}
+              type="number"
+              min={EXECUTION_THRESHOLD_MIN}
+              max={EXECUTION_THRESHOLD_MAX}
+              step={1}
+              placeholder={t('Default')}
+              helperText={t('Leave empty to use the injector contract default, then the platform setting.')}
+              disabled={isSubmitting || disabled || permissions.readOnly}
+            />
           </InjectFormSection>
         )}
 

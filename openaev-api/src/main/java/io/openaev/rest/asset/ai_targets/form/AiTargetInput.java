@@ -11,6 +11,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Null;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
@@ -59,4 +60,7 @@ public class AiTargetInput extends AssetInput {
   @JsonProperty("asset_criticality")
   @Schema(types = {"string", "null"})
   private AssetCriticality criticality;
+
+  @JsonProperty("asset_markings")
+  private Set<String> markingIds;
 }

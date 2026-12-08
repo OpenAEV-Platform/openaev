@@ -8,7 +8,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.openaev.context.TenantContext;
 import io.openaev.rest.inject.form.DirectInjectInput;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
@@ -24,7 +23,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  * tenant scope: the path tenant on the tenant route, the {@code X-Tenant-Ids} selector or the
  * caller's memberships on the non-prefixed route. Covers the direct inject execution, the
  * expectations, expectation drift and player challenges endpoints, and the scenario delete with an
- * autonomous run. Runs with the production list of isolated tables.
+ * autonomous run.
  *
  * <p>The direct inject execution also writes: the rows it creates belong to the simulation's
  * tenant, which the last group asserts on the inject row itself on all three routes, so counting
@@ -32,14 +31,13 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  */
 @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
 @DisplayName("Simulation and scenario primary key loads in the request scope, production tables")
-class ByIdRequestScopePrimaryKeyTest extends ByIdRequestScopeProductionTablesTestBase {
+class ByIdRequestScopePrimaryKeyTest extends ByIdRequestScopeEnterpriseEditionTestBase {
 
   private static final ObjectMapper MAPPER = new ObjectMapper();
 
   // -- REQUESTS --
 
   private int perform(Route route, MockHttpServletRequestBuilder request) throws Exception {
-    TenantContext.clearCurrentTenant();
     return mvc.perform(route.with(request)).andReturn().getResponse().getStatus();
   }
 
@@ -80,7 +78,6 @@ class ByIdRequestScopePrimaryKeyTest extends ByIdRequestScopeProductionTablesTes
     if (route.headerTenant() != null) {
       request.header(TENANT_IDS_HEADER, route.headerTenant());
     }
-    TenantContext.clearCurrentTenant();
     return mvc.perform(request).andReturn().getResponse().getStatus();
   }
 
@@ -280,8 +277,7 @@ class ByIdRequestScopePrimaryKeyTest extends ByIdRequestScopeProductionTablesTes
     void given_simulationOfAnotherTenantAndNoSelector_should_writeTheInjectInItsTenant()
         throws Exception {
       // Arrange: the caller is a member of the default tenant and of the member tenant, so a
-      // request naming no tenant resolves both; off the tenant route the ambient tenant is the
-      // default one, which is not the simulation's.
+      // request naming no tenant resolves both, and the simulation is in the member tenant.
       String simulationId = seedSimulation(memberTenant);
       String contractId = seedInjectorContract(memberTenant);
 
@@ -296,8 +292,7 @@ class ByIdRequestScopePrimaryKeyTest extends ByIdRequestScopeProductionTablesTes
     @Test
     @DisplayName("given a simulation of the selected tenant, the inject carries it")
     void given_simulationOfTheSelectedTenant_should_writeTheInjectInItsTenant() throws Exception {
-      // Arrange: the selector pins the simulation's tenant while the ambient tenant off the
-      // tenant route stays the default one.
+      // Arrange: the selector pins the simulation's tenant.
       String simulationId = seedSimulation(memberTenant);
       String contractId = seedInjectorContract(memberTenant);
 
@@ -312,7 +307,7 @@ class ByIdRequestScopePrimaryKeyTest extends ByIdRequestScopeProductionTablesTes
     @Test
     @DisplayName("given a simulation of the path tenant, the inject carries it")
     void given_simulationOfThePathTenant_should_writeTheInjectInItsTenant() throws Exception {
-      // Arrange: on the tenant route the ambient tenant already is the simulation's.
+      // Arrange: the path names the simulation's tenant.
       String simulationId = seedSimulation(memberTenant);
       String contractId = seedInjectorContract(memberTenant);
 
@@ -328,8 +323,8 @@ class ByIdRequestScopePrimaryKeyTest extends ByIdRequestScopeProductionTablesTes
     @DisplayName("given a threat arsenal item of another tenant, nothing is written")
     void given_contractOutsideTheSimulationTenant_should_answerNotFoundAndWriteNothing()
         throws Exception {
-      // Arrange: the simulation belongs to the member tenant and the item to the default one,
-      // which is also the ambient tenant off the tenant route; the request scope holds both.
+      // Arrange: the simulation belongs to the member tenant and the item to the default one;
+      // the request scope holds both.
       String simulationId = seedSimulation(memberTenant);
       String contractId = seedInjectorContract(DEFAULT_TENANT);
 
@@ -347,8 +342,8 @@ class ByIdRequestScopePrimaryKeyTest extends ByIdRequestScopeProductionTablesTes
     @DisplayName("given a simulation of the default tenant and no selector, the inject carries it")
     void given_defaultTenantSimulationAndNoSelector_should_writeTheInjectInTheDefaultTenant()
         throws Exception {
-      // Arrange: the member contrast of the three cases above, where the simulation's tenant and
-      // the ambient one are the same.
+      // Arrange: the contrast of the three cases above, with the simulation in the default
+      // tenant.
       String simulationId = seedSimulation(DEFAULT_TENANT);
       String contractId = seedInjectorContract(DEFAULT_TENANT);
 

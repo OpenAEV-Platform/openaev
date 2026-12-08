@@ -10,8 +10,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.database.model.Organization;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.OrganizationRepository;
@@ -24,7 +23,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -41,12 +39,12 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>On the non-prefixed route {@code X-Tenant-Ids} can name several tenants, and the lookup of the
  * tag ids then returns the tags of every tenant of the header. The links are read from {@code
  * organizations_tags} through JDBC on the test connection, which the statement inspector does not
- * rewrite. The class arms the production list.
+ * rewrite.
  */
 @Transactional
 @WithMockUser(isAdmin = true)
 @DisplayName("Organization update refuses a tag of another tenant")
-class OrganizationTagLinkTenantTest extends ProductionTablesIntegrationTest {
+class OrganizationTagLinkTenantTest extends IntegrationTest {
 
   private static final String TENANT_HEADER = "X-Tenant-Ids";
   private static final String ORGANIZATIONS_TAGS =
@@ -71,11 +69,6 @@ class OrganizationTagLinkTenantTest extends ProductionTablesIntegrationTest {
     tagInDefault = saveTag(tagRepository, Tenant.DEFAULT_TENANT_UUID);
   }
 
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
-  }
-
   @Nested
   @DisplayName("Header route naming two tenants")
   class HeaderRouteNamingTwoTenants {
@@ -87,7 +80,7 @@ class OrganizationTagLinkTenantTest extends ProductionTablesIntegrationTest {
     void given_organizationOfB_should_refuseATagOfAnotherTenant() throws Exception {
       // -- Arrange --
       String organization = saveOrganizationInB(tagInB);
-      armRequest(organization);
+      assertSeededTenants(organization);
 
       // -- Act --
       ResultActions result =
@@ -112,7 +105,7 @@ class OrganizationTagLinkTenantTest extends ProductionTablesIntegrationTest {
     void given_organizationUpdateWithNullTagList_should_refuseAndKeepTheLinks() throws Exception {
       // -- Arrange --
       String organization = saveOrganizationInB(tagInB);
-      armRequest(organization);
+      assertSeededTenants(organization);
 
       // -- Act --
       ResultActions result = putOnHeaderRoute(organization, organizationBody(null));
@@ -134,7 +127,7 @@ class OrganizationTagLinkTenantTest extends ProductionTablesIntegrationTest {
     void given_organizationOfB_should_linkTheTagOfBOnThePrefixedRoute() throws Exception {
       // -- Arrange --
       String organization = saveOrganizationInB(null);
-      armRequest(organization);
+      assertSeededTenants(organization);
 
       // -- Act --
       mvc.perform(
@@ -182,11 +175,8 @@ class OrganizationTagLinkTenantTest extends ProductionTablesIntegrationTest {
     return id;
   }
 
-  /**
-   * Each tag and the organization carry the tenant the scenario relies on, then the ambient tenant
-   * is reset to the default one the request thread of the header route carries.
-   */
-  private void armRequest(String organization) {
+  /** Each tag and the organization carry the tenant the scenario relies on. */
+  private void assertSeededTenants(String organization) {
     assertThat(column(entityManager, "SELECT tenant_id FROM tags WHERE tag_id = ?", tagInB))
         .containsExactly(tenantB);
     assertThat(column(entityManager, "SELECT tenant_id FROM tags WHERE tag_id = ?", tagInDefault))
@@ -197,7 +187,5 @@ class OrganizationTagLinkTenantTest extends ProductionTablesIntegrationTest {
                 "SELECT tenant_id FROM organizations WHERE organization_id = ?",
                 organization))
         .containsExactly(tenantB);
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 }

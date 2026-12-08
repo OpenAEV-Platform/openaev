@@ -11,10 +11,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import io.openaev.ProductionTablesIntegrationTest;
+import io.openaev.IntegrationTest;
 import io.openaev.config.cache.TenantMembershipCacheManager;
 import io.openaev.config.security.SecurityService;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
@@ -27,6 +26,7 @@ import io.openaev.database.repository.RoleRepository;
 import io.openaev.database.repository.UserRepository;
 import io.openaev.rest.user.form.login.LoginUserInput;
 import io.openaev.service.UserService;
+import io.openaev.utils.AdminSessionTestHelper;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.UserFixture;
 import io.openaev.utils.helpers.SessionTestHelper;
@@ -66,7 +66,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @WithoutTenantScope
 @DisplayName("Tenant role rights at the authentication entry points, with roles active")
-class TenantRoleRightsAtEntryPointsTest extends ProductionTablesIntegrationTest {
+class TenantRoleRightsAtEntryPointsTest extends IntegrationTest {
 
   /** What the channel list checks ({@code CHANNEL} {@code SEARCH}). */
   private static final Capability GUARD_CAPABILITY = Capability.ACCESS_CHANNELS;
@@ -80,6 +80,7 @@ class TenantRoleRightsAtEntryPointsTest extends ProductionTablesIntegrationTest 
   @Autowired private TenantIsolationTestHelper tenantHelper;
   @Autowired private TenantScopedTransaction tenantTx;
   @Autowired private UserService userService;
+  @Autowired private AdminSessionTestHelper adminSession;
   @Autowired private SecurityService securityService;
   @Autowired private UserRepository userRepository;
   @Autowired private RoleRepository roleRepository;
@@ -101,12 +102,11 @@ class TenantRoleRightsAtEntryPointsTest extends ProductionTablesIntegrationTest 
 
   @BeforeAll
   void seed() throws Exception {
-    userService.createAdminSession();
+    adminSession.open();
     try {
       tenantA = tenantHelper.createTenant("roles-entry-points-a").getId();
     } finally {
       SecurityContextHolder.clearContext();
-      TenantContext.clearCurrentTenant();
     }
     guardRoleInA = newUser("guard-role-in-a");
     otherRoleInA = newUser("other-role-in-a");
@@ -132,7 +132,6 @@ class TenantRoleRightsAtEntryPointsTest extends ProductionTablesIntegrationTest 
     userService.createUserToken(guardRoleInA, tokenOfGuardRoleInA);
     tokenOfGuardRoleInDefault = UUID.randomUUID().toString();
     userService.createUserToken(guardRoleInDefault, tokenOfGuardRoleInDefault);
-    TenantContext.clearCurrentTenant();
   }
 
   @AfterAll
@@ -155,7 +154,6 @@ class TenantRoleRightsAtEntryPointsTest extends ProductionTablesIntegrationTest 
       jdbc.update("DELETE FROM users WHERE user_id = ?", userId);
     }
     tenantHelper.deleteCommittedTenants(tenantA);
-    TenantContext.clearCurrentTenant();
   }
 
   private User newUser(String label) {

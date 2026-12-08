@@ -11,10 +11,8 @@ import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import io.openaev.config.OpenAEVConfig;
-import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.database.model.*;
-import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.executors.ExecutorService;
 import io.openaev.executors.crowdstrike.client.CrowdStrikeExecutorClient;
 import io.openaev.executors.crowdstrike.config.CrowdStrikeExecutorConfig;
@@ -27,6 +25,7 @@ import io.openaev.service.AgentService;
 import io.openaev.service.AssetGroupService;
 import io.openaev.service.EndpointService;
 import io.openaev.utils.fixtures.*;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -52,9 +51,7 @@ public class CrowdstrikeExecutorServiceTest {
 
   @Mock private CrowdStrikeExecutorClient client;
   @Mock private CrowdStrikeExecutorConfig config;
-  @Mock private LicenseCacheManager licenseCacheManager;
   @Mock private AssetGroupService assetGroupService;
-  @Mock private EnterpriseEditionService enterpriseEditionService;
   @Mock private EndpointService endpointService;
   @Mock private AgentService agentService;
   @Mock private ExecutorService executorService;
@@ -71,6 +68,7 @@ public class CrowdstrikeExecutorServiceTest {
 
   @BeforeEach
   void setUp() {
+    lenient().when(executorService.getSendDeadline()).thenReturn(Instant.now().plusSeconds(60));
     crowdstrikeAgent = CrowdstrikeDeviceFixture.createDefaultCrowdStrikeDevice();
     crowdstrikeExecutor = new Executor();
     crowdstrikeExecutor.setName(CROWDSTRIKE_EXECUTOR_NAME);
@@ -129,8 +127,6 @@ public class CrowdstrikeExecutorServiceTest {
   void test_launchBatchExecutorSubprocess_crowdstrike()
       throws JsonProcessingException, InterruptedException {
     // Init datas
-    when(licenseCacheManager.getEnterpriseEditionInfo()).thenReturn(null);
-    doNothing().when(enterpriseEditionService).throwEEExecutorService(any(), any(), any());
     when(config.getApiBatchExecutionActionPagination()).thenReturn(1);
     when(config.getWindowsScriptName()).thenReturn("MyScript");
     Command payloadCommand = PayloadFixture.createCommand("cmd", "whoami", List.of(), "whoami");
@@ -154,7 +150,7 @@ public class CrowdstrikeExecutorServiceTest {
     when(openAEVConfig.getBaseUrlForAgent()).thenReturn("http://localhost:8080");
     // Run method to test
     crowdStrikeExecutorContextService.launchBatchExecutorSubprocess(
-        inject, new HashSet<>(agents), injectStatus, "token");
+        inject, injectStatus, new HashSet<>(agents), "token");
     // Executor scheduled so we have to wait before the execution
     Thread.sleep(1000);
     // Asserts
@@ -175,8 +171,6 @@ public class CrowdstrikeExecutorServiceTest {
   void given_legacyInjectWithoutInjector_should_fallbackToContractAndExecuteAction()
       throws InterruptedException, JsonProcessingException {
     // Arrange
-    when(licenseCacheManager.getEnterpriseEditionInfo()).thenReturn(null);
-    doNothing().when(enterpriseEditionService).throwEEExecutorService(any(), any(), any());
     when(config.getApiBatchExecutionActionPagination()).thenReturn(1);
     when(config.getWindowsScriptName()).thenReturn("MyScript");
     Command payloadCommand = PayloadFixture.createCommand("cmd", "whoami", List.of(), "whoami");
@@ -200,7 +194,7 @@ public class CrowdstrikeExecutorServiceTest {
 
     // Act
     crowdStrikeExecutorContextService.launchBatchExecutorSubprocess(
-        inject, new HashSet<>(agents), injectStatus, "token");
+        inject, injectStatus, new HashSet<>(agents), "token");
     Thread.sleep(1000);
 
     // Assert
@@ -208,7 +202,7 @@ public class CrowdstrikeExecutorServiceTest {
   }
 
   @Test
-  @DisplayName("executeActions should dispatch the rest of the batch when one agent fails")
+  @DisplayName("dispatchCleanup should dispatch the rest of the batch when one agent fails")
   void given_failureOnOneAgent_should_stillDispatchTheFollowingAgents() {
     // Arrange: one batch of 3 actions, the second agent fails
     crowdStrikeExecutorContextService.setScheduler(immediateScheduler());
@@ -227,7 +221,7 @@ public class CrowdstrikeExecutorServiceTest {
         .executeAction(eq("agent-2"), any(), any());
 
     // Act
-    assertDoesNotThrow(() -> crowdStrikeExecutorContextService.executeActions(actions));
+    assertDoesNotThrow(() -> crowdStrikeExecutorContextService.dispatchCleanup(actions));
 
     // Assert: agent 3 is still dispatched after the failure on agent 2
     for (int i = 1; i <= 3; i++) {

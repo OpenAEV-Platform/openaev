@@ -5,12 +5,10 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.IntegrationTest;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Executor;
-import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.ExecutorRepository;
 import io.openaev.executors.crowdstrike.client.CrowdStrikeExecutorClient;
 import io.openaev.executors.crowdstrike.config.CrowdStrikeExecutorConfig;
@@ -33,7 +31,7 @@ import io.openaev.executors.tanium.service.TaniumExecutorService;
 import io.openaev.service.AgentService;
 import io.openaev.service.AssetGroupService;
 import io.openaev.service.EndpointService;
-import io.openaev.service.UserService;
+import io.openaev.utils.AdminSessionTestHelper;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.CrowdstrikeDeviceFixture;
 import io.openaev.utils.fixtures.ExecutorFixture;
@@ -45,7 +43,6 @@ import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -57,9 +54,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 
 /**
  * An EDR executor of a non-default tenant writes the endpoints, agents, asset groups and source
- * tags it syncs in its own tenant, with no ambient tenant on the scheduler thread. Each creator
- * names the executor's tenant, so the default-tenant fallback of {@link TenantContext} plays no
- * part.
+ * tags it syncs in its own tenant, on the scheduler thread. Each creator names the executor's
+ * tenant.
  *
  * <p>NOT {@code @Transactional}: each run opens its own transaction through {@link
  * TenantScopedTransaction}, as on the scheduler thread, and the rows are read back by raw JDBC,
@@ -68,50 +64,39 @@ import org.springframework.security.core.context.SecurityContextHolder;
 @WithoutTenantScope
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @DisplayName("Executor integrations write the rows they sync in the executor's tenant")
-class ExecutorSyncWriteTenantTest extends ProductionTablesIntegrationTest {
+class ExecutorSyncWriteTenantTest extends IntegrationTest {
 
   @Autowired private TenantIsolationTestHelper tenantHelper;
   @Autowired private TenantScopedTransaction tenantTx;
-  @Autowired private UserService userService;
+  @Autowired private AdminSessionTestHelper adminSession;
   @Autowired private ExecutorFixture executorFixture;
   @Autowired private ExecutorRepository executorRepository;
   @Autowired private EndpointService endpointService;
   @Autowired private AgentService agentService;
   @Autowired private AssetGroupService assetGroupService;
+  @Autowired private ExecutorService executorService;
   @Autowired private JdbcTemplate jdbc;
 
   private String tenantB;
 
   @BeforeAll
   void createTenant() throws Exception {
-    userService.createAdminSession();
+    adminSession.open();
     try {
       tenantB = tenantHelper.createTenant("executor-sync-b").getId();
     } finally {
       SecurityContextHolder.clearContext();
-      TenantContext.clearCurrentTenant();
     }
   }
 
   @AfterAll
   void deleteTenant() {
     tenantHelper.deleteCommittedTenants(tenantB);
-    TenantContext.clearCurrentTenant();
-  }
-
-  @BeforeEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   private Executor saveInTenantB(Executor executor) {
     executor.setTenantId(tenantB);
     return tenantTx.execute(TxCtx.forTenant(tenantB), () -> executorRepository.save(executor));
-  }
-
-  private void assertNoAmbientTenant() {
-    assertThat(TenantContext.hasCurrentTenant()).isFalse();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
   }
 
   private List<String> agentTenants(Executor executor) {
@@ -201,7 +186,14 @@ class ExecutorSyncWriteTenantTest extends ProductionTablesIntegrationTest {
     CrowdStrikeExecutorConfig config = mock(CrowdStrikeExecutorConfig.class);
     when(config.getHostGroup()).thenReturn(hostGroupId);
     return new CrowdStrikeExecutorService(
-        executor, client, config, endpointService, agentService, assetGroupService, tenantTx);
+        executor,
+        client,
+        config,
+        endpointService,
+        agentService,
+        assetGroupService,
+        tenantTx,
+        executorService);
   }
 
   @Nested
@@ -214,14 +206,12 @@ class ExecutorSyncWriteTenantTest extends ProductionTablesIntegrationTest {
       // Arrange
       Executor executor = saveInTenantB(executorFixture.createCrowdstrikeExecutor());
       CrowdStrikeExecutorService service = crowdStrikeSync(executor, crowdStrikeDevice());
-      assertNoAmbientTenant();
 
       // Act
       service.run();
 
       // Assert
       assertEveryRowInTenantB(executor);
-      assertNoAmbientTenant();
     }
 
     @Test
@@ -240,18 +230,16 @@ class ExecutorSyncWriteTenantTest extends ProductionTablesIntegrationTest {
               agentService,
               executor,
               tenantTx);
-      assertNoAmbientTenant();
 
       // Act
       garbageCollector.run();
 
       // Assert
       ArgumentCaptor<List<CrowdStrikeAction>> actions = ArgumentCaptor.forClass(List.class);
-      verify(contextService).executeActions(actions.capture());
+      verify(contextService).dispatchCleanup(actions.capture());
       assertThat(actions.getValue())
           .extracting(CrowdStrikeAction::getAgentExternalReference)
           .containsExactly(device.getDevice_id());
-      assertNoAmbientTenant();
     }
   }
 
@@ -274,8 +262,13 @@ class ExecutorSyncWriteTenantTest extends ProductionTablesIntegrationTest {
       when(client.agents()).thenReturn(Set.of(agent));
       SentinelOneExecutorService service =
           new SentinelOneExecutorService(
-              executor, client, endpointService, agentService, assetGroupService, tenantTx);
-      assertNoAmbientTenant();
+              executor,
+              client,
+              endpointService,
+              agentService,
+              assetGroupService,
+              tenantTx,
+              executorService);
 
       // Act
       service.run();
@@ -289,7 +282,6 @@ class ExecutorSyncWriteTenantTest extends ProductionTablesIntegrationTest {
                   agent.getAccountId(), agent.getSiteId(), agent.getGroupId()))
           .containsExactly(tenantB);
       assertThat(sourceTagTenants(executor)).containsExactly(tenantB);
-      assertNoAmbientTenant();
     }
   }
 
@@ -318,15 +310,20 @@ class ExecutorSyncWriteTenantTest extends ProductionTablesIntegrationTest {
       when(config.getComputerGroupId()).thenReturn(computerGroupId);
       TaniumExecutorService service =
           new TaniumExecutorService(
-              executor, client, config, endpointService, agentService, assetGroupService, tenantTx);
-      assertNoAmbientTenant();
+              executor,
+              client,
+              config,
+              endpointService,
+              agentService,
+              assetGroupService,
+              tenantTx,
+              executorService);
 
       // Act
       service.run();
 
       // Assert
       assertEveryRowInTenantB(executor);
-      assertNoAmbientTenant();
     }
   }
 }

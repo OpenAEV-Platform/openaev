@@ -1,4 +1,5 @@
 import { Button, CardBanner } from '@filigran/design-system';
+import { useTheme } from '@mui/material/styles';
 import { type FunctionComponent, type MouseEvent, useState } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -27,6 +28,7 @@ interface Props {
 }
 
 const ScenarioCard: FunctionComponent<Props> = ({ scenario, newerVersion, catalogState, onDelete }) => {
+  const theme = useTheme();
   const { t, nsd, fsd } = useFormatter();
   const navigate = useNavigate();
   const allDomains: Domain[] = useHelper((helper: DomainHelper) => helper.getDomains());
@@ -49,14 +51,16 @@ const ScenarioCard: FunctionComponent<Props> = ({ scenario, newerVersion, catalo
   };
   const updatable = canUpdate && !!newerVersion && newerVersion !== installedVersion;
   const revoked = !!catalogState?.scenario_catalog_state_revoked;
-  const banner = updatable && (
+  const banner = (revoked || updatable) && (
     <CardBanner
       severity={revoked ? 'error' : 'info'}
       icon={revoked ? 'ban' : undefined}
-      action={{
-        label: t('Update'),
-        onClick: openUpdate,
-      }}
+      action={updatable
+        ? {
+            label: t('Update'),
+            onClick: openUpdate,
+          }
+        : undefined}
     >
       {revoked ? t('Version revoked') : t('Update available')}
     </CardBanner>
@@ -100,7 +104,7 @@ const ScenarioCard: FunctionComponent<Props> = ({ scenario, newerVersion, catalo
           <div style={{
             display: 'flex',
             alignItems: 'center',
-            gap: 4,
+            gap: theme.spacing(0.5),
           }}
           >
             {catalog && canLaunch && (

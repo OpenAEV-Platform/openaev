@@ -21,6 +21,7 @@ implemented.
 | [Elasticsearch 9 and engine auto-detection](#elasticsearch-9)  | -             | \[MigrationVersion\]        |
 | [Windows agent token encrypted with DPAPI](#windows-agent-token-dpapi) | -             | \[MigrationVersion\]        |
 | [AI target API token moved to credentials](#ai-target-token-credential) | -             | \[MigrationVersion\]        |
+| [Tenant of the non-prefixed API routes](#non-prefixed-route-tenant) | -             | \[MigrationVersion\]        |
 | [Windows agent config file permissions](#windows-agent-config-permissions) | -             | 3.261016.0 |
 
 ## OpenAEV 2.2.0
@@ -160,6 +161,18 @@ credential. The upgrade deletes the tokens already saved on AI targets, so each 
 a new one.
 
 For more details, see [this migration guide](breaking-changes/MigrationVersion-ai-target-token-credential.md)
+
+<a id="non-prefixed-route-tenant"></a>
+
+#### Tenant of the non-prefixed API routes
+
+Starting with **OpenAEV \[MigrationVersion\]**, endpoints called on the non-prefixed API routes (`/api/...`) read the
+tenants of the request scope: the tenant named in the `X-Tenant-Ids` header, or every tenant of the caller without the
+header. Finding reads, session endpoints, the profile organization, the import mapper dry run, bulk operations, the
+expectation polls of the collectors, the endpoint read and update and the agent installer are concerned. The
+tenant-prefixed routes, which the web interface uses, are unchanged.
+
+For more details, see [this migration guide](breaking-changes/MigrationVersion-non-prefixed-route-tenant.md)
 
 ## OpenAEV 3.261016.0
 

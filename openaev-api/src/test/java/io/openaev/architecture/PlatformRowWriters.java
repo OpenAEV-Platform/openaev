@@ -190,7 +190,7 @@ final class PlatformRowWriters {
               "updates the role looked up by (id, tenantId) through findByIdAndTenant: a tenant row"),
           new TenantRowWriter(
               io.openaev.service.TenantRoleService.class,
-              "delete",
+              "deleteInternal",
               List.of(String.class, String.class),
               "deletes the role looked up by id among the tenant it names: a tenant row"),
           new TenantRowWriter(
@@ -339,7 +339,7 @@ final class PlatformRowWriters {
           new TenantRowWriter(
               io.openaev.service.TenantGroupService.class,
               "grantMissingMarkings",
-              List.of(Group.class, List.class),
+              List.of(Group.class, java.util.Collection.class),
               "saves the group it is given, already a tenant row: the caller holds it"),
           new TenantRowWriter(
               io.openaev.service.TenantGroupService.class,

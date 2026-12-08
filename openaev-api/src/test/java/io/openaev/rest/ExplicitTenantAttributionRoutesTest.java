@@ -8,13 +8,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
-import io.openaev.ProductionTablesIntegrationTest;
-import io.openaev.context.TenantContext;
-import io.openaev.database.model.Tenant;
+import io.openaev.IntegrationTest;
 import io.openaev.rest.mapper.form.ImportMapperAddInput;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -26,14 +23,13 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * The tenant of a created import mapper, mitigation or cwe is the one the request selects through
  * the {@code X-Tenant-Ids} header, or the caller's only tenant when it sends no selector (the
- * tenant path is covered by each table's isolation test). The thread-local is cleared and its
- * fallback asserted before every request: a creator that left the tenant to it is refused or files
- * the row under the default tenant, and either fails here.
+ * tenant path is covered by each table's isolation test). A creator that files the row under the
+ * default tenant fails here.
  */
 @Transactional
 @WithMockUser(isAdmin = true)
 @DisplayName("A create is attributed to the tenant the request selects, on every route")
-class ExplicitTenantAttributionRoutesTest extends ProductionTablesIntegrationTest {
+class ExplicitTenantAttributionRoutesTest extends IntegrationTest {
 
   private static final String TENANT_HEADER = "X-Tenant-Ids";
   private static final String MAPPERS = "/api/mappers";
@@ -43,17 +39,6 @@ class ExplicitTenantAttributionRoutesTest extends ProductionTablesIntegrationTes
 
   @Autowired private MockMvc mvc;
   @Autowired private TenantIsolationTestHelper tenantHelper;
-
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-  }
-
-  private void dropAmbientTenant() {
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.hasCurrentTenant()).isFalse();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
-  }
 
   private String perform(String uri, String selectedTenant, String body, String... pathArgs)
       throws Exception {
@@ -129,7 +114,6 @@ class ExplicitTenantAttributionRoutesTest extends ProductionTablesIntegrationTes
     private void twoTenants() throws Exception {
       tenantHelper.createTenantWithCurrentUser("attr-route-a");
       tenantB = tenantHelper.createTenantWithCurrentUser("attr-route-b").getId();
-      dropAmbientTenant();
     }
 
     @Test
@@ -181,7 +165,6 @@ class ExplicitTenantAttributionRoutesTest extends ProductionTablesIntegrationTes
 
     private void oneTenant() throws Exception {
       onlyTenant = tenantHelper.createTenantWithCurrentUser("attr-route-only").getId();
-      dropAmbientTenant();
     }
 
     @Test

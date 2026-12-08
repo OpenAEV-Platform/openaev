@@ -29,7 +29,8 @@ public final class WriteAttrDetectorRecorder {
    * relation} come from the trigger and are always exact. {@code entryFrame} is the outermost
    * production frame on the stack (the waiver key, null when the write is test-driven with no
    * production frame); {@code innermostCaller} is the nearest frame that emitted the statement,
-   * kept for triage, best effort for a lazily flushed insert.
+   * kept for triage, best effort for a lazily flushed insert. {@code thread} names the thread that
+   * ran the statement (a test, request, scheduler or consumer thread).
    */
   public record Violation(
       String table,
@@ -37,7 +38,8 @@ public final class WriteAttrDetectorRecorder {
       String scope,
       WriteAttrSignature.Relation relation,
       String entryFrame,
-      String innermostCaller) {}
+      String innermostCaller,
+      String thread) {}
 
   private static final List<Violation> VIOLATIONS = new CopyOnWriteArrayList<>();
   private static volatile boolean recording = false;
@@ -100,6 +102,15 @@ public final class WriteAttrDetectorRecorder {
    */
   static void recordInstrumentationFailure(String detail) {
     INSTRUMENTATION_FAILURES.add(detail);
+  }
+
+  /**
+   * Drops the instrumentation failures that match {@code deliberate}. For the detector's own tests
+   * that force a failure and assert on it: once they have, it must neither fail the test through
+   * the gate nor count in the shard report.
+   */
+  static void discardInstrumentationFailures(Predicate<String> deliberate) {
+    INSTRUMENTATION_FAILURES.removeIf(deliberate);
   }
 
   public static List<String> instrumentationFailures() {

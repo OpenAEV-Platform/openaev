@@ -36,11 +36,11 @@ const AttackPatternPopover = ({ attackPattern, killChainPhasesMap, onUpdate, onD
       attack_pattern_kill_chain_phases: data.attack_pattern_kill_chain_phases.map(item => item.id),
     };
     return dispatch(updateAttackPattern(attackPattern.attack_pattern_id, inputValues)).then((result) => {
-      if (onUpdate) {
+      if (result.result && onUpdate) {
         const attackPatternUpdated = result.entities.attackpatterns[result.result];
         onUpdate(attackPatternUpdated);
       }
-      handleCloseEdit();
+      return (result.result ? handleCloseEdit() : result);
     });
   };
 

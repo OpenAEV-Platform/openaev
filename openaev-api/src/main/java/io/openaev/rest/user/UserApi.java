@@ -103,8 +103,8 @@ public class UserApi extends RestBehavior {
                   null);
             });
 
-        // The response describes the user in the ambient tenant, as changePasswordReset does.
-        return permissionService.withRolesInAmbientTenant(
+        // The response describes the user in the default tenant, as changePasswordReset does.
+        return permissionService.describedInDefaultTenant(
             userService.hydrateInMembershipScope(user));
       }
     }
@@ -161,9 +161,9 @@ public class UserApi extends RestBehavior {
       @Valid @RequestBody ChangePasswordInput input)
       throws InputValidationException {
     User user = userService.resetPassword(token, input);
-    // The load above reads no role of a tenant: the response describes the user in the ambient
+    // The load above reads no role of a tenant: the response describes the user in the default
     // tenant, as the login response does
-    return permissionService.withRolesInAmbientTenant(user);
+    return permissionService.describedInDefaultTenant(user);
   }
 
   @Operation(

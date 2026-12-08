@@ -10,7 +10,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.openaev.IntegrationTest;
 import io.openaev.api.asset.dto.AssetBulkUpdateInput;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.AssetCategory;
 import io.openaev.database.model.AssetCriticality;
 import io.openaev.database.model.AssetSubCategory;
@@ -18,6 +17,7 @@ import io.openaev.database.model.Capability;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Filters;
 import io.openaev.database.model.Tag;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.EndpointRepository;
 import io.openaev.utils.fixtures.EndpointFixture;
 import io.openaev.utils.fixtures.PaginationFixture;
@@ -62,7 +62,7 @@ class AssetBulkUpdateApiTest extends IntegrationTest {
   void setUp() {
     endpointComposer.reset();
     tagComposer.reset();
-    tenantId = TenantContext.getCurrentTenant();
+    tenantId = Tenant.DEFAULT_TENANT_UUID;
     String userId = testUserHolder.get().getId();
     tenantRepository.addUserToTenant(userId, tenantId);
     tenantMembershipCacheManager.evict(userId, tenantId);
@@ -124,6 +124,48 @@ class AssetBulkUpdateApiTest extends IntegrationTest {
     Endpoint untouched = reload(other).get(0);
     assertEquals(AssetCategory.HOST, untouched.getCategory());
     assertEquals(AssetSubCategory.SERVER, untouched.getSubcategory());
+  }
+
+  @Test
+  @DisplayName("given only asset_internet_facing, should set then reset the flag on every asset")
+  void given_onlyInternetFacing_should_setFlagOnEveryAsset() throws Exception {
+    AssetBulkUpdateInput input = new AssetBulkUpdateInput();
+    input.setAssetIdsToProcess(List.of(first.getId(), second.getId(), other.getId()));
+    input.setInternetFacing(true);
+
+    bulkUpdate(input).andExpect(status().is2xxSuccessful());
+
+    for (Endpoint updated : reload(first, second, other)) {
+      assertEquals(Boolean.TRUE, updated.getInternetFacing());
+      // only the flag was given: the classification is left as it was
+      assertEquals(AssetCategory.HOST, updated.getCategory());
+      assertEquals(AssetSubCategory.SERVER, updated.getSubcategory());
+    }
+
+    input.setInternetFacing(false);
+    bulkUpdate(input).andExpect(status().is2xxSuccessful());
+
+    for (Endpoint updated : reload(first, second, other)) {
+      assertEquals(Boolean.FALSE, updated.getInternetFacing());
+    }
+  }
+
+  @Test
+  @DisplayName("given no asset_internet_facing, should leave the flag unchanged")
+  void given_noInternetFacing_should_leaveFlagUnchanged() throws Exception {
+    AssetBulkUpdateInput setFlag = new AssetBulkUpdateInput();
+    setFlag.setAssetIdsToProcess(List.of(first.getId()));
+    setFlag.setInternetFacing(true);
+    bulkUpdate(setFlag).andExpect(status().is2xxSuccessful());
+
+    AssetBulkUpdateInput input = new AssetBulkUpdateInput();
+    input.setAssetIdsToProcess(List.of(first.getId(), second.getId()));
+    input.setCriticality(AssetCriticality.LOW);
+    bulkUpdate(input).andExpect(status().is2xxSuccessful());
+
+    List<Endpoint> updated = reload(first, second);
+    assertEquals(Boolean.TRUE, updated.get(0).getInternetFacing());
+    assertNull(updated.get(1).getInternetFacing());
   }
 
   @Test

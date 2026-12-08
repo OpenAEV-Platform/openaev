@@ -22,10 +22,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.ConnectorInstanceConfigurationRepository;
 import io.openaev.database.repository.ConnectorInstanceLogRepository;
 import io.openaev.database.repository.ConnectorInstanceRepository;
@@ -63,7 +63,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -71,7 +70,6 @@ import org.springframework.transaction.annotation.Transactional;
 @TestInstance(PER_CLASS)
 @Transactional
 @WithMockUser(isAdmin = true)
-@TestPropertySource(properties = "openaev.tenant.active-tables=connector_instances")
 @DisplayName("Connector Instance API Integration Tests")
 public class ConnectorInstanceApiTest extends IntegrationTest {
 
@@ -647,7 +645,7 @@ public class ConnectorInstanceApiTest extends IntegrationTest {
       executor.setType(catalogConnector.getSlug());
       executor.setCreatedAt(Instant.now());
       executor.setUpdatedAt(STOPPED_PINGING);
-      executor.setTenantId(TenantContext.getCurrentTenant());
+      executor.setTenantId(Tenant.DEFAULT_TENANT_UUID);
       executorComposer.forExecutor(executor).persist();
 
       ConnectorInstanceConfiguration executorIdConfig =
@@ -713,7 +711,7 @@ public class ConnectorInstanceApiTest extends IntegrationTest {
       assertFalse(connectorInstanceRepository.findById(connectorInstance.getId()).isPresent());
       assertFalse(
           injectorRepository
-              .findByIdAndTenantId(injector.getId(), TenantContext.getCurrentTenant())
+              .findByIdAndTenantId(injector.getId(), Tenant.DEFAULT_TENANT_UUID)
               .isPresent());
     }
 
@@ -1340,11 +1338,8 @@ public class ConnectorInstanceApiTest extends IntegrationTest {
         .containsExactlyInAnyOrderElementsOf(List.of("log 3"));
   }
 
-  // The test classpath's application.properties ships an empty
-  // openaev.tenant.active-tables, so IntegrationTest-based API tests never exercise the v2
-  // inspector's rewrite by default. Activate connector_instances explicitly here so the
-  // Tenant Isolation nested tests' cross-tenant assertions actually go through
-  // TenantStatementInspector instead of silently passing on an unscoped read.
+  // connector_instances is gated like every tenant table, so the cross-tenant assertions below
+  // go through TenantStatementInspector.
   @Nested
   @DisplayName("Tenant Isolation")
   @WithMockUser
@@ -1362,7 +1357,6 @@ public class ConnectorInstanceApiTest extends IntegrationTest {
           tenantIsolationHelper.createTenantWithCapabilities(
               "Tenant Y", Set.of(Capability.ACCESS_TENANT_SETTINGS));
 
-      tenantIsolationHelper.switchToTenant(tenantX.getId(), entityManager);
       CatalogConnector catalogConnector = getCatalogConnector();
       ConnectorInstancePersisted connectorInstance =
           getConnectorInstance(tenantX.getId(), catalogConnector, new HashSet<>());
@@ -1391,7 +1385,6 @@ public class ConnectorInstanceApiTest extends IntegrationTest {
               "Tenant X",
               Set.of(Capability.ACCESS_TENANT_SETTINGS, Capability.MANAGE_TENANT_SETTINGS));
 
-      tenantIsolationHelper.switchToTenant(tenantX.getId(), entityManager);
       CatalogConnector catalogConnector = getCatalogConnector();
       ConnectorInstancePersisted connectorInstance =
           getConnectorInstance(tenantX.getId(), catalogConnector, new HashSet<>());
@@ -1431,7 +1424,6 @@ public class ConnectorInstanceApiTest extends IntegrationTest {
           tenantIsolationHelper.createTenantWithCapabilities(
               "Tenant Y", Set.of(Capability.ACCESS_TENANT_SETTINGS));
 
-      tenantIsolationHelper.switchToTenant(tenantX.getId(), entityManager);
       CatalogConnector catalogConnector = getCatalogConnector();
       ConnectorInstancePersisted connectorInstance =
           getConnectorInstance(tenantX.getId(), catalogConnector, new HashSet<>());

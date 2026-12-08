@@ -61,7 +61,7 @@ services:
   # Development Elasticsearch (persistent storage)
   openaev-dev-elasticsearch:
     container_name: openaev-dev-elasticsearch
-    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.1
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.6.0
     volumes:
       - esdata:/usr/share/elasticsearch/data
       - essnapshots:/usr/share/elasticsearch/snapshots
@@ -136,7 +136,7 @@ services:
   openaev-dev-opensearch:
     profiles: ["opensearch"]
     container_name: openaev-dev-opensearch
-    image: opensearchproject/opensearch:3.10.0
+    image: opensearchproject/opensearch:3.10.1
     volumes:
       - osdata:/usr/share/opensearch/data
       - ossnapshots:/usr/share/opensearch/snapshots
@@ -164,7 +164,7 @@ services:
   # Test Elasticsearch (ephemeral - no volume for clean test runs)
   openaev-test-elasticsearch:
     container_name: openaev-test-elasticsearch
-    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.1
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.6.0
     environment:
       - discovery.type=single-node
       - xpack.ml.enabled=false
@@ -249,7 +249,7 @@ services:
   # Kibana - Elasticsearch UI for development
   openaev-dev-kibana:
     container_name: openaev-dev-kibana
-    image: docker.elastic.co/kibana/kibana:9.5.7
+    image: docker.elastic.co/kibana/kibana:9.6.0
     environment:
       - ELASTICSEARCH_HOSTS=http://openaev-dev-elasticsearch:9200
     restart: unless-stopped
@@ -261,7 +261,7 @@ services:
   # Kibana - Elasticsearch UI for testing
   openaev-test-kibana:
     container_name: openaev-test-kibana
-    image: docker.elastic.co/kibana/kibana:9.5.7
+    image: docker.elastic.co/kibana/kibana:9.6.0
     environment:
       - ELASTICSEARCH_HOSTS=http://openaev-test-elasticsearch:9200
     restart: unless-stopped

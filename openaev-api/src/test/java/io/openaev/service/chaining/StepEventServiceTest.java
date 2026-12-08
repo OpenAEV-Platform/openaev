@@ -3,14 +3,12 @@ package io.openaev.service.chaining;
 import static io.openaev.database.model.Tenant.DEFAULT_TENANT_UUID;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 import io.openaev.api.chaining.ActionStep;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Step;
@@ -25,8 +23,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -66,13 +62,6 @@ class StepEventServiceTest {
     // step lookup explicitly empty so the primitive's Runnable takes the (harmless) not-found
     // branch.
     lenient().when(stepRepository.findForUpdateById(any())).thenReturn(Optional.empty());
-  }
-
-  @AfterEach
-  void clearTenantScope() {
-    // Belt and suspenders: the consumer clears TenantContext in a finally, but the tests share the
-    // JUnit thread, so guarantee no scope leaks between them.
-    TenantContext.clearCurrentTenant();
   }
 
   // -- RUN --
@@ -616,13 +605,8 @@ class StepEventServiceTest {
   @Nested
   class TenantPropagation {
 
-    // The chaining worker carries no tenant; the fix restores it from the event on BOTH mechanisms:
-    // the MT v2 primitive (GUC, tenant-active writes) and the v1 TenantContext (@Filter reads).
-    // These
-    // pin the propagation: the consumer MUST open the scope under the event's tenant (and the
-    // default
-    // when absent), and must clear TenantContext after, so a regression that drops either is
-    // caught.
+    // The chaining worker carries no tenant: the consumer opens the transaction scope under the
+    // event's tenant (the default one when absent).
 
     @Test
     void handleReadyStepEvent_opensTheScopeUnderTheEventTenant() {
@@ -632,31 +616,6 @@ class StepEventServiceTest {
       stepEventService.handleReadyStepEvent(event);
 
       verify(tenantTx).execute(eq(TxCtx.forTenant("tenant-B")), any(Runnable.class));
-    }
-
-    @Test
-    void handleReadyStepEvent_scopesV1TenantContextDuringWork_andClearsAfter() {
-      StepEvent event =
-          StepEvent.builder().stepId(UUID.randomUUID().toString()).tenantId("tenant-B").build();
-      // Capture the v1 @Filter scope (TenantContext) visible while the primitive's work runs: the
-      // v1
-      // entities the run reads (injector contract, endpoints, assets) resolve through it, not the
-      // GUC.
-      AtomicReference<String> seenDuringWork = new AtomicReference<>();
-      doAnswer(
-              invocation -> {
-                seenDuringWork.set(TenantContext.getCurrentTenant());
-                Runnable work = invocation.getArgument(1);
-                work.run();
-                return null;
-              })
-          .when(tenantTx)
-          .execute(any(TxCtx.class), any(Runnable.class));
-
-      stepEventService.handleReadyStepEvent(event);
-
-      assertEquals("tenant-B", seenDuringWork.get());
-      assertFalse(TenantContext.hasCurrentTenant(), "TenantContext must not leak past the event");
     }
 
     @Test

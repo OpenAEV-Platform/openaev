@@ -351,11 +351,11 @@ public class AttackPathExecutionIngestionService {
 
   /**
    * Records a run's attack-path rows. As a background writer of a tenant-active table it goes
-   * through the tenant primitive, never {@code @Transactional} (activate-tenant-table skill, Phase
-   * 5b): {@code executeNew} opens its own tenant-scoped REQUIRES_NEW transaction, so the write
-   * carries the inject's tenant and commits independently of the run — an attack-path failure can
-   * never roll the real inject execution back, and the resolution runs under the inject's scope.
-   * The caller recovers around this boundary (a try/catch in InjectExecutionStep), never inside it.
+   * through the tenant primitive, never {@code @Transactional} (tenant isolation guide): {@code
+   * executeNew} opens its own tenant-scoped REQUIRES_NEW transaction, so the write carries the
+   * inject's tenant and commits independently of the run — an attack-path failure can never roll
+   * the real inject execution back, and the resolution runs under the inject's scope. The caller
+   * recovers around this boundary (a try/catch in InjectExecutionStep), never inside it.
    */
   public void onRun(Inject inject, Step step, String command) {
     if (inject.getExercise() == null) {

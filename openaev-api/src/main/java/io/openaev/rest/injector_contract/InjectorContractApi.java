@@ -208,7 +208,7 @@ public class InjectorContractApi extends RestBehavior {
   @Transactional
   @AccessControl(actionPerformed = Action.CREATE, resourceType = ResourceType.INJECTOR_CONTRACT)
   public InjectorContract createInjectorContract(
-      @RequireTenantSelector TxCtx ctx, @Valid @RequestBody InjectorContractAddInput input) {
+      TxCtx ctx, @Valid @RequestBody InjectorContractAddInput input) {
     writeScopeResolver.tenantForWrite(ctx, null);
     return hydrated(injectorContractService.createNewInjectorContract(input));
   }

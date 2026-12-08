@@ -25,10 +25,10 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.openaev.ProductionTablesIntegrationTest;
+import io.openaev.IntegrationTest;
 import io.openaev.api.users.dto.UserInput;
 import io.openaev.config.DefaultOpenAEVPrincipal;
-import io.openaev.context.TenantContext;
+import io.openaev.config.ExpectsEmptyScopeReads;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.audit.ModelBaseListener;
 import io.openaev.database.model.Tenant;
@@ -122,7 +122,7 @@ import reactor.core.Disposable;
 @RecordApplicationEvents
 @WithMockUser(isAdmin = true)
 @DisplayName("A user event carries the links of the consumer's tenant")
-public class UserStreamEventConsumerTenantTest extends ProductionTablesIntegrationTest {
+public class UserStreamEventConsumerTenantTest extends IntegrationTest {
 
   private static final String TENANT_HEADER = "X-Tenant-Ids";
   private static final String PLATFORM_USER_URI = "/api/platform-users";
@@ -142,6 +142,7 @@ public class UserStreamEventConsumerTenantTest extends ProductionTablesIntegrati
   @Autowired private UserRepository userRepository;
   @Autowired private PlatformTransactionManager transactionManager;
   @Autowired private AttackPathAccessControl attackPathAccessControl;
+  @Autowired private PermissionService permissionService;
   @MockitoBean private EnterpriseEditionService enterpriseEditionService;
 
   private JdbcTemplate jdbc;
@@ -250,7 +251,6 @@ public class UserStreamEventConsumerTenantTest extends ProductionTablesIntegrati
     insertGrant(groupB, simulationB, "OBSERVER");
     insertGrant(groupPlatform, simulationB, "OBSERVER");
 
-    TenantContext.clearCurrentTenant();
     stream =
         new StreamService(
             permissionsGrantingEverything(),
@@ -297,7 +297,6 @@ public class UserStreamEventConsumerTenantTest extends ProductionTablesIntegrati
     cleanupStep(
         "dispose the subscriptions", () -> consumers.forEach(c -> c.subscription().dispose()));
     cleanupStep("restore the stream logger", this::restoreStreamLogger);
-    cleanupStep("clear the tenant", TenantContext::clearCurrentTenant);
     if (jdbc == null) {
       return;
     }
@@ -539,9 +538,14 @@ public class UserStreamEventConsumerTenantTest extends ProductionTablesIntegrati
     grants.add(id);
   }
 
-  private static PermissionService permissionsGrantingEverything() {
+  /** Grants every check, and reads the consumer's rights in its tenant as the real service does. */
+  private PermissionService permissionsGrantingEverything() {
     PermissionService permissions = mock(PermissionService.class);
     when(permissions.hasPermissionInTenant(any(), any(), any(), any(), any())).thenReturn(true);
+    when(permissions.rightsIn(any(), any()))
+        .thenAnswer(
+            invocation ->
+                permissionService.rightsIn(invocation.getArgument(0), invocation.getArgument(1)));
     return permissions;
   }
 
@@ -557,9 +561,8 @@ public class UserStreamEventConsumerTenantTest extends ProductionTablesIntegrati
       Disposable subscription) {}
 
   /**
-   * Subscribes the way a client does: the tenant and the principal are the ones of the subscribing
-   * thread. The default tenant is the fallback of a thread with no tenant, as for {@code
-   * /api/stream}.
+   * Subscribes the way a client does: the principal is the one of the subscribing thread, the
+   * tenant the one the stream API names, the default tenant for {@code /api/stream}.
    */
   private Consumer subscribe(String name, String tenantId, User user) {
     List<JsonNode> received = new CopyOnWriteArrayList<>();
@@ -571,14 +574,10 @@ public class UserStreamEventConsumerTenantTest extends ProductionTablesIntegrati
                 new DefaultOpenAEVPrincipal(user.getId(), List.of(), false, "en"),
                 null,
                 List.of()));
-    TenantContext.clearCurrentTenant();
-    if (!Tenant.DEFAULT_TENANT_UUID.equals(tenantId)) {
-      TenantContext.setCurrentTenant(tenantId);
-    }
     try {
       Disposable subscription =
           stream
-              .makeDataFlux(name + "-" + UUID.randomUUID())
+              .makeDataFlux(name + "-" + UUID.randomUUID(), tenantId)
               .subscribe(
                   sent -> {
                     @SuppressWarnings("unchecked")
@@ -594,7 +593,6 @@ public class UserStreamEventConsumerTenantTest extends ProductionTablesIntegrati
       return consumer;
     } finally {
       SecurityContextHolder.getContext().setAuthentication(previous);
-      TenantContext.clearCurrentTenant();
     }
   }
 
@@ -622,10 +620,6 @@ public class UserStreamEventConsumerTenantTest extends ProductionTablesIntegrati
 
   /** Runs the write, then streams the events it published about the user to every consumer. */
   private List<BaseEvent> writeAndStream(String userId, Write write) throws Exception {
-    TenantContext.clearCurrentTenant();
-    assertFalse(
-        TenantContext.hasCurrentTenant(),
-        "The write starts with no ambient tenant, as a request does in production");
     long publishedBefore = applicationEvents.stream(BaseEvent.class).count();
     write.run();
     List<BaseEvent> events =
@@ -638,7 +632,6 @@ public class UserStreamEventConsumerTenantTest extends ProductionTablesIntegrati
     List<JsonNode> payloadsBefore = events.stream().map(BaseEvent::getInstanceData).toList();
     events.forEach(
         event -> {
-          TenantContext.clearCurrentTenant();
           stream.listenDatabaseUpdate(event);
         });
     soft(
@@ -1344,7 +1337,6 @@ public class UserStreamEventConsumerTenantTest extends ProductionTablesIntegrati
           Hibernate.isInitialized(
               "teams".equals(lazyField) ? detached.getTeams() : detached.getTags()),
           "The fixture must leave " + lazyField + " lazy");
-      TenantContext.clearCurrentTenant();
       return new BaseEvent(ModelBaseListener.DATA_UPDATE, detached, mock(ObjectMapper.class));
     }
 
@@ -1548,6 +1540,7 @@ public class UserStreamEventConsumerTenantTest extends ProductionTablesIntegrati
   @DisplayName("User updated from the platform by an operator who belongs to no tenant")
   class UpdatedFromThePlatformByAnOperatorOfNoTenant {
 
+    @ExpectsEmptyScopeReads("an operator of no tenant has no scope to read its associations under")
     @Test
     @DisplayName(
         "The event is attributed to no tenant: the consumers of every tenant receive the user with the groups, capabilities and flags left out")
@@ -1629,7 +1622,6 @@ public class UserStreamEventConsumerTenantTest extends ProductionTablesIntegrati
               List.of(Tenant.DEFAULT_TENANT_UUID, tenantA));
 
       // -- EXECUTE --
-      TenantContext.clearCurrentTenant();
       long publishedBefore = applicationEvents.stream(BaseEvent.class).count();
       String response =
           mvc.perform(json(post(PLATFORM_USER_URI).header(TENANT_HEADER, tenantA), input))
@@ -1649,7 +1641,6 @@ public class UserStreamEventConsumerTenantTest extends ProductionTablesIntegrati
       assertFalse(events.isEmpty(), "The creation must have published an event for the user");
       events.forEach(
           event -> {
-            TenantContext.clearCurrentTenant();
             stream.listenDatabaseUpdate(event);
           });
 
@@ -1678,7 +1669,6 @@ public class UserStreamEventConsumerTenantTest extends ProductionTablesIntegrati
       String[] createdId = new String[1];
 
       // -- EXECUTE --
-      TenantContext.clearCurrentTenant();
       long publishedBefore = applicationEvents.stream(BaseEvent.class).count();
       String response =
           mvc.perform(json(post(PLAYER_URI).header(TENANT_HEADER, tenantA), input))
@@ -1698,7 +1688,6 @@ public class UserStreamEventConsumerTenantTest extends ProductionTablesIntegrati
       assertFalse(events.isEmpty(), "The creation must have published an event for the player");
       events.forEach(
           event -> {
-            TenantContext.clearCurrentTenant();
             stream.listenDatabaseUpdate(event);
           });
 
@@ -1734,7 +1723,6 @@ public class UserStreamEventConsumerTenantTest extends ProductionTablesIntegrati
   class Deleted {
 
     private void deleteFrom(String tenantId) throws Exception {
-      TenantContext.clearCurrentTenant();
       mvc.perform(
               delete(PLAYER_URI + "/" + player.getId())
                   .header(TENANT_HEADER, tenantId)

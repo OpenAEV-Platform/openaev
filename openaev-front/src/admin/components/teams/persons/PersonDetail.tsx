@@ -6,7 +6,7 @@ import { Binoculars } from 'mdi-material-ui';
 import { useCallback, useMemo } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 
-import { searchDistinctFindings } from '../../../../actions/findings/finding-actions';
+import { searchFindings } from '../../../../actions/findings/finding-actions';
 import { type OrganizationHelper, type UserHelper } from '../../../../actions/helper';
 import { fetchOrganizations } from '../../../../actions/Organization';
 import { searchInjectsForPlayer } from '../../../../actions/players/player-actions';
@@ -36,8 +36,9 @@ import {
 } from '../../../../utils/api-types';
 import { useAppDispatch } from '../../../../utils/hooks';
 import useDataLoader from '../../../../utils/hooks/useDataLoader';
-import useExplorationGraph from '../../../../utils/hooks/useExplorationGraph';
 import useSearchTotal from '../../../../utils/hooks/useSearchTotal';
+import { useAbility } from '../../../../utils/permissions/permissionsContext';
+import { ACTIONS, SUBJECTS } from '../../../../utils/permissions/types';
 import { emptyFilled } from '../../../../utils/String';
 import InjectResultList from '../../atomic_testings/InjectResultList';
 import injectResultDetailPath from '../../atomic_testings/injectResultUtils';
@@ -66,7 +67,9 @@ const withFilter = (input: SearchPaginationInput, key: string, values: string[])
 };
 
 // Routed tabs (/admin/persons/:id[/graph]): the Graph tab of #9447 sits beside the overview.
+// The Graph tab reads the graph routes, which need READ on assets (ACCESS_ASSETS).
 const PERSON_TABS = ['overview', 'graph'];
+const PERSON_TABS_WITHOUT_GRAPH = ['overview'];
 
 // Business-side person (player) overview: identity, organization + teams
 // pivots, the injects the person played (through their teams) and the findings
@@ -77,10 +80,9 @@ const PersonDetail = () => {
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
   const { userId } = useParams() as { userId: string };
-  // The tab bar (Overview | Graph) exists only with the exploration graph preview feature on; off,
-  // the page is the overview alone, as before it.
-  const graphEnabled = useExplorationGraph();
-  const { currentTab, handleChangeTab } = useRoutedTabs(graphEnabled ? PERSON_TABS : ['overview'], 'overview');
+  const ability = useAbility();
+  const canAccessAssets = ability.can(ACTIONS.ACCESS, SUBJECTS.ASSETS);
+  const { currentTab, handleChangeTab } = useRoutedTabs(canAccessAssets ? PERSON_TABS : PERSON_TABS_WITHOUT_GRAPH, 'overview');
 
   const { usersMap, teamsMap, organizationsMap } = useHelper((helper: UserHelper & TeamsHelper & OrganizationHelper & TagHelper) => ({
     usersMap: helper.getUsersMap(),
@@ -126,7 +128,7 @@ const PersonDetail = () => {
     [userId],
   ));
   const findingsTotal = useSearchTotal(useCallback(
-    (input: SearchPaginationInput) => searchDistinctFindings(withFilter(input, 'finding_users', [userId])),
+    (input: SearchPaginationInput) => searchFindings(withFilter(input, 'finding_users', [userId])),
     [userId],
   ));
 
@@ -194,24 +196,24 @@ const PersonDetail = () => {
         )}
       />
 
-      {graphEnabled && (
-        <Tabs
-          entries={[
-            {
-              key: 'overview',
-              label: t('Overview'),
-            },
-            {
-              key: 'graph',
-              label: t('Graph'),
-            },
-          ]}
-          currentTab={currentTab}
-          onChange={handleChangeTab}
-        />
-      )}
+      <Tabs
+        entries={[
+          {
+            key: 'overview',
+            label: t('Overview'),
+          },
+          ...(canAccessAssets
+            ? [{
+                key: 'graph',
+                label: t('Graph'),
+              }]
+            : []),
+        ]}
+        currentTab={currentTab}
+        onChange={handleChangeTab}
+      />
 
-      {graphEnabled && currentTab === 'graph' && <EntityGraph type="PERSON" entityId={userId} variant="embedded" />}
+      {canAccessAssets && currentTab === 'graph' && <EntityGraph type="PERSON" entityId={userId} variant="embedded" />}
 
       {currentTab === 'overview' && (
         <>
@@ -255,7 +257,7 @@ const PersonDetail = () => {
           <SectionBlock title={t('Findings')}>
             <FindingList
               filterLocalStorageKey="person-findings"
-              searchDistinctFindings={(input: SearchPaginationInput) => searchDistinctFindings(withFilter(input, 'finding_users', [userId]))}
+              searchFindings={(input: SearchPaginationInput) => searchFindings(withFilter(input, 'finding_users', [userId]))}
               contextId={userId}
             />
           </SectionBlock>

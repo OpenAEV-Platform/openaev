@@ -18,7 +18,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.api.custom_domain.CustomDomainService;
 import io.openaev.config.TenantWriteScopeResolver;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.AttackPattern;
 import io.openaev.database.model.ContractOutputType;
@@ -339,10 +338,8 @@ public class PhishingLandingPageService {
    * Rebuilds the Threat Arsenal contract for every landing page of the given tenant. Safe to call
    * after injector registration and after email-template mutations that change select choices.
    *
-   * <p>Explicitly tenant-scoped rather than a plain {@code findAll()}: a plain {@code findAll()}
-   * with no scope of its own (this table's v1 {@code @Filter} is gone, and a caller running before
-   * the table is v2-active in its own context carries no scope either) would resync every other
-   * tenant's landing pages too, re-inserting join rows that already exist for them.
+   * <p>Explicitly tenant-scoped: it resyncs the landing pages of {@code tenantId} only, not those
+   * of every tenant the caller's scope covers.
    */
   public void resyncAllContracts(@NotBlank final String tenantId) {
     landingPageRepository.findAllByTenantId(tenantId).forEach(this::synchroniseInjectorContract);
@@ -357,7 +354,7 @@ public class PhishingLandingPageService {
    */
   public InjectorContract synchroniseInjectorContract(
       @NotNull final PhishingLandingPage landingPage) {
-    String tenantId = resolveTenantId(landingPage);
+    String tenantId = landingPage.getTenant().getId();
     List<Injector> injectors =
         injectorRepository.findByPhishingContractTypeByTenantId(PhishingContract.TYPE, tenantId);
     if (injectors.isEmpty()) {
@@ -431,7 +428,7 @@ public class PhishingLandingPageService {
   }
 
   public void deleteInjectorContract(@NotNull final PhishingLandingPage landingPage) {
-    String tenantId = resolveTenantId(landingPage);
+    String tenantId = landingPage.getTenant().getId();
     InjectorContractId contractId = new InjectorContractId(landingPage.getId(), tenantId);
     if (injectorContractRepository.existsById(contractId)) {
       // The injects FK on injectors_contracts is ON DELETE CASCADE: deleting the landing page's
@@ -451,12 +448,6 @@ public class PhishingLandingPageService {
       chainingStepCleanupService.deleteTemplateStepsByInjectorContractIds(
           List.of(landingPage.getId()), tenantId);
     }
-  }
-
-  private String resolveTenantId(final PhishingLandingPage landingPage) {
-    return landingPage.getTenant() != null
-        ? landingPage.getTenant().getId()
-        : TenantContext.getCurrentTenant();
   }
 
   private Contract buildContract(final PhishingLandingPage landingPage) {

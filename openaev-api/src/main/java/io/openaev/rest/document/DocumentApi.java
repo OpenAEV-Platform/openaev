@@ -1,9 +1,12 @@
 package io.openaev.rest.document;
 
+import static io.openaev.collectors.utils.CollectorsUtils.FAKE_DETECTOR;
 import static io.openaev.config.SessionHelper.currentUser;
 import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
+import static io.openaev.config.TenantUriUtils.tenantImageCacheControl;
 import static io.openaev.helper.StreamHelper.fromIterable;
 import static io.openaev.helper.StreamHelper.iterableToSet;
+import static io.openaev.utils.TxCtxScopeUtils.requireOneTenantOfScope;
 import static io.openaev.utils.mapper.DocumentMapper.toDocumentRelationsOutput;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
 
@@ -12,7 +15,6 @@ import io.openaev.aop.LogExecutionTime;
 import io.openaev.aop.UrlAccessControl;
 import io.openaev.config.RequireTenantSelector;
 import io.openaev.config.TenantWriteScopeResolver;
-import io.openaev.context.AmbientTenantBridge;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.model.hash.FileFingerprint;
@@ -30,18 +32,19 @@ import io.openaev.rest.inject.service.InjectService;
 import io.openaev.security.error.AuthenticationError;
 import io.openaev.service.ChannelService;
 import io.openaev.service.FileService;
+import io.openaev.service.PlayerAccessService;
 import io.openaev.service.scenario.ScenarioService;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.io.InputStream;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.io.FilenameUtils;
@@ -50,7 +53,6 @@ import org.springframework.core.io.InputStreamResource;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
-import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -91,14 +93,14 @@ public class DocumentApi extends RestBehavior {
   private final FileService fileService;
   private final InjectService injectService;
   private final ChannelService channelService;
+  private final PlayerAccessService playerAccessService;
   private final TenantWriteScopeResolver writeScopeResolver;
-  private final AmbientTenantBridge ambientTenantBridge;
 
   @PostMapping({DOCUMENT_API, TENANT_DOCUMENT_API})
   @AccessControl(actionPerformed = Action.WRITE, resourceType = ResourceType.DOCUMENT)
   @Transactional(rollbackFor = Exception.class)
   public Document uploadDocument(
-      @RequireTenantSelector TxCtx ctx,
+      TxCtx ctx,
       @Valid @RequestPart("input") DocumentCreateInput input,
       @RequestPart("file") MultipartFile file)
       throws Exception {
@@ -106,24 +108,14 @@ public class DocumentApi extends RestBehavior {
     // must be refused with 400 whether the uploaded bytes match an existing document or not, not
     // only on the new-document branch. The new document below is attributed to this tenant.
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
-    // Documents, simulations, scenarios and tags are v2, so the bridge protects nothing on this
-    // path: the parents the caller names are read in the request scope, which is the write tenant
-    // alone because tenantForWrite refuses a scope that holds several.
-    return ambientTenantBridge.callInTenantChecked(
-        tenantId, () -> uploadDocumentInTenant(tenantId, input, file));
-  }
-
-  private Document uploadDocumentInTenant(
-      String tenantId, DocumentCreateInput input, MultipartFile file) throws Exception {
     String extension = FilenameUtils.getExtension(file.getOriginalFilename());
     FileFingerprint fingerprint;
     try (InputStream content = file.getInputStream()) {
       fingerprint = FileFingerprint.of(content, extension);
     }
     String fileTarget = fingerprint.storageName();
-    // Scope the duplicate lookup to the resolved write tenant: an unscoped lookup runs under the
-    // ambient tenant filter, so on the header route a request scoped to B would find and mutate the
-    // default tenant's document with the same bytes.
+    // The duplicate lookup names the write tenant: the request scope holds the caller's tenants,
+    // and the same bytes in another of them is another document.
     Optional<Document> targetDocument =
         documentRepository.findFirstByTargetAndTenantIdOrderByIdAsc(fileTarget, tenantId);
     if (targetDocument.isPresent()) {
@@ -183,7 +175,7 @@ public class DocumentApi extends RestBehavior {
   @AccessControl(actionPerformed = Action.CREATE, resourceType = ResourceType.DOCUMENT)
   @Transactional(rollbackFor = Exception.class)
   public Document upsertDocument(
-      @RequireTenantSelector TxCtx ctx,
+      TxCtx ctx,
       @Valid @RequestPart("input") DocumentCreateInput input,
       @RequestPart("file") MultipartFile file)
       throws Exception {
@@ -312,16 +304,6 @@ public class DocumentApi extends RestBehavior {
     // the scoped lookup above, so a caller outside the document's tenant gets the same 404 as for a
     // missing document, not the 400 that discloses the id is a report output.
     documentService.assertNotReportingGenerationOutput(documentId);
-    // The bridge protects the inject attachments a removed simulation or scenario takes with it
-    // (injects are v1, scoped by the ambient tenant, which is the default one on the non-prefixed
-    // route). The simulations and scenarios themselves are v2: they follow the request scope and
-    // the update keeps those of the tenant of the document.
-    return ambientTenantBridge.callInTenant(
-        document.getTenant().getId(), () -> updateDocumentInTenant(document, input));
-  }
-
-  private Document updateDocumentInTenant(Document document, DocumentUpdateInput input) {
-    String documentId = document.getId();
     // The request scope can hold several tenants: a parent of another tenant is dropped like an
     // unknown id, so the document only links simulations and scenarios of its own tenant.
     String tenantId = document.getTenant().getId();
@@ -393,7 +375,7 @@ public class DocumentApi extends RestBehavior {
     // document is addressed by its own id, so its own tenant is where its bytes belong. The
     // argument locates the object, it does not check anything, unlike the routes that reach a
     // document through a parent and pass the parent's tenant.
-    return buildDocumentDownloadResponse(document, tenantIdOrNull(document));
+    return buildDocumentDownloadResponse(document, tenantIdOf(document));
   }
 
   @GetMapping(TENANT_DOCUMENT_API + "/{documentId}/agent-file")
@@ -411,11 +393,11 @@ public class DocumentApi extends RestBehavior {
     Document document = documentService.document(documentId);
     // Same as above: the scope of the lookup is the boundary, the owning tenant only locates the
     // object.
-    return buildDocumentDownloadResponse(document, tenantIdOrNull(document));
+    return buildDocumentDownloadResponse(document, tenantIdOf(document));
   }
 
-  private static String tenantIdOrNull(TenantBase entity) {
-    return entity.getTenant() == null ? null : entity.getTenant().getId();
+  private static String tenantIdOf(TenantBase entity) {
+    return entity.getTenant().getId();
   }
 
   private ResponseEntity<InputStreamResource> buildDocumentDownloadResponse(
@@ -432,11 +414,11 @@ public class DocumentApi extends RestBehavior {
         .body(new InputStreamResource(in));
   }
 
-  public ResponseEntity<InputStreamResource> downloadCollectorImage(
-      @PathVariable String collectorType) {
+  private ResponseEntity<InputStreamResource> downloadCollectorImage(
+      String tenantId, String collectorType) {
     InputStream in =
         fileService
-            .getCollectorImage(collectorType)
+            .getCollectorImage(tenantId, collectorType)
             .orElseThrow(() -> new ElementNotFoundException("File not found"));
 
     return ResponseEntity.ok()
@@ -462,12 +444,12 @@ public class DocumentApi extends RestBehavior {
     // document bound from another tenant is treated as missing, never streamed to this caller.
     if (theme.equals("dark") && securityPlatform.getLogoDark() != null) {
       return buildDocumentDownloadResponse(
-          securityPlatform.getLogoDark(), tenantIdOrNull(securityPlatform));
+          securityPlatform.getLogoDark(), tenantIdOf(securityPlatform));
     } else if (securityPlatform.getLogoLight() != null) {
       return buildDocumentDownloadResponse(
-          securityPlatform.getLogoLight(), tenantIdOrNull(securityPlatform));
+          securityPlatform.getLogoLight(), tenantIdOf(securityPlatform));
     } else {
-      return downloadCollectorImage("openaev_fake_detector");
+      return downloadCollectorImage(tenantIdOf(securityPlatform), FAKE_DETECTOR);
     }
   }
 
@@ -494,11 +476,11 @@ public class DocumentApi extends RestBehavior {
     // The logo is served under the channel's tenant, the parent it is reached through: a document
     // bound from another tenant is treated as missing, never streamed to this caller.
     if (theme.equals("dark") && channel.getLogoDark() != null) {
-      return buildDocumentDownloadResponse(channel.getLogoDark(), tenantIdOrNull(channel));
+      return buildDocumentDownloadResponse(channel.getLogoDark(), tenantIdOf(channel));
     } else if (channel.getLogoLight() != null) {
-      return buildDocumentDownloadResponse(channel.getLogoLight(), tenantIdOrNull(channel));
+      return buildDocumentDownloadResponse(channel.getLogoLight(), tenantIdOf(channel));
     } else {
-      return downloadCollectorImage("openaev_fake_detector");
+      return downloadCollectorImage(tenantIdOf(channel), FAKE_DETECTOR);
     }
   }
 
@@ -511,8 +493,14 @@ public class DocumentApi extends RestBehavior {
   @Transactional
   @AccessControl(skipRBAC = true)
   public @ResponseBody ResponseEntity<InputStreamResource> getExecutorIconImage(
-      TxCtx ctx, @PathVariable String executorId) {
-    return this.fileService.getConnectorImage(ConnectorType.EXECUTOR, executorId);
+      @RequireTenantSelector TxCtx ctx,
+      @PathVariable String executorId,
+      HttpServletRequest request) {
+    return this.fileService.getConnectorImage(
+        requireOneTenantOfScope(ctx),
+        ConnectorType.EXECUTOR,
+        executorId,
+        tenantImageCacheControl(request));
   }
 
   @GetMapping(
@@ -524,13 +512,15 @@ public class DocumentApi extends RestBehavior {
   @Transactional
   @AccessControl(skipRBAC = true)
   public @ResponseBody ResponseEntity<InputStreamResource> getExecutorBannerImage(
-      TxCtx ctx, @PathVariable String executorId) {
+      @RequireTenantSelector TxCtx ctx,
+      @PathVariable String executorId,
+      HttpServletRequest request) {
     return fileService
-        .getExecutorBannerImage(executorId)
+        .getExecutorBannerImage(requireOneTenantOfScope(ctx), executorId)
         .map(
             inputStream ->
                 ResponseEntity.ok()
-                    .cacheControl(CacheControl.maxAge(5, TimeUnit.MINUTES))
+                    .cacheControl(tenantImageCacheControl(request))
                     .body(new InputStreamResource(inputStream)))
         .orElse(null);
   }
@@ -577,7 +567,7 @@ public class DocumentApi extends RestBehavior {
   @GetMapping({PLAYER_DOCUMENTS_API, TENANT_PLAYER_DOCUMENTS_API})
   @Transactional
   @AccessControl(skipRBAC = true)
-  @UrlAccessControl(userId = "#userId")
+  @UrlAccessControl(exerciseId = "#exerciseOrScenarioId", userId = "#userId")
   public List<Document> playerDocuments(
       TxCtx ctx, @PathVariable String exerciseOrScenarioId, @RequestParam Optional<String> userId)
       throws AuthenticationError {
@@ -587,16 +577,10 @@ public class DocumentApi extends RestBehavior {
     final User user = impersonateUser(userRepository, userId);
 
     if (exerciseOpt.isPresent()) {
-      if (!exerciseOpt.get().isUserHasAccess(user)
-          && !exerciseOpt.get().getUsers().contains(user)) {
-        throw new AuthenticationError("The given player is not in this exercise");
-      }
+      playerAccessService.requireAccess(ctx, exerciseOpt.get(), user);
       return getExercisePlayerDocuments(exerciseOpt.get());
     } else if (scenarioOpt.isPresent()) {
-      if (!scenarioOpt.get().isUserHasAccess(user)
-          && !scenarioOpt.get().getUsers().contains(user)) {
-        throw new AuthenticationError("The given player is not in this exercise");
-      }
+      playerAccessService.requireAccess(ctx, scenarioOpt.get(), user);
       return getScenarioPlayerDocuments(scenarioOpt.get());
     } else {
       throw new ElementNotFoundException("Exercise or scenario not found");
@@ -609,7 +593,7 @@ public class DocumentApi extends RestBehavior {
   })
   @Transactional
   @AccessControl(skipRBAC = true)
-  @UrlAccessControl(userId = "#userId")
+  @UrlAccessControl(exerciseId = "#exerciseOrScenarioId", userId = "#userId")
   public ResponseEntity<InputStreamResource> downloadPlayerDocument(
       TxCtx ctx,
       @PathVariable String exerciseOrScenarioId,
@@ -623,19 +607,13 @@ public class DocumentApi extends RestBehavior {
 
     Optional<Document> document = Optional.empty();
     if (exerciseOpt.isPresent()) {
-      if (!exerciseOpt.get().isUserHasAccess(user)
-          && !exerciseOpt.get().getUsers().contains(user)) {
-        throw new AuthenticationError("The given player is not in this exercise");
-      }
+      playerAccessService.requireAccess(ctx, exerciseOpt.get(), user);
       document =
           getExercisePlayerDocuments(exerciseOpt.get()).stream()
               .filter(doc -> doc.getId().equals(documentId))
               .findFirst();
     } else if (scenarioOpt.isPresent()) {
-      if (!scenarioOpt.get().isUserHasAccess(user)
-          && !scenarioOpt.get().getUsers().contains(user)) {
-        throw new AuthenticationError("The given player is not in this exercise");
-      }
+      playerAccessService.requireAccess(ctx, scenarioOpt.get(), user);
       document =
           getScenarioPlayerDocuments(scenarioOpt.get()).stream()
               .filter(doc -> doc.getId().equals(documentId))
@@ -645,12 +623,11 @@ public class DocumentApi extends RestBehavior {
     Document doc = document.orElseThrow(() -> new ElementNotFoundException("File not found"));
     // Serve the player document under the tenant of the exercise or scenario it is reached through,
     // never under the document's own tenant: a document bound to a parent in another tenant must
-    // not
-    // have its bytes served to a player of this one.
+    // not have its bytes served to a player of this one.
     String owningTenantId =
         exerciseOpt
-            .map(DocumentApi::tenantIdOrNull)
-            .orElseGet(() -> scenarioOpt.map(DocumentApi::tenantIdOrNull).orElse(null));
+            .map(DocumentApi::tenantIdOf)
+            .orElseGet(() -> tenantIdOf(scenarioOpt.orElseThrow()));
     InputStream in =
         fileService
             .getFile(doc, owningTenantId)

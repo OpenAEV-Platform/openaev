@@ -40,10 +40,8 @@ import io.openaev.api.payload.PayloadApiExporter;
 import io.openaev.api.threat_arsenal.ThreatArsenalApi;
 import io.openaev.api.threat_arsenal.ThreatArsenalApiExporter;
 import io.openaev.api.xtmhub.XtmHubApi;
-import io.openaev.config.ProductionActiveTables;
 import io.openaev.config.TenantUriUtils;
 import io.openaev.config.TenantWriteScopeResolver;
-import io.openaev.context.AmbientTenantBridge;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Article;
@@ -213,8 +211,7 @@ import io.openaev.rest.exercise.ExerciseImportApi;
 import io.openaev.rest.exercise.ExerciseResponseHydrator;
 import io.openaev.rest.exercise.exports.ExerciseFileExport;
 import io.openaev.rest.exercise.service.ExerciseService;
-import io.openaev.rest.finding.FindingDistinctSearchService;
-import io.openaev.rest.finding.FindingSearchApi;
+import io.openaev.rest.finding.FindingApi;
 import io.openaev.rest.finding.FindingService;
 import io.openaev.rest.helper.TeamHelper;
 import io.openaev.rest.inject.InjectApi;
@@ -369,19 +366,19 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.web.bind.annotation.RequestMapping;
 
 /**
- * Interim guard for the activation blind spot: once a table is in {@code
- * openaev.tenant.active-tables}, ANY access to it without a tenant scope silently reads zero rows
- * (fail-closed). Nothing at runtime ties "table is active" to "every accessor carries a scope", so
- * a NEW accessor added later would go dark with green tests. Until the structural fix lands (a
- * compile-time scope rule with #6391, and/or a fail-loud {@code can_access_tenant} — arbitration),
- * this test pins the REVIEWED access surface of each active table:
+ * Interim guard for the gating blind spot: on a gated tenant table, ANY access without a tenant
+ * scope silently reads zero rows (fail-closed). Nothing at runtime ties "table is active" to "every
+ * accessor carries a scope", so a NEW accessor added later would go dark with green tests. Until
+ * the structural fix lands (a compile-time scope rule with #6391, and/or a fail-loud {@code
+ * can_access_tenant}, arbitration), this test pins the REVIEWED access surface of each active
+ * table:
  *
  * <ul>
  *   <li>only allowlisted classes may depend on an active table's repository;
  *   <li>only allowlisted classes may call an association accessor that lazy-loads an active table
  *       (for {@code cwes}: {@code Vulnerability#getCwes}, which bypasses the repository entirely);
- *   <li>every table in the production allowlist MUST have a guard here: activating a table without
- *       extending this test fails the build (see the activate-tenant-table skill, go-live phase).
+ *   <li>every table in the gated set MUST have a guard here: activating a table without extending
+ *       this test fails the build (see the tenant isolation guide).
  * </ul>
  *
  * <p>Floor semantics, stated plainly: this test verifies WHO accesses an active table, not that the
@@ -517,13 +514,13 @@ class TenantActiveTableAccessArchTest {
 
   @ArchTest
   static void every_active_table_is_guarded(JavaClasses classes) throws Exception {
-    Set<String> active = ProductionActiveTables.names();
+    Set<String> active = BackgroundEntrypointTenantScopeArchTest.gatedTenantTables();
     assertTrue(
         GUARDED_TABLES.containsAll(active),
-        "every table in openaev.tenant.active-tables needs a guard in this test; missing: "
+        "every gated tenant table needs a guard in this test; missing: "
             + active.stream().filter(t -> !GUARDED_TABLES.contains(t)).collect(Collectors.toSet())
             + ". Extend the repository/accessor rules and the allowlists (see the"
-            + " activate-tenant-table skill, go-live phase).");
+            + " tenant isolation guide).");
 
     // Membership in GUARDED_TABLES is bookkeeping: it is satisfied by adding a string. What this
     // class actually promises is an accessor rule per table, and for several tables that rule was
@@ -807,7 +804,8 @@ class TenantActiveTableAccessArchTest {
               MarkingDefinitionApi.class,
               // Service behind the handler; every caller is a wired handler:
               MarkingDefinitionService.class,
-              // OpenCTI-format import behind MarkingDefinitionApi.importStix, a TxCtx-carrying
+              // OpenCTI-format import behind MarkingDefinitionImporterApi.importStix, a
+              // TxCtx-carrying
               // @Transactional handler: its two reads take the write tenant the handler resolved
               // (findByStixIdAndTenantId, findByTypeAndDefinitionAndTenantId) and creation
               // goes through MarkingDefinitionService.create.
@@ -1040,7 +1038,7 @@ class TenantActiveTableAccessArchTest {
           .that()
           .doNotBelongToAnyOf(
               // Owns the tracking lifecycle; scoped via TxCtx on the token-only public routes
-              // (REQUIRES_NEW) and via the ambient TxCtx on the tenant-prefixed legacy route.
+              // (REQUIRES_NEW) and via the request's TxCtx on the tenant-prefixed legacy route.
               PhishingTrackingService.class,
               // The one deliberately cross-tenant read, resolving a token's owning tenant with no
               // tenant of its own to scope with, under TxCtx.allTenants() through the background
@@ -1216,13 +1214,12 @@ class TenantActiveTableAccessArchTest {
               // TxCtx, the ManagerCreator scope for built-in injectors), writes carry an explicit
               // tenant id.
               OrganizationService.class,
-              // TxCtx-carrying entrypoints linking a user/team to an organization through
-              // updateRelation: the inspector scopes the findById, so a foreign organization is
-              // not found.
+              // TxCtx-carrying entrypoints linking a user or a team to an organization of the
+              // tenant written: a foreign organization is not found.
               MeApi.class,
               PlayerApi.class,
               TeamApi.class,
-              // Service behind PlayerApi#createPlayer / #upsertPlayer, same updateRelation lookup.
+              // Service behind PlayerApi#createPlayer / #upsertPlayer, same organization lookup.
               PlayerService.class,
               // Organization search behind the TxCtx-carrying FullTextSearchApi handlers.
               FullTextSearchService.class,
@@ -1409,7 +1406,7 @@ class TenantActiveTableAccessArchTest {
               ManagerFactory.class,
               // Security-platform registration links the registering injector using an explicit
               // tenant predicate (findByTypeAndTenantId with the platform row's own tenant), safe
-              // under v2 regardless of the ambient scope:
+              // regardless of the request scope:
               SecurityPlatformApi.class,
               // Autonomous arsenal inventory reads injectors via inspector-scoped findAll() under
               // the caller's TxCtx / per-tenant background scope; with no scope it fails closed
@@ -1431,7 +1428,7 @@ class TenantActiveTableAccessArchTest {
               "injectors is tenant-active: an accessor without a tenant scope silently reads zero"
                   + " rows. New accessors must carry a scope and be allowlisted here");
 
-  // Phase 3b (activate-tenant-table skill) finding: InjectorContract#getInjectors /
+  // Finding: InjectorContract#getInjectors /
   // #getFirstInjector and Inject#getInjector reach the injectors table through an association,
   // not the repository, so the rule above cannot see these callers. Running this scan surfaced a
   // large pre-existing surface; each caller below was traced back to its real HTTP/job entrypoint.
@@ -1455,9 +1452,9 @@ class TenantActiveTableAccessArchTest {
   // tenant-scoped transaction; fix it and move it to the reviewed-safe list above instead.
   //  - ScenarioToExerciseService: ScenarioApi#createRunningExerciseFromScenario is fixed, but
   //    ScenarioExecutionJob (the recurring-scenario cron job) still calls it under a single
-  //    cross-tenant @Transactional with only the v1 TenantContext bridge set per scenario — no
-  //    v2 TxCtx/TenantScopedTransaction at all. This is a real Phase 5b gap (background writer
-  //    not converted to the primitive), tracked under injector-background-paths.
+  //    cross-tenant @Transactional, with no v2 TxCtx/TenantScopedTransaction at all. This is a real
+  //    Phase 5b gap (background writer not converted to the primitive), tracked under
+  //    injector-background-paths.
   @ArchTest
   static final ArchRule injectors_contract_association_access_is_reviewed =
       noClasses()
@@ -1721,9 +1718,8 @@ class TenantActiveTableAccessArchTest {
           .doNotBelongToAnyOf(
               // HTTP read/write paths: every entrypoint carries a TxCtx and the aspect scopes the
               // transaction (pinned by TenantScopedEntrypointsTxCtxArchTest).
-              FindingSearchApi.class,
+              FindingApi.class,
               FindingService.class,
-              FindingDistinctSearchService.class,
               // Counterpart facts (finding counts per asset or CVE), reached only from the
               // TxCtx-carrying CounterpartApi lookups, inside their scoped read-only transaction.
               LocalObjectService.class,
@@ -2186,7 +2182,7 @@ class TenantActiveTableAccessArchTest {
           .doNotBelongToAnyOf(
               // The only writer. Every create stamps the tenant from the registering executor's
               // own tenant before the save (EndpointService/CalderaExecutorService
-              // setNewAgentAttributes), so no write depends on the removed v1 listener; the native
+              // setNewAgentAttributes), so no write depends on a listener; the native
               // delete and the asset touch run inside the deleting caller's scope.
               AgentService.class,
               // Inject-target search rooted on Agent, reached from TxCtx-carrying HTTP only.
@@ -2225,8 +2221,9 @@ class TenantActiveTableAccessArchTest {
               // getEndpointJobs (both), cleanupAssetAgentJob (both), upsertEndpoint/register.
               EndpointApi.class,
               // Register/getEndpointJobs write and read path behind EndpointApi; every write sets
-              // tenant explicitly from the owning agent, so it does not depend on the ambient v1
-              // listener either.
+              // tenant explicitly from the owning agent, so it does not depend on an entity
+              // listener
+              // either.
               EndpointService.class,
               // Reads a job's inject/agent to log a retrieval trace, inside the caller's scope
               // (EndpointApi#cleanupAssetAgentJob or the scheduled-execution job runner).
@@ -2325,8 +2322,8 @@ class TenantActiveTableAccessArchTest {
           .doNotBelongToAnyOf(
               // Same shape as phishing_email_templates above. The unauthenticated HostedPublicApi
               // routes carry no {tenantId} path segment, so TxCtxArgumentResolver resolves their
-              // ctx to TxCtx.missing() regardless of the recipient's tenant bound onto the legacy
-              // TenantContext - a direct repository read from HostedPublicApi would fail-closed.
+              // ctx to TxCtx.missing() regardless of the recipient's tenant - a direct repository
+              // read from HostedPublicApi would fail-closed.
               // It never touches this repository itself: it resolves the landing page through
               // PhishingLandingPagePublicLookupService instead, scoped to the one tenant recovered
               // from the per-recipient token (same shape as CustomDomainPublicLookupService, kept
@@ -2608,7 +2605,7 @@ class TenantActiveTableAccessArchTest {
               io.openaev.service.chaining.ScopeService.class,
               io.openaev.service.chaining.ScopeSnapshotService.class,
               io.openaev.service.chaining.WorkflowService.class,
-              // Export path, HTTP-only in practice, still keyed on the legacy ambient tenant:
+              // Export path, HTTP-only in practice, keyed on an explicit tenant id:
               io.openaev.export.WorkflowExportInitializer.class,
               // Indexing fetch, under the sweep's allTenants() scope:
               io.openaev.engine.model.team.TeamHandler.class)
@@ -3368,8 +3365,7 @@ class TenantActiveTableAccessArchTest {
             + " prefix only"),
     // Reached from delete and from the bulk delete chain bulkDelete -> bulkDeleteInTenant ->
     // resolveEligibleIds -> resolveCandidateIds, each the only caller of the next. bulkDelete calls
-    // tenantForWrite
-    // before it hands the chain to ambientTenantBridge.callInTenant.
+    // tenantForWrite before it hands the chain to bulkDeleteInTenant.
     allowPinned(
         ThreatArsenalService.class,
         "isEligibleForDeletion",
@@ -3377,7 +3373,10 @@ class TenantActiveTableAccessArchTest {
         "reached from delete (tenant-prefixed route only) and from the bulk delete chain that"
             + " bulkDelete enters after tenantForWrite refused a scope of several tenants",
         Pin.tenantForWrite(
-            ThreatArsenalService.class, "bulkDelete", AmbientTenantBridge.class, "callInTenant")),
+            ThreatArsenalService.class,
+            "bulkDelete",
+            ThreatArsenalService.class,
+            "bulkDeleteInTenant")),
     allow(
         ThreatArsenalApiExporter.class,
         "export",
@@ -3449,6 +3448,16 @@ class TenantActiveTableAccessArchTest {
         "keyed by the payload entity"),
     allow(
         io.openaev.rest.payload.service.PayloadService.class,
+        "installedVersionCheckContract",
+        "findInjectorContractByPayload",
+        "keyed by the per-tenant payload whose id is derived from the tenant"),
+    allow(
+        io.openaev.rest.payload.service.PayloadService.class,
+        "existingInstalledVersionCheckContractIds",
+        "findInjectorContractByPayload",
+        "keyed by the per-tenant payload whose id is derived from the tenant"),
+    allow(
+        io.openaev.rest.payload.service.PayloadService.class,
         "synchroniseInjectorContractBasedOnPayload",
         "addContractToPayloadsInjectors",
         "joins the injector and the contract on the same tenant"),
@@ -3483,7 +3492,7 @@ class TenantActiveTableAccessArchTest {
         "findByContractIdAndTenant",
         "keyed by the contract id and the one tenant of the request's scope: a scope of several"
             + " tenants never reaches the lookup, and a gate that carries no scope reads the"
-            + " ambient tenant"),
+            + " tenant of the caller's rights view"),
     allow(
         io.openaev.service.payload.PayloadContentHashService.class,
         "attackPatternsOf",
@@ -4643,6 +4652,7 @@ class TenantActiveTableAccessArchTest {
               io.openaev.service.ExerciseExpectationService.class,
               io.openaev.service.ExerciseTeamUserService.class,
               io.openaev.service.GrantService.class,
+              io.openaev.service.PlayerAccessService.class,
               io.openaev.service.ScenarioToExerciseService.class,
               io.openaev.service.attackpath.AttackPathCausalSeedService.class,
               io.openaev.service.autonomous.AutonomousRunService.class,
@@ -4692,6 +4702,7 @@ class TenantActiveTableAccessArchTest {
               io.openaev.rest.inject.service.InjectDuplicateService.class,
               io.openaev.search.FullTextSearchService.class,
               io.openaev.service.GrantService.class,
+              io.openaev.service.PlayerAccessService.class,
               io.openaev.service.scenario.ScenarioService.class,
               io.openaev.service.stix.SecurityCoverageService.class,
               // Reverse counterpart lookup behind CounterpartApi (TxCtx-carrying HTTP), reading
@@ -4750,8 +4761,9 @@ class TenantActiveTableAccessArchTest {
               InjectHelper.class,
               ExerciseMapper.class,
               InjectExpectationMapper.class,
-              // The ATOMIC_TESTING grant check reads the ambient (v1) tenant via
-              // User#scopedTenantId(), not this read's own TxCtx. Not a cross-tenant leak: every
+              // The ATOMIC_TESTING grant check reads the tenant of the caller's rights
+              // view via User#scopedTenantId(), not this read's own TxCtx. Not a cross-tenant leak:
+              // every
               // by-id read of an inject behind it is refused in the request's tenant scope
               // independently of the grant.
               GrantService.class,
@@ -4769,8 +4781,9 @@ class TenantActiveTableAccessArchTest {
               ProductInventoryMetricCollector.class,
               // Background indexing fetch path, under the sweep's allTenants() scope:
               InjectHandler.class,
-              // Reached only from the threat arsenal usages endpoint, a read-only transaction
-              // that carries a TxCtx and passes the one tenant of its scope to the query:
+              // Reached only from the threat arsenal usages and usage counts endpoints, read-only
+              // transactions that carry a TxCtx and pass the one tenant of their scope to the
+              // query:
               PayloadVersionService.class,
               // Runtime migration, under the migration processor's forTenant scope:
               io.openaev.processor.core.V20261119_Add_logging_expectation_to_manual_payloads.class)
@@ -4855,7 +4868,13 @@ class TenantActiveTableAccessArchTest {
               AgentUtils.class,
               // The reader's status of one inject, from the traces of a status the inject and
               // execution-log endpoints loaded in their TxCtx-carrying scoped transaction:
-              io.openaev.service.InjectVisibleStatusService.class)
+              io.openaev.service.InjectVisibleStatusService.class,
+              // isTestProven / untestedReason read the traces of the inject of a vulnerability
+              // leaf to tell a tested leaf from an untested one. Reached from expireLeaves, run
+              // by ExpectationsExpirationManagerJob inside TenantScopedTransaction#forEachTenant
+              // for the tenant being expired, and from the execution callback of that inject
+              // (InjectExecutionService), which already loaded its status:
+              io.openaev.service.expectation.VulnerabilityBehavior.class)
           .should(callOrReferenceMethod(InjectStatus.class, "getTraces"))
           .because(
               "execution_traces is reached through InjectStatus's EAGER traces association WITHOUT"

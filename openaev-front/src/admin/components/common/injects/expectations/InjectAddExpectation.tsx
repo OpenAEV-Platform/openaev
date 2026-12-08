@@ -8,6 +8,7 @@ import Dialog from '../../../../../components/common/dialog/Dialog';
 import { useFormatter } from '../../../../../components/i18n';
 import { type ExpectationInput, type ExpectationInputForm } from './Expectation';
 import ExpectationFormCreate from './ExpectationFormCreate';
+import { isSameDefinition } from './ExpectationUtils';
 
 const useStyles = makeStyles()(theme => ({
   icon: { minWidth: 30 },
@@ -20,6 +21,7 @@ const useStyles = makeStyles()(theme => ({
 
 interface InjectAddExpectationProps {
   availableExpectations: ExpectationInput[];
+  contractExpectations: ExpectationInput[];
   handleAddExpectation: (data: ExpectationInput) => void;
   disabled?: boolean;
   inline?: boolean;
@@ -27,6 +29,7 @@ interface InjectAddExpectationProps {
 
 const InjectAddExpectation: FunctionComponent<InjectAddExpectationProps> = ({
   availableExpectations,
+  contractExpectations,
   handleAddExpectation,
   disabled,
   inline = false,
@@ -48,6 +51,8 @@ const InjectAddExpectation: FunctionComponent<InjectAddExpectationProps> = ({
         + data.expiration_time_hours * 3600
         + data.expiration_time_minutes * 60,
     };
+    // The contract-declared order is not part of the form: take it from the definition added (e.g. a phishing step).
+    values.expectation_order = availableExpectations.find(definition => isSameDefinition(definition, values))?.expectation_order;
     handleAddExpectation(values);
     handleClose();
   };
@@ -83,6 +88,7 @@ const InjectAddExpectation: FunctionComponent<InjectAddExpectationProps> = ({
       >
         <ExpectationFormCreate
           availableExpectations={availableExpectations}
+          contractExpectations={contractExpectations}
           onSubmit={onSubmit}
           handleClose={handleClose}
         />

@@ -353,7 +353,7 @@ class LogServiceTest {
 
       ThreadPoolTaskLoggerConfig.ThreadRequestContextHolder.setRequestContextData(
           new ThreadPoolTaskLoggerConfig.ThreadRequestContextHolder.RequestContextData(
-              null, null, "POST", "/api/login", "session-xyz", null));
+              null, null, "POST", "/api/login", "session-xyz", null, null));
 
       // -- EXECUTE --
       boolean result;

@@ -163,22 +163,28 @@ public interface StepRepository extends JpaRepository<Step, String> {
   Optional<String> findStepIdByInjectId(@Param("injectId") String injectId);
 
   /**
-   * Return the stepId associated to a given injectId if it exists and step active.
+   * Return the stepId associated to a given injectId if it exists and step active. Only the steps
+   * of the workflows of the inject's simulation are searched: an inject of a non-chained simulation
+   * or of an atomic test finds no workflow, so {@code steps} is not read.
    *
    * @param injectId the injectId for which we want the associated step
    * @param status the list of active step statuses to consider
    * @return An optional filled with the stepId if found
    */
+  // Native: the inject link only lives in step_data; a read, no session side effect lost.
   @Query(
       value =
           """
-      SELECT step_id
-      FROM steps
-      WHERE jsonb_path_exists(
-        step_data,
+      SELECT s.step_id
+      FROM injects i
+      JOIN workflows w ON w.workflow_simulation_id = i.inject_exercise
+      JOIN steps s ON s.step_workflow_id = w.workflow_id
+      WHERE i.inject_id = :injectId
+      AND jsonb_path_exists(
+        s.step_data,
         '$.** ? (@.inject_id == $id)',
-        jsonb_build_object('id', to_jsonb(:injectId))
-      ) and step_status::text in (:#{#status.![name()]})
+        jsonb_build_object('id', to_jsonb(i.inject_id))
+      ) and s.step_status::text in (:#{#status.![name()]})
       LIMIT 1
       """,
       nativeQuery = true)
@@ -189,10 +195,8 @@ public interface StepRepository extends JpaRepository<Step, String> {
    * Reads the tenant a step belongs to from its own {@code tenant_id}, which is set from its
    * workflow when the row is written. Used to stamp the tenant on chaining update events (#6357). A
    * scalar projection of the foreign key: no entity or lazy association is loaded, so it needs no
-   * open session, and {@code Step} carries no Hibernate filter, so the ambient {@code
-   * TenantContext} of a producer thread does not change the result. Empty when no such step exists
-   * or, once {@code steps} is tenant-active, when the transaction's scope does not include its
-   * tenant.
+   * open session, and {@code Step} carries no Hibernate filter. Empty when no such step exists or,
+   * once {@code steps} is tenant-active, when the transaction's scope does not include its tenant.
    */
   @Query("SELECT s.tenant.id FROM Step s WHERE s.id = :stepId")
   Optional<String> findTenantIdByStepId(@Param("stepId") String stepId);
@@ -243,41 +247,40 @@ public interface StepRepository extends JpaRepository<Step, String> {
    * @param status the list of active step statuses to consider
    * @return set of step IDs that reference any of the given inject IDs
    */
+  // Native: the inject link only lives in step_data; a read, no session side effect lost.
   @Query(
       value =
           """
       SELECT DISTINCT s.step_id
-      FROM steps s
-      WHERE EXISTS (
-        SELECT 1
-        FROM injects i
-        WHERE i.inject_id IN (:injectIds)
-        AND jsonb_path_exists(
-          s.step_data,
-          '$.** ? (@.inject_id == $id)',
-          jsonb_build_object('id', to_jsonb(i.inject_id))
-      ) and step_status::text in (:#{#status.![name()]})
-      )
+      FROM injects i
+      JOIN workflows w ON w.workflow_simulation_id = i.inject_exercise
+      JOIN steps s ON s.step_workflow_id = w.workflow_id
+      WHERE i.inject_id IN (:injectIds)
+      AND jsonb_path_exists(
+        s.step_data,
+        '$.** ? (@.inject_id == $id)',
+        jsonb_build_object('id', to_jsonb(i.inject_id))
+      ) and s.step_status::text in (:#{#status.![name()]})
       """,
       nativeQuery = true)
   Set<String> findStepIdsActiveByInjectIds(
       @Param("injectIds") Set<String> injectIds, @Param("status") List<StepStatus> status);
 
+  // Native: the inject link only lives in step_data; a read, no session side effect lost.
   @Query(
       value =
           """
         SELECT DISTINCT s.step_id
-        FROM steps s
-        WHERE EXISTS (
-          SELECT 1
-          FROM injects_expectations ie
-          WHERE ie.inject_expectation_id IN (:expectationIds)
-          AND jsonb_path_exists(
-            s.step_data,
-            '$.** ? (@.inject_id == $id)',
-            jsonb_build_object('id', to_jsonb(ie.inject_id))
-          ) AND s.step_status::text in (:#{#status.![name()]})
-        )
+        FROM injects_expectations ie
+        JOIN injects i ON i.inject_id = ie.inject_id
+        JOIN workflows w ON w.workflow_simulation_id = i.inject_exercise
+        JOIN steps s ON s.step_workflow_id = w.workflow_id
+        WHERE ie.inject_expectation_id IN (:expectationIds)
+        AND jsonb_path_exists(
+          s.step_data,
+          '$.** ? (@.inject_id == $id)',
+          jsonb_build_object('id', to_jsonb(i.inject_id))
+        ) AND s.step_status::text in (:#{#status.![name()]})
         """,
       nativeQuery = true)
   Set<String> findStepIdsActiveByExpectationIds(

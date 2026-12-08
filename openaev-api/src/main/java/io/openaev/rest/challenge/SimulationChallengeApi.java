@@ -9,6 +9,7 @@ import static io.openaev.rest.exercise.ExerciseApi.TENANT_EXERCISE_URI;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.UrlAccessControl;
+import io.openaev.config.RequireTenantSelector;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.ChallengeRepository;
@@ -25,6 +26,7 @@ import io.openaev.rest.exercise.service.ExerciseService;
 import io.openaev.rest.helper.RestBehavior;
 import io.openaev.security.error.AuthenticationError;
 import io.openaev.service.ChallengeService;
+import io.openaev.service.PlayerAccessService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.util.List;
@@ -43,6 +45,7 @@ public class SimulationChallengeApi extends RestBehavior {
 
   private final ChallengeService challengeService;
   private final ExerciseService exerciseService;
+  private final PlayerAccessService playerAccessService;
 
   @GetMapping({
     EXERCISE_URI + "/{exerciseId}/challenges",
@@ -74,7 +77,7 @@ public class SimulationChallengeApi extends RestBehavior {
   @UrlAccessControl(exerciseId = "#exerciseId", userId = "#userId")
   @Transactional(rollbackFor = Exception.class)
   public SimulationChallengesReader validateChallenge(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String exerciseId,
       @PathVariable String challengeId,
       @Valid @RequestBody ChallengeTryInput input,
@@ -83,9 +86,8 @@ public class SimulationChallengeApi extends RestBehavior {
     validateUUID(exerciseId);
     validateUUID(challengeId);
 
-    Exercise exercise =
-        exerciseService.findByIdInScope(ctx, exerciseId).orElseThrow(ElementNotFoundException::new);
     final User user = impersonateUser(userRepository, userId);
+    Exercise exercise = playerAccessService.simulation(ctx, exerciseId, user);
     return challengeService.validateChallenge(exercise, challengeId, input, user);
   }
 
@@ -102,10 +104,7 @@ public class SimulationChallengeApi extends RestBehavior {
     Optional<Exercise> exerciseOpt = exerciseService.findInScope(ctx, simulationId);
     final User user = impersonateUser(userRepository, userId);
     if (exerciseOpt.isPresent()) {
-      if (!exerciseOpt.get().isUserHasAccess(user)
-          && !exerciseOpt.get().getUsers().contains(user)) {
-        throw new AuthenticationError("The given player is not in this exercise");
-      }
+      playerAccessService.requireAccess(ctx, exerciseOpt.get(), user);
       return exerciseService.getExercisePlayerDocuments(exerciseOpt.get());
     } else {
       throw new IllegalArgumentException("Simulation ID not found");
@@ -145,11 +144,8 @@ public class SimulationChallengeApi extends RestBehavior {
   public SimulationChallengesReader playerChallenges(
       TxCtx ctx, @PathVariable String simulationId, @RequestParam Optional<String> userId)
       throws AuthenticationError {
-    Exercise exercise =
-        exerciseService
-            .findByIdInScope(ctx, simulationId)
-            .orElseThrow(ElementNotFoundException::new);
     final User user = impersonateUser(userRepository, userId);
+    Exercise exercise = playerAccessService.simulation(ctx, simulationId, user);
     return challengeService.playerChallenges(exercise, user);
   }
 }

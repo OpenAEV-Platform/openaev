@@ -32,6 +32,7 @@ import io.openaev.engine.facade.EngineService;
 import io.openaev.engine.model.snapshotobservation.EsAttackObservation;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.service.EsIndexingUtils;
+import io.openaev.service.PermissionService;
 import io.openaev.service.UserService;
 import io.openaev.utils.mapper.RawUserAuthMapper;
 import java.time.Instant;
@@ -68,6 +69,7 @@ class SnapshotObservationServiceTest {
   @Mock private UserService userService;
   @Mock private User currentUser;
   @Mock private RawUserAuthMapper rawUserAuthMapper;
+  @Mock private PermissionService permissionService;
   @Mock private QueryPlanHelper queryPlanHelper;
 
   private SnapshotObservationService service;
@@ -86,6 +88,7 @@ class SnapshotObservationServiceTest {
             vulnerabilityObservationRepository,
             userRepository,
             userService,
+            permissionService,
             rawUserAuthMapper,
             cursorCodec,
             new SnapshotObservationMapper(),
@@ -93,6 +96,7 @@ class SnapshotObservationServiceTest {
     // Lenient: the validation test throws before this is ever reached.
     lenient().when(rawUserAuthMapper.toRawUserAuth(any())).thenReturn(mock(RawUserAuth.class));
     lenient().when(userService.currentUser()).thenReturn(currentUser);
+    lenient().when(permissionService.rightsIn(any(), any())).thenReturn(currentUser);
   }
 
   private SnapshotSearchInput input(

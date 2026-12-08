@@ -9,8 +9,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.config.ProductionActiveTables;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -21,8 +19,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,12 +42,6 @@ import org.springframework.transaction.annotation.Transactional;
 @WithMockUser(autoJoinDefaultTenant = true)
 @DisplayName("Player lessons routes resolve within the caller's membership of the simulation")
 class PlayerLessonsScopeTest extends IntegrationTest {
-
-  @DynamicPropertySource
-  static void productionActiveTables(DynamicPropertyRegistry registry) {
-    registry.add(
-        "openaev.tenant.active-tables", () -> String.join(",", ProductionActiveTables.names()));
-  }
 
   private static final String ANSWERS = "/api/player/lessons/exercise/{exerciseId}/lessons_answers";
   private static final String CATEGORIES =
@@ -119,26 +109,26 @@ class PlayerLessonsScopeTest extends IntegrationTest {
     @Test
     @DisplayName("the answers are refused")
     void answersAreRefused() throws Exception {
-      mvc.perform(get(ANSWERS, simulationA)).andExpect(status().isUnauthorized());
+      mvc.perform(get(ANSWERS, simulationA)).andExpect(status().isForbidden());
     }
 
     @Test
     @DisplayName("the categories are refused")
     void categoriesAreRefused() throws Exception {
-      mvc.perform(get(CATEGORIES, simulationA)).andExpect(status().isUnauthorized());
+      mvc.perform(get(CATEGORIES, simulationA)).andExpect(status().isForbidden());
     }
 
     @Test
     @DisplayName("the questions are refused")
     void questionsAreRefused() throws Exception {
-      mvc.perform(get(QUESTIONS, simulationA)).andExpect(status().isUnauthorized());
+      mvc.perform(get(QUESTIONS, simulationA)).andExpect(status().isForbidden());
     }
 
     @Test
     @DisplayName("a userId naming a player does not widen the answers")
     void userIdDoesNotWidenTheAnswers() throws Exception {
       mvc.perform(get(ANSWERS, simulationA).param("userId", playerOne))
-          .andExpect(status().isUnauthorized());
+          .andExpect(status().isForbidden());
     }
 
     @Test
@@ -152,7 +142,7 @@ class PlayerLessonsScopeTest extends IntegrationTest {
     void answerIsRefusedAndNothingIsWritten() throws Exception {
       long before = countAnswers();
 
-      postAnswer(simulationA, categoryA, questionA).andExpect(status().isUnauthorized());
+      postAnswer(simulationA, categoryA, questionA).andExpect(status().isForbidden());
 
       assertEquals(before, countAnswers());
       assertEquals(0, countAnswersOf(caller));
@@ -368,9 +358,6 @@ class PlayerLessonsScopeTest extends IntegrationTest {
         "given a launch grant held through a group of tenant B when the lessons of a simulation of"
             + " B are read on the plain route then they are served")
     void given_launchGrantInTenantB_should_serveTheLessonsOfASimulationOfB() throws Exception {
-      // Arrange: a player route carries no tenant, so the ambient tenant is the default one.
-      assertEquals(Tenant.DEFAULT_TENANT_UUID, TenantContext.getCurrentTenant());
-
       // Act + Assert
       mvc.perform(get(QUESTIONS, simulationOfB)).andExpect(status().isOk());
       mvc.perform(get(ANSWERS, simulationOfB)).andExpect(status().isOk());
@@ -385,7 +372,7 @@ class PlayerLessonsScopeTest extends IntegrationTest {
     void given_launchGrantInTenantB_should_notServeASimulationOfTheDefaultTenant()
         throws Exception {
       // Act + Assert: the grant names the simulation of B only.
-      mvc.perform(get(QUESTIONS, simulationA)).andExpect(status().isUnauthorized());
+      mvc.perform(get(QUESTIONS, simulationA)).andExpect(status().isForbidden());
     }
   }
 

@@ -10,9 +10,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import io.openaev.ProductionTablesIntegrationTest;
+import io.openaev.IntegrationTest;
 import io.openaev.api.autonomous.dto.CapabilityQueryInput;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.AttackPattern;
@@ -56,7 +55,7 @@ import org.springframework.test.web.servlet.MockMvc;
  */
 @WithMockUser(isAdmin = true)
 @DisplayName("POST /autonomous-runs/capabilities/resolve for a caller of several tenants")
-class CapabilityResolveTenantScopeTest extends ProductionTablesIntegrationTest {
+class CapabilityResolveTenantScopeTest extends IntegrationTest {
 
   private static final String PATTERN_A = "T9101.001";
   private static final String PATTERN_B = "T9102.002";
@@ -119,7 +118,6 @@ class CapabilityResolveTenantScopeTest extends ProductionTablesIntegrationTest {
     cleanupTenant(Tenant.DEFAULT_TENANT_UUID);
     tenantHelper.detachCurrentUserFromTenant(Tenant.DEFAULT_TENANT_UUID);
     tenantHelper.deleteCommittedTenants(tenantAId, tenantBId);
-    TenantContext.clearCurrentTenant();
   }
 
   private JsonNode resolve(String technique) throws Exception {
@@ -129,10 +127,7 @@ class CapabilityResolveTenantScopeTest extends ProductionTablesIntegrationTest {
   }
 
   private JsonNode resolve(CapabilityQueryInput input) throws Exception {
-    // Act: no header, so the scope is the caller's whole membership while the ambient tenant stays
-    // the default one
-    TenantContext.clearCurrentTenant();
-    assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
+    // Act: no header, so the scope is the caller's whole membership
     String body =
         mvc.perform(
                 post(AUTONOMOUS_URI + "/capabilities/resolve")

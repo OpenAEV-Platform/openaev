@@ -36,7 +36,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -46,11 +45,9 @@ import org.springframework.transaction.annotation.Transactional;
  * collectors table inside the expected-security-platforms guard; without a scope the guard is
  * fail-closed EMPTY (no error), so every platform-restricted AI adversarial expectation silently
  * disappears from the feed and is never validated. This runs the real HTTP endpoint with the table
- * active - the production configuration that {@code ExpectationApiTest} does not exercise (the test
- * properties leave {@code openaev.tenant.active-tables} empty).
+ * gated, as in production.
  */
 @Transactional
-@TestPropertySource(properties = "openaev.tenant.active-tables=collectors")
 @WithMockUser(isAdmin = true)
 @DisplayName("AI defense feed carries the tenant scope with collectors v2-activated")
 class AiDefenseFeedTenantScopeTest extends IntegrationTest {
@@ -115,9 +112,8 @@ class AiDefenseFeedTenantScopeTest extends IntegrationTest {
             SecurityPlatformFixture.createDefault(
                 "LLM_FIREWALL-platform-" + UUID.randomUUID(), "LLM_FIREWALL"));
     CollectorType collectorType = new CollectorType(UUID.randomUUID().toString());
-    // collector_types no longer carries a v1 TenantBaseListener (removed on its v2 activation,
-    // #7933): the tenant must be stamped explicitly, same convention as
-    // CollectorService#ensureCollectorTypeExists.
+    // collector_types has no entity listener (#7933): the tenant is stamped explicitly, same
+    // convention as CollectorService#ensureCollectorTypeExists.
     collectorType.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     collectorTypeRepository.save(collectorType);
     Collector collector = new Collector();

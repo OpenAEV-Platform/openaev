@@ -105,7 +105,7 @@
       ],
       "reason": "Form-field wave: the multiline branch of the same wrapper. `resize` is pinned to none on every site, as arbitrated; `rows` and autosize (`minRows`/`maxRows`) replay the previous heights.",
       "files": [
-        "openaev-front/src/admin/components/threat_arsenal/revocation/PayloadRevocationDialog.tsx",
+        "openaev-front/src/admin/components/threat_arsenal/revocation/PayloadRevokeDialog.tsx",
         "openaev-front/src/components/fields/TextFieldFds.tsx",
         "openaev-front/src/admin/components/scenarios/scenario/versions/ScenarioConflicts.tsx"
       ]
@@ -167,7 +167,7 @@
         "openaev-front/src/admin/components/threat_arsenal/bulk/ThreatArsenalSelectAll.tsx",
         "openaev-front/src/admin/components/threat_arsenal/list/ThreatArsenalListRow.tsx",
         "openaev-front/src/admin/components/threat_arsenal/versions/usages/PayloadUsagesTable.tsx",
-        "openaev-front/src/admin/components/threat_arsenal/revocation/PayloadRevocationDialog.tsx"
+        "openaev-front/src/admin/components/threat_arsenal/revocation/PayloadRevokeDialog.tsx"
       ]
     },
     {
@@ -243,9 +243,9 @@
         "openaev-front/src/admin/components/components/phishing/landing_pages/PhishingLandingPage.tsx",
         "openaev-front/src/admin/components/components/phishing/landing_pages/PhishingLandingPageHeader.tsx",
         "openaev-front/src/admin/components/default_dashboard/DefaultHomeDashboard.tsx",
-        "openaev-front/src/admin/components/findings/FindingList.tsx",
         "openaev-front/src/admin/components/findings/FindingOccurrences.tsx",
         "openaev-front/src/admin/components/findings/FindingOccurrencesTimeline.tsx",
+        "openaev-front/src/admin/components/findings/components/FindingListView.tsx",
         "openaev-front/src/admin/components/injects/InjectTestReplayAll.tsx",
         "openaev-front/src/admin/components/integrations/common/ConnectorCatalogInfo.tsx",
         "openaev-front/src/admin/components/integrations/common/ConnectorPage.tsx",
@@ -363,7 +363,6 @@
         "openaev-front/src/components/common/marketplace/toolbar/MarketplaceSortSelect.tsx",
         "openaev-front/src/admin/components/threat_arsenal/bulk/ThreatArsenalSelectAll.tsx",
         "openaev-front/src/admin/components/threat_arsenal/bulk/ThreatArsenalSelectionBar.tsx",
-        "openaev-front/src/admin/components/threat_arsenal/card/ThreatArsenalCard.tsx",
         "openaev-front/src/admin/components/threat_arsenal/list/ThreatArsenalListRow.tsx",
         "openaev-front/src/admin/components/scenarios/catalog/ScenarioCatalogCard.tsx"
       ]
@@ -626,7 +625,7 @@
       "guards": [
         "imported-from-library"
       ],
-      "reason": "Every tab bar. The product wrapper (components/common/tabs/Tabs.tsx, 12 consumers) and the direct MUI tab bars render the library Tabs/TabsList/TabsTrigger. Route-based bars (scenario, simulation, atomic testing, inject, phishing, integrations) are `asChild` triggers around a router Link with `aria-current=\"page\"` on the current one; every bar whose panels are rendered by the caller declares `panels=\"external\"`. Numeric MUI values become strings (`String(index)`), handlers take the value alone. The inject drawer keeps its panels mounted with `forceMount` and hides the inactive ones by hand (LIBRARY-FEEDBACK #55). Platform logos go in the 16px `icon` slot; the vertical remediation rail uses `orientation=\"vertical\"`. The MUI `@mui/lab` TabContext/TabList/TabPanel are gone with it.",
+      "reason": "Every tab bar. The product wrapper (components/common/tabs/Tabs.tsx, 12 consumers) and the direct MUI tab bars render the library Tabs/TabsList/TabsTrigger. Route-based bars (scenario, simulation, atomic testing, inject, phishing, integrations, notification center) are `asChild` triggers around a router Link with `aria-current=\"page\"` on the current one; every bar whose panels are rendered by the caller declares `panels=\"external\"`. Numeric MUI values become strings (`String(index)`), handlers take the value alone. The inject drawer keeps its panels mounted with `forceMount` and hides the inactive ones by hand (LIBRARY-FEEDBACK #55). Platform logos go in the 16px `icon` slot; the vertical remediation rail uses `orientation=\"vertical\"`. The MUI `@mui/lab` TabContext/TabList/TabPanel are gone with it.",
       "files": [
         "openaev-front/src/admin/components/atomic_testings/atomic_testing/AtomicTesting.tsx",
         "openaev-front/src/admin/components/atomic_testings/atomic_testing/AtomicTestingRemediations.tsx",
@@ -634,6 +633,7 @@
         "openaev-front/src/admin/components/chaining/ScopeForm.tsx",
         "openaev-front/src/admin/components/common/injects/UpdateInject.tsx",
         "openaev-front/src/admin/components/components/phishing/Phishing.tsx",
+        "openaev-front/src/admin/components/profile/NotificationCenterTabs.tsx",
         "openaev-front/src/admin/components/scenarios/scenario/Index.tsx",
         "openaev-front/src/admin/components/scenarios/scenario/ScenarioConfiguration.tsx",
         "openaev-front/src/admin/components/simulations/simulation/SimulationConfiguration.tsx",
@@ -756,10 +756,11 @@
         "openaev-front/src/admin/components/lessons/simulations/AnswersByQuestionDialog.tsx",
         "openaev-front/src/admin/components/lessons/simulations/Lessons.tsx",
         "openaev-front/src/admin/components/platform/tenants/tenant/FormActions.tsx",
-        "openaev-front/src/admin/components/profile/Index.jsx",
-        "openaev-front/src/admin/components/profile/PasswordForm.jsx",
-        "openaev-front/src/admin/components/profile/ProfileForm.jsx",
-        "openaev-front/src/admin/components/profile/UserForm.tsx",
+        "openaev-front/src/admin/components/profile/EmailForm.tsx",
+        "openaev-front/src/admin/components/profile/Index.tsx",
+        "openaev-front/src/admin/components/profile/PasswordForm.tsx",
+        "openaev-front/src/admin/components/profile/ProfileForm.tsx",
+        "openaev-front/src/admin/components/profile/UserExperienceForm.tsx",
         "openaev-front/src/admin/components/profile/XtmOneMcpAccess.tsx",
         "openaev-front/src/admin/components/profile/notifications/Notifications.tsx",
         "openaev-front/src/admin/components/profile/triggers/TriggerCreate.tsx",
@@ -896,7 +897,7 @@
         "openaev-front/src/admin/components/threat_arsenal/versions/VersionsTabNote.tsx",
         "openaev-front/src/admin/components/threat_arsenal/catalog/CatalogPayloadInstallAction.tsx",
         "openaev-front/src/admin/components/scenarios/catalog/CatalogScenarioAction.tsx",
-        "openaev-front/src/admin/components/scenarios/catalog/ScenarioCatalogDrawer.tsx",
+        "openaev-front/src/components/common/marketplace/drawer/MarketplaceItemDrawer.tsx",
         "openaev-front/src/admin/components/scenarios/scenario/versions/ScenarioUpdateDialog.tsx",
         "openaev-front/src/admin/components/scenarios/scenario/versions/ScenarioRevisionsTable.tsx",
         "openaev-front/src/admin/components/scenarios/scenario/versions/ScenarioVersionsTable.tsx",
@@ -994,7 +995,7 @@
       ],
       "reason": "The revoke and lift dialog of a payload version: title, description, scrolling body and footer actions.",
       "files": [
-        "openaev-front/src/admin/components/threat_arsenal/revocation/PayloadRevocationDialog.tsx",
+        "openaev-front/src/admin/components/threat_arsenal/revocation/PayloadVersionDialog.tsx",
         "openaev-front/src/admin/components/threat_arsenal/customization/PayloadUpdateDialog.tsx"
       ]
     },
@@ -1098,6 +1099,73 @@
       "reason": "Inline notice of the scenario update dialog.",
       "files": [
         "openaev-front/src/admin/components/scenarios/scenario/versions/ScenarioUpdateDialog.tsx"
+      ]
+    },
+    {
+      "component": "Button",
+      "importFrom": "@filigran/design-system",
+      "guards": [
+        "imported-from-library"
+      ],
+      "reason": "Scenario Factory screens: catalogue cards, launch check, revocation, targets and content history.",
+      "files": [
+        "openaev-front/src/admin/components/scenarios/launch/ScenarioLaunchReadiness.tsx",
+        "openaev-front/src/admin/components/threat_arsenal/revocation/PayloadLiftDialog.tsx",
+        "openaev-front/src/admin/components/threat_arsenal/revocation/PayloadRevokeDialog.tsx",
+        "openaev-front/src/admin/components/scenarios/card/ScenarioCard.tsx",
+        "openaev-front/src/admin/components/scenarios/targets/ScenarioTargetsDrawer.tsx"
+      ]
+    },
+    {
+      "component": "Alert",
+      "importFrom": "@filigran/design-system",
+      "guards": [
+        "imported-from-library"
+      ],
+      "reason": "Scenario Factory screens: catalogue cards, launch check, revocation, targets and content history.",
+      "files": [
+        "openaev-front/src/admin/components/threat_arsenal/revocation/PayloadLiftDialog.tsx",
+        "openaev-front/src/admin/components/threat_arsenal/revocation/PayloadRevokeDialog.tsx",
+        "openaev-front/src/admin/components/scenarios/targets/ScenarioTargetsDrawer.tsx"
+      ]
+    },
+    {
+      "component": "IconButton",
+      "importFrom": "@filigran/design-system",
+      "guards": [
+        "imported-from-library"
+      ],
+      "reason": "Scenario Factory screens: catalogue cards, launch check, revocation, targets and content history.",
+      "files": [
+        "openaev-front/src/components/common/content_history/ContentHistoryTable.tsx"
+      ]
+    },
+    {
+      "component": "CardBanner",
+      "importFrom": "@filigran/design-system",
+      "guards": [
+        "imported-from-library"
+      ],
+      "reason": "Scenario Factory screens: catalogue cards, launch check, revocation, targets and content history.",
+      "files": [
+        "openaev-front/src/admin/components/scenarios/card/ScenarioCard.tsx"
+      ]
+    },
+    {
+      "component": "Switch",
+      "importFrom": "@filigran/design-system",
+      "guards": [
+        "imported-from-library"
+      ],
+      "reason": "Switch wave 1: form, list-row and dialog toggles. The library Switch has a single size (36x20); the size change was explicitly accepted for this adoption (LIBRARY-FEEDBACK entry 76 asks for a size variant). Labels go in the Switch's own label prop, label-less toggles carry an aria-label.",
+      "files": [
+        "openaev-front/src/components/fields/SwitchFieldController.tsx",
+        "openaev-front/src/admin/components/common/scheduling/SchedulingDialog.tsx",
+        "openaev-front/src/admin/components/simulations/simulation/ExerciseDateForm.tsx",
+        "openaev-front/src/admin/components/reporting/ReportingSchedulesTab.tsx",
+        "openaev-front/src/admin/components/settings/experience/EnterpriseEditionSettings.tsx",
+        "openaev-front/src/admin/components/integrations/injectors/injector_contracts/InjectorContractCustomForm.jsx",
+        "openaev-front/src/admin/components/chaining/logic/drawer/FieldOutputLink.tsx"
       ]
     }
   ],

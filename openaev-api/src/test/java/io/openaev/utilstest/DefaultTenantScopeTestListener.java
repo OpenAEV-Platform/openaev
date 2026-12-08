@@ -16,10 +16,9 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * row (Hibernate 7 also bumps {@code @UpdateTimestamp} owners when only a collection changed, so
  * this happens on plain fixture setup).
  *
- * <p>The database-side counterpart of {@link DefaultTenantExtension}. Each MockMvc request starts
- * from a cleared scope (see {@link RequestTenantScopeTestConfiguration}), and so does a scoped
- * service called directly (see {@link AmbientTenantScopeTestAspect}), so either still gets exactly
- * the scope it asks for.
+ * <p>Each MockMvc request starts from a cleared scope (see {@link
+ * RequestTenantScopeTestConfiguration}), and so does a scoped service called directly (see {@link
+ * AmbientTenantScopeTestAspect}), so either still gets exactly the scope it asks for.
  */
 public class DefaultTenantScopeTestListener extends AbstractTestExecutionListener {
 

@@ -41,9 +41,6 @@ const mocks = vi.hoisted(() => ({
   loggingFeature: false,
 }));
 
-// The exploration graph preview feature reads the platform settings from the store; the attack
-// path renders without one here, so the flag is read on.
-vi.mock('../../../../../../utils/hooks/useExplorationGraph', () => ({ default: () => true }));
 // The Logging preview feature is read from the settings store, absent here.
 vi.mock('../../../../../../utils/utils', async importOriginal => ({
   ...(await importOriginal<Record<string, unknown>>()),

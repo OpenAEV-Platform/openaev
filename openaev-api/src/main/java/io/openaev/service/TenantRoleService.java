@@ -49,7 +49,7 @@ public class TenantRoleService {
       @NotNull final Set<Capability> capabilities) {
     String id = UUID.randomUUID().toString();
     assertCanAssignInTenant(tenantId, capabilities);
-    ReservedKeyValidator.validateRoleId(id);
+    ReservedKeyValidator.validateRoleId(id, tenantId);
     return createRoleInternal(id, roleName, roleDescription, capabilities, tenantId);
   }
 
@@ -144,8 +144,16 @@ public class TenantRoleService {
       @NotBlank final String roleDescription,
       @NotNull final Set<Capability> capabilities) {
     Set<Capability> scopedCapabilities = Capability.filterForTenantRole(capabilities);
-    assertCanAssignInTenant(tenantId, scopedCapabilities);
-    ReservedKeyValidator.validateRoleId(roleId);
+    Role current = loadInTenants(roleId, List.of(tenantId));
+    ReservedKeyValidator.validateRoleId(roleId, tenantId);
+    Set<Capability> before = storedCapabilitiesOf(current);
+    Set<Capability> after = Capability.resolveWithParents(scopedCapabilities);
+    Set<Capability> changed = new HashSet<>(after);
+    changed.removeAll(before);
+    Set<Capability> removed = new HashSet<>(before);
+    removed.removeAll(after);
+    changed.addAll(removed);
+    assertCanAssignInTenant(tenantId, changed);
     return updateRoleInternal(roleId, roleName, roleDescription, scopedCapabilities, tenantId);
   }
 
@@ -170,22 +178,35 @@ public class TenantRoleService {
 
   /** Reads the caller's rights in the role's tenant, not in the tenant of the route. */
   private void assertCanAssignInTenant(String tenantId, Set<Capability> capabilities) {
-    permissionService.inTenant(
-        tenantId,
-        () -> {
-          assertCanAssignCapabilities(
-              userService.currentUser(), capabilities, CapabilityScope.TENANT);
-          return null;
-        });
+    assertCanAssignCapabilities(
+        permissionService.rightsIn(userService.currentUser(), tenantId),
+        capabilities,
+        CapabilityScope.TENANT);
   }
 
   // -- DELETE --
 
   public void delete(@NotBlank final String tenantId, @NotBlank final String roleId) {
     Role role = loadInTenants(roleId, List.of(tenantId));
-    ReservedKeyValidator.validateRoleId(role.getId());
+    ReservedKeyValidator.validateRoleId(role.getId(), tenantId);
+    assertCanAssignInTenant(tenantId, storedCapabilitiesOf(role));
+    deleteInternal(tenantId, roleId);
+  }
+
+  /**
+   * Internal method for system callers with no user; never call from a request path, the caller
+   * must already be authorised.
+   */
+  public void deleteInternal(@NotBlank final String tenantId, @NotBlank final String roleId) {
+    Role role = loadInTenants(roleId, List.of(tenantId));
+    ReservedKeyValidator.validateRoleId(role.getId(), tenantId);
     groupRepository.findAllByRoles(role).forEach(group -> group.getRoles().remove(role));
     roleRepository.delete(role);
+  }
+
+  /** The tenant-scoped capabilities a role stores, platform-only ones left out. */
+  private static Set<Capability> storedCapabilitiesOf(Role role) {
+    return Capability.filterForTenantRole(role.getCapabilities());
   }
 
   private List<Role> oldestFirst(String tenantId, String name) {

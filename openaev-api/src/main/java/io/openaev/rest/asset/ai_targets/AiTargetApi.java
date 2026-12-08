@@ -73,8 +73,7 @@ public class AiTargetApi {
   @Transactional(rollbackFor = Exception.class)
   public Asset createAiTarget(TxCtx ctx, @Valid @RequestBody final AiTargetInput input) {
     // An AI target is a third discriminator of the assets table, alongside endpoint and security
-    // platform: the owning tenant is resolved from the request scope rather than left to the v1
-    // listener's thread-local.
+    // platform: the owning tenant is resolved from the request scope.
     return aiTargetService.createAiTarget(writeScopeResolver.tenantForWrite(ctx, null), input);
   }
 

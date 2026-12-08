@@ -49,6 +49,13 @@ public interface ScenarioRepository
 
   // -- ONE SCENARIO --
 
+  /** Whether the user is in a team of the scenario, as {@code Scenario#getUsers()} derives it. */
+  @Query(
+      "SELECT COUNT(stu) > 0 FROM ScenarioTeamUser stu"
+          + " WHERE stu.scenario.id = :scenarioId AND stu.user.id = :userId")
+  boolean isPlayerOfScenario(
+      @Param("scenarioId") String scenarioId, @Param("userId") String userId);
+
   @Query("SELECT s.name FROM Scenario s WHERE s.id = :scenarioId")
   Optional<String> findNameById(@Param("scenarioId") String scenarioId);
 
@@ -418,10 +425,7 @@ public interface ScenarioRepository
 
   boolean existsByIdAndTenantId(@NotNull String id, @NotNull String tenantId);
 
-  /**
-   * By-id read keyed on a request's resolved tenant scope rather than on the v1 ambient tenant,
-   * which is set only on the tenant-prefixed route.
-   */
+  /** By-id read keyed on a request's resolved tenant scope. */
   Optional<Scenario> findByIdAndTenantIdIn(
       @NotNull String id, @NotNull Collection<String> tenantIds);
 
@@ -439,9 +443,20 @@ public interface ScenarioRepository
 
   boolean existsByCatalogIdentityId(String identityId);
 
-  @Query(
+  String INSTALLED_FROM_CATALOG =
       "SELECT i.repository AS repository, i.externalId AS externalId,"
           + " s.catalogVersion AS version, s.id AS scenarioId"
-          + " FROM Scenario s JOIN s.catalogIdentity i WHERE s.tenant.id = :tenantId")
-  List<RawCatalogInstalledScenario> findInstalledFromCatalog(@Param("tenantId") String tenantId);
+          + " FROM Scenario s JOIN s.catalogIdentity i WHERE s.tenant.id = :tenantId";
+
+  @Query(INSTALLED_FROM_CATALOG + " AND i.externalId IN :externalIds")
+  List<RawCatalogInstalledScenario> findInstalledFromCatalogByTenantIdAndExternalIdIn(
+      @Param("tenantId") String tenantId, @Param("externalIds") Collection<String> externalIds);
+
+  @Query(INSTALLED_FROM_CATALOG + " AND i.repository = :repository")
+  List<RawCatalogInstalledScenario> findInstalledFromCatalogByTenantIdAndRepository(
+      @Param("tenantId") String tenantId, @Param("repository") String repository);
+
+  @Query(INSTALLED_FROM_CATALOG + " AND s.id IN :scenarioIds")
+  List<RawCatalogInstalledScenario> findInstalledFromCatalogByTenantIdAndIdIn(
+      @Param("tenantId") String tenantId, @Param("scenarioIds") Collection<String> scenarioIds);
 }

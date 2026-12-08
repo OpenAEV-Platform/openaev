@@ -7,7 +7,9 @@ import io.openaev.database.model.NotificationTriggerEventType;
 import io.openaev.service.stream.StreamVisibility;
 import io.openaev.utils.mockUser.TestUserHolder;
 import io.openaev.utils.mockUser.WithMockUser;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -15,7 +17,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 
 /**
  * A LIVE notification trigger with a filter re-checks that filter against the watched entity before
@@ -23,11 +24,10 @@ import org.springframework.test.context.TestPropertySource;
  * with no {@code TxCtx}, and it is reached from an {@code @Async}
  * {@code @TransactionalEventListener} - a pool thread, after commit, with no ambient transaction.
  *
- * <p>Before the v2 activations the v1 Hibernate filter scoped it, enabled by an aspect on every
- * {@code @Transactional} method from the thread-local {@code NotificationEngineService} sets.
- * Activating a table removed that filter, so the re-check ran against {@code can_access_tenant}
- * with an empty {@code app.current_tenants}, counted zero, and every filtered LIVE trigger on that
- * resource silently stopped firing. No exception either: {@code matches} catches and returns false.
+ * <p>Without a scope opened by {@code NotificationEngineService}, the re-check runs against {@code
+ * can_access_tenant} with an empty {@code app.current_tenants}, counts zero, and every filtered
+ * LIVE trigger on that resource silently stops firing. No exception either: {@code matches} catches
+ * and returns false.
  *
  * <p>The catalog maps ASSET to {@code Endpoint}, ASSET_GROUP to {@code AssetGroup} and FINDING to
  * {@code Finding}, so the same hole opens once per activation. This pins the assets case; the fix
@@ -36,7 +36,6 @@ import org.springframework.test.context.TestPropertySource;
  * <p>Not {@code @Transactional}: the scoped primitive refuses to open inside an active transaction,
  * and the production path has none. Seeding auto-commits through {@link JdbcTemplate} and is swept.
  */
-@TestPropertySource(properties = "openaev.tenant.active-tables=assets")
 @WithMockUser(isAdmin = true)
 @DisplayName("a filtered LIVE trigger still fires once its watched table is tenant-active")
 class NotificationLiveTriggerTenantScopeTest extends IntegrationTest {
@@ -102,6 +101,10 @@ class NotificationLiveTriggerTenantScopeTest extends IntegrationTest {
 
   @AfterEach
   void sweep() {
+    jdbc.update("DELETE FROM notifications WHERE tenant_id = ?", tenantId);
+    jdbc.update(
+        "DELETE FROM notification_triggers_notifiers WHERE notification_trigger_id = ?", triggerId);
+    jdbc.update("DELETE FROM notifiers WHERE tenant_id = ?", tenantId);
     jdbc.update("DELETE FROM notification_events WHERE notification_trigger_id = ?", triggerId);
     jdbc.update("DELETE FROM notification_triggers WHERE notification_trigger_id = ?", triggerId);
     jdbc.update("DELETE FROM assets WHERE asset_id = ?", endpointId);
@@ -153,5 +156,74 @@ class NotificationLiveTriggerTenantScopeTest extends IntegrationTest {
             triggerId);
     assertEquals(
         0L, records, "the event belongs to another tenant and must not reach this trigger");
+  }
+
+  @Test
+  @DisplayName(
+      "given a trigger dispatched on a bare thread, should record its event and"
+          + " notify its recipient in the trigger's tenant")
+  void given_triggerDispatchedOnBareThread_should_recordAndNotifyInItsTenant()
+      throws InterruptedException {
+    // Arrange
+    String notifierId = UUID.randomUUID().toString();
+    jdbc.update(
+        "INSERT INTO notifiers (notifier_id, notifier_name, notifier_type,"
+            + " notifier_configuration, notifier_built_in, tenant_id,"
+            + " notifier_created_at, notifier_updated_at)"
+            + " VALUES (?, 'notif-scope-ui', 'UI', CAST('{}' AS jsonb), false, ?, now(), now())",
+        notifierId,
+        tenantId);
+    jdbc.update(
+        "INSERT INTO notification_triggers_notifiers (notification_trigger_id, notifier_id)"
+            + " VALUES (?, ?)",
+        triggerId,
+        notifierId);
+    triggerCacheService.invalidate();
+
+    // Act: an async engine thread starts with no transaction and no scope
+    onBareThread(
+        () ->
+            notificationEngineService.handleEvent(
+                NotificationResourceCatalog.ASSET,
+                endpointId,
+                tenantId,
+                NotificationTriggerEventType.CREATE,
+                endpointName,
+                () -> StreamVisibility.UNFILTERED));
+
+    // Assert
+    assertEquals(
+        List.of(tenantId),
+        jdbc.queryForList(
+            "SELECT tenant_id FROM notification_events WHERE notification_trigger_id = ?",
+            String.class,
+            triggerId),
+        "the trigger records its event in its own tenant");
+    assertEquals(
+        List.of(tenantId),
+        jdbc.queryForList(
+            "SELECT tenant_id FROM notifications WHERE user_id = ? AND notification_name = ?",
+            String.class,
+            testUserHolder.get().getId(),
+            "notif-scope-trigger"),
+        "the recipient is notified in the trigger's tenant");
+  }
+
+  private static void onBareThread(Runnable work) throws InterruptedException {
+    AtomicReference<Throwable> failure = new AtomicReference<>();
+    Thread thread =
+        new Thread(
+            () -> {
+              try {
+                work.run();
+              } catch (Throwable t) {
+                failure.set(t);
+              }
+            });
+    thread.start();
+    thread.join();
+    if (failure.get() != null) {
+      throw new AssertionError("the engine thread failed", failure.get());
+    }
   }
 }

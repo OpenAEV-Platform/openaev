@@ -16,10 +16,7 @@ import lombok.Data;
 import lombok.Getter;
 import org.hibernate.annotations.UuidGenerator;
 
-/**
- * This entity is fully switched to v2 tenant isolation (statement inspector + can_access_tenant).
- * Keep v1 @Filter and TenantBaseListener removed to avoid mixed isolation/write-attribution modes.
- */
+/** This entity is scoped by the statement inspector (can_access_tenant). */
 @Data
 @Entity
 @Table(name = "tag_rules")

@@ -10,7 +10,10 @@ import io.openaev.aop.LogExecutionTime;
 import io.openaev.aop.lock.Lock;
 import io.openaev.aop.lock.LockResourceType;
 import io.openaev.comparator.InjectExecutionComparator;
+import io.openaev.config.InjectTenantScope;
+import io.openaev.config.RequireTenantSelector;
 import io.openaev.context.TxCtx;
+import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.*;
 import io.openaev.database.raw.RawDocument;
 import io.openaev.database.repository.ExerciseRepository;
@@ -23,11 +26,13 @@ import io.openaev.rest.atomic_testing.form.InjectStatusOutput;
 import io.openaev.rest.document.DocumentService;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ElementNotFoundException;
+import io.openaev.rest.exception.ForbiddenException;
 import io.openaev.rest.exercise.exports.ExportOptions;
 import io.openaev.rest.exercise.service.ExerciseService;
 import io.openaev.rest.helper.RestBehavior;
 import io.openaev.rest.helper.ValidationErrorBag;
 import io.openaev.rest.inject.form.*;
+import io.openaev.rest.inject.output.InjectHostnameMatchOutput;
 import io.openaev.rest.inject.output.InjectOutput;
 import io.openaev.rest.inject.service.ExecutableInjectService;
 import io.openaev.rest.inject.service.InjectExecutionCallbackService;
@@ -108,10 +113,17 @@ public class InjectApi extends RestBehavior {
   }
 
   /**
+   * The rows a callback writes under a scope of several tenants (an expectation and its results)
+   * have no tenant column: their events take the tenant of the inject they belong to.
+   */
+  private static void attributeEventsToTheTenantOfTheInject(final String injectTenantId) {
+    BaseEvent.attributeRequestEventsTo(injectTenantId, Base.class);
+  }
+
+  /**
    * Checks that the inject belongs to the given exercise, or answers not found. Loads the inject by
    * primary key inside the request's tenant scope, the shape {@link InjectService#findInScope}
-   * uses, rather than a derived query: {@code existsByIdAndExerciseId} runs under Inject's still-
-   * active v1 filter, keyed on the ambient tenant rather than the request's resolved scope.
+   * uses.
    */
   private void requireInjectBelongsToExercise(
       final TxCtx ctx, final String exerciseId, final String injectId) {
@@ -415,8 +427,56 @@ public class InjectApi extends RestBehavior {
   public void injectExecutionCallback(
       TxCtx ctx, @PathVariable String injectId, @Valid @RequestBody InjectExecutionInput input)
       throws IOException {
-    requireInjectInScope(ctx, injectId);
+    String injectTenant = injectService.inject(ctx, injectId).getTenant().getId();
+    attributeEventsToTheTenantOfTheInject(injectTenant);
     injectExecutionCallbackService.injectExecutionCallback(null, injectId, input);
+  }
+
+  @PostMapping({
+    INJECT_URI + "/{injectId}/assets/hostname-match",
+    TENANT_INJECT_URI + "/{injectId}/assets/hostname-match"
+  })
+  @Transactional(readOnly = true)
+  @AccessControl(
+      resourceId = "#injectId",
+      actionPerformed = Action.WRITE,
+      resourceType = ResourceType.INJECT)
+  @Operation(
+      summary = "Match host names to the assets the launcher of an inject can see",
+      description =
+          "For an injector that scanned host names for an inject: the assets of the inject's"
+              + " tenant whose hostname is exactly one of the given names, kept only when the"
+              + " person who launched the inject may see them. A host name with no such asset is"
+              + " absent from the answer and stays a manual target.")
+  @ApiResponses(
+      value = {
+        @ApiResponse(responseCode = "200", description = "The matched assets"),
+        @ApiResponse(
+            responseCode = "403",
+            description = "The caller may not search the assets of the inject's tenant"),
+        @ApiResponse(responseCode = "404", description = "The inject was not found")
+      })
+  public List<InjectHostnameMatchOutput> injectHostnameMatch(
+      // No selector: the inject's own tenant when the caller belongs to it (#10371)
+      @InjectTenantScope @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable String injectId,
+      @Valid @RequestBody InjectHostnameMatchInput input) {
+    Inject inject = injectService.inject(ctx, injectId);
+    // The answer names assets: the caller needs the asset search right the generic asset search
+    // asked before, in the tenant of the inject, on top of WRITE on the inject.
+    if (!permissionService.holdsInTenant(
+        inject.getTenant().getId(),
+        userService.currentUser(),
+        caller ->
+            permissionService.hasPermission(
+                caller, Optional.empty(), null, ResourceType.ASSET, Action.SEARCH))) {
+      throw new ForbiddenException("The caller may not search the assets of this tenant");
+    }
+    return injectService.matchHostnamesForLauncher(inject, input.getHostnames()).stream()
+        .map(
+            asset ->
+                new InjectHostnameMatchOutput(asset.getHostname(), asset.getId(), asset.getName()))
+        .toList();
   }
 
   @PostMapping({
@@ -458,7 +518,7 @@ public class InjectApi extends RestBehavior {
       @PathVariable String injectId,
       @Valid @RequestBody InjectExecutionInput input)
       throws IOException {
-    injectService.requireInScopeForAgent(ctx, injectId);
+    attributeEventsToTheTenantOfTheInject(injectService.requireInScopeForAgent(ctx, injectId));
     injectExecutionCallbackService.injectExecutionCallback(agentId, injectId, input);
   }
 

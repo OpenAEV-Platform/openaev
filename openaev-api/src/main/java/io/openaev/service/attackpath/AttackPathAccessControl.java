@@ -57,11 +57,11 @@ public class AttackPathAccessControl {
    *
    * <p>Resolves the current user ONCE, not per row: {@link UserService#currentUser()} is DB-backed
    * for non-admins, so a per-row call would be an N+1 on tenants with many simulations. The rows
-   * are then grouped by tenant and that tenant is entered once for the whole group, the way {@code
-   * NotifierApi} evaluates its capability once per tenant of the rows it returns: the cost is one
-   * tenant entry per tenant of the scope, plus the per-row check itself, which is capability-first
-   * (in memory on the user) and only falls back to a grant lookup, one per row, for a caller that
-   * relies on resource grants.
+   * are then grouped by tenant and the caller's rights in that tenant are read once for the whole
+   * group, the way {@code NotifierApi} evaluates its capability once per tenant of the rows it
+   * returns: the cost is one read per tenant of the scope, plus the per-row check itself, which is
+   * capability-first (in memory on the user) and only falls back to a grant lookup, one per row,
+   * for a caller that relies on resource grants.
    */
   public List<AttackPathSimSummaryRow> retainReadable(List<AttackPathSimSummaryRow> rows) {
     User user = userService.currentUser();
@@ -75,15 +75,11 @@ public class AttackPathAccessControl {
             .entrySet()
             .stream()
             .flatMap(
-                tenantRows ->
-                    permissionService
-                        .inTenant(
-                            tenantRows.getKey(),
-                            () ->
-                                tenantRows.getValue().stream()
-                                    .filter(row -> canRead(user, row.simulationId()))
-                                    .toList())
-                        .stream())
+                tenantRows -> {
+                  User inTenant = permissionService.rightsIn(user, tenantRows.getKey());
+                  return tenantRows.getValue().stream()
+                      .filter(row -> canRead(inTenant, row.simulationId()));
+                })
             .collect(toSet());
     // Reads the kept rows back from the query's order (biggest simulations first), which the
     // grouping above loses.

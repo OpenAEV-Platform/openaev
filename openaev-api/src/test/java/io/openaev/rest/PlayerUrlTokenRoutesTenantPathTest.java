@@ -2,13 +2,12 @@ package io.openaev.rest;
 
 import static io.openaev.api.url_access_token.UrlAccessTokenApi.URL_ACCESS_COOKIE_NAME;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.config.WaivesUnscopedReads;
 import io.openaev.database.model.Tenant;
 import io.openaev.service.FileService;
 import jakarta.servlet.http.Cookie;
@@ -168,13 +167,6 @@ class PlayerUrlTokenRoutesTenantPathTest extends IntegrationTest {
     challengeId = seedChallengeExpectation(playerId);
     seedLessons();
     rawToken = seedUrlAccessToken(playerId);
-    // Production has no ambient tenant on the non-prefixed route, where it falls back to the
-    // default one. Nothing in this class sets one, but a leftover would decide the outcome.
-    TenantContext.clearCurrentTenant();
-    assertEquals(
-        Tenant.DEFAULT_TENANT_UUID,
-        TenantContext.getCurrentTenant(),
-        "the ambient tenant must be the default one, as it is outside a tenant-prefixed request");
   }
 
   @AfterEach
@@ -185,7 +177,6 @@ class PlayerUrlTokenRoutesTenantPathTest extends IntegrationTest {
     }
     seededRows.clear();
     fileService.deleteFile(tenantB, documentTarget);
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -227,6 +218,12 @@ class PlayerUrlTokenRoutesTenantPathTest extends IntegrationTest {
 
   @Nested
   @DisplayName("on the non-prefixed route, which names no tenant and which nothing emits")
+  @WaivesUnscopedReads(
+      value =
+          "the route names no tenant, so its scope is empty: the channel of the player articles"
+              + " route is read by id before the simulation, finds no channel and the route answers"
+              + " 404, the refusal this test asserts",
+      reads = {"io.openaev.service.ChannelService.validateArticles tables=channels"})
   class OnTheNonPrefixedRoute {
 
     @ParameterizedTest(name = "{0}")

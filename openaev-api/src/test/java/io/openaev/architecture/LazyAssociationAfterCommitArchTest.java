@@ -3,13 +3,18 @@ package io.openaev.architecture;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.architecture.LazyAssociationCatalog.Association;
-import io.openaev.config.ProductionActiveTables;
 import io.openaev.database.model.Scenario;
+import io.openaev.rest.exercise.form.ExerciseSimple;
+import io.openaev.rest.scenario.form.ScenarioSimple;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -29,9 +34,9 @@ import org.junit.jupiter.api.Test;
  *
  * <p>A site is an endpoint whose declared response reaches an entity carrying an association that
  * is lazy, serialised by a serializer that loads it, and stored in or joined through a table the
- * production activation list gates (see {@link LazyAssociationCatalog} for each rule). Whether a
- * fetch join or an explicit initialisation attenuates a site is not visible here; the frozen
- * baseline records, per site, what the measurement found.
+ * statement inspector gates (see {@link LazyAssociationCatalog} for each rule). Whether a fetch
+ * join or an explicit initialisation attenuates a site is not visible here; the frozen baseline
+ * records, per site, what the measurement found.
  *
  * <p>The baseline only shrinks: a site that no longer exists must leave it, and its size must equal
  * {@link #BASELINE_SIZE} exactly. The count is checked for equality rather than as a ceiling, so
@@ -102,20 +107,27 @@ class LazyAssociationAfterCommitArchTest {
       Set<String> sites = liveSites();
 
       // -- Assert --
-      // The finding's scenario summary holds the scenario's own tag collection, not a copy.
-      assertThat(sites).contains("FindingApi.finding -> ScenarioSimple.tags");
+      // The scenario summary holds the scenario's own tag collection, not a copy.
+      assertThat(sites).contains("ScenarioApi.scenarios -> ScenarioSimple.tags");
     }
 
     @Test
     @DisplayName(
         "given a response documented wider than its return type, when scanned, then the documented types are reached")
-    void given_responseDocumentedWiderThanReturnType_should_reachDocumentedTypes() {
+    void given_responseDocumentedWiderThanReturnType_should_reachDocumentedTypes()
+        throws NoSuchMethodException {
+      // -- Arrange --
+      // No production endpoint documents a wider response today: the mechanism is checked on a
+      // method of this class.
+      Method method =
+          LazyAssociationAfterCommitArchTest.class.getDeclaredMethod(
+              "documentedWiderThanItsReturnType");
+
       // -- Act --
-      Set<String> sites = liveSites();
+      Set<Class<?>> types = LazyAssociationCatalog.documentedResponseTypes(method);
 
       // -- Assert --
-      // Declared as aggregated findings, it also answers related findings, which carry a scenario.
-      assertThat(sites).contains("FindingSearchApi.findings -> ScenarioSimple.tags");
+      assertThat(types).containsExactlyInAnyOrder(ScenarioSimple.class, ExerciseSimple.class);
     }
 
     @Test
@@ -204,8 +216,16 @@ lower BASELINE_SIZE by as many:%n%s""",
     }
   }
 
+  @ApiResponse(
+      responseCode = "200",
+      content = @Content(schema = @Schema(oneOf = {ScenarioSimple.class, ExerciseSimple.class})))
+  private static Object documentedWiderThanItsReturnType() {
+    return null;
+  }
+
   private static Set<String> liveSites() {
-    return LazyAssociationCatalog.siteKeys(ProductionActiveTables.names());
+    return LazyAssociationCatalog.siteKeys(
+        BackgroundEntrypointTenantScopeArchTest.gatedTenantTables());
   }
 
   /** Site key to "VERDICT | reason". Lines starting with '#' are comments. */
