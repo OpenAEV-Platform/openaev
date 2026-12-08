@@ -49,6 +49,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -260,9 +261,131 @@ class BatchExecutorContextServiceTest {
         .saveErrorTrace(anyString(), anyString(), anyString(), anyString());
   }
 
+  @ParameterizedTest(name = "cancel fails: {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName("Cancels an action never started at the deadline, then sends next")
+  void given_pendingActionAtDeadline_should_cancelItReportAndSendNext(boolean cancelFails) {
+    // Arrange
+    executor.timeLimit = Duration.ofMillis(200);
+    executor.followActions = true;
+    executor.cancelFails = cancelFails;
+    executor.pendingActions.add("device-1#a");
+    executor.dispatch(inject(), List.of(agentAction("device-1#a")));
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#a"));
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1#b")));
+
+    // Assert
+    ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
+    verify(executor.executorService, timeout(5000))
+        .saveErrorTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1#a"), message.capture());
+    assertThat(message.getValue()).contains("OpenAEV asked to cancel it");
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#b"));
+    assertThat(executor.cancelled).contains("device-1#a");
+  }
+
   @Test
-  @DisplayName("Frees a device whose action still runs at the deadline, without an error")
-  void given_actionStillRunningAtDeadline_should_sendNextWithoutError() {
+  @DisplayName("Tries the cancel once more when the EDR is busy")
+  void given_busyEdrAtCancel_should_retryTheCancelOnce() {
+    // Arrange
+    executor.timeLimit = Duration.ofMillis(200);
+    executor.followActions = true;
+    executor.cancelBusyTimes.set(1);
+    executor.pendingActions.add("device-1#a");
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1#a")));
+
+    // Assert
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.cancelCalls.get() == 2);
+    assertThat(executor.cancelled).contains("device-1#a");
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(strings = {"ended", "notRun", "unreadable"})
+  @DisplayName("Never cancels an action that ended or cannot be read")
+  void given_actionEndedOrUnreadable_should_notCancelIt(String outcome) {
+    // Arrange
+    executor.timeLimit = Duration.ofMillis(200);
+    executor.followActions = true;
+    switch (outcome) {
+      case "ended" -> executor.finished.add("device-1#a");
+      case "notRun" -> executor.notRunActions.add("device-1#a");
+      default -> executor.unreadableActions.add("device-1#a");
+    }
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1#a"), agentAction("device-1#b")));
+
+    // Assert
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#b"));
+    assertThat(executor.cancelled).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Gives up the cancel when the EDR is still busy, then sends next")
+  void given_busyEdrTwiceAtCancel_should_giveUpAndSendNext() {
+    // Arrange
+    executor.timeLimit = Duration.ofMillis(200);
+    executor.followActions = true;
+    executor.cancelBusyTimes.set(2);
+    executor.pendingActions.add("device-1#a");
+    executor.dispatch(inject(), List.of(agentAction("device-1#a")));
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#a"));
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1#b")));
+
+    // Assert
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#b"));
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.cancelCalls.get() == 2);
+    assertThat(executor.cancelled).isEmpty();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(strings = {"refused", "default"})
+  @DisplayName("Sends next when the action cannot be cancelled")
+  void given_actionNotCancellable_should_sendNext(String reason) {
+    // Arrange
+    executor.timeLimit = Duration.ofMillis(200);
+    executor.followActions = true;
+    executor.cancelRefused = reason.equals("refused");
+    executor.defaultCancel = reason.equals("default");
+    executor.pendingActions.add("device-1#a");
+    executor.dispatch(inject(), List.of(agentAction("device-1#a")));
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#a"));
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1#b")));
+
+    // Assert
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#b"));
+    assertThat(executor.cancelled).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Never cancels a cleanup, even never started at the deadline")
+  void given_pendingCleanupAtDeadline_should_notCancelIt() {
+    // Arrange
+    executor.timeLimit = Duration.ofMillis(200);
+    executor.followActions = true;
+    executor.pendingActions.add("device-1");
+
+    // Act
+    executor.dispatchCleanup(List.of("device-1"));
+
+    // Assert
+    await()
+        .during(Duration.ofMillis(600))
+        .atMost(Duration.ofSeconds(5))
+        .until(() -> executor.cancelled.isEmpty());
+    assertThat(executor.sent).containsExactly("device-1");
+  }
+
+  @Test
+  @DisplayName("Leaves an action already running at the deadline, then sends next")
+  void given_runningActionAtDeadline_should_notCancelItAndSendNext() {
     // Arrange
     executor.timeLimit = Duration.ofMillis(200);
     executor.followActions = true;
@@ -274,6 +397,7 @@ class BatchExecutorContextServiceTest {
 
     // Assert
     await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#b"));
+    assertThat(executor.cancelled).isEmpty();
     verify(executor.executorService, never())
         .saveErrorTrace(any(), any(), eq("agent-device-1#a"), any());
   }
@@ -395,6 +519,13 @@ class BatchExecutorContextServiceTest {
     private final Set<String> finished = ConcurrentHashMap.newKeySet();
     private final Set<String> notRunActions = ConcurrentHashMap.newKeySet();
     private final Set<String> unreadableActions = ConcurrentHashMap.newKeySet();
+    private final Set<String> pendingActions = ConcurrentHashMap.newKeySet();
+    private final Set<String> cancelled = ConcurrentHashMap.newKeySet();
+    private volatile boolean cancelFails;
+    private volatile boolean cancelRefused;
+    private volatile boolean defaultCancel;
+    private final AtomicInteger cancelBusyTimes = new AtomicInteger();
+    private final AtomicInteger cancelCalls = new AtomicInteger();
 
     private final Map<String, Integer> busyLeft = new ConcurrentHashMap<>();
     private final Map<String, AtomicInteger> attempts = new ConcurrentHashMap<>();
@@ -454,8 +585,30 @@ class BatchExecutorContextServiceTest {
       if (notRunActions.contains(edrActionId)) {
         return new ActionStatus(ActionState.NOT_RUN, "expired");
       }
+      if (pendingActions.contains(edrActionId)) {
+        return new ActionStatus(ActionState.PENDING, "pending");
+      }
       return new ActionStatus(
           finished.contains(edrActionId) ? ActionState.ENDED : ActionState.RUNNING, null);
+    }
+
+    @Override
+    protected void cancel(String edrActionId) {
+      if (defaultCancel) {
+        super.cancel(edrActionId);
+        return;
+      }
+      cancelCalls.incrementAndGet();
+      if (cancelRefused) {
+        throw refused(edrActionId);
+      }
+      if (cancelBusyTimes.getAndUpdate(n -> Math.max(0, n - 1)) > 0) {
+        throw new ExecutorBusyException("busy", "test");
+      }
+      cancelled.add(edrActionId);
+      if (cancelFails) {
+        throw new IllegalStateException("cancel refused");
+      }
     }
 
     // "device-1#a" is the action "a" on the device "device-1".
