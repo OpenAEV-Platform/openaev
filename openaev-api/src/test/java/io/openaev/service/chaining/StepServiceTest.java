@@ -366,7 +366,7 @@ class StepServiceTest {
         verify(stepRepository, never()).save(any());
         verify(conditionService, never()).checkCondition(any(), any(), any());
         verify(conditionService, never()).saveAllConditions(anyList());
-        verify(queueChainingService, never()).readyStep(any(), any());
+        verify(queueChainingService, never()).newReadyEvent(any(), any());
       }
     }
 
@@ -412,7 +412,7 @@ class StepServiceTest {
         verify(localActionStep, never()).ready(any(), any(), any());
         verify(stepRepository, never()).save(any());
         verify(conditionService, never()).saveAllConditions(anyList());
-        verify(queueChainingService, never()).readyStep(any(), any());
+        verify(queueChainingService, never()).newReadyEvent(any(), any());
       }
     }
 
@@ -475,7 +475,7 @@ class StepServiceTest {
         assertEquals(2, conditionsCaptor.getValue().size());
         assertTrue(conditionsCaptor.getValue().containsAll(List.of(c1, c2)));
 
-        verify(queueChainingService, never()).readyStep(any(), any());
+        verify(queueChainingService, never()).newReadyEvent(any(), any());
       }
     }
 
@@ -530,7 +530,7 @@ class StepServiceTest {
 
         verify(conditionService).saveAllConditions(anyList());
 
-        verify(queueChainingService, never()).readyStep(any(), any());
+        verify(queueChainingService, never()).newReadyEvent(any(), any());
       }
     }
 
@@ -765,118 +765,203 @@ class StepServiceTest {
    * queueReadySteps - Queue pushing and exception handling
    * ============================================================ */
   @Nested
+  @DisplayName("Queue ready steps")
   class QueueReadySteps {
 
+    @BeforeEach
+    void startSynchronization() {
+      TransactionSynchronizationManager.initSynchronization();
+    }
+
+    @AfterEach
+    void clearSynchronization() {
+      TransactionSynchronizationManager.clearSynchronization();
+    }
+
+    private void commit() {
+      TransactionSynchronizationManager.getSynchronizations()
+          .forEach(TransactionSynchronization::afterCommit);
+    }
+
+    private StepEvent readyEventOf(Step stepReady, Workflow workflowRun, String tenantId) {
+      StepEvent event = new StepEvent();
+      event.setStepId(stepReady.getId());
+      event.setTenantId(tenantId);
+      when(queueChainingService.newReadyEvent(stepReady, workflowRun)).thenReturn(event);
+      return event;
+    }
+
+    private Step readyStep() {
+      Step stepReady = new Step();
+      stepReady.setId(UUID.randomUUID().toString());
+      stepReady.setStatus(StepStatus.READY);
+      return stepReady;
+    }
+
+    private void runNewTransactionsInline() {
+      doAnswer(
+              invocation -> {
+                invocation.<Runnable>getArgument(1).run();
+                return null;
+              })
+          .when(tenantScopedTransaction)
+          .executeNew(any(TxCtx.class), any(Runnable.class));
+    }
+
     @Test
-    void given_readySteps_should_queueAll() throws Exception {
+    @DisplayName("given ready steps should publish their events only once committed")
+    void given_readySteps_should_publishOnlyOnceCommitted() throws Exception {
       // Arrange
-      Step stepReady1 = mock(Step.class);
-      Step stepReady2 = mock(Step.class);
       Workflow workflowRun = mock(Workflow.class);
+      Step stepReady1 = readyStep();
+      Step stepReady2 = readyStep();
+      StepEvent event1 = readyEventOf(stepReady1, workflowRun, UUID.randomUUID().toString());
+      StepEvent event2 = readyEventOf(stepReady2, workflowRun, UUID.randomUUID().toString());
 
       // Act
       stepService.enqueueReadySteps(List.of(stepReady1, stepReady2), workflowRun);
 
-      // Assert
-      verify(queueChainingService).readyStep(stepReady1, workflowRun);
-      verify(queueChainingService).readyStep(stepReady2, workflowRun);
+      // Assert: stamped now, published at commit
+      verify(queueChainingService, never()).publishReadyEvent(any());
+      commit();
+      verify(queueChainingService).publishReadyEvent(event1);
+      verify(queueChainingService).publishReadyEvent(event2);
+      verifyNoInteractions(tenantScopedTransaction);
     }
 
     @Test
-    void given_ioException_should_endStepAndWrapException() throws Exception {
+    @DisplayName("given no transaction should refuse to queue")
+    void given_noTransaction_should_refuseToQueue() throws Exception {
       // Arrange
-      Step stepReady = mock(Step.class);
+      TransactionSynchronizationManager.clearSynchronization();
       Workflow workflowRun = mock(Workflow.class);
-
-      when(stepReady.getId()).thenReturn(UUID.randomUUID().toString());
-      doThrow(new IOException("boom")).when(queueChainingService).readyStep(stepReady, workflowRun);
+      Step stepReady = readyStep();
+      readyEventOf(stepReady, workflowRun, UUID.randomUUID().toString());
 
       // Act + Assert
-      ChainingException ex =
-          assertThrows(
-              ChainingException.class,
-              () -> stepService.enqueueReadySteps(List.of(stepReady), workflowRun));
+      try {
+        assertThrows(
+            IllegalStateException.class,
+            () -> stepService.enqueueReadySteps(List.of(stepReady), workflowRun));
+        verify(queueChainingService, never()).publishReadyEvent(any());
+      } finally {
+        TransactionSynchronizationManager.initSynchronization();
+      }
+    }
 
-      assertInstanceOf(IOException.class, ex.getCause());
-      verify(stepReady).setStatus(StepStatus.END);
+    @Test
+    @DisplayName("given the queue refusing an event at commit should end its step in its tenant")
+    void given_queueRefusingAtCommit_should_endStepInItsTenant() throws Exception {
+      // Arrange
+      Workflow workflowRun = mock(Workflow.class);
+      Step stepReady = readyStep();
+      Step otherReady = readyStep();
+      String tenantId = UUID.randomUUID().toString();
+      StepEvent event = readyEventOf(stepReady, workflowRun, tenantId);
+      StepEvent otherEvent = readyEventOf(otherReady, workflowRun, tenantId);
+      doThrow(new IOException("broker down")).when(queueChainingService).publishReadyEvent(event);
+      when(stepRepository.findForUpdateById(stepReady.getId())).thenReturn(Optional.of(stepReady));
+      runNewTransactionsInline();
+
+      // Act
+      stepService.enqueueReadySteps(List.of(stepReady, otherReady), workflowRun);
+      commit();
+
+      // Assert: the refused step is ended, the next one is still published
+      verify(tenantScopedTransaction)
+          .executeNew(eq(TxCtx.forTenant(tenantId)), any(Runnable.class));
+      assertEquals(StepStatus.END, stepReady.getStatus());
+      verify(stepRepository).save(stepReady);
+      verify(queueChainingService).publishReadyEvent(otherEvent);
+      assertEquals(StepStatus.READY, otherReady.getStatus());
+    }
+
+    @Test
+    @DisplayName("given a runtime failure of the queue at commit should end its step")
+    void given_queueRuntimeFailureAtCommit_should_endStep() throws Exception {
+      // Arrange
+      Workflow workflowRun = mock(Workflow.class);
+      Step stepReady = readyStep();
+      StepEvent event = readyEventOf(stepReady, workflowRun, UUID.randomUUID().toString());
+      doThrow(new IllegalStateException("channel closed"))
+          .when(queueChainingService)
+          .publishReadyEvent(event);
+      when(stepRepository.findForUpdateById(stepReady.getId())).thenReturn(Optional.of(stepReady));
+      runNewTransactionsInline();
+
+      // Act
+      stepService.enqueueReadySteps(List.of(stepReady), workflowRun);
+      commit();
+
+      // Assert
+      assertEquals(StepStatus.END, stepReady.getStatus());
       verify(stepRepository).save(stepReady);
     }
 
-    @Nested
-    @DisplayName("Inside a transaction")
-    class InsideTransaction {
+    @Test
+    @DisplayName("given a refused step no longer READY should leave it as it is")
+    void given_refusedStepNoLongerReady_should_leaveIt() throws Exception {
+      // Arrange
+      Workflow workflowRun = mock(Workflow.class);
+      Step stepReady = readyStep();
+      StepEvent event = readyEventOf(stepReady, workflowRun, UUID.randomUUID().toString());
+      doThrow(new IOException("broker down")).when(queueChainingService).publishReadyEvent(event);
+      Step alreadyRunning = readyStep();
+      alreadyRunning.setId(stepReady.getId());
+      alreadyRunning.setStatus(StepStatus.RUN);
+      when(stepRepository.findForUpdateById(stepReady.getId()))
+          .thenReturn(Optional.of(alreadyRunning));
+      runNewTransactionsInline();
 
-      @BeforeEach
-      void startSynchronization() {
-        TransactionSynchronizationManager.initSynchronization();
-      }
+      // Act
+      stepService.enqueueReadySteps(List.of(stepReady), workflowRun);
+      commit();
 
-      @AfterEach
-      void clearSynchronization() {
-        TransactionSynchronizationManager.clearSynchronization();
-      }
+      // Assert
+      assertEquals(StepStatus.RUN, alreadyRunning.getStatus());
+      verify(stepRepository, never()).save(any());
+    }
 
-      private void commit() {
-        TransactionSynchronizationManager.getSynchronizations()
-            .forEach(TransactionSynchronization::afterCommit);
-      }
+    @Test
+    @DisplayName("given a refused event without tenant should leave its step READY")
+    void given_refusedEventWithoutTenant_should_leaveStepReady() throws Exception {
+      // Arrange
+      Workflow workflowRun = mock(Workflow.class);
+      Step stepReady = readyStep();
+      StepEvent event = readyEventOf(stepReady, workflowRun, null);
+      doThrow(new IOException("broker down")).when(queueChainingService).publishReadyEvent(event);
 
-      private StepEvent readyEventOf(Step stepReady, Workflow workflowRun, String tenantId) {
-        StepEvent event = new StepEvent();
-        event.setStepId(stepReady.getId());
-        event.setTenantId(tenantId);
-        when(queueChainingService.newReadyEvent(stepReady, workflowRun)).thenReturn(event);
-        return event;
-      }
+      // Act
+      stepService.enqueueReadySteps(List.of(stepReady), workflowRun);
+      commit();
 
-      @Test
-      @DisplayName("given ready steps should publish their events only once committed")
-      void given_readySteps_should_publishOnlyOnceCommitted() throws Exception {
-        // Arrange
-        Workflow workflowRun = mock(Workflow.class);
-        Step stepReady = mock(Step.class);
-        StepEvent event = readyEventOf(stepReady, workflowRun, UUID.randomUUID().toString());
+      // Assert
+      verifyNoInteractions(tenantScopedTransaction);
+      assertEquals(StepStatus.READY, stepReady.getStatus());
+    }
 
-        // Act
-        stepService.enqueueReadySteps(List.of(stepReady), workflowRun);
+    @Test
+    @DisplayName("given ending a refused step failing should not throw at commit")
+    void given_endingRefusedStepFailing_should_notThrow() throws Exception {
+      // Arrange
+      Workflow workflowRun = mock(Workflow.class);
+      Step stepReady = readyStep();
+      Step otherReady = readyStep();
+      String tenantId = UUID.randomUUID().toString();
+      StepEvent event = readyEventOf(stepReady, workflowRun, tenantId);
+      StepEvent otherEvent = readyEventOf(otherReady, workflowRun, tenantId);
+      doThrow(new IOException("broker down")).when(queueChainingService).publishReadyEvent(event);
+      doThrow(new IllegalStateException("database down"))
+          .when(tenantScopedTransaction)
+          .executeNew(any(TxCtx.class), any(Runnable.class));
 
-        // Assert: stamped now, published at commit
-        verify(queueChainingService, never()).publishReadyEvent(any());
-        commit();
-        verify(queueChainingService).publishReadyEvent(event);
-      }
+      // Act
+      stepService.enqueueReadySteps(List.of(stepReady, otherReady), workflowRun);
 
-      @Test
-      @DisplayName("given the queue refusing an event at commit should end its step in its tenant")
-      void given_queueRefusingAtCommit_should_endStepInItsTenant() throws Exception {
-        // Arrange
-        Workflow workflowRun = mock(Workflow.class);
-        Step stepReady = new Step();
-        stepReady.setId(UUID.randomUUID().toString());
-        stepReady.setStatus(StepStatus.READY);
-        String tenantId = UUID.randomUUID().toString();
-        StepEvent event = readyEventOf(stepReady, workflowRun, tenantId);
-        doThrow(new IOException("broker down")).when(queueChainingService).publishReadyEvent(event);
-        when(stepRepository.findForUpdateById(stepReady.getId()))
-            .thenReturn(Optional.of(stepReady));
-        doAnswer(
-                invocation -> {
-                  invocation.<Runnable>getArgument(1).run();
-                  return null;
-                })
-            .when(tenantScopedTransaction)
-            .executeNew(any(TxCtx.class), any(Runnable.class));
-
-        // Act
-        stepService.enqueueReadySteps(List.of(stepReady), workflowRun);
-        commit();
-
-        // Assert
-        verify(tenantScopedTransaction)
-            .executeNew(eq(TxCtx.forTenant(tenantId)), any(Runnable.class));
-        assertEquals(StepStatus.END, stepReady.getStatus());
-        verify(stepRepository).save(stepReady);
-      }
+      // Assert
+      assertDoesNotThrow(this::commit);
+      assertEquals(StepStatus.READY, stepReady.getStatus());
+      verify(queueChainingService).publishReadyEvent(otherEvent);
     }
   }
 
@@ -1224,6 +1309,7 @@ class StepServiceTest {
             doReturn(List.of(mock(Step.class)))
                 .when(stepService)
                 .createReadySteps(any(Step.class), any(Workflow.class), any());
+            doNothing().when(stepService).enqueueReadySteps(anyList(), any(Workflow.class));
           }
         }
 

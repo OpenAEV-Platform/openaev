@@ -106,8 +106,8 @@ public class QueueChainingJob implements Job {
               }
             } catch (ChainingException e) {
               log.error("[Chaining] Delay consume failed : {}", e.getMessage(), e);
-              // A ready step that could not be published was ended: nothing else will wake the
-              // steps that depend on its template.
+              // No ready step came out of the entry: nothing else will wake the steps that depend
+              // on its template.
               toEvaluate.add(Map.entry(stepDelayQueue.getWorkflowRun(), tenantId));
             }
           }

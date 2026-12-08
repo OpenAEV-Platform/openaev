@@ -85,20 +85,7 @@ public class QueueChainingService {
   }
 
   /**
-   * Send a ready event in the ready queue for a given step execution
-   *
-   * @param stepExecution the step execution to set to ready
-   * @param workflowRun the workflow associated with the run of the step
-   * @throws IOException in case there is an error while sending the event
-   */
-  public void readyStep(Step stepExecution, Workflow workflowRun) throws IOException {
-    publishReadyEvent(newReadyEvent(stepExecution, workflowRun));
-  }
-
-  /**
-   * Build the ready event {@link #readyStep} publishes, without publishing it, so that a producer
-   * can stamp it inside the transaction that creates the step and publish it once that transaction
-   * is committed.
+   * Builds the ready event of a step, stamped with its run's tenant, to publish after commit.
    *
    * @param stepExecution the step execution to set to ready
    * @param workflowRun the workflow associated with the run of the step
@@ -114,7 +101,7 @@ public class QueueChainingService {
   }
 
   /**
-   * Publish a ready event built by {@link #newReadyEvent}.
+   * Publishes a ready event built by {@link #newReadyEvent}.
    *
    * @param event the event to publish
    * @throws IOException in case there is an error while sending the event

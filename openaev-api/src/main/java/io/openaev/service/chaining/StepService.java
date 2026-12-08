@@ -595,54 +595,28 @@ public class StepService {
   }
 
   /**
-   * Pushes already-created READY steps to the queue.
-   *
-   * <p>Inside a transaction, the events are stamped now and published once it is committed: the
-   * consumer reads the step in its own transaction, and an event it read before the step was
-   * committed would find no step and be dropped. A step whose event cannot be published then is
-   * moved to END in a transaction of its own, in its tenant. Outside a transaction, the events are
-   * published at once.
+   * Pushes READY steps to the queue once the current transaction is committed, so the consumer
+   * finds them.
    *
    * @param stepReadys steps to queue
    * @param workflowRun workflow run owning these steps
-   * @throws ChainingException outside a transaction, when an event cannot be published (its step is
-   *     moved to END)
+   * @throws IllegalStateException outside a transaction
    */
-  public void enqueueReadySteps(List<Step> stepReadys, Workflow workflowRun)
-      throws ChainingException {
-    if (TransactionSynchronizationManager.isSynchronizationActive()) {
-      List<StepEvent> events =
-          stepReadys.stream()
-              .map(stepReady -> queueChainingService.newReadyEvent(stepReady, workflowRun))
-              .toList();
-      TransactionSynchronizationManager.registerSynchronization(
-          new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-              events.forEach(StepService.this::publishOrEndStep);
-            }
-          });
-      return;
-    }
-    for (Step stepReady : stepReadys) {
-      try {
-        queueChainingService.readyStep(stepReady, workflowRun);
-      } catch (IOException e) {
-        stepReady.setStatus(StepStatus.END);
-        saveStep(stepReady);
-        throw new ChainingException(
-            "Failed to push step (READY) into ready queue. Step moved to (END) state. Step ID: "
-                + stepReady.getId(),
-            e);
-      }
-    }
+  public void enqueueReadySteps(List<Step> stepReadys, Workflow workflowRun) {
+    List<StepEvent> events =
+        stepReadys.stream()
+            .map(stepReady -> queueChainingService.newReadyEvent(stepReady, workflowRun))
+            .toList();
+    TransactionSynchronizationManager.registerSynchronization(
+        new TransactionSynchronization() {
+          @Override
+          public void afterCommit() {
+            events.forEach(StepService.this::publishOrEndStep);
+          }
+        });
   }
 
-  /**
-   * Publishes the ready event of a step whose creating transaction is committed. When the queue
-   * refuses it, the step is moved to END in a transaction of its own, in its tenant: nothing would
-   * ever run it. If that fails too, the step stays READY until the workflow timeout ends the run.
-   */
+  /** Publishes a ready event, or moves its step to END when the queue refuses it. */
   private void publishOrEndStep(StepEvent event) {
     try {
       queueChainingService.publishReadyEvent(event);
@@ -655,6 +629,7 @@ public class StepService {
     }
   }
 
+  /** Moves a READY step to END in a transaction of its own, in its tenant. */
   private void endUnpublishedStep(StepEvent event) {
     if (event.getTenantId() == null) {
       log.error(
