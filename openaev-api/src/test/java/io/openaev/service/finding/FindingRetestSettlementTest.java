@@ -19,13 +19,13 @@ import io.openaev.database.model.ExecutionTrace;
 import io.openaev.database.model.ExecutionTraceAction;
 import io.openaev.database.model.ExecutionTraceStatus;
 import io.openaev.database.model.Finding;
+import io.openaev.database.model.FindingLocation;
 import io.openaev.database.model.FindingOccurrence;
 import io.openaev.database.model.FindingStatus;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.repository.FindingRepository;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -68,15 +68,16 @@ class FindingRetestSettlementTest {
     return inject;
   }
 
-  private static Finding portFinding(String id, String... assetIds) {
+  /** A port finding located on one asset (identity: Type + Value + Location). */
+  private static Finding portFinding(String id, String assetId) {
     Finding finding = new Finding();
     finding.setId(id);
     finding.setType(ContractOutputType.Port);
-    List<Asset> assets = new ArrayList<>();
-    for (String assetId : assetIds) {
-      assets.add(asset(assetId));
-    }
-    finding.setAssets(assets);
+    FindingLocation location = new FindingLocation();
+    location.setId("location-" + assetId);
+    location.setAsset(asset(assetId));
+    location.setLocationKey("asset:" + assetId);
+    finding.setLocation(location);
     FindingOccurrence occurrence = new FindingOccurrence();
     occurrence.setInject(inject(ORIGINAL_INJECT));
     occurrence.setDate(Instant.parse("2026-12-01T00:00:00Z"));
@@ -85,8 +86,8 @@ class FindingRetestSettlementTest {
     return finding;
   }
 
-  private static Finding pendingRetest(String... assetIds) {
-    Finding finding = portFinding("finding-1", assetIds);
+  private static Finding pendingRetest(String assetId) {
+    Finding finding = portFinding("finding-1", assetId);
     finding.setRetestInjectId(RETEST_INJECT);
     return finding;
   }
@@ -360,9 +361,9 @@ class FindingRetestSettlementTest {
     }
 
     @Test
-    @DisplayName("a finding on an observed and a silent asset is not settled")
+    @DisplayName("a finding on the silent asset of a partly observed run is not settled")
     void partlyObservedNotSettled() {
-      Finding finding = portFinding("finding-1", ASSET_A, ASSET_B);
+      Finding finding = portFinding("finding-1", ASSET_B);
       candidates(finding);
 
       settlement.settleFindingsOf(

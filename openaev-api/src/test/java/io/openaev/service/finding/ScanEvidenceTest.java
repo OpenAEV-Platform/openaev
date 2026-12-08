@@ -9,8 +9,8 @@ import io.openaev.database.model.ExecutionTrace;
 import io.openaev.database.model.ExecutionTraceAction;
 import io.openaev.database.model.ExecutionTraceStatus;
 import io.openaev.database.model.Finding;
+import io.openaev.database.model.FindingLocation;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -41,13 +41,22 @@ class ScanEvidenceTest {
         null, status, null, "done", ExecutionTraceAction.COMPLETE, null, null);
   }
 
-  private static Finding findingOn(String... assetIds) {
+  /** A finding located on one asset. */
+  private static Finding findingOn(String assetId) {
+    FindingLocation location = new FindingLocation();
+    location.setAsset(asset(assetId));
+    location.setLocationKey("asset:" + assetId);
     Finding finding = new Finding();
-    List<Asset> assets = new ArrayList<>();
-    for (String assetId : assetIds) {
-      assets.add(asset(assetId));
-    }
-    finding.setAssets(assets);
+    finding.setLocation(location);
+    return finding;
+  }
+
+  /** A finding whose location is not an asset (a user, or unknown). */
+  private static Finding findingWithoutAsset() {
+    FindingLocation location = new FindingLocation();
+    location.setLocationKey("unknown");
+    Finding finding = new Finding();
+    finding.setLocation(location);
     return finding;
   }
 
@@ -128,7 +137,9 @@ class ScanEvidenceTest {
 
     assertThat(ScanEvidence.of(ExecutionStatus.EXECUTED, List.of(plain)).proves(findingOn("a")))
         .isTrue();
-    assertThat(ScanEvidence.of(ExecutionStatus.EXECUTED, List.of(plain)).proves(findingOn()))
+    assertThat(
+            ScanEvidence.of(ExecutionStatus.EXECUTED, List.of(plain))
+                .proves(findingWithoutAsset()))
         .isTrue();
     assertThat(ScanEvidence.of(ExecutionStatus.EXECUTED, List.of(warning)).proves(findingOn("a")))
         .isFalse();

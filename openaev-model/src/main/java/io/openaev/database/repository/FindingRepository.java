@@ -35,13 +35,13 @@ public interface FindingRepository
       @NotNull String retestInjectId, @NotNull String tenantId);
 
   /**
-   * The findings of a tenant in a status, of the given types, on at least one of the given assets:
+   * The findings of a tenant in a status, of the given types, located on one of the given assets:
    * the candidates a recurring scan settles on the assets it observed.
    */
   @Query(
-      "SELECT DISTINCT f FROM Finding f JOIN f.assets a"
+      "SELECT f FROM Finding f JOIN f.location l"
           + " WHERE f.tenant.id = :tenantId AND f.status = :status AND f.type IN :types"
-          + " AND a.id IN :assetIds")
+          + " AND l.asset.id IN :assetIds")
   List<Finding> findAllByStatusAndTypeInAndAssetIdInAndTenantId(
       @NotNull @Param("status") FindingStatus status,
       @NotNull @Param("types") Collection<ContractOutputType> types,

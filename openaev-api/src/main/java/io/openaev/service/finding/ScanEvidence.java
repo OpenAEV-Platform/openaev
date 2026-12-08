@@ -7,6 +7,7 @@ import io.openaev.database.model.ExecutionTrace;
 import io.openaev.database.model.ExecutionTraceAction;
 import io.openaev.database.model.ExecutionTraceStatus;
 import io.openaev.database.model.Finding;
+import io.openaev.database.model.FindingLocation;
 import jakarta.annotation.Nullable;
 import java.util.HashSet;
 import java.util.List;
@@ -127,18 +128,19 @@ public final class ScanEvidence {
   }
 
   /**
-   * Whether the run observed every asset of the finding, so that not detecting it there disproves
-   * it. A finding without an asset relies on the run as a whole.
+   * Whether the run observed the asset of the finding's location, so that not detecting it there
+   * disproves it. A finding whose location is not an asset relies on the run as a whole.
    */
   public boolean proves(final Finding finding) {
     if (!succeeded) {
       return false;
     }
-    List<Asset> assets = finding.getAssets();
-    if (assets == null || assets.isEmpty()) {
+    FindingLocation location = finding.getLocation();
+    Asset asset = location == null ? null : location.getAsset();
+    if (asset == null) {
       return globalConclusive;
     }
-    return assets.stream().map(Asset::getId).allMatch(this::observed);
+    return observed(asset.getId());
   }
 
   /** The assets the run observed, from its scoped traces; empty when it scoped none. */
