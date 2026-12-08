@@ -35,7 +35,7 @@ Principle carried from Task 3/4: an unmarked asset is visible to everyone, so **
 
 ## 3. Current state (verified)
 
-- **Export:** `MapperService.getEndpointsToExport` (branch `issue/8776`, commit `47db49ea01`, not pushed) writes column 13 `asset_marking_definitions`. It holds a JSON set of `MarkingDefinitionImportExport` (`marking_definition_type/definition/color/order`), built from `listAssignable(ctx)`.
+- **Export:** `MapperService.getEndpointsToExport` (branch `issue/8776`, commit `47db49ea01`, not pushed) writes column 13 `asset_marking_definitions`. It holds a JSON set of `MarkingDefinitionExportImport` (`marking_definition_type/definition/color/order`), built from `listAssignable(ctx)`.
 - **Import:** `MapperApi#importEndpoints` (legacy `io.openaev.rest`) calls `MapperService.importEndpointsCsv`. It reads columns by position, is all-or-nothing, returns `void`, and doesn't map column 13. The marking block is commented out, and it bypasses `AssetMarkingsService`.
 - **Asset marking write:** `AssetMarkingsService.markAsset(tenantId, asset, ids)` checks clearance and the `MANAGE_MARKING_ASSIGNMENT` capability.
 - **Marking import to reuse (backend):**

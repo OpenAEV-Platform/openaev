@@ -5,7 +5,7 @@ import static io.openaev.service.marking_definition.MarkingDefinitionNormalizer.
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.openaev.api.marking_definition.dto.MarkingDefinitionImportExport;
+import io.openaev.api.marking_definition.dto.MarkingDefinitionExportImport;
 import io.openaev.service.marking_definition.MarkingRow;
 import io.openaev.utils.CsvInjectionUtils;
 import java.math.BigInteger;
@@ -51,7 +51,7 @@ final class EndpointMarkingCells {
     Set<Integer> invalid = new HashSet<>();
     for (int i = 0; i < cells.size(); i++) {
       int position = i + 1;
-      List<MarkingDefinitionImportExport> markings;
+      List<MarkingDefinitionExportImport> markings;
       try {
         markings = read(cells.get(i), mapper);
       } catch (JsonProcessingException | IllegalArgumentException e) {
@@ -59,7 +59,7 @@ final class EndpointMarkingCells {
         continue;
       }
       List<Integer> endpointIndexes = new ArrayList<>();
-      for (MarkingDefinitionImportExport marking : markings) {
+      for (MarkingDefinitionExportImport marking : markings) {
         MarkingRow row = toRow(position, marking);
         Integer index =
             indexes.computeIfAbsent(
@@ -79,13 +79,13 @@ final class EndpointMarkingCells {
     return new ExtractedMarkings(List.copyOf(rows), byEndpoint, invalid);
   }
 
-  private static List<MarkingDefinitionImportExport> read(String cell, ObjectMapper mapper)
+  private static List<MarkingDefinitionExportImport> read(String cell, ObjectMapper mapper)
       throws JsonProcessingException {
     if (StringUtils.isBlank(cell)) {
       return List.of();
     }
-    List<MarkingDefinitionImportExport> markings =
-        mapper.readValue(cell, new TypeReference<List<MarkingDefinitionImportExport>>() {});
+    List<MarkingDefinitionExportImport> markings =
+        mapper.readValue(cell, new TypeReference<List<MarkingDefinitionExportImport>>() {});
     if (markings == null || markings.contains(null)) {
       throw new IllegalArgumentException("Not a list of markings");
     }
@@ -93,7 +93,7 @@ final class EndpointMarkingCells {
   }
 
   // As the marking-definitions file is read: free text exported neutralised, every cell trimmed.
-  private static MarkingRow toRow(int position, MarkingDefinitionImportExport marking) {
+  private static MarkingRow toRow(int position, MarkingDefinitionExportImport marking) {
     return new MarkingRow(
         position,
         text(marking.getType()),

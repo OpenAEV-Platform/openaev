@@ -3,7 +3,7 @@ package io.openaev.api.marking_definition;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.LogExecutionTime;
-import io.openaev.api.marking_definition.dto.MarkingDefinitionImportExport;
+import io.openaev.api.marking_definition.dto.MarkingDefinitionExportImport;
 import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
@@ -75,6 +75,6 @@ public class MarkingDefinitionExporterApi extends RestBehavior {
         service.exportAll(tenantId, searchPaginationInput).stream()
             .map(MarkingDefinitionMapper::toCsvExport)
             .toList(),
-        MarkingDefinitionImportExport.class);
+        MarkingDefinitionExportImport.class);
   }
 }

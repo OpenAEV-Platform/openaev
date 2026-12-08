@@ -19,7 +19,7 @@ import com.opencsv.CSVReaderBuilder;
 import com.opencsv.bean.ColumnPositionMappingStrategy;
 import com.opencsv.bean.CsvToBean;
 import io.openaev.api.marking_definition.MarkingDefinitionMapper;
-import io.openaev.api.marking_definition.dto.MarkingDefinitionImportExport;
+import io.openaev.api.marking_definition.dto.MarkingDefinitionExportImport;
 import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
@@ -462,7 +462,7 @@ public class MapperService {
     if (markingIds == null || markingsById.isEmpty()) {
       return "";
     }
-    List<MarkingDefinitionImportExport> markings =
+    List<MarkingDefinitionExportImport> markings =
         Arrays.stream(markingIds)
             .map(markingsById::get)
             .filter(Objects::nonNull)

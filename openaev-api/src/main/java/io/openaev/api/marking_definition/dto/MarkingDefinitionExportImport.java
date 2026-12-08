@@ -16,7 +16,7 @@ import lombok.Data;
  * exported file.
  */
 @Data
-public class MarkingDefinitionImportExport {
+public class MarkingDefinitionExportImport {
 
   @CsvBindByName(column = COLUMN_TYPE, required = true)
   @CsvBindByPosition(position = 0)

@@ -52,7 +52,7 @@ Finishes the export started in `47db49ea01`.
 - Test: `openaev-api/src/test/java/io/openaev/rest/ImportExportMapperApiTest.java`
 
 **Interfaces:**
-- Produces: column `asset_marking_definitions` (position 13) = JSON array of `MarkingDefinitionImportExport` (`marking_definition_type`, `marking_definition_definition`, `marking_definition_color`, `marking_definition_order`), sorted by type, then order. Empty string when the endpoint has no marking or `MARKING` is off.
+- Produces: column `asset_marking_definitions` (position 13) = JSON array of `MarkingDefinitionExportImport` (`marking_definition_type`, `marking_definition_definition`, `marking_definition_color`, `marking_definition_order`), sorted by type, then order. Empty string when the endpoint has no marking or `MARKING` is off.
 
 - [ ] **Step 1: Write the failing tests** in a new `@Nested @DisplayName("Export with markings") class ExportWithMarkings`:
   - `given_endpointWithTwoMarkings_should_exportBothInCell`: parse column 13 of the exported line with Jackson. Assert 2 elements, ordered by type, with the fixture's type, definition, colour and order.
@@ -112,7 +112,7 @@ Finishes the export started in `47db49ea01`.
 - Test: `openaev-api/src/test/java/io/openaev/service/endpoint_import/EndpointMarkingCellsTest.java` (plain unit test)
 
 **Interfaces:**
-- Consumes: `MarkingRow(int position, String type, String definition, String color, String order)`, `MarkingDefinitionNormalizer.normalize`, `CsvInjectionUtils.undoNeutralisation`, the `MarkingDefinitionImportExport` JSON names.
+- Consumes: `MarkingRow(int position, String type, String definition, String color, String order)`, `MarkingDefinitionNormalizer.normalize`, `CsvInjectionUtils.undoNeutralisation`, the `MarkingDefinitionExportImport` JSON names.
 - Produces:
   - `static ExtractedMarkings extract(List<String> cells, ObjectMapper mapper)`. `cells.get(i)` is the marking cell of data row `i + 1`, and `null` when the row has no column 13.
   - `record ExtractedMarkings(List<MarkingRow> rows, Map<Integer, List<Integer>> rowIndexesByEndpoint, Set<Integer> invalidEndpoints)`, where:
