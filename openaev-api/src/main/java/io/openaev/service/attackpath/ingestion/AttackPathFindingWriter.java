@@ -59,7 +59,7 @@ public class AttackPathFindingWriter {
       String endpointRaw,
       String endpointKey,
       boolean isFinding,
-      String[] markingIds) {
+      String[] markingLevels) {
 
     /** A row whose markings are not tracked: the synthetic seeds. */
     public FindingRow(
@@ -100,12 +100,12 @@ public class AttackPathFindingWriter {
    * <p>The conflict branch re-stamps the row version ({@code DO UPDATE SET row_version =
    * EXCLUDED.row_version}) and lowers the marking: a finding reached by a restricted and an
    * unrestricted path takes the least restrictive marking, so a reader of the unrestricted path
-   * sees it. {@code markingIds} null means markings are not tracked (the stored one is kept), empty
-   * means unmarked (stored as an empty array, which reads as unmarked). A wider or an incomparable
-   * marking never replaces the stored one. It has to re-stamp: a finding value already in the
-   * projection can be re-discovered on a later execution, and {@link #insertLinks} then adds a NEW
-   * (execution, finding) link. That link is only reachable through the finding row, so a row left
-   * at its first version would keep the new edge out of every delta — the finding would stay
+   * sees it. {@code markingLevels} null means markings are not tracked (the stored one is kept),
+   * empty means unmarked (stored as an empty array, which reads as unmarked). A wider or an
+   * incomparable marking never replaces the stored one. It has to re-stamp: a finding value already
+   * in the projection can be re-discovered on a later execution, and {@link #insertLinks} then adds
+   * a NEW (execution, finding) link. That link is only reachable through the finding row, so a row
+   * left at its first version would keep the new edge out of every delta — the finding would stay
    * attached to its original execution alone until an unrelated write happened to touch it.
    * Re-stamping an otherwise identical row costs one redundant upsert in a client's next delta,
    * which is idempotent.
@@ -125,7 +125,7 @@ public class AttackPathFindingWriter {
               + " attackpath_finding_simulation_id, attackpath_finding_type,"
               + " attackpath_finding_field, attackpath_finding_value, attackpath_finding_endpoint_id,"
               + " attackpath_finding_endpoint_raw, attackpath_finding_endpoint_key,"
-              + " attackpath_finding_is_finding, attackpath_finding_row_version, marking_ids)"
+              + " attackpath_finding_is_finding, attackpath_finding_row_version, marking_levels)"
               + " VALUES "
               + String.join(
                   ", ",
@@ -136,19 +136,21 @@ public class AttackPathFindingWriter {
               + " EXCLUDED.attackpath_finding_row_version,"
               + " attackpath_finding_is_finding = attackpath_finding.attackpath_finding_is_finding"
               + " OR EXCLUDED.attackpath_finding_is_finding,"
-              + " marking_ids = CASE"
+              + " marking_levels = CASE"
               // not tracked (NULL), or the stored row is already unmarked: keep it
-              + " WHEN EXCLUDED.marking_ids IS NULL"
-              + " OR COALESCE(cardinality(attackpath_finding.marking_ids), 0) = 0"
-              + " THEN attackpath_finding.marking_ids"
+              + " WHEN EXCLUDED.marking_levels IS NULL"
+              + " OR COALESCE(cardinality(attackpath_finding.marking_levels), 0) = 0"
+              + " THEN attackpath_finding.marking_levels"
               // strictly less restrictive: whoever sees the stored marking sees the new one, and
               // not
               // the other way round (a lower marking of the same type, or none at all)
-              + " WHEN marking_set_covers(attackpath_finding.marking_ids, EXCLUDED.marking_ids)"
-              + " AND NOT marking_set_covers(EXCLUDED.marking_ids, attackpath_finding.marking_ids)"
-              + " THEN EXCLUDED.marking_ids"
+              + " WHEN marking_level_set_covers(attackpath_finding.marking_levels,"
+              + " EXCLUDED.marking_levels)"
+              + " AND NOT marking_level_set_covers(EXCLUDED.marking_levels,"
+              + " attackpath_finding.marking_levels)"
+              + " THEN EXCLUDED.marking_levels"
               // equal, wider or incomparable: keep the stored marking
-              + " ELSE attackpath_finding.marking_ids END";
+              + " ELSE attackpath_finding.marking_levels END";
       List<Object> args = new ArrayList<>(chunk.size() * 12);
       for (FindingRow r : chunk) {
         args.add(r.id());
@@ -162,7 +164,7 @@ public class AttackPathFindingWriter {
         args.add(r.endpointKey());
         args.add(r.isFinding());
         args.add(rowVersion);
-        args.add(r.markingIds());
+        args.add(r.markingLevels());
       }
       jdbcTemplate.update(sql, args.toArray());
     }
@@ -185,26 +187,26 @@ public class AttackPathFindingWriter {
   }
 
   /**
-   * Replaces the marking of the findings linked to {@code executionIds} by {@code markingIds} when
-   * it is strictly less restrictive than theirs, and re-stamps their row version so the change
+   * Replaces the marking of the findings linked to {@code executionIds} by {@code markingLevels}
+   * when it is strictly less restrictive than theirs, and re-stamps their row version so the change
    * reaches the delta read. A finding already unmarked, or held lower by another path, is kept.
    */
   public void lowerMarkingOfLinkedFindings(
-      List<String> executionIds, String tenantId, String[] markingIds, long rowVersion) {
+      List<String> executionIds, String tenantId, String[] markingLevels, long rowVersion) {
     jdbcTemplate.update(
-        "UPDATE attackpath_finding f SET marking_ids = CAST(? AS text[]),"
+        "UPDATE attackpath_finding f SET marking_levels = CAST(? AS text[]),"
             + " attackpath_finding_row_version = ?"
             + " WHERE f.tenant_id = ?"
             + " AND f.attackpath_finding_id IN (SELECT l.finding_id"
             + " FROM attackpath_execution_finding l WHERE l.execution_id = ANY(CAST(? AS text[])))"
-            + " AND COALESCE(cardinality(f.marking_ids), 0) > 0"
-            + " AND marking_set_covers(f.marking_ids, CAST(? AS text[]))"
-            + " AND NOT marking_set_covers(CAST(? AS text[]), f.marking_ids)",
-        markingIds,
+            + " AND COALESCE(cardinality(f.marking_levels), 0) > 0"
+            + " AND marking_level_set_covers(f.marking_levels, CAST(? AS text[]))"
+            + " AND NOT marking_level_set_covers(CAST(? AS text[]), f.marking_levels)",
+        markingLevels,
         rowVersion,
         tenantId,
         executionIds.toArray(String[]::new),
-        markingIds,
-        markingIds);
+        markingLevels,
+        markingLevels);
   }
 }

@@ -50,7 +50,7 @@ class ChainedRunInheritedMarkingFlagOffTest extends ChainedRunMarkingScenario {
     assertThat(
             jdbc.queryForObject(
                 "SELECT count(*) FROM attackpath_execution"
-                    + " WHERE attackpath_execution_simulation_id = ? AND marking_ids IS NOT NULL",
+                    + " WHERE attackpath_execution_simulation_id = ? AND marking_levels IS NOT NULL",
                 Integer.class,
                 simulationId))
         .as("the attack-path rows")

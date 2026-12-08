@@ -4,16 +4,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.ChainingMappedType;
 import io.openaev.database.model.PrimitiveType;
 import io.openaev.database.model.Step;
 import io.openaev.database.model.Workflow;
 import io.openaev.service.attackpath.dto.AttackPathDTO;
+import io.openaev.service.marking_definition.MarkingDefinitionService;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.TestPropertySource;
 
@@ -41,6 +44,8 @@ import org.springframework.test.context.TestPropertySource;
 @Import(ChainedRunMarkingScenario.RequestOf.class)
 @DisplayName("A chained run: the attack path of what a RED asset discovered")
 class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
+
+  @Autowired private MarkingDefinitionService markingDefinitionService;
 
   /** The three steps of GREEN, RED, GREEN: each consumes what the previous one discovered. */
   private record Hops(Step first, Step second, Step third) {}
@@ -445,5 +450,62 @@ class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
                 () -> executionRepository.findByIdAndSimulationId(rows.consumer(), simulationId)))
         .as("the same row, read by RED")
         .isPresent();
+  }
+
+  @Test
+  @DisplayName(
+      "deleting the RED definition after the run neither rewrites its rows nor hides them from"
+          + " everyone")
+  void given_redDefinitionDeletedAfterTheRun_should_keepTheFrozenLevelsOfTheRows() {
+    // Arrange
+    Chain chain = runTheChain();
+    Rows rows = inTenant(() -> record(chain));
+
+    // Act
+    deleteRed();
+
+    // Assert
+    assertThat(levelsOf(rows.discovery())).as("RED, frozen when the step ran").isEqualTo("TLP:90");
+    assertThat(levelsOf(rows.consumer())).isEqualTo("TLP:90");
+    assertThat(levelsOf(rows.control())).isEqualTo("TLP:80");
+    assertThat(
+            inRequestOf(greenReader, () -> graphService.buildGraph(simulationId, "full", 0))
+                .attackPathExecutions())
+        .as("TLP:GREEN is now the highest TLP definition left: it covers the levels above it")
+        .hasSize(3);
+  }
+
+  @Test
+  @DisplayName("a definition deleted while the run goes on adds no level to the rows written after")
+  void given_redDefinitionDeletedDuringTheRun_should_freezeNoLevelForIt() {
+    // Arrange
+    Chain chain = runTheChain();
+
+    // Act
+    deleteRed();
+    Rows rows = inTenant(() -> record(chain));
+
+    // Assert
+    assertThat(levelsOf(rows.discovery())).as("only RED, which no longer exists").isNull();
+    assertThat(levelsOf(rows.consumer())).as("the GREEN asset it targets").isEqualTo("TLP:80");
+  }
+
+  /** Deletes the RED definition as the RED reader would, through a request of theirs. */
+  private void deleteRed() {
+    inRequestOf(
+        redReader,
+        () -> {
+          markingDefinitionService.delete(TxCtx.forTenant(tenantId), tlpRed, redReader.getId());
+          return null;
+        });
+  }
+
+  /** The frozen levels of an execution row joined by a comma, or null when it is unmarked. */
+  private String levelsOf(String rowId) {
+    return jdbc.queryForObject(
+        "SELECT NULLIF(array_to_string(marking_levels, ','), '') FROM attackpath_execution"
+            + " WHERE attackpath_execution_id = ?",
+        String.class,
+        rowId);
   }
 }

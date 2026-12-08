@@ -21,7 +21,7 @@ import org.hibernate.annotations.Type;
 @Setter
 @Entity
 @Table(name = "attackpath_execution")
-public class AttackPathExecution implements TenantBase, Marked {
+public class AttackPathExecution implements TenantBase {
 
   @Id
   @ControlledUuidGeneration
@@ -140,15 +140,16 @@ public class AttackPathExecution implements TenantBase, Marked {
   private String terminalOutput;
 
   /**
-   * The marking the step inherited from the data it consumed and from the asset it targets, stamped
-   * when the step runs. It is only ever lowered afterwards, when the same input is found again
-   * under a strictly less restrictive marking (RED by GREEN, never the reverse). A reader sees the
-   * row only when their clearance holds every id: the statement inspector filters the table once it
-   * is on {@code openaev.marking.active-tables}. Null = unmarked = visible.
+   * The marking the step inherited from the data it consumed and from the asset it targets, frozen
+   * as {@code TYPE:ORDER} levels (e.g. {@code TLP:4}) when the step runs, so deleting a marking
+   * definition never rewrites the row. It is only ever lowered afterwards, while the run goes on,
+   * when the same input is found again under a strictly less restrictive marking (RED by GREEN,
+   * never the reverse). The statement inspector filters the table by these levels once it is on
+   * {@code openaev.marking.active-tables}. Null = unmarked = visible.
    */
   @Type(StringArrayType.class)
-  @Column(name = "marking_ids", columnDefinition = "text[]")
-  private String[] markingIds;
+  @Column(name = "marking_levels", columnDefinition = "text[]")
+  private String[] markingLevels;
 
   public void setGlobalInformation(Step stepExecution, Inject inject) {
     this.tenant = inject.getTenant();

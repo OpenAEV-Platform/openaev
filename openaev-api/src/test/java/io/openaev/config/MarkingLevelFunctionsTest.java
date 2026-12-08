@@ -1,0 +1,151 @@
+package io.openaev.config;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import io.openaev.utilstest.RabbitMQTestListener;
+import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.TestExecutionListeners;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * The SQL functions of the frozen {@code TYPE:ORDER} levels the attack-path rows keep, run in
+ * Postgres against definitions written in the test transaction. The type of the fixture holds a
+ * colon, so the order is read after the last one.
+ */
+@SpringBootTest
+@TestExecutionListeners(
+    value = {RabbitMQTestListener.class},
+    mergeMode = TestExecutionListeners.MergeMode.MERGE_WITH_DEFAULTS)
+@Transactional
+@DisplayName("Marking level functions")
+class MarkingLevelFunctionsTest {
+
+  private static final String TENANT = "2cffad3a-0001-4078-b0e2-ef74274022c3";
+
+  @Autowired private EntityManager entityManager;
+
+  @BeforeEach
+  void seedDefinitions() {
+    definition("lvl-low", "LVL:X", 1);
+    definition("lvl-mid", "LVL:X", 2);
+    definition("lvl-top", "LVL:X", 3);
+    definition("other-one", "OTHER", 1);
+  }
+
+  private void definition(String id, String type, int order) {
+    entityManager
+        .createNativeQuery(
+            "INSERT INTO marking_definitions (marking_definition_id, marking_definition_type,"
+                + " marking_definition_definition, marking_definition_color,"
+                + " marking_definition_order, tenant_id) VALUES (?, ?, ?, '#000000', ?, ?)")
+        .setParameter(1, id)
+        .setParameter(2, type)
+        .setParameter(3, id)
+        .setParameter(4, order)
+        .setParameter(5, TENANT)
+        .executeUpdate();
+  }
+
+  private void holding(String... markingIds) {
+    entityManager
+        .createNativeQuery("SELECT set_config('app.current_markings', :scope, true)")
+        .setParameter("scope", String.join(",", markingIds))
+        .getSingleResult();
+  }
+
+  private boolean allowed(String tenantId, String... levels) {
+    return Boolean.TRUE.equals(
+        entityManager
+            .createNativeQuery("SELECT is_marking_level_set_allowed(CAST(:levels AS text[]), :t)")
+            .setParameter("levels", levels)
+            .setParameter("t", tenantId)
+            .getSingleResult());
+  }
+
+  private boolean covers(String[] holder, String[] required) {
+    return Boolean.TRUE.equals(
+        entityManager
+            .createNativeQuery(
+                "SELECT marking_level_set_covers(CAST(:holder AS text[]), CAST(:required AS"
+                    + " text[]))")
+            .setParameter("holder", holder)
+            .setParameter("required", required)
+            .getSingleResult());
+  }
+
+  @Nested
+  @DisplayName("is_marking_level_set_allowed")
+  class Allowed {
+
+    @Test
+    @DisplayName("an unmarked row is visible with no clearance")
+    void given_noLevel_should_beVisible() {
+      holding();
+      assertThat(allowed(TENANT)).isTrue();
+    }
+
+    @Test
+    @DisplayName("a level is covered by a held definition of its type and an order as high")
+    void given_heldDefinition_should_coverTheLevelsUpToItsOrder() {
+      holding("lvl-mid");
+      assertThat(allowed(TENANT, "LVL:X:1")).isTrue();
+      assertThat(allowed(TENANT, "LVL:X:2")).isTrue();
+      assertThat(allowed(TENANT, "LVL:X:3")).isFalse();
+    }
+
+    @Test
+    @DisplayName("every level of the row must be covered")
+    void given_levelsOfTwoTypes_should_needBoth() {
+      holding("lvl-top");
+      assertThat(allowed(TENANT, "LVL:X:1", "OTHER:1")).isFalse();
+      holding("lvl-top", "other-one");
+      assertThat(allowed(TENANT, "LVL:X:1", "OTHER:1")).isTrue();
+    }
+
+    @Test
+    @DisplayName("a level above every definition left of its type is covered by the highest one")
+    void given_levelAboveTheHighestDefinition_should_beCoveredByIt() {
+      holding("lvl-mid");
+      assertThat(allowed(TENANT, "LVL:X:9")).isFalse();
+      holding("lvl-top");
+      assertThat(allowed(TENANT, "LVL:X:9")).isTrue();
+    }
+
+    @Test
+    @DisplayName("a level of a type with no definition left in the row's tenant hides nothing")
+    void given_typeWithNoDefinitionLeft_should_beVisible() {
+      holding();
+      assertThat(allowed(TENANT, "GONE:7")).isTrue();
+      assertThat(allowed("another-tenant", "LVL:X:3"))
+          .as("the definitions of another tenant do not count")
+          .isTrue();
+    }
+  }
+
+  @Nested
+  @DisplayName("marking_level_set_covers")
+  class Covers {
+
+    @Test
+    @DisplayName("a higher order of the same type covers a lower one, not the reverse")
+    void given_sameType_should_compareTheOrders() {
+      assertThat(covers(new String[] {"TLP:4"}, new String[] {"TLP:2"})).isTrue();
+      assertThat(covers(new String[] {"TLP:2"}, new String[] {"TLP:4"})).isFalse();
+      assertThat(covers(new String[] {"LVL:X:2"}, new String[] {"LVL:X:1"})).isTrue();
+    }
+
+    @Test
+    @DisplayName("an unrelated type covers nothing, and anything covers no level")
+    void given_otherTypeOrNoLevel_should_coverAccordingly() {
+      assertThat(covers(new String[] {"TLP:4"}, new String[] {"PAP:1"})).isFalse();
+      assertThat(covers(new String[] {"TLP:4"}, new String[] {})).isTrue();
+      assertThat(covers(new String[] {}, new String[] {"TLP:1"})).isFalse();
+    }
+  }
+}

@@ -1,5 +1,6 @@
 package io.openaev.service.chaining;
 
+import static io.openaev.utils.fixtures.MarkingDefinitionFixture.createMarkingDefinition;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
@@ -46,6 +47,26 @@ class ChainingMarkingsTest {
 
       // Act / Assert
       assertThat(ChainingMarkings.union(ids, List.of())).containsExactly("red");
+    }
+  }
+
+  @Nested
+  @DisplayName("levelsOf")
+  class LevelsOf {
+
+    @Test
+    @DisplayName("keeps the highest order of each type, sorted by type")
+    void given_definitionsOfTwoTypes_should_keepTheHighestOrderOfEach() {
+      // Arrange
+      var definitions =
+          List.of(
+              createMarkingDefinition("TLP", "TLP:AMBER", 2, "#ffc000"),
+              createMarkingDefinition("TLP", "TLP:RED", 4, "#ff2b2b"),
+              createMarkingDefinition("PAP", "PAP:GREEN", 1, "#2e7d32"));
+
+      // Act / Assert
+      assertThat(ChainingMarkings.levelsOf(definitions)).containsExactly("PAP:1", "TLP:4");
+      assertThat(ChainingMarkings.levelsOf(List.of())).isEmpty();
     }
   }
 

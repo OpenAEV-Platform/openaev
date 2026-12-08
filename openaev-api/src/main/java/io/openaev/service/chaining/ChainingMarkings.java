@@ -12,6 +12,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
@@ -110,6 +111,21 @@ public final class ChainingMarkings {
       Collection<String> candidate,
       Collection<String> stored) {
     return covers(definitions, stored, candidate) && !covers(definitions, candidate, stored);
+  }
+
+  /**
+   * The given definitions frozen as {@code TYPE:ORDER} levels, the form a simulation result keeps:
+   * the highest order of each type, sorted by type. Two definitions of one type need the higher one
+   * only, as a reader holding it holds the lower; definitions of different types are all needed.
+   * Empty when there is no definition.
+   */
+  public static String[] levelsOf(Collection<MarkingDefinition> definitions) {
+    TreeMap<String, Integer> highest = new TreeMap<>();
+    definitions.forEach(
+        definition -> highest.merge(definition.getType(), definition.getOrder(), Math::max));
+    return highest.entrySet().stream()
+        .map(level -> level.getKey() + ":" + level.getValue())
+        .toArray(String[]::new);
   }
 
   /** The marking an input or step-data JSON carries; empty when absent or not a JSON object. */

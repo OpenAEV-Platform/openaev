@@ -68,6 +68,18 @@ class MarkingDimensionTest {
     }
 
     @Test
+    @DisplayName("tests frozen levels by type and order, in the tenant of the row")
+    void levelColumnUsesTheLevelTest() {
+      MarkingDimension levels =
+          new MarkingDimension(
+              new MarkedTables(
+                  Map.of("results", new MarkedTable("results", MarkedTable.LEVEL_COLUMN))));
+      assertEquals(
+          "is_marking_level_set_allowed(r.marking_levels, r.tenant_id)",
+          levels.readPredicate("results", "r"));
+    }
+
+    @Test
     @DisplayName("declares no write attribution: the marking of a row is not set by this rewrite")
     void noWriteAttribution() {
       assertEquals(null, dimension.writeAttributionColumn());

@@ -23,7 +23,8 @@ import org.springframework.util.StringUtils;
 
 /**
  * Builds the {@link MarkedTables} the marking dimension filters against, from the live database
- * schema: a table is markable when it holds a {@code marking_ids} array column. The schema is the
+ * schema: a table is markable when it holds a {@code marking_ids} array column, or a {@code
+ * marking_levels} one (frozen levels, see {@link MarkedTable#LEVEL_COLUMN}). The schema is the
  * source of truth for the same reason as {@link TenantFilteringConfig} — a hand-maintained mapping
  * would silently drift from the migrations.
  *
@@ -68,7 +69,10 @@ public class MarkingFilteringConfig {
       return MarkedTables.EMPTY;
     }
     List<String> allowlist = activeTables.stream().filter(name -> !name.isBlank()).toList();
-    return deriveFromSchema(dataSource).restrictTo(allowlist).withDerived(MarkingDerivedTables.ALL);
+    Map<String, MarkedTable> marked =
+        new LinkedHashMap<>(deriveFromSchema(dataSource, MarkedTable.MARKING_COLUMN).byTable());
+    marked.putAll(deriveFromSchema(dataSource, MarkedTable.LEVEL_COLUMN).byTable());
+    return new MarkedTables(marked).restrictTo(allowlist).withDerived(MarkingDerivedTables.ALL);
   }
 
   /**
@@ -78,7 +82,7 @@ public class MarkingFilteringConfig {
    */
   @Bean
   public AllTablesWithMarkingIds allTablesWithMarkingIds(DataSource dataSource) {
-    return new AllTablesWithMarkingIds(deriveFromSchema(dataSource));
+    return new AllTablesWithMarkingIds(deriveFromSchema(dataSource, MarkedTable.MARKING_COLUMN));
   }
 
   /**
@@ -120,15 +124,19 @@ public class MarkingFilteringConfig {
         mapper);
   }
 
-  static MarkedTables deriveFromSchema(DataSource dataSource) {
+  /**
+   * The tables holding {@code column} as a text array: {@link MarkedTable#MARKING_COLUMN} for
+   * marking ids, {@link MarkedTable#LEVEL_COLUMN} for frozen levels.
+   */
+  static MarkedTables deriveFromSchema(DataSource dataSource, String column) {
     Map<String, MarkedTable> marked = new LinkedHashMap<>();
     try (Connection connection = dataSource.getConnection();
         PreparedStatement statement = connection.prepareStatement(MARKED_TABLE_QUERY)) {
-      statement.setString(1, MarkedTable.MARKING_COLUMN);
+      statement.setString(1, column);
       try (ResultSet rows = statement.executeQuery()) {
         while (rows.next()) {
           String table = rows.getString("table_name").toLowerCase(Locale.ROOT);
-          marked.put(table, new MarkedTable(table));
+          marked.put(table, new MarkedTable(table, column));
         }
       }
       return new MarkedTables(marked);

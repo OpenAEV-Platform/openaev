@@ -55,6 +55,7 @@ public class AttackPathFindingIngestionService {
   private final FindingRepository findingRepository;
   private final AttackPathFindingWriter findingWriter;
   private final AttackPathVersionService versionService;
+  private final AttackPathMarkingLevels markingLevels;
   private final PreviewFeatureService previewFeatureService;
 
   public void copyFindings(Inject inject, Step step) {
@@ -63,7 +64,7 @@ public class AttackPathFindingIngestionService {
     }
     String simulationId = inject.getExercise().getId();
     String tenantId = inject.getTenant().getId();
-    String[] markingIds = markingIdsOf(step);
+    List<String> markingIds = markingIdsOf(step);
     tenantTx.executeNew(
         TxCtx.forTenant(tenantId),
         () -> copy(inject.getId(), step.getId(), simulationId, tenantId, markingIds));
@@ -77,7 +78,6 @@ public class AttackPathFindingIngestionService {
    * @param markingIds the new marking of the step; empty = unmarked
    */
   public void replaceStepMarking(String stepId, String tenantId, List<String> markingIds) {
-    String[] ids = markingIds.toArray(String[]::new);
     tenantTx.executeNew(
         TxCtx.forTenant(tenantId),
         () -> {
@@ -86,16 +86,17 @@ public class AttackPathFindingIngestionService {
           if (rows.isEmpty()) {
             return; // the step has not run yet: its rows will be stamped from its new marking
           }
+          String[] levels = markingLevels.levelsOf(markingIds, tenantId);
           String simulationId = rows.getFirst().getSimulationId();
           long version = versionService.bump(simulationId, tenantId);
           rows.forEach(
               row -> {
-                row.setMarkingIds(ids.length > 0 ? ids : null);
+                row.setMarkingLevels(levels.length > 0 ? levels : null);
                 row.setRowVersion(version);
               });
           executionRepository.saveAll(rows);
           findingWriter.lowerMarkingOfLinkedFindings(
-              rows.stream().map(AttackPathExecution::getId).toList(), tenantId, ids, version);
+              rows.stream().map(AttackPathExecution::getId).toList(), tenantId, levels, version);
           versionService.publishChanged(simulationId, tenantId, version);
         });
   }
@@ -105,11 +106,16 @@ public class AttackPathFindingIngestionService {
    * (which lowers a finding a restricted path stored first), {@code null} when the MARKING feature
    * is off (the stored marking is left alone).
    */
-  private String[] markingIdsOf(Step step) {
+  private List<String> markingIdsOf(Step step) {
     if (!previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)) {
       return null;
     }
-    return ChainingMarkings.fromJson(step.getData()).toArray(String[]::new);
+    return ChainingMarkings.fromJson(step.getData());
+  }
+
+  /** The step's marking frozen into levels, in the copy's transaction; null when not tracked. */
+  private String[] levelsOf(List<String> markingIds, String tenantId) {
+    return markingIds == null ? null : markingLevels.levelsOf(markingIds, tenantId);
   }
 
   /**
@@ -131,7 +137,7 @@ public class AttackPathFindingIngestionService {
     String stepId = step.getId();
     String simulationId = inject.getExercise().getId();
     String tenantId = inject.getTenant().getId();
-    String[] markingIds = markingIdsOf(step);
+    List<String> markingIds = markingIdsOf(step);
     Supplier<List<Finding>> findingLoader =
         () ->
             findingRepository
@@ -192,7 +198,7 @@ public class AttackPathFindingIngestionService {
     }
     String simulationId = inject.getExercise().getId();
     String tenantId = inject.getTenant().getId();
-    String[] markingIds = markingIdsOf(step);
+    List<String> markingIds = markingIdsOf(step);
     tenantTx.executeNew(
         TxCtx.forTenant(tenantId),
         () -> copyOutputsTx(step.getId(), simulationId, tenantId, markingIds, outputs));
@@ -202,12 +208,13 @@ public class AttackPathFindingIngestionService {
       String stepId,
       String simulationId,
       String tenantId,
-      String[] markingIds,
+      List<String> markingIds,
       List<OutputValue> outputs) {
     List<AttackPathExecution> rows = executionRepository.findByStepIdAndTenantId(stepId, tenantId);
     if (rows.isEmpty()) {
       return; // no frozen endpoint to attribute an output to yet
     }
+    String[] levels = levelsOf(markingIds, tenantId);
     // An output value carries no per-value asset, so attribute it only when the step targets a
     // single endpoint - otherwise there is no signal to pick the right one (as the finding copy's
     // no-match fallback does).
@@ -243,7 +250,7 @@ public class AttackPathFindingIngestionService {
                   endpointRaw,
                   endpointKey,
                   false,
-                  markingIds));
+                  levels));
         }
         if (seenLinks.add(row.getId() + '\u0000' + id)) {
           links.add(new Link(row.getId(), id));
@@ -261,7 +268,11 @@ public class AttackPathFindingIngestionService {
   }
 
   private void copy(
-      String injectId, String stepId, String simulationId, String tenantId, String[] markingIds) {
+      String injectId,
+      String stepId,
+      String simulationId,
+      String tenantId,
+      List<String> markingIds) {
     copy(
         injectId,
         stepId,
@@ -281,7 +292,7 @@ public class AttackPathFindingIngestionService {
       String stepId,
       String simulationId,
       String tenantId,
-      String[] markingIds,
+      List<String> markingIds,
       Supplier<List<Finding>> findingsLoader) {
     List<AttackPathExecution> rows = executionRepository.findByStepIdAndTenantId(stepId, tenantId);
     if (rows.isEmpty()) {
@@ -291,6 +302,7 @@ public class AttackPathFindingIngestionService {
     if (findings.isEmpty()) {
       return;
     }
+    String[] levels = levelsOf(markingIds, tenantId);
 
     // Index the run's endpoints by target asset, and a human-in-the-loop step's recipients and
     // teams by their target key (user / team id); keep every row for the no-match fallback.
@@ -347,7 +359,7 @@ public class AttackPathFindingIngestionService {
                   endpointRaw,
                   endpointKey,
                   true,
-                  markingIds));
+                  levels));
         }
         if (seenLinks.add(row.getId() + '\u0000' + id)) {
           links.add(new Link(row.getId(), id));

@@ -3,7 +3,6 @@ package io.openaev.database.model.attackpath;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.hypersistence.utils.hibernate.type.array.StringArrayType;
 import io.openaev.annotation.ControlledUuidGeneration;
-import io.openaev.database.model.Marked;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.TenantBase;
 import jakarta.persistence.Column;
@@ -27,7 +26,7 @@ import org.hibernate.annotations.Type;
 @Setter
 @Entity
 @Table(name = "attackpath_finding")
-public class AttackPathFinding implements TenantBase, Marked {
+public class AttackPathFinding implements TenantBase {
 
   @Id
   @ControlledUuidGeneration
@@ -81,11 +80,12 @@ public class AttackPathFinding implements TenantBase, Marked {
   private long rowVersion;
 
   /**
-   * The marking the step inherited from the data it consumed, frozen when the step runs. A reader
-   * sees the row only when their clearance holds every id: the statement inspector filters the
-   * table once it is on {@code openaev.marking.active-tables}. Null = unmarked = visible.
+   * The marking the step inherited from the data it consumed, frozen as {@code TYPE:ORDER} levels
+   * (e.g. {@code TLP:4}) when the step runs, so deleting a marking definition never rewrites the
+   * row. The statement inspector filters the table by these levels once it is on {@code
+   * openaev.marking.active-tables}. Null = unmarked = visible.
    */
   @Type(StringArrayType.class)
-  @Column(name = "marking_ids", columnDefinition = "text[]")
-  private String[] markingIds;
+  @Column(name = "marking_levels", columnDefinition = "text[]")
+  private String[] markingLevels;
 }

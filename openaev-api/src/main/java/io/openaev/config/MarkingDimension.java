@@ -23,6 +23,11 @@ import java.util.Set;
  * never appears in the predicate — which is what lets relationship tables, whose keys are
  * composite, be marked with no special case.
  *
+ * <p>A table whose own column holds frozen {@code TYPE:ORDER} levels ({@link
+ * MarkedTable#LEVEL_COLUMN}) is tested by {@code is_marking_level_set_allowed(t.marking_levels,
+ * t.tenant_id)} instead: same reading, but the levels are compared by type and order with the
+ * definitions the clearance holds, so a row keeps its meaning when a definition is deleted.
+ *
  * <p>A table can instead be marked <i>through a parent</i> (see {@link MarkedTable#parent()}): it
  * has no column of its own and is hidden whenever the parent row it points to is. That one shape
  * does put the foreign key and the parent's key in the predicate, in exchange for there being no
@@ -98,6 +103,15 @@ public final class MarkingDimension implements ScopeDimension {
       return linkRowsPredicate(marked.linkRows(), alias, depth);
     }
     MarkedTable.ParentLink parent = marked.parent();
+    if (parent == null && marked.hasLevels()) {
+      return "is_marking_level_set_allowed("
+          + alias
+          + "."
+          + marked.markingColumn()
+          + ", "
+          + alias
+          + ".tenant_id)";
+    }
     if (parent == null) {
       return "is_marking_set_allowed(" + alias + "." + marked.markingColumn() + ")";
     }
