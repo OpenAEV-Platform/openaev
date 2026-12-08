@@ -29,6 +29,7 @@ import io.openaev.rest.payload.output.PayloadSimple;
 import io.openaev.service.InjectVisibleStatusService.StoredStatus;
 import io.openaev.utils.InjectContentUtils;
 import io.openaev.utils.InjectExpectationResultUtils;
+import io.openaev.utils.ResultUtils;
 import io.openaev.utils.TargetType;
 import io.openaev.utils.mapper.InjectExpectationMapper;
 import io.openaev.utils.mapper.InjectMapper;
@@ -69,6 +70,7 @@ public class InjectSearchService {
 
   private final InjectMapper injectMapper;
   private final InjectExpectationMapper injectExpectationMapper;
+  private final ResultUtils resultUtils;
 
   private final HealthCheckUtils healthCheckUtils;
 
@@ -604,10 +606,14 @@ public class InjectSearchService {
       return new HashMap<>();
     }
 
-    return ofNullable(injectExpectationRepository.rawForComputeGlobalByInjectIds(injectIds))
-        .orElse(emptyList())
-        .stream()
-        .filter(Objects::nonNull)
+    List<RawInjectExpectationIndexing> expectations =
+        ofNullable(injectExpectationRepository.rawForComputeGlobalByInjectIds(injectIds))
+            .orElse(emptyList())
+            .stream()
+            .filter(Objects::nonNull)
+            .toList();
+
+    return resultUtils.recomputeRawGroupScoresIfMarkingEnabled(injectIds, expectations).stream()
         .collect(Collectors.groupingBy(RawInjectExpectationIndexing::getInject_id));
   }
 

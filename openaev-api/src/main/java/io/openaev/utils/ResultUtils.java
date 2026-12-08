@@ -3,6 +3,7 @@ package io.openaev.utils;
 import static java.util.Collections.emptyList;
 
 import io.openaev.database.model.*;
+import io.openaev.database.raw.RawInjectExpectationIndexing;
 import io.openaev.database.repository.InjectExpectationRepository;
 import io.openaev.rest.inject.form.InjectExpectationResultsByAttackPattern;
 import io.openaev.rest.settings.PreviewFeature;
@@ -88,6 +89,39 @@ public class ResultUtils {
   private static boolean isAssetGroupExpectation(BaseInjectExpectation expectation) {
     return expectation instanceof TechnicalInjectExpectation tech
         && ExpectationUtils.isAssetGroupExpectation(tech);
+  }
+
+  /**
+   * Raw-projection counterpart of {@link #recomputeGroupScoresIfMarkingEnabled}, for a global score
+   * built from a raw expectation projection ({@code rawForComputeGlobalByExerciseIds} in {@code
+   * ExerciseService#setGlobalScore}, {@code rawForComputeGlobalByInjectIds} in {@code
+   * InjectSearchService#fetchExpectations}): same marking-aware recompute, on the lightweight raw
+   * shape instead of loaded entities. A no-op when the marking preview feature is off.
+   */
+  public List<RawInjectExpectationIndexing> recomputeRawGroupScoresIfMarkingEnabled(
+      Set<String> injectIds, List<RawInjectExpectationIndexing> expectations) {
+    if (!previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)) {
+      return expectations;
+    }
+    Map<Boolean, List<RawInjectExpectationIndexing>> partitioned =
+        expectations.stream()
+            .collect(Collectors.partitioningBy(ResultUtils::isRawAssetGroupExpectation));
+    List<RawInjectExpectationIndexing> groupExpectations = partitioned.get(true);
+    if (groupExpectations.isEmpty()) {
+      return expectations;
+    }
+    List<RawInjectExpectationIndexing> groupChildren =
+        injectExpectationRepository.findAllRawAssetGroupChildrenByInjectIds(injectIds);
+    List<RawInjectExpectationIndexing> recomputedGroups =
+        InjectExpectationUtils.recomputeRawGroupScoresFromVisibleChildren(
+            groupExpectations, groupChildren);
+    return Stream.concat(partitioned.get(false).stream(), recomputedGroups.stream()).toList();
+  }
+
+  private static boolean isRawAssetGroupExpectation(RawInjectExpectationIndexing expectation) {
+    return expectation.getAsset_group_id() != null
+        && expectation.getAsset_id() == null
+        && expectation.getAgent_id() == null;
   }
 
   /**

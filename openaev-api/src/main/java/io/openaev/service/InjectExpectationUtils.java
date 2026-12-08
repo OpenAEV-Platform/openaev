@@ -6,6 +6,7 @@ import static java.util.Optional.ofNullable;
 
 import io.openaev.collectors.expectations_expiration_manager.config.ExpectationsExpirationManagerConfig;
 import io.openaev.database.model.*;
+import io.openaev.database.raw.RawInjectExpectationIndexing;
 import io.openaev.execution.ExecutableInject;
 import io.openaev.expectation.*;
 import io.openaev.model.inject.form.Expectation;
@@ -13,6 +14,7 @@ import io.openaev.utils.ExpectationUtils;
 import io.openaev.utils.StringUtils;
 import jakarta.annotation.Nullable;
 import jakarta.validation.constraints.NotNull;
+import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -116,15 +118,28 @@ public class InjectExpectationUtils {
       boolean isGroupExpectation,
       @NotNull Double expectedScore,
       @NotNull final List<? extends BaseInjectExpectation> childrenExpectations) {
-    final boolean noExpectationScore = noExpectationScore(childrenExpectations);
-    final boolean allSuccess =
-        allExpectationsMatch(childrenExpectations, score -> score >= expectedScore);
-    final boolean anySuccess =
-        anyExpectationsMatch(childrenExpectations, score -> score >= expectedScore);
-    final boolean allError =
-        allExpectationsMatch(childrenExpectations, score -> score < expectedScore);
-    final boolean anyError =
-        anyExpectationsMatch(childrenExpectations, score -> score < expectedScore);
+    return computeChildrenScoreFromScores(
+        isGroupExpectation,
+        expectedScore,
+        childrenExpectations.stream().map(BaseInjectExpectation::getScore).toList());
+  }
+
+  /**
+   * Same decision as {@link #computeChildrenScore}, from raw scores instead of entities: shared by
+   * the entity read path and the raw-projection read path ({@link
+   * #recomputeRawGroupScoreFromVisibleChildren}), which have no common supertype to share {@link
+   * BaseInjectExpectation#getScore()} against.
+   */
+  public static Double computeChildrenScoreFromScores(
+      boolean isGroupExpectation,
+      @NotNull Double expectedScore,
+      @NotNull final List<Double> childrenScores) {
+    final boolean noExpectationScore =
+        childrenScores.isEmpty() || childrenScores.stream().allMatch(Objects::isNull);
+    final boolean allSuccess = scoresMatch(childrenScores, true, score -> score >= expectedScore);
+    final boolean anySuccess = scoresMatch(childrenScores, false, score -> score >= expectedScore);
+    final boolean allError = scoresMatch(childrenScores, true, score -> score < expectedScore);
+    final boolean anyError = scoresMatch(childrenScores, false, score -> score < expectedScore);
 
     if (noExpectationScore) {
       return null;
@@ -146,6 +161,20 @@ public class InjectExpectationUtils {
       }
     }
     return score;
+  }
+
+  /**
+   * {@code all = true}: every score matches {@code predicate} (empty list or any {@code null} score
+   * fails it). {@code all = false}: at least one non-{@code null} score matches it.
+   */
+  private static boolean scoresMatch(
+      final List<Double> scores, final boolean all, final Predicate<Double> predicate) {
+    if (scores.isEmpty()) {
+      return false;
+    }
+    return all
+        ? scores.stream().allMatch(score -> score != null && predicate.test(score))
+        : scores.stream().filter(Objects::nonNull).anyMatch(predicate);
   }
 
   // -- MARKING-AWARE READ-TIME RECOMPUTE --
@@ -230,6 +259,127 @@ public class InjectExpectationUtils {
               : null;
       return new GroupChildKey(group.getInject().getId(), assetGroupId, group.getType());
     }
+
+    static GroupChildKey buildFromRawChild(RawInjectExpectationIndexing child) {
+      return new GroupChildKey(
+          child.getInject_id(),
+          child.getAsset_group_id(),
+          BaseInjectExpectation.EXPECTATION_TYPE.valueOf(child.getInject_expectation_type()));
+    }
+
+    static GroupChildKey buildFromRawGroup(RawInjectExpectationIndexing group) {
+      return new GroupChildKey(
+          group.getInject_id(),
+          group.getAsset_group_id(),
+          BaseInjectExpectation.EXPECTATION_TYPE.valueOf(group.getInject_expectation_type()));
+    }
+  }
+
+  /**
+   * Raw-projection counterpart of {@link #recomputeGroupScoreFromVisibleChildren}, for the
+   * list-view global score built from {@code rawForComputeGlobalByExerciseIds} (see {@code
+   * ExerciseService#setGlobalScore}): same marking-aware recompute, on the lightweight raw shape
+   * instead of loaded entities. The projection carries no {@code results}, so neither the "untested
+   * child" distinction nor a direct legacy vulnerable verdict (see {@link
+   * #reconcileWithDirectVulnerableVerdict}) can be read back here; a {@code null}-score child
+   * already contributes neither success nor failure to {@link #computeChildrenScoreFromScores}, so
+   * this is a narrower, not an incorrect, recompute.
+   *
+   * @param groupExpectation the group expectation whose displayed score is recomputed
+   * @param visibleChildren the group's own-type asset-level children, already filtered by the
+   *     caller's read to what marking clearance allows
+   * @return a view of {@code groupExpectation} carrying the recomputed score; every other property
+   *     delegates to it unchanged
+   */
+  public static RawInjectExpectationIndexing recomputeRawGroupScoreFromVisibleChildren(
+      @NotNull final RawInjectExpectationIndexing groupExpectation,
+      @NotNull final List<RawInjectExpectationIndexing> visibleChildren) {
+    List<Double> childScores =
+        visibleChildren.stream()
+            .map(RawInjectExpectationIndexing::getInject_expectation_score)
+            .toList();
+    Double score =
+        computeChildrenScoreFromScores(
+            Boolean.TRUE.equals(groupExpectation.getInject_expectation_group()),
+            groupExpectation.getInject_expectation_expected_score(),
+            childScores);
+    return withOverriddenScore(groupExpectation, score);
+  }
+
+  /**
+   * Batch variant of {@link #recomputeRawGroupScoreFromVisibleChildren}, see {@link
+   * #recomputeGroupScoresFromVisibleChildren} for the grouping rationale.
+   */
+  public static List<RawInjectExpectationIndexing> recomputeRawGroupScoresFromVisibleChildren(
+      @NotNull final List<RawInjectExpectationIndexing> groupExpectations,
+      @NotNull final List<RawInjectExpectationIndexing> childExpectations) {
+    Map<GroupChildKey, List<RawInjectExpectationIndexing>> childrenByGroup =
+        childExpectations.stream()
+            .filter(child -> child.getAsset_id() != null && child.getAgent_id() == null)
+            .filter(child -> child.getAsset_group_id() != null)
+            .collect(Collectors.groupingBy(GroupChildKey::buildFromRawChild));
+    return groupExpectations.stream()
+        .map(
+            group ->
+                recomputeRawGroupScoreFromVisibleChildren(
+                    group,
+                    childrenByGroup.getOrDefault(
+                        GroupChildKey.buildFromRawGroup(group), List.of())))
+        .toList();
+  }
+
+  /**
+   * {@code RawInjectExpectationIndexing} is a read-only Spring Data projection interface with no
+   * setter: a dynamic proxy overrides the one property this recompute changes and delegates every
+   * other getter to {@code row} unchanged, instead of hand-writing a pass-through for each of its
+   * declared methods.
+   */
+  private static RawInjectExpectationIndexing withOverriddenScore(
+      final RawInjectExpectationIndexing row, final Double overrideScore) {
+    return (RawInjectExpectationIndexing)
+        Proxy.newProxyInstance(
+            RawInjectExpectationIndexing.class.getClassLoader(),
+            new Class<?>[] {RawInjectExpectationIndexing.class},
+            (proxy, method, args) ->
+                "getInject_expectation_score".equals(method.getName())
+                    ? overrideScore
+                    : method.invoke(row, args));
+  }
+
+  /**
+   * Variant of {@link #recomputeGroupScoresFromVisibleChildren} for a scoring view built from a
+   * single, already-loaded inject (e.g. {@code Inject#getExpectations()}): only the asset-group
+   * rows of {@code expectationsForScoring} are recomputed, every other row passes through
+   * unchanged. {@code allInjectExpectations} is the inject's whole expectation collection, so it
+   * still carries a group's asset-level children even when they are excluded from {@code
+   * expectationsForScoring} itself (e.g. kept only for the inject's direct targets): the statement
+   * inspector already filtered each child row by its own, non-null asset_id when the collection was
+   * loaded, so no further visibility filtering is needed here.
+   *
+   * @param expectationsForScoring the expectations a scoring view reads (commonly "primary", with
+   *     "all" as a fallback)
+   * @param allInjectExpectations every expectation of the same inject, to source group children
+   *     from
+   * @return {@code expectationsForScoring} with its asset-group rows recomputed, same order
+   */
+  public static List<BaseInjectExpectation> recomputeGroupScoresFromOwnChildren(
+      @NotNull final List<BaseInjectExpectation> expectationsForScoring,
+      @NotNull final List<BaseInjectExpectation> allInjectExpectations) {
+    Map<Boolean, List<BaseInjectExpectation>> partitioned =
+        expectationsForScoring.stream()
+            .collect(Collectors.partitioningBy(InjectExpectationUtils::isAssetGroupExpectation));
+    List<BaseInjectExpectation> groupExpectations = partitioned.get(true);
+    if (groupExpectations.isEmpty()) {
+      return expectationsForScoring;
+    }
+    List<BaseInjectExpectation> recomputedGroups =
+        recomputeGroupScoresFromVisibleChildren(groupExpectations, allInjectExpectations);
+    return Stream.concat(partitioned.get(false).stream(), recomputedGroups.stream()).toList();
+  }
+
+  private static boolean isAssetGroupExpectation(BaseInjectExpectation expectation) {
+    return expectation instanceof TechnicalInjectExpectation tech
+        && ExpectationUtils.isAssetGroupExpectation(tech);
   }
 
   // -- END MARKING-AWARE READ-TIME RECOMPUTE --
@@ -247,35 +397,6 @@ public class InjectExpectationUtils {
         .map(InjectExpectationResult::getSourceAssetId)
         .filter(Objects::nonNull)
         .collect(Collectors.toSet());
-  }
-
-  private static boolean noExpectationScore(
-      final List<? extends BaseInjectExpectation> expectations) {
-    if (expectations == null || expectations.isEmpty()) {
-      return true;
-    }
-    return expectations.stream().map(BaseInjectExpectation::getScore).allMatch(Objects::isNull);
-  }
-
-  private static boolean allExpectationsMatch(
-      final List<? extends BaseInjectExpectation> expectations, final Predicate<Double> predicate) {
-    if (expectations == null || expectations.isEmpty()) {
-      return false;
-    }
-    return expectations.stream()
-        .map(BaseInjectExpectation::getScore)
-        .allMatch(score -> score != null && predicate.test(score));
-  }
-
-  private static boolean anyExpectationsMatch(
-      final List<? extends BaseInjectExpectation> expectations, final Predicate<Double> predicate) {
-    if (expectations == null || expectations.isEmpty()) {
-      return false;
-    }
-    return expectations.stream()
-        .map(BaseInjectExpectation::getScore)
-        .filter(Objects::nonNull)
-        .anyMatch(predicate);
   }
 
   public static void setCommonFields(

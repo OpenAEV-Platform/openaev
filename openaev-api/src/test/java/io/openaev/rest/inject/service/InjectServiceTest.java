@@ -206,7 +206,8 @@ class InjectServiceTest {
                 payloadRevocationService,
                 injectorContractContentUtils),
             mapper,
-            injectVisibleStatusService));
+            injectVisibleStatusService,
+            previewFeatureService));
     ReflectionTestUtils.setField(
         injectService, "injectorContractContentUtils", injectorContractContentUtils);
   }

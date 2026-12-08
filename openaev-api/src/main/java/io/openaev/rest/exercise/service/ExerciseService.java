@@ -1281,10 +1281,17 @@ public class ExerciseService {
 
   private Map<String, List<RawInjectExpectationIndexing>> getExpectationsByExerciseId(
       Set<String> exerciseIds) {
-    return ofNullable(injectExpectationRepository.rawForComputeGlobalByExerciseIds(exerciseIds))
-        .orElse(emptyList())
-        .stream()
-        .filter(Objects::nonNull)
+    List<RawInjectExpectationIndexing> expectations =
+        ofNullable(injectExpectationRepository.rawForComputeGlobalByExerciseIds(exerciseIds))
+            .orElse(emptyList())
+            .stream()
+            .filter(Objects::nonNull)
+            .toList();
+    Set<String> injectIds =
+        expectations.stream()
+            .map(RawInjectExpectationIndexing::getInject_id)
+            .collect(Collectors.toSet());
+    return resultUtils.recomputeRawGroupScoresIfMarkingEnabled(injectIds, expectations).stream()
         .collect(Collectors.groupingBy(RawInjectExpectationIndexing::getExercise_id));
   }
 
