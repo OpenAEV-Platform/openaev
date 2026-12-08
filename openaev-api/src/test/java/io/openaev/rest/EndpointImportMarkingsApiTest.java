@@ -479,6 +479,24 @@ class EndpointImportMarkingsApiTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("given a backslash in a text cell, should import it as typed")
+    void given_backslashInTextCell_should_importItAsTyped() throws Exception {
+      // Arrange
+      String name = endpointName();
+
+      // Act
+      importCsv(rowOf(Map.of(COLUMN_NAME, name, COLUMN_DESCRIPTION, "C:\\temp\\new")))
+          .andExpect(status().isOk());
+
+      // Assert
+      entityManager.flush();
+      assertEquals(
+          "C:\\temp\\new",
+          jdbc.queryForObject(
+              "SELECT asset_description FROM assets WHERE asset_name = ?", String.class, name));
+    }
+
+    @Test
     @DisplayName("given a file in the 13-column format, should import without markings")
     void given_oldThirteenColumnFile_should_importWithoutMarkings() throws Exception {
       // Arrange

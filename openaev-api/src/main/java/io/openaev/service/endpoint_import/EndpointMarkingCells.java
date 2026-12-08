@@ -1,14 +1,12 @@
 package io.openaev.service.endpoint_import;
 
-import static io.openaev.service.marking_definition.MarkingDefinitionNormalizer.normalize;
-
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.api.marking_definition.dto.MarkingDefinitionExportImport;
+import io.openaev.service.marking_definition.MarkingKey;
 import io.openaev.service.marking_definition.MarkingRow;
-import io.openaev.utils.CsvInjectionUtils;
-import java.math.BigInteger;
+import io.openaev.utils.CsvImportUtils;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -38,7 +36,7 @@ final class EndpointMarkingCells {
       Map<Integer, List<Integer>> rowIndexesByEndpoint,
       Set<Integer> invalidEndpoints) {}
 
-  private record MarkingVersion(String type, String definition, String color, String order) {}
+  private record MarkingVersion(MarkingKey key, String color, String order) {}
 
   /**
    * @param cells the marking cell of each data row, the first data row first; {@code null} when the
@@ -96,27 +94,18 @@ final class EndpointMarkingCells {
   private static MarkingRow toRow(int position, MarkingDefinitionExportImport marking) {
     return new MarkingRow(
         position,
-        text(marking.getType()),
-        text(marking.getDefinition()),
+        CsvImportUtils.textCell(marking.getType()),
+        CsvImportUtils.textCell(marking.getDefinition()),
         StringUtils.trimToEmpty(marking.getColor()),
         StringUtils.trimToEmpty(marking.getOrder()));
   }
 
-  private static String text(String value) {
-    return value == null ? "" : CsvInjectionUtils.undoNeutralisation(value).trim();
-  }
-
-  // Compared as the batch compares them: type and definition normalized, colour ignoring case.
+  // Compared as the batch compares them: by key, colour ignoring case, order as a number.
   private static MarkingVersion versionOf(MarkingRow row) {
+    Integer order = row.parsedOrder();
     return new MarkingVersion(
-        normalize(row.type()),
-        normalize(row.definition()),
+        row.key(),
         row.color().toLowerCase(Locale.ROOT),
-        canonicalOrder(row.order()));
-  }
-
-  // The batch reads the order as a number: "02" and "2" are the same order.
-  private static String canonicalOrder(String order) {
-    return order.matches("\\d+") ? new BigInteger(order).toString() : order;
+        order == null ? row.order() : order.toString());
   }
 }

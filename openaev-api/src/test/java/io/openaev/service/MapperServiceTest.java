@@ -31,7 +31,6 @@ import io.openaev.database.repository.InjectorContractRepository;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.mapper.form.*;
-import io.openaev.rest.tag.TagService;
 import io.openaev.service.marking_definition.MarkingDefinitionService;
 import io.openaev.utils.CsvType;
 import io.openaev.utils.constants.Constants;
@@ -72,7 +71,6 @@ public class MapperServiceTest extends IntegrationTest {
   @Mock private MarkingDefinitionService markingDefinitionService;
   @Mock private PreviewFeatureService previewFeatureService;
   @Mock private UserService userService;
-  @Mock private TagService tagService;
 
   private MapperService mapperService;
 
@@ -87,7 +85,6 @@ public class MapperServiceTest extends IntegrationTest {
             markingDefinitionService,
             previewFeatureService,
             userService,
-            tagService,
             objectMapper);
   }
 

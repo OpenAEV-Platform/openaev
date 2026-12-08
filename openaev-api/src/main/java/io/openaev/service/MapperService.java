@@ -1,7 +1,6 @@
 package io.openaev.service;
 
 import static com.opencsv.ICSVWriter.*;
-import static io.openaev.helper.StreamHelper.iterableToSet;
 import static io.openaev.rest.asset.endpoint.form.EndpointExportImport.FIELD_MARKING_DEFINITIONS;
 import static io.openaev.utils.FilterUtilsJpa.computeFilterGroupJpa;
 import static io.openaev.utils.StringUtils.duplicateString;
@@ -9,7 +8,6 @@ import static io.openaev.utils.pagination.SearchUtilsJpa.computeSearchJpa;
 import static java.util.stream.StreamSupport.stream;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.api.marking_definition.MarkingDefinitionMapper;
 import io.openaev.api.marking_definition.dto.MarkingDefinitionExportImport;
@@ -27,8 +25,6 @@ import io.openaev.rest.injector_contract.form.InjectorContractExport;
 import io.openaev.rest.mapper.export.MapperExportMixins;
 import io.openaev.rest.mapper.form.*;
 import io.openaev.rest.settings.PreviewFeature;
-import io.openaev.rest.tag.TagService;
-import io.openaev.rest.tag.form.TagCreateInput;
 import io.openaev.rest.tag.form.TagExportImport;
 import io.openaev.service.marking_definition.MarkingDefinitionService;
 import io.openaev.utils.CopyObjectListUtils;
@@ -36,7 +32,6 @@ import io.openaev.utils.CsvExportUtils;
 import io.openaev.utils.CsvType;
 import io.openaev.utils.ThreatArsenalFilterUtils;
 import io.openaev.utils.constants.Constants;
-import io.openaev.utils.mapper.EndpointMapper;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.constraints.NotBlank;
@@ -63,7 +58,6 @@ public class MapperService {
   private final PreviewFeatureService previewFeatureService;
   private final UserService userService;
 
-  private final TagService tagService;
   private final ObjectMapper objectMapper;
 
   private static final String CSV_EMPTY_VALUE = "-";
@@ -561,45 +555,6 @@ public class MapperService {
 
   private String toCsvValue(String value) {
     return value == null || value.isBlank() ? CSV_EMPTY_VALUE : value;
-  }
-
-  /** The endpoint a row of an endpoint file describes, its tags upserted; markings excluded. */
-  public Endpoint buildEndpoint(TxCtx ctx, EndpointExportImport endpointExportImport)
-      throws JsonProcessingException {
-    Endpoint endpoint = new Endpoint();
-    endpoint.setName(endpointExportImport.getName());
-    endpoint.setDescription(endpointExportImport.getDescription());
-    endpoint.setHostname(endpointExportImport.getHostname());
-    endpoint.setPlatform(endpointExportImport.getPlatform());
-    endpoint.setArch(endpointExportImport.getArch());
-    endpoint.setIps(
-        EndpointMapper.setIps(
-            objectMapper.readValue(endpointExportImport.getIps(), new TypeReference<>() {})));
-    endpoint.setMacAddresses(
-        EndpointMapper.setMacAddresses(
-            objectMapper.readValue(
-                endpointExportImport.getMacAddresses(), new TypeReference<>() {})));
-
-    List<Tag> tagsForCreation = new ArrayList<>();
-    Set<TagExportImport> endpointExportImportTags =
-        objectMapper.readValue(endpointExportImport.getTags(), new TypeReference<>() {});
-    for (TagExportImport tag : endpointExportImportTags) {
-      TagCreateInput tagCreateInput = new TagCreateInput();
-      tagCreateInput.setName(tag.getName());
-      tagCreateInput.setColor(tag.getColor());
-      tagsForCreation.add(this.tagService.upsertTag(ctx, tagCreateInput));
-    }
-    endpoint.setTags(iterableToSet(tagsForCreation));
-    endpoint.setEoL(endpointExportImport.isEol());
-    if (endpointExportImport.getCategory() != null) {
-      endpoint.setCategory(endpointExportImport.getCategory());
-      endpoint.setSubcategory(endpointExportImport.getSubcategory());
-    }
-    if (StringUtils.isNotBlank(endpointExportImport.getUrl())) {
-      endpoint.setUrl(endpointExportImport.getUrl().trim());
-    }
-    endpoint.setInternetFacing(endpointExportImport.getInternetFacing());
-    return endpoint;
   }
 
   public void importMappers(String tenantId, List<ImportMapperAddInput> mappers) {

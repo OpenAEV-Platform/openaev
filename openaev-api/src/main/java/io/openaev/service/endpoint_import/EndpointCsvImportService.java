@@ -1,5 +1,6 @@
 package io.openaev.service.endpoint_import;
 
+import static io.openaev.helper.StreamHelper.iterableToSet;
 import static io.openaev.rest.asset.endpoint.form.EndpointExportImport.COLUMN_HOSTNAME;
 import static io.openaev.rest.asset.endpoint.form.EndpointExportImport.COLUMN_IPS;
 import static io.openaev.rest.asset.endpoint.form.EndpointExportImport.COLUMN_MAC_ADDRESSES;
@@ -8,15 +9,10 @@ import static io.openaev.rest.asset.endpoint.form.EndpointExportImport.COLUMN_NA
 import static io.openaev.rest.asset.endpoint.form.EndpointExportImport.COLUMN_SUBCATEGORY;
 import static io.openaev.rest.asset.endpoint.form.EndpointExportImport.COLUMN_TAGS;
 import static io.openaev.service.endpoint_import.EndpointImportDecider.PARAM_COLUMN;
-import static io.openaev.service.marking_definition.MarkingDefinitionNormalizer.normalize;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.opencsv.CSVParserBuilder;
-import com.opencsv.CSVReader;
-import com.opencsv.CSVReaderBuilder;
-import com.opencsv.ICSVWriter;
 import com.opencsv.bean.ColumnPositionMappingStrategy;
 import com.opencsv.bean.CsvBindByName;
 import com.opencsv.bean.CsvBindByPosition;
@@ -27,14 +23,16 @@ import io.openaev.database.model.Action;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.MarkingDefinition;
 import io.openaev.database.model.ResourceType;
+import io.openaev.database.model.Tag;
 import io.openaev.database.model.User;
 import io.openaev.rest.asset.endpoint.form.EndpointExportImport;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.settings.PreviewFeature;
+import io.openaev.rest.tag.TagService;
+import io.openaev.rest.tag.form.TagCreateInput;
 import io.openaev.rest.tag.form.TagExportImport;
 import io.openaev.service.AssetCategorizationValidator;
 import io.openaev.service.EndpointService;
-import io.openaev.service.MapperService;
 import io.openaev.service.PermissionService;
 import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.endpoint_import.EndpointImportDecider.Decisions;
@@ -46,8 +44,9 @@ import io.openaev.service.import_report.ImportRowReason;
 import io.openaev.service.import_report.ImportRowStatus;
 import io.openaev.service.import_report.RowImportResult;
 import io.openaev.service.marking_definition.MarkingDefinitionService;
+import io.openaev.service.marking_definition.MarkingKey;
 import io.openaev.service.marking_definition.MarkingRow;
-import io.openaev.utils.CsvInjectionUtils;
+import io.openaev.utils.CsvImportUtils;
 import io.openaev.utils.CsvType;
 import io.openaev.utils.UploadedFileUtils;
 import io.openaev.utils.mapper.EndpointMapper;
@@ -56,9 +55,7 @@ import io.openaev.validator.Ipv4OrIpv6Validator;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.io.Reader;
-import java.nio.charset.StandardCharsets;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -97,12 +94,12 @@ public class EndpointCsvImportService {
   // The rule of Asset.hostname, checked before any write.
   private static final DomainValidator HOSTNAME_VALIDATOR = new DomainValidator();
 
-  private final MapperService mapperService;
   private final MarkingDefinitionService markingDefinitionService;
   private final AssetMarkingsService assetMarkingsService;
   private final EndpointService endpointService;
   private final PermissionService permissionService;
   private final PreviewFeatureService previewFeatureService;
+  private final TagService tagService;
   private final ObjectMapper objectMapper;
 
   /**
@@ -112,10 +109,14 @@ public class EndpointCsvImportService {
   public record EndpointImportResult(
       RowImportResult endpoints, List<ImportResultRow> createdMarkings) {}
 
+  private record JsonCells(String[] ips, String[] macAddresses, Set<TagExportImport> tags) {}
+
+  /** A row of the file: its bean and JSON cells when it can be imported, its refusal otherwise. */
   private record ParsedRow(
       int position,
       Map<String, String> values,
       EndpointExportImport bean,
+      JsonCells cells,
       EndpointDecision refusal) {}
 
   // -- CREATE --
@@ -194,7 +195,7 @@ public class EndpointCsvImportService {
             refusedBeforeMarkings(rows));
     List<ImportResultRow> createdMarkings =
         creation.rows().stream().filter(row -> row.status() == ImportRowStatus.CREATED).toList();
-    Map<String, String> markingIdsByKey = markingIdsByKey(tenantId);
+    Map<MarkingKey, String> markingIdsByKey = markingIdsByKey(tenantId);
     List<ImportResultRow> reportRows = new ArrayList<>();
     for (EndpointDecision decision : applied.endpoints()) {
       ParsedRow row = rows.get(decision.position() - 1);
@@ -216,22 +217,15 @@ public class EndpointCsvImportService {
     return new EndpointImportResult(RowImportResult.of(COLUMNS, reportRows), createdMarkings);
   }
 
+  // The data lines: the columns are read by position, so the header is only skipped.
   private static List<String[]> readLines(MultipartFile file) {
-    try (Reader reader = new InputStreamReader(file.getInputStream(), StandardCharsets.UTF_8);
-        CSVReader csvReader =
-            new CSVReaderBuilder(reader)
-                .withSkipLines(1)
-                .withCSVParser(
-                    new CSVParserBuilder().withSeparator(ICSVWriter.DEFAULT_SEPARATOR).build())
-                .build()) {
-      return csvReader.readAll().stream().filter(line -> !isBlank(line)).toList();
-    } catch (IOException | CsvException e) {
+    List<String[]> lines;
+    try (InputStream content = file.getInputStream()) {
+      lines = CsvImportUtils.readLines(content);
+    } catch (IOException e) {
       throw new BadRequestException("The file could not be read");
     }
-  }
-
-  private static boolean isBlank(String[] line) {
-    return Arrays.stream(line).allMatch(StringUtils::isBlank);
+    return lines.isEmpty() ? lines : lines.subList(1, lines.size());
   }
 
   // A row the bean mapping, its JSON cells or its classification refuse is skipped, not the file.
@@ -246,9 +240,7 @@ public class EndpointCsvImportService {
       Map<String, String> values = new LinkedHashMap<>();
       for (int column = 0; column < COLUMNS.size(); column++) {
         // The skipped-rows download neutralises spreadsheet formulas: take that quote back off.
-        values.put(
-            COLUMNS.get(column),
-            line[column] == null ? "" : CsvInjectionUtils.undoNeutralisation(line[column]));
+        values.put(COLUMNS.get(column), CsvImportUtils.textCell(line[column]));
       }
       String[] padded = values.values().toArray(String[]::new);
       EndpointExportImport bean;
@@ -256,51 +248,53 @@ public class EndpointCsvImportService {
         bean = strategy.populateNewBean(padded);
       } catch (CsvException | RuntimeException e) {
         rows.add(
-            new ParsedRow(
-                position,
-                values,
-                null,
-                new EndpointDecision(position, ImportRowReason.INVALID_VALUE, Map.of())));
+            refused(
+                values, new EndpointDecision(position, ImportRowReason.INVALID_VALUE, Map.of())));
         continue;
       }
-      rows.add(new ParsedRow(position, values, bean, refusalOf(position, values, bean)));
+      rows.add(checkRow(position, values, bean));
     }
     return rows;
   }
 
-  // Every cell buildEndpoint and the entity validation would reject is refused here, before any
-  // write: a row that failed later would roll the whole file back.
-  private EndpointDecision refusalOf(
-      int position, Map<String, String> values, EndpointExportImport bean) {
+  // Every cell the entity validation would reject is refused here, before any write: a row that
+  // failed later would roll the whole file back. The JSON cells are read once, here.
+  private ParsedRow checkRow(int position, Map<String, String> values, EndpointExportImport bean) {
     if (StringUtils.isBlank(bean.getName())) {
-      return new EndpointDecision(
-          position, ImportRowReason.MISSING_FIELD, Map.of(PARAM_COLUMN, COLUMN_NAME));
+      return refused(
+          values,
+          new EndpointDecision(
+              position, ImportRowReason.MISSING_FIELD, Map.of(PARAM_COLUMN, COLUMN_NAME)));
     }
     if (!HOSTNAME_VALIDATOR.isValid(bean.getHostname(), null)) {
-      return invalidValue(position, COLUMN_HOSTNAME);
+      return refused(values, invalidValue(position, COLUMN_HOSTNAME));
     }
-    String[] ips = read(values.get(COLUMN_IPS), new TypeReference<String[]>() {});
+    String[] ips = read(bean.getIps(), new TypeReference<String[]>() {});
     if (hasNull(ips) || !Arrays.stream(EndpointMapper.setIps(ips)).allMatch(this::isIp)) {
-      return invalidValue(position, COLUMN_IPS);
+      return refused(values, invalidValue(position, COLUMN_IPS));
     }
-    if (hasNull(read(values.get(COLUMN_MAC_ADDRESSES), new TypeReference<String[]>() {}))) {
-      return invalidValue(position, COLUMN_MAC_ADDRESSES);
+    String[] macAddresses = read(bean.getMacAddresses(), new TypeReference<String[]>() {});
+    if (hasNull(macAddresses)) {
+      return refused(values, invalidValue(position, COLUMN_MAC_ADDRESSES));
     }
-    Set<TagExportImport> tags =
-        read(values.get(COLUMN_TAGS), new TypeReference<Set<TagExportImport>>() {});
+    Set<TagExportImport> tags = read(bean.getTags(), new TypeReference<Set<TagExportImport>>() {});
     if (tags == null
         || tags.stream().anyMatch(tag -> tag == null || StringUtils.isBlank(tag.getName()))) {
-      return invalidValue(position, COLUMN_TAGS);
+      return refused(values, invalidValue(position, COLUMN_TAGS));
     }
     try {
       AssetCategorizationValidator.validate(bean.getCategory(), bean.getSubcategory());
     } catch (BadRequestException e) {
-      return invalidValue(position, COLUMN_SUBCATEGORY);
+      return refused(values, invalidValue(position, COLUMN_SUBCATEGORY));
     }
-    return null;
+    return new ParsedRow(position, values, bean, new JsonCells(ips, macAddresses, tags), null);
   }
 
-  // The value of a JSON cell as buildEndpoint reads it, null when it does not read as that type.
+  private static ParsedRow refused(Map<String, String> values, EndpointDecision refusal) {
+    return new ParsedRow(refusal.position(), values, null, null, refusal);
+  }
+
+  // The value of a JSON cell, null when it is blank or does not read as that type.
   private <T> T read(String value, TypeReference<T> type) {
     if (StringUtils.isBlank(value)) {
       return null;
@@ -312,7 +306,7 @@ public class EndpointCsvImportService {
     }
   }
 
-  // A missing array, or one with a null element, which the normalisers of buildEndpoint cannot
+  // A missing array, or one with a null element, which the normalisers of EndpointMapper cannot
   // read.
   private static boolean hasNull(String[] values) {
     return values == null || Arrays.stream(values).anyMatch(Objects::isNull);
@@ -367,20 +361,20 @@ public class EndpointCsvImportService {
     return RowImportResult.of(preview.columns(), rows);
   }
 
-  private Map<String, String> markingIdsByKey(String tenantId) {
+  private Map<MarkingKey, String> markingIdsByKey(String tenantId) {
     return markingDefinitionService.findAllInTenant(tenantId).stream()
         .collect(
             Collectors.toMap(
-                marking -> keyOf(marking.getType(), marking.getDefinition()),
+                marking -> MarkingKey.of(marking.getType(), marking.getDefinition()),
                 MarkingDefinition::getId));
   }
 
   private static Set<String> markingIdsOf(
-      int position, ExtractedMarkings markings, Map<String, String> markingIdsByKey) {
+      int position, ExtractedMarkings markings, Map<MarkingKey, String> markingIdsByKey) {
     Set<String> ids = new LinkedHashSet<>();
     for (int index : markings.rowIndexesByEndpoint().getOrDefault(position, List.of())) {
       MarkingRow row = markings.rows().get(index);
-      String id = markingIdsByKey.get(keyOf(row.type(), row.definition()));
+      String id = markingIdsByKey.get(row.key());
       if (id == null) {
         throw new IllegalStateException(
             "Marking of row " + position + " was neither found nor created");
@@ -390,20 +384,41 @@ public class EndpointCsvImportService {
     return ids;
   }
 
-  private static String keyOf(String type, String definition) {
-    return normalize(type) + "\u0000" + normalize(definition);
-  }
-
   private void createEndpoint(TxCtx ctx, String tenantId, ParsedRow row, Set<String> markingIds) {
-    Endpoint endpoint;
-    try {
-      endpoint = mapperService.buildEndpoint(ctx, row.bean());
-    } catch (JsonProcessingException e) {
-      // refusalOf read the JSON cells as buildEndpoint does before any write.
-      throw new IllegalStateException(e);
-    }
+    Endpoint endpoint = toEndpoint(ctx, row);
     assetMarkingsService.markAsset(tenantId, endpoint, markingIds);
     endpointService.createEndpoint(endpoint, tenantId);
+  }
+
+  // The endpoint a checked row describes, its tags upserted.
+  private Endpoint toEndpoint(TxCtx ctx, ParsedRow row) {
+    EndpointExportImport bean = row.bean();
+    Endpoint endpoint = new Endpoint();
+    endpoint.setName(bean.getName());
+    endpoint.setDescription(bean.getDescription());
+    endpoint.setHostname(bean.getHostname());
+    endpoint.setPlatform(bean.getPlatform());
+    endpoint.setArch(bean.getArch());
+    endpoint.setIps(EndpointMapper.setIps(row.cells().ips()));
+    endpoint.setMacAddresses(EndpointMapper.setMacAddresses(row.cells().macAddresses()));
+    List<Tag> tags = new ArrayList<>();
+    for (TagExportImport tag : row.cells().tags()) {
+      TagCreateInput input = new TagCreateInput();
+      input.setName(tag.getName());
+      input.setColor(tag.getColor());
+      tags.add(tagService.upsertTag(ctx, input));
+    }
+    endpoint.setTags(iterableToSet(tags));
+    endpoint.setEoL(bean.isEol());
+    if (bean.getCategory() != null) {
+      endpoint.setCategory(bean.getCategory());
+      endpoint.setSubcategory(bean.getSubcategory());
+    }
+    if (StringUtils.isNotBlank(bean.getUrl())) {
+      endpoint.setUrl(bean.getUrl());
+    }
+    endpoint.setInternetFacing(bean.getInternetFacing());
+    return endpoint;
   }
 
   // The column names of the bean, in file order.
