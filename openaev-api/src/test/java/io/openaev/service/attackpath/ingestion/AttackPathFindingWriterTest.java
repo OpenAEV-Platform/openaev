@@ -241,6 +241,30 @@ class AttackPathFindingWriterTest extends IntegrationTest {
   }
 
   @Test
+  @DisplayName("a linked finding already lower, or of another tenant, keeps its marking")
+  void given_findingAlreadyLowerOrOfAnotherTenant_should_keepItsMarking() {
+    // Arrange: an unmarked finding (held lower by another path) and a marked one
+    String unmarked = AttackPathIds.findingRow(SIM, "port", "text_field", "445", "asset-1");
+    String marked = AttackPathIds.findingRow(SIM, "port", "text_field", "22", "asset-1");
+    insertCopy(unmarked, "445");
+    insertCopy(marked, "22", "amber", "red");
+    seedExecutionRow("exec-kept");
+    findingWriter.insertLinks(
+        List.of(new Link("exec-kept", unmarked), new Link("exec-kept", marked)));
+
+    // Act
+    findingWriter.lowerMarkingOfLinkedFindings(
+        List.of("exec-kept"), tenant.getId(), new String[] {"amber", "red"}, 5L);
+    findingWriter.lowerMarkingOfLinkedFindings(
+        List.of("exec-kept"), "another-tenant", new String[] {"amber"}, 6L);
+
+    // Assert
+    assertThat(markingOf(unmarked)).isNull();
+    assertThat(markingOf(marked)).isEqualTo("amber,red");
+    assertThat(rowVersion(marked)).isEqualTo(1L);
+  }
+
+  @Test
   @DisplayName("a very long value inserts without overflowing the id, idempotently")
   void longValueInsertsAndIsIdempotent() {
     // ADR-004 lets arbitrarily long parsed outputs reach attackpath_finding. The value is hashed
