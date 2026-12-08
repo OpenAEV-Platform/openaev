@@ -16,7 +16,6 @@ import io.openaev.database.raw.RawInjectExpectationIndexing;
 import io.openaev.database.repository.InjectRepository;
 import io.openaev.expectation.ExpectationType;
 import io.openaev.rest.inject.form.InjectExpectationResultsByAttackPattern;
-import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.InjectExpectationUtils;
 import io.openaev.service.PreviewFeatureService;
 import io.openaev.utils.InjectExpectationResultUtils;
@@ -134,11 +133,9 @@ public class InjectExpectationMapper {
                           injectUtils.getPrimaryExpectations(inject);
                       List<BaseInjectExpectation> expectations =
                           primary.isEmpty() ? new ArrayList<>(inject.getExpectations()) : primary;
-                      if (previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)) {
-                        expectations =
-                            InjectExpectationUtils.recomputeGroupScoresFromOwnChildren(
-                                expectations, new ArrayList<>(inject.getExpectations()));
-                      }
+                      expectations =
+                          InjectExpectationUtils.recomputeGroupScoresFromChildrenIfMarkingEnabled(
+                              previewFeatureService, expectations, inject.getExpectations());
 
                       InjectExpectationResultsByAttackPattern.InjectExpectationResultsByType
                           result =

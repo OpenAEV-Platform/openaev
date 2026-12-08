@@ -68,27 +68,13 @@ public class ResultUtils {
    */
   private List<BaseInjectExpectation> recomputeGroupScoresIfMarkingEnabled(
       Set<String> injectIds, List<BaseInjectExpectation> expectations) {
-    if (!previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)) {
-      return expectations;
-    }
-    Map<Boolean, List<BaseInjectExpectation>> partitioned =
-        expectations.stream()
-            .collect(Collectors.partitioningBy(ResultUtils::isAssetGroupExpectation));
-    List<BaseInjectExpectation> groupExpectations = partitioned.get(true);
-    if (groupExpectations.isEmpty()) {
+    if (!previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)
+        || expectations.stream().noneMatch(InjectExpectationUtils::isAssetGroupExpectation)) {
       return expectations;
     }
     List<BaseInjectExpectation> groupChildren =
         injectExpectationRepository.findAllAssetGroupChildrenByInjectIds(injectIds);
-    List<BaseInjectExpectation> recomputedGroups =
-        InjectExpectationUtils.recomputeGroupScoresFromVisibleChildren(
-            groupExpectations, groupChildren);
-    return Stream.concat(partitioned.get(false).stream(), recomputedGroups.stream()).toList();
-  }
-
-  private static boolean isAssetGroupExpectation(BaseInjectExpectation expectation) {
-    return expectation instanceof TechnicalInjectExpectation tech
-        && ExpectationUtils.isAssetGroupExpectation(tech);
+    return InjectExpectationUtils.recomputeGroupScoresFromChildren(expectations, groupChildren);
   }
 
   /**
@@ -100,28 +86,13 @@ public class ResultUtils {
    */
   public List<RawInjectExpectationIndexing> recomputeRawGroupScoresIfMarkingEnabled(
       Set<String> injectIds, List<RawInjectExpectationIndexing> expectations) {
-    if (!previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)) {
-      return expectations;
-    }
-    Map<Boolean, List<RawInjectExpectationIndexing>> partitioned =
-        expectations.stream()
-            .collect(Collectors.partitioningBy(ResultUtils::isRawAssetGroupExpectation));
-    List<RawInjectExpectationIndexing> groupExpectations = partitioned.get(true);
-    if (groupExpectations.isEmpty()) {
+    if (!previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)
+        || expectations.stream().noneMatch(InjectExpectationUtils::isRawAssetGroupExpectation)) {
       return expectations;
     }
     List<RawInjectExpectationIndexing> groupChildren =
         injectExpectationRepository.findAllRawAssetGroupChildrenByInjectIds(injectIds);
-    List<RawInjectExpectationIndexing> recomputedGroups =
-        InjectExpectationUtils.recomputeRawGroupScoresFromVisibleChildren(
-            groupExpectations, groupChildren);
-    return Stream.concat(partitioned.get(false).stream(), recomputedGroups.stream()).toList();
-  }
-
-  private static boolean isRawAssetGroupExpectation(RawInjectExpectationIndexing expectation) {
-    return expectation.getAsset_group_id() != null
-        && expectation.getAsset_id() == null
-        && expectation.getAgent_id() == null;
+    return InjectExpectationUtils.recomputeRawGroupScoresFromChildren(expectations, groupChildren);
   }
 
   /**
