@@ -1637,8 +1637,7 @@ class FindingApiTest extends IntegrationTest {
         findingRepository.saveAll(findings);
         Instant now = Instant.now();
         findings.forEach(
-            finding ->
-                entityManager.persist(createOccurrence(finding, inject, now, TEXT_FIELD)));
+            finding -> entityManager.persist(createOccurrence(finding, inject, now, TEXT_FIELD)));
       }
 
       private SearchPaginationInput adminSearch() {
