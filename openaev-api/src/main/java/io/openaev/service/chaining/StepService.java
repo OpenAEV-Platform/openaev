@@ -435,6 +435,26 @@ public class StepService {
   @Transactional(rollbackFor = Exception.class)
   public List<Step> createReadySteps(
       Step nextStepTemplateToExecute, Workflow workflowRun, String input) throws ChainingException {
+    return readyStepsOf(nextStepTemplateToExecute, workflowRun, input).steps();
+  }
+
+  /**
+   * The steps created from a template, and whether the marking of a step it already executed was
+   * lowered meanwhile: what consumed that step's outputs must then be evaluated again to take it.
+   */
+  public record ReadySteps(List<Step> steps, boolean markingLowered) {
+    static final ReadySteps NONE = new ReadySteps(List.of(), false);
+  }
+
+  /** Same as {@link #createReadySteps}, telling also whether a marking was lowered. */
+  @Transactional(rollbackFor = Exception.class)
+  public ReadySteps readySteps(Step nextStepTemplateToExecute, Workflow workflowRun, String input)
+      throws ChainingException {
+    return readyStepsOf(nextStepTemplateToExecute, workflowRun, input);
+  }
+
+  private ReadySteps readyStepsOf(
+      Step nextStepTemplateToExecute, Workflow workflowRun, String input) throws ChainingException {
 
     // Re-load the step template within this transaction so lazy collections can be initialized.
     // The parameter may be a detached entity loaded outside any session (e.g. from a Quartz job).
@@ -448,7 +468,7 @@ public class StepService {
         conditionService.checkCondition(persistedTemplate, workflowRun, input);
 
     if (executionBatches == null || executionBatches.isEmpty()) {
-      return List.of();
+      return ReadySteps.NONE;
     }
     MarkingReplacements markingReplacements = MarkingReplacements.NONE;
 
@@ -460,7 +480,7 @@ public class StepService {
       executionBatches =
           injectExecutionStep.expandTargetBatches(executionBatches, workflowRun, persistedTemplate);
       if (executionBatches.isEmpty()) {
-        return List.of();
+        return ReadySteps.NONE;
       }
 
       // Every INJECT_EXECUTION batch MUST carry a stable, non-null dedup hash so it is committed
@@ -499,8 +519,8 @@ public class StepService {
                 .filter(batch -> !committedTargetHashes.contains(batch.hash()))
                 .toList();
         if (executionBatches.isEmpty()) {
-          replaceMarkingOfExecutedSteps(workflowRun, markingReplacements);
-          return List.of();
+          return new ReadySteps(
+              List.of(), replaceMarkingOfExecutedSteps(workflowRun, markingReplacements));
         }
       }
     }
@@ -538,9 +558,8 @@ public class StepService {
         stepReadys.add(createReadyStepFromBatch(actionStep, persistedTemplate, workflowRun, batch));
       }
     }
-    replaceMarkingOfExecutedSteps(workflowRun, markingReplacements);
-
-    return stepReadys;
+    return new ReadySteps(
+        stepReadys, replaceMarkingOfExecutedSteps(workflowRun, markingReplacements));
   }
 
   /**
@@ -608,42 +627,50 @@ public class StepService {
    * evaluation, without undoing this one. The step is read under its row lock, as the update
    * consumer reads it, so neither overwrites the other; the marking is checked again on that read,
    * since another evaluation may have lowered it meanwhile.
+   *
+   * @return whether at least one step was lowered
    */
-  private void replaceMarkingOfExecutedSteps(
+  private boolean replaceMarkingOfExecutedSteps(
       Workflow workflowRun, MarkingReplacements replacements) {
     if (replacements.byStepId().isEmpty()) {
-      return;
+      return false;
     }
     TxCtx ctx = TxCtx.forTenant(workflowRun.getTenant().getId());
-    replacements
-        .byStepId()
-        .forEach(
-            (stepId, marking) -> {
-              try {
-                tenantScopedTransaction.executeNew(
-                    ctx,
-                    () ->
-                        stepRepository
-                            .findForUpdateById(stepId)
-                            .filter(
-                                step ->
-                                    ChainingMarkings.isStrictlyBelow(
-                                        replacements.definitions(),
-                                        marking,
-                                        ChainingMarkings.fromJson(step.getData())))
-                            .ifPresent(
-                                step -> {
-                                  injectExecutionStep.replaceMarking(step, marking);
-                                  stepRepository.save(step);
-                                }));
-              } catch (RuntimeException e) {
-                log.warn(
-                    "[Chaining] Marking replacement of step {} failed, retried on the next"
-                        + " evaluation",
-                    stepId,
-                    e);
-              }
-            });
+    boolean lowered = false;
+    for (Map.Entry<String, List<String>> replacement : replacements.byStepId().entrySet()) {
+      try {
+        lowered |=
+            tenantScopedTransaction.executeNew(
+                ctx,
+                () -> lowerMarkingOf(replacement.getKey(), replacement.getValue(), replacements));
+      } catch (RuntimeException e) {
+        log.warn(
+            "[Chaining] Marking replacement of step {} failed, retried on the next evaluation",
+            replacement.getKey(),
+            e);
+      }
+    }
+    return lowered;
+  }
+
+  /** Lowers the marking of a step read under its row lock; false when it is no longer higher. */
+  private boolean lowerMarkingOf(
+      String stepId, List<String> marking, MarkingReplacements replacements) {
+    Optional<Step> step =
+        stepRepository
+            .findForUpdateById(stepId)
+            .filter(
+                locked ->
+                    ChainingMarkings.isStrictlyBelow(
+                        replacements.definitions(),
+                        marking,
+                        ChainingMarkings.fromJson(locked.getData())));
+    step.ifPresent(
+        locked -> {
+          injectExecutionStep.replaceMarking(locked, marking);
+          stepRepository.save(locked);
+        });
+    return step.isPresent();
   }
 
   /**

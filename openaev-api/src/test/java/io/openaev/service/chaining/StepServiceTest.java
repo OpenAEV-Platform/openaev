@@ -33,6 +33,7 @@ import jakarta.persistence.EntityManager;
 import java.io.IOException;
 import java.util.*;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -713,6 +714,9 @@ class StepServiceTest {
       /** What the row-locked read of the executed step returns; the executed step when null. */
       private Step lockedRead;
 
+      /** Whether the last evaluation reported a lowered marking. */
+      private boolean lowered;
+
       private MarkingDefinition markingDefinition(String id, int order) {
         MarkingDefinition definition = new MarkingDefinition();
         definition.setId(id);
@@ -770,13 +774,9 @@ class StepServiceTest {
             .thenReturn(List.of(executed));
         // The replacement runs in its own transaction, on the step reloaded there.
         lenient()
-            .doAnswer(
-                invocation -> {
-                  invocation.<Runnable>getArgument(1).run();
-                  return null;
-                })
+            .doAnswer(invocation -> invocation.<Supplier<?>>getArgument(1).get())
             .when(tenantScopedTransaction)
-            .executeNew(any(TxCtx.class), any(Runnable.class));
+            .executeNew(any(TxCtx.class), any(Supplier.class));
         lenient()
             .when(stepRepository.findForUpdateById(executed.getId()))
             .thenReturn(Optional.of(lockedRead != null ? lockedRead : executed));
@@ -784,8 +784,10 @@ class StepServiceTest {
         when(markingDefinitionService.findAllByIds(any(), eq(Tenant.DEFAULT_TENANT_UUID)))
             .thenReturn(List.of(markingDefinition("green", 1), markingDefinition("red", 4)));
 
-        assertTrue(
-            stepService.createReadySteps(nextStepTemplateToExecute, workflowRun, "{}").isEmpty());
+        StepService.ReadySteps result =
+            stepService.readySteps(nextStepTemplateToExecute, workflowRun, "{}");
+        assertTrue(result.steps().isEmpty());
+        lowered = result.markingLowered();
         return executed;
       }
 
@@ -797,6 +799,7 @@ class StepServiceTest {
 
         // Assert
         verify(injectExecutionStep).replaceMarking(executed, List.of("green"));
+        assertTrue(lowered);
       }
 
       @Test
@@ -809,6 +812,7 @@ class StepServiceTest {
 
         // Assert
         verify(injectExecutionStep).replaceMarking(executed, List.of("green"));
+        assertTrue(lowered);
       }
 
       @Test
@@ -825,6 +829,7 @@ class StepServiceTest {
         // Assert
         verify(injectExecutionStep).replaceMarking(executed, List.of("green"));
         verify(stepRepository, never()).save(executed);
+        assertFalse(lowered);
       }
 
       @Test
@@ -838,6 +843,7 @@ class StepServiceTest {
 
         // Assert
         verify(injectExecutionStep, never()).replaceMarking(any(), any());
+        assertFalse(lowered);
       }
 
       @Test
