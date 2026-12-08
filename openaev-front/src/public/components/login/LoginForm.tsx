@@ -44,7 +44,7 @@ const LoginForm = ({ onSubmit, onResetPassword }: LoginFormProps) => {
     if (!isReferentialError(result)) {
       return;
     }
-    const message = (result as Record<string, unknown>).username;
+    const message = result.username;
     if (typeof message === 'string') {
       setError('login', { message: t(message) });
     }
