@@ -1,5 +1,7 @@
 package io.openaev.service.notification;
 
+import static io.openaev.notification.engine.NotificationTemplate.MAX_BODY_LENGTH;
+import static io.openaev.notification.engine.NotificationTemplate.MAX_SUBJECT_LENGTH;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
 
 import io.openaev.config.TenantWriteScopeResolver;
@@ -13,6 +15,7 @@ import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.NotifierRepository;
 import io.openaev.notification.engine.NotificationContent;
 import io.openaev.notification.engine.NotificationDispatchService;
+import io.openaev.notification.engine.NotificationTemplate;
 import io.openaev.notification.engine.NotificationTriggerCacheService;
 import io.openaev.notification.engine.ResolvedNotificationTrigger;
 import io.openaev.notification.engine.ResolvedNotifier;
@@ -220,6 +223,8 @@ public class NotifierService {
   }
 
   private void validateConfiguration(NotifierType type, Map<String, Object> configuration) {
+    validateTemplate(configuration, "subject", "Subject template", MAX_SUBJECT_LENGTH);
+    validateTemplate(configuration, "template", "Body template", MAX_BODY_LENGTH);
     if (type == NotifierType.WEBHOOK) {
       Object url = configuration != null ? configuration.get("url") : null;
       if (!(url instanceof String urlValue) || urlValue.isBlank()) {
@@ -231,5 +236,17 @@ public class NotifierService {
         webhookTargetValidator.validateVerb(verbValue);
       }
     }
+  }
+
+  private static void validateTemplate(
+      Map<String, Object> configuration, String key, String field, int maxLength) {
+    Object value = configuration != null ? configuration.get(key) : null;
+    if (value == null) {
+      return;
+    }
+    if (!(value instanceof String template)) {
+      throw new IllegalArgumentException(field + " must be text");
+    }
+    NotificationTemplate.validate(field, template, maxLength);
   }
 }

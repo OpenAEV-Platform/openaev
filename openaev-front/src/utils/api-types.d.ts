@@ -9766,7 +9766,7 @@ export interface NotificationTriggerOutput {
 }
 
 export interface NotifierInput {
-  /** Type-specific configuration: email = subject/template (FreeMarker), webhook = url/verb/headers/template */
+  /** Type-specific configuration: email = subject/template, webhook = url/verb/headers/template */
   notifier_configuration?: Record<string, any>;
   /** Description of the notifier */
   notifier_description?: string;

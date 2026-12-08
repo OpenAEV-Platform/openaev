@@ -248,6 +248,7 @@ nav:
       - Notifications and triggers:
         - Overview: usage/run-and-evaluate/notifications/overview.md
         - Triggers: usage/run-and-evaluate/notifications/triggers.md
+        - Notifiers: usage/run-and-evaluate/notifications/notifiers.md
         - Notification center: usage/run-and-evaluate/notifications/notification-center.md
     - Attack chaining:
       - Inject chaining and transfer: usage/attack-chaining/inject-chaining.md

@@ -11,7 +11,6 @@ import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.NotificationRepository;
 import io.openaev.database.repository.UserRepository;
-import io.openaev.helper.TemplateHelper;
 import io.openaev.service.MailingService;
 import java.io.IOException;
 import java.io.InputStream;
@@ -44,6 +43,7 @@ public class NotificationDispatchService {
 
   private static final String DEFAULT_EMAIL_TEMPLATE_PATH =
       "classpath:email/notification_template_default_en.html";
+  private static final String DEFAULT_EMAIL_SUBJECT = "[OpenAEV] ${notification_name}";
   private static final Duration WEBHOOK_TIMEOUT = Duration.ofSeconds(30);
 
   private final NotificationRepository notificationRepository;
@@ -94,9 +94,8 @@ public class NotificationDispatchService {
             // Written in the platform before any outbound delivery
           }
         }
-      } catch (Exception | StackOverflowError e) {
-        // A recursive template can exhaust the stack while it renders: only this delivery is
-        // lost, not the next ones
+      } catch (Exception e) {
+        // A failing render or send costs this delivery only, not the next ones
         logDeliveryFailure(trigger, delivery.notifier(), delivery.user().getId(), e);
       }
     }
@@ -168,12 +167,11 @@ public class NotificationDispatchService {
       ResolvedNotifier notifier,
       List<NotificationContent.Group> groups)
       throws Exception {
-    Map<String, Object> data = buildTemplateData(trigger, notificationType, user, groups);
-    String subjectTemplate =
-        stringConfig(notifier, "subject").orElse("[OpenAEV] ${notification_name}");
+    NotificationTemplate.Values values = templateValues(trigger, notificationType, user, groups);
+    String subjectTemplate = stringConfig(notifier, "subject").orElse(DEFAULT_EMAIL_SUBJECT);
     String bodyTemplate = stringConfig(notifier, "template").orElseGet(this::defaultEmailTemplate);
-    String subject = TemplateHelper.buildContentWithDataMap(subjectTemplate, data);
-    String body = TemplateHelper.buildContentWithDataMap(bodyTemplate, data);
+    String subject = NotificationTemplate.renderText(subjectTemplate, values);
+    String body = NotificationTemplate.renderHtml(bodyTemplate, values);
     // Rendered above, outside any scope. The send reads the tenant's email integration, so it
     // runs in its own short scope.
     tenantTx.execute(
@@ -214,14 +212,12 @@ public class NotificationDispatchService {
     URI uri = webhookTargetValidator.validateUrl(url);
     String verb = webhookTargetValidator.validateVerb(stringConfig(notifier, "verb").orElse(null));
 
-    Map<String, Object> data = buildTemplateData(trigger, notificationType, user, groups);
-    String body;
+    NotificationTemplate.Values values = templateValues(trigger, notificationType, user, groups);
     Optional<String> bodyTemplate = stringConfig(notifier, "template");
-    if (bodyTemplate.isPresent()) {
-      body = TemplateHelper.buildContentWithDataMap(bodyTemplate.get(), data);
-    } else {
-      body = mapper.writeValueAsString(data);
-    }
+    String body =
+        bodyTemplate.isPresent()
+            ? NotificationTemplate.renderJson(bodyTemplate.get(), values, mapper)
+            : mapper.writeValueAsString(defaultWebhookPayload(values));
 
     HttpRequest.Builder requestBuilder =
         HttpRequest.newBuilder()
@@ -246,19 +242,29 @@ public class NotificationDispatchService {
 
   // -- TEMPLATE DATA --
 
-  private Map<String, Object> buildTemplateData(
+  private NotificationTemplate.Values templateValues(
       ResolvedNotificationTrigger trigger,
       NotificationTriggerType notificationType,
       User user,
       List<NotificationContent.Group> groups) {
-    Map<String, Object> data = new LinkedHashMap<>();
-    data.put("notification_name", trigger.name());
-    data.put("notification_type", notificationType.name().toLowerCase());
-    data.put("platform_url", openAEVConfig.getBaseUrl());
-    data.put("user_email", user.getEmail());
-    data.put("user_name", user.getNameOrEmail());
-    data.put("content", NotificationContent.toContentJson(groups));
-    return data;
+    return new NotificationTemplate.Values(
+        trigger.name(),
+        notificationType.name().toLowerCase(),
+        openAEVConfig.getBaseUrl(),
+        user.getEmail(),
+        user.getNameOrEmail(),
+        groups);
+  }
+
+  private static Map<String, Object> defaultWebhookPayload(NotificationTemplate.Values values) {
+    Map<String, Object> payload = new LinkedHashMap<>();
+    payload.put(NotificationTemplate.NOTIFICATION_NAME, values.notificationName());
+    payload.put(NotificationTemplate.NOTIFICATION_TYPE, values.notificationType());
+    payload.put(NotificationTemplate.PLATFORM_URL, values.platformUrl());
+    payload.put(NotificationTemplate.USER_EMAIL, values.userEmail());
+    payload.put(NotificationTemplate.USER_NAME, values.userName());
+    payload.put(NotificationTemplate.CONTENT, NotificationContent.toContentJson(values.content()));
+    return payload;
   }
 
   private Optional<String> stringConfig(ResolvedNotifier notifier, String key) {

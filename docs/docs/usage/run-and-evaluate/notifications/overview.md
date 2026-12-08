@@ -46,4 +46,5 @@ Triggers come in two flavors:
 ## What's Next?
 
 - [Triggers](triggers.md) -- Create and manage Live and Digest Triggers, and quick-subscribe to a Scenario
+- [Notifiers](notifiers.md) -- Configure Email and Webhook Notifiers and write their templates
 - [Notification Center](notification-center.md) -- Review, filter, and manage the Notifications you receive
