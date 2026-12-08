@@ -306,7 +306,8 @@ public class StepEventService implements StepEventHandler, ExternalUpdateEventHa
   private Optional<Workflow> processExternalUpdateEvent(ExternalUpdateEvent stepEvent) {
     Step stepRun;
     try {
-      stepRun = stepService.findById(stepEvent.getStepId());
+      // Under the row lock: a marking replacement of this step is not lost by this save.
+      stepRun = stepService.findForUpdateById(stepEvent.getStepId());
       if (stepRun.getStatus() == StepStatus.END) {
         log.info(
             "[Chaining] Update consume: Step already in END state. Step ID: {}",

@@ -710,6 +710,9 @@ class StepServiceTest {
 
       private static final String HASH = "combo:asset-green";
 
+      /** What the row-locked read of the executed step returns; the executed step when null. */
+      private Step lockedRead;
+
       private MarkingDefinition markingDefinition(String id, int order) {
         MarkingDefinition definition = new MarkingDefinition();
         definition.setId(id);
@@ -773,7 +776,9 @@ class StepServiceTest {
                 })
             .when(tenantScopedTransaction)
             .executeNew(any(TxCtx.class), any(Runnable.class));
-        lenient().when(stepRepository.findById(executed.getId())).thenReturn(Optional.of(executed));
+        lenient()
+            .when(stepRepository.findForUpdateById(executed.getId()))
+            .thenReturn(Optional.of(lockedRead != null ? lockedRead : executed));
         when(previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)).thenReturn(true);
         when(markingDefinitionService.findAllByIds(any(), eq(Tenant.DEFAULT_TENANT_UUID)))
             .thenReturn(List.of(markingDefinition("green", 1), markingDefinition("red", 4)));
@@ -819,6 +824,19 @@ class StepServiceTest {
         // Assert
         verify(injectExecutionStep).replaceMarking(executed, List.of("green"));
         verify(stepRepository, never()).save(executed);
+      }
+
+      @Test
+      void given_stepLoweredMeanwhile_should_notReplaceItsMarkingAgain() throws Exception {
+        // Arrange: another evaluation lowered the step to green after it was read red
+        lockedRead = new Step();
+        lockedRead.setData(ChainingMarkings.addToJson("{}", List.of("green")));
+
+        // Act
+        executedUnderThenFoundAgain(List.of("green", "red"), List.of("green"));
+
+        // Assert
+        verify(injectExecutionStep, never()).replaceMarking(any(), any());
       }
 
       @Test

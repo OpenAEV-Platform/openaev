@@ -450,7 +450,7 @@ public class StepService {
     if (executionBatches == null || executionBatches.isEmpty()) {
       return List.of();
     }
-    Map<String, List<String>> markingReplacements = Map.of();
+    MarkingReplacements markingReplacements = MarkingReplacements.NONE;
 
     // Expand each condition batch into one batch per scope target so that each READY step handles
     // exactly one inject → one execution unit. The injector-vs-payload targeting policy (external
@@ -553,10 +553,10 @@ public class StepService {
    * @param batches the batches dropped because their hash is already committed
    * @return the new marking of each executed step to lower, by step id
    */
-  private Map<String, List<String>> markingReplacementsOfExecutedSteps(
+  private MarkingReplacements markingReplacementsOfExecutedSteps(
       Step template, Workflow workflowRun, List<ConditionService.ExecutionBatch> batches) {
     if (batches.isEmpty() || !previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)) {
-      return Map.of();
+      return MarkingReplacements.NONE;
     }
     Map<String, List<String>> markingByHash = new HashMap<>();
     batches.forEach(
@@ -571,7 +571,7 @@ public class StepService {
       }
     }
     if (candidates.isEmpty()) {
-      return Map.of();
+      return MarkingReplacements.NONE;
     }
     List<String> ids =
         ChainingMarkings.union(
@@ -592,37 +592,57 @@ public class StepService {
             replacements.put(step.getId(), marking);
           }
         });
-    return replacements;
+    return new MarkingReplacements(replacements, definitions);
+  }
+
+  /** The new marking of each executed step, by step id, and the definitions to compare them. */
+  private record MarkingReplacements(
+      Map<String, List<String>> byStepId, Map<String, MarkingDefinition> definitions) {
+    static final MarkingReplacements NONE = new MarkingReplacements(Map.of(), Map.of());
   }
 
   /**
    * Gives each executed step its new marking, after the steps of this evaluation are created, each
    * in its own transaction: a step that fails keeps its marking and is retried on the next
-   * evaluation, without undoing this one.
+   * evaluation, without undoing this one. The step is read under its row lock, as the update
+   * consumer reads it, so neither overwrites the other; the marking is checked again on that read,
+   * since another evaluation may have lowered it meanwhile.
    */
   private void replaceMarkingOfExecutedSteps(
-      Workflow workflowRun, Map<String, List<String>> replacements) {
+      Workflow workflowRun, MarkingReplacements replacements) {
+    if (replacements.byStepId().isEmpty()) {
+      return;
+    }
     TxCtx ctx = TxCtx.forTenant(workflowRun.getTenant().getId());
-    replacements.forEach(
-        (stepId, marking) -> {
-          try {
-            tenantScopedTransaction.executeNew(
-                ctx,
-                () ->
-                    stepRepository
-                        .findById(stepId)
-                        .ifPresent(
-                            step -> {
-                              injectExecutionStep.replaceMarking(step, marking);
-                              stepRepository.save(step);
-                            }));
-          } catch (RuntimeException e) {
-            log.warn(
-                "[Chaining] Marking replacement of step {} failed, retried on the next evaluation",
-                stepId,
-                e);
-          }
-        });
+    replacements
+        .byStepId()
+        .forEach(
+            (stepId, marking) -> {
+              try {
+                tenantScopedTransaction.executeNew(
+                    ctx,
+                    () ->
+                        stepRepository
+                            .findForUpdateById(stepId)
+                            .filter(
+                                step ->
+                                    ChainingMarkings.isStrictlyBelow(
+                                        replacements.definitions(),
+                                        marking,
+                                        ChainingMarkings.fromJson(step.getData())))
+                            .ifPresent(
+                                step -> {
+                                  injectExecutionStep.replaceMarking(step, marking);
+                                  stepRepository.save(step);
+                                }));
+              } catch (RuntimeException e) {
+                log.warn(
+                    "[Chaining] Marking replacement of step {} failed, retried on the next"
+                        + " evaluation",
+                    stepId,
+                    e);
+              }
+            });
   }
 
   /**
@@ -1549,6 +1569,16 @@ public class StepService {
   public Step findById(String stepId) {
     return stepRepository
         .findById(stepId)
+        .orElseThrow(() -> new ElementNotFoundException("Step not found. Step ID: " + stepId));
+  }
+
+  /**
+   * The step read under its row lock, held until the caller's transaction ends: a concurrent
+   * marking replacement of the same step waits for it, or is seen by it once committed.
+   */
+  public Step findForUpdateById(String stepId) {
+    return stepRepository
+        .findForUpdateById(stepId)
         .orElseThrow(() -> new ElementNotFoundException("Step not found. Step ID: " + stepId));
   }
 
