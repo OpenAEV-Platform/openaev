@@ -230,11 +230,11 @@ public final class FilterUtilsJpa {
    * The values of a filter on an enum column, as the column stores them. An {@code
    * Enumerated(EnumType.STRING)} column holds the constant name ({@code PortsScan}), while clients
    * send the JSON value the API serializes ({@code portscan}); the comparison is case-insensitive
-   * but cannot reconcile the two when they differ by more than case (#10415). A value matching a
-   * constant's name or its {@link JsonProperty} value is replaced by the constant name; any other
-   * value (a partial text for {@code contains}) is kept as sent.
+   * but cannot reconcile the two when they differ by more than case. A value matching a constant's
+   * name or its {@link JsonProperty} value is replaced by the constant name; any other value (a
+   * partial text for {@code contains}) is kept as sent.
    */
-  static List<String> toEnumConstantNames(Class<?> type, List<String> values) {
+  private static List<String> toEnumConstantNames(Class<?> type, List<String> values) {
     if (type == null || !type.isEnum() || values == null || values.isEmpty()) {
       return values;
     }

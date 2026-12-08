@@ -50,7 +50,7 @@ const SORT_OPTIONS = [
 const Findings = () => {
   const { t } = useFormatter();
   const [loading, setLoading] = useState<boolean>(true);
-  // A failed search is shown as an error, never as an empty list (#10415).
+  // A failed search is shown as an error, never as an empty list.
   const [searchFailed, setSearchFailed] = useState<boolean>(false);
   const { viewMode, handleViewModeChange } = useMarketplaceView('findings:view-mode');
   const [findings, setFindings] = useState<FindingSimple[]>([]);
@@ -93,7 +93,7 @@ const Findings = () => {
         )}
         toolbar={(
           <PaginationComponentV2
-            // The count comes from the last successful search: hidden while the search failed (#10415).
+            // The count comes from the last successful search: hidden while the search failed.
             resultsCount={!searchFailed}
             infiniteScroll
             topBarButtons={<MarketplaceViewToggle value={viewMode} onChange={handleViewModeChange} />}

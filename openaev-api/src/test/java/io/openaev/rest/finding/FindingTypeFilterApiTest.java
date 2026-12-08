@@ -35,7 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * The type filter of the findings search: the column stores the enum constant name, the Findings
- * page sends the JSON value the facet counts by (#10415).
+ * page sends the JSON value the facet counts by.
  */
 @TestInstance(PER_CLASS)
 @Transactional
