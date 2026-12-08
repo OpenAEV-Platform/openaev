@@ -58,7 +58,6 @@ const InjectContentForm = ({
   const theme = useTheme();
   const { control, setValue, getValues, formState: { errors } } = useFormContext();
   const ability = useAbility();
-  const isCredentialAssetEnabled = useIsFeatureEnabled('CREDENTIAL_ASSET');
   const isLoggingEnabled = useIsFeatureEnabled('LOGGING_EXPECTATION');
 
   // -- TEAMS --
@@ -226,9 +225,6 @@ const InjectContentForm = ({
             const key = enhancedFieldsMapByType.get('asset-group')?.key;
             return renderSourceAssetGroups(key ? errors[key]?.message as string : null, enhancedFieldsMapByType.get('asset-group')?.isInMandatoryGroup, enhancedFieldsMapByType.get('asset-group')?.mandatoryGroupContractElementLabels);
           } else if (field.type === 'credential-reference') {
-            if (!isCredentialAssetEnabled) {
-              return null;
-            }
             return renderCredentialReferences(getCredentialReferencesError());
           }
 

@@ -1,7 +1,3 @@
----
-preview_feature: CREDENTIAL_ASSET
----
-
 # Credentials
 
 A Credential stores the secret an Inject needs to authenticate against its target, for example the access to a cloud

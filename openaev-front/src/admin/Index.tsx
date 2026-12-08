@@ -120,7 +120,6 @@ const Index = () => {
 
   const chatbotMargin = useChatbotContentMargin();
   const chatbotTransition = useChatbotContentTransition(theme);
-  const isCredentialAssetEnabled = useIsFeatureEnabled('CREDENTIAL_ASSET');
   const isCatalogEnabled = useIsFeatureEnabled('CATALOG');
   const isMarkingEnabled = useIsFeatureEnabled('MARKING');
 
@@ -446,34 +445,30 @@ const Index = () => {
                 />
               )}
             />
-            { isCredentialAssetEnabled && (
-              <>
-                <Route
-                  path="credentials"
-                  element={(
-                    <ProtectedRoute
-                      checks={[{
-                        action: ACTIONS.ACCESS,
-                        subject: SUBJECTS.CREDENTIALS,
-                      }]}
-                      Component={errorWrapper(Credentials)()}
-                    />
-                  )}
+            <Route
+              path="credentials"
+              element={(
+                <ProtectedRoute
+                  checks={[{
+                    action: ACTIONS.ACCESS,
+                    subject: SUBJECTS.CREDENTIALS,
+                  }]}
+                  Component={errorWrapper(Credentials)()}
                 />
-                <Route
-                  path="credentials/:credentialId/*"
-                  element={(
-                    <ProtectedRoute
-                      checks={[{
-                        action: ACTIONS.ACCESS,
-                        subject: SUBJECTS.CREDENTIALS,
-                      }]}
-                      Component={errorWrapper(CredentialDetail)()}
-                    />
-                  )}
+              )}
+            />
+            <Route
+              path="credentials/:credentialId/*"
+              element={(
+                <ProtectedRoute
+                  checks={[{
+                    action: ACTIONS.ACCESS,
+                    subject: SUBJECTS.CREDENTIALS,
+                  }]}
+                  Component={errorWrapper(CredentialDetail)()}
                 />
-              </>
-            )}
+              )}
+            />
             <Route
               path="security_platforms"
               element={(

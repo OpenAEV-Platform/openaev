@@ -204,7 +204,6 @@ The expectations expiration manager is a built-in collector. At a fixed interval
 |:---------------------------------|:---------------------------------|:--------------|:------------|
 | openaev.chaining.max-retry-count | OPENAEV_CHAINING_MAX-RETRY-COUNT | 5             | Maximum number of times a chaining event is re-queued after a failed transaction. Past this number, the event is not re-queued again. |
 
-{% if feature_visible("CREDENTIAL_ASSET") %}
 #### Credential status validation
 
 A scheduled job re-checks the stored [Credentials](../../usage/build/credentials.md) against their cloud provider and
@@ -222,7 +221,6 @@ no remote counterpart (username/password, hash) are never checked and keep the `
 | openaev.credentials.status-validation.timeout-seconds       | OPENAEV_CREDENTIALS_STATUS-VALIDATION_TIMEOUT-SECONDS      | 10            | Per-call budget for a single provider probe. A probe exceeding it is inconclusive, not a rejection.      |
 | openaev.credentials.endpoint-allow-internal-targets         | OPENAEV_CREDENTIALS_ENDPOINT-ALLOW-INTERNAL-TARGETS        | `false`       | Turn on to let the sovereign or mocked cloud endpoints of a credential point at internal addresses (private ranges, loopback and link-local included), for on-premise clouds. When off, such an endpoint is not called and the credential status is a format error, both when the credential is saved and when it is re-checked; injects using it are refused until the status is back to active, which happens at the next check after the setting is turned on. A host that does not resolve is not refused. Applies to the AWS, Azure and GCP probes. |
 
-{% endif %}
 
 #### Report rendering
 

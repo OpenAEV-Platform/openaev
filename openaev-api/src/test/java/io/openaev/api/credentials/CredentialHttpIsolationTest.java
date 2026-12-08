@@ -21,7 +21,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -34,7 +33,6 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @CoversTenantIsolation("secret_references")
 @Transactional
-@TestPropertySource(properties = "openaev.enabled-dev-features=CREDENTIAL_ASSET")
 @WithMockUser(isAdmin = true)
 @DisplayName("Credential read isolation through the real HTTP endpoint")
 class CredentialHttpIsolationTest extends IntegrationTest {

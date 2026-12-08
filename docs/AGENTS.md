@@ -145,17 +145,17 @@ End pages with a `## What's next?` section containing a bullet list of links. Us
 Hide the documentation of a feature behind its backend `PreviewFeature` constant:
 
 ```markdown
-{% if feature_visible("CREDENTIAL_ASSET") %}
+{% if feature_visible("BULK_SNAPSHOT_EXPORT") %}
 ...
 {% endif %}
 ```
 
 - The content stays hidden while the constant exists in `PreviewFeature.java`, and shows once the backend removes it.
 - Inside a table or a list, use `{%- if ... %}` and `{%- endif %}` so the hidden lines do not split it.
-- To hide a whole page, add `preview_feature: CREDENTIAL_ASSET` to its front matter instead of a `feature_visible()`
+- To hide a whole page, add `preview_feature: BULK_SNAPSHOT_EXPORT` to its front matter instead of a `feature_visible()`
   block: the `preview_features.py` hook removes it from the `nav` and from the build (no URL, no search entry). Keep
   every link to that page inside a `feature_visible()` block, or the strict build fails.
-- Preview the hidden content locally with `DOCS_FEATURE_FLAGS=CREDENTIAL_ASSET mkdocs serve` (`*` shows all of them).
+- Preview the hidden content locally with `DOCS_FEATURE_FLAGS=BULK_SNAPSHOT_EXPORT mkdocs serve` (`*` shows all of them).
 - When the backend removes the constant, the strict build fails until you remove the `feature_visible()` blocks and
   the `preview_feature` front matter.
 

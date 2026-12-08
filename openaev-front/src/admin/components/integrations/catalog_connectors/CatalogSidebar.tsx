@@ -14,7 +14,6 @@ import { useMemo } from 'react';
 
 import { type FacetSection, FacetSidebar } from '../../../../components/common/facets/FacetFilters';
 import { useFormatter } from '../../../../components/i18n';
-import { useIsFeatureEnabled } from '../../../../utils/utils';
 import {
   type CatalogFacetFilters,
   type ConnectorItem,
@@ -51,7 +50,6 @@ interface Props {
 
 const CatalogSidebar = ({ connectors, filters, keyword, onToggleFacet, onClearAll }: Props) => {
   const { t } = useFormatter();
-  const isCredentialAssetEnabled = useIsFeatureEnabled('CREDENTIAL_ASSET');
 
   const groups: FacetGroup[] = useMemo(() => {
     // Faceted-search count semantics: each group is counted against items
@@ -88,14 +86,12 @@ const CatalogSidebar = ({ connectors, filters, keyword, onToggleFacet, onClearAl
             icon: TerminalOutlined,
             count: countByPredicate(typesBase, c => c.type === 'EXECUTOR'),
           },
-          ...isCredentialAssetEnabled
-            ? [{
-                value: 'SECRETS_PROVIDER',
-                label: t('Secrets Provider'),
-                icon: Key,
-                count: countByPredicate(typesBase, c => c.type === 'SECRETS_PROVIDER'),
-              }]
-            : [],
+          {
+            value: 'SECRETS_PROVIDER',
+            label: t('Secrets Provider'),
+            icon: Key,
+            count: countByPredicate(typesBase, c => c.type === 'SECRETS_PROVIDER'),
+          },
         ],
       },
       {
