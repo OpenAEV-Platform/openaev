@@ -375,7 +375,7 @@ public class AttackPathExecutionIngestionService {
           if (rows.isEmpty()) {
             return; // nothing written, so nothing to version: never bump on an empty write
           }
-          // Stamped now and never recomputed: a row hidden from a reader stays hidden.
+          // Stamped now; only ever lowered later (replaceStepMarking), never raised.
           String[] markingIds =
               ChainingMarkings.union(List.of(ChainingMarkings.fromJson(step.getData())))
                   .toArray(String[]::new);

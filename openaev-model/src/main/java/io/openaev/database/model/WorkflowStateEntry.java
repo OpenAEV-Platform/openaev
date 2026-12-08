@@ -62,9 +62,10 @@ public class WorkflowStateEntry implements Marked {
   private String correlationType;
 
   /**
-   * The marking ids the producing step inherited, merged by union when a value is produced again.
-   * Engine-only: the table is never listed in {@code openaev.marking.active-tables}, so the engine
-   * reads every entry whatever the caller's clearance.
+   * The marking ids the producing step inherited. When a value is produced again under a strictly
+   * less restrictive marking, it takes that one: a row only ever becomes more visible. Engine-only:
+   * the table is never listed in {@code openaev.marking.active-tables}, so the engine reads every
+   * entry whatever the caller's clearance.
    */
   @Type(StringArrayType.class)
   @Column(name = "marking_ids", columnDefinition = "text[]")
