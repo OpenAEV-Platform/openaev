@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.VulnerabilityAffectedProduct;
 import io.openaev.service.vulnerability.InstalledProductMatcher;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
@@ -65,6 +66,35 @@ class TechnicalInjectTitleTest {
             List.of(product("a", "b"), product("c", "d"), product("e", "f"), product("g", "h"))));
     assertEquals("", InstalledProductMatcher.productsLabel(List.of(product(null, "x"))));
     assertEquals("", InstalledProductMatcher.productsLabel(null));
+  }
+
+  @Test
+  @DisplayName("A contract with no label map, a blank name or no identifier leaves no gap")
+  void title_blankParts() {
+    InjectorContract noLabels = new InjectorContract();
+    noLabels.setLabels(null);
+    assertEquals(
+        "[T1059] Interpreter",
+        InjectService.technicalInjectTitle(noLabels, "T1059", "Interpreter"));
+    assertEquals(
+        "[CVE-2026-0001] Installed version check - Windows",
+        InjectService.technicalInjectTitle(
+            contract("Installed version check - Windows"), "CVE-2026-0001", "  "));
+    assertEquals(
+        "Interpreter - Installed version check - Windows",
+        InjectService.technicalInjectTitle(
+            contract("Installed version check - Windows"), null, "Interpreter"));
+    assertEquals(
+        "Interpreter", InjectService.technicalInjectTitle(contract(" "), "  ", "Interpreter"));
+  }
+
+  @Test
+  @DisplayName("A missing product, vendor or product name is left out of the label")
+  void productsLabel_skipsIncompleteProducts() {
+    assertEquals(
+        "a:b",
+        InstalledProductMatcher.productsLabel(
+            Arrays.asList(null, product("a", "b"), product("", "c"), product("d", null))));
   }
 
   @Test
