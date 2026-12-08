@@ -820,7 +820,9 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
   }
 
   @Test
-  @DisplayName("Manual injector targets render one DISCOVERED row each, indexed on the first")
+  @DisplayName(
+      "Manual injector targets render one trimmed, de-duplicated DISCOVERED row each, indexed on"
+          + " the first")
   void given_manualInjectorTargets_should_renderOneDiscoveredRowPerTarget() {
     // Arrange
     Tenant tenant = tenantRepository.save(TenantFixture.getTenant("ap-manual-targets"));
@@ -830,7 +832,7 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
             JsonNodeFactory.instance
                 .objectNode()
                 .put("target_selector", "manual")
-                .put("targets", "a.example.com,b.example.com"));
+                .put("targets", " a.example.com, b.example.com,a.example.com"));
     Step step = stepOf("tmpl-manual-targets", "step-manual-targets");
 
     // Act
