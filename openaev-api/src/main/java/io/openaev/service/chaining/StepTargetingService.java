@@ -1,6 +1,9 @@
 package io.openaev.service.chaining;
 
-import com.google.gson.JsonArray;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -9,6 +12,7 @@ import io.openaev.database.model.ConditionType;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Step;
 import io.openaev.rest.injector_contract.InjectorContractService;
+import io.openaev.utils.TargetType;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -78,6 +82,7 @@ public class StepTargetingService {
 
   private final InjectorContractService injectorContractService;
   private final ConditionService conditionService;
+  private final ObjectMapper mapper;
 
   /**
    * Returns {@code true} if the step data contains a non-null payload inside its injector contract
@@ -111,73 +116,26 @@ public class StepTargetingService {
     if (hasPayload(step)) {
       return true;
     }
-    JsonObject contract = contractFromStepData(step);
-    if (contract != null) {
-      JsonElement content = contract.get("injector_contract_content");
-      if (content != null && content.isJsonPrimitive()) {
-        try {
-          JsonElement parsed = JsonParser.parseString(content.getAsString());
-          if (parsed.isJsonObject()) {
-            return fieldsSupportAssetTargeting(
-                parsed.getAsJsonObject().get(InjectorContract.CONTRACT_CONTENT_FIELDS));
-          }
-        } catch (Exception e) {
-          log.warn(
-              "Failed to parse contract content snapshot for step {}; falling back to live contract",
-              step.getId());
-        }
-      }
-    }
-    String contractId = contractIdFromStepData(step);
-    if (contractId == null) {
-      return true;
-    }
-    try {
-      // Resolved in the step's own tenant, not the ambient scope: a built-in contract id repeats
-      // across tenants (#8485), and the caller's scope can legitimately span several.
-      return supportsAssetTargeting(
-          injectorContractService.injectorContractInTenant(contractId, step.getTenant().getId()));
-    } catch (Exception e) {
-      log.warn(
-          "Failed to resolve injector contract {} while classifying step {} targeting; assuming asset-centric",
-          contractId,
-          step.getId());
-      return true;
-    }
+    InjectorContract contract = stepContract(step);
+    return contract == null || supportsAssetTargeting(contract);
   }
 
   /**
-   * Returns {@code true} when the step's contract can target an audience, i.e. declares a team
-   * field, as every tabletop contract does (email, SMS, channel, challenge, manual). A contract
-   * with neither target nor team field reaches no team, so it never needs audience entries in the
-   * scope.
-   *
-   * <p>Read from the contract content snapshot baked into the step data, then from the live
-   * contract. When the contract cannot be resolved at all we fall back to {@code true}, which keeps
-   * the missing-audience launch check for such a step.
+   * Returns {@code true} when the step's contract declares a team field, as every tabletop contract
+   * does; an unresolvable contract keeps the missing-audience launch check.
    */
   public boolean targetsAudience(Step step) {
     if (hasPayload(step)) {
       return false;
     }
-    JsonElement snapshotFields = contractSnapshotFields(step);
-    if (snapshotFields != null) {
-      return fieldsDeclareTeam(snapshotFields);
-    }
-    String contractId = contractIdFromStepData(step);
-    if (contractId == null) {
+    InjectorContract contract = stepContract(step);
+    if (contract == null) {
       return true;
     }
-    try {
-      return declaresTeamField(
-          injectorContractService.injectorContractInTenant(contractId, step.getTenant().getId()));
-    } catch (Exception e) {
-      log.warn(
-          "Failed to resolve injector contract {} while classifying step {} audience; assuming it targets one",
-          contractId,
-          step.getId());
-      return true;
-    }
+    // checkTargetSupport needs a contract content with fields.
+    return contract.getConvertedContent() != null
+        && contract.getConvertedContent().hasNonNull(InjectorContract.CONTRACT_CONTENT_FIELDS)
+        && injectorContractService.checkTargetSupport(contract, TargetType.TEAMS);
   }
 
   /**
@@ -188,12 +146,12 @@ public class StepTargetingService {
     if (injectorContract == null || injectorContract.getConvertedContent() == null) {
       return false;
     }
-    com.fasterxml.jackson.databind.JsonNode fields =
+    JsonNode fields =
         injectorContract.getConvertedContent().get(InjectorContract.CONTRACT_CONTENT_FIELDS);
     if (fields == null || !fields.isArray()) {
       return false;
     }
-    for (com.fasterxml.jackson.databind.JsonNode field : fields) {
+    for (JsonNode field : fields) {
       String type = field.path(InjectorContract.CONTRACT_ELEMENT_CONTENT_TYPE).asText("");
       String key = field.path(InjectorContract.CONTRACT_ELEMENT_CONTENT_KEY).asText("");
       if (ASSET_TARGET_FIELD_TYPES.contains(type) || TARGET_SELECTOR_FIELD_KEY.equals(key)) {
@@ -350,38 +308,64 @@ public class StepTargetingService {
    * content snapshot baked into the step data, or {@code null} when it cannot be resolved.
    */
   private String contractFieldTypeForKey(Step step, String key) {
+    ObjectNode content = contractContentSnapshot(step);
+    if (content == null) {
+      return null;
+    }
+    for (JsonNode field : content.path(InjectorContract.CONTRACT_CONTENT_FIELDS)) {
+      if (key.equals(field.path(InjectorContract.CONTRACT_ELEMENT_CONTENT_KEY).asText(""))) {
+        return field.path(InjectorContract.CONTRACT_ELEMENT_CONTENT_TYPE).asText("");
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The step's contract: the content snapshot baked into the step data, else the live contract, or
+   * {@code null} when neither can be read.
+   */
+  private InjectorContract stepContract(Step step) {
+    ObjectNode snapshot = contractContentSnapshot(step);
+    if (snapshot != null) {
+      InjectorContract contract = new InjectorContract();
+      contract.setConvertedContent(snapshot);
+      return contract;
+    }
+    String contractId = contractIdFromStepData(step);
+    if (contractId == null) {
+      return null;
+    }
+    try {
+      // Resolved in the step's own tenant, not the ambient scope: a built-in contract id repeats
+      // across tenants, and the caller's scope can legitimately span several.
+      return injectorContractService.injectorContractInTenant(contractId, step.getTenant().getId());
+    } catch (Exception e) {
+      log.warn(
+          "Failed to resolve injector contract {} while classifying step {}",
+          contractId,
+          step.getId());
+      return null;
+    }
+  }
+
+  /** The contract content snapshot baked into the step data, or {@code null} when unreadable. */
+  private ObjectNode contractContentSnapshot(Step step) {
     JsonObject contract = contractFromStepData(step);
     if (contract == null) {
       return null;
     }
-    JsonElement content = contract.get("injector_contract_content");
+    JsonElement content = contract.get(InjectorContract.INJECTOR_CONTRACT_CONTENT);
     if (content == null || !content.isJsonPrimitive()) {
       return null;
     }
     try {
-      JsonElement parsed = JsonParser.parseString(content.getAsString());
-      if (!parsed.isJsonObject()) {
-        return null;
-      }
-      JsonElement fields = parsed.getAsJsonObject().get(InjectorContract.CONTRACT_CONTENT_FIELDS);
-      if (fields == null || !fields.isJsonArray()) {
-        return null;
-      }
-      for (JsonElement fieldElement : fields.getAsJsonArray()) {
-        if (!fieldElement.isJsonObject()) {
-          continue;
-        }
-        JsonObject field = fieldElement.getAsJsonObject();
-        if (key.equals(asTextOrEmpty(field.get(InjectorContract.CONTRACT_ELEMENT_CONTENT_KEY)))) {
-          return asTextOrEmpty(field.get(InjectorContract.CONTRACT_ELEMENT_CONTENT_TYPE));
-        }
-      }
-    } catch (Exception e) {
-      log.warn(
-          "Failed to parse contract content snapshot for step {} while resolving field type",
-          step.getId());
+      return mapper.readTree(content.getAsString()) instanceof ObjectNode objectNode
+          ? objectNode
+          : null;
+    } catch (JsonProcessingException e) {
+      log.warn("Failed to parse contract content snapshot for step {}", step.getId());
+      return null;
     }
-    return null;
   }
 
   /** Reads {@code inject_injector_contract.injector_contract_id} from serialized step data. */
@@ -430,90 +414,5 @@ public class StepTargetingService {
   private boolean hasNonEmptyArray(JsonObject data, String key) {
     JsonElement element = data.get(key);
     return element != null && element.isJsonArray() && !element.getAsJsonArray().isEmpty();
-  }
-
-  /** Gson variant of the contract-fields inspection, applied to the step-data content snapshot. */
-  private boolean fieldsSupportAssetTargeting(JsonElement fields) {
-    if (fields == null || !fields.isJsonArray()) {
-      return false;
-    }
-    JsonArray fieldArray = fields.getAsJsonArray();
-    for (JsonElement fieldElement : fieldArray) {
-      if (!fieldElement.isJsonObject()) {
-        continue;
-      }
-      JsonObject field = fieldElement.getAsJsonObject();
-      String type = asTextOrEmpty(field.get(InjectorContract.CONTRACT_ELEMENT_CONTENT_TYPE));
-      String key = asTextOrEmpty(field.get(InjectorContract.CONTRACT_ELEMENT_CONTENT_KEY));
-      if (ASSET_TARGET_FIELD_TYPES.contains(type) || TARGET_SELECTOR_FIELD_KEY.equals(key)) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  private boolean declaresTeamField(InjectorContract injectorContract) {
-    if (injectorContract.getConvertedContent() == null) {
-      return false;
-    }
-    com.fasterxml.jackson.databind.JsonNode fields =
-        injectorContract.getConvertedContent().get(InjectorContract.CONTRACT_CONTENT_FIELDS);
-    if (fields == null || !fields.isArray()) {
-      return false;
-    }
-    for (com.fasterxml.jackson.databind.JsonNode field : fields) {
-      if (InjectorContract.CONTRACT_ELEMENT_CONTENT_TYPE_TEAM.equals(
-          field.path(InjectorContract.CONTRACT_ELEMENT_CONTENT_TYPE).asText(""))) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  /**
-   * The {@code fields} of the contract content snapshot baked into the step data (an empty array
-   * when the content has none), or {@code null} when the step carries no readable snapshot.
-   */
-  private JsonElement contractSnapshotFields(Step step) {
-    JsonObject contract = contractFromStepData(step);
-    if (contract == null) {
-      return null;
-    }
-    JsonElement content = contract.get("injector_contract_content");
-    if (content == null || !content.isJsonPrimitive()) {
-      return null;
-    }
-    try {
-      JsonElement parsed = JsonParser.parseString(content.getAsString());
-      if (!parsed.isJsonObject()) {
-        return null;
-      }
-      JsonElement fields = parsed.getAsJsonObject().get(InjectorContract.CONTRACT_CONTENT_FIELDS);
-      return fields != null ? fields : new JsonArray();
-    } catch (Exception e) {
-      log.warn("Failed to parse contract content snapshot for step {}", step.getId());
-      return null;
-    }
-  }
-
-  private boolean fieldsDeclareTeam(JsonElement fields) {
-    if (!fields.isJsonArray()) {
-      return false;
-    }
-    for (JsonElement fieldElement : fields.getAsJsonArray()) {
-      if (fieldElement.isJsonObject()
-          && InjectorContract.CONTRACT_ELEMENT_CONTENT_TYPE_TEAM.equals(
-              asTextOrEmpty(
-                  fieldElement
-                      .getAsJsonObject()
-                      .get(InjectorContract.CONTRACT_ELEMENT_CONTENT_TYPE)))) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  private String asTextOrEmpty(JsonElement element) {
-    return element != null && element.isJsonPrimitive() ? element.getAsString() : "";
   }
 }

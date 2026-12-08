@@ -1,6 +1,10 @@
 package io.openaev.service.chaining;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -20,15 +24,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
@@ -38,7 +43,14 @@ class StepTargetingServiceTest {
   @Mock private InjectorContractService injectorContractService;
   @Mock private ConditionService conditionService;
 
+  @Spy private ObjectMapper mapper = new ObjectMapper();
+
   @InjectMocks private StepTargetingService stepTargetingService;
+
+  @BeforeEach
+  void callRealTargetSupportCheck() {
+    lenient().doCallRealMethod().when(injectorContractService).checkTargetSupport(any(), any());
+  }
 
   // ---------------------------------------------------------------------------
   // Step data fixtures (mirror the serialized inject baked into chaining steps)
@@ -194,31 +206,30 @@ class StepTargetingServiceTest {
   // targetsAudience
   // ---------------------------------------------------------------------------
 
+  static Stream<Arguments> snapshotSteps() {
+    return Stream.of(
+        Arguments.of("email contract snapshot with a team field", EMAIL_STEP_DATA, true),
+        Arguments.of(
+            "contract snapshot with neither target nor team field",
+            NO_TARGET_FIELD_STEP_DATA,
+            false),
+        Arguments.of("payload step", PAYLOAD_STEP_DATA, false),
+        Arguments.of("unresolvable contract", "{}", true));
+  }
+
   @ParameterizedTest(name = "{0}")
-  @CsvSource({
-    "email contract snapshot with a team field, EMAIL, true",
-    "contract snapshot with neither target nor team field, NO_TARGET_FIELD, false",
-    "payload step, PAYLOAD, false",
-    "unresolvable contract, UNRESOLVABLE, true"
-  })
+  @MethodSource("snapshotSteps")
   @DisplayName("targetsAudience - from the contract snapshot, without any lookup")
   void given_stepData_should_tellWhetherItTargetsAnAudience(
-      String description, String fixture, boolean expected) {
-    String data =
-        switch (fixture) {
-          case "EMAIL" -> EMAIL_STEP_DATA;
-          case "NO_TARGET_FIELD" -> NO_TARGET_FIELD_STEP_DATA;
-          case "PAYLOAD" -> PAYLOAD_STEP_DATA;
-          default -> "{}";
-        };
-
+      String description, String data, boolean expected) {
     assertThat(stepTargetingService.targetsAudience(stepWithData(data))).isEqualTo(expected);
-    verifyNoInteractions(injectorContractService);
+    verify(injectorContractService, never()).injectorContractInTenant(any(), any());
   }
 
   static Stream<Arguments> readableSnapshots() {
     return Stream.of(
         Arguments.of("snapshot without fields", "{}", false),
+        Arguments.of("snapshot with null fields", "{\"fields\":null}", false),
         Arguments.of("snapshot whose fields is not an array", "{\"fields\":\"teams\"}", false),
         Arguments.of(
             "snapshot with a non-object entry before a team field",
@@ -236,7 +247,7 @@ class StepTargetingServiceTest {
 
     // Act / Assert
     assertThat(stepTargetingService.targetsAudience(step)).isEqualTo(expected);
-    verifyNoInteractions(injectorContractService);
+    verify(injectorContractService, never()).injectorContractInTenant(any(), any());
   }
 
   static Stream<Arguments> unreadableSnapshots() {
@@ -311,7 +322,7 @@ class StepTargetingServiceTest {
   private Step stepWithContractContent(JsonElement content) {
     JsonObject contract = new JsonObject();
     contract.addProperty("injector_contract_id", LIVE_CONTRACT_ID);
-    contract.add("injector_contract_content", content);
+    contract.add(InjectorContract.INJECTOR_CONTRACT_CONTENT, content);
     JsonObject data = new JsonObject();
     data.add("inject_injector_contract", contract);
     return stepWithData(data.toString());
@@ -418,6 +429,33 @@ class StepTargetingServiceTest {
         .thenReturn(Map.of("step-2", List.of(mapperTo("target_ip"))));
 
     assertThat(stepTargetingService.hasTargetFeedingMapperConditions(step, true)).isFalse();
+  }
+
+  static Stream<Arguments> technicalMapperContractKeys() {
+    return Stream.of(
+        Arguments.of("mapper into an asset-typed contract field counts", "scan_hosts", true),
+        Arguments.of("mapper into a text contract field does not count", "port", false),
+        Arguments.of("mapper into a key the contract does not declare does not count", "x", false));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("technicalMapperContractKeys")
+  @DisplayName("target-feeding mappers - a technical mapper reads its field type from the snapshot")
+  void given_technicalMapperIntoContractField_should_countOnlyAssetTypedFields(
+      String description, String contentKey, boolean expected) {
+    // Arrange
+    Step step =
+        stepWithContractContent(
+            new JsonPrimitive(
+                "{\"fields\":[{\"key\":\"port\",\"type\":\"text\"},"
+                    + "{\"key\":\"scan_hosts\",\"type\":\"asset\"}]}"));
+    step.setId("step-custom");
+    when(conditionService.findAllConditionsByStepIds(Set.of("step-custom")))
+        .thenReturn(Map.of("step-custom", List.of(mapperTo(contentKey))));
+
+    // Act / Assert
+    assertThat(stepTargetingService.hasTargetFeedingMapperConditions(step, true))
+        .isEqualTo(expected);
   }
 
   @Test

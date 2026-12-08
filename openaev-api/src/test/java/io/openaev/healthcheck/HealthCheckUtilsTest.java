@@ -1008,8 +1008,7 @@ public class HealthCheckUtilsTest {
 
     @Test
     void given_step_without_target_nor_team_field_should_not_require_audience_entries() {
-      // -- PREPARE -- an OSINT discovery step (seed domain only) reaches no team: with a technical
-      // scope and a technical step beside it, the launch has nothing to report (issue #10338).
+      // -- PREPARE -- an OSINT discovery step (seed domain only) reaches no team
       Workflow workflow = new Workflow();
       workflow.setWorkflowScopeRules(
           List.of(
