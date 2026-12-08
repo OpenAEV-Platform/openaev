@@ -556,7 +556,7 @@ class StepTargetingServiceTest {
   }
 
   // ---------------------------------------------------------------------------
-  // runsOnConfiguredSeed / feedsTechnicalTarget
+  // runsOnConfiguredSeed
   // ---------------------------------------------------------------------------
 
   /** Step data of a contract with these field keys, holding this inject content. */
@@ -609,7 +609,18 @@ class StepTargetingServiceTest {
             "manual with no contract snapshot",
             seedStepData(null, "{\"target_selector\":\"manual\"}"),
             false),
-        Arguments.of("no inject content", seedStepData(DISCOVERY_FIELDS, null), false));
+        Arguments.of("no inject content", seedStepData(DISCOVERY_FIELDS, null), false),
+        Arguments.of(
+            "inject content not an object", seedStepData(DISCOVERY_FIELDS, "\"x\""), false),
+        Arguments.of("no target selector", seedStepData(DISCOVERY_FIELDS, "{}"), false),
+        Arguments.of(
+            "several target selectors",
+            seedStepData(DISCOVERY_FIELDS, "{\"target_selector\":[\"manual\",\"assets\"]}"),
+            false),
+        Arguments.of(
+            "target selector not a value",
+            seedStepData(DISCOVERY_FIELDS, "{\"target_selector\":{\"mode\":\"manual\"}}"),
+            false));
   }
 
   @ParameterizedTest(name = "{0}")
@@ -618,14 +629,5 @@ class StepTargetingServiceTest {
   void given_stepData_should_tellWhetherItRunsOnItsConfiguredSeed(
       String description, String data, boolean expected) {
     assertThat(stepTargetingService.runsOnConfiguredSeed(stepWithData(data))).isEqualTo(expected);
-  }
-
-  @Test
-  @DisplayName("feedsTechnicalTarget - manual targets feed a target, a seed hostname does not")
-  void given_contentKeys_should_tellWhichFeedATechnicalTarget() {
-    Step step = stepWithData(seedStepData(DISCOVERY_FIELDS, null));
-
-    assertThat(stepTargetingService.feedsTechnicalTarget(step, "targets")).isTrue();
-    assertThat(stepTargetingService.feedsTechnicalTarget(step, "hostname")).isFalse();
   }
 }

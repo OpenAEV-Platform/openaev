@@ -286,12 +286,33 @@ public class InjectExecutionStepTest extends IntegrationTest {
     assertFalse(resolvedManualTargets.contains("192.168.10.0/26"));
   }
 
-  private static ConditionService.ExecutionBatch mapperBatch(String key, String value) {
+  private static Condition mapper(String key, String value) {
     Condition mapper = new Condition();
     mapper.setType(ConditionType.MAPPER);
     mapper.setKey(key);
     mapper.setValue(value);
-    return new ConditionService.ExecutionBatch("{}", List.of(mapper), key + "=" + value);
+    return mapper;
+  }
+
+  private static ConditionService.ExecutionBatch mapperBatch(String key, String value) {
+    return new ConditionService.ExecutionBatch(
+        "{}", List.of(mapper(key, value)), key + "=" + value);
+  }
+
+  /** A batch of several mappers, its combo hash made of their values. */
+  private static ConditionService.ExecutionBatch mapperBatch(Condition... mappers) {
+    String hash =
+        Arrays.stream(mappers)
+            .map(m -> m.getKey() + "=" + m.getValue())
+            .collect(java.util.stream.Collectors.joining("&"));
+    return new ConditionService.ExecutionBatch("{}", List.of(mappers), hash);
+  }
+
+  private void scopeWithManualTargets(String... values) {
+    doReturn(List.of()).when(scopeService).getValidAssets("workflow-1");
+    doReturn(new ScopeService.ManualTargets(List.of(), List.of(values)))
+        .when(scopeService)
+        .getValidManualTargetsFromScopeAndGlobalState(eq("workflow-1"), any());
   }
 
   private static Set<String> hashesOf(List<ConditionService.ExecutionBatch> batches) {
@@ -326,6 +347,7 @@ public class InjectExecutionStepTest extends IntegrationTest {
     // Assert
     assertEquals(Set.of(":10.0.0.1"), hashesOf(firstRound));
     assertEquals(Set.of(":10.0.0.1", ":10.0.0.2"), hashesOf(secondRound));
+    assertEquals(2, secondRound.size());
   }
 
   @Test
@@ -344,9 +366,79 @@ public class InjectExecutionStepTest extends IntegrationTest {
             workflowRun,
             new Step());
 
+    // Assert: the combo hashes are kept as they are, so a run keeps the hashes it committed
+    assertEquals(Set.of("port=80:10.0.0.1", "port=443:10.0.0.1"), hashesOf(expanded));
+  }
+
+  @Test
+  void given_combosDifferingOnATargetAndAnotherMapper_should_runEachOtherValueOncePerTarget() {
+    // Arrange
+    Workflow workflowRun = Workflow.builder().id("workflow-1").build();
+    scopeWithManualTargets("10.0.0.1", "10.0.0.2");
+
+    // Act
+    List<ConditionService.ExecutionBatch> expanded =
+        injectExecutionStep.expandTargetBatches(
+            List.of(
+                mapperBatch(mapper("targets", "1.1.1.1"), mapper("port", "80")),
+                mapperBatch(mapper("targets", "2.2.2.2"), mapper("port", "80")),
+                mapperBatch(mapper("targets", "1.1.1.1"), mapper("port", "443"))),
+            workflowRun,
+            new Step());
+
+    // Assert: one batch per (port, target), never two with the same hash
+    assertEquals(4, expanded.size());
+    assertEquals(4, hashesOf(expanded).size());
+  }
+
+  @Test
+  void given_externalInjectorMapperOnACustomAssetField_should_keepEachCombo() {
+    // Arrange: a field the expansion does not overwrite stays in the executed content
+    Workflow workflowRun = Workflow.builder().id("workflow-1").build();
+    scopeWithManualTargets("10.0.0.1");
+    Step stepTemplate = new Step();
+    stepTemplate.setData(
+        """
+        {"inject_injector_contract":{"injector_contract_id":"contract-scan",
+        "injector_contract_content":
+        "{\\"fields\\":[{\\"key\\":\\"scan_assets\\",\\"type\\":\\"asset\\"}]}"}}
+        """);
+
+    // Act
+    List<ConditionService.ExecutionBatch> expanded =
+        injectExecutionStep.expandTargetBatches(
+            List.of(mapperBatch("scan_assets", "a"), mapperBatch("scan_assets", "b")),
+            workflowRun,
+            stepTemplate);
+
     // Assert
-    assertEquals(2, hashesOf(expanded).size());
-    assertTrue(expanded.stream().allMatch(batch -> batch.hash().endsWith(":10.0.0.1")));
+    assertEquals(Set.of("scan_assets=a:10.0.0.1", "scan_assets=b:10.0.0.1"), hashesOf(expanded));
+  }
+
+  @Test
+  void given_payloadStepMapperOnTargets_should_keepEachCombo() {
+    // Arrange: the expansion of a payload step sets its asset, never its content
+    Workflow workflowRun = Workflow.builder().id("workflow-1").build();
+    Endpoint endpoint = new Endpoint();
+    endpoint.setId("endpoint-1");
+    doReturn(List.of(endpoint)).when(scopeService).getValidAssets("workflow-1");
+    Step stepTemplate = new Step();
+    stepTemplate.setData(
+        """
+        {"inject_injector_contract":{"injector_contract_id":"contract-payload",
+        "injector_contract_payload":{"payload_type":"Command"}}}
+        """);
+
+    // Act
+    List<ConditionService.ExecutionBatch> expanded =
+        injectExecutionStep.expandTargetBatches(
+            List.of(mapperBatch("targets", "a"), mapperBatch("targets", "b")),
+            workflowRun,
+            stepTemplate);
+
+    // Assert
+    assertEquals(Set.of("targets=a:endpoint-1", "targets=b:endpoint-1"), hashesOf(expanded));
+    verify(scopeService, never()).getValidManualTargetsFromScopeAndGlobalState(any(), any());
   }
 
   @Test

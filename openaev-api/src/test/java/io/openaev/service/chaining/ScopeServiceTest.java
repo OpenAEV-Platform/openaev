@@ -405,6 +405,45 @@ class ScopeServiceTest {
     }
 
     @Test
+    @DisplayName("given an allowed domain naming an endpoint, should target it instead")
+    void given_allowedDomainNamingAnEndpoint_should_targetTheEndpoint() {
+      // Arrange
+      Endpoint apex = endpoint("apex", "filigran.io", "1.2.3.4");
+      when(workflowScopeRuleRepository.findAllByWorkflowId(WORKFLOW_ID))
+          .thenReturn(List.of(allowlistRule(ScopeRuleValueType.DOMAIN, "filigran.io")));
+      when(endpointService.findEndpointsByIpOrHostname(eq(Tenant.DEFAULT_TENANT_UUID), any()))
+          .thenReturn(List.of(apex));
+
+      // Act
+      ScopeService.ManualTargets targets =
+          scopeService.getValidManualTargetsFromScopeAndGlobalState(WORKFLOW_ID, STEP_ID);
+
+      // Assert
+      assertThat(targets.endpoints()).containsExactly(apex);
+      assertThat(targets.values()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("given an allowed domain also denied and an empty pool, should not look up")
+    void given_allowedDomainDeniedAndEmptyPool_should_notLookEndpointsUp() {
+      // Arrange
+      when(workflowScopeRuleRepository.findAllByWorkflowId(WORKFLOW_ID))
+          .thenReturn(
+              List.of(
+                  allowlistRule(ScopeRuleValueType.DOMAIN, "filigran.io"),
+                  denylistRule(ScopeRuleValueType.DOMAIN, "filigran.io")));
+
+      // Act
+      ScopeService.ManualTargets targets =
+          scopeService.getValidManualTargetsFromScopeAndGlobalState(WORKFLOW_ID, STEP_ID);
+
+      // Assert
+      assertThat(targets.endpoints()).isEmpty();
+      assertThat(targets.values()).isEmpty();
+      verifyNoInteractions(endpointService);
+    }
+
+    @Test
     @DisplayName("given no allowed domain, should not look endpoints up")
     void given_noAllowedDomain_should_notLookEndpointsUp() {
       // Arrange

@@ -290,14 +290,6 @@ public class StepTargetingService {
   }
 
   /**
-   * Returns {@code true} when a mapper writing this content key feeds a technical target (assets,
-   * asset groups or manual targets): the per-target expansion overrides such a value.
-   */
-  public boolean feedsTechnicalTarget(Step step, String contentKey) {
-    return isTargetFeedingKey(step, contentKey, true);
-  }
-
-  /**
    * Returns {@code true} when the step is set to manual targets on a contract with no {@code
    * targets} field, such as a domain discovery reading its seed from {@code hostname}. The
    * per-target expansion only writes {@code targets} or switches the step to assets, so it can only
