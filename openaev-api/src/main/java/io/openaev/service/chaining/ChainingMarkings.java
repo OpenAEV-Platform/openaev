@@ -4,9 +4,14 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import io.openaev.database.model.MarkingDefinition;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.TreeSet;
 
 /**
@@ -36,6 +41,75 @@ public final class ChainingMarkings {
 
   public static List<String> union(Collection<String> first, Collection<String> second) {
     return union(Arrays.asList(first, second));
+  }
+
+  /**
+   * Whether a reader holding {@code holder} sees a row marked {@code required}: each required id is
+   * held, or a held id of the same type has an order at least as high. This is how a clearance
+   * expands ({@code MarkingScopeResolver}) and what {@code marking_set_covers} computes. An id with
+   * no definition (deleted) only covers itself.
+   *
+   * @param definitions the definitions of the ids involved, by id
+   */
+  public static boolean covers(
+      Map<String, MarkingDefinition> definitions,
+      Collection<String> holder,
+      Collection<String> required) {
+    for (String id : required) {
+      if (!holder.contains(id) && !coveredByType(definitions, holder, definitions.get(id))) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static boolean coveredByType(
+      Map<String, MarkingDefinition> definitions,
+      Collection<String> holder,
+      MarkingDefinition required) {
+    return required != null
+        && holder.stream()
+            .map(definitions::get)
+            .filter(Objects::nonNull)
+            .anyMatch(
+                held ->
+                    Objects.equals(held.getType(), required.getType())
+                        && held.getOrder() >= required.getOrder());
+  }
+
+  /**
+   * The least restrictive of the given levels: one that no other level is strictly below. Levels of
+   * unrelated markings are below one another in neither direction; among them the one with the
+   * fewest ids, then the first by ids, is kept, so the choice does not depend on the input order.
+   *
+   * @param definitions the definitions of the ids involved, by id
+   * @param levels the candidate levels, at least one
+   * @return the sorted ids of the chosen level
+   */
+  public static List<String> lowest(
+      Map<String, MarkingDefinition> definitions, Collection<? extends Collection<String>> levels) {
+    return levels.stream()
+        .filter(
+            level -> levels.stream().noneMatch(other -> isStrictlyBelow(definitions, other, level)))
+        .map(level -> union(List.of(level)))
+        .min(
+            Comparator.<List<String>>comparingInt(List::size)
+                .thenComparing(level -> String.join(",", level)))
+        .orElseThrow();
+  }
+
+  /**
+   * Whether {@code candidate} is strictly less restrictive than {@code stored}: every reader of
+   * {@code stored} sees {@code candidate}, and not the other way round. An incomparable or equal
+   * marking is not.
+   *
+   * @param definitions the definitions of the ids involved, by id
+   */
+  public static boolean isStrictlyBelow(
+      Map<String, MarkingDefinition> definitions,
+      Collection<String> candidate,
+      Collection<String> stored) {
+    return covers(definitions, stored, candidate) && !covers(definitions, candidate, stored);
   }
 
   /** The marking an input or step-data JSON carries; empty when absent or not a JSON object. */
@@ -78,6 +152,23 @@ public final class ChainingMarkings {
     JsonArray merged = new JsonArray();
     union(fromJson(object.toString()), markings).forEach(merged::add);
     object.add(KEY, merged);
+    return object.toString();
+  }
+
+  /** The JSON object with its marking set to {@code markings}; removed when they are empty. */
+  public static String replaceInJson(String json, Collection<String> markings) {
+    JsonObject object =
+        json == null || json.isBlank()
+            ? new JsonObject()
+            : JsonParser.parseString(json).getAsJsonObject();
+    List<String> ids = union(Collections.singletonList(markings));
+    if (ids.isEmpty()) {
+      object.remove(KEY);
+    } else {
+      JsonArray array = new JsonArray();
+      ids.forEach(array::add);
+      object.add(KEY, array);
+    }
     return object.toString();
   }
 }

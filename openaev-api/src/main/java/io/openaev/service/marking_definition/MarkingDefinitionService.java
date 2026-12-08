@@ -36,6 +36,7 @@ import jakarta.validation.constraints.NotNull;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -124,6 +125,17 @@ public class MarkingDefinitionService {
             markingDefinitionSpecification ->
                 repository.findAll(markingDefinitionSpecification, Sort.by("order").ascending()))
         .orElseGet(List::of);
+  }
+
+  /**
+   * The definitions of the given ids in the tenant, whatever the caller's clearance: the chaining
+   * engine compares the markings of the data it consumed, it reveals none of them. An unknown or
+   * deleted id is absent.
+   */
+  @Transactional(readOnly = true)
+  public List<MarkingDefinition> findAllByIds(
+      @NotNull Collection<String> ids, @NotNull String tenantId) {
+    return repository.findAllByIdInTenant(ids, tenantId);
   }
 
   /**

@@ -259,14 +259,17 @@ class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
     assertThat(inRequestOf(redReader, () -> detailOf(rows[2]))).isNotNull();
   }
 
-  /** A consumer that ran on the first marking of a value, and its run after the marking dropped. */
-  private record Rerun(Step first, Step again, String hashBefore, String hashAfter) {}
+  /**
+   * A consumer that ran on the first marking of a value, the hashes before and after, and the input
+   * of its combination found again, expanded on the same target.
+   */
+  private record Rerun(Step first, String hashBefore, String hashAfter, String afterInput) {}
 
   @Test
   @DisplayName(
-      "a port found by a RED then a GREEN asset makes the consumer run again under the lower"
-          + " marking, and a GREEN reader sees that run only")
-  void given_portFoundByRedThenGreen_should_runTheConsumerAgainVisibleToAGreenReader() {
+      "a port found by a RED then a GREEN asset gives the consumer the GREEN marking, with no"
+          + " second run, and a GREEN reader sees it")
+  void given_portFoundByRedThenGreen_should_replaceTheMarkingOfTheConsumerWithoutRunningItAgain() {
     // Arrange: RED finds 445, the consumer runs on the GREEN asset under {RED, GREEN}; then the
     // GREEN asset finds the same port.
     Rerun rerun =
@@ -284,13 +287,18 @@ class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
               syncPortUnder(greenDiscovery, run);
 
               List<ConditionService.ExecutionBatch> after = consumingAPort(template, run);
-              Step again = ready(run, template, green, after);
-              return new Rerun(first, again, before.getFirst().hash(), after.getFirst().hash());
+              String afterInput =
+                  injectExecutionStep.expandTargetBatches(after, run, template).stream()
+                      .filter(batch -> green.getId().equals(assetTargetOf(batch)))
+                      .findFirst()
+                      .orElseThrow()
+                      .inputString();
+              return new Rerun(
+                  first, before.getFirst().hash(), after.getFirst().hash(), afterInput);
             });
 
     // Act
-    String[] rows =
-        inTenant(() -> new String[] {record(rerun.first(), green), record(rerun.again(), green)});
+    String row = inTenant(() -> record(rerun.first(), green));
 
     // Assert
     assertThat(
@@ -302,20 +310,28 @@ class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
         .as("the value takes the less restrictive marking of the two producers")
         .containsExactly(tlpGreen);
     assertThat(rerun.hashAfter())
-        .as("the combination is new, so the engine runs the consumer again")
-        .isNotEqualTo(rerun.hashBefore());
+        .as("same combination: an executed action never runs again")
+        .isEqualTo(rerun.hashBefore());
     assertThat(ChainingMarkings.fromJson(rerun.first().getData()))
+        .as("created from the RED port, on the GREEN asset")
         .containsExactlyInAnyOrder(tlpRed, tlpGreen);
-    assertThat(ChainingMarkings.fromJson(rerun.again().getData()))
-        .as("only its GREEN asset and the GREEN port")
-        .containsExactly(tlpGreen);
-    assertThat(inRequestOf(greenReader, () -> detailOf(rows[0])))
-        .as("the first run stays hidden")
-        .isNull();
-    assertThat(inRequestOf(greenReader, () -> detailOf(rows[1])))
-        .as("the run under the lower marking is the one a GREEN reader sees")
+    assertThat(inRequestOf(greenReader, () -> detailOf(row))).isNull();
+
+    // Act: the engine drops the combination found again and hands its marking to the step
+    List<String> greenProvenance = ChainingMarkings.fromJson(rerun.afterInput());
+    inTenant(
+        () -> {
+          injectExecutionStep.replaceMarking(rerun.first(), greenProvenance);
+          return null;
+        });
+
+    // Assert
+    assertThat(greenProvenance).containsExactly(tlpGreen);
+    assertThat(ChainingMarkings.fromJson(rerun.first().getData())).containsExactly(tlpGreen);
+    assertThat(inRequestOf(greenReader, () -> detailOf(row)))
+        .as("the step a GREEN asset also opens is the one a GREEN reader sees")
         .isNotNull();
-    assertThat(inRequestOf(redReader, () -> detailOf(rows[0]))).isNotNull();
+    assertThat(inRequestOf(redReader, () -> detailOf(row))).isNotNull();
   }
 
   @Test
@@ -338,7 +354,7 @@ class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
               syncPortUnder(redDiscovery, run);
 
               List<ConditionService.ExecutionBatch> after = consumingAPort(template, run);
-              return new Rerun(first, first, before.getFirst().hash(), after.getFirst().hash());
+              return new Rerun(first, before.getFirst().hash(), after.getFirst().hash(), null);
             });
 
     // Act

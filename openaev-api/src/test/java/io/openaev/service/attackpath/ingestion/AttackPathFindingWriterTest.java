@@ -196,6 +196,51 @@ class AttackPathFindingWriterTest extends IntegrationTest {
   }
 
   @Test
+  @DisplayName(
+      "a lower marking replaces the one of the findings of the execution only, and re-stamps them")
+  void given_lowerMarkingOfAnExecution_should_lowerOnlyItsFindings() {
+    // Arrange
+    String linked = AttackPathIds.findingRow(SIM, "port", "text_field", "445", "asset-1");
+    String other = AttackPathIds.findingRow(SIM, "port", "text_field", "22", "asset-1");
+    insertCopy(linked, "445", "amber", "red");
+    insertCopy(other, "22", "amber", "red");
+    seedExecutionRow("exec-lowered");
+    seedExecutionRow("exec-other");
+    findingWriter.insertLinks(
+        List.of(new Link("exec-lowered", linked), new Link("exec-other", other)));
+
+    // Act
+    findingWriter.lowerMarkingOfLinkedFindings(
+        List.of("exec-lowered"), tenant.getId(), new String[] {"amber"}, 5L);
+
+    // Assert
+    assertThat(markingOf(linked)).isEqualTo("amber");
+    assertThat(rowVersion(linked)).isEqualTo(5L);
+    assertThat(markingOf(other)).isEqualTo("amber,red");
+    assertThat(rowVersion(other)).isEqualTo(1L);
+  }
+
+  @Test
+  @DisplayName("a wider or incomparable marking never replaces the one of a linked finding")
+  void given_widerMarkingOfAnExecution_should_keepTheMarkingOfItsFindings() {
+    // Arrange
+    String id = AttackPathIds.findingRow(SIM, "port", "text_field", "445", "asset-1");
+    insertCopy(id, "445", "amber");
+    seedExecutionRow("exec-wider");
+    findingWriter.insertLinks(List.of(new Link("exec-wider", id)));
+
+    // Act
+    findingWriter.lowerMarkingOfLinkedFindings(
+        List.of("exec-wider"), tenant.getId(), new String[] {"amber", "red"}, 5L);
+    findingWriter.lowerMarkingOfLinkedFindings(
+        List.of("exec-wider"), tenant.getId(), new String[] {"black"}, 6L);
+
+    // Assert
+    assertThat(markingOf(id)).isEqualTo("amber");
+    assertThat(rowVersion(id)).isEqualTo(1L);
+  }
+
+  @Test
   @DisplayName("a very long value inserts without overflowing the id, idempotently")
   void longValueInsertsAndIsIdempotent() {
     // ADR-004 lets arbitrarily long parsed outputs reach attackpath_finding. The value is hashed

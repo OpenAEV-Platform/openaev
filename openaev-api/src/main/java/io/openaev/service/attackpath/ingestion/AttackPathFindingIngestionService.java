@@ -70,6 +70,37 @@ public class AttackPathFindingIngestionService {
   }
 
   /**
+   * Gives the attack-path rows of a step the marking it now holds: its execution rows take it, and
+   * the findings linked to them take it when it is strictly less restrictive than theirs. Bumps the
+   * graph version so the change reaches the delta read.
+   *
+   * @param markingIds the new marking of the step; empty = unmarked
+   */
+  public void replaceStepMarking(String stepId, String tenantId, List<String> markingIds) {
+    String[] ids = markingIds.toArray(String[]::new);
+    tenantTx.executeNew(
+        TxCtx.forTenant(tenantId),
+        () -> {
+          List<AttackPathExecution> rows =
+              executionRepository.findByStepIdAndTenantId(stepId, tenantId);
+          if (rows.isEmpty()) {
+            return; // the step has not run yet: its rows will be stamped from its new marking
+          }
+          String simulationId = rows.getFirst().getSimulationId();
+          long version = versionService.bump(simulationId, tenantId);
+          rows.forEach(
+              row -> {
+                row.setMarkingIds(ids.length > 0 ? ids : null);
+                row.setRowVersion(version);
+              });
+          executionRepository.saveAll(rows);
+          findingWriter.lowerMarkingOfLinkedFindings(
+              rows.stream().map(AttackPathExecution::getId).toList(), tenantId, ids, version);
+          versionService.publishChanged(simulationId, tenantId, version);
+        });
+  }
+
+  /**
    * The marking the step inherited, stamped on every finding row it copies: empty when unmarked
    * (which lowers a finding a restricted path stored first), {@code null} when the MARKING feature
    * is off (the stored marking is left alone).

@@ -14,6 +14,7 @@ import io.openaev.database.repository.StepRepository;
 import io.openaev.database.repository.WorkflowRepository;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ChainingException;
+import io.openaev.service.marking_definition.MarkingDefinitionService;
 import io.openaev.utils.ConditionKeyTypesUtils;
 import io.openaev.utils.ConditionUtils;
 import io.openaev.validator.primitive.PrimitiveFormatValidator;
@@ -23,6 +24,7 @@ import java.util.*;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -45,6 +47,10 @@ public class ConditionService {
   private final ConditionRepository conditionRepository;
   private final StepRepository stepRepository;
   private final WorkflowRepository workflowRepository;
+  private final MarkingDefinitionService markingDefinitionService;
+
+  /** Lets a filter read every value, whatever its marking. */
+  private static final Predicate<Set<String>> ADMIT_ALL = marking -> true;
 
   // -- CONDITION TREE CREATE --
 
@@ -684,7 +690,7 @@ public class ConditionService {
         conditionTemplate.stream().filter(conditionUtils::isFilterCondition).toList();
 
     // A filter is a gate on "any value of this key": the step also holds the marking of the values
-    // of those keys, or a RED scan could gate a GREEN step with no trace left on it.
+    // that open it, the lowest level that is enough (see lowestFilterMarkings).
     List<String> filterMarkings = new ArrayList<>();
     if (!filterConditions.isEmpty()) {
       if (!evaluateFilterConditions(
@@ -797,8 +803,8 @@ public class ConditionService {
    * @param filterConditions list of root filter conditions to evaluate
    * @param workflowRun the running workflow for accessing the state pools
    * @param stepTemplate the step template for accessing local state
-   * @param markingsOut receives, once every filter is satisfied, the markings of the values of the
-   *     keys the filters read (local and global pools)
+   * @param markingsOut receives, once every filter is satisfied, the marking the step takes from
+   *     them (see {@link #lowestFilterMarkings})
    * @return {@code true} if all filter conditions are satisfied
    */
   private boolean evaluateFilterConditions(
@@ -821,7 +827,7 @@ public class ConditionService {
         };
 
     for (Condition filterCondition : filterConditions) {
-      if (!isFilterTreeSatisfied(filterCondition, contextSupplier)) {
+      if (!isFilterTreeSatisfied(filterCondition, contextSupplier, ADMIT_ALL)) {
         log.info(
             "[Chaining] Filter tree NOT satisfied: rootId={}, rootType={}, rootKeyTypes={}, childrenCount={}",
             filterCondition.getId(),
@@ -834,14 +840,55 @@ public class ConditionService {
       }
     }
 
-    WorkflowContext context = contextSupplier.get();
-    markingsOut.addAll(
-        ChainingMarkings.union(
-            Stream.of(context.localEntries(), context.globalEntries())
-                .filter(Objects::nonNull)
-                .map(WorkflowStateEntries::allMarkings)
-                .toList()));
+    markingsOut.addAll(lowestFilterMarkings(filterConditions, contextSupplier, workflowRun));
     return true;
+  }
+
+  /**
+   * The marking a step takes from the filters that opened it: the lowest level whose values satisfy
+   * every filter on their own. A step that a GREEN value opens is visible to a GREEN reader even
+   * when RED values match too; a step that only a RED value opens keeps RED, or a RED scan could
+   * gate a GREEN step with no trace left on it. When no single level is enough (the filters need
+   * values of unrelated markings together), every value read counts.
+   */
+  private List<String> lowestFilterMarkings(
+      List<Condition> filterConditions,
+      Supplier<WorkflowContext> contextSupplier,
+      Workflow workflowRun) {
+    WorkflowContext context = contextSupplier.get();
+    List<WorkflowStateEntries> pools =
+        Stream.of(context.localEntries(), context.globalEntries())
+            .filter(Objects::nonNull)
+            .toList();
+    List<String> allMarkings =
+        ChainingMarkings.union(pools.stream().map(WorkflowStateEntries::allMarkings).toList());
+    if (allMarkings.isEmpty()) {
+      return allMarkings;
+    }
+
+    Map<String, MarkingDefinition> definitions =
+        markingDefinitionService.findAllByIds(allMarkings, workflowRun.getTenant().getId()).stream()
+            .collect(Collectors.toMap(MarkingDefinition::getId, definition -> definition));
+    Set<Set<String>> levels = new HashSet<>();
+    levels.add(Set.of());
+    pools.forEach(pool -> levels.addAll(pool.markingSets()));
+
+    List<Set<String>> satisfyingLevels =
+        levels.stream()
+            .filter(
+                level ->
+                    filterConditions.stream()
+                        .allMatch(
+                            condition ->
+                                isFilterTreeSatisfied(
+                                    condition,
+                                    contextSupplier,
+                                    marking ->
+                                        ChainingMarkings.covers(definitions, level, marking))))
+            .toList();
+    return satisfyingLevels.isEmpty()
+        ? allMarkings
+        : ChainingMarkings.lowest(definitions, satisfyingLevels);
   }
 
   /**
@@ -853,10 +900,14 @@ public class ConditionService {
    *
    * @param condition the condition node to evaluate (may be AND/OR or a leaf)
    * @param contextSupplier lazy supplier for the workflow context (loaded on first leaf access)
+   * @param admitsMarking the values a leaf may read, by their marking; {@link #ADMIT_ALL} reads
+   *     every value and is the only evaluation that logs an unsatisfied leaf
    * @return {@code true} if the condition tree is satisfied
    */
   private boolean isFilterTreeSatisfied(
-      Condition condition, Supplier<WorkflowContext> contextSupplier) {
+      Condition condition,
+      Supplier<WorkflowContext> contextSupplier,
+      Predicate<Set<String>> admitsMarking) {
 
     if (condition == null) {
       return true;
@@ -873,7 +924,7 @@ public class ConditionService {
         return false;
       }
       return condition.getConditionChildren().stream()
-          .allMatch(child -> isFilterTreeSatisfied(child, contextSupplier));
+          .allMatch(child -> isFilterTreeSatisfied(child, contextSupplier, admitsMarking));
     }
 
     // OR node: at least one child must be satisfied
@@ -882,19 +933,20 @@ public class ConditionService {
         return false;
       }
       return condition.getConditionChildren().stream()
-          .anyMatch(child -> isFilterTreeSatisfied(child, contextSupplier));
+          .anyMatch(child -> isFilterTreeSatisfied(child, contextSupplier, admitsMarking));
     }
 
     // Leaf node: load context, resolve values, then evaluate.
     // A leaf is satisfied if ANY value from the resolved pool matches the condition.
     WorkflowContext context = contextSupplier.get();
     List<String> valuesToCheck =
-        resolveAllFilterValues(condition, context.globalEntries(), context.localEntries());
+        resolveAllFilterValues(
+            condition, context.globalEntries(), context.localEntries(), admitsMarking);
 
     boolean result =
         valuesToCheck.stream()
             .anyMatch(val -> conditionUtils.evaluateLeafCondition(val, condition));
-    if (!result) {
+    if (!result && admitsMarking == ADMIT_ALL) {
       log.info(
           "[Chaining] Filter leaf NOT satisfied: type={}, keyTypes={}, conditionValue={}, resolvedValues={}",
           condition.getType(),
@@ -917,41 +969,50 @@ public class ConditionService {
    * @param condition the filter condition whose keyType identifies the field
    * @param globalEntries global workflow state entries (may be null if not yet loaded)
    * @param localEntries local workflow state entries (may be null if not yet loaded)
+   * @param admitsMarking the values to keep, by their marking in the pool they come from
    * @return list of all candidate values (may be empty, never null)
    */
   private List<String> resolveAllFilterValues(
-      Condition condition, WorkflowStateEntries globalEntries, WorkflowStateEntries localEntries) {
+      Condition condition,
+      WorkflowStateEntries globalEntries,
+      WorkflowStateEntries localEntries,
+      Predicate<Set<String>> admitsMarking) {
 
     List<String> candidates = new ArrayList<>();
     for (String key : resolveConditionKeyNames(condition)) {
       // 1. Try local state pool (step-specific accumulated values from propagation)
-      Set<String> localValues = getAllValuesFromEntries(localEntries, key);
-      candidates.addAll(localValues);
+      candidates.addAll(getAllValuesFromEntries(localEntries, key, admitsMarking));
 
       // 2. Try global state pool (finding pool from other actions)
-      Set<String> globalValues = getAllValuesFromEntries(globalEntries, key);
-      candidates.addAll(globalValues);
+      candidates.addAll(getAllValuesFromEntries(globalEntries, key, admitsMarking));
     }
 
     return candidates;
   }
 
   /**
-   * Returns all values for a given key from workflow state entries.
+   * Returns the values for a given key from workflow state entries whose marking is admitted.
    *
    * @param entries workflow state entries (may be null)
    * @param key the key to look up
+   * @param admitsMarking the values to keep, by their marking in {@code entries}
    * @return set of values (empty if not found, never null)
    */
-  private Set<String> getAllValuesFromEntries(WorkflowStateEntries entries, String key) {
+  private Set<String> getAllValuesFromEntries(
+      WorkflowStateEntries entries, String key, Predicate<Set<String>> admitsMarking) {
     if (entries == null || key == null) {
       return Set.of();
     }
     WorkflowStateEntries.Input input = entries.getInputByKey(key);
-    if (input != null && input.getValues() != null && !input.getValues().isEmpty()) {
+    if (input == null || input.getValues() == null || input.getValues().isEmpty()) {
+      return Set.of();
+    }
+    if (admitsMarking == ADMIT_ALL) {
       return input.getValues();
     }
-    return Set.of();
+    return input.getValues().stream()
+        .filter(value -> admitsMarking.test(entries.markingOf(key, value)))
+        .collect(Collectors.toSet());
   }
 
   /**
@@ -1605,9 +1666,9 @@ public class ConditionService {
                             .map(entries -> entries.markingOf(pair.key(), pair.value())))
                 .toList());
 
-    // The marking is part of the combination: when an entry's marking drops (a less restricted
-    // producer found the same value), the combination is new and runs again under the lower one.
-    String hash = ChainingHashUtils.hashCombo(comboIdentity(comboPairs), consumedMarkings);
+    // The marking stays out of the hash: a combination already executed never runs again, even when
+    // a less restricted producer later finds the same value.
+    String hash = ChainingHashUtils.hashCombo(comboIdentity(comboPairs));
     if (localEntries.getHashExecution().contains(hash) || pendingHashes.contains(hash)) {
       return;
     }

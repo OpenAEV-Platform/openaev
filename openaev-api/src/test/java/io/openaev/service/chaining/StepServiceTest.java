@@ -25,7 +25,10 @@ import io.openaev.database.repository.StepRepository;
 import io.openaev.rest.exception.ChainingException;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.exception.WorkflowNotEditableException;
+import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.scheduler.jobs.QueueChainingJob;
+import io.openaev.service.PreviewFeatureService;
+import io.openaev.service.marking_definition.MarkingDefinitionService;
 import jakarta.persistence.EntityManager;
 import java.io.IOException;
 import java.util.*;
@@ -59,6 +62,8 @@ class StepServiceTest {
   @Mock private StepDelayQueueService stepDelayQueueService;
   @Mock private StepDelayQueueRepository stepDelayQueueRepository;
   @Mock private SimulationRateLimitService simulationRateLimitService;
+  @Mock private PreviewFeatureService previewFeatureService;
+  @Mock private MarkingDefinitionService markingDefinitionService;
   @Mock private TenantScopedTransaction tenantScopedTransaction;
   @Mock private ScopeSnapshotService scopeSnapshotService;
   @Mock private StepEventService stepEventService;
@@ -697,6 +702,87 @@ class StepServiceTest {
         // committed one, so the batch is filtered out. ready() was invoked exactly once overall.
         assertTrue(secondCycle.isEmpty());
         verify(localActionStep, times(1)).ready(persistedTemplate, input, workflowRun);
+      }
+    }
+
+    @Nested
+    class MarkingOfAnExecutedCombination {
+
+      private static final String HASH = "combo:asset-green";
+
+      private MarkingDefinition markingDefinition(String id, int order) {
+        MarkingDefinition definition = new MarkingDefinition();
+        definition.setId(id);
+        definition.setType("TLP");
+        definition.setOrder(order);
+        return definition;
+      }
+
+      /**
+       * The step created from {@link #HASH} under {@code stored}, and its combination found again
+       * under {@code found}: the hash is committed, so nothing runs again.
+       */
+      private Step executedUnderThenFoundAgain(List<String> stored, List<String> found)
+          throws Exception {
+        Step nextStepTemplateToExecute = mock(Step.class);
+        Step persistedTemplate = mock(Step.class);
+        Workflow workflowRun = mock(Workflow.class);
+        String stepId = UUID.randomUUID().toString();
+        String workflowId = UUID.randomUUID().toString();
+        when(nextStepTemplateToExecute.getId()).thenReturn(stepId);
+        when(persistedTemplate.getId()).thenReturn(stepId);
+        when(persistedTemplate.getStepAction()).thenReturn(StepActionClass.INJECT_EXECUTION);
+        when(stepService.factoryAction(StepActionClass.INJECT_EXECUTION, stepId))
+            .thenReturn(mock(ActionStep.class));
+        when(stepRepository.findByIdAndStatus(stepId, StepStatus.TEMPLATE))
+            .thenReturn(Optional.of(persistedTemplate));
+        when(workflowRun.getId()).thenReturn(workflowId);
+        when(workflowRun.getTenant()).thenReturn(new Tenant(Tenant.DEFAULT_TENANT_UUID));
+
+        ConditionService.ExecutionBatch foundAgain =
+            new ConditionService.ExecutionBatch(
+                ChainingMarkings.addToJson("{}", found), List.of(), HASH);
+        when(conditionService.checkCondition(persistedTemplate, workflowRun, "{}"))
+            .thenReturn(List.of(foundAgain));
+        when(injectExecutionStep.expandTargetBatches(any(), eq(workflowRun), eq(persistedTemplate)))
+            .thenAnswer(invocation -> invocation.getArgument(0));
+        when(conditionService.getCommittedHashes(persistedTemplate, workflowRun))
+            .thenReturn(Set.of(HASH));
+
+        Step executed = new Step();
+        executed.setId(UUID.randomUUID().toString());
+        executed.setData(
+            ChainingMarkings.addToJson(
+                "{\"" + StepService.EXECUTION_HASH_KEY + "\":\"" + HASH + "\"}", stored));
+        when(stepRepository.findAllByStepTemplateIdAndWorkflowId(stepId, workflowId))
+            .thenReturn(List.of(executed));
+        when(previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)).thenReturn(true);
+        when(markingDefinitionService.findAllByIds(any(), eq(Tenant.DEFAULT_TENANT_UUID)))
+            .thenReturn(List.of(markingDefinition("green", 1), markingDefinition("red", 4)));
+
+        assertTrue(
+            stepService.createReadySteps(nextStepTemplateToExecute, workflowRun, "{}").isEmpty());
+        return executed;
+      }
+
+      @Test
+      void given_combinationFoundAgainUnderALowerMarking_should_replaceTheMarkingOfItsStep()
+          throws Exception {
+        // Arrange / Act
+        Step executed = executedUnderThenFoundAgain(List.of("green", "red"), List.of("green"));
+
+        // Assert
+        verify(injectExecutionStep).replaceMarking(executed, List.of("green"));
+      }
+
+      @Test
+      void given_combinationFoundAgainUnderAHigherMarking_should_keepTheMarkingOfItsStep()
+          throws Exception {
+        // Arrange / Act
+        executedUnderThenFoundAgain(List.of("green"), List.of("green", "red"));
+
+        // Assert
+        verify(injectExecutionStep, never()).replaceMarking(any(), any());
       }
     }
 

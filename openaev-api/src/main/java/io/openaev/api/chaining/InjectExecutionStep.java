@@ -601,6 +601,47 @@ public class InjectExecutionStep implements ActionStep {
             : null);
   }
 
+  /**
+   * Gives a step already created the less restrictive marking of a new input provenance, without
+   * running it again: the step data, its attack-path rows and the values it already produced take
+   * it, so a later output, finding or chained step inherits it too.
+   *
+   * @param step the step whose combination was found again
+   * @param markingIds the new marking, strictly less restrictive than the step's
+   */
+  public void replaceMarking(Step step, List<String> markingIds) {
+    step.setData(ChainingMarkings.replaceInJson(step.getData(), markingIds));
+    String tenantId = step.getWorkflow().getTenant().getId();
+    try {
+      attackPathFindingIngestion.replaceStepMarking(step.getId(), tenantId, markingIds);
+    } catch (Exception e) {
+      log.warn("Attack-path marking replacement skipped for step {} (non-fatal)", step.getId(), e);
+    }
+    String injectId = StepService.getField(step.getData(), "inject_id");
+    if (step.getOutput() == null || injectId == null || injectId.isBlank()) {
+      return; // nothing produced yet: the outputs to come are synced under the new marking
+    }
+    JsonElement outputs = JsonParser.parseString(step.getOutput()).getAsJsonObject().get("outputs");
+    if (outputs == null || !outputs.isJsonArray()) {
+      return;
+    }
+    List<Map<String, JsonElement>> output = new ArrayList<>();
+    outputs
+        .getAsJsonArray()
+        .forEach(
+            element ->
+                output.add(
+                    element.getAsJsonObject().entrySet().stream()
+                        .collect(
+                            Collectors.toMap(
+                                Map.Entry::getKey,
+                                Map.Entry::getValue,
+                                (first, second) -> second,
+                                LinkedHashMap::new))));
+    // The values are already stored: syncing them again only lowers their marking.
+    processOutputAndStateSync(step, output, injectService.inject(injectId));
+  }
+
   /** Extracts structured "parsed" output entries into normalized arrays by key. */
   private JsonObject extractDataFromParsed(List<Map<String, JsonElement>> output) {
     JsonObject result = new JsonObject();
