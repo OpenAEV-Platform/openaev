@@ -200,16 +200,21 @@ public class InjectStatusService {
     injectStatus.getInject().setUpdatedAt(Instant.now());
     deleteInjectAuthorisationIfExecutionEnded(injectStatus);
     logInjectStatusTransition(injectStatus.getInject(), previousStatus, finalStatus, agent);
-    settleFindingRetests(injectStatus.getInject(), finalStatus);
+    settleFindings(injectStatus, finalStatus);
   }
 
-  /** Settles the findings this inject was re-testing, in the transaction that finalized it. */
-  private void settleFindingRetests(Inject inject, ExecutionStatus finalStatus) {
+  /**
+   * Settles the findings on the evidence of this inject, in the transaction that finalized it: the
+   * findings it was re-testing, or the open port findings of the same scan it observed and did not
+   * see again. Read per asset from its traces, never from its final status alone.
+   */
+  private void settleFindings(InjectStatus injectStatus, ExecutionStatus finalStatus) {
+    Inject inject = injectStatus.getInject();
     if (inject == null || inject.getId() == null || inject.getTenant() == null) {
       return;
     }
-    findingRetestSettlement.settleRetestsOf(
-        inject.getId(), inject.getTenant().getId(), finalStatus);
+    findingRetestSettlement.settleFindingsOf(
+        inject, inject.getTenant().getId(), finalStatus, injectStatus.getTraces());
   }
 
   /**
