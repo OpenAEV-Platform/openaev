@@ -1,6 +1,5 @@
 import { Button } from '@filigran/design-system';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Stack } from '@mui/material';
 import { useMemo } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { z } from 'zod';
@@ -66,13 +65,12 @@ const LoginForm = ({ onSubmit, onResetPassword }: LoginFormProps) => {
           label={t('Password')}
           style={{ marginTop: 16 }}
         />
-        <Stack
-          direction="row"
-          sx={{
-            mt: 3,
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          }}
+        <div style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          marginTop: 24,
+        }}
         >
           <Button type="button" priority="tertiary" onClick={onResetPassword} style={{ marginLeft: -1 }}>
             {t('I forgot my password')}
@@ -80,7 +78,7 @@ const LoginForm = ({ onSubmit, onResetPassword }: LoginFormProps) => {
           <Button type="submit" disabled={!isDirty || isSubmitting}>
             {t('Sign in')}
           </Button>
-        </Stack>
+        </div>
       </form>
     </FormProvider>
   );
