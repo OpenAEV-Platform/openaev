@@ -218,10 +218,7 @@ class ActionQueue<A> {
         schedule(() -> cancel(actionId, deviceId, false), edr.retryDelay());
       } else {
         log.warn(
-            "Could not cancel EDR action {} on device {}: {}",
-            actionId,
-            deviceId,
-            e.getMessage());
+            "Could not cancel EDR action {} on device {}: {}", actionId, deviceId, e.getMessage());
       }
     } catch (ExecutorRefusedException e) {
       log.info("EDR action {} on device {} is no longer cancellable", actionId, deviceId);
