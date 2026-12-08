@@ -22,7 +22,6 @@ const renderMark = (answer: CounterpartAnswer, reserveSlot = false) => render(
         mark={<span data-testid="glyph" />}
         preview={<span data-testid="preview" />}
         testId="row-mark"
-        slotTestId="row-mark-slot"
         reserveSlot={reserveSlot}
       />
     </TooltipProvider>

@@ -125,7 +125,6 @@ const OpenCtiRowMarkLookup: FunctionComponent<RowMarkProps> = ({ kind, objectKey
       mark={<ProductMark size={16} />}
       preview={<OpenCtiMatchPreview answer={answer} />}
       testId="xtm-row-mark"
-      slotTestId="xtm-row-mark-slot"
       reserveSlot={reserveSlot}
     />
   );

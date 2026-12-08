@@ -124,7 +124,6 @@ const OpenCrqRowMarkLookup: FunctionComponent<RowMarkProps> = ({
       mark={<OpenCrqMark size={16} />}
       preview={<OpenCrqMatchPreview answer={answer} />}
       testId="xtm-crq-row-mark"
-      slotTestId="xtm-crq-row-mark-slot"
       reserveSlot={reserveSlot}
     />
   );

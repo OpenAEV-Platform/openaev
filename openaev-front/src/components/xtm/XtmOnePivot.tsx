@@ -121,7 +121,6 @@ export const XtmOneRowMark: FunctionComponent<RowMarkProps> = ({ kind, objectKey
       mark={<XtmOneMark size={16} />}
       preview={<XtmOneMatchPreview answer={answer} />}
       testId="xtm-one-row-mark"
-      slotTestId="xtm-one-row-mark-slot"
       reserveSlot={reserveSlot}
     />
   );

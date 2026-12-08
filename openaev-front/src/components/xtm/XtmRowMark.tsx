@@ -7,7 +7,7 @@ import { type CounterpartAnswer } from './counterpartStore';
 
 // Width of the mark slot a row keeps when its siblings may carry a mark, so the controls after it
 // stay in one column whether this row matches or not.
-export const ROW_MARK_SLOT_WIDTH = 24;
+const ROW_MARK_SLOT_WIDTH = 24;
 
 interface CounterpartRowMarkProps {
   /** The counterpart answer, source link already applied (withSourceLink). */
@@ -18,8 +18,8 @@ interface CounterpartRowMarkProps {
   mark: ReactNode;
   /** The product's match preview, shown in the tooltip. */
   preview: ReactNode;
+  /** The mark's test id; its reserved slot is `${testId}-slot`. */
   testId: string;
-  slotTestId: string;
   reserveSlot?: boolean;
 }
 
@@ -37,15 +37,13 @@ const CounterpartRowMark: FunctionComponent<CounterpartRowMarkProps> = ({
   mark,
   preview,
   testId,
-  slotTestId,
   reserveSlot = false,
 }) => {
   const theme = useTheme();
   const slot = (content: ReactNode) => (
-    <Box
-      component="span"
-      data-testid={slotTestId}
-      sx={{
+    <span
+      data-testid={`${testId}-slot`}
+      style={{
         display: 'inline-flex',
         justifyContent: 'center',
         alignItems: 'center',
@@ -54,7 +52,7 @@ const CounterpartRowMark: FunctionComponent<CounterpartRowMarkProps> = ({
       }}
     >
       {content}
-    </Box>
+    </span>
   );
   if (answer.state !== 'match') {
     // Connected and not found, or not connected: nothing, not even an empty slot.
