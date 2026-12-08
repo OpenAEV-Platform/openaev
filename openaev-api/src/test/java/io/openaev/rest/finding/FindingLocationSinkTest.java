@@ -7,8 +7,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.DocumentContext;
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.config.ProductionActiveTables;
-import io.openaev.context.TenantContext;
+import io.openaev.context.TenantScopedTransaction;
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.Asset;
 import io.openaev.database.model.ContractOutputType;
 import io.openaev.database.model.Finding;
@@ -26,11 +26,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * The location of a finding reaches the v2-active {@code assets} table. Read after the request's
@@ -45,17 +41,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 @DisplayName("a finding still carries its location when serialized")
 class FindingLocationSinkTest extends IntegrationTest {
 
-  @DynamicPropertySource
-  static void activeTables(DynamicPropertyRegistry registry) {
-    registry.add(
-        "openaev.tenant.active-tables", () -> String.join(",", ProductionActiveTables.names()));
-  }
-
   @Autowired private MockMvc mvc;
   @Autowired private TenantIsolationTestHelper tenantHelper;
   @Autowired private EntityManager entityManager;
   @Autowired private DataSource dataSource;
-  @Autowired private PlatformTransactionManager transactionManager;
+  @Autowired private TenantScopedTransaction tenantTx;
 
   private JdbcTemplate jdbc;
   private String tenantId;
@@ -68,48 +58,40 @@ class FindingLocationSinkTest extends IntegrationTest {
     jdbc.update("DELETE FROM finding_locations WHERE finding_location_asset_id = ?", assetId);
     jdbc.update("DELETE FROM assets WHERE tenant_id = ?", tenantId);
     tenantHelper.deleteCommittedTenants(tenantId);
-    TenantContext.clearCurrentTenant();
   }
 
   @BeforeEach
-  void seedAFindingLocatedOnAnAsset() {
+  void seedAFindingLocatedOnAnAsset() throws Exception {
     jdbc = new JdbcTemplate(dataSource);
-    new TransactionTemplate(transactionManager)
-        .executeWithoutResult(
-            status -> {
-              try {
-                tenantId =
-                    tenantHelper.createTenantWithCurrentUser("fls-" + UUID.randomUUID()).getId();
-              } catch (Exception e) {
-                throw new IllegalStateException(e);
-              }
-              tenantHelper.switchToTenant(tenantId, entityManager);
+    tenantId = tenantHelper.createTenantWithCurrentUser("fls-" + UUID.randomUUID()).getId();
+    tenantTx.execute(
+        TxCtx.forTenant(tenantId),
+        () -> {
+          assetId = UUID.randomUUID().toString();
+          entityManager
+              .createNativeQuery(
+                  "INSERT INTO assets (asset_id, asset_name, asset_type, asset_created_at,"
+                      + " asset_updated_at, tenant_id, asset_hostname, endpoint_platform,"
+                      + " endpoint_arch) VALUES (:id, 'sink-asset', 'Endpoint', now(), now(),"
+                      + " :tenantId, 'sink-asset', 'Linux', 'x86_64')")
+              .setParameter("id", assetId)
+              .setParameter("tenantId", tenantId)
+              .executeUpdate();
 
-              assetId = UUID.randomUUID().toString();
-              entityManager
-                  .createNativeQuery(
-                      "INSERT INTO assets (asset_id, asset_name, asset_type, asset_created_at,"
-                          + " asset_updated_at, tenant_id, asset_hostname, endpoint_platform,"
-                          + " endpoint_arch) VALUES (:id, 'sink-asset', 'Endpoint', now(), now(),"
-                          + " :tenantId, 'sink-asset', 'Linux', 'x86_64')")
-                  .setParameter("id", assetId)
-                  .setParameter("tenantId", tenantId)
-                  .executeUpdate();
+          FindingLocation location = new FindingLocation();
+          location.setAsset(entityManager.getReference(Asset.class, assetId));
+          location.setLocationKey(FindingLocationKeys.keyOf(assetId, null));
+          entityManager.persist(location);
 
-              FindingLocation location = new FindingLocation();
-              location.setAsset(entityManager.getReference(Asset.class, assetId));
-              location.setLocationKey(FindingLocationKeys.keyOf(assetId, null));
-              entityManager.persist(location);
-
-              Finding finding = new Finding();
-              finding.setValue("sink-" + UUID.randomUUID());
-              finding.setType(ContractOutputType.Text);
-              finding.setTenant(new Tenant(tenantId));
-              finding.setLocation(location);
-              entityManager.persist(finding);
-              findingId = finding.getId();
-              entityManager.flush();
-            });
+          Finding finding = new Finding();
+          finding.setValue("sink-" + UUID.randomUUID());
+          finding.setType(ContractOutputType.Text);
+          finding.setTenant(new Tenant(tenantId));
+          finding.setLocation(location);
+          entityManager.persist(finding);
+          findingId = finding.getId();
+          entityManager.flush();
+        });
   }
 
   @Test
