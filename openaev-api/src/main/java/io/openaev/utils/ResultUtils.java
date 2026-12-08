@@ -58,7 +58,6 @@ public class ResultUtils {
         injectIds, recomputeGroupScoresIfMarkingEnabled(injectIds, expectations));
   }
 
-
   private List<BaseInjectExpectation> recomputeGroupScoresIfMarkingEnabled(
       Set<String> injectIds, List<BaseInjectExpectation> expectations) {
     if (!previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)
