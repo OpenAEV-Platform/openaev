@@ -23,7 +23,7 @@ make chained scenarios behave like time-based ones.
 | D | Autonomous entry points copy the scenario through the faithful copy, launcher = live operator | **Done** (unit tests + one integration test) |
 | E | Launcher read from the loaded inject when the database does not know it yet (empty Attack Path tab) | **Done** (one integration test) |
 | F | Dispatch parity test (chained) | **Done** |
-| G | Attack paths (S1) | **Removed from this PR**, to be redone differently (section 7) |
+| G | Attack paths (S1) | **Removed from this PR**, redone in PR #10097 (section 8) |
 | H | Flag-off tests, reviewer guide, Vertical 1 confirmation | Flag-off tests **Done**. Reviewer guide and Vertical 1 manual confirmation: **TODO** (manual, no code) |
 
 ## 3. Decisions
@@ -46,7 +46,7 @@ the *reader's* clearance, unless its data already comes from a derived table.
 
 | # | Surface | Finding | Status |
 |---|---|---|---|
-| S1 | **Attack paths** | Out of this PR (section 7) | Out of PR |
+| S1 | **Attack paths** | PR #10097 (section 8) | Out of PR |
 | S2 | **Execution page** | Not chaining-specific: `simulation/Index.tsx` routes `execution/*` to the same `ExecutionOverview` for chained and time-based simulations. Data comes from `injects_assets`, `injects_expectations`, `agents`, `execution_traces`, all already derived from `assets` | Already covered: the derived tables follow `assets` (`MarkingLinkedTablesRowsTest`, real rows). No chaining-specific page test, the route is shared with time-based simulations |
 | S3 | **Findings page** | Same shared route, `FindingDistinctSearchService`; `findings` / `findings_assets` already derived from `assets`. Matches the first manual test (finding hidden for GREEN) | Already covered (static read) |
 | S4 | **Statistics** (dashboard chaining stats) | Not traced. Aggregates can leak counts built from unmarked tables | **Sub-issue** (dashboards POC), not in #8555 |
@@ -230,7 +230,239 @@ None is in `MarkingDerivedTables` (only the tables derived from `assets`: `injec
 ## 7. TODO
 
 **Out of this PR**
-- S1 attack paths: redone differently (section 7)
+- S1 attack paths: PR #10097 (section 8)
 - S4 statistics: sub-issue, linked to the dashboards POC
 - Admin / bypass cases: another PR
 - `graphVersion` nudge: attack-path related, left with it
+
+## 8. Attack paths (S1): marking propagation (PR #10097)
+
+> Detailed decisions (H1 to H15): `hide-full-attack-path.md`. This section is the high-level view.
+
+### 8.1 In one paragraph
+
+A chained step exists only through the data it consumed. So the engine gives each step a **marking it
+inherits** from that data and from its target, copies it onto the attack-path rows the step writes, and the
+statement inspector filters those rows as it filters `assets`. The marking is stamped when the step is created
+(snapshot, H1) and can only be **lowered** later: when a less restricted producer finds the same value, the
+steps that consumed it take the lower marking, without running again.
+
+### 8.2 The rule
+
+```
+marking(step)  = ∪ marking(each value it consumed)            mappers (ConditionService.tryAddBatch)
+               ∪ marking(its target)                          asset markings, or the markings of a discovered IP
+               ∪ lowest level of values that opens its filters (ConditionService.lowestFilterMarkings)
+marking(value) = least restrictive marking among the steps that produced it (stored, lowered on conflict)
+```
+
+A reader sees a row only when their clearance covers every id of its marking (`is_marking_set_allowed`).
+"Less restrictive" uses the definitions' type and order (`marking_set_covers` in SQL, `ChainingMarkings.covers`
+in Java): `{GREEN}` is below `{RED}`, empty is below both, unrelated types are incomparable (the stored one is kept).
+
+### 8.3 Where the marking lives
+
+| Where | Holds | Filtered by the inspector? |
+|---|---|---|
+| `workflow_state_entries.marking_ids` | Marking of each value (global and local pools) | **No**: engine state, filtering would make the engine drop entries |
+| `step_data._chaining_markings` | Marking the step inherited | No |
+| `step_data._chaining_hash` | Anti-replay hash of the batch, to find an executed step again | No |
+| `attackpath_execution.marking_ids` | The step's marking | **Yes** (`openaev.marking.active-tables`) |
+| `attackpath_finding.marking_ids` | Least restrictive marking among the steps that found it | **Yes** |
+
+```mermaid
+classDiagram
+    direction LR
+    class WorkflowStateEntry {
+      entry_key, entry_value
+      marking_ids
+    }
+    class Step {
+      step_data._chaining_markings
+      step_data._chaining_hash
+    }
+    class AttackPathExecution {
+      step_id
+      marking_ids
+    }
+    class AttackPathFinding {
+      type, value, endpoint_key
+      marking_ids
+    }
+    WorkflowStateEntry --> Step : consumed by
+    Step --> WorkflowStateEntry : produces (stamped with the step marking)
+    Step --> AttackPathExecution : 1..n rows
+    AttackPathExecution --> AttackPathFinding : attackpath_execution_finding
+```
+
+### 8.4 First run: compute and stamp
+
+```mermaid
+sequenceDiagram
+    participant WS as WorkflowService
+    participant SS as StepService
+    participant CS as ConditionService
+    participant IES as InjectExecutionStep
+    participant AP as AttackPath ingestion
+    participant ST as WorkflowStateStore
+    WS->>SS: readySteps(template)
+    SS->>CS: checkCondition
+    CS-->>SS: batches + markings of consumed values and filters (hash without marking)
+    SS->>IES: expandTargetBatches
+    IES-->>SS: + target marking (asset, or discovered IP)
+    SS->>SS: READY step, step_data += _chaining_markings, _chaining_hash
+    IES->>AP: onRun: execution rows stamped with the step marking
+    IES->>ST: syncState(outputs, step marking): new value inserted, existing value lowered if strictly lower
+    IES->>AP: copy findings: stamped, lowered on conflict
+```
+
+### 8.5 Lowering: the same value found again by a less restricted producer
+
+```mermaid
+sequenceDiagram
+    participant ST as WorkflowStateStore
+    participant WS as WorkflowService
+    participant SS as StepService
+    participant IES as InjectExecutionStep
+    participant AP as AttackPath ingestion
+    Note over ST: GREEN step finds value V, already stored RED: V lowered to GREEN
+    WS->>SS: readySteps(consumer template)
+    SS->>SS: batch hash already committed: no new step, no rerun
+    SS->>SS: executed step found by _chaining_hash, new marking strictly lower?
+    SS->>IES: replaceMarking (own transaction, step row locked)
+    IES->>AP: execution rows = new marking, linked findings lowered, graph version bumped
+    IES->>ST: re-sync the step outputs: its values lowered too
+    SS-->>WS: markingLowered = true
+    WS->>WS: evaluate the templates again (at most one pass per template): consumers of consumers take it
+```
+
+### 8.6 Behaviour
+
+| Case | Result |
+|---|---|
+| RED producer first, GREEN second (or the reverse) | Same end state: the value and its consumers end GREEN. No step runs twice (marking out of the hash) |
+| Transitive chain | A step on a GREEN asset that consumed a RED value is RED, and so is what it produces |
+| Asset re-marked after the run | No change: snapshot (H1). The rows keep the marking stamped at run time |
+| Rows written before the PR | Unmarked; reset and relaunch the simulation (H11) |
+| `MARKING` flag off | No marking written; state replays keep `DO NOTHING` |
+
+
+## 9. Findings with `marking_ids` per copy
+
+> Proposal, not implemented. It builds on the findings model of epic #7848 (PR #10367 merged first) and must be
+> agreed with the epic's owners. It copies markings, which ADR-016 rejected for derived data: it needs an ADR
+> amending ADR-016 before any code.
+
+### 9.1 Context
+
+**The findings model after #10367**
+
+| Table | One row per | Marking today |
+|---|---|---|
+| `finding_locations` | Place a finding sits on: an asset, a user, or unknown (shared by every finding there) | Derived: `linkedTo` assets |
+| `findings` | Value at a location (e.g. port 443 on endpoint X), shared across simulations | Derived: `linkedTo` its location |
+| `finding_occurrences` | Detection of a finding by an inject (date, field). Reset of a simulation or relaunch of an inject sets the inject to `null` and keeps the row (history) | Derived: `linkedTo` its finding |
+
+The Findings menu reads `findings` in SQL (`FindingService.searchFindings`), so the statement inspector filters it.
+
+**The gap.** The rule only asks *where* a finding is (is its asset visible?), never *how* it was found. In a chained
+simulation, a step on a GREEN asset that consumed a value found on a RED asset is RED (section 8.2): its attack path
+rows are hidden from a GREEN reader, but the findings it detects on the GREEN asset are visible in the menu. They
+reveal that the RED chain reached that asset.
+
+### 9.2 Why a copy, and not a second derivation
+
+- The *how* of a finding is a fact of one run: the marking the chained step held when it detected it. Nothing
+  live to derive it from: `steps` has no inject column, `attackpath_execution` has no inject column (its id is
+  built from inject, target and agent), and a detached occurrence has lost its inject.
+- `MarkedTable` allows one shape per table. Keeping the location derivation and adding the provenance would need a
+  composite shape (`linkedTo` AND own column), in `MarkedTable`, `MarkingDimension`, `StreamMarkingRules` and their
+  tests. A copy needs no new shape.
+- The copy carries both terms: findings and occurrences leave `MarkingDerivedTables` and become active marked
+  tables with their own column.
+
+### 9.3 Where the copy lives
+
+| Column | Holds | Filtered? |
+|---|---|---|
+| `finding_occurrences.marking_ids` | Marking of **one detection**: location ∪ provenance | **Yes** (`active-tables`) |
+| `findings.marking_ids` | **Least restrictive** marking among the finding's occurrences (attached or detached) | **Yes** (`active-tables`) |
+| `finding_occurrences.finding_occurrence_path_marking_ids` | Provenance alone, to recompute the occurrence when its location asset is re-marked | **No**: not named `marking_ids` on purpose, so it can never be listed in `active-tables` (`MarkedTables.restrictTo` refuses a table without a `marking_ids` column) |
+
+`finding_locations` takes no copy: a location is shared by every finding on the asset, it cannot carry the provenance
+of one run. It stays `linkedTo` assets, or unfiltered.
+
+```mermaid
+classDiagram
+    direction LR
+    class FindingLocation {
+      finding_location_asset_id
+      finding_location_user_id
+    }
+    class Finding {
+      type, value
+      marking_ids = lowest(occurrences)
+    }
+    class FindingOccurrence {
+      finding_occurrence_inject_id (nullable: detached)
+      marking_ids = location ∪ path
+      finding_occurrence_path_marking_ids
+    }
+    class Step {
+      step_data._chaining_markings
+    }
+    Finding --> FindingLocation : sits on
+    FindingOccurrence --> Finding : detection of
+    Step ..> FindingOccurrence : path marking, chained injects only
+```
+
+### 9.4 One rule for time-based and chained simulations
+
+```
+path(occurrence)    = marking of the chained step that ran the inject     // {} for a time-based inject, or flag off
+marking(occurrence) = marking(location asset) ∪ path(occurrence)          // {} for a user or unknown location
+marking(finding)    = lowest( marking(o) for each occurrence o )
+```
+
+No branch on the simulation type: a time-based inject has an empty path, so its occurrence follows the location
+only, as today.
+
+| Case | marking(occurrence) |
+|---|---|
+| Time-based inject, finding on a RED asset | `{RED}` |
+| Time-based inject, user or unknown location | `{}`: visible, as today ("no asset") |
+| Chained step marked RED (consumed a RED value), finding on a GREEN asset | `{RED}` |
+| Chained step unmarked, finding on a GREEN asset | `{GREEN}` |
+| `MARKING` flag off | Location only: same visibility as the derived rule |
+
+The same finding detected by a GREEN time-based scan and by a RED chain has two occurrences, `{GREEN}` and `{RED}`:
+the finding is `{GREEN}` (visible), the RED occurrence stays hidden, so a GREEN reader does not learn the RED chain
+found it too. Same semantics as `attackpath_finding` (section 8.2).
+
+### 9.5 Write paths
+
+```mermaid
+sequenceDiagram
+    participant REC as FindingRecordingService
+    participant OCC as FindingOccurrenceService
+    participant DB as finding_occurrences / findings
+    participant IES as InjectExecutionStep.replaceMarking
+    REC->>REC: upsert locations and findings
+    REC->>REC: path = marking of the inject's chained step ({} if none)
+    REC->>OCC: recordOccurrences(..., location asset marking, path)
+    OCC->>DB: INSERT occurrence with marking_ids and path
+    OCC->>DB: UPDATE finding: lowered when strictly lower (marking_set_covers)
+    Note over REC,DB: one transaction: a row is never visible before its marking
+    IES->>DB: UPDATE occurrences of the step's injects: path and marking lowered
+    IES->>DB: UPDATE their findings: lowered when strictly lower
+```
+
+- **Fail closed.** The marking is written by the `INSERT` of the occurrence, never by a later pass that would leave
+  the row visible unmarked in between.
+- **New finding**: takes the marking of its first occurrence. **Existing finding**: only lowered, with the SQL of
+  `AttackPathFindingWriter.lowerMarkingOfLinkedFindings`.
+- **To check**: `recordFindingsByInject(ctx, inject, detections)` does not receive the step, and `steps` has no
+  inject column. Either `InjectExecutionStep` passes the step marking down (it already does for
+  `copyFindings(inject, step)`), or a lookup from inject to step is added. Check the order of finding recording and
+  `copyFindings` on a chained inject.
+- **Deleted marking definitions**: drop ids with no definition when stamping, as for `attackpath_*`.
