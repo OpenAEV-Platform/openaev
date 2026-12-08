@@ -12,6 +12,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.database.model.Execution;
 import io.openaev.database.model.ExecutionTrace;
 import io.openaev.database.model.ExecutionTraceAction;
+import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.Injector;
 import io.openaev.database.model.InjectorContract;
@@ -197,6 +198,47 @@ class MailingServiceTest {
       verify(executor).executeInjection(sent.capture());
       assertThat(sent.getValue().getInjection().getInject().getTenant().getId())
           .isEqualTo(TENANT_ID);
+    }
+
+    @Test
+    @DisplayName("given a platform email, should deliver its text as composed")
+    void given_platformEmail_should_deliverItsTextAsComposed() {
+      // -- PREPARE --
+      when(executor.executeInjection(any()))
+          .thenReturn(
+              executionWith(
+                  ExecutionTrace.getNewSuccessTrace("sent", ExecutionTraceAction.COMPLETE)));
+
+      // -- EXECUTE --
+      sendEmail();
+
+      // -- ASSERT --
+      ArgumentCaptor<ExecutableInject> sent = ArgumentCaptor.forClass(ExecutableInject.class);
+      verify(executor).executeInjection(sent.capture());
+      assertThat(sent.getValue().isPreRendered()).isTrue();
+    }
+
+    @Test
+    @DisplayName("given a simulation email, should interpolate it per recipient")
+    void given_simulationEmail_should_interpolateItPerRecipient() {
+      // -- PREPARE --
+      when(executor.executeInjection(any()))
+          .thenReturn(
+              executionWith(
+                  ExecutionTrace.getNewSuccessTrace("sent", ExecutionTraceAction.COMPLETE)));
+      Exercise exercise = new Exercise();
+      exercise.setTenant(new Tenant(TENANT_ID));
+      User recipient = new User();
+      recipient.setId("user-1");
+      recipient.setEmail("player@example.com");
+
+      // -- EXECUTE --
+      mailingService.sendEmail("subject", "body", List.of(recipient), Optional.of(exercise));
+
+      // -- ASSERT --
+      ArgumentCaptor<ExecutableInject> sent = ArgumentCaptor.forClass(ExecutableInject.class);
+      verify(executor).executeInjection(sent.capture());
+      assertThat(sent.getValue().isPreRendered()).isFalse();
     }
   }
 }

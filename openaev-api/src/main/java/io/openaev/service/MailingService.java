@@ -81,8 +81,13 @@ public class MailingService {
     return firstInjector.getType();
   }
 
-  public void sendEmail(
-      String subject, String body, List<User> users, Optional<Exercise> exercise, String tenantId) {
+  private void sendEmail(
+      String subject,
+      String body,
+      List<User> users,
+      Optional<Exercise> exercise,
+      String tenantId,
+      boolean preRendered) {
     EmailContent emailContent = new EmailContent();
     emailContent.setSubject(subject);
     emailContent.setBody(body);
@@ -128,6 +133,7 @@ public class MailingService {
               resultsMetricCollector.recordEmailsSent(userInjectContexts.size());
               ExecutableInject injection =
                   new ExecutableInject(false, true, inject, userInjectContexts);
+              injection.setPreRendered(preRendered);
               io.openaev.executors.Injector executor =
                   managerFactory.getManager(tenantId).requestInjectorExecutorByType(injectorType);
               // Injector.execute() never propagates: it catches every failure into execution
@@ -139,14 +145,19 @@ public class MailingService {
             });
   }
 
+  /**
+   * Sends an operator-written simulation email: its subject and body are templates, interpolated
+   * per recipient like an email inject.
+   */
   public void sendEmail(
       String subject, String body, List<User> users, Optional<Exercise> exercise) {
     String tenantId = exercise.map(ex -> ex.getTenant().getId()).orElse(DEFAULT_TENANT_UUID);
-    sendEmail(subject, body, users, exercise, tenantId);
+    sendEmail(subject, body, users, exercise, tenantId, false);
   }
 
+  /** Sends a platform email: its text is already composed and is delivered as is. */
   public void sendEmail(String subject, String body, List<User> users) {
-    sendEmail(subject, body, users, Optional.empty(), DEFAULT_TENANT_UUID);
+    sendEmail(subject, body, users, Optional.empty(), DEFAULT_TENANT_UUID, true);
   }
 
   /**
@@ -159,6 +170,6 @@ public class MailingService {
    * @param tenantId the tenant whose email integration to use
    */
   public void sendEmail(String subject, String body, List<User> users, String tenantId) {
-    sendEmail(subject, body, users, Optional.empty(), tenantId);
+    sendEmail(subject, body, users, Optional.empty(), tenantId, true);
   }
 }
