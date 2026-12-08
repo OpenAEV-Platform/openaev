@@ -1272,8 +1272,8 @@ public class GraphExplorationService {
   }
 
   /**
-   * A person is part of the scope when one of its identity assets, organizations or teams is: users
-   * are platform-wide, so the tenant comes from what links them to the estate.
+   * A person is part of the scope when one of its identity assets, organizations, teams or owned
+   * assets is: users are platform-wide, so the tenant comes from what links them to the estate.
    */
   private String personNode(Slice slice, Collection<String> tenantIds, String id) {
     return single(
@@ -1284,7 +1284,9 @@ public class GraphExplorationService {
             + " OR EXISTS (SELECT 1 FROM Organization o JOIN o.users ou WHERE ou.id = u.id"
             + " AND o.tenant.id IN :tenantIds)"
             + " OR EXISTS (SELECT 1 FROM Team t JOIN t.users tu WHERE tu.id = u.id"
-            + " AND t.tenant.id IN :tenantIds))",
+            + " AND t.tenant.id IN :tenantIds)"
+            + " OR EXISTS (SELECT 1 FROM AssetOwner ao, Asset oa WHERE ao.userId = u.id"
+            + " AND oa.id = ao.assetId AND oa.tenant.id IN :tenantIds))",
         tenantIds,
         id,
         r ->
