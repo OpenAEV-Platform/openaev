@@ -193,7 +193,10 @@ class ActionQueue<A> {
       log.warn("Could not read EDR action {} on device {}: {}", actionId, deviceId, e.getMessage());
     }
     if (isTooLate(task)) {
-      if (status != null && status.state() == BatchExecutorContextService.ActionState.PENDING) {
+      // A cleanup is never cancelled: it would leave payloads on the device.
+      if (task.injectAgent().isPresent()
+          && status != null
+          && status.state() == BatchExecutorContextService.ActionState.PENDING) {
         log.warn("EDR action {} on device {} not started at the deadline", actionId, deviceId);
         writeErrorTrace(task, edr.executorName() + NOT_STARTED);
         cancel(actionId, deviceId, true);

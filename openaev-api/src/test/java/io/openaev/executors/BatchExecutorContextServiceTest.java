@@ -303,6 +303,22 @@ class BatchExecutorContextServiceTest {
   }
 
   @Test
+  @DisplayName("Never cancels a cleanup, even never started at the deadline")
+  void given_pendingCleanupAtDeadline_should_notCancelIt() {
+    // Arrange
+    executor.timeLimit = Duration.ofMillis(200);
+    executor.followActions = true;
+    executor.pendingActions.add("device-1");
+
+    // Act
+    executor.dispatchCleanup(List.of("device-1", "device-1"));
+
+    // Assert
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.size() == 2);
+    assertThat(executor.cancelled).isEmpty();
+  }
+
+  @Test
   @DisplayName("Leaves an action already running at the deadline, then sends next")
   void given_runningActionAtDeadline_should_notCancelItAndSendNext() {
     // Arrange
