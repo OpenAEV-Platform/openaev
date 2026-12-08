@@ -101,6 +101,13 @@ public class StepTargetingService {
     return payloadType != null && !payloadType.isJsonNull();
   }
 
+  /** How a step picks its targets. */
+  public enum StepTargeting {
+    ASSETS,
+    AUDIENCE,
+    NONE
+  }
+
   /**
    * Classifies a step as asset/IP-centric (nmap, nuclei, payload injects, ...) versus
    * audience-centric (email, SMS, ...) from its serialized injector contract.
@@ -113,29 +120,32 @@ public class StepTargetingService {
    * preserve the historical scope-expansion behavior for existing chains.
    */
   public boolean isAssetCentric(Step step) {
+    return hasPayload(step) || isAssetCentric(stepContract(step));
+  }
+
+  /** Classifies the step's targets, reading its contract once. */
+  public StepTargeting classifyTargeting(Step step) {
     if (hasPayload(step)) {
-      return true;
+      return StepTargeting.ASSETS;
     }
     InjectorContract contract = stepContract(step);
+    if (isAssetCentric(contract)) {
+      return StepTargeting.ASSETS;
+    }
+    return targetsAudience(contract) ? StepTargeting.AUDIENCE : StepTargeting.NONE;
+  }
+
+  private boolean isAssetCentric(InjectorContract contract) {
     return contract == null || supportsAssetTargeting(contract);
   }
 
-  /**
-   * Returns {@code true} when the step's contract declares a team field, as every tabletop contract
-   * does; an unresolvable contract keeps the missing-audience launch check.
-   */
-  public boolean targetsAudience(Step step) {
-    if (hasPayload(step)) {
-      return false;
-    }
-    InjectorContract contract = stepContract(step);
-    if (contract == null) {
+  /** A team field targets an audience; content without a fields array keeps the audience check. */
+  private boolean targetsAudience(InjectorContract contract) {
+    JsonNode content = contract.getConvertedContent();
+    if (content == null || !content.path(InjectorContract.CONTRACT_CONTENT_FIELDS).isArray()) {
       return true;
     }
-    // checkTargetSupport needs a contract content with fields.
-    return contract.getConvertedContent() != null
-        && contract.getConvertedContent().hasNonNull(InjectorContract.CONTRACT_CONTENT_FIELDS)
-        && injectorContractService.checkTargetSupport(contract, TargetType.TEAMS);
+    return injectorContractService.checkTargetSupport(contract, TargetType.TEAMS);
   }
 
   /**

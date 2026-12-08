@@ -19,6 +19,7 @@ import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Step;
 import io.openaev.database.model.Tenant;
 import io.openaev.rest.injector_contract.InjectorContractService;
+import io.openaev.service.chaining.StepTargetingService.StepTargeting;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -203,50 +204,55 @@ class StepTargetingServiceTest {
   }
 
   // ---------------------------------------------------------------------------
-  // targetsAudience
+  // classifyTargeting
   // ---------------------------------------------------------------------------
 
   static Stream<Arguments> snapshotSteps() {
     return Stream.of(
-        Arguments.of("email contract snapshot with a team field", EMAIL_STEP_DATA, true),
+        Arguments.of(
+            "email contract snapshot with a team field", EMAIL_STEP_DATA, StepTargeting.AUDIENCE),
         Arguments.of(
             "contract snapshot with neither target nor team field",
             NO_TARGET_FIELD_STEP_DATA,
-            false),
-        Arguments.of("payload step", PAYLOAD_STEP_DATA, false),
-        Arguments.of("unresolvable contract", "{}", true));
+            StepTargeting.NONE),
+        Arguments.of("payload step", PAYLOAD_STEP_DATA, StepTargeting.ASSETS),
+        Arguments.of("unresolvable contract", "{}", StepTargeting.ASSETS));
   }
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("snapshotSteps")
-  @DisplayName("targetsAudience - from the contract snapshot, without any lookup")
-  void given_stepData_should_tellWhetherItTargetsAnAudience(
-      String description, String data, boolean expected) {
-    assertThat(stepTargetingService.targetsAudience(stepWithData(data))).isEqualTo(expected);
+  @DisplayName("classifyTargeting - from the contract snapshot, without any lookup")
+  void given_stepData_should_classifyItsTargets(
+      String description, String data, StepTargeting expected) {
+    assertThat(stepTargetingService.classifyTargeting(stepWithData(data))).isEqualTo(expected);
     verify(injectorContractService, never()).injectorContractInTenant(any(), any());
   }
 
   static Stream<Arguments> readableSnapshots() {
     return Stream.of(
-        Arguments.of("snapshot without fields", "{}", false),
-        Arguments.of("snapshot with null fields", "{\"fields\":null}", false),
-        Arguments.of("snapshot whose fields is not an array", "{\"fields\":\"teams\"}", false),
+        Arguments.of("snapshot declaring no fields", "{\"fields\":[]}", StepTargeting.NONE),
+        Arguments.of("snapshot without fields", "{}", StepTargeting.AUDIENCE),
+        Arguments.of("snapshot with null fields", "{\"fields\":null}", StepTargeting.AUDIENCE),
+        Arguments.of(
+            "snapshot whose fields is not an array",
+            "{\"fields\":\"teams\"}",
+            StepTargeting.AUDIENCE),
         Arguments.of(
             "snapshot with a non-object entry before a team field",
             "{\"fields\":[\"teams\",{\"key\":\"teams\",\"type\":\"team\"}]}",
-            true));
+            StepTargeting.AUDIENCE));
   }
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("readableSnapshots")
-  @DisplayName("targetsAudience - a readable snapshot decides without any lookup")
+  @DisplayName("classifyTargeting - a readable snapshot decides without any lookup")
   void given_readableSnapshot_should_decideWithoutLookup(
-      String description, String snapshot, boolean expected) {
+      String description, String snapshot, StepTargeting expected) {
     // Arrange
     Step step = stepWithContractContent(new JsonPrimitive(snapshot));
 
     // Act / Assert
-    assertThat(stepTargetingService.targetsAudience(step)).isEqualTo(expected);
+    assertThat(stepTargetingService.classifyTargeting(step)).isEqualTo(expected);
     verify(injectorContractService, never()).injectorContractInTenant(any(), any());
   }
 
@@ -261,7 +267,7 @@ class StepTargetingServiceTest {
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("unreadableSnapshots")
-  @DisplayName("targetsAudience - an unreadable snapshot falls back to the live contract")
+  @DisplayName("classifyTargeting - an unreadable snapshot falls back to the live contract")
   void given_unreadableSnapshot_should_fallBackToLiveContract(
       String description, JsonElement snapshot) {
     // Arrange
@@ -269,54 +275,58 @@ class StepTargetingServiceTest {
         .thenReturn(liveContract(contentWithFieldType("text")));
 
     // Act / Assert
-    assertThat(stepTargetingService.targetsAudience(stepWithContractContent(snapshot))).isFalse();
+    assertThat(stepTargetingService.classifyTargeting(stepWithContractContent(snapshot)))
+        .isEqualTo(StepTargeting.NONE);
   }
 
   static Stream<Arguments> liveContractContents() {
     return Stream.of(
-        Arguments.of("live contract without content", null, false),
+        Arguments.of("live contract without content", null, StepTargeting.AUDIENCE),
         Arguments.of(
-            "live contract content without fields", new ObjectMapper().createObjectNode(), false),
+            "live contract content without fields",
+            new ObjectMapper().createObjectNode(),
+            StepTargeting.AUDIENCE),
         Arguments.of(
             "live contract fields not an array",
             new ObjectMapper()
                 .createObjectNode()
                 .put(InjectorContract.CONTRACT_CONTENT_FIELDS, "x"),
-            false),
+            StepTargeting.AUDIENCE),
         Arguments.of(
             "live contract with neither target nor team field",
             contentWithFieldType("text"),
-            false),
+            StepTargeting.NONE),
         Arguments.of(
             "live contract with a team field",
             contentWithFieldType(InjectorContract.CONTRACT_ELEMENT_CONTENT_TYPE_TEAM),
-            true));
+            StepTargeting.AUDIENCE));
   }
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("liveContractContents")
-  @DisplayName("targetsAudience - no content snapshot falls back to the live contract")
+  @DisplayName("classifyTargeting - no content snapshot falls back to the live contract")
   void given_noSnapshot_should_readLiveContract(
-      String description, ObjectNode liveContent, boolean expected) {
+      String description, ObjectNode liveContent, StepTargeting expected) {
     // Arrange
     when(injectorContractService.injectorContractInTenant(LIVE_CONTRACT_ID, STEP_TENANT_ID))
         .thenReturn(liveContract(liveContent));
 
     // Act / Assert
-    assertThat(stepTargetingService.targetsAudience(stepWithData(LIVE_CONTRACT_STEP_DATA)))
+    assertThat(stepTargetingService.classifyTargeting(stepWithData(LIVE_CONTRACT_STEP_DATA)))
         .isEqualTo(expected);
+    verify(injectorContractService).injectorContractInTenant(LIVE_CONTRACT_ID, STEP_TENANT_ID);
   }
 
   @Test
-  @DisplayName("targetsAudience - a live contract that cannot be resolved keeps the audience check")
-  void given_liveContractLookupFails_should_assumeItTargetsAnAudience() {
+  @DisplayName("classifyTargeting - a live contract that cannot be resolved stays asset-centric")
+  void given_liveContractLookupFails_should_classifyAsAssets() {
     // Arrange
     when(injectorContractService.injectorContractInTenant(LIVE_CONTRACT_ID, STEP_TENANT_ID))
         .thenThrow(new IllegalStateException("contract lookup failed"));
 
     // Act / Assert
-    assertThat(stepTargetingService.targetsAudience(stepWithData(LIVE_CONTRACT_STEP_DATA)))
-        .isTrue();
+    assertThat(stepTargetingService.classifyTargeting(stepWithData(LIVE_CONTRACT_STEP_DATA)))
+        .isEqualTo(StepTargeting.ASSETS);
   }
 
   private Step stepWithContractContent(JsonElement content) {
