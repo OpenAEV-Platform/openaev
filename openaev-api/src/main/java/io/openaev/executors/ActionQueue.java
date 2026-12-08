@@ -41,7 +41,7 @@ class ActionQueue<A> {
       "The payload could not be sent before the inject execution threshold";
   private static final String STOPPED = "The executor stopped before the payload was sent";
   private static final String NOT_STARTED =
-      " did not start the action before the inject execution threshold, it was cancelled";
+      " did not start the action before the inject execution threshold, OpenAEV asked to cancel it";
   private static final String NOT_RUN = " ended the action without running the payload";
 
   private final BatchExecutorContextService<A> edr;

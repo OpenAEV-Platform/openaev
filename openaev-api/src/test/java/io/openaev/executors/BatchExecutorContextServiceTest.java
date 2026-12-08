@@ -280,7 +280,7 @@ class BatchExecutorContextServiceTest {
     ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
     verify(executor.executorService, timeout(5000))
         .saveErrorTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1#a"), message.capture());
-    assertThat(message.getValue()).contains("it was cancelled");
+    assertThat(message.getValue()).contains("OpenAEV asked to cancel it");
     await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#b"));
     assertThat(executor.cancelled).contains("device-1#a");
   }
