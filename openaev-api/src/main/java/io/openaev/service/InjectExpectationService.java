@@ -952,10 +952,8 @@ public class InjectExpectationService {
     // write time - would still leak a restricted member's outcome to a lower-clearance viewer (see
     // ADR-016, "Stored aggregates are not filtered").
     List<BaseInjectExpectation> parentExpectations =
-        previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)
-            ? InjectExpectationUtils.recomputeGroupScoresFromVisibleChildren(
-                assetGroupExpectations, childExpectations)
-            : assetGroupExpectations;
+        InjectExpectationUtils.recomputeGroupScoresFromChildrenIfMarkingEnabled(
+            previewFeatureService, assetGroupExpectations, childExpectations);
     if (childExpectations.isEmpty()) {
       return parentExpectations;
     }
