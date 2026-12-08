@@ -43,7 +43,7 @@ public final class MarkingDerivedTables {
           // graph and the asset page also join the other end, which the inspector filters, so a
           // link is shown only when both of its assets are.
           linkedTo("assets_links", "asset_id", "assets", "asset_id"),
-          // An owner of an asset (#9725) is visible when its asset is.
+          // An owner of an asset is visible when its asset is.
           linkedTo("assets_owners", "asset_id", "assets", "asset_id"));
 
   /**
