@@ -19,7 +19,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
-import org.springframework.test.context.TestPropertySource;
 
 /**
  * A GREEN reader of the attack path does not see what only exists through RED data (#8555, #9975).
@@ -36,12 +35,10 @@ import org.springframework.test.context.TestPropertySource;
  * row of the step is recorded by an agent-based inject on the GREEN asset in every case: the
  * marking is read from the step, not from the shape of its target.
  *
- * <p>The attack-path tables are pinned on the activation list, as the shipped configuration does.
- * The findings copy is covered by the writer tests.
+ * <p>The attack-path tables are always filtered while the feature is on. The findings copy is
+ * covered by the writer tests.
  */
 @WithMockUser
-@TestPropertySource(
-    properties = "openaev.marking.active-tables=assets,attackpath_execution,attackpath_finding")
 @Import(ChainedRunMarkingScenario.RequestOf.class)
 @DisplayName("A chained run: the attack path of what a RED asset discovered")
 class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {

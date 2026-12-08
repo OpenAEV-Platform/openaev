@@ -32,9 +32,10 @@ import org.springframework.util.StringUtils;
  * from a scalar column that merely shares the name, so a mistyped migration fails at startup rather
  * than producing a predicate Postgres cannot plan.
  *
- * <p>The derived set is then narrowed to the activation allowlist ({@code
+ * <p>The tables with marking ids are then narrowed to the activation allowlist ({@code
  * openaev.marking.active-tables}), empty by default, so the dimension stays inert until a table is
- * onboarded.
+ * onboarded. The tables with frozen levels are always filtered while the feature is on, and cannot
+ * be listed.
  *
  * <p>The tables derived from an active one ({@link MarkingDerivedTables}) are then added, so they
  * are hidden whenever the row they come from is. They are part of the data model and live in code:
@@ -69,10 +70,14 @@ public class MarkingFilteringConfig {
       return MarkedTables.EMPTY;
     }
     List<String> allowlist = activeTables.stream().filter(name -> !name.isBlank()).toList();
-    Map<String, MarkedTable> marked =
-        new LinkedHashMap<>(deriveFromSchema(dataSource, MarkedTable.MARKING_COLUMN).byTable());
-    marked.putAll(deriveFromSchema(dataSource, MarkedTable.LEVEL_COLUMN).byTable());
-    return new MarkedTables(marked).restrictTo(allowlist).withDerived(MarkingDerivedTables.ALL);
+    Map<String, MarkedTable> active =
+        new LinkedHashMap<>(
+            deriveFromSchema(dataSource, MarkedTable.MARKING_COLUMN)
+                .restrictTo(allowlist)
+                .byTable());
+    // Frozen results are always filtered while the feature is on: never on the activation list.
+    active.putAll(deriveFromSchema(dataSource, MarkedTable.LEVEL_COLUMN).byTable());
+    return new MarkedTables(active).withDerived(MarkingDerivedTables.ALL);
   }
 
   /**
