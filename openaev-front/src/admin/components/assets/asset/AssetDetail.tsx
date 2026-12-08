@@ -447,14 +447,12 @@ const AssetDetail = () => {
             </SectionBlock>
           </DetailSections>
 
-          {/* Owners (business and technical, persons or teams) belong to the same preview feature. */}
-          {graphEnabled && (
-            <AssetOwners
-              assetId={id}
-              assetName={asset.asset_name}
-              canManage={ability.can(ACTIONS.MANAGE, SUBJECTS.ASSETS)}
-            />
-          )}
+          {/* Owners: business and technical, persons or teams. */}
+          <AssetOwners
+            assetId={id}
+            assetName={asset.asset_name}
+            canManage={ability.can(ACTIONS.MANAGE, SUBJECTS.ASSETS)}
+          />
 
           {/* Asset-to-asset links (hosts, uses, logged on...), both directions, read-only and
               compact; edited in the Manage links drawer only. The graph lives in the Graph tab. */}
