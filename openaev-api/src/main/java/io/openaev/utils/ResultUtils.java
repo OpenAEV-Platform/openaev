@@ -58,14 +58,7 @@ public class ResultUtils {
         injectIds, recomputeGroupScoresIfMarkingEnabled(injectIds, expectations));
   }
 
-  /**
-   * Overrides the stored score of every asset-group row among {@code expectations} with the score
-   * recomputed from only the asset-level children the current marking clearance lets the caller
-   * see: without this, a group's stored score - rolled up from every member at write time - would
-   * still carry a restricted member's outcome into a global/scenario score a lower-clearance viewer
-   * reads (see ADR-016, "Stored aggregates are not filtered"). A no-op when the marking preview
-   * feature is off.
-   */
+
   private List<BaseInjectExpectation> recomputeGroupScoresIfMarkingEnabled(
       Set<String> injectIds, List<BaseInjectExpectation> expectations) {
     if (!previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)
@@ -77,13 +70,7 @@ public class ResultUtils {
     return InjectExpectationUtils.recomputeGroupScoresFromChildren(expectations, groupChildren);
   }
 
-  /**
-   * Raw-projection counterpart of {@link #recomputeGroupScoresIfMarkingEnabled}, for a global score
-   * built from a raw expectation projection ({@code rawForComputeGlobalByExerciseIds} in {@code
-   * ExerciseService#setGlobalScore}, {@code rawForComputeGlobalByInjectIds} in {@code
-   * InjectSearchService#fetchExpectations}): same marking-aware recompute, on the lightweight raw
-   * shape instead of loaded entities. A no-op when the marking preview feature is off.
-   */
+  /** Raw-projection counterpart of {@link #recomputeGroupScoresIfMarkingEnabled}. */
   public List<RawInjectExpectationIndexing> recomputeRawGroupScoresIfMarkingEnabled(
       Set<String> injectIds, List<RawInjectExpectationIndexing> expectations) {
     if (!previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)
