@@ -83,8 +83,7 @@ class GraphFeatureGateTest extends IntegrationTest {
   @Test
   @DisplayName("the owners of an existing asset are served with no preview feature for them")
   void given_noGraphFlag_should_serveAssetOwners() throws Exception {
-    mvc.perform(get(OWNERS, DEFAULT_TENANT_UUID, assetId).with(csrf()))
-        .andExpect(status().isOk());
+    mvc.perform(get(OWNERS, DEFAULT_TENANT_UUID, assetId).with(csrf())).andExpect(status().isOk());
   }
 
   @Test
