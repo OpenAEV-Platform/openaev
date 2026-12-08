@@ -5,7 +5,12 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 import { DEFAULT_LANG, supportedLanguages } from './constants/Lang.js';
-import { collectGlossaryViolations, reportGlossaryViolations } from './i18n-glossary.js';
+import {
+  collectGlossaryViolations,
+  collectTermTranslationViolations,
+  reportGlossaryViolations,
+  reportTermTranslationViolations,
+} from './i18n-glossary.js';
 import { collectOrderViolations, reportOrderViolations } from './i18n-order.js';
 import { collectPlaceholderViolations, reportPlaceholderViolations } from './i18n-placeholders.js';
 import { collectUntranslatedViolations, reportUntranslatedViolations } from './i18n-untranslated.js';
@@ -90,6 +95,10 @@ const run = () => {
   if (glossaryViolations.length) {
     reportGlossaryViolations(glossaryViolations);
   }
+  const termTranslationViolations = collectTermTranslationViolations();
+  if (termTranslationViolations.length) {
+    reportTermTranslationViolations(termTranslationViolations);
+  }
 
   const untranslatedViolations = collectUntranslatedViolations();
   if (untranslatedViolations.length) {
@@ -106,6 +115,7 @@ const run = () => {
 
   if (Object.keys(missingKeys).length
     || glossaryViolations.length
+    || termTranslationViolations.length
     || untranslatedViolations.length
     || placeholderViolations.length
     || orderViolations.length) {
