@@ -191,9 +191,20 @@ class ActionQueue<A> {
     }
     if (isTooLate(task)) {
       log.warn("EDR action {} on device {} still running at the deadline", actionId, deviceId);
+      cancel(actionId, deviceId);
       return true;
     }
     return false;
+  }
+
+  // A cancel that fails must not keep the next task waiting.
+  private void cancel(String actionId, String deviceId) {
+    try {
+      edr.cancel(actionId);
+    } catch (RuntimeException e) {
+      log.warn(
+          "Could not cancel EDR action {} on device {}: {}", actionId, deviceId, e.getMessage());
+    }
   }
 
   // Sends the next task of the device, or frees the device when none is waiting.

@@ -264,7 +264,7 @@ public class MdeExecutorClient implements Closeable {
       Instant staleBefore = Instant.now().minusSeconds(thresholdSeconds);
       for (MdeMachineAction action : response.getValue()) {
         if (isStalePendingAction(action, staleBefore)) {
-          cancelMachineAction(action.getId());
+          cancelMachineAction(action.getId(), "OpenAEV: cancel stale pending Live Response");
         }
       }
     } catch (Exception e) {
@@ -285,11 +285,20 @@ public class MdeExecutorClient implements Closeable {
     }
   }
 
-  private void cancelMachineAction(@NotBlank final String actionId) throws IOException {
+  public void cancelMachineAction(@NotBlank String actionId) {
+    try {
+      cancelMachineAction(actionId, "OpenAEV: inject execution threshold reached");
+    } catch (IOException e) {
+      throw new ExecutorException(e, e.getMessage(), MDE_EXECUTOR_NAME);
+    }
+  }
+
+  private void cancelMachineAction(@NotBlank final String actionId, String comment)
+      throws IOException {
     Map<String, Object> body = new HashMap<>();
-    body.put("Comment", "OpenAEV: cancel stale pending Live Response blocking new sessions");
+    body.put("Comment", comment);
     post(MACHINE_ACTIONS_URI + "/" + actionId + "/cancel", body, EDR_SEND_TIMEOUT);
-    log.info("Cancelled stale pending MDE Live Response action {}", actionId);
+    log.info("Cancelled MDE action {}: {}", actionId, comment);
   }
 
   // -- HTTP --

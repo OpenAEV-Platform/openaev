@@ -137,6 +137,9 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
     return ActionStatus.ENDED;
   }
 
+  // Frees the device when the action still runs at the deadline; nothing to do by default.
+  protected void cancel(String actionId) {}
+
   protected abstract String deviceId(A action);
 
   // -- PACE: batch size, time between batches and between tries --

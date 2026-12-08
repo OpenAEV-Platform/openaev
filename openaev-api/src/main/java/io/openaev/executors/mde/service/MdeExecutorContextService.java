@@ -80,6 +80,11 @@ public class MdeExecutorContextService extends BatchExecutorContextService<MdeAc
   }
 
   @Override
+  protected void cancel(String actionId) {
+    client.cancelMachineAction(actionId);
+  }
+
+  @Override
   protected String deviceId(MdeAction action) {
     return action.getAgent().getExternalReference();
   }
