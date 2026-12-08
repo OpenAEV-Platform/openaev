@@ -73,9 +73,8 @@ const Reset = ({ onCancel }: Props) => {
     if (!isReferentialError(result)) {
       return;
     }
-    const errors = result as Record<string, unknown>;
     (['password', 'password_validation'] as const).forEach((field) => {
-      const message = errors[field];
+      const message = result[field];
       if (typeof message === 'string') {
         passwordForm.setError(field, { message: t(message) });
       }
