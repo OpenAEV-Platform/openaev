@@ -133,9 +133,7 @@ public class AssetOwnerApi extends RestBehavior {
       TxCtx ctx,
       @PathVariable @NotBlank final String teamId,
       @Valid @RequestBody final SearchPaginationInput input) {
-    return assetOwnerService
-        .ownedByTeam(ctx, teamId, page(input))
-        .map(assetOwnerMapper::toOutput);
+    return assetOwnerService.ownedByTeam(ctx, teamId, page(input)).map(assetOwnerMapper::toOutput);
   }
 
   // The order is fixed (asset name): only the page and its size are read from the input.

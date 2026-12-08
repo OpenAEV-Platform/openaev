@@ -178,8 +178,7 @@ class AgentSessionLinkServiceTest extends IntegrationTest {
               post(LINKS_URI, account.getId())
                   .with(csrf())
                   .contentType(MediaType.APPLICATION_JSON)
-                  .content(
-                      asJsonString(new AssetLinkInput(host.getId(), AssetLinkType.LOGGED_ON))))
+                  .content(asJsonString(new AssetLinkInput(host.getId(), AssetLinkType.LOGGED_ON))))
           .andExpect(status().isOk());
 
       // Act

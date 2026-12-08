@@ -36,8 +36,7 @@ public class AgentSessionLinkService {
    *
    * @return the id of the identity asset linked, or null when nothing was linked
    */
-  public String recordSession(
-      String tenantId, String endpointId, String account, Instant seenAt) {
+  public String recordSession(String tenantId, String endpointId, String account, Instant seenAt) {
     if (tenantId == null || endpointId == null) {
       return null;
     }
@@ -70,17 +69,13 @@ public class AgentSessionLinkService {
   // Two rows at most: a name matching several identities is left alone rather than guessed.
   private List<String> identitiesNamed(String tenantId, String endpointId, String name) {
     return assetRepository.findIdsByCategoryAndLowerName(
-        AssetCategory.IDENTITY,
-        tenantId,
-        endpointId,
-        name,
-        PageRequest.of(0, 2));
+        AssetCategory.IDENTITY, tenantId, endpointId, name, PageRequest.of(0, 2));
   }
 
   /**
-   * An OS account in lower case: {@code full} as reported ({@code corp\jdoe}, {@code
-   * jdoe@corp.io}, {@code admin}) and {@code user} without its domain. The full name is matched
-   * against every identity; the bare user only against an identity whose name carries no domain.
+   * An OS account in lower case: {@code full} as reported ({@code corp\jdoe}, {@code jdoe@corp.io},
+   * {@code admin}) and {@code user} without its domain. The full name is matched against every
+   * identity; the bare user only against an identity whose name carries no domain.
    */
   record AccountName(String full, String user) {
 
