@@ -219,8 +219,10 @@ class StepEventServiceTest {
       when(e2.getStepId()).thenReturn(stepRunId2);
 
       // Both steps not found — early return per event, no crash
-      when(stepService.findById(stepRunId1)).thenThrow(new ElementNotFoundException("not found"));
-      when(stepService.findById(stepRunId2)).thenThrow(new ElementNotFoundException("not found"));
+      when(stepService.findForUpdateById(stepRunId1))
+          .thenThrow(new ElementNotFoundException("not found"));
+      when(stepService.findForUpdateById(stepRunId2))
+          .thenThrow(new ElementNotFoundException("not found"));
 
       // Act
       List<ExternalUpdateEvent> result = stepEventService.handleExternalUpdateEvent(events);
@@ -517,7 +519,7 @@ class StepEventServiceTest {
 
       Step stepRun = mock(Step.class);
       when(stepRun.getStepAction()).thenReturn(StepActionClass.INJECT_EXECUTION);
-      when(stepService.findById(event.getStepId())).thenReturn(stepRun);
+      when(stepService.findForUpdateById(event.getStepId())).thenReturn(stepRun);
       when(stepRun.getStatus()).thenReturn(StepStatus.RUN);
       when(stepService.factoryAction(StepActionClass.INJECT_EXECUTION, null))
           .thenReturn(actionStep);
@@ -548,7 +550,7 @@ class StepEventServiceTest {
 
       Step stepRun = mock(Step.class);
       when(stepRun.getStepAction()).thenReturn(StepActionClass.INJECT_EXECUTION);
-      when(stepService.findById(event.getStepId())).thenReturn(stepRun);
+      when(stepService.findForUpdateById(event.getStepId())).thenReturn(stepRun);
       when(stepRun.getStatus()).thenReturn(StepStatus.RUN);
       when(stepService.factoryAction(StepActionClass.INJECT_EXECUTION, null))
           .thenReturn(actionStep);
@@ -577,7 +579,7 @@ class StepEventServiceTest {
 
       Step stepRun = mock(Step.class);
       when(stepRun.getStepAction()).thenReturn(StepActionClass.INJECT_EXECUTION);
-      when(stepService.findById(event.getStepId())).thenReturn(stepRun);
+      when(stepService.findForUpdateById(event.getStepId())).thenReturn(stepRun);
       when(stepRun.getStatus()).thenReturn(StepStatus.RUN);
       when(stepService.factoryAction(StepActionClass.INJECT_EXECUTION, null))
           .thenReturn(actionStep);
@@ -637,7 +639,8 @@ class StepEventServiceTest {
       // Short-circuit the body: this test only asserts the tenant scope is opened, not the update
       // logic (the setUp stub runs the primitive's Runnable, which would otherwise NPE on a null
       // step).
-      when(stepService.findById(any())).thenThrow(new ElementNotFoundException("short-circuit"));
+      when(stepService.findForUpdateById(any()))
+          .thenThrow(new ElementNotFoundException("short-circuit"));
 
       stepEventService.handleExternalUpdateEvent(event);
 
@@ -660,7 +663,7 @@ class StepEventServiceTest {
       Step stepRun = mock(Step.class);
       when(stepRun.getStepAction()).thenReturn(null);
 
-      when(stepService.findById(stepRunId)).thenReturn(stepRun);
+      when(stepService.findForUpdateById(stepRunId)).thenReturn(stepRun);
       when(stepRun.getStatus()).thenReturn(StepStatus.RUN);
 
       when(stepService.factoryAction(null, null))
@@ -681,7 +684,8 @@ class StepEventServiceTest {
       String stepRunId = UUID.randomUUID().toString();
       when(event.getStepId()).thenReturn(stepRunId);
 
-      when(stepService.findById(stepRunId)).thenThrow(new ElementNotFoundException("not found"));
+      when(stepService.findForUpdateById(stepRunId))
+          .thenThrow(new ElementNotFoundException("not found"));
 
       // -------- Act --------
       stepEventService.handleExternalUpdateEvent(event);
@@ -700,7 +704,7 @@ class StepEventServiceTest {
       Step stepRun = mock(Step.class);
       when(stepRun.getStepAction()).thenReturn(StepActionClass.INJECT_EXECUTION);
 
-      when(stepService.findById(stepRunId)).thenReturn(stepRun);
+      when(stepService.findForUpdateById(stepRunId)).thenReturn(stepRun);
       when(stepRun.getStatus()).thenReturn(StepStatus.RUN);
 
       ActionStep actionStep = mock(ActionStep.class);
@@ -727,7 +731,7 @@ class StepEventServiceTest {
       when(stepRun.getStepAction()).thenReturn(StepActionClass.INJECT_EXECUTION);
       when(stepRun.getId()).thenReturn(stepRunId);
 
-      when(stepService.findById(stepRunId)).thenReturn(stepRun);
+      when(stepService.findForUpdateById(stepRunId)).thenReturn(stepRun);
       when(stepRun.getStatus()).thenReturn(StepStatus.RUN);
 
       ActionStep localActionStep = mock(ActionStep.class);
@@ -814,7 +818,7 @@ class StepEventServiceTest {
     private ExternalUpdateEvent updateOf(Step stepRun) {
       ExternalUpdateEvent event = mock(ExternalUpdateEvent.class);
       when(event.getStepId()).thenReturn(stepRun.getId());
-      when(stepService.findById(stepRun.getId())).thenReturn(stepRun);
+      when(stepService.findForUpdateById(stepRun.getId())).thenReturn(stepRun);
       return event;
     }
 

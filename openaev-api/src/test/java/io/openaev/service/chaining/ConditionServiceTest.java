@@ -16,6 +16,7 @@ import io.openaev.database.repository.WorkflowRepository;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ChainingException;
 import io.openaev.rest.exception.WorkflowNotEditableException;
+import io.openaev.service.marking_definition.MarkingDefinitionService;
 import io.openaev.utils.ConditionUtils;
 import jakarta.persistence.EntityNotFoundException;
 import java.util.ArrayList;
@@ -49,6 +50,7 @@ public class ConditionServiceTest {
   @Mock private StepRepository stepRepository;
   @Mock private WorkflowRepository workflowRepository;
   @Mock private WorkflowStateService workflowStateService;
+  @Mock private MarkingDefinitionService markingDefinitionService;
   @Spy private ConditionUtils conditionUtils;
 
   /**
@@ -417,7 +419,7 @@ public class ConditionServiceTest {
     }
 
     @Test
-    void given_oneMarkedValueOfTwo_should_markAndHashOnlyTheBatchThatConsumesIt() {
+    void given_oneMarkedValueOfTwo_should_markOnlyTheBatchThatConsumesIt() {
       // -------- Arrange --------
       Step stepTemplate = mock(Step.class);
       Workflow workflowRun = mock(Workflow.class);
@@ -441,12 +443,9 @@ public class ConditionServiceTest {
         boolean marked = inputJson(batch).get("IPv4").getAsString().equals("10.0.0.1");
         assertEquals(
             marked ? List.of("red") : List.of(), ChainingMarkings.fromJson(batch.inputString()));
-        // The marking is part of the anti-replay hash, so a value whose marking drops runs again
-        // under the lower one; an unmarked combination keeps the hash it always had.
+        // The marking stays out of the anti-replay hash: an executed combination never runs again.
         Map<String, String> combo = Map.of("mapper#0", inputJson(batch).get("IPv4").getAsString());
-        assertEquals(
-            marked ? ChainingHashUtils.hashCombo(combo, List.of("red")) : hashCombo(combo),
-            batch.hash());
+        assertEquals(hashCombo(combo), batch.hash());
       }
     }
 
@@ -1534,42 +1533,145 @@ public class ConditionServiceTest {
       assertEquals(1, result.size());
     }
 
-    @Test
-    void given_eqFilterReadingMarkedValues_should_carryTheirMarkingInTheInput()
+    private MarkingDefinition markingDefinition(String id, String type, int order) {
+      MarkingDefinition definition = new MarkingDefinition();
+      definition.setId(id);
+      definition.setType(type);
+      definition.setOrder(order);
+      return definition;
+    }
+
+    private Condition ipv4Equals(String value) {
+      Condition condition = new Condition();
+      condition.setType(ConditionType.EQ);
+      condition.setKeyTypes(List.of(PrimitiveType.IPv4));
+      condition.setValue(value);
+      return condition;
+    }
+
+    /** One pool holding the given IPv4 values, each under the marking ids given for it. */
+    private WorkflowStateEntries ipv4Pool(Map<String, List<String>> markingsByValue) {
+      WorkflowStateEntries pool = buildStateEntriesJson("IPv4", markingsByValue.keySet());
+      markingsByValue.forEach((value, markings) -> pool.putMarking("IPv4", value, markings));
+      return pool;
+    }
+
+    /** Runs the step gated by {@code filter} over the two pools and returns its marking. */
+    private List<String> markingOfStepOpenedBy(
+        Condition filter,
+        WorkflowStateEntries localState,
+        WorkflowStateEntries globalState,
+        List<MarkingDefinition> definitions)
         throws ChainingException {
-      // -------- Arrange --------
       Step stepTemplate = mock(Step.class);
       Workflow workflowRun = mock(Workflow.class);
       String stepId = UUID.randomUUID().toString();
       when(stepTemplate.getId()).thenReturn(stepId);
-
-      Condition eqCondition = new Condition();
-      eqCondition.setType(ConditionType.EQ);
-      eqCondition.setKeyTypes(List.of(PrimitiveType.IPv4));
-      eqCondition.setValue("10.0.0.1");
-      doReturn(List.of(eqCondition)).when(conditionService).findAllConditionsByStepId(stepId);
-
-      // A filter is a gate on "any value of this key": the marking of every value it reads counts.
-      WorkflowStateEntries localState =
-          buildWorkflowState(buildStateEntriesJson("IPv4", Set.of("10.0.0.1")));
-      localState.putMarking("IPv4", "10.0.0.1", List.of("red"));
-      WorkflowStateEntries globalState =
-          buildWorkflowState(buildStateEntriesJson("IPv4", Set.of("10.0.0.2")));
-      globalState.putMarking("IPv4", "10.0.0.2", List.of("amber"));
+      when(workflowRun.getTenant()).thenReturn(new Tenant(Tenant.DEFAULT_TENANT_UUID));
+      doReturn(List.of(filter)).when(conditionService).findAllConditionsByStepId(stepId);
       when(workflowStateService.loadGlobalEntries(eq(workflowRun), anyCollection(), anyBoolean()))
           .thenReturn(globalState);
       when(workflowStateService.loadLocalEntries(
               eq(stepTemplate), eq(workflowRun), anyCollection(), anyBoolean(), anyBoolean()))
           .thenReturn(localState);
+      when(markingDefinitionService.findAllByIds(anyCollection(), eq(Tenant.DEFAULT_TENANT_UUID)))
+          .thenReturn(definitions);
 
-      // -------- Act --------
       List<ConditionService.ExecutionBatch> result =
           conditionService.checkCondition(stepTemplate, workflowRun, "{\"in\":1}");
 
-      // -------- Assert --------
       assertEquals(1, result.size());
-      assertEquals(List.of("amber", "red"), ChainingMarkings.fromJson(result.get(0).inputString()));
       assertTrue(result.get(0).inputString().contains("\"in\":1"));
+      return ChainingMarkings.fromJson(result.get(0).inputString());
+    }
+
+    @Test
+    void given_eqFilterOpenedByOneMarkedValue_should_carryOnlyItsMarking()
+        throws ChainingException {
+      // -------- Arrange --------
+      WorkflowStateEntries localState = ipv4Pool(Map.of("10.0.0.1", List.of("red")));
+      // Read by the filter but never matching: it opens nothing, so its marking stays out.
+      WorkflowStateEntries globalState = ipv4Pool(Map.of("10.0.0.2", List.of("amber")));
+
+      // -------- Act --------
+      List<String> markings =
+          markingOfStepOpenedBy(ipv4Equals("10.0.0.1"), localState, globalState, List.of());
+
+      // -------- Assert --------
+      assertEquals(List.of("red"), markings);
+    }
+
+    @Test
+    void given_redAndGreenValuesThatBothOpenTheFilter_should_takeGreen() throws ChainingException {
+      // -------- Arrange --------
+      WorkflowStateEntries localState = ipv4Pool(Map.of("10.0.0.1", List.of("tlp-red")));
+      WorkflowStateEntries globalState = ipv4Pool(Map.of("10.0.0.1", List.of("tlp-green")));
+      List<MarkingDefinition> definitions =
+          List.of(markingDefinition("tlp-green", "TLP", 1), markingDefinition("tlp-red", "TLP", 4));
+
+      // -------- Act --------
+      List<String> markings =
+          markingOfStepOpenedBy(ipv4Equals("10.0.0.1"), localState, globalState, definitions);
+
+      // -------- Assert --------
+      // The GREEN value opens the step on its own: a GREEN reader sees what follows.
+      assertEquals(List.of("tlp-green"), markings);
+    }
+
+    @Test
+    void given_onlyTheRedValueOpensTheFilter_should_keepRed() throws ChainingException {
+      // -------- Arrange --------
+      WorkflowStateEntries localState = ipv4Pool(Map.of("10.0.0.1", List.of("tlp-red")));
+      WorkflowStateEntries globalState = ipv4Pool(Map.of("10.0.0.2", List.of("tlp-green")));
+      List<MarkingDefinition> definitions =
+          List.of(markingDefinition("tlp-green", "TLP", 1), markingDefinition("tlp-red", "TLP", 4));
+
+      // -------- Act --------
+      List<String> markings =
+          markingOfStepOpenedBy(ipv4Equals("10.0.0.1"), localState, globalState, definitions);
+
+      // -------- Assert --------
+      // A GREEN value is there but opens nothing: lowering would hide that a RED scan gated it.
+      assertEquals(List.of("tlp-red"), markings);
+    }
+
+    @Test
+    void given_valuesOfUnrelatedMarkingsThatEachOpenTheFilter_should_takeOneOfThem()
+        throws ChainingException {
+      // -------- Arrange --------
+      WorkflowStateEntries localState = ipv4Pool(Map.of("10.0.0.1", List.of("tlp-green")));
+      WorkflowStateEntries globalState = ipv4Pool(Map.of("10.0.0.1", List.of("pap-green")));
+      List<MarkingDefinition> definitions =
+          List.of(
+              markingDefinition("tlp-green", "TLP", 1), markingDefinition("pap-green", "PAP", 1));
+
+      // -------- Act --------
+      List<String> markings =
+          markingOfStepOpenedBy(ipv4Equals("10.0.0.1"), localState, globalState, definitions);
+
+      // -------- Assert --------
+      // Neither is below the other: one of them is enough, the first by ids keeps it stable.
+      assertEquals(List.of("pap-green"), markings);
+    }
+
+    @Test
+    void given_filterThatNeedsValuesOfUnrelatedMarkingsTogether_should_takeThemAll()
+        throws ChainingException {
+      // -------- Arrange --------
+      Condition both = new Condition();
+      both.setType(ConditionType.AND);
+      both.setConditionChildren(List.of(ipv4Equals("10.0.0.1"), ipv4Equals("10.0.0.2")));
+      WorkflowStateEntries localState = ipv4Pool(Map.of("10.0.0.1", List.of("tlp-green")));
+      WorkflowStateEntries globalState = ipv4Pool(Map.of("10.0.0.2", List.of("pap-green")));
+      List<MarkingDefinition> definitions =
+          List.of(
+              markingDefinition("tlp-green", "TLP", 1), markingDefinition("pap-green", "PAP", 1));
+
+      // -------- Act --------
+      List<String> markings = markingOfStepOpenedBy(both, localState, globalState, definitions);
+
+      // -------- Assert --------
+      assertEquals(List.of("pap-green", "tlp-green"), markings);
     }
 
     @Test

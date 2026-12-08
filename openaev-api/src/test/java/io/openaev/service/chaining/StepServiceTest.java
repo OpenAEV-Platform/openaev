@@ -25,11 +25,15 @@ import io.openaev.database.repository.StepRepository;
 import io.openaev.rest.exception.ChainingException;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.exception.WorkflowNotEditableException;
+import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.scheduler.jobs.QueueChainingJob;
+import io.openaev.service.PreviewFeatureService;
+import io.openaev.service.marking_definition.MarkingDefinitionService;
 import jakarta.persistence.EntityManager;
 import java.io.IOException;
 import java.util.*;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -59,6 +63,8 @@ class StepServiceTest {
   @Mock private StepDelayQueueService stepDelayQueueService;
   @Mock private StepDelayQueueRepository stepDelayQueueRepository;
   @Mock private SimulationRateLimitService simulationRateLimitService;
+  @Mock private PreviewFeatureService previewFeatureService;
+  @Mock private MarkingDefinitionService markingDefinitionService;
   @Mock private TenantScopedTransaction tenantScopedTransaction;
   @Mock private ScopeSnapshotService scopeSnapshotService;
   @Mock private StepEventService stepEventService;
@@ -697,6 +703,157 @@ class StepServiceTest {
         // committed one, so the batch is filtered out. ready() was invoked exactly once overall.
         assertTrue(secondCycle.isEmpty());
         verify(localActionStep, times(1)).ready(persistedTemplate, input, workflowRun);
+      }
+    }
+
+    @Nested
+    class MarkingOfAnExecutedCombination {
+
+      private static final String HASH = "combo:asset-green";
+
+      /** What the row-locked read of the executed step returns; the executed step when null. */
+      private Step lockedRead;
+
+      /** Whether the last evaluation reported a lowered marking. */
+      private boolean lowered;
+
+      private MarkingDefinition markingDefinition(String id, int order) {
+        MarkingDefinition definition = new MarkingDefinition();
+        definition.setId(id);
+        definition.setType("TLP");
+        definition.setOrder(order);
+        return definition;
+      }
+
+      private Step executedUnderThenFoundAgain(List<String> stored, List<String> found)
+          throws Exception {
+        return executedUnderThenFoundAgain(stored, found, HASH);
+      }
+
+      /**
+       * The step created from a batch under {@code stored}, and the same batch found again under
+       * {@code found}: its hash is committed, so nothing runs again. A {@code null} batch hash is a
+       * step without mapper, deduplicated on the fallback hash of its unmarked input.
+       */
+      private Step executedUnderThenFoundAgain(
+          List<String> stored, List<String> found, String batchHash) throws Exception {
+        Step nextStepTemplateToExecute = mock(Step.class);
+        Step persistedTemplate = mock(Step.class);
+        Workflow workflowRun = mock(Workflow.class);
+        String stepId = UUID.randomUUID().toString();
+        String workflowId = UUID.randomUUID().toString();
+        when(nextStepTemplateToExecute.getId()).thenReturn(stepId);
+        when(persistedTemplate.getId()).thenReturn(stepId);
+        when(persistedTemplate.getStepAction()).thenReturn(StepActionClass.INJECT_EXECUTION);
+        when(stepService.factoryAction(StepActionClass.INJECT_EXECUTION, stepId))
+            .thenReturn(mock(ActionStep.class));
+        when(stepRepository.findByIdAndStatus(stepId, StepStatus.TEMPLATE))
+            .thenReturn(Optional.of(persistedTemplate));
+        when(workflowRun.getId()).thenReturn(workflowId);
+        when(workflowRun.getTenant()).thenReturn(new Tenant(Tenant.DEFAULT_TENANT_UUID));
+
+        String committedHash =
+            batchHash != null ? batchHash : StepService.fallbackHash(stepId, "{}");
+        ConditionService.ExecutionBatch foundAgain =
+            new ConditionService.ExecutionBatch(
+                ChainingMarkings.addToJson("{}", found), List.of(), batchHash);
+        when(conditionService.checkCondition(persistedTemplate, workflowRun, "{}"))
+            .thenReturn(List.of(foundAgain));
+        when(injectExecutionStep.expandTargetBatches(any(), eq(workflowRun), eq(persistedTemplate)))
+            .thenAnswer(invocation -> invocation.getArgument(0));
+        when(conditionService.getCommittedHashes(persistedTemplate, workflowRun))
+            .thenReturn(Set.of(committedHash));
+
+        Step executed = new Step();
+        executed.setId(UUID.randomUUID().toString());
+        executed.setData(
+            ChainingMarkings.addToJson(
+                "{\"" + StepService.EXECUTION_HASH_KEY + "\":\"" + committedHash + "\"}", stored));
+        when(stepRepository.findMarkedByStepTemplateIdAndWorkflowIdAndHashes(
+                stepId, workflowId, new String[] {committedHash}))
+            .thenReturn(List.of(executed));
+        // The replacement runs in its own transaction, on the step reloaded there.
+        lenient()
+            .doAnswer(invocation -> invocation.<Supplier<?>>getArgument(1).get())
+            .when(tenantScopedTransaction)
+            .executeNew(any(TxCtx.class), any(Supplier.class));
+        lenient()
+            .when(stepRepository.findForUpdateById(executed.getId()))
+            .thenReturn(Optional.of(lockedRead != null ? lockedRead : executed));
+        when(previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)).thenReturn(true);
+        when(markingDefinitionService.findAllByIds(any(), eq(Tenant.DEFAULT_TENANT_UUID)))
+            .thenReturn(List.of(markingDefinition("green", 1), markingDefinition("red", 4)));
+
+        StepService.ReadySteps result =
+            stepService.readySteps(nextStepTemplateToExecute, workflowRun, "{}");
+        assertTrue(result.steps().isEmpty());
+        lowered = result.markingLowered();
+        return executed;
+      }
+
+      @Test
+      void given_combinationFoundAgainUnderALowerMarking_should_replaceTheMarkingOfItsStep()
+          throws Exception {
+        // Arrange / Act
+        Step executed = executedUnderThenFoundAgain(List.of("green", "red"), List.of("green"));
+
+        // Assert
+        verify(injectExecutionStep).replaceMarking(executed, List.of("green"));
+        assertTrue(lowered);
+      }
+
+      @Test
+      void
+          given_stepWithoutMapperFoundAgainUnderALowerMarking_should_replaceItsMarkingWithoutRunning()
+              throws Exception {
+        // Arrange / Act
+        Step executed =
+            executedUnderThenFoundAgain(List.of("green", "red"), List.of("green"), null);
+
+        // Assert
+        verify(injectExecutionStep).replaceMarking(executed, List.of("green"));
+        assertTrue(lowered);
+      }
+
+      @Test
+      void given_markingReplacementFailing_should_notFailTheEvaluationNorSaveTheStep()
+          throws Exception {
+        // Arrange
+        doThrow(new IllegalStateException("inject deleted"))
+            .when(injectExecutionStep)
+            .replaceMarking(any(), any());
+
+        // Act
+        Step executed = executedUnderThenFoundAgain(List.of("green", "red"), List.of("green"));
+
+        // Assert
+        verify(injectExecutionStep).replaceMarking(executed, List.of("green"));
+        verify(stepRepository, never()).save(executed);
+        assertFalse(lowered);
+      }
+
+      @Test
+      void given_stepLoweredMeanwhile_should_notReplaceItsMarkingAgain() throws Exception {
+        // Arrange: another evaluation lowered the step to green after it was read red
+        lockedRead = new Step();
+        lockedRead.setData(ChainingMarkings.addToJson("{}", List.of("green")));
+
+        // Act
+        executedUnderThenFoundAgain(List.of("green", "red"), List.of("green"));
+
+        // Assert
+        verify(injectExecutionStep, never()).replaceMarking(any(), any());
+        assertFalse(lowered);
+      }
+
+      @Test
+      void given_combinationFoundAgainUnderAHigherMarking_should_keepTheMarkingOfItsStep()
+          throws Exception {
+        // Arrange / Act
+        executedUnderThenFoundAgain(List.of("green"), List.of("green", "red"));
+
+        // Assert
+        verify(injectExecutionStep, never()).replaceMarking(any(), any());
       }
     }
 

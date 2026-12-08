@@ -74,6 +74,13 @@ public class WorkflowStateEntries {
     return all;
   }
 
+  /** The distinct markings of the entries of this view; unmarked entries add none. */
+  public Set<Set<String>> markingSets() {
+    Set<Set<String>> sets = new HashSet<>();
+    markings.values().forEach(ids -> sets.add(Set.copyOf(ids)));
+    return sets;
+  }
+
   public Input getInputByKey(String key) {
     if (inputs.isEmpty()) {
       return getNewInput(key);

@@ -128,6 +128,7 @@ applies in every tenant.
 | regular path with `X-Tenant-Ids` | every tenant the header names |
 | regular path with no selector | every tenant the caller is a member of |
 | XTM One orchestrator callback on `/api/autonomous-runs/{runId}/...` | the tenant of that run |
+| host name match `POST /api/injects/{injectId}/assets/hostname-match` with no selector | the tenant of that inject, when the caller is a member of it |
 
 The tenant path and `X-Tenant-Ids` naming the same single tenant are checked alike. A caller that
 belongs to no tenant and calls the regular path with no selector has a scope with no tenant in it:
@@ -139,6 +140,12 @@ On an endpoint whose `TxCtx` parameter is annotated `@RequireTenantSelector`, a 
 several memberships and no selector gets the default tenant as its scope when it belongs to it, so
 the last row checks the default tenant only. A caller that does not belong to the default tenant
 is refused with an HTTP 400 (`TENANT_SELECTOR_REQUIRED`) before any check.
+
+The host name match of an inject (`POST /api/injects/{injectId}/assets/hostname-match`) takes its
+scope from the inject when the request names no tenant: an injector knows the inject it scans for,
+not its tenant. The scope is the inject's tenant when the caller is a member of it; otherwise the
+rule above applies, so an inject of a tenant the caller does not belong to answers 404 like an
+unknown one. A selector, when sent, always wins.
 
 An endpoint that reads or changes one tenant's row refuses a scope that does not hold exactly one
 tenant with an HTTP 400 (`TENANT_SINGLE_SCOPE_REQUIRED`). The contract endpoints that need one

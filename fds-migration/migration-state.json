@@ -363,7 +363,6 @@
         "openaev-front/src/components/common/marketplace/toolbar/MarketplaceSortSelect.tsx",
         "openaev-front/src/admin/components/threat_arsenal/bulk/ThreatArsenalSelectAll.tsx",
         "openaev-front/src/admin/components/threat_arsenal/bulk/ThreatArsenalSelectionBar.tsx",
-        "openaev-front/src/admin/components/threat_arsenal/card/ThreatArsenalCard.tsx",
         "openaev-front/src/admin/components/threat_arsenal/list/ThreatArsenalListRow.tsx",
         "openaev-front/src/admin/components/scenarios/catalog/ScenarioCatalogCard.tsx"
       ]

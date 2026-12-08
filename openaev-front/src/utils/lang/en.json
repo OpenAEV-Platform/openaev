@@ -4693,6 +4693,7 @@
   "This inject has no target. Its results are in the Execution details tab.": "This inject has no target. Its results are in the Execution details tab.",
   "This inject has not been executed yet. It is saved as a draft and can be edited before being queued for execution.": "This inject has not been executed yet. It is saved as a draft and can be edited before being queued for execution.",
   "This inject is disabled and will not be executed.": "This inject is disabled and will not be executed.",
+  "This injector contract cannot be used for an atomic testing": "This injector contract cannot be used for an atomic testing",
   "This installation requires only local standard privileges.": "This installation requires only local standard privileges.",
   "This is a communication check before the beginning of the simulation. Please click on the following link in order to confirm you successfully received this message <a href=${'comcheck.url}'>${comcheck.url}</a>.": "This is a communication check before the beginning of the simulation. Please click on the following link in order to confirm you successfully received this message: <a href='${comcheck.url}'>${comcheck.url}</a>.",
   "This is a platform administrator account. It can be updated but cannot be deleted.": "This is a platform administrator account. It can be updated but cannot be deleted.",

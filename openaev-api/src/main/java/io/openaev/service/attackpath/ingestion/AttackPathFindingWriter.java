@@ -17,6 +17,7 @@ import org.springframework.stereotype.Component;
  * adds no guarantee to a {@code VALUES} insert, so a batched copy cannot go through Hibernate.
  * {@code tenant_id} is set explicitly on every finding row and never touched by the conflict branch
  * (which only re-stamps the row version and lowers the marking), so no tenant guarantee is lost.
+ * The marking replacement names its tenant in its {@code WHERE} clause.
  */
 @Component
 @RequiredArgsConstructor
@@ -25,7 +26,8 @@ import org.springframework.stereotype.Component;
         "batched multi-row INSERT ... ON CONFLICT for the attack-path findings copy; the inspector"
             + " rejects INSERT ... SELECT and adds no guarantee to a VALUES insert (ADR-003, as the"
             + " seed generator). tenant_id is set explicitly on every row, and the conflict branch"
-            + " only re-stamps the row version and lowers the marking.")
+            + " only re-stamps the row version and lowers the marking; the marking replacement"
+            + " filters on tenant_id.")
 public class AttackPathFindingWriter {
 
   /** Rows per statement; 12 params each keeps well under the Postgres parameter limit. */
@@ -180,5 +182,29 @@ public class AttackPathFindingWriter {
       }
       jdbcTemplate.update(sql, args.toArray());
     }
+  }
+
+  /**
+   * Replaces the marking of the findings linked to {@code executionIds} by {@code markingIds} when
+   * it is strictly less restrictive than theirs, and re-stamps their row version so the change
+   * reaches the delta read. A finding already unmarked, or held lower by another path, is kept.
+   */
+  public void lowerMarkingOfLinkedFindings(
+      List<String> executionIds, String tenantId, String[] markingIds, long rowVersion) {
+    jdbcTemplate.update(
+        "UPDATE attackpath_finding f SET marking_ids = CAST(? AS text[]),"
+            + " attackpath_finding_row_version = ?"
+            + " WHERE f.tenant_id = ?"
+            + " AND f.attackpath_finding_id IN (SELECT l.finding_id"
+            + " FROM attackpath_execution_finding l WHERE l.execution_id = ANY(CAST(? AS text[])))"
+            + " AND COALESCE(cardinality(f.marking_ids), 0) > 0"
+            + " AND marking_set_covers(f.marking_ids, CAST(? AS text[]))"
+            + " AND NOT marking_set_covers(CAST(? AS text[]), f.marking_ids)",
+        markingIds,
+        rowVersion,
+        tenantId,
+        executionIds.toArray(String[]::new),
+        markingIds,
+        markingIds);
   }
 }
