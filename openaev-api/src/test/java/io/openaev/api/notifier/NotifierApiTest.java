@@ -27,10 +27,12 @@ import io.openaev.database.model.NotifierType;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.NotifierRepository;
 import io.openaev.notification.engine.NotificationDispatchService;
+import io.openaev.notification.engine.NotificationTemplate;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utilstest.RabbitMQTestListener;
 import io.openaev.utilstest.RowTenantScope;
 import jakarta.persistence.EntityManagerFactory;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
@@ -47,6 +49,7 @@ import org.springframework.orm.jpa.EntityManagerHolder;
 import org.springframework.test.context.TestExecutionListeners;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
@@ -131,6 +134,92 @@ public class NotifierApiTest extends IntegrationTest {
             .getContentAsString();
 
     assertTrue(response.contains("secret-token"));
+  }
+
+  @Nested
+  @DisplayName("Templates")
+  class Templates {
+
+    @Test
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+    @DisplayName("An email notifier with the supported placeholders is saved")
+    void given_supportedPlaceholders_should_saveTheNotifier() throws Exception {
+      // Arrange
+      NotifierInput input =
+          emailNotifier(
+              "[OpenAEV] ${notification_name}",
+              "<p>${user_name}, ${notification_type} on ${platform_url}</p>${content}");
+
+      // Act & Assert
+      postNotifier(input).andExpect(status().is2xxSuccessful());
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+    @DisplayName("A body template with a directive is rejected")
+    void given_directiveInBody_should_rejectTheNotifier() throws Exception {
+      // Arrange
+      NotifierInput input = emailNotifier(null, "<#list content as group>${group.title}</#list>");
+
+      // Act & Assert
+      postNotifier(input).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+    @DisplayName("A subject template with an unsupported placeholder is rejected")
+    void given_unsupportedPlaceholderInSubject_should_rejectTheNotifier() throws Exception {
+      // Arrange
+      NotifierInput input = emailNotifier("${user.email}", null);
+
+      // Act & Assert
+      postNotifier(input).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+    @DisplayName("A webhook body template longer than the limit is rejected")
+    void given_tooLongWebhookTemplate_should_rejectTheNotifier() throws Exception {
+      // Arrange
+      NotifierInput input =
+          NotifierInput.builder()
+              .name("Long webhook")
+              .type(NotifierType.WEBHOOK)
+              .configuration(
+                  Map.of(
+                      "url",
+                      "https://example.org/webhook",
+                      "template",
+                      "x".repeat(NotificationTemplate.MAX_BODY_LENGTH + 1)))
+              .build();
+
+      // Act & Assert
+      postNotifier(input).andExpect(status().isBadRequest());
+    }
+
+    private NotifierInput emailNotifier(String subject, String template) {
+      Map<String, Object> configuration = new HashMap<>();
+      if (subject != null) {
+        configuration.put("subject", subject);
+      }
+      if (template != null) {
+        configuration.put("template", template);
+      }
+      return NotifierInput.builder()
+          .name("Templated email")
+          .type(NotifierType.EMAIL)
+          .configuration(configuration)
+          .build();
+    }
+
+    private ResultActions postNotifier(NotifierInput input) throws Exception {
+      return mvc.perform(
+          post(NOTIFIER_URI)
+              .content(asJsonString(input))
+              .contentType(MediaType.APPLICATION_JSON)
+              .accept(MediaType.APPLICATION_JSON)
+              .with(csrf()));
+    }
   }
 
   private Notifier seedWebhookNotifierWithSecret() {
