@@ -50,10 +50,10 @@ Only **4 services** are required to run OpenAEV locally:
 
 ```bash
 # Podman
-podman compose up -d openaev-dev-pgsql openaev-dev-minio openaev-dev-elasticsearch openaev-dev-rabbitmq
+podman compose up -d openaev-dev-pgsql openaev-dev-rustfs openaev-dev-elasticsearch openaev-dev-rabbitmq
 
 # Docker
-docker compose up -d openaev-dev-pgsql openaev-dev-minio openaev-dev-elasticsearch openaev-dev-rabbitmq
+docker compose up -d openaev-dev-pgsql openaev-dev-rustfs openaev-dev-elasticsearch openaev-dev-rabbitmq
 ```
 
 | Service | Port | Why it's required |
@@ -100,13 +100,15 @@ Elasticsearch 8): OpenAEV uses one engine at a time, so they sit behind a profil
 - **pgAdmin**: http://localhost:5050 (admin@openaev.io/admin by default, see `.env`)
 - **Kibana**: http://localhost:5601
 
-> **Coming from Silo:** `openaev-dev-minio` now stores its data in the named volume `rustfsdata`
-> (`openaev-dev_rustfsdata`), which starts empty: the bucket is created again at startup, and files uploaded before are
-> not carried over (documents still listed in the dev database cannot be downloaded). The former anonymous volume stays
-> on disk: find it with `docker inspect -f '{{range .Mounts}}{{.Name}}{{end}}' openaev-dev-minio` before recreating the
-> container (afterwards, `docker volume ls -f dangling=true` lists it), and remove it with `docker volume rm <name>`.
-> The test storage (`openaev-test-minio`) also keeps its data in a named volume. To empty it, remove only that volume:
-> `docker compose rm -sf openaev-test-minio && docker volume rm openaev-dev_rustfstestdata`.
+> **Coming from Silo:** the storage service is now `openaev-dev-rustfs`. It stores its data in the named volume
+> `rustfsdata` (`openaev-dev_rustfsdata`), which starts empty: the bucket is created again at startup, and files uploaded
+> before are not carried over (documents still listed in the dev database cannot be downloaded). The former container
+> `openaev-dev-minio` still holds ports 10000 and 10001: find its anonymous volume with
+> `docker inspect -f '{{range .Mounts}}{{.Name}}{{end}}' openaev-dev-minio`, remove the container with
+> `docker compose up -d --remove-orphans` (or `docker rm -f openaev-dev-minio`), then remove the volume with
+> `docker volume rm <name>` (`docker volume ls -f dangling=true` lists it).
+> The test storage (`openaev-test-rustfs`) also keeps its data in a named volume. To empty it, remove only that volume:
+> `docker compose rm -sf openaev-test-rustfs && docker volume rm openaev-dev_rustfstestdata`.
 
 ## IntelliJ Run Configurations
 

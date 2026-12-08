@@ -3,7 +3,7 @@ description: >
   Start the backing service containers shared by the test jobs (PostgreSQL,
   Elasticsearch or OpenSearch, RabbitMQ, RustFS) in the background and assert
   they came up. Image tags come from openaev-dev/docker-compose.yml. Containers
-  are named pgsql, search-engine, rabbitmq and minio. Readiness polling is left
+  are named pgsql, search-engine, rabbitmq and rustfs. Readiness polling is left
   to the caller so the containers can boot while other setup runs.
 
 inputs:
@@ -30,7 +30,7 @@ runs:
         COMPOSE_FILE=openaev-dev/docker-compose.yml
         POSTGRES_IMAGE=$(docker compose -f "$COMPOSE_FILE" config --images openaev-dev-pgsql)
         RABBITMQ_IMAGE=$(docker compose -f "$COMPOSE_FILE" config --images openaev-dev-rabbitmq)
-        MINIO_IMAGE=$(docker compose -f "$COMPOSE_FILE" config --images openaev-test-minio)
+        RUSTFS_IMAGE=$(docker compose -f "$COMPOSE_FILE" config --images openaev-test-rustfs)
 
         SEARCH_IMAGE="$SEARCH_ENGINE_IMAGE"
         if [ -z "$SEARCH_IMAGE" ]; then
@@ -44,7 +44,7 @@ runs:
         fi
 
         # Pull first to report registry failures before docker run.
-        for image in "$POSTGRES_IMAGE" "$SEARCH_IMAGE" "$RABBITMQ_IMAGE" "$MINIO_IMAGE"; do
+        for image in "$POSTGRES_IMAGE" "$SEARCH_IMAGE" "$RABBITMQ_IMAGE" "$RUSTFS_IMAGE"; do
           docker pull --quiet "$image"
         done
 
@@ -76,16 +76,16 @@ runs:
           -e RABBITMQ_DEFAULT_USER=guest \
           -e RABBITMQ_DEFAULT_PASS=guest \
           "$RABBITMQ_IMAGE"
-        docker run -d --name minio \
+        docker run -d --name rustfs \
           -p 11000:9000 \
           -e RUSTFS_ACCESS_KEY=minioadmin \
           -e RUSTFS_SECRET_KEY=minioadmin \
           -e RUSTFS_OBS_LOG_DIRECTORY= \
           -e RUSTFS_CHECK_UPDATE=false \
-          "$MINIO_IMAGE"
+          "$RUSTFS_IMAGE"
 
         echo "🔍 Verifying containers started..."
-        for name in pgsql search-engine rabbitmq minio; do
+        for name in pgsql search-engine rabbitmq rustfs; do
           if ! docker inspect --format='{{.State.Running}}' "$name" 2>/dev/null | grep -q true; then
             echo "❌ Container '$name' failed to start"
             docker logs "$name" 2>/dev/null || true
