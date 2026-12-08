@@ -10,11 +10,14 @@ import io.openaev.database.model.PrimitiveType;
 import io.openaev.database.model.ScopeRuleSnapshot;
 import io.openaev.database.model.Step;
 import io.openaev.database.model.Workflow;
+import io.openaev.service.attackpath.AttackPathDeltaService;
+import io.openaev.service.attackpath.dto.AttackPathCounters;
 import io.openaev.service.attackpath.dto.AttackPathDTO;
 import io.openaev.service.marking_definition.MarkingDefinitionService;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -44,6 +47,7 @@ import org.springframework.context.annotation.Import;
 class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
 
   @Autowired private MarkingDefinitionService markingDefinitionService;
+  @Autowired private AttackPathDeltaService deltaService;
 
   /** The three steps of GREEN, RED, GREEN: each consumes what the previous one discovered. */
   private record Hops(Step first, Step second, Step third) {}
@@ -91,6 +95,27 @@ class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
     for (String row : List.of(rows.discovery(), rows.consumer(), rows.control())) {
       assertThat(inRequestOf(redReader, () -> detailOf(row))).isNotNull();
     }
+  }
+
+  @Test
+  @DisplayName("the counters of a delta are not served from a reader with another clearance")
+  void given_redReaderPollingFirst_should_notServeItsCountersToAGreenReader() {
+    // Arrange
+    Chain chain = runTheChain();
+    inTenant(() -> record(chain));
+
+    // Act: same simulation, same version, RED polls first
+    AttackPathCounters seenByRed =
+        inRequestOf(redReader, () -> deltaService.buildDelta(simulationId, 0, Set.of(tenantId)))
+            .counters();
+    AttackPathCounters seenByGreen =
+        inRequestOf(greenReader, () -> deltaService.buildDelta(simulationId, 0, Set.of(tenantId)))
+            .counters();
+
+    // Assert
+    assertThat(seenByGreen.endpoints())
+        .as("the RED asset is counted for the RED reader only")
+        .isLessThan(seenByRed.endpoints());
   }
 
   @Test
