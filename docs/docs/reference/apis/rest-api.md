@@ -292,7 +292,7 @@ DELETE /api/assets/{assetId}/links/{linkedAssetId}/{linkType}
 
 ## Asset owners
 
-A person or a Team owns an Asset as business owner (`OWNED_BY`) or technical owner (`MANAGED_BY`); an Asset can have several owners. Part of the exploration graph preview feature like the Asset links (`404` while `EXPLORATION_GRAPH` is off); the graph draws `OWNED_BY` and `MANAGED_BY` edges from the Asset to the person or Team. Owners are Tenant data: each endpoint is available under the Tenant prefix only.
+A person or a Team owns an Asset as business owner (`OWNED_BY`) or technical owner (`MANAGED_BY`); an Asset can have several owners. The exploration graph draws `OWNED_BY` and `MANAGED_BY` edges from the Asset to the person or Team. Owners are Tenant data: each endpoint is available under the Tenant prefix only.
 
 ```http
 GET /api/tenants/{tenantId}/assets/{assetId}/owners
