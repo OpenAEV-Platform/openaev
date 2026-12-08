@@ -13,16 +13,16 @@ describe('asset owners', () => {
     {
       asset_owner_id: 'o1',
       asset_owner_role: 'MANAGED_BY' as const,
-      asset_owner_team_id: 't1',
+      asset_owner_kind: 'TEAM' as const,
+      asset_owner_target_id: 't1',
       asset_owner_name: 'Infra',
-      asset_owner_source: 'COLLECTOR' as const,
     },
     {
       asset_owner_id: 'o2',
       asset_owner_role: 'OWNED_BY' as const,
-      asset_owner_user_id: 'u1',
+      asset_owner_kind: 'USER' as const,
+      asset_owner_target_id: 'u1',
       asset_owner_name: 'Alice',
-      asset_owner_source: 'MANUAL' as const,
     },
     { asset_owner_id: 'o3' },
   ];
@@ -52,12 +52,14 @@ describe('asset owners', () => {
     expect(isOwnerCandidate(rows, 'MANAGED_BY', 'team', 't1')).toBe(false);
   });
 
-  it('labels automatic sources only', () => {
-    expect(relationSourceLabel('MANUAL')).toBeNull();
-    expect(relationSourceLabel(undefined)).toBeNull();
-    expect(relationSourceLabel('AGENT')).toBe('Agent');
-    expect(relationSourceLabel('COLLECTOR')).toBe('Collector');
-    expect(relationSourceLabel('SYNC')).toBe('Sync');
+  it.each([
+    ['MANUAL', null],
+    [undefined, null],
+    ['AGENT', 'Agent'],
+    ['COLLECTOR', 'Collector'],
+    ['SYNC', 'Sync'],
+  ])('labels the link source %s as %s', (source, label) => {
+    expect(relationSourceLabel(source)).toBe(label);
   });
 
   it('links to the person or team page', () => {

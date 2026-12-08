@@ -37,7 +37,8 @@ public class AssetLinkService {
       "SELECT s.id, s.name, s.type, t.id, t.name, t.type, l.type, l.createdAt, l.source,"
           + " l.lastSeenAt"
           + " FROM AssetLink l, Asset s, Asset t"
-          + " WHERE s.id = l.assetId AND t.id = l.linkedAssetId AND l.suppressed = false";
+          + " WHERE s.id = l.assetId AND t.id = l.linkedAssetId AND "
+          + AssetLink.VISIBLE;
 
   @PersistenceContext private EntityManager entityManager;
 
@@ -80,8 +81,8 @@ public class AssetLinkService {
 
   /**
    * Records a link an automatic source reported, at {@code seenAt}: created when absent, its last
-   * seen time refreshed when present. A manual link keeps its source; a suppressed link (a person
-   * removed it) stays suppressed and is not refreshed.
+   * seen time refreshed when present. A manual link is left untouched, its last seen time included;
+   * a suppressed link (a person removed it) stays suppressed and is not refreshed.
    *
    * @return true when the link is visible after the call
    */
@@ -103,7 +104,9 @@ public class AssetLinkService {
     if (link.isSuppressed()) {
       return false;
     }
-    link.setLastSeenAt(seenAt);
+    if (link.getSource().isAutomatic()) {
+      link.setLastSeenAt(seenAt);
+    }
     return true;
   }
 

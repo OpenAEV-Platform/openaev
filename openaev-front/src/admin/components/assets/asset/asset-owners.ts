@@ -25,7 +25,7 @@ export const assetOwnerRoleLabel = (role?: string): string => {
   return ASSET_OWNER_ROLES.find(r => r.value === role)?.label ?? role ?? '-';
 };
 
-// Where a link or an owner comes from, as the i18n key shown beside it; a manual entry shows nothing.
+// Where a link comes from, as the i18n key shown beside it; a manual entry shows nothing.
 export const relationSourceLabel = (source?: string): string | null => {
   switch (source) {
     case 'AGENT':
@@ -45,22 +45,20 @@ export type AssetOwnerRow = {
   kind: AssetOwnerKind;
   name: string;
   targetId: string;
-  source?: string;
 };
 
 export const toAssetOwnerRows = (owners: AssetOwnerOutput[]): AssetOwnerRow[] => {
   return owners
-    .filter(owner => owner.asset_owner_id && owner.asset_owner_role && (owner.asset_owner_user_id || owner.asset_owner_team_id))
+    .filter(owner => owner.asset_owner_id && owner.asset_owner_role && owner.asset_owner_target_id)
     .map((owner) => {
-      const kind: AssetOwnerKind = owner.asset_owner_team_id ? 'team' : 'person';
-      const targetId = (kind === 'team' ? owner.asset_owner_team_id : owner.asset_owner_user_id) as string;
+      const kind: AssetOwnerKind = owner.asset_owner_kind === 'TEAM' ? 'team' : 'person';
+      const targetId = owner.asset_owner_target_id as string;
       return {
         id: owner.asset_owner_id as string,
         role: owner.asset_owner_role as AssetOwnerRole,
         kind,
         name: owner.asset_owner_name ?? targetId,
         targetId,
-        source: owner.asset_owner_source,
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name));

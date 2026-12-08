@@ -12,7 +12,6 @@ import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.AssetOwner;
 import io.openaev.database.model.AssetOwnerRole;
-import io.openaev.database.model.AssetRelationSource;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Team;
 import io.openaev.database.model.Tenant;
@@ -24,22 +23,18 @@ import io.openaev.utils.fixtures.TeamFixture;
 import io.openaev.utils.fixtures.UserFixture;
 import io.openaev.utils.fixtures.composers.EndpointComposer;
 import io.openaev.utils.mockUser.WithMockUser;
-import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * The owner edges of the exploration graph: an asset owned by a person ({@code OWNED_BY}) and
- * managed by a team ({@code MANAGED_BY}) draws both edges from the asset ring, and the person and
- * team rings draw them back to the asset; a relation filter keeps only the asked role.
- */
+/** The OWNED_BY and MANAGED_BY edges of the exploration graph, from the asset and back. */
 @Transactional
 @WithMockUser(isAdmin = true)
 @TestPropertySource(properties = "openaev.enabled-dev-features=MARKING")
@@ -82,6 +77,81 @@ class GraphOwnerEdgesTest extends IntegrationTest {
     tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(tenant));
   }
 
+  @Nested
+  @DisplayName("From the asset")
+  class FromTheAsset {
+
+    @Test
+    @DisplayName("given an owning person and a managing team, should draw both edges")
+    void given_personAndTeamOwners_should_drawBothEdges() {
+      // Act
+      GraphOutput out = ring(GraphNodeType.ASSET, asset.getId(), Set.of());
+
+      // Assert
+      assertThat(nodeIds(out))
+          .contains(id(GraphNodeType.PERSON, person.getId()), id(GraphNodeType.TEAM, team.getId()));
+      assertThat(edgeTypes(out)).contains(GraphEdgeType.OWNED_BY, GraphEdgeType.MANAGED_BY);
+    }
+
+    @Test
+    @DisplayName("given a filter on OWNED_BY, should keep the person and drop the team")
+    void given_ownedByFilter_should_keepOnlyThePerson() {
+      // Act
+      GraphOutput out = ring(GraphNodeType.ASSET, asset.getId(), Set.of(GraphEdgeType.OWNED_BY));
+
+      // Assert
+      assertThat(edgeTypes(out))
+          .contains(GraphEdgeType.OWNED_BY)
+          .doesNotContain(GraphEdgeType.MANAGED_BY);
+      assertThat(nodeIds(out))
+          .contains(id(GraphNodeType.PERSON, person.getId()))
+          .doesNotContain(id(GraphNodeType.TEAM, team.getId()));
+    }
+  }
+
+  @Nested
+  @DisplayName("From the owner")
+  class FromTheOwner {
+
+    @Test
+    @DisplayName("given a person owning an asset, should draw the asset back")
+    void given_owningPerson_should_drawTheAsset() {
+      // Act
+      GraphOutput out = ring(GraphNodeType.PERSON, person.getId(), Set.of());
+
+      // Assert
+      assertThat(nodeIds(out)).contains(id(GraphNodeType.ASSET, asset.getId()));
+      assertThat(edgeTypes(out)).contains(GraphEdgeType.OWNED_BY);
+    }
+
+    @Test
+    @DisplayName("given a managing team, should draw the asset only when MANAGED_BY is asked")
+    void given_managingTeam_should_drawTheAssetForItsRoleOnly() {
+      // Act
+      GraphOutput all = ring(GraphNodeType.TEAM, team.getId(), Set.of());
+      GraphOutput ownedOnly =
+          ring(GraphNodeType.TEAM, team.getId(), Set.of(GraphEdgeType.OWNED_BY));
+      GraphOutput unrelated =
+          ring(GraphNodeType.TEAM, team.getId(), Set.of(GraphEdgeType.MEMBER_OF));
+
+      // Assert
+      assertThat(nodeIds(all)).contains(id(GraphNodeType.ASSET, asset.getId()));
+      assertThat(edgeTypes(all)).contains(GraphEdgeType.MANAGED_BY);
+      assertThat(edgeTypes(ownedOnly)).doesNotContain(GraphEdgeType.MANAGED_BY);
+      assertThat(nodeIds(ownedOnly)).doesNotContain(id(GraphNodeType.ASSET, asset.getId()));
+      assertThat(edgeTypes(unrelated))
+          .doesNotContain(GraphEdgeType.MANAGED_BY, GraphEdgeType.OWNED_BY);
+    }
+  }
+
+  @Test
+  @DisplayName("given each owner role, should map it to the edge of the same name")
+  void given_eachOwnerRole_should_mapToItsEdge() {
+    for (AssetOwnerRole role : AssetOwnerRole.values()) {
+      assertThat(GraphEdgeType.of(role).name()).isEqualTo(role.name());
+    }
+  }
+
   private AssetOwner owner(String userId, String teamId, AssetOwnerRole role) {
     AssetOwner owner = new AssetOwner();
     owner.setId(UUID.randomUUID().toString());
@@ -89,8 +159,6 @@ class GraphOwnerEdgesTest extends IntegrationTest {
     owner.setUserId(userId);
     owner.setTeamId(teamId);
     owner.setRole(role);
-    owner.setSource(AssetRelationSource.MANUAL);
-    owner.setCreatedAt(Instant.now());
     return owner;
   }
 
@@ -108,52 +176,5 @@ class GraphOwnerEdgesTest extends IntegrationTest {
 
   private static List<GraphEdgeType> edgeTypes(GraphOutput out) {
     return out.edges().stream().map(GraphEdgeOutput::edgeType).toList();
-  }
-
-  @Test
-  @DisplayName("an asset expands to the person owning it and the team managing it")
-  void assetRingDrawsBothOwners() {
-    GraphOutput out = ring(GraphNodeType.ASSET, asset.getId(), Set.of());
-
-    assertThat(nodeIds(out))
-        .contains(id(GraphNodeType.PERSON, person.getId()), id(GraphNodeType.TEAM, team.getId()));
-    assertThat(edgeTypes(out)).contains(GraphEdgeType.OWNED_BY, GraphEdgeType.MANAGED_BY);
-  }
-
-  @Test
-  @DisplayName("an asset ring narrowed to OWNED_BY keeps the person and drops the team")
-  void assetRingNarrowedToOneRole() {
-    GraphOutput out = ring(GraphNodeType.ASSET, asset.getId(), Set.of(GraphEdgeType.OWNED_BY));
-
-    assertThat(edgeTypes(out))
-        .contains(GraphEdgeType.OWNED_BY)
-        .doesNotContain(GraphEdgeType.MANAGED_BY);
-    assertThat(nodeIds(out))
-        .contains(id(GraphNodeType.PERSON, person.getId()))
-        .doesNotContain(id(GraphNodeType.TEAM, team.getId()));
-  }
-
-  @Test
-  @DisplayName("a person expands back to the asset it owns")
-  void personRingDrawsOwnedAsset() {
-    GraphOutput out = ring(GraphNodeType.PERSON, person.getId(), Set.of());
-
-    assertThat(nodeIds(out)).contains(id(GraphNodeType.ASSET, asset.getId()));
-    assertThat(edgeTypes(out)).contains(GraphEdgeType.OWNED_BY);
-  }
-
-  @Test
-  @DisplayName("a team expands back to the asset it manages, and not when only OWNED_BY is asked")
-  void teamRingDrawsManagedAsset() {
-    GraphOutput all = ring(GraphNodeType.TEAM, team.getId(), Set.of());
-    GraphOutput ownedOnly = ring(GraphNodeType.TEAM, team.getId(), Set.of(GraphEdgeType.OWNED_BY));
-    GraphOutput unrelated = ring(GraphNodeType.TEAM, team.getId(), Set.of(GraphEdgeType.MEMBER_OF));
-
-    assertThat(nodeIds(all)).contains(id(GraphNodeType.ASSET, asset.getId()));
-    assertThat(edgeTypes(all)).contains(GraphEdgeType.MANAGED_BY);
-    assertThat(edgeTypes(ownedOnly)).doesNotContain(GraphEdgeType.MANAGED_BY);
-    assertThat(nodeIds(ownedOnly)).doesNotContain(id(GraphNodeType.ASSET, asset.getId()));
-    assertThat(edgeTypes(unrelated))
-        .doesNotContain(GraphEdgeType.MANAGED_BY, GraphEdgeType.OWNED_BY);
   }
 }

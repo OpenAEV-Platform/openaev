@@ -1072,23 +1072,17 @@ export interface AssetOutput {
 
 export interface AssetOwnerInput {
   asset_owner_role: "OWNED_BY" | "MANAGED_BY";
-  asset_owner_source?: "MANUAL" | "COLLECTOR" | "SYNC" | "AGENT";
   asset_owner_team_id?: string;
   asset_owner_user_id?: string;
 }
 
 export interface AssetOwnerOutput {
   asset_id?: string;
-  asset_name?: string;
-  /** @format date-time */
-  asset_owner_created_at?: string;
   asset_owner_id?: string;
-  asset_owner_kind?: string;
+  asset_owner_kind?: "USER" | "TEAM";
   asset_owner_name?: string;
   asset_owner_role?: "OWNED_BY" | "MANAGED_BY";
-  asset_owner_source?: "MANUAL" | "COLLECTOR" | "SYNC" | "AGENT";
-  asset_owner_team_id?: string;
-  asset_owner_user_id?: string;
+  asset_owner_target_id?: string;
 }
 
 /** Frozen asset composing a launched simulation's scope rule (display only). */

@@ -8,6 +8,8 @@ import io.openaev.api.graph.dto.GraphOutput;
 import io.openaev.api.graph.dto.GraphResult;
 import io.openaev.database.model.Asset;
 import io.openaev.database.model.AssetGroup;
+import io.openaev.database.model.AssetLink;
+import io.openaev.database.model.AssetOwnerRole;
 import io.openaev.expectation.ExpectationType;
 import io.openaev.service.AssetGroupService;
 import jakarta.persistence.EntityManager;
@@ -795,24 +797,13 @@ public class GraphExplorationService {
             slice.edge(GraphEdgeType.IN_TEAM, here, t, null);
           });
     }
-    ownedAssets(slice, tenantIds, id, here, want, cap, ASSETS_OWNED_BY_USER);
+    ownedAssets(slice, tenantIds, id, here, want, cap);
     return focus;
   }
 
-  private static final String ASSETS_OWNED_BY_USER =
-      "SELECT a.id, a.name, a.type, o.role FROM AssetOwner o, Asset a"
-          + " WHERE o.userId = :id AND a.id = o.assetId AND a.tenant.id IN :tenantIds"
-          + " ORDER BY a.name";
-
-  private static final String ASSETS_OWNED_BY_TEAM =
-      "SELECT a.id, a.name, a.type, o.role FROM AssetOwner o, Asset a"
-          + " WHERE o.teamId = :id AND a.id = o.assetId AND a.tenant.id IN :tenantIds"
-          + " ORDER BY a.name";
-
   /**
    * The assets a person or a team owns or manages ({@code assets_owners}), drawn from the asset to
-   * the owner as on the asset side. {@code query} is {@link #ASSETS_OWNED_BY_USER} or {@link
-   * #ASSETS_OWNED_BY_TEAM}: a constant, never built from input.
+   * the owner as on the asset side. Person and team ids are UUIDs, so one id matches one column.
    */
   private void ownedAssets(
       Slice slice,
@@ -820,19 +811,20 @@ public class GraphExplorationService {
       String ownerId,
       String here,
       Predicate<GraphEdgeType> want,
-      int cap,
-      String query) {
+      int cap) {
     if (!want.test(GraphEdgeType.OWNED_BY) && !want.test(GraphEdgeType.MANAGED_BY)) {
       return;
     }
     rows(
         slice,
-        query,
+        "SELECT a.id, a.name, a.type, o.role FROM AssetOwner o, Asset a"
+            + " WHERE (o.userId = :id OR o.teamId = :id) AND a.id = o.assetId"
+            + " AND a.tenant.id IN :tenantIds ORDER BY a.name",
         tenantIds,
         ownerId,
         cap,
         r -> {
-          GraphEdgeType type = GraphEdgeType.valueOf(r[3].toString());
+          GraphEdgeType type = GraphEdgeType.of((AssetOwnerRole) r[3]);
           if (want.test(type)) {
             String a = slice.node(GraphNodeType.ASSET, (String) r[0], (String) r[1], (String) r[2]);
             slice.edge(type, a, here, null);
@@ -940,7 +932,7 @@ public class GraphExplorationService {
             slice.edge(GraphEdgeType.TEAM_OF, here, o, null);
           });
     }
-    ownedAssets(slice, tenantIds, id, here, want, cap, ASSETS_OWNED_BY_TEAM);
+    ownedAssets(slice, tenantIds, id, here, want, cap);
     return focus;
   }
 
@@ -1122,7 +1114,9 @@ public class GraphExplorationService {
             + " FROM AssetLink l, Asset b"
             + " WHERE ((l.assetId = :id AND b.id = l.linkedAssetId)"
             + " OR (l.linkedAssetId = :id AND b.id = l.assetId))"
-            + " AND l.suppressed = false AND b.tenant.id IN :tenantIds ORDER BY b.name",
+            + " AND "
+            + AssetLink.VISIBLE
+            + " AND b.tenant.id IN :tenantIds ORDER BY b.name",
         tenantIds,
         assetId,
         cap,
@@ -1145,36 +1139,30 @@ public class GraphExplorationService {
       String here,
       Predicate<GraphEdgeType> want,
       int cap) {
+    // One row per owner: a person (u) or a team of the asset's tenant (t), people first.
     rows(
         slice,
-        "SELECT u.id, u.firstname, u.lastname, u.email, o.role FROM AssetOwner o, Asset a, User u"
-            + " WHERE a.id = :id AND o.assetId = a.id AND u.id = o.userId"
-            + " AND a.tenant.id IN :tenantIds ORDER BY u.lastname, u.firstname",
+        "SELECT u.id, u.firstname, u.lastname, u.email, t.id, t.name, o.role"
+            + " FROM AssetOwner o JOIN Asset a ON a.id = o.assetId"
+            + " LEFT JOIN User u ON u.id = o.userId LEFT JOIN Team t ON t.id = o.teamId"
+            + " WHERE a.id = :id AND a.tenant.id IN :tenantIds"
+            + " AND (u.id IS NOT NULL OR t.tenant.id = a.tenant.id)"
+            + " ORDER BY CASE WHEN u.id IS NULL THEN 1 ELSE 0 END, u.lastname, u.firstname, t.name",
         tenantIds,
         assetId,
         cap,
         r -> {
-          GraphEdgeType type = GraphEdgeType.valueOf(r[4].toString());
+          GraphEdgeType type = GraphEdgeType.of((AssetOwnerRole) r[6]);
           if (want.test(type)) {
-            String p =
-                slice.node(
-                    GraphNodeType.PERSON, (String) r[0], personLabel(r[0], r[1], r[2], r[3]), null);
-            slice.edge(type, here, p, null);
-          }
-        });
-    rows(
-        slice,
-        "SELECT t.id, t.name, o.role FROM AssetOwner o, Asset a, Team t"
-            + " WHERE a.id = :id AND o.assetId = a.id AND t.id = o.teamId"
-            + " AND t.tenant.id = a.tenant.id AND a.tenant.id IN :tenantIds ORDER BY t.name",
-        tenantIds,
-        assetId,
-        cap,
-        r -> {
-          GraphEdgeType type = GraphEdgeType.valueOf(r[2].toString());
-          if (want.test(type)) {
-            String t = slice.node(GraphNodeType.TEAM, (String) r[0], (String) r[1], null);
-            slice.edge(type, here, t, null);
+            String owner =
+                r[0] != null
+                    ? slice.node(
+                        GraphNodeType.PERSON,
+                        (String) r[0],
+                        personLabel(r[0], r[1], r[2], r[3]),
+                        null)
+                    : slice.node(GraphNodeType.TEAM, (String) r[4], (String) r[5], null);
+            slice.edge(type, here, owner, null);
           }
         });
   }

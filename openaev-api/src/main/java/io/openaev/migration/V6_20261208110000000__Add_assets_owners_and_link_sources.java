@@ -5,15 +5,7 @@ import org.flywaydb.core.api.migration.BaseJavaMigration;
 import org.flywaydb.core.api.migration.Context;
 import org.springframework.stereotype.Component;
 
-/**
- * Asset ownership: an asset owned (business owner) or managed (technical owner) by a person or a
- * team, and the source of every asset link, so a link an agent reported can be refreshed and a
- * manual removal of it kept.
- *
- * <p>{@code assets_owners} is a join table like {@code assets_links}: no tenant column, the asset
- * carries it and {@code AssetOwnerService}, the only writer, refuses an owner outside the asset's
- * tenant. Deleting the asset, the person or the team deletes the owner row.
- */
+/** Asset owners (a person or a team per row) and the source of every asset link. */
 @Component
 public class V6_20261208110000000__Add_assets_owners_and_link_sources extends BaseJavaMigration {
 
@@ -28,8 +20,8 @@ public class V6_20261208110000000__Add_assets_owners_and_link_sources extends Ba
             asset_owner_user_id VARCHAR(255) REFERENCES users (user_id) ON DELETE CASCADE,
             asset_owner_team_id VARCHAR(255) REFERENCES teams (team_id) ON DELETE CASCADE,
             asset_owner_role VARCHAR(255) NOT NULL,
-            asset_owner_source VARCHAR(255) NOT NULL DEFAULT 'MANUAL',
             asset_owner_created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            asset_owner_updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
             CONSTRAINT assets_owners_one_owner CHECK (
               (asset_owner_user_id IS NULL) <> (asset_owner_team_id IS NULL))
           );
@@ -42,6 +34,8 @@ public class V6_20261208110000000__Add_assets_owners_and_link_sources extends Ba
           "CREATE UNIQUE INDEX IF NOT EXISTS uq_assets_owners_team"
               + " ON assets_owners (asset_id, asset_owner_team_id, asset_owner_role)"
               + " WHERE asset_owner_team_id IS NOT NULL;");
+      statement.execute(
+          "CREATE INDEX IF NOT EXISTS idx_assets_owners_asset ON assets_owners (asset_id);");
       statement.execute(
           "CREATE INDEX IF NOT EXISTS idx_assets_owners_user ON assets_owners (asset_owner_user_id);");
       statement.execute(

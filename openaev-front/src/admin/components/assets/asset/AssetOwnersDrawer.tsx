@@ -39,7 +39,6 @@ import {
   assetOwnerRoleLabel,
   type AssetOwnerRow,
   isOwnerCandidate,
-  relationSourceLabel,
 } from './asset-owners';
 
 interface Props {
@@ -223,14 +222,13 @@ const AssetOwnersDrawer: FunctionComponent<Props> = ({ open, onClose, assetId, a
               }}
             >
               {rows.map((row) => {
-                const source = relationSourceLabel(row.source);
                 return (
                   <li
                     key={row.id}
                     data-testid="asset-owner-drawer-row"
                     style={{
                       display: 'grid',
-                      gridTemplateColumns: 'auto auto minmax(0, 1fr) auto auto',
+                      gridTemplateColumns: 'auto auto minmax(0, 1fr) auto',
                       gap: 8,
                       alignItems: 'center',
                       paddingTop: 4,
@@ -243,7 +241,6 @@ const AssetOwnersDrawer: FunctionComponent<Props> = ({ open, onClose, assetId, a
                       : <PersonOutlined fontSize="small" aria-label={t('Person')} />}
                     <Chip label={t(assetOwnerRoleLabel(row.role))} />
                     <Text variant="content-base" className="truncate">{row.name}</Text>
-                    {source ? <Chip label={t(source)} /> : <span />}
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <span className="inline-flex">

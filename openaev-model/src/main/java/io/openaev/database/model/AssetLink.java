@@ -21,6 +21,12 @@ import lombok.Data;
 @Table(name = "assets_links")
 public class AssetLink {
 
+  /**
+   * JPQL condition keeping the links a person did not remove, on the alias {@code l}. Not an entity
+   * filter: the agent report must still find a suppressed link to keep it suppressed.
+   */
+  public static final String VISIBLE = "l.suppressed = false";
+
   @Id
   @Column(name = "asset_id")
   private String assetId;

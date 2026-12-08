@@ -4,29 +4,17 @@ import io.openaev.database.model.Agent;
 import io.openaev.database.model.AssetCategory;
 import io.openaev.database.model.AssetLinkType;
 import io.openaev.database.model.AssetRelationSource;
-import io.openaev.database.model.Endpoint;
-import jakarta.persistence.EntityManager;
-import jakarta.persistence.PersistenceContext;
+import io.openaev.database.repository.AssetRepository;
 import java.time.Instant;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 
-/**
- * Automatic {@code LOGGED_ON} links from what OpenAEV agents report.
- *
- * <p>An agent reports, at each registration, the OS account it runs as ({@code executed_by_user}):
- * that is the only session data agents send today. When exactly one IDENTITY asset of the
- * endpoint's tenant carries that account name, the link identity -> endpoint is created or its last
- * seen time refreshed, with source {@link AssetRelationSource#AGENT}. The built-in system accounts
- * ({@code root}, {@code nt authority\system}) are never linked, and a name matching several
- * identities is left alone rather than guessed. A link a person removed stays removed ({@link
- * AssetLinkService#reportLink}).
- */
+/** Automatic LOGGED_ON links from the OS account an agent reports at registration. */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -41,34 +29,27 @@ public class AgentSessionLinkService {
           "network service");
 
   private final AssetLinkService assetLinkService;
-
-  @PersistenceContext private EntityManager entityManager;
+  private final AssetRepository assetRepository;
 
   /**
    * Records that {@code account} has a session on {@code endpoint} at {@code seenAt}.
    *
    * @return the id of the identity asset linked, or null when nothing was linked
    */
-  public String recordSession(Endpoint endpoint, String account, Instant seenAt) {
-    if (endpoint == null || endpoint.getTenant() == null) {
+  public String recordSession(
+      String tenantId, String endpointId, String account, Instant seenAt) {
+    if (tenantId == null || endpointId == null) {
       return null;
     }
-    Set<String> names = accountNames(account);
-    if (names.isEmpty()) {
+    AccountName name = AccountName.parse(account);
+    if (name == null) {
       return null;
     }
-    List<String> identities =
-        entityManager
-            .createQuery(
-                "SELECT a.id FROM Asset a WHERE a.category = :category"
-                    + " AND a.tenant.id = :tenantId AND LOWER(a.name) IN :names AND a.id <> :endpoint",
-                String.class)
-            .setParameter("category", AssetCategory.IDENTITY)
-            .setParameter("tenantId", endpoint.getTenant().getId())
-            .setParameter("names", names)
-            .setParameter("endpoint", endpoint.getId())
-            .setMaxResults(2)
-            .getResultList();
+    // The full name first; the bare user only matches an identity named without a domain.
+    List<String> identities = identitiesNamed(tenantId, endpointId, name.full());
+    if (identities.isEmpty() && !name.user().equals(name.full())) {
+      identities = identitiesNamed(tenantId, endpointId, name.user());
+    }
     if (identities.size() != 1) {
       if (identities.size() > 1) {
         log.debug("Account {} matches several identity assets, no session link", account);
@@ -79,37 +60,49 @@ public class AgentSessionLinkService {
     boolean visible =
         assetLinkService.reportLink(
             identityId,
-            endpoint.getId(),
+            endpointId,
             AssetLinkType.LOGGED_ON,
             AssetRelationSource.AGENT,
             seenAt == null ? Instant.now() : seenAt);
     return visible ? identityId : null;
   }
 
+  // Two rows at most: a name matching several identities is left alone rather than guessed.
+  private List<String> identitiesNamed(String tenantId, String endpointId, String name) {
+    return assetRepository.findIdsByCategoryAndLowerName(
+        AssetCategory.IDENTITY,
+        tenantId,
+        endpointId,
+        name,
+        PageRequest.of(0, 2));
+  }
+
   /**
-   * The names an identity asset may carry for an OS account, lower case: the account as reported
-   * and, for {@code DOMAIN\\user} or {@code user@domain}, the bare user. Empty for a system
-   * account.
+   * An OS account in lower case: {@code full} as reported ({@code corp\jdoe}, {@code
+   * jdoe@corp.io}, {@code admin}) and {@code user} without its domain. The full name is matched
+   * against every identity; the bare user only against an identity whose name carries no domain.
    */
-  static Set<String> accountNames(String account) {
-    if (account == null || account.isBlank()) {
-      return Set.of();
+  record AccountName(String full, String user) {
+
+    /** The account, or null for a blank or system account. */
+    static AccountName parse(String account) {
+      if (account == null || account.isBlank()) {
+        return null;
+      }
+      String full = account.trim().toLowerCase(Locale.ROOT);
+      String user = full;
+      int slash = full.lastIndexOf('\\');
+      if (slash >= 0 && slash < full.length() - 1) {
+        user = full.substring(slash + 1);
+      }
+      int at = user.indexOf('@');
+      if (at > 0) {
+        user = user.substring(0, at);
+      }
+      if (SYSTEM_ACCOUNTS.contains(full) || SYSTEM_ACCOUNTS.contains(user)) {
+        return null;
+      }
+      return new AccountName(full, user);
     }
-    String full = account.trim().toLowerCase(Locale.ROOT);
-    Set<String> names = new LinkedHashSet<>();
-    names.add(full);
-    int slash = full.lastIndexOf('\\');
-    if (slash >= 0 && slash < full.length() - 1) {
-      names.add(full.substring(slash + 1));
-    }
-    int at = full.indexOf('@');
-    if (at > 0) {
-      names.add(full.substring(0, at));
-    }
-    names.removeIf(SYSTEM_ACCOUNTS::contains);
-    if (SYSTEM_ACCOUNTS.contains(full)) {
-      return Set.of();
-    }
-    return names;
   }
 }

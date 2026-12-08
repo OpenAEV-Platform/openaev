@@ -4,6 +4,7 @@ import io.openaev.api.graph.dto.GraphEdgeType;
 import io.openaev.api.graph.dto.GraphNodeOutput;
 import io.openaev.api.graph.dto.GraphNodeType;
 import io.openaev.api.graph.dto.GraphOutput;
+import io.openaev.database.model.AssetLink;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.util.ArrayList;
@@ -62,7 +63,8 @@ public class GraphRelationCounter {
                 GraphEdgeType.LINKED_TO,
                 GraphNodeType.ASSET,
                 "SELECT l.assetId, COUNT(DISTINCT b.id) FROM AssetLink l, Asset b"
-                    + " WHERE l.assetId IN :ids AND b.id = l.linkedAssetId AND l.suppressed = false"
+                    + " WHERE l.assetId IN :ids AND b.id = l.linkedAssetId AND "
+                    + AssetLink.VISIBLE
                     + " AND b.tenant.id"
                     + T
                     + " GROUP BY l.assetId"),
@@ -70,7 +72,8 @@ public class GraphRelationCounter {
                 GraphEdgeType.LINKED_TO,
                 GraphNodeType.ASSET,
                 "SELECT l.linkedAssetId, COUNT(DISTINCT b.id) FROM AssetLink l, Asset b"
-                    + " WHERE l.linkedAssetId IN :ids AND b.id = l.assetId AND l.suppressed = false"
+                    + " WHERE l.linkedAssetId IN :ids AND b.id = l.assetId AND "
+                    + AssetLink.VISIBLE
                     + " AND b.tenant.id"
                     + T
                     + " GROUP BY l.linkedAssetId"),

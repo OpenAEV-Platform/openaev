@@ -1,6 +1,8 @@
 package io.openaev.api.asset;
 
 import static io.openaev.api.asset.AssetOptionsApi.TENANT_ASSET_URI;
+import static io.openaev.api.asset.AssetOwnerApi.TEAM_OWNED_URI;
+import static io.openaev.api.asset.AssetOwnerApi.USER_OWNED_URI;
 import static io.openaev.database.model.Tenant.DEFAULT_TENANT_UUID;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -15,16 +17,18 @@ import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.api.asset.dto.AssetOwnerInput;
 import io.openaev.database.model.AssetOwnerRole;
-import io.openaev.database.model.AssetRelationSource;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Team;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.TenantRepository;
+import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.EndpointFixture;
 import io.openaev.utils.fixtures.TeamFixture;
 import io.openaev.utils.fixtures.UserFixture;
 import io.openaev.utils.fixtures.composers.EndpointComposer;
 import io.openaev.utils.mockUser.WithMockUser;
+import io.openaev.utils.pagination.SearchPaginationInput;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.util.UUID;
@@ -54,6 +58,7 @@ class AssetOwnerApiTest extends IntegrationTest {
   @Autowired private DataSource dataSource;
   @Autowired private EndpointComposer endpointComposer;
   @Autowired private TenantRepository tenantRepository;
+  @Autowired private TenantIsolationTestHelper tenantHelper;
   @PersistenceContext private EntityManager entityManager;
 
   private JdbcTemplate jdbc;
@@ -79,53 +84,45 @@ class AssetOwnerApiTest extends IntegrationTest {
   }
 
   @Test
-  @DisplayName("given a person and a team, should store both owners once and list them")
+  @DisplayName("given a person and a team, should create both owners once and list them")
   void given_personAndTeam_should_storeAndListOwners() throws Exception {
     // Act
-    addOwner(new AssetOwnerInput(person.getId(), null, AssetOwnerRole.OWNED_BY, null))
-        .andExpect(status().isOk())
+    addOwner(new AssetOwnerInput(person.getId(), null, AssetOwnerRole.OWNED_BY))
+        .andExpect(status().isCreated())
         .andExpect(jsonPath("$.asset_owner_kind").value("USER"))
+        .andExpect(jsonPath("$.asset_owner_target_id").value(person.getId()))
         .andExpect(jsonPath("$.asset_owner_name").value("Ada Owner"))
-        .andExpect(jsonPath("$.asset_owner_role").value("OWNED_BY"))
-        .andExpect(jsonPath("$.asset_owner_source").value("MANUAL"));
-    addOwner(new AssetOwnerInput(person.getId(), null, AssetOwnerRole.OWNED_BY, null))
+        .andExpect(jsonPath("$.asset_owner_role").value("OWNED_BY"));
+    addOwner(new AssetOwnerInput(person.getId(), null, AssetOwnerRole.OWNED_BY))
         .andExpect(status().isOk());
-    addOwner(
-            new AssetOwnerInput(
-                null, team.getId(), AssetOwnerRole.MANAGED_BY, AssetRelationSource.SYNC))
-        .andExpect(status().isOk())
+    addOwner(new AssetOwnerInput(null, team.getId(), AssetOwnerRole.MANAGED_BY))
+        .andExpect(status().isCreated())
         .andExpect(jsonPath("$.asset_owner_kind").value("TEAM"))
-        .andExpect(jsonPath("$.asset_owner_source").value("SYNC"));
+        .andExpect(jsonPath("$.asset_owner_target_id").value(team.getId()));
 
     // Assert
     assertThat(storedOwners()).isEqualTo(2);
     mvc.perform(get(OWNERS_URI, server.getId()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.length()").value(2))
-        .andExpect(jsonPath("$[0].asset_owner_user_id").value(person.getId()))
-        .andExpect(jsonPath("$[1].asset_owner_team_id").value(team.getId()));
-    mvc.perform(
-            get(
-                "/api/tenants/{tenantId}/users/{userId}/owned-assets",
-                DEFAULT_TENANT_UUID,
-                person.getId()))
+        .andExpect(jsonPath("$[0].asset_owner_target_id").value(person.getId()))
+        .andExpect(jsonPath("$[1].asset_owner_target_id").value(team.getId()));
+    searchOwned(USER_OWNED_URI, person.getId())
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$[0].asset_id").value(server.getId()));
-    mvc.perform(
-            get(
-                "/api/tenants/{tenantId}/teams/{teamId}/owned-assets",
-                DEFAULT_TENANT_UUID,
-                team.getId()))
+        .andExpect(jsonPath("$.totalElements").value(1))
+        .andExpect(jsonPath("$.content[0].asset_id").value(server.getId()));
+    searchOwned(TEAM_OWNED_URI, team.getId())
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$[0].asset_owner_role").value("MANAGED_BY"));
+        .andExpect(jsonPath("$.content[0].asset_owner_role").value("MANAGED_BY"));
   }
 
   @Test
   @DisplayName("given neither or both of a person and a team, should refuse with 400")
   void given_notExactlyOneOwner_should_refuse() throws Exception {
-    addOwner(new AssetOwnerInput(null, null, AssetOwnerRole.OWNED_BY, null))
+    // Act and assert
+    addOwner(new AssetOwnerInput(null, null, AssetOwnerRole.OWNED_BY))
         .andExpect(status().isBadRequest());
-    addOwner(new AssetOwnerInput(person.getId(), team.getId(), AssetOwnerRole.OWNED_BY, null))
+    addOwner(new AssetOwnerInput(person.getId(), team.getId(), AssetOwnerRole.OWNED_BY))
         .andExpect(status().isBadRequest());
     assertThat(storedOwners()).isZero();
   }
@@ -139,27 +136,42 @@ class AssetOwnerApiTest extends IntegrationTest {
     entityManager.flush();
 
     // Act and assert
-    addOwner(new AssetOwnerInput(outsider.getId(), null, AssetOwnerRole.OWNED_BY, null))
+    addOwner(new AssetOwnerInput(outsider.getId(), null, AssetOwnerRole.OWNED_BY))
         .andExpect(status().isBadRequest());
+    assertThat(storedOwners()).isZero();
+  }
+
+  @Test
+  @DisplayName("given a team of another tenant, should refuse it and store nothing")
+  void given_teamOfAnotherTenant_should_refuse() throws Exception {
+    // Arrange
+    Tenant other = tenantHelper.createTenant("asset-owner-other");
+    Team foreign = TeamFixture.createTeamWithName(null);
+    foreign.setTenant(other);
+    entityManager.persist(foreign);
+    entityManager.flush();
+
+    // Act and assert
+    addOwner(new AssetOwnerInput(null, foreign.getId(), AssetOwnerRole.MANAGED_BY))
+        .andExpect(status().is4xxClientError());
     assertThat(storedOwners()).isZero();
   }
 
   @Test
   @DisplayName("given an unknown team or asset, should answer not found")
   void given_unknownTeamOrAsset_should_answerNotFound() throws Exception {
-    addOwner(
-            new AssetOwnerInput(
-                null, UUID.randomUUID().toString(), AssetOwnerRole.MANAGED_BY, null))
+    // Act and assert
+    addOwner(new AssetOwnerInput(null, UUID.randomUUID().toString(), AssetOwnerRole.MANAGED_BY))
         .andExpect(status().isNotFound());
     mvc.perform(get(OWNERS_URI, UUID.randomUUID().toString())).andExpect(status().isNotFound());
   }
 
   @Test
-  @DisplayName("given a stored owner, should remove it, then answer not found on a second delete")
+  @DisplayName("given a stored owner, should remove it with 204, then answer not found")
   void given_storedOwner_should_deleteIt() throws Exception {
     // Arrange
     String body =
-        addOwner(new AssetOwnerInput(person.getId(), null, AssetOwnerRole.OWNED_BY, null))
+        addOwner(new AssetOwnerInput(person.getId(), null, AssetOwnerRole.OWNED_BY))
             .andReturn()
             .getResponse()
             .getContentAsString();
@@ -167,7 +179,7 @@ class AssetOwnerApiTest extends IntegrationTest {
 
     // Act and assert
     mvc.perform(delete(OWNERS_URI + "/{ownerId}", server.getId(), ownerId).with(csrf()))
-        .andExpect(status().isOk());
+        .andExpect(status().isNoContent());
     assertThat(storedOwners()).isZero();
     mvc.perform(delete(OWNERS_URI + "/{ownerId}", server.getId(), ownerId).with(csrf()))
         .andExpect(status().isNotFound());
@@ -177,8 +189,8 @@ class AssetOwnerApiTest extends IntegrationTest {
   @DisplayName("given an owning team, deleting the team should delete the owner row")
   void given_owningTeam_should_cascadeOnTeamDeletion() throws Exception {
     // Arrange
-    addOwner(new AssetOwnerInput(null, team.getId(), AssetOwnerRole.MANAGED_BY, null))
-        .andExpect(status().isOk());
+    addOwner(new AssetOwnerInput(null, team.getId(), AssetOwnerRole.MANAGED_BY))
+        .andExpect(status().isCreated());
     assertThat(storedOwners()).isEqualTo(1);
 
     // Act
@@ -194,6 +206,16 @@ class AssetOwnerApiTest extends IntegrationTest {
             .with(csrf())
             .contentType(MediaType.APPLICATION_JSON)
             .content(asJsonString(input)));
+  }
+
+  private ResultActions searchOwned(String uri, String ownerId) throws Exception {
+    SearchPaginationInput page = new SearchPaginationInput();
+    page.setSize(1);
+    return mvc.perform(
+        post(uri, DEFAULT_TENANT_UUID, ownerId)
+            .with(csrf())
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(asJsonString(page)));
   }
 
   private int storedOwners() {
