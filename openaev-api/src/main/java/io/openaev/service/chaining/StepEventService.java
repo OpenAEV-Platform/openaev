@@ -183,16 +183,10 @@ public class StepEventService implements StepEventHandler, ExternalUpdateEventHa
     evaluate(workflowRun, tenantId, cause, false);
   }
 
-  /**
-   * Evaluates the run of a READY step ended after the queue refused its event. It is published from
-   * an after-commit callback, where the committed transaction is still bound: the evaluation opens
-   * a new one.
-   *
-   * @param event the ended step
-   */
+  /** Runs in an after-commit callback, so the evaluation opens a new transaction. */
   @EventListener
   public void onReadyStepEnded(ReadyStepEndedEvent event) {
-    evaluate(event.workflowRun(), event.tenantId(), event.stepId(), true);
+    evaluate(event.workflowRun(), event.tenantId(), String.join(",", event.stepIds()), true);
   }
 
   private void evaluate(

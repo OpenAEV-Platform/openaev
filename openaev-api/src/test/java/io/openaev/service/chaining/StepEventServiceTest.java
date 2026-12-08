@@ -1010,7 +1010,7 @@ class StepEventServiceTest {
 
       // Act
       stepEventService.onReadyStepEnded(
-          new ReadyStepEndedEvent(workflowRun, tenantId, UUID.randomUUID().toString()));
+          new ReadyStepEndedEvent(workflowRun, tenantId, List.of(UUID.randomUUID().toString())));
 
       // Assert
       verify(tenantTx).executeNew(eq(TxCtx.forTenant(tenantId)), any(Runnable.class));
@@ -1028,7 +1028,7 @@ class StepEventServiceTest {
           .executeNew(any(TxCtx.class), any(Runnable.class));
       ReadyStepEndedEvent event =
           new ReadyStepEndedEvent(
-              workflowRun, UUID.randomUUID().toString(), UUID.randomUUID().toString());
+              workflowRun, UUID.randomUUID().toString(), List.of(UUID.randomUUID().toString()));
 
       // Act
       assertDoesNotThrow(() -> stepEventService.onReadyStepEnded(event));
@@ -1043,7 +1043,7 @@ class StepEventServiceTest {
     void given_noRun_should_evaluateNothing() {
       // Act
       stepEventService.onReadyStepEnded(
-          new ReadyStepEndedEvent(null, UUID.randomUUID().toString(), "step"));
+          new ReadyStepEndedEvent(null, UUID.randomUUID().toString(), List.of("step")));
 
       // Assert
       verifyNoInteractions(tenantTx);

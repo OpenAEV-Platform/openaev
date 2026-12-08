@@ -872,9 +872,40 @@ class StepServiceTest {
       assertEquals(StepStatus.END, stepReady.getStatus());
       verify(stepRepository).save(stepReady);
       verify(eventPublisher)
-          .publishEvent(new ReadyStepEndedEvent(workflowRun, tenantId, stepReady.getId()));
+          .publishEvent(new ReadyStepEndedEvent(workflowRun, tenantId, List.of(stepReady.getId())));
       verify(queueChainingService).publishReadyEvent(otherEvent);
       assertEquals(StepStatus.READY, otherReady.getStatus());
+    }
+
+    @Test
+    @DisplayName("given several refused steps of one run should evaluate the run once")
+    void given_severalRefusedStepsOfOneRun_should_evaluateRunOnce() throws Exception {
+      // Arrange
+      Step stepReady1 = readyStep();
+      Step stepReady2 = readyStep();
+      String tenantId = UUID.randomUUID().toString();
+      StepEvent event1 = readyEventOf(stepReady1, workflowRun, tenantId);
+      StepEvent event2 = readyEventOf(stepReady2, workflowRun, tenantId);
+      doThrow(new IOException("broker down")).when(queueChainingService).publishReadyEvent(event1);
+      doThrow(new IOException("broker down")).when(queueChainingService).publishReadyEvent(event2);
+      when(stepRepository.findForUpdateById(stepReady1.getId()))
+          .thenReturn(Optional.of(stepReady1));
+      when(stepRepository.findForUpdateById(stepReady2.getId()))
+          .thenReturn(Optional.of(stepReady2));
+      runNewTransactionsInline();
+
+      // Act
+      stepService.enqueueReadySteps(List.of(stepReady1, stepReady2), workflowRun);
+      commit();
+
+      // Assert: both steps ended, one evaluation event for the run
+      assertEquals(StepStatus.END, stepReady1.getStatus());
+      assertEquals(StepStatus.END, stepReady2.getStatus());
+      verify(eventPublisher, times(1))
+          .publishEvent(
+              new ReadyStepEndedEvent(
+                  workflowRun, tenantId, List.of(stepReady1.getId(), stepReady2.getId())));
+      verifyNoMoreInteractions(eventPublisher);
     }
 
     @Test

@@ -613,61 +613,69 @@ public class StepService {
         new TransactionSynchronization() {
           @Override
           public void afterCommit() {
-            events.forEach(StepService.this::publishOrEndStep);
+            publishOrEndSteps(events, workflowRun);
           }
         });
   }
 
-  /** Publishes a ready event, or moves its step to END when the queue refuses it. */
-  private void publishOrEndStep(StepEvent event) {
+  /** Publishes the ready events, then has the run evaluated once if the queue refused any. */
+  private void publishOrEndSteps(List<StepEvent> events, Workflow workflowRun) {
+    List<String> endedStepIds = new ArrayList<>();
+    String tenantId = null;
+    for (StepEvent event : events) {
+      if (publishOrEndStep(event)) {
+        endedStepIds.add(event.getStepId());
+        tenantId = event.getTenantId();
+      }
+    }
+    if (!endedStepIds.isEmpty()) {
+      eventPublisher.publishEvent(new ReadyStepEndedEvent(workflowRun, tenantId, endedStepIds));
+    }
+  }
+
+  /** Publishes a ready event; returns true when the queue refused it and its step was ended. */
+  private boolean publishOrEndStep(StepEvent event) {
     try {
       queueChainingService.publishReadyEvent(event);
+      return false;
     } catch (IOException | RuntimeException e) {
       log.error(
           "[Chaining] Failed to push step (READY) {} into ready queue. Step moved to (END).",
           event.getStepId(),
           e);
-      endUnpublishedStep(event);
+      return endUnpublishedStep(event);
     }
   }
 
-  /**
-   * Moves a READY step to END in a transaction of its own, in its tenant, then has its run
-   * evaluated.
-   */
-  private void endUnpublishedStep(StepEvent event) {
+  /** Moves a READY step to END in a transaction of its own; returns true when it was ended. */
+  private boolean endUnpublishedStep(StepEvent event) {
     if (event.getTenantId() == null) {
       log.error(
           "[Chaining] No tenant for step {}: it stays READY until the workflow timeout.",
           event.getStepId());
-      return;
+      return false;
     }
-    Optional<Workflow> endedRun;
     try {
-      endedRun =
-          tenantTx.executeNew(
-              TxCtx.forTenant(event.getTenantId()),
-              () ->
-                  stepRepository
-                      .findForUpdateById(event.getStepId())
-                      .filter(step -> step.getStatus() == StepStatus.READY)
-                      .map(
-                          step -> {
-                            step.setStatus(StepStatus.END);
-                            stepRepository.save(step);
-                            return step.getWorkflow();
-                          }));
+      return tenantTx.executeNew(
+          TxCtx.forTenant(event.getTenantId()),
+          () ->
+              stepRepository
+                  .findForUpdateById(event.getStepId())
+                  .filter(step -> step.getStatus() == StepStatus.READY)
+                  .map(
+                      step -> {
+                        step.setStatus(StepStatus.END);
+                        stepRepository.save(step);
+                        return true;
+                      })
+                  .orElse(false));
     } catch (RuntimeException e) {
       log.error(
           "[Chaining] Could not end step {} after its event was refused, it stays READY.",
           event.getStepId(),
           e);
-      return;
+      return false;
     }
-    endedRun.ifPresent(
-        run ->
-            eventPublisher.publishEvent(
-                new ReadyStepEndedEvent(run, event.getTenantId(), event.getStepId())));
   }
 
   /**
