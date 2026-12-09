@@ -600,6 +600,15 @@ public class PermissionService {
         || hasCapabilityPermission(user, ResourceType.SCENARIO, Action.READ);
   }
 
+  /**
+   * Whether the user is a platform administrator: the admin flag or the bypass of a platform group,
+   * not the bypass of a tenant group. The admin decision on a {@link #rightsIn} view also counts
+   * the tenant bypass of that tenant; this decision reads the platform rights only.
+   */
+  public boolean isPlatformAdministrator(@NotNull final User user) {
+    return platformRightsOf(user).isAdminOrBypass();
+  }
+
   private Target resolveTarget(
       @NotNull final TxCtx ctx,
       @NotNull final String resourceId,
