@@ -63,20 +63,26 @@ We choose **Option B**, the only option that hides by lineage (driver 1) while k
 (driver 2) at the read cost of one predicate (driver 3).
 
 - **The rule.** `marking(step)` = ∪ markings of the values it consumed, of its target, and the lowest level of
-  values that opens its filters. `marking(value)` = the least restrictive marking among its producers.
+  values that opens its filters. `marking(value)` = the least restrictive marking among its producers. A consumed
+  value takes the marking of the place its mapper read it from: its correlated tuple, or the pool it reads.
 - **Snapshot of the target.** The target's marking is read from the launch photo of the scope
-  (`ScopeRuleSnapshot.AssetSnapshot.markingIds`): a change during or after the run never applies.
+  (`ScopeRuleSnapshot.AssetSnapshot.markingIds`): a change during or after the run never applies. A step whose
+  scope resolves no target runs on its configured assets and groups: their markings are read when the step is
+  created, at system clearance.
 - **Engine state is never filtered.** `workflow_state_entries.chaining_marking_ids` and `step_data._chaining_markings`
   are not named `marking_ids`: the inspector cannot filter them and the definition-delete cleanup ignores them.
 - **Attack path rows freeze levels, not ids.** `attackpath_execution.marking_levels` and
   `attackpath_finding.marking_levels` hold `TYPE:ORDER` levels (e.g. `TLP:4`), filtered by
-  `is_marking_level_set_allowed`. A level outlives its definition, so deleting a definition never rewrites or
+  `is_marking_level_set_allowed`: `NULL` is unmarked, and a level is covered only by a definition the reader
+  holds in the row's tenant. A level outlives its definition, so deleting a definition never rewrites or
   hides a past result. These tables are always filtered while `MARKING` is on: `openaev.marking.active-tables`
   stays `assets`.
 - **Lowered, never raised, never re-run.** When a less restricted producer finds the same value, the steps that
   consumed it take the lower marking (`marking_set_covers`, `marking_level_set_covers`), and so do their rows. The
-  marking is out of the execution hash: no step runs twice.
-- **Fail closed.** A step whose marking cannot be baked is not created; incomparable markings keep the stored one.
+  marking is out of the execution hash: no step runs twice. A step, its state values and its attack path rows are
+  lowered in one transaction.
+- **Fail closed.** A step whose marking cannot be baked is not created, and a marking that cannot be read is
+  refused, never read as unmarked. Incomparable markings keep the stored one.
 - **Scope.** Only the attack path of chained runs. Everything else stays derived through the asset (ADR-016).
 
 ## 5. Consequences
@@ -96,11 +102,13 @@ We choose **Option B**, the only option that hides by lineage (driver 1) while k
 - **Re-marking an asset does not reach a past run**, by design.
 - **Deleting every definition of a type** leaves nothing to compare its levels with: those rows become visible.
 - **The Findings menu is not covered**: `findings` still follows its location asset, so a finding found on a
-  GREEN asset by a RED chain is visible there. Follow-up after the findings refactoring (#7848).
+  GREEN asset by a RED chain is visible there. Follow-up after the findings refactoring (#7848): issue #9978,
+  proposal in the tech design.
 - Lowering is re-propagated at most one pass per template; beyond, the higher marking stays (fail-closed).
 
 ### Neutral
 
-- No REST contract change; nothing computed, stamped or filtered with `MARKING` off.
+- No REST contract change; nothing computed, stamped or filtered with `MARKING` off, even for a run marked
+  while it was on.
 - Rows written before this decision are unmarked: reset and relaunch the simulation.
 - Elasticsearch reads stay unfiltered by marking (issue #3768).
