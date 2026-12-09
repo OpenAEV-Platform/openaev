@@ -1,7 +1,6 @@
 package io.openaev.database.repository;
 
 import io.openaev.database.model.Asset;
-import io.openaev.database.model.AssetCategory;
 import io.openaev.database.model.AssetType;
 import io.openaev.database.raw.RawIndexedAsset;
 import jakarta.validation.constraints.NotNull;
@@ -89,9 +88,9 @@ public interface AssetRepository
               + AssetType.Values.SECURITY_PLATFORM_TYPE
               + "' WHERE s.scenario_updated_at > :from "
               + "UNION ALL "
-              + "SELECT fa.asset_id, f.finding_updated_at FROM findings_assets fa "
-              + "JOIN findings f ON fa.finding_id = f.finding_id "
-              + "JOIN assets a ON fa.asset_id = a.asset_id AND a.asset_type <> '"
+              + "SELECT fl.finding_location_asset_id, f.finding_updated_at FROM findings f "
+              + "JOIN finding_locations fl ON fl.finding_location_id = f.finding_location_id "
+              + "JOIN assets a ON fl.finding_location_asset_id = a.asset_id AND a.asset_type <> '"
               + AssetType.Values.SECURITY_PLATFORM_TYPE
               + "' WHERE f.finding_updated_at > :from"
               + "), "
@@ -100,8 +99,11 @@ public interface AssetRepository
               + "GROUP BY asset_id ORDER BY asset_sort ASC LIMIT :limit"
               + "), "
               + "findings_agg AS ("
-              + "SELECT fa.asset_id, array_agg(fa.finding_id) AS asset_findings "
-              + "FROM findings_assets fa JOIN ranked_assets ra ON ra.asset_id = fa.asset_id GROUP BY fa.asset_id"
+              + "SELECT fl.finding_location_asset_id AS asset_id, array_agg(f.finding_id) AS asset_findings "
+              + "FROM findings f "
+              + "JOIN finding_locations fl ON fl.finding_location_id = f.finding_location_id "
+              + "JOIN ranked_assets ra ON ra.asset_id = fl.finding_location_asset_id "
+              + "GROUP BY fl.finding_location_asset_id"
               + "), "
               + "tags_agg AS ("
               + "SELECT at.asset_id, array_agg(DISTINCT at.tag_id) AS asset_tags "
@@ -219,15 +221,4 @@ public interface AssetRepository
           // non-deterministic order would return unstable option subsets
           + "ORDER BY a.name, a.id")
   List<Object[]> findAllOptionsByName(@Param("name") String name, Pageable pageable);
-
-  /** Ids of the assets of a category and a tenant named {@code name} (lower case), one excluded. */
-  @Query(
-      "SELECT a.id FROM Asset a WHERE a.category = :category AND a.tenant.id = :tenantId"
-          + " AND lower(a.name) = :name AND a.id <> :excluded ORDER BY a.id")
-  List<String> findIdsByCategoryAndLowerName(
-      @Param("category") AssetCategory category,
-      @Param("tenantId") String tenantId,
-      @Param("excluded") String excluded,
-      @Param("name") String name,
-      Pageable pageable);
 }

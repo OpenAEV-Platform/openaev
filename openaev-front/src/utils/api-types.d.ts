@@ -885,9 +885,6 @@ export interface AssetLinkInput {
 export interface AssetLinkOutput {
   /** @format date-time */
   asset_link_created_at?: string;
-  /** @format date-time */
-  asset_link_last_seen_at?: string;
-  asset_link_origin?: "MANUAL" | "COLLECTOR" | "SYNC" | "AGENT";
   asset_link_source_id?: string;
   asset_link_source_name?: string;
   asset_link_source_type?: string;
@@ -1068,21 +1065,6 @@ export interface AssetOutput {
     | "Unknown";
   /** Whether the asset belongs to the asset group statically or dynamically */
   is_static?: boolean;
-}
-
-export interface AssetOwnerInput {
-  asset_owner_role: "OWNED_BY" | "MANAGED_BY";
-  asset_owner_team_id?: string;
-  asset_owner_user_id?: string;
-}
-
-export interface AssetOwnerOutput {
-  asset_id?: string;
-  asset_owner_id?: string;
-  asset_owner_kind?: "USER" | "TEAM";
-  asset_owner_name?: string;
-  asset_owner_role?: "OWNED_BY" | "MANAGED_BY";
-  asset_owner_target_id?: string;
 }
 
 /** Frozen asset composing a launched simulation's scope rule (display only). */
@@ -6613,7 +6595,10 @@ export interface FindingOutput {
    * @uniqueItems true
    */
   finding_asset_groups?: AssetGroupSimple[];
-  /** Asset ids linked to the finding */
+  /**
+   * Deprecated: the asset of the location, use finding_location
+   * @deprecated
+   */
   finding_assets?: string[];
   /**
    * When the finding row was created. A storage time, not a detection: read finding_first_seen for that.
@@ -6677,7 +6662,10 @@ export interface FindingOutput {
    * @uniqueItems true
    */
   finding_tags?: string[];
-  /** Team ids linked to the finding */
+  /**
+   * Deprecated: teams of the user of the location
+   * @deprecated
+   */
   finding_teams?: string[];
   /**
    * Represents the data type being extracted.
@@ -6714,7 +6702,10 @@ export interface FindingOutput {
    * @format date-time
    */
   finding_updated_at: string;
-  /** User ids linked to the finding */
+  /**
+   * Deprecated: the user of the location, use finding_location
+   * @deprecated
+   */
   finding_users?: string[];
   /**
    * Finding value. Masked when the finding type holds secret material: the API never discloses the cleartext value of a sensitive finding.
@@ -6823,7 +6814,7 @@ export interface FindingSimple {
    */
   finding_simulation?: ExerciseSimple;
   /**
-   * Deprecated: teams linked to the finding.
+   * Deprecated: teams of the player the finding is located on.
    * @deprecated
    * @uniqueItems true
    */
@@ -6865,7 +6856,7 @@ export interface FindingSimple {
    */
   finding_updated_at?: string;
   /**
-   * Deprecated: players linked to the finding.
+   * Deprecated: the player the finding is located on.
    * @deprecated
    * @uniqueItems true
    */
@@ -7025,8 +7016,6 @@ export interface GraphEdgeOutput {
     | "IN_TEAM"
     | "TEAM_OF"
     | "LINKED_TO"
-    | "OWNED_BY"
-    | "MANAGED_BY"
     | "ATTACK_STEP";
 }
 
@@ -8536,6 +8525,8 @@ export interface InjectorCreateInput {
   /** @minLength 1 */
   injector_name: string;
   injector_payloads?: boolean;
+  /** @format date-time */
+  injector_started_at?: string;
   /** @minLength 1 */
   injector_type: string;
 }
@@ -8623,10 +8614,12 @@ export interface JsonApiDocumentResourceObject {
 export type JsonNode = any;
 
 export interface JwkOutput {
+  alg?: string;
   crv?: string;
   key_ops?: string[];
   kid?: string;
   kty?: string;
+  use?: string;
   x?: string;
 }
 
@@ -9965,25 +9958,6 @@ export interface PageAssetGroupOutput {
 
 export interface PageAssetOutput {
   content?: AssetOutput[];
-  empty?: boolean;
-  first?: boolean;
-  last?: boolean;
-  /** @format int32 */
-  number?: number;
-  /** @format int32 */
-  numberOfElements?: number;
-  pageable?: PageableObject;
-  /** @format int32 */
-  size?: number;
-  sort?: SortObject;
-  /** @format int64 */
-  totalElements?: number;
-  /** @format int32 */
-  totalPages?: number;
-}
-
-export interface PageAssetOwnerOutput {
-  content?: AssetOwnerOutput[];
   empty?: boolean;
   first?: boolean;
   last?: boolean;

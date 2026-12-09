@@ -4,7 +4,6 @@ import io.openaev.api.graph.dto.GraphEdgeType;
 import io.openaev.api.graph.dto.GraphNodeOutput;
 import io.openaev.api.graph.dto.GraphNodeType;
 import io.openaev.api.graph.dto.GraphOutput;
-import io.openaev.database.model.AssetLink;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.util.ArrayList;
@@ -63,18 +62,14 @@ public class GraphRelationCounter {
                 GraphEdgeType.LINKED_TO,
                 GraphNodeType.ASSET,
                 "SELECT l.assetId, COUNT(DISTINCT b.id) FROM AssetLink l, Asset b"
-                    + " WHERE l.assetId IN :ids AND b.id = l.linkedAssetId AND "
-                    + AssetLink.VISIBLE
-                    + " AND b.tenant.id"
+                    + " WHERE l.assetId IN :ids AND b.id = l.linkedAssetId AND b.tenant.id"
                     + T
                     + " GROUP BY l.assetId"),
             new CountQuery(
                 GraphEdgeType.LINKED_TO,
                 GraphNodeType.ASSET,
                 "SELECT l.linkedAssetId, COUNT(DISTINCT b.id) FROM AssetLink l, Asset b"
-                    + " WHERE l.linkedAssetId IN :ids AND b.id = l.assetId AND "
-                    + AssetLink.VISIBLE
-                    + " AND b.tenant.id"
+                    + " WHERE l.linkedAssetId IN :ids AND b.id = l.assetId AND b.tenant.id"
                     + T
                     + " GROUP BY l.linkedAssetId"),
             new CountQuery(
@@ -100,7 +95,7 @@ public class GraphRelationCounter {
             new CountQuery(
                 GraphEdgeType.FOUND_ON,
                 GraphNodeType.FINDING,
-                "SELECT a.id, COUNT(DISTINCT f.id) FROM Finding f JOIN f.assets a"
+                "SELECT a.id, COUNT(DISTINCT f.id) FROM Finding f JOIN f.location.asset a"
                     + " WHERE a.id IN :ids AND f.tenant.id"
                     + T
                     + " GROUP BY a.id"),
@@ -134,7 +129,7 @@ public class GraphRelationCounter {
             new CountQuery(
                 GraphEdgeType.FOUND_ON,
                 GraphNodeType.ASSET,
-                "SELECT f.id, COUNT(DISTINCT a.id) FROM Finding f JOIN f.assets a"
+                "SELECT f.id, COUNT(DISTINCT a.id) FROM Finding f JOIN f.location.asset a"
                     + " WHERE f.id IN :ids AND a.tenant.id"
                     + T
                     + " GROUP BY f.id"),
