@@ -753,11 +753,7 @@ class FindingRecordingServiceTest extends IntegrationTest {
       assertThat(thirtyDetections).isEqualTo(oneDetection);
     }
 
-    // Hibernate statistics are factory-wide: a statement another thread issues meanwhile (a
-    // scheduled job of the shared test context, such as the session cleanup that now goes through
-    // JPA) is counted too. Such noise only adds, so the fewest of a few runs is the cost of the
-    // call
-    // itself; a statement that grows with the batch is issued on every run and still fails.
+    // Other threads only add to the factory-wide statistics: keep the fewest run.
     private long fewestStatementsToRecord(int size) {
       long fewest = Long.MAX_VALUE;
       for (int run = 0; run < 3; run++) {
