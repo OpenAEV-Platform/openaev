@@ -6,7 +6,7 @@ import org.flywaydb.core.api.migration.Context;
 import org.springframework.stereotype.Component;
 
 @Component
-public class V6_20261126173100000__Remove_ai_target_token_from_inject_content
+public class V6_20261209120100000__Remove_ai_target_token_from_inject_content
     extends BaseJavaMigration {
 
   @Override

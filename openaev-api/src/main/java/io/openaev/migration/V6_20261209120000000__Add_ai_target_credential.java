@@ -7,7 +7,7 @@ import org.flywaydb.core.api.migration.Context;
 import org.springframework.stereotype.Component;
 
 @Component
-public class V6_20261126173000000__Add_ai_target_credential extends BaseJavaMigration {
+public class V6_20261209120000000__Add_ai_target_credential extends BaseJavaMigration {
 
   @Override
   public void migrate(Context context) throws Exception {
