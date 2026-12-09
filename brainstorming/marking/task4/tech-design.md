@@ -657,6 +657,7 @@ A derived table is "marked" in exactly the same sense as `assets`: same clearanc
 | `MarkedTable` shape | Example | Predicate emitted by `MarkingDimension.predicate()` |
 |---|---|---|
 | **Own column** | `assets` | `is_marking_set_allowed(t.marking_ids)` |
+| **Own frozen levels** (`marking_levels`): a snapshot of a chained run | `attackpath_execution`, `attackpath_finding` | `levelsPredicate(t.marking_levels, t.tenant_id)`, see below |
 | **Parent link** (`linkedTo`) — the table points to one marked row | `injects_expectations.asset_id → assets` | `(t.fk IS NULL OR EXISTS (SELECT 1 FROM parent p WHERE p.key = t.fk AND <parent predicate>))` |
 | **Link rows** (`throughLinkRows`) — rows of a link table point to it | `findings ← findings_assets` | `(NOT EXISTS (<links>) OR EXISTS (<links> AND <link table predicate>))` |
 
@@ -664,6 +665,51 @@ A derived table is "marked" in exactly the same sense as `assets`: same clearanc
 chain resolves hop by hop down to the one table that holds `marking_ids`. A separate dimension would
 have duplicated the active-table set, the chain validation and the recursion, and the inspector would
 only have ANDed two predicates that test the same clearance.
+
+### Snapshot of a chained run: frozen levels (`levelsPredicate`)
+
+A chained run's attack path is not derived through an asset: its visibility depends on its lineage, and it must
+not move when an asset is re-marked later (ADR-026, section "Chaining and attack path" below). The engine
+freezes the step's marking on the rows it produces, in a `marking_levels text[]` column
+(`MarkedTable.LEVEL_COLUMN`). It holds levels, not ids: `TYPE:ORDER` (e.g. `{TLP:4}`), so a row keeps its
+meaning when a definition is deleted.
+
+It is a fourth shape of the same `MarkingDimension`: the same clearance, the same rule for reads and writes.
+Only the comparison changes, from ids to levels by type and order:
+
+```sql
+( COALESCE(cardinality(t.marking_levels), 0) = 0                                     -- (a) unmarked
+  OR arraycontained(t.marking_levels, (SELECT marking_allowed_levels()))             -- (b) all covered
+  OR ( NOT arrayoverlap(t.marking_levels, (SELECT marking_denied_levels()))          -- (c) none denied,
+       AND is_marking_level_set_allowed(t.marking_levels, t.tenant_id) ) )           --     decide per row
+```
+
+- **(a) Unmarked.** `NULL` and `{}` are visible to every reader. `COALESCE` is required: `cardinality(NULL)` is
+  `NULL`, and the other branches turn a `NULL` row into `NULL`, which would hide every unmarked row.
+- **(b), (c) Once per statement.** `marking_allowed_levels()` and `marking_denied_levels()` list the levels
+  defined in the scope's tenants that the clearance (`app.current_markings`) covers, and those it does not. They
+  are uncorrelated sub-selects, so Postgres runs them once per statement, and most rows are decided by an
+  array comparison (`arraycontained` / `arrayoverlap` are the functions behind `<@` / `&&`: JSqlParser, which
+  re-reads the predicate, takes `&&` for a logical AND).
+- **Reference rule.** `is_marking_level_set_allowed(levels, row_tenant_id)` decides the rest: a row holding a
+  level in neither list (its definition was deleted, or the tenants of the scope disagree). For each type in the
+  row, the reader must hold a definition of that type, in the row's tenant, whose order is greater than or
+  equal to the row's. A level above every remaining definition of its type is covered by the highest. A type
+  with no definition left hides nothing. Both list functions decide each level with this function, so the rule
+  lives in one place.
+- **Tenant.** Only the definitions held in the row's tenant count. A level names no tenant, unlike an id: a
+  `TLP:RED` held in tenant A must not cover the `TLP:4` rows of tenant B.
+
+**Which tables.** `MarkingFilteringConfig` detects every `marking_levels text[]` column from the schema. These
+tables are always filtered while `MARKING` is on. They cannot be listed in `openaev.marking.active-tables`,
+which stays `assets`. Engine state (`workflow_state_entries.chaining_marking_ids`, `step_data._chaining_markings`)
+uses other names on purpose: the engine must see every value, so it is never filtered.
+
+**Writes.** The same predicate guards updates. The rows are stamped by the attack path writers and only ever
+lowered (`marking_level_set_covers`), never raised (section "Chaining and attack path").
+
+**Tests.** `MarkingDimensionTest` (emitted SQL), `MarkingLevelFunctionsTest` (`NULL` levels, deleted
+definition, two tenants, the two lists against the reference function).
 
 ### Which tables: a registry in code, not a property
 
