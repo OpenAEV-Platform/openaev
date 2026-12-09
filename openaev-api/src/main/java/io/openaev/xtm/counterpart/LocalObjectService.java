@@ -3,7 +3,6 @@ package io.openaev.xtm.counterpart;
 import io.openaev.config.OpenAEVConfig;
 import io.openaev.database.model.Asset;
 import io.openaev.database.model.AttackPattern;
-import io.openaev.database.model.ContractOutputType;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.Vulnerability;
 import io.openaev.database.repository.ExerciseRepository.ScenarioSimulationsRow;
@@ -210,8 +209,7 @@ public class LocalObjectService {
     // One grouped read: the CVE findings of the simulations, and the assets they were found on.
     Map<String, FindingCountRow> findings = new HashMap<>();
     if (showFindings) {
-      for (FindingCountRow row :
-          findingService.countFindingsByTypeAndValueIn(ContractOutputType.CVE, byKey.keySet())) {
+      for (FindingCountRow row : findingService.countCveFindingsByIdIn(byKey.keySet())) {
         findings.put(row.getObjectKey(), row);
       }
     }

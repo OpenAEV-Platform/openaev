@@ -2,12 +2,12 @@ package io.openaev.notification.engine;
 
 import io.openaev.database.model.*;
 import io.openaev.database.model.catalog.CatalogRelease;
+import io.openaev.rest.finding.FindingService;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import lombok.Getter;
-import lombok.RequiredArgsConstructor;
 
 /**
  * Curated catalog of resource types that notification triggers can watch.
@@ -17,12 +17,11 @@ import lombok.RequiredArgsConstructor;
  * /api/schemas/&#123;className&#125;}).
  */
 @Getter
-@RequiredArgsConstructor
 public enum NotificationResourceCatalog {
   SCENARIO(ResourceType.SCENARIO, Scenario.class),
   SIMULATION(ResourceType.SIMULATION, Exercise.class),
   INJECT(ResourceType.INJECT, Inject.class),
-  FINDING(ResourceType.FINDING, Finding.class),
+  FINDING(ResourceType.FINDING, Finding.class, FindingService.RENAMED_FILTER_KEYS),
   ASSET(ResourceType.ASSET, Endpoint.class),
   ASSET_GROUP(ResourceType.ASSET_GROUP, AssetGroup.class),
   TEAM(ResourceType.TEAM, Team.class),
@@ -36,6 +35,22 @@ public enum NotificationResourceCatalog {
 
   private final ResourceType resourceType;
   private final Class<? extends Base> entityClass;
+
+  /** Former filter keys an API client may still send, mapped to their current key. */
+  private final Map<String, String> renamedFilterKeys;
+
+  NotificationResourceCatalog(ResourceType resourceType, Class<? extends Base> entityClass) {
+    this(resourceType, entityClass, Map.of());
+  }
+
+  NotificationResourceCatalog(
+      ResourceType resourceType,
+      Class<? extends Base> entityClass,
+      Map<String, String> renamedFilterKeys) {
+    this.resourceType = resourceType;
+    this.entityClass = entityClass;
+    this.renamedFilterKeys = renamedFilterKeys;
+  }
 
   private static final Map<ResourceType, NotificationResourceCatalog> BY_RESOURCE_TYPE =
       Arrays.stream(values())

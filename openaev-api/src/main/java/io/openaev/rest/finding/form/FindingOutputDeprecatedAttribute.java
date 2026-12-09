@@ -10,8 +10,8 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 
 /**
- * The deprecated components of {@link FindingOutput}, which the read of a finding fills only when
- * its {@code included_attribute_values} names them (all of them when it is absent).
+ * The components of {@link FindingOutputDeprecatedFields}, which the read of a finding fills only
+ * when its {@code included_attribute_values} names them (all of them when it is absent).
  */
 @Getter
 @RequiredArgsConstructor
@@ -19,7 +19,10 @@ public enum FindingOutputDeprecatedAttribute {
   FIELD("finding_field"),
   SIMULATION("finding_simulation"),
   SCENARIO("finding_scenario"),
-  ASSET_GROUPS("finding_asset_groups");
+  ASSET_GROUPS("finding_asset_groups"),
+  ASSETS("finding_assets"),
+  TEAMS("finding_teams"),
+  USERS("finding_users");
 
   @JsonValue private final String jsonName;
 

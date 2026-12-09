@@ -11,7 +11,6 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.util.UUID;
 import org.hibernate.Session;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -26,15 +25,14 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>Rows are seeded and read over raw JDBC, like the migration itself runs, so the v2 tenant
  * statement inspector of {@code findings} does not apply. {@code @Transactional} so the seeded rows
- * roll back with the test transaction.
+ * roll back with the test transaction. The rows only fill the columns the migration reads, which
+ * the current schema still has.
  */
 @Transactional
 @DisplayName("Add finding value display migration")
 class AddFindingValueDisplayMigrationTest extends IntegrationTest {
 
   @Autowired private V6_20261026151200000__Add_finding_value_display migration;
-
-  private String injectId;
 
   private interface JdbcWork<T> {
     T run(Connection connection) throws Exception;
@@ -53,24 +51,6 @@ class AddFindingValueDisplayMigrationTest extends IntegrationTest {
             });
   }
 
-  @BeforeEach
-  void seedAnInject() {
-    injectId = UUID.randomUUID().toString();
-    withConnection(
-        connection -> {
-          try (PreparedStatement statement =
-              connection.prepareStatement(
-                  "INSERT INTO injects (inject_id, inject_title, inject_created_at,"
-                      + " inject_updated_at, inject_depends_duration, inject_all_teams,"
-                      + " inject_enabled, tenant_id)"
-                      + " VALUES (?, 'migration inject', now(), now(), 0, false, true, ?)")) {
-            statement.setString(1, injectId);
-            statement.setString(2, Tenant.DEFAULT_TENANT_UUID);
-            return statement.executeUpdate();
-          }
-        });
-  }
-
   /** Inserts a finding the way a row written before the column existed looks: no display. */
   private String insertFinding(String type, String value) {
     String findingId = UUID.randomUUID().toString();
@@ -78,14 +58,13 @@ class AddFindingValueDisplayMigrationTest extends IntegrationTest {
         connection -> {
           try (PreparedStatement statement =
               connection.prepareStatement(
-                  "INSERT INTO findings (finding_id, finding_field, finding_type, finding_value,"
-                      + " finding_inject_id, finding_created_at, finding_updated_at, tenant_id)"
-                      + " VALUES (?, 'field', ?, ?, ?, now(), now(), ?)")) {
+                  "INSERT INTO findings (finding_id, finding_type, finding_value,"
+                      + " finding_created_at, finding_updated_at, tenant_id)"
+                      + " VALUES (?, ?, ?, now(), now(), ?)")) {
             statement.setString(1, findingId);
             statement.setString(2, type);
             statement.setString(3, value);
-            statement.setString(4, injectId);
-            statement.setString(5, Tenant.DEFAULT_TENANT_UUID);
+            statement.setString(4, Tenant.DEFAULT_TENANT_UUID);
             return statement.executeUpdate();
           }
         });
@@ -164,15 +143,16 @@ class AddFindingValueDisplayMigrationTest extends IntegrationTest {
     @DisplayName("Should fill more findings than one batch holds")
     void given_moreFindingsThanOneBatch_should_fillThemAll() {
       // Arrange
+      String valuePrefix = "bulk-" + UUID.randomUUID() + "-";
       withConnection(
           connection -> {
             try (PreparedStatement statement =
                 connection.prepareStatement(
-                    "INSERT INTO findings (finding_id, finding_field, finding_type, finding_value,"
-                        + " finding_inject_id, finding_created_at, finding_updated_at, tenant_id)"
-                        + " SELECT gen_random_uuid(), 'field', 'Text', 'bulk-' || n, ?, now(),"
-                        + " now(), ? FROM generate_series(1, 2500) AS n")) {
-              statement.setString(1, injectId);
+                    "INSERT INTO findings (finding_id, finding_type, finding_value,"
+                        + " finding_created_at, finding_updated_at, tenant_id)"
+                        + " SELECT gen_random_uuid(), 'Text', ? || n, now(), now(), ?"
+                        + " FROM generate_series(1, 2500) AS n")) {
+              statement.setString(1, valuePrefix);
               statement.setString(2, Tenant.DEFAULT_TENANT_UUID);
               return statement.executeUpdate();
             }
@@ -187,9 +167,9 @@ class AddFindingValueDisplayMigrationTest extends IntegrationTest {
               connection -> {
                 try (PreparedStatement statement =
                         connection.prepareStatement(
-                            "SELECT count(*) FROM findings WHERE finding_inject_id = ?"
+                            "SELECT count(*) FROM findings WHERE finding_value LIKE ? || '%'"
                                 + " AND finding_value_display IS NULL");
-                    ResultSet resultSet = executeQuery(statement, injectId)) {
+                    ResultSet resultSet = executeQuery(statement, valuePrefix)) {
                   resultSet.next();
                   return resultSet.getLong(1);
                 }

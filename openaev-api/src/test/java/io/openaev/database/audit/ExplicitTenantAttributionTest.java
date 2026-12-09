@@ -45,7 +45,6 @@ class ExplicitTenantAttributionTest extends IntegrationTest {
       // Arrange
       Finding finding = new Finding();
       finding.setType(ContractOutputType.Text);
-      finding.setField("text_field");
       finding.setValue("value");
 
       // Act & Assert

@@ -2,7 +2,6 @@ package io.openaev.service.stream;
 
 import static io.openaev.database.audit.ModelBaseListener.DATA_DELETE;
 import static io.openaev.database.audit.ModelBaseListener.DATA_UPDATE;
-import static io.openaev.utils.fixtures.FindingOccurrenceFixture.createOccurrence;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -21,7 +20,6 @@ import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.Agent;
-import io.openaev.database.model.AssetGroup;
 import io.openaev.database.model.Base;
 import io.openaev.database.model.Collector;
 import io.openaev.database.model.Endpoint;
@@ -30,6 +28,7 @@ import io.openaev.database.model.ExecutionTrace;
 import io.openaev.database.model.ExecutionTraceAction;
 import io.openaev.database.model.ExecutionTraceStatus;
 import io.openaev.database.model.Finding;
+import io.openaev.database.model.FindingLocation;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectStatus;
 import io.openaev.database.model.Injector;
@@ -38,7 +37,6 @@ import io.openaev.database.model.PreventionInjectExpectation;
 import io.openaev.database.model.SecurityPlatform;
 import io.openaev.helper.ObjectMapperHelper;
 import io.openaev.utils.fixtures.AgentFixture;
-import io.openaev.utils.fixtures.AssetGroupFixture;
 import io.openaev.utils.fixtures.CollectorFixture;
 import io.openaev.utils.fixtures.FindingFixture;
 import io.openaev.utils.fixtures.InjectFixture;
@@ -48,13 +46,11 @@ import io.openaev.utils.fixtures.SecurityPlatformFixture;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.TypedQuery;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -98,6 +94,8 @@ class StreamVisibilityServiceTest {
 
   private final Map<String, String> agentAssets = new HashMap<>();
 
+  private final Map<String, String> locationAssets = new HashMap<>();
+
   private StreamVisibilityService service;
 
   @BeforeEach
@@ -112,6 +110,8 @@ class StreamVisibilityServiceTest {
     assetMarkings.put("g", new String[] {"tlp-green"});
     assetMarkings.put("r", new String[] {"tlp-red"});
     agentAssets.put("agent-on-r", "r");
+    locationAssets.put("location-g", "g");
+    locationAssets.put("location-r", "r");
   }
 
   @SuppressWarnings("unchecked")
@@ -135,6 +135,9 @@ class StreamVisibilityServiceTest {
                   rows.add(new Object[] {id, assetMarkings.get(id)});
                 } else if ("Agent".equals(entity.group(1)) && agentAssets.containsKey(id)) {
                   rows.add(new Object[] {id, agentAssets.get(id)});
+                } else if ("FindingLocation".equals(entity.group(1))
+                    && locationAssets.containsKey(id)) {
+                  rows.add(new Object[] {id, locationAssets.get(id)});
                 }
               }
               return rows;
@@ -159,6 +162,16 @@ class StreamVisibilityServiceTest {
     agent.setId(id);
     agent.setAsset(asset);
     return agent;
+  }
+
+  private static Finding findingOn(String id, Endpoint asset) {
+    FindingLocation location = new FindingLocation();
+    location.setId("location-" + asset.getId());
+    location.setAsset(asset);
+    Finding finding = FindingFixture.createDefaultTextFinding();
+    finding.setId(id);
+    finding.setLocation(location);
+    return finding;
   }
 
   private static List<String> idsAt(JsonNode payload, String path, String idProperty) {
@@ -191,7 +204,7 @@ class StreamVisibilityServiceTest {
     }
 
     @Test
-    @DisplayName("an agent, an expectation and a trace are hidden with their asset")
+    @DisplayName("an agent, an expectation, a trace and a finding are hidden with their asset")
     void given_rowOnAHiddenAsset_should_beHiddenWithIt() {
       // Arrange
       Endpoint asset = endpoint("r", "tlp-red");
@@ -202,8 +215,11 @@ class StreamVisibilityServiceTest {
       trace.setId("trace-id");
       trace.setAgent(agentOn("agent-on-r", asset));
 
-      // Act & Assert: the trace goes through the chain trace -> agent -> asset
-      for (Base row : List.of(agentOn("agent-on-r", asset), expectation, trace)) {
+      // Act & Assert: the trace goes through the chain trace -> agent -> asset, the finding
+      // through finding -> location -> asset
+      for (Base row :
+          List.of(
+              agentOn("agent-on-r", asset), expectation, trace, findingOn("finding-r", asset))) {
         StreamVisibility visibility = visibilityOf(row);
         assertThat(visibility.visibleUnder(AMBER)).as(row.getClass().getSimpleName()).isFalse();
         assertThat(visibility.visibleUnder(RED)).as(row.getClass().getSimpleName()).isTrue();
@@ -256,27 +272,19 @@ class StreamVisibilityServiceTest {
     }
 
     @Test
-    @DisplayName("a finding is hidden when all its assets are, shown with the visible ones else")
-    void given_finding_should_beAboutItsAssets() {
+    @DisplayName("a finding follows its location: shown on a visible asset or at no location")
+    void given_finding_should_followItsLocation() {
       // Arrange
-      Finding onRedOnly = FindingFixture.createDefaultTextFinding();
-      onRedOnly.setId("finding-red");
-      onRedOnly.setAssets(List.of(endpoint("r")));
-      Finding onBoth = FindingFixture.createDefaultTextFinding();
-      onBoth.setId("finding-both");
-      onBoth.setAssets(List.of(endpoint("g"), endpoint("r")));
       Finding onNone = FindingFixture.createDefaultTextFinding();
       onNone.setId("finding-none");
 
       // Act
-      StreamVisibility red = visibilityOf(onRedOnly);
-      StreamVisibility both = visibilityOf(onBoth);
+      StreamVisibility green = visibilityOf(findingOn("finding-green", endpoint("g")));
       StreamVisibility none = visibilityOf(onNone);
 
       // Assert
-      assertThat(red.visibleUnder(AMBER)).isFalse();
-      assertThat(both.visibleUnder(AMBER)).isTrue();
-      assertThat(idsAt(both.payloadFor(AMBER), "finding_assets", null)).containsExactly("g");
+      assertThat(green.visibleUnder(AMBER)).isTrue();
+      assertThat(green.payloadFor(AMBER).path("finding_asset").asText()).isEqualTo("g");
       assertThat(none.visibleUnder(MarkingCtx.none())).isTrue();
     }
   }
@@ -284,33 +292,6 @@ class StreamVisibilityServiceTest {
   @Nested
   @DisplayName("The rows the payload lists or embeds")
   class Payload {
-
-    @Test
-    @DisplayName("a finding's groups, serialized whole, keep only the visible assets")
-    void given_findingOnAGroupWithAHiddenAsset_should_keepTheVisibleOnesInTheGroup() {
-      // Arrange: the finding is on g, so its group is the group g belongs to
-      Endpoint visible = endpoint("g");
-      AssetGroup group = AssetGroupFixture.createDefaultAssetGroup("group");
-      group.setId("group-id");
-      group.setAssets(List.of(visible, endpoint("r")));
-      visible.setAssetGroups(Set.of(group));
-      Inject inject = InjectFixture.getDefaultInject();
-      inject.setId("inject-id");
-      Finding finding = FindingFixture.createDefaultTextFinding();
-      finding.setId("finding-id");
-      finding.setOccurrences(
-          List.of(createOccurrence(finding, inject, Instant.now(), finding.getField())));
-      finding.setAssets(List.of(visible));
-
-      // Act
-      StreamVisibility visibility = visibilityOf(finding);
-
-      // Assert
-      JsonNode amber = visibility.payloadFor(AMBER).path("finding_asset_groups").path(0);
-      assertThat(idsAt(amber, "asset_group_assets", null)).containsExactly("g");
-      JsonNode red = visibility.payloadFor(RED).path("finding_asset_groups").path(0);
-      assertThat(idsAt(red, "asset_group_assets", null)).containsExactly("g", "r");
-    }
 
     @Test
     @DisplayName("a single object embedded whole is removed when hidden")

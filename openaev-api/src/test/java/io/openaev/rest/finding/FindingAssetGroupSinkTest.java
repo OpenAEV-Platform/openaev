@@ -70,7 +70,6 @@ class FindingAssetGroupSinkTest extends IntegrationTest {
 
   @org.junit.jupiter.api.AfterEach
   void sweep() {
-    jdbc.update("DELETE FROM findings_assets WHERE asset_id = ?", assetId);
     jdbc.update("DELETE FROM asset_groups_assets WHERE asset_id = ?", assetId);
     jdbc.update("DELETE FROM findings WHERE tenant_id = ?", tenantId);
     jdbc.update("DELETE FROM finding_locations WHERE finding_location_asset_id = ?", assetId);
@@ -132,21 +131,19 @@ class FindingAssetGroupSinkTest extends IntegrationTest {
               Finding finding = new Finding();
               finding.setValue("sink-" + UUID.randomUUID());
               finding.setType(ContractOutputType.Text);
-              finding.setField("hostname");
               finding.setName("sink probe");
-              finding.setInject(inject);
               finding.setTenant(new Tenant(tenantId));
               entityManager.persist(finding);
               findingOccurrenceService.recordOccurrences(
                   inject,
                   FindingOccurrenceService.occurrenceDate(inject),
                   List.of(finding),
-                  Map.of(finding.getId(), finding.getField()));
+                  Map.of(finding.getId(), "hostname"));
               findingId = finding.getId();
               entityManager.flush();
 
-              // A linked asset too: finding_assets is a lazy @ManyToMany on the assets table, the
-              // other association this endpoint serializes after its transaction has closed.
+              // The asset of the location too: a lazy association on the assets table, the other
+              // one this endpoint serializes after its transaction has closed.
               assetId = UUID.randomUUID().toString();
               entityManager
                   .createNativeQuery(
@@ -157,13 +154,6 @@ class FindingAssetGroupSinkTest extends IntegrationTest {
                   .setParameter("id", assetId)
                   .setParameter("tenantId", tenantId)
                   .executeUpdate();
-              entityManager
-                  .createNativeQuery(
-                      "INSERT INTO findings_assets (finding_id, asset_id) VALUES (:f, :a)")
-                  .setParameter("f", findingId)
-                  .setParameter("a", assetId)
-                  .executeUpdate();
-              // The asset of a finding is the one of its location, which the asset groups follow
               String locationId = UUID.randomUUID().toString();
               entityManager
                   .createNativeQuery(

@@ -2740,10 +2740,8 @@ class InjectApiTest extends IntegrationTest {
         entityManager.clear();
         List<Finding> findings = findingRepository.findAllByInjectId(inject.getId());
         assertEquals(2, findings.size());
-        assertEquals(1, findings.getFirst().getAssets().size());
-        assertEquals(endpointSaved.getId(), findings.getFirst().getAssets().getFirst().getId());
-        assertEquals(1, findings.getLast().getAssets().size());
-        assertEquals(endpointSaved.getId(), findings.getLast().getAssets().getFirst().getId());
+        assertEquals(endpointSaved.getId(), findings.getFirst().getAsset().getId());
+        assertEquals(endpointSaved.getId(), findings.getLast().getAsset().getId());
       }
 
       // Deduplication
@@ -2961,10 +2959,9 @@ class InjectApiTest extends IntegrationTest {
                 finding -> {
                   assertEquals(ContractOutputType.PortsScan, finding.getType());
                   assertEquals("192.168.1.10:8080 (http)", finding.getValue());
-                  assertEquals(1, finding.getAssets().size());
                 });
         assertThat(findings)
-            .extracting(finding -> finding.getAssets().getFirst().getId())
+            .extracting(finding -> finding.getAsset().getId())
             .containsExactlyInAnyOrder(endpointASaved.getId(), endpointBSaved.getId());
       }
 

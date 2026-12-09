@@ -140,17 +140,16 @@ public class PhishingResult implements TenantBase {
   private String userAgent;
 
   @ManyToOne(fetch = FetchType.LAZY)
-  @JoinColumn(name = "phishing_result_finding")
-  @JsonSerialize(using = MonoIdSerializer.class)
-  @JsonProperty("phishing_result_finding")
-  @Schema(implementation = String.class)
-  private Finding finding;
-
-  // Not exposed yet: the API keeps the finding until the findings screens read occurrences
-  @ManyToOne(fetch = FetchType.LAZY)
   @JoinColumn(name = "phishing_result_finding_occurrence")
   @JsonIgnore
   private FindingOccurrence findingOccurrence;
+
+  @JsonProperty("phishing_result_finding")
+  @JsonSerialize(using = MonoIdSerializer.class)
+  @Schema(implementation = String.class)
+  public Finding getFinding() {
+    return findingOccurrence == null ? null : findingOccurrence.getFinding();
+  }
 
   @ManyToOne
   @JoinColumn(name = "tenant_id", updatable = false, nullable = false)

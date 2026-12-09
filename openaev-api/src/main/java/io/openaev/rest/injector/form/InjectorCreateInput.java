@@ -5,6 +5,7 @@ import static io.openaev.config.AppConfig.MANDATORY_MESSAGE;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.openaev.rest.injector_contract.form.InjectorContractInput;
 import jakarta.validation.constraints.NotBlank;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -49,6 +50,11 @@ public class InjectorCreateInput {
 
   @JsonProperty("injector_commit")
   private String commit;
+
+  // Start time of the injector process, sent with every registration and ping. Optional: an
+  // injector that does not send it is never checked for a restart.
+  @JsonProperty("injector_started_at")
+  private Instant startedAt;
 
   public String getId() {
     return id;
@@ -136,5 +142,13 @@ public class InjectorCreateInput {
 
   public void setCommit(String commit) {
     this.commit = commit;
+  }
+
+  public Instant getStartedAt() {
+    return startedAt;
+  }
+
+  public void setStartedAt(Instant startedAt) {
+    this.startedAt = startedAt;
   }
 }

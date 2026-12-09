@@ -41,8 +41,10 @@ propose an alternative, or reopen one of its decisions, in code, in a pull reque
 comment. The decisions below are settled:
 
 - the identity is Type + normalized Value + Location, per tenant; the inject is not part of it;
-- a location is one asset or one user (phishing), never a team or an asset group; team-only findings were attached
-  to each user of the team;
+- a location is one asset or one user (phishing), never a team or an asset group;
+- a team-only finding (linked to teams, with no asset nor user) could exist before this refactor, and no longer can.
+  The conversion put the existing ones on the `unknown` location, not on each user of the team: the users of the team
+  at the migration are not necessarily those at the detection;
 - no legacy model is kept in parallel and no feature flag exists for this refactor: every reader moves to the new
   model, and existing dashboards and API read it directly;
 - deleting an inject sets the inject of its occurrences to null: neither the occurrence nor the finding is deleted;
@@ -78,16 +80,16 @@ any conflict as blocking.
 - **First seen / Last seen**: computed from the execution date of the injects of the occurrences, never from
   `updated_at`.
 
-## Being Removed: Never Add a Reader or a Writer
+## Removed by Chunk 7
 
-Chunk 7 ([#9680](https://github.com/OpenAEV-Platform/openaev/issues/9680)) deletes these once the readers have
-moved. New code that reads or writes them adds a dependency the cleanup will have to undo:
+Chunk 7 ([#9680](https://github.com/OpenAEV-Platform/openaev/issues/9680)) dropped the old model. Never bring it
+back:
 
-- `finding_inject_id` (`Finding.inject`) and `finding_field` (`Finding.field`), and the old unique constraint;
-- `finding_labels` (the column, no longer mapped in the `Finding` entity);
-- `findings_assets`, `findings_teams`, `findings_users` (`Finding.assets`, `teams`, `users`): use the location;
+- `finding_inject_id`, `finding_field`, `finding_labels` and the old unique constraint: use the occurrences;
+- `findings_assets`, `findings_teams`, `findings_users`: use the location (`finding_asset`, `finding_user`,
+  `finding_teams` of its user);
 - the Finding foreign key of `phishing_results`: use the occurrence;
-- the Elasticsearch trigger on `findings_assets` and the matching fields of the finding index.
+- the Elasticsearch trigger on `findings_assets`.
 
 Chunk 6 ([#9679](https://github.com/OpenAEV-Platform/openaev/issues/9679)) replaces the Type + Value grouping of
 `FindingDistinctSearchService` with the finding records: do not extend that grouping.

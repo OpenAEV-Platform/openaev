@@ -1,7 +1,4 @@
-import { Tooltip, TooltipContent, TooltipTrigger } from '@filigran/design-system';
-import { Box } from '@mui/material';
-import { useTheme } from '@mui/material/styles';
-import { type FunctionComponent, type MouseEvent, type ReactNode } from 'react';
+import { type FunctionComponent } from 'react';
 
 import { type CounterpartKindPath } from '../../actions/xtm/counterpart-actions';
 import { humanizeEnum } from '../../admin/components/assets/asset-categories';
@@ -16,8 +13,8 @@ import { type CounterpartAnswer } from './counterpartStore';
 import { withSourceLink } from './sourcedCounterpart';
 import useCounterpart from './useCounterpart';
 import CounterpartEmblem, { EMBLEM_FOUND_XTM_ONE, EMBLEM_GLYPH_SIZE, EMBLEM_MUTED, MaskedEmblem } from './XtmEmblem';
-import { ROW_MARK_SLOT_WIDTH } from './XtmPivot';
 import { PivotPreview, PivotTeaser } from './XtmPivotPreview';
+import CounterpartRowMark from './XtmRowMark';
 
 // The XTM One side of the cross-platform pivots (contract v3, Sam, 23 Nov 2026): the first emblem
 // of every group, found when XTM One's CTEM inventory holds the asset (read with the user's own
@@ -111,62 +108,22 @@ interface RowMarkProps extends PivotProps { reserveSlot?: boolean }
 
 /**
  * List-row chip, first of the row marks (contract v3: XTM One, then OpenCTI, then OpenCRQ): the XTM
- * One mark in the canonical XTM One purple, linking to the inventory asset, nothing otherwise (same
- * contract as OpenCtiRowMark and OpenCrqRowMark). XTM One's inventory holds assets only.
- * With reserveSlot, a row keeps a slot of the mark's width while the answer loads or XTM One is
- * unavailable; a row without a counterpart, or of a deployment not connected, keeps nothing.
+ * One mark in the canonical XTM One purple through the shared CounterpartRowMark, linking to the
+ * inventory asset, nothing otherwise. XTM One's inventory holds assets only.
  */
 export const XtmOneRowMark: FunctionComponent<RowMarkProps> = ({ kind, objectKey, sourceUrl, reserveSlot = false }) => {
   const { t } = useFormatter();
-  const theme = useTheme();
   const answer = withSourceLink(useCounterpart(kind, objectKey, XTM_ONE_PRODUCT), sourceUrl);
-  const slot = (content: ReactNode) => (
-    <Box
-      component="span"
-      data-testid="xtm-one-row-mark-slot"
-      sx={{
-        display: 'inline-flex',
-        justifyContent: 'center',
-        alignItems: 'center',
-        width: ROW_MARK_SLOT_WIDTH,
-        flexShrink: 0,
-      }}
-    >
-      {content}
-    </Box>
+  return (
+    <CounterpartRowMark
+      answer={answer}
+      label={t('Open in XTM One')}
+      mark={<XtmOneMark size={16} />}
+      preview={<XtmOneMatchPreview answer={answer} />}
+      testId="xtm-one-row-mark"
+      reserveSlot={reserveSlot}
+    />
   );
-  if (answer.state !== 'match') {
-    // Connected and not found, or not connected: nothing, not even an empty slot.
-    return reserveSlot && (answer.state === 'loading' || answer.state === 'unavailable') ? slot(null) : null;
-  }
-  const mark = (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Box
-          component="a"
-          href={answer.counterpart?.counterpart_url}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={t('Open in XTM One')}
-          onClick={(e: MouseEvent) => e.stopPropagation()}
-          data-testid="xtm-one-row-mark"
-          sx={{
-            'display': 'inline-flex',
-            'borderRadius': '2px',
-            // The OpenAEV global :focus reset removes the outline: a keyboard user still sees the mark.
-            '&:focus-visible': {
-              outline: `2px solid ${theme.palette.primary.main}`,
-              outlineOffset: '2px',
-            },
-          }}
-        >
-          <XtmOneMark size={16} />
-        </Box>
-      </TooltipTrigger>
-      <TooltipContent><XtmOneMatchPreview answer={answer} /></TooltipContent>
-    </Tooltip>
-  );
-  return reserveSlot ? slot(mark) : mark;
 };
 
 export default XtmOnePivot;

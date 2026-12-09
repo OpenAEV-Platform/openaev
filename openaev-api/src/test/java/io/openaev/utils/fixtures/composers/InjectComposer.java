@@ -141,11 +141,10 @@ public class InjectComposer extends ComposerBase<Inject> {
 
     public Composer withFinding(FindingComposer.Composer findingComposer) {
       findingComposers.add(findingComposer);
-      Finding finding = findingComposer.get();
-      finding.setInject(this.inject);
       findingOccurrenceComposers.add(
           findingOccurrenceComposer.forOccurrence(
-              createOccurrence(finding, this.inject, Instant.now(), finding.getField())));
+              createOccurrence(
+                  findingComposer.get(), this.inject, Instant.now(), findingComposer.field())));
       return this;
     }
 
