@@ -450,6 +450,55 @@ public class ConditionServiceTest {
     }
 
     @Test
+    void given_valueLoweredButStillInARedTuple_should_markOnlyTheBatchesTakingTheTuple() {
+      // -------- Arrange --------
+      // Port 445 was found in a RED tuple, then again by a GREEN producer: its input entry is
+      // GREEN, the tuple stays RED.
+      Step stepTemplate = mock(Step.class);
+      Workflow workflowRun = mock(Workflow.class);
+      List<Condition> portOnly = List.of(mapper(MappingType.GLOBAL, PrimitiveType.Port, null));
+      WorkflowStateEntries.Correlated redTuple =
+          correlated(
+              "PortsScan",
+              new WorkflowStateEntries.Pair("Host", "10.0.0.9"),
+              new WorkflowStateEntries.Pair("Port", "445"));
+      redTuple.getMarkingIds().add("red");
+      WorkflowStateEntries globalEntries =
+          entries(List.of(input("Port", "445"), input("Host", "10.0.0.9")), List.of(redTuple));
+      globalEntries.putMarking("Port", "445", List.of("green"));
+      when(workflowStateService.loadGlobalEntries(eq(workflowRun), anyCollection(), anyBoolean()))
+          .thenReturn(globalEntries);
+      lenient()
+          .when(
+              workflowStateService.loadLocalEntries(
+                  eq(stepTemplate), eq(workflowRun), anyCollection(), anyBoolean(), anyBoolean()))
+          .thenReturn(entries(List.of(), List.of()));
+
+      // -------- Act --------
+      List<ConditionService.ExecutionBatch> portBatches =
+          conditionService.prepareInputsForStepExecution(stepTemplate, workflowRun, portOnly);
+      List<ConditionService.ExecutionBatch> tupleBatches =
+          conditionService.prepareInputsForStepExecution(
+              stepTemplate,
+              workflowRun,
+              List.of(
+                  mapper(MappingType.GLOBAL, PrimitiveType.Host, null),
+                  mapper(MappingType.GLOBAL, PrimitiveType.Port, null)));
+
+      // -------- Assert --------
+      assertEquals(1, portBatches.size());
+      assertEquals(
+          List.of("green"),
+          ChainingMarkings.fromJson(portBatches.get(0).inputString()),
+          "a port-only consumer reads the lowered input entry");
+      assertEquals(1, tupleBatches.size());
+      assertEquals(
+          List.of("red"),
+          ChainingMarkings.fromJson(tupleBatches.get(0).inputString()),
+          "a consumer of the tuple reads the tuple's marking");
+    }
+
+    @Test
     void given_unmarkedEntries_should_leaveTheBatchInputWithoutMarkingKey() {
       // -------- Arrange --------
       Step stepTemplate = mock(Step.class);

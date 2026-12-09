@@ -239,15 +239,9 @@ public class WorkflowStateStore {
           List<RawWorkflowStateEntry> rows =
               workflowStateEntryRepository.findCorrelatedByHashes(
                   stateId, candidateHashes.toArray(String[]::new));
+          // A tuple keeps its own marking: merged into its values' input entries, a RED tuple
+          // would raise back a value a GREEN producer lowered.
           view.getCorrelated().addAll(toTuples(rows));
-          rows.forEach(
-              row ->
-                  view.putMarking(
-                      row.getEntryKey(),
-                      row.getEntryValue(),
-                      row.getMarkingIds() == null
-                          ? null
-                          : Arrays.asList(row.getMarkingIds().split(","))));
         }
       }
     }
@@ -278,13 +272,15 @@ public class WorkflowStateStore {
   private static List<WorkflowStateEntries.Correlated> toTuples(List<RawWorkflowStateEntry> rows) {
     Map<String, WorkflowStateEntries.Correlated> byHash = new LinkedHashMap<>();
     for (RawWorkflowStateEntry row : rows) {
-      byHash
-          .computeIfAbsent(
+      WorkflowStateEntries.Correlated tuple =
+          byHash.computeIfAbsent(
               row.getCorrelationHash(),
               hash ->
-                  new WorkflowStateEntries.Correlated(new HashSet<>(), row.getCorrelationType()))
-          .getValues()
-          .add(new WorkflowStateEntries.Pair(row.getEntryKey(), row.getEntryValue()));
+                  new WorkflowStateEntries.Correlated(new HashSet<>(), row.getCorrelationType()));
+      tuple.getValues().add(new WorkflowStateEntries.Pair(row.getEntryKey(), row.getEntryValue()));
+      if (row.getMarkingIds() != null && !row.getMarkingIds().isBlank()) {
+        tuple.getMarkingIds().addAll(Arrays.asList(row.getMarkingIds().split(",")));
+      }
     }
     return new ArrayList<>(byHash.values());
   }

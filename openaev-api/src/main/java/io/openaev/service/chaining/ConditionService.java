@@ -27,6 +27,7 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -1464,6 +1465,7 @@ public class ConditionService {
 
       for (WorkflowStateEntries.Correlated tuple : candidates) {
         List<List<WorkflowStateEntries.Pair>> perMapperPairs = new ArrayList<>();
+        List<MarkingSource> markingSources = new ArrayList<>();
         boolean skipTuple = false;
 
         for (DynamicMapperContext mapperContext : preparation.dynamicMappers()) {
@@ -1473,6 +1475,8 @@ public class ConditionService {
                   .toList();
           if (!coveredPairs.isEmpty()) {
             perMapperPairs.add(coveredPairs);
+            // A value taken from the tuple holds the marking of the tuple's producer.
+            markingSources.add(pair -> tuple.getMarkingIds());
             continue;
           }
 
@@ -1483,6 +1487,7 @@ public class ConditionService {
             break;
           }
           perMapperPairs.add(fallbackPairs);
+          markingSources.add(poolsMarkingSource(localEntries, globalEntries));
         }
 
         if (skipTuple) {
@@ -1494,8 +1499,8 @@ public class ConditionService {
           tryAddBatch(
               comboPairs,
               preparation,
+              markingSources,
               localEntries,
-              globalEntries,
               mappers,
               pendingHashes,
               batches);
@@ -1504,10 +1509,14 @@ public class ConditionService {
     }
 
     // Step 2: fallback cartesian (always runs; dedup skips duplicates from step 1)
+    List<MarkingSource> poolSources =
+        preparation.dynamicMappers().stream()
+            .map(mapper -> poolsMarkingSource(localEntries, globalEntries))
+            .toList();
     for (List<WorkflowStateEntries.Pair> comboPairs :
         localEntries.cartesianProduct(preparation.dynamicPairs())) {
       tryAddBatch(
-          comboPairs, preparation, localEntries, globalEntries, mappers, pendingHashes, batches);
+          comboPairs, preparation, poolSources, localEntries, mappers, pendingHashes, batches);
     }
 
     return batches;
@@ -1640,12 +1649,14 @@ public class ConditionService {
    *
    * <p>Skips combos that miss required keys or are already known by hash. Static DEFAULT values are
    * merged after dedup.
+   *
+   * @param markingSources the marking of the value each dynamic mapper took, by mapper position
    */
   private void tryAddBatch(
       List<WorkflowStateEntries.Pair> comboPairs,
       MapperInputPreparation preparation,
+      List<MarkingSource> markingSources,
       WorkflowStateEntries localEntries,
-      WorkflowStateEntries globalEntries,
       List<Condition> mappers,
       Set<String> pendingHashes,
       List<ExecutionBatch> batches) {
@@ -1654,17 +1665,14 @@ public class ConditionService {
       return;
     }
 
-    // The step holds the marking of every entry it consumes: it only exists through that data.
+    // The step holds the marking of every entry it consumes, read where the mapper took it: it only
+    // exists through that data.
     List<String> consumedMarkings =
         ChainingMarkings.union(
-            comboPairs.stream()
-                .filter(pair -> pair.value() != null)
-                .flatMap(
-                    pair ->
-                        Stream.of(localEntries, globalEntries)
-                            .filter(Objects::nonNull)
-                            .map(entries -> entries.markingOf(pair.key(), pair.value())))
-                .toList());
+                IntStream.range(0, comboPairs.size())
+                    .filter(index -> comboPairs.get(index).value() != null)
+                    .mapToObj(index -> markingSources.get(index).of(comboPairs.get(index)))
+                    .toList());
 
     // The marking stays out of the hash: a combination already executed never runs again, even when
     // a less restricted producer later finds the same value.
@@ -1806,6 +1814,24 @@ public class ConditionService {
 
   private record DynamicMapperContext(
       Condition mapper, List<String> sourceKeys, MappingType mappingType) {}
+
+  /** Where the marking of the value a mapper took comes from. */
+  @FunctionalInterface
+  private interface MarkingSource {
+    Set<String> of(WorkflowStateEntries.Pair pair);
+  }
+
+  /** The marking of a value a mapper took from the pools: its marking in each of them. */
+  private static MarkingSource poolsMarkingSource(
+      WorkflowStateEntries localEntries, WorkflowStateEntries globalEntries) {
+    return pair ->
+        new TreeSet<>(
+            ChainingMarkings.union(
+                Stream.of(localEntries, globalEntries)
+                    .filter(Objects::nonNull)
+                    .map(entries -> entries.markingOfValue(pair.key(), pair.value()))
+                    .toList()));
+  }
 
   private record WorkflowContext(
       WorkflowStateEntries localEntries, WorkflowStateEntries globalEntries) {}

@@ -22,8 +22,10 @@ public class WorkflowStateEntries {
   Set<String> hashExecution;
 
   /**
-   * The marking ids of the entries of this view, by (key, value). Only marked entries are present.
-   * A side map, so that a marking never enters the equality or the hash of a {@link Pair}.
+   * The marking ids of the input entries of this view, by (key, value). Only marked entries are
+   * present. A side map, so that a marking never enters the equality or the hash of a {@link Pair}.
+   * A correlated tuple keeps its own ({@link Correlated#getMarkingIds()}): lowering a value found
+   * again by a less restricted producer lowers its input entry, not the tuples it is part of.
    */
   private final Map<Pair, Set<String>> markings = new HashMap<>();
 
@@ -47,6 +49,9 @@ public class WorkflowStateEntries {
 
     /** Business type name = ContractOutputType.name(), e.g. "PortsScan", "Credentials". */
     public String type;
+
+    /** The marking ids of the tuple's rows: what its producer held. Empty when unmarked. */
+    private final Set<String> markingIds = new TreeSet<>();
   }
 
   /** Creates an empty view. */
@@ -65,6 +70,25 @@ public class WorkflowStateEntries {
   /** The marking of an entry of this view; empty when it is unmarked or not in the view. */
   public Set<String> markingOf(String key, String value) {
     return markings.getOrDefault(new Pair(key, value), Set.of());
+  }
+
+  /**
+   * The marking of a value a mapper reads from this view: the one of its input entry when the view
+   * holds one, else the union of the tuples holding it. Empty when it is unmarked or not in the
+   * view.
+   */
+  public Set<String> markingOfValue(String key, String value) {
+    boolean isInput =
+        inputs.stream()
+            .anyMatch(input -> input.getKey().equals(key) && input.getValues().contains(value));
+    if (isInput) {
+      return markingOf(key, value);
+    }
+    Set<String> fromTuples = new TreeSet<>();
+    correlated.stream()
+        .filter(tuple -> tuple.getValues().contains(new Pair(key, value)))
+        .forEach(tuple -> fromTuples.addAll(tuple.getMarkingIds()));
+    return fromTuples;
   }
 
   /** The union of the markings of every entry of this view. */
