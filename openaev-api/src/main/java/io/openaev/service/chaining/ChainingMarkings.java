@@ -128,29 +128,36 @@ public final class ChainingMarkings {
         .toArray(String[]::new);
   }
 
-  /** The marking an input or step-data JSON carries; empty when absent or not a JSON object. */
+  /**
+   * The marking an input or step-data JSON carries; empty when it carries none.
+   *
+   * @throws IllegalStateException when the JSON holds a marking that cannot be read: reading it as
+   *     unmarked would show the step and what it produced to every reader
+   */
   public static List<String> fromJson(String json) {
     if (json == null || json.isBlank()) {
       return List.of();
     }
+    JsonElement element;
     try {
-      JsonElement element = JsonParser.parseString(json);
-      if (!element.isJsonObject() || !element.getAsJsonObject().has(KEY)) {
-        return List.of();
-      }
-      JsonElement markings = element.getAsJsonObject().get(KEY);
-      if (!markings.isJsonArray()) {
-        return List.of();
-      }
-      return union(
-          List.of(
-              markings.getAsJsonArray().asList().stream()
-                  .filter(JsonElement::isJsonPrimitive)
-                  .map(JsonElement::getAsString)
-                  .toList()));
+      element = JsonParser.parseString(json);
     } catch (RuntimeException e) {
+      if (json.contains(KEY)) {
+        throw new IllegalStateException("Unreadable " + KEY + ": the JSON does not parse", e);
+      }
       return List.of();
     }
+    if (!element.isJsonObject() || !element.getAsJsonObject().has(KEY)) {
+      return List.of();
+    }
+    JsonElement markings = element.getAsJsonObject().get(KEY);
+    if (!markings.isJsonArray()
+        || !markings.getAsJsonArray().asList().stream().allMatch(JsonElement::isJsonPrimitive)) {
+      throw new IllegalStateException("Unreadable " + KEY + ": not an array of marking ids");
+    }
+    return union(
+        List.of(
+            markings.getAsJsonArray().asList().stream().map(JsonElement::getAsString).toList()));
   }
 
   /**

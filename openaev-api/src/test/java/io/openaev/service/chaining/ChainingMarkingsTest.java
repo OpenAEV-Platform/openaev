@@ -2,6 +2,7 @@ package io.openaev.service.chaining;
 
 import static io.openaev.utils.fixtures.MarkingDefinitionFixture.createMarkingDefinition;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -9,6 +10,8 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @DisplayName("ChainingMarkings")
 class ChainingMarkingsTest {
@@ -90,8 +93,21 @@ class ChainingMarkingsTest {
       assertThat(ChainingMarkings.fromJson(null)).isEmpty();
       assertThat(ChainingMarkings.fromJson(" ")).isEmpty();
       assertThat(ChainingMarkings.fromJson("{\"Port\":\"445\"}")).isEmpty();
-      assertThat(ChainingMarkings.fromJson("{\"_chaining_markings\":\"red\"}")).isEmpty();
       assertThat(ChainingMarkings.fromJson("not json")).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = {
+          "{\"_chaining_markings\":\"red\"}",
+          "{\"_chaining_markings\":null}",
+          "{\"_chaining_markings\":[{\"id\":\"red\"}]}",
+          "{\"_chaining_markings\":[\"red\"",
+        })
+    @DisplayName("refuses a marking it cannot read rather than reading it as unmarked")
+    void given_unreadableMarking_should_throw(String json) {
+      assertThatThrownBy(() -> ChainingMarkings.fromJson(json))
+          .isInstanceOf(IllegalStateException.class);
     }
   }
 
