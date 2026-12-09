@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -29,6 +30,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -52,7 +54,7 @@ class NotificationEngineServiceTest {
   private static final String TENANT_B = "tenant-b";
 
   /** A supplier that fails the test if resolved: for events that must never reach it. */
-  private static final java.util.function.Supplier<StreamVisibility> NEVER_RESOLVED =
+  private static final Supplier<StreamVisibility> NEVER_RESOLVED =
       () -> {
         throw new AssertionError("visibility must not be resolved for this event");
       };
@@ -87,13 +89,13 @@ class NotificationEngineServiceTest {
             invocation -> {
               inScope.set(true);
               try {
-                return invocation.<java.util.function.Supplier<?>>getArgument(1).get();
+                return invocation.<Supplier<?>>getArgument(1).get();
               } finally {
                 inScope.set(false);
               }
             })
         .when(tenantTx)
-        .execute(any(TxCtx.class), ArgumentMatchers.<java.util.function.Supplier<Object>>any());
+        .execute(any(TxCtx.class), ArgumentMatchers.<Supplier<Object>>any());
     markingClearanceCacheManager = mock(MarkingClearanceCacheManager.class);
     engineService =
         new NotificationEngineService(
@@ -157,8 +159,7 @@ class NotificationEngineServiceTest {
     ArgumentCaptor<List<NotificationEventRecord>> recordsCaptor = ArgumentCaptor.captor();
     verify(eventRecordRepository, times(1)).saveAll(recordsCaptor.capture());
     assertEquals(2, recordsCaptor.getValue().size());
-    verify(tenantTx)
-        .execute(any(TxCtx.class), ArgumentMatchers.<java.util.function.Supplier<Object>>any());
+    verify(tenantTx).execute(any(TxCtx.class), ArgumentMatchers.<Supplier<Object>>any());
     verify(dispatchService)
         .dispatch(
             eq(trigger),
@@ -488,6 +489,43 @@ class NotificationEngineServiceTest {
   }
 
   @Test
+  @DisplayName("A failing dispatch is logged and the trigger's next dispatches still go out")
+  void given_failingDispatch_should_stillMakeTheNextOnes() {
+    // Arrange
+    ResolvedNotificationTrigger trigger =
+        liveTrigger(
+            Set.of(NotificationTriggerEventType.UPDATE), TENANT_A, List.of("user-1", "user-2"));
+    when(cacheService.getLiveTriggers(ResourceType.SCENARIO)).thenReturn(List.of(trigger));
+    when(matchingService.matches(eq(trigger), any(), anyString())).thenReturn(true);
+    // Two renderings, so two dispatches: user-1 reads the asset, user-2 does not
+    when(recipientFilter.canRead(TENANT_A, "user-1", NotificationResourceCatalog.ASSET, "asset-id"))
+        .thenReturn(true);
+    when(recipientFilter.canRead(TENANT_A, "user-2", NotificationResourceCatalog.ASSET, "asset-id"))
+        .thenReturn(false);
+    doThrow(new IllegalStateException("dispatch failed"))
+        .when(dispatchService)
+        .dispatch(any(), any(), eq(List.of("user-1")), anyList());
+    NotificationMessage message =
+        new NotificationMessage(
+            "[scenario] My scenario targets {0}",
+            List.of(
+                new NotificationMessage.Reference(
+                    NotificationResourceCatalog.ASSET, "asset-id", "db-prod-01")));
+
+    // Act
+    engineService.handleEventWithMessage(
+        NotificationResourceCatalog.SCENARIO,
+        "scenario-id",
+        TENANT_A,
+        NotificationTriggerEventType.UPDATE,
+        message);
+
+    // Assert
+    verify(dispatchService)
+        .dispatch(eq(trigger), eq(NotificationTriggerType.LIVE), eq(List.of("user-2")), anyList());
+  }
+
+  @Test
   @DisplayName("Live dispatch is narrowed to recipients the event's visibility shows them")
   void dispatchIsNarrowedByMarkingClearance() {
     ResolvedNotificationTrigger trigger =
@@ -586,7 +624,7 @@ class NotificationEngineServiceTest {
         .thenReturn(List.of(triggerOne, triggerTwo));
     when(matchingService.matches(any(), any(), anyString())).thenReturn(true);
     AtomicInteger resolutions = new AtomicInteger();
-    java.util.function.Supplier<StreamVisibility> countingSupplier =
+    Supplier<StreamVisibility> countingSupplier =
         () -> {
           resolutions.incrementAndGet();
           return StreamVisibility.UNFILTERED;
