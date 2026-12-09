@@ -60,7 +60,7 @@ describe('FindingList', () => {
     renderInApp(<FindingList searchFindings={searchOnePageOfFive()} filterLocalStorageKey="atm-findings" />);
 
     // Assert
-    expect(mockUseQueryable.mock.calls[0][0]).toBe('atm-findings-v3');
+    expect(mockUseQueryable.mock.calls[0][0]).toBe('atm-findings-v4');
   });
 
   it('should hide the given columns', async () => {

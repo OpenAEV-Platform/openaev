@@ -252,7 +252,6 @@ public class FindingRecordingService {
       List<DetectedFinding> detections = detectionsByKey.get(FindingKey.of(finding));
       refreshFinding(finding, detections.getLast(), occurrenceDate);
       addTags(finding, detections, tagById);
-      linkLegacyLocation(finding, detections.getLast().location());
       FindingRetestService.markDetected(finding, injectId);
       finding.setUpdateDate(Instant.now());
     }
@@ -279,7 +278,6 @@ public class FindingRecordingService {
       finding.setFirstSeen(occurrenceDate);
       finding.setLastSeen(occurrenceDate);
       addTags(finding, detections, tagById);
-      linkLegacyLocation(finding, last.location());
       FindingRetestService.markDetected(finding, injectId);
       newFindings.add(finding);
     }
@@ -336,19 +334,6 @@ public class FindingRecordingService {
                 .map(tagById::get)
                 .filter(Objects::nonNull)
                 .toList());
-  }
-
-  // Temporary: removed in chunk 7, once the readers go through finding_locations
-  private boolean linkLegacyLocation(Finding finding, LocationIdentity location) {
-    return switch (location) {
-      case AssetLocation(String assetId) ->
-          finding.getAssets().stream().noneMatch(asset -> asset.getId().equals(assetId))
-              && finding.getAssets().add(referenceResolver.resolve(assetId, Asset.class));
-      case UserLocation(String userId) ->
-          finding.getUsers().stream().noneMatch(user -> user.getId().equals(userId))
-              && finding.getUsers().add(referenceResolver.resolve(userId, User.class));
-      case UnknownLocation unknown -> false;
-    };
   }
 
   // -- OCCURRENCES --

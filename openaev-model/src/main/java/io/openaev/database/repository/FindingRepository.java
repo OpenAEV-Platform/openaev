@@ -55,45 +55,33 @@ public interface FindingRepository
   List<Finding> findAllByInjectId(@NotNull @Param("injectId") final String injectId);
 
   /**
-   * An inject's findings, scoped explicitly to a tenant, with their assets fetch-joined. Used off
+   * An inject's findings, scoped explicitly to a tenant, with their location fetch-joined. Used off
    * the request thread (the attack-path findings copy): the scope is a query predicate rather than
-   * the incidental uniqueness of the inject id, and the fetch-join preloads {@code assets} so the
-   * copy's per-finding {@code getAssets()} does not trigger an N+1 read on a large run. {@code
-   * DISTINCT} collapses the join fan-out.
+   * the incidental uniqueness of the inject id, and the fetch-join preloads the location so the
+   * copy's per-finding {@code getAsset().getId()} reads the id from the asset proxy, with no N+1
+   * read on a large run.
    */
   @Query(
-      "SELECT DISTINCT f FROM Finding f LEFT JOIN FETCH f.assets"
+      "SELECT f FROM Finding f LEFT JOIN FETCH f.location"
           + " WHERE f.tenant.id = :tenantId"
           + " AND EXISTS (SELECT 1 FROM FindingOccurrence o WHERE o.finding = f AND o.inject.id = :injectId)")
   List<Finding> findAllByInjectIdAndTenantId(
       @NotBlank @Param("injectId") String injectId, @NotBlank @Param("tenantId") String tenantId);
 
   /**
-   * One of an inject's findings, scoped explicitly to a tenant, with its assets fetch-joined. Same
-   * shape as {@link #findAllByInjectIdAndTenantId} for the attack-path copy of a single finding (a
-   * phishing credentials submission): the inject and tenant predicates keep the scope explicit off
-   * the request thread, and the fetch-join preloads {@code assets} read by the copy.
+   * One of an inject's findings, scoped explicitly to a tenant, with its location fetch-joined.
+   * Same shape as {@link #findAllByInjectIdAndTenantId} for the attack-path copy of a single
+   * finding (a phishing credentials submission): the inject and tenant predicates keep the scope
+   * explicit off the request thread.
    */
   @Query(
-      "SELECT DISTINCT f FROM Finding f LEFT JOIN FETCH f.assets"
+      "SELECT f FROM Finding f LEFT JOIN FETCH f.location"
           + " WHERE f.id = :findingId AND f.tenant.id = :tenantId"
           + " AND EXISTS (SELECT 1 FROM FindingOccurrence o WHERE o.finding = f AND o.inject.id = :injectId)")
   Optional<Finding> findByIdAndInjectIdAndTenantId(
       @NotBlank @Param("findingId") String findingId,
       @NotBlank @Param("injectId") String injectId,
       @NotBlank @Param("tenantId") String tenantId);
-
-  // For testing purposes only
-  @Query(
-      value =
-          "SELECT f FROM Finding f WHERE f.value = :value AND f.type = :type"
-              + " AND EXISTS (SELECT 1 FROM FindingOccurrence o WHERE o.finding = f"
-              + " AND o.inject.id = :injectId AND o.field = :key)")
-  Optional<Finding> findByInjectIdAndValueAndTypeAndKey(
-      @NotBlank @Param("injectId") String injectId,
-      @NotBlank @Param("value") String value,
-      @NotNull @Param("type") ContractOutputType type,
-      @NotBlank @Param("key") String key);
 
   // -- DISPLAYED VALUE CATCH-UP --
   //
@@ -182,23 +170,23 @@ public interface FindingRepository
 
   /** Findings recorded on each of the given assets, one row per asset holding at least one. */
   @Query(
-      "SELECT a.id AS objectKey, COUNT(DISTINCT f.id) AS findings, 0L AS assets"
-          + " FROM Finding f JOIN f.assets a WHERE a.id IN :assetIds GROUP BY a.id")
+      "SELECT a.id AS objectKey, COUNT(f.id) AS findings, 0L AS assets"
+          + " FROM Finding f JOIN f.location.asset a WHERE a.id IN :assetIds GROUP BY a.id")
   List<FindingCountRow> countFindingsByAssetIdIn(@Param("assetIds") Collection<String> assetIds);
 
   /**
-   * Findings of a type whose displayed value is one of the given values (compared upper-case, as
-   * CVE ids are), with the number of distinct assets they were found on; one row per value found.
-   * It reads the displayed value, never the cleartext one (ADR-017): a CVE id is displayed as
-   * stored.
+   * CVE findings whose displayed value is one of the given upper-case CVE ids, with the number of
+   * assets they were found on; one row per id found. The identity of a CVE finding is its
+   * upper-cased id and its location, so an asset holds at most one finding per id. Reads the
+   * displayed value, never the cleartext one (ADR-017): a CVE id is displayed as stored.
    */
   @Query(
-      "SELECT UPPER(f.valueDisplay) AS objectKey, COUNT(DISTINCT f.id) AS findings,"
-          + " COUNT(DISTINCT a.id) AS assets FROM Finding f LEFT JOIN f.assets a"
-          + " WHERE f.type = :type AND UPPER(f.valueDisplay) IN :values"
+      "SELECT UPPER(f.valueDisplay) AS objectKey, COUNT(f.id) AS findings,"
+          + " COUNT(l.asset.id) AS assets FROM Finding f LEFT JOIN f.location l"
+          + " WHERE f.type = io.openaev.database.model.ContractOutputType.CVE"
+          + " AND UPPER(f.valueDisplay) IN :cveIds"
           + " GROUP BY UPPER(f.valueDisplay)")
-  List<FindingCountRow> countFindingsByTypeAndValueIn(
-      @Param("type") ContractOutputType type, @Param("values") Collection<String> values);
+  List<FindingCountRow> countCveFindingsByIdIn(@Param("cveIds") Collection<String> cveIds);
 
   interface FindingCountRow {
     String getObjectKey();

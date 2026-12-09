@@ -568,7 +568,7 @@ public class GraphLandingService {
                 Map.of("prevented", PREVENTED)));
   }
 
-  /** Findings by the number of assets they were observed on. */
+  /** Findings on an asset, by the number of times they were detected. */
   List<Ranked> topFindings(Collection<String> tenantIds) {
     return cache.get(
         "top-findings",
@@ -576,10 +576,10 @@ public class GraphLandingService {
         clearance(),
         () ->
             ranked(
-                "SELECT f.id, f.valueDisplay, f.type, COUNT(a.id)"
-                    + " FROM Finding f JOIN f.assets a"
+                "SELECT f.id, f.valueDisplay, f.type, COUNT(o.id)"
+                    + " FROM FindingOccurrence o JOIN o.finding f JOIN f.location.asset a"
                     + " WHERE f.tenant.id IN :tenantIds AND a.tenant.id IN :tenantIds"
-                    + " GROUP BY f.id, f.valueDisplay, f.type ORDER BY COUNT(a.id) DESC, f.id ASC",
+                    + " GROUP BY f.id, f.valueDisplay, f.type ORDER BY COUNT(o.id) DESC, f.id ASC",
                 tenantIds,
                 Map.of()));
   }

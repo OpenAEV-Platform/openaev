@@ -43,7 +43,7 @@ class EsFindingServiceTest extends IntegrationTest {
 
     // -- ASSERT --
     assertEquals(1, results.size());
-    assertEquals(TEXT_FIELD, results.getFirst().getField());
+    assertEquals(List.of(TEXT_FIELD), results.getFirst().getFields());
   }
 
   @Test
@@ -58,7 +58,7 @@ class EsFindingServiceTest extends IntegrationTest {
 
     // -- ASSERT --
     assertNotNull(result);
-    assertEquals(TEXT_FIELD, result.getField());
+    assertEquals(List.of(TEXT_FIELD), result.getFields());
   }
 
   @Test

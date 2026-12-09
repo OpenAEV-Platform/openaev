@@ -240,8 +240,7 @@ class DashboardApiTest extends IntegrationTest {
           endpointComposer.forEndpoint(EndpointFixture.createEndpoint());
       epWrapper2.get().setHostname("ep2");
 
-      // single simulation with two findings
-      // each referencing the same two endpoints
+      // single simulation with one finding on each of two endpoints
       ExerciseComposer.Composer exerciseWrapper1 =
           exerciseComposer
               .forExercise(ExerciseFixture.createDefaultExercise())
@@ -251,12 +250,10 @@ class DashboardApiTest extends IntegrationTest {
                       .withFinding(
                           findingComposer
                               .forFinding(FindingFixture.createDefaultCveFindingWithRandomTitle())
-                              .withEndpoint(epWrapper1)
-                              .withEndpoint(epWrapper2))
+                              .withEndpoint(epWrapper1))
                       .withFinding(
                           findingComposer
                               .forFinding(FindingFixture.createDefaultCveFindingWithRandomTitle())
-                              .withEndpoint(epWrapper1)
                               .withEndpoint(epWrapper2)))
               .persist();
 
@@ -1061,11 +1058,11 @@ class DashboardApiTest extends IntegrationTest {
     @Test
     @DisplayName("Finding histogram on a SQL-only key answers 400 naming the indexed field")
     void given_findingHistogramOnSqlOnlyKey_should_answerBadRequest() throws Exception {
-      // Arrange: finding_assets filters the SQL findings list but is not in the search index
+      // Arrange: finding_asset filters the SQL findings list but is not in the search index
       Widget widget =
           persistWidget(
               WidgetFixture.createStructuralWidgetWithTimeRange(
-                  LAST_QUARTER, "base_created_at", "finding_assets", "finding"));
+                  LAST_QUARTER, "base_created_at", "finding_asset", "finding"));
       String timeRangeParameterId =
           widget.getCustomDashboard().getParameters().stream()
               .filter(param -> param.getType() == timeRange)
@@ -1088,7 +1085,7 @@ class DashboardApiTest extends IntegrationTest {
 
       // Assert
       assertThat(response)
-          .contains("finding_assets")
+          .contains("finding_asset")
           .contains("Use 'base_endpoint_side' instead")
           .contains("base_asset_groups_side");
     }
@@ -1817,7 +1814,7 @@ class DashboardApiTest extends IntegrationTest {
           .node("finding")
           .isArray()
           .contains("base_endpoint_side", "base_asset_groups_side", "finding_type")
-          .doesNotContain("finding_assets", "finding_asset_groups");
+          .doesNotContain("finding_asset", "finding_asset_groups");
     }
   }
 }

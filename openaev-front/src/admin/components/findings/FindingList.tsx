@@ -29,7 +29,7 @@ const FindingList = ({ searchFindings, filterLocalStorageKey, contextId, hiddenF
     'finding_first_seen',
     'finding_last_seen',
     'finding_asset_groups',
-    'finding_assets',
+    'finding_asset',
   ];
 
   const [findings, setFindings] = useState<FindingSimple[]>([]);
@@ -40,10 +40,11 @@ const FindingList = ({ searchFindings, filterLocalStorageKey, contextId, hiddenF
   // "showing X of N" note still appears if a run produces more than this.
   const compactPageSize = 100;
   // Default sort on last seen: the most recent activity is what tells whether a finding is still
-  // alive or has been solved. The storage key is suffixed (-v3) so browsers that persisted a sort
-  // on the former date fields pick up the new one instead of restoring a sort the API refuses.
+  // alive or has been solved. The storage key is suffixed (-v4) so browsers that persisted a sort
+  // on the former date fields, or a filter on the former plural asset and user keys, start from
+  // the defaults instead of restoring what the API refuses.
   const { queryableHelpers, searchPaginationInput } = useQueryableWithLocalStorage(
-    `${filterLocalStorageKey}-v3`,
+    `${filterLocalStorageKey}-v4`,
     buildSearchPagination({
       sorts: initSorting('finding_last_seen', 'DESC'),
       ...(compact ? { size: compactPageSize } : {}),

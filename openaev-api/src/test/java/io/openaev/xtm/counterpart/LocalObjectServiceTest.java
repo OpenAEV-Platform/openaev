@@ -12,7 +12,6 @@ import static org.mockito.Mockito.when;
 import io.openaev.config.OpenAEVConfig;
 import io.openaev.database.model.Asset;
 import io.openaev.database.model.AttackPattern;
-import io.openaev.database.model.ContractOutputType;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.Vulnerability;
 import io.openaev.database.repository.ExerciseRepository.ScenarioSimulationsRow;
@@ -138,7 +137,7 @@ class LocalObjectServiceTest {
     v.setExternalId("CVE-2024-1234");
     when(vulnerabilities.getVulnerabilitiesByExternalIds(Set.of("CVE-2024-1234")))
         .thenReturn(Set.of(v));
-    when(findings.countFindingsByTypeAndValueIn(ContractOutputType.CVE, Set.of("CVE-2024-1234")))
+    when(findings.countCveFindingsByIdIn(Set.of("CVE-2024-1234")))
         .thenReturn(List.of(count("CVE-2024-1234", 5, 2)));
 
     List<LocalObject> found =
@@ -314,7 +313,7 @@ class LocalObjectServiceTest {
                 .facts())
         .isEmpty();
     verify(findings, never()).countFindingsByAssetIdIn(any());
-    verify(findings, never()).countFindingsByTypeAndValueIn(any(), any());
+    verify(findings, never()).countCveFindingsByIdIn(any());
   }
 
   private static Access access(

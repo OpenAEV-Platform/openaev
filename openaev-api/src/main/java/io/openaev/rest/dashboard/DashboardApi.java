@@ -145,7 +145,7 @@ public class DashboardApi extends RestBehavior {
               + " Every widget analytics endpoint answers 400 when the group-by field of a"
               + " structural histogram is not in the list of a base_entity its series name; the"
               + " message names the indexed equivalent of a known SQL-only list filter, for"
-              + " instance finding_assets -> base_endpoint_side.")
+              + " instance finding_asset -> base_endpoint_side.")
   @ApiResponses(
       value = {
         @ApiResponse(

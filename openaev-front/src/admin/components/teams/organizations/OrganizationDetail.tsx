@@ -47,7 +47,7 @@ import ExploreInGraphButton from '../../graph/ExploreInGraphButton';
 import OrganizationPopover from './OrganizationPopover';
 
 // Scoped `contains` filter for the hero count probes (array-valued keys such
-// as inject_teams / finding_teams / finding_users).
+// as inject_teams / finding_teams).
 const contains = (key: string, values: string[]): Filter => ({
   id: generateFilterId(),
   key,

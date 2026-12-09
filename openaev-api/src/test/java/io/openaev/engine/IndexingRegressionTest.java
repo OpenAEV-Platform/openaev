@@ -1160,18 +1160,13 @@ class IndexingRegressionTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName(
-        "The asset of the location is the only asset dependency and endpoint side, another linked"
-            + " asset is ignored")
+    @DisplayName("The asset of the location is the only asset dependency and endpoint side")
     void given_findingLocatedOnAnAsset_should_dependOnThatAssetOnly() {
       // Arrange
       Asset locationAsset =
           endpointComposer.forEndpoint(EndpointFixture.createEndpoint()).persist().get();
-      Asset otherLinkedAsset =
-          endpointComposer.forEndpoint(EndpointFixture.createEndpoint()).persist().get();
       Finding finding = FindingFixture.createDefaultCveFindingWithRandomTitle();
       finding.setLocation(persistLocation(locationAsset, null));
-      finding.getAssets().addAll(List.of(locationAsset, otherLinkedAsset));
       String findingId = persistFindingInSimulation(finding);
 
       // Act
@@ -1302,8 +1297,7 @@ class IndexingRegressionTest extends IntegrationTest {
           .containsExactlyInAnyOrder(ownSimulation.get().getId(), otherSimulation.getId());
       assertThat(indexed.getBase_scenario_side()).containsExactly(scenario.getId());
       assertThat(indexed.getFinding_field())
-          .containsExactlyInAnyOrder(
-              findingWrapper.get().getField(), FindingOccurrenceFixture.OTHER_FIELD);
+          .containsExactlyInAnyOrder(findingWrapper.field(), FindingOccurrenceFixture.OTHER_FIELD);
       assertThat(indexed.getBase_dependencies())
           .as("the location assets delete the finding")
           .containsExactlyInAnyOrder(endpointOne.get().getId());

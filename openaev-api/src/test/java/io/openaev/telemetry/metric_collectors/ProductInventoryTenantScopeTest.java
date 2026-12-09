@@ -319,12 +319,11 @@ class ProductInventoryTenantScopeTest extends IntegrationTest {
         "telemetry-inject-" + value,
         tenantId);
     jdbc.update(
-        "INSERT INTO findings (finding_id, finding_field, finding_type, finding_value,"
-            + " finding_inject_id, finding_created_at, finding_updated_at, tenant_id)"
-            + " VALUES (?, 'hostname', 'text', ?, ?, now(), now(), ?)",
+        "INSERT INTO findings (finding_id, finding_type, finding_value, finding_created_at,"
+            + " finding_updated_at, tenant_id)"
+            + " VALUES (?, 'text', ?, now(), now(), ?)",
         UUID.randomUUID().toString(),
         value,
-        injectId,
         tenantId);
   }
 
