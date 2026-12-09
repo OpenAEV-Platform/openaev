@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.ChainingMappedType;
 import io.openaev.database.model.PrimitiveType;
@@ -535,6 +536,30 @@ class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
     // Assert
     assertThat(levelsOf(rows.discovery())).as("only RED, which no longer exists").isNull();
     assertThat(levelsOf(rows.consumer())).as("the GREEN asset it targets").isEqualTo("TLP:80");
+  }
+
+  @Test
+  @DisplayName("with no scope target, a step holds the marking of the assets configured on it")
+  void given_emptyScopeAndARedAssetConfiguredOnTheStep_should_holdItsMarking() {
+    // Arrange: no scope rule, the RED asset picked on the action itself
+    jdbc.update("DELETE FROM workflow_scope_rules WHERE workflow_id = ?", workflowId);
+    Step template = template("configured-on-red");
+    JsonObject data = JsonParser.parseString(template.getData()).getAsJsonObject();
+    JsonArray assets = new JsonArray();
+    assets.add(red.getId());
+    data.add("inject_assets", assets);
+    template.setData(data.toString());
+
+    // Act: an evaluation started by a GREEN user's request, who cannot read the RED asset
+    List<ConditionService.ExecutionBatch> batches =
+        inRequestOf(
+            greenReader,
+            () ->
+                injectExecutionStep.expandTargetBatches(List.of(noInput()), workflow(), template));
+
+    // Assert
+    assertThat(batches).singleElement();
+    assertThat(ChainingMarkings.fromJson(batches.getFirst().inputString())).containsExactly(tlpRed);
   }
 
   @Test

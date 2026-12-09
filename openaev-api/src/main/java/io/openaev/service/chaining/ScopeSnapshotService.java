@@ -14,8 +14,10 @@ import io.openaev.service.AssetService;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -240,6 +242,30 @@ public class ScopeSnapshotService {
                 .map(Asset::getId)
                 .filter(candidates::contains)
                 .collect(Collectors.toSet()));
+  }
+
+  /**
+   * The marking ids of the given assets and of every member of the given groups, read at the system
+   * clearance: under the caller's own, an asset it is not cleared for would add nothing.
+   *
+   * @param tenantId the tenant of the workflow
+   */
+  public Set<String> markingIdsOf(
+      String tenantId, Collection<String> assetIds, Collection<String> assetGroupIds) {
+    if (assetIds.isEmpty() && assetGroupIds.isEmpty()) {
+      return Set.of();
+    }
+    return atSystemClearance(
+        tenantId,
+        () -> {
+          Set<String> ids = new LinkedHashSet<>(assetIds);
+          ids.addAll(assetGroupService.memberAssetIds(assetGroupIds));
+          Set<String> markingIds = new TreeSet<>();
+          assetService.assets(List.copyOf(ids), tenantId).stream()
+              .filter(asset -> asset.getMarkingIds() != null)
+              .forEach(asset -> markingIds.addAll(Arrays.asList(asset.getMarkingIds())));
+          return markingIds;
+        });
   }
 
   /**

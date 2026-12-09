@@ -98,6 +98,7 @@ public class InjectExecutionStep implements ActionStep {
   private final WorkflowStateService workflowStateService;
   private final PreviewFeatureService previewFeatureService;
   private final ScopeService scopeService;
+  private final ScopeSnapshotService scopeSnapshotService;
   private final StepTargetingService stepTargetingService;
   private final AttackPathExecutionIngestionService attackPathIngestion;
   private final AttackPathFindingIngestionService attackPathFindingIngestion;
@@ -997,7 +998,11 @@ public class InjectExecutionStep implements ActionStep {
             : scopeService.getValidManualTargetsFromScopeAndGlobalState(workflowId);
 
     if (validAssets.isEmpty() && validManualTargets.isEmpty()) {
-      return batches;
+      // No scope target: the inject runs on the assets and groups configured on the step, so the
+      // step holds their marking, as it would hold the one of a scope target.
+      return previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)
+          ? withConfiguredTargetMarkings(batches, workflowRun, stepTemplate)
+          : batches;
     }
 
     // A step targeting a restricted asset, or an IP a restricted step discovered, holds that
@@ -1059,6 +1064,30 @@ public class InjectExecutionStep implements ActionStep {
       }
     }
     return expanded;
+  }
+
+  /**
+   * The batches, each holding the marking of the assets and asset groups configured on the step
+   * template, read at the system clearance; unchanged when none is marked.
+   */
+  private List<ConditionService.ExecutionBatch> withConfiguredTargetMarkings(
+      List<ConditionService.ExecutionBatch> batches, Workflow workflowRun, Step stepTemplate) {
+    Set<String> markingIds =
+        scopeSnapshotService.markingIdsOf(
+            workflowRun.getTenant().getId(),
+            StepMapper.assetIdsOf(stepTemplate),
+            StepMapper.assetGroupIdsOf(stepTemplate));
+    if (markingIds.isEmpty()) {
+      return batches;
+    }
+    return batches.stream()
+        .map(
+            batch ->
+                new ConditionService.ExecutionBatch(
+                    ChainingMarkings.addToJson(batch.inputString(), markingIds),
+                    batch.usedMappers(),
+                    batch.hash()))
+        .toList();
   }
 
   /**
