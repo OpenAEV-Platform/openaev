@@ -35,69 +35,26 @@ public class EmailExecutor extends Injector {
     this.injectExpectationService = injectExpectationService;
   }
 
-  private void sendMulti(
-      Execution execution,
-      boolean preRendered,
-      List<ExecutionContext> users,
-      String from,
-      String fromName,
-      List<String> replyTos,
-      String inReplyTo,
-      String subject,
-      String message,
-      List<DataAttachment> attachments) {
+  /** Sends one email to the given recipients; failures go to the execution traces. */
+  @FunctionalInterface
+  private interface Sender {
+    void send(List<ExecutionContext> recipients, boolean mustBeEncrypted) throws Exception;
+  }
+
+  private void sendMulti(Execution execution, Sender sender, List<ExecutionContext> users) {
     try {
-      if (preRendered) {
-        emailService.sendPreRenderedEmail(
-            execution, users, from, fromName, replyTos, inReplyTo, subject, message, attachments);
-      } else {
-        emailService.sendEmail(
-            execution, users, from, fromName, replyTos, inReplyTo, subject, message, attachments);
-      }
+      sender.send(users, false);
     } catch (Exception e) {
       execution.addTrace(getNewErrorTrace(e.getMessage(), ExecutionTraceAction.COMPLETE));
     }
   }
 
   private void sendSingle(
-      Execution execution,
-      boolean preRendered,
-      List<ExecutionContext> users,
-      String from,
-      String fromName,
-      List<String> replyTos,
-      String inReplyTo,
-      boolean mustBeEncrypted,
-      String subject,
-      String message,
-      List<DataAttachment> attachments) {
+      Execution execution, Sender sender, List<ExecutionContext> users, boolean mustBeEncrypted) {
     users.forEach(
         user -> {
           try {
-            if (preRendered) {
-              emailService.sendPreRenderedEmail(
-                  execution,
-                  List.of(user),
-                  from,
-                  fromName,
-                  replyTos,
-                  inReplyTo,
-                  subject,
-                  message,
-                  attachments);
-            } else {
-              emailService.sendEmail(
-                  execution,
-                  List.of(user),
-                  from,
-                  fromName,
-                  replyTos,
-                  inReplyTo,
-                  mustBeEncrypted,
-                  subject,
-                  message,
-                  attachments);
-            }
+            sender.send(List.of(user), mustBeEncrypted);
           } catch (Exception e) {
             execution.addTrace(getNewErrorTrace(e.getMessage(), ExecutionTraceAction.COMPLETE));
           }
@@ -168,36 +125,40 @@ public class EmailExecutor extends Injector {
         exercise != null
             ? exercise.getReplyTos()
             : new ArrayList<>(List.of(platformMailSender.getReplyTo()));
+    // Platform emails are sent as composed, never interpolated again
+    Sender sender =
+        injection.isPreRendered()
+            ? (recipients, encrypted) ->
+                emailService.sendPreRenderedEmail(
+                    execution,
+                    recipients,
+                    from,
+                    fromName,
+                    replyTos,
+                    inReplyTo,
+                    encrypted,
+                    subject,
+                    message,
+                    attachments)
+            : (recipients, encrypted) ->
+                emailService.sendEmail(
+                    execution,
+                    recipients,
+                    from,
+                    fromName,
+                    replyTos,
+                    inReplyTo,
+                    encrypted,
+                    subject,
+                    message,
+                    attachments);
     //noinspection SwitchStatementWithTooFewBranches
     switch (inject
         .getInjectorContract()
         .map(InjectorContract::getId)
         .orElseThrow(() -> new UnsupportedOperationException("Inject does not have a contract"))) {
-      case EMAIL_GLOBAL ->
-          sendMulti(
-              execution,
-              injection.isPreRendered(),
-              users,
-              from,
-              fromName,
-              replyTos,
-              inReplyTo,
-              subject,
-              message,
-              attachments);
-      default ->
-          sendSingle(
-              execution,
-              injection.isPreRendered(),
-              users,
-              from,
-              fromName,
-              replyTos,
-              inReplyTo,
-              mustBeEncrypted,
-              subject,
-              message,
-              attachments);
+      case EMAIL_GLOBAL -> sendMulti(execution, sender, users);
+      default -> sendSingle(execution, sender, users, mustBeEncrypted);
     }
     injectExpectationService.computeAndSaveExpectations(injection, content.getExpectations(), null);
 
