@@ -12,7 +12,6 @@ import io.openaev.database.model.*;
 import io.openaev.database.raw.RawPlayer;
 import io.openaev.database.repository.*;
 import io.openaev.rest.atomic_testing.form.InjectResultOutput;
-import io.openaev.rest.exception.ForbiddenException;
 import io.openaev.rest.helper.RestBehavior;
 import io.openaev.rest.user.form.player.PlayerBulkProcessingInput;
 import io.openaev.rest.user.form.player.PlayerInput;
@@ -124,12 +123,8 @@ public class PlayerApi extends RestBehavior {
       @PathVariable String userId,
       @Valid @RequestBody PlayerInput input) {
     ReservedKeyValidator.validateUserEmailPattern(input.getEmail());
-    User user = playerService.findPlayerOfWriteTenant(ctx, userId);
-    ReservedKeyValidator.validateUserEmailPattern(user.getEmail());
-    if (user.isAdmin() && !userService.currentUser().isAdmin()) {
-      throw new ForbiddenException("Only an administrator can update a platform administrator");
-    }
-    return hydrateUserForResponse(playerService.updatePlayer(ctx, user, input));
+    return hydrateUserForResponse(
+        playerService.updatePlayer(ctx, userService.currentUser(), userId, input));
   }
 
   @DeleteMapping({PLAYER_URI + "/{userId}", TENANT_PLAYER_URI + "/{userId}"})
@@ -139,17 +134,7 @@ public class PlayerApi extends RestBehavior {
       actionPerformed = Action.DELETE,
       resourceType = ResourceType.PLAYER)
   public void deletePlayer(@RequireTenantSelector TxCtx ctx, @PathVariable String userId) {
-    User user = playerService.findPlayerOfWriteTenant(ctx, userId);
-    // Mirror the bulk deletion guards: platform administrator accounts and the
-    // current user can never be removed through the players API.
-    if (user.isAdmin()) {
-      throw new ForbiddenException(
-          "Platform administrator accounts cannot be deleted through the players API");
-    }
-    if (user.getId().equals(userService.currentUser().getId())) {
-      throw new ForbiddenException("You cannot delete your own account");
-    }
-    playerService.deletePlayerOfTenant(ctx, userId);
+    playerService.deletePlayer(ctx, userService.currentUser(), userId);
   }
 
   @ApiResponses(
@@ -157,7 +142,7 @@ public class PlayerApi extends RestBehavior {
   @Operation(
       summary = "Bulk delete players",
       description =
-          "Deletes players either from an explicit id list (user_ids_to_process) or from a select-all search scope (search_pagination_input) - the two are mutually exclusive. user_ids_to_ignore removes ids from a select-all scope. The current user, admin users and reserved service accounts are always excluded server-side.")
+          "Deletes players either from an explicit id list (user_ids_to_process) or from a select-all search scope (search_pagination_input) - the two are mutually exclusive. user_ids_to_ignore removes ids from a select-all scope. The current user, platform administrators and reserved service accounts are always excluded server-side.")
   @LogExecutionTime
   @DeleteMapping({PLAYER_URI, TENANT_PLAYER_URI})
   // SUPPORTS (not REQUIRED): the service deletes in small independent chunk transactions with
