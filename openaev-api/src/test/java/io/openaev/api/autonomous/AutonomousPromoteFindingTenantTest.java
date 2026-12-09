@@ -113,7 +113,6 @@ class AutonomousPromoteFindingTenantTest extends IntegrationTest {
       ResponseStatusException refusal = (ResponseStatusException) resolved;
       assertThat(refusal.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
       assertThat(refusal.getReason()).isEqualTo("Finding not found");
-      assertThat(linksOf(findingOfB)).isZero();
       assertThat(endpointsNamed(tenantA, VALUE_OF_B)).isZero();
     }
 
@@ -123,7 +122,6 @@ class AutonomousPromoteFindingTenantTest extends IntegrationTest {
         throws Exception {
       // Arrange
       String unknownFinding = UUID.randomUUID().toString();
-      long linksBefore = allLinks();
 
       // Act
       Exception resolved =
@@ -140,7 +138,6 @@ class AutonomousPromoteFindingTenantTest extends IntegrationTest {
       assertThat(((ResponseStatusException) resolved).getReason()).isEqualTo("Finding not found");
       assertThat(endpointsNamed(tenantA, VALUE_OF_A)).isZero();
       assertThat(endpointsNamed(tenantA, VALUE_OF_B)).isZero();
-      assertThat(allLinks()).isEqualTo(linksBefore);
     }
 
     @Test
@@ -234,7 +231,6 @@ class AutonomousPromoteFindingTenantTest extends IntegrationTest {
       // Assert
       assertThat(resolved).isInstanceOf(ResponseStatusException.class);
       assertThat(((ResponseStatusException) resolved).getReason()).isEqualTo("Finding not found");
-      assertThat(linksOf(findingOfB)).isZero();
       assertThat(endpointsNamed(tenantA, VALUE_OF_B)).isZero();
     }
   }
@@ -277,9 +273,9 @@ class AutonomousPromoteFindingTenantTest extends IntegrationTest {
   private String seedFinding(String tenantId, String value) {
     String id = UUID.randomUUID().toString();
     jdbcTemplate.update(
-        "INSERT INTO findings (finding_id, tenant_id, finding_field, finding_type,"
-            + " finding_value, finding_value_display)"
-            + " VALUES (?, ?, 'host', 'IPv4', ?, ?)",
+        "INSERT INTO findings (finding_id, tenant_id, finding_type, finding_value,"
+            + " finding_value_display)"
+            + " VALUES (?, ?, 'IPv4', ?, ?)",
         id,
         tenantId,
         value,
@@ -327,15 +323,6 @@ class AutonomousPromoteFindingTenantTest extends IntegrationTest {
         .stream()
         .findFirst()
         .orElse(null);
-  }
-
-  private long linksOf(String findingId) {
-    return jdbcTemplate.queryForObject(
-        "SELECT count(*) FROM findings_assets WHERE finding_id = ?", Long.class, findingId);
-  }
-
-  private long allLinks() {
-    return jdbcTemplate.queryForObject("SELECT count(*) FROM findings_assets", Long.class);
   }
 
   private long endpointsNamed(String tenantId, String name) {

@@ -59,7 +59,7 @@ public final class SearchPaginationInputMapper {
     return copy;
   }
 
-  private static Filters.FilterGroup translateFilterGroup(
+  public static Filters.FilterGroup translateFilterGroup(
       Filters.FilterGroup filterGroup, Map<String, String> fieldMapping) {
     if (filterGroup == null) {
       return null;

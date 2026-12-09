@@ -1,5 +1,7 @@
 package io.openaev.api.notification_trigger;
 
+import static io.openaev.utils.pagination.SearchPaginationInputMapper.translateFilterGroup;
+
 import io.openaev.database.model.Base;
 import io.openaev.database.model.Group;
 import io.openaev.database.model.NotificationTrigger;
@@ -9,10 +11,12 @@ import io.openaev.database.repository.GroupRepository;
 import io.openaev.database.repository.NotificationTriggerRepository;
 import io.openaev.database.repository.NotifierRepository;
 import io.openaev.database.repository.UserRepository;
+import io.openaev.notification.engine.NotificationResourceCatalog;
 import io.openaev.rest.exception.ElementNotFoundException;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -71,7 +75,13 @@ public class NotificationTriggerMapper {
     trigger.setEnabled(input.isEnabled());
     trigger.setWatchedResourceType(input.getResourceType());
     trigger.setEventTypes(input.getEventTypes());
-    trigger.setFilters(input.getFilters());
+    // A client of the former API may still send a renamed key: the row only holds current keys
+    trigger.setFilters(
+        translateFilterGroup(
+            input.getFilters(),
+            NotificationResourceCatalog.fromResourceType(input.getResourceType())
+                .map(NotificationResourceCatalog::getRenamedFilterKeys)
+                .orElse(Map.of())));
     trigger.setInstanceId(input.getInstanceId());
     trigger.setPeriod(input.getPeriod());
     trigger.setTriggerTime(input.getTriggerTime());

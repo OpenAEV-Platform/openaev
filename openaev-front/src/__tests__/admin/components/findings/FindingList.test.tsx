@@ -14,7 +14,7 @@ vi.mock('../../../../components/common/queryable/pagination/PaginationComponentV
 // The MARKING flag reads the store: off, the list has no Markings column.
 vi.mock('../../../../utils/utils', async importOriginal => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  isFeatureEnabled: () => false,
+  useIsFeatureEnabled: () => false,
 }));
 vi.mock('../../../../components/common/queryable/useQueryableWithLocalStorage', async () => {
   const { aQueryableHelpers } = await import('./findingTestUtils');
@@ -60,7 +60,7 @@ describe('FindingList', () => {
     renderInApp(<FindingList searchFindings={searchOnePageOfFive()} filterLocalStorageKey="atm-findings" />);
 
     // Assert
-    expect(mockUseQueryable.mock.calls[0][0]).toBe('atm-findings-v3');
+    expect(mockUseQueryable.mock.calls[0][0]).toBe('atm-findings-v4');
   });
 
   it('should hide the given columns', async () => {

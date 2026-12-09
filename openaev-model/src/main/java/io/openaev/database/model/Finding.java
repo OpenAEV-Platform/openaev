@@ -7,20 +7,20 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import io.openaev.annotation.Queryable;
 import io.openaev.database.audit.ModelBaseListener;
+import io.openaev.helper.MonoIdSerializer;
 import io.openaev.helper.MultiIdListSerializer;
 import io.openaev.helper.MultiIdSetSerializer;
 import io.openaev.utils.SensitiveValueMaskingUtils;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.persistence.*;
-import jakarta.persistence.CascadeType;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
 import java.util.*;
-import java.util.stream.Collectors;
 import lombok.Data;
 import lombok.Getter;
+import org.apache.commons.lang3.NotImplementedException;
 import org.hibernate.annotations.*;
 
 @Data
@@ -52,12 +52,6 @@ public class Finding implements TenantBase {
   @JsonProperty("finding_id")
   @NotBlank
   private String id;
-
-  // Write path only, like inject: readers use the field of the occurrence.
-  // NULL on the findings of the new writer: the field lives on their occurrences
-  @Column(name = "finding_field")
-  @JsonIgnore
-  private String field;
 
   @Queryable(filterable = true, sortable = true, label = "finding type")
   @Column(name = "finding_type", updatable = false, nullable = false)
@@ -113,7 +107,8 @@ public class Finding implements TenantBase {
 
   @ManyToOne(fetch = FetchType.LAZY)
   @JoinColumn(name = "finding_location_id", updatable = false)
-  @JsonIgnore
+  @JsonSerialize(using = MonoIdSerializer.class)
+  @JsonProperty("finding_location")
   private FindingLocation location;
 
   @Queryable(filterable = true, sortable = true, label = "first seen")
@@ -153,16 +148,7 @@ public class Finding implements TenantBase {
 
   // -- RELATION --
 
-  // Write path only, until every source writes occurrences (chunk 4). Readers go through
-  // occurrences.
-  @ManyToOne(fetch = FetchType.LAZY)
-  @JoinColumn(name = "finding_inject_id")
-  @JsonIgnore
-  private Inject inject;
-
-  // REMOVE while deleting an inject still deletes its findings: the delete event loads the
-  // occurrences into the session, which must drop them along with the finding
-  @OneToMany(mappedBy = "finding", fetch = FetchType.LAZY, cascade = CascadeType.REMOVE)
+  @OneToMany(mappedBy = "finding", fetch = FetchType.LAZY)
   @Fetch(FetchMode.SUBSELECT)
   @JsonIgnore
   @Queryable(
@@ -189,46 +175,6 @@ public class Finding implements TenantBase {
   @JsonProperty("finding_updated_at")
   @NotNull
   private Instant updateDate = now();
-
-  // Relation
-  @Schema(implementation = String[].class)
-  @ManyToMany(fetch = FetchType.LAZY)
-  @JoinTable(
-      name = "findings_assets",
-      joinColumns = @JoinColumn(name = "finding_id"),
-      inverseJoinColumns = @JoinColumn(name = "asset_id"))
-  @JsonSerialize(using = MultiIdListSerializer.class)
-  @JsonProperty("finding_assets")
-  @Queryable(filterable = true, dynamicValues = true, path = "assets.id")
-  private List<Asset> assets = new ArrayList<>();
-
-  // UpdatedAt now used to sync with linked object
-  public void setAssets(List<Asset> assets) {
-    this.updateDate = now();
-    this.assets = assets;
-  }
-
-  @Schema(implementation = String[].class)
-  @ManyToMany(fetch = FetchType.LAZY)
-  @JoinTable(
-      name = "findings_teams",
-      joinColumns = @JoinColumn(name = "finding_id"),
-      inverseJoinColumns = @JoinColumn(name = "team_id"))
-  @JsonSerialize(using = MultiIdListSerializer.class)
-  @JsonProperty("finding_teams")
-  @Queryable(filterable = true, dynamicValues = true, path = "teams.id")
-  private List<Team> teams = new ArrayList<>();
-
-  @Schema(implementation = String[].class)
-  @ManyToMany(fetch = FetchType.LAZY)
-  @JoinTable(
-      name = "findings_users",
-      joinColumns = @JoinColumn(name = "finding_id"),
-      inverseJoinColumns = @JoinColumn(name = "user_id"))
-  @JsonSerialize(using = MultiIdListSerializer.class)
-  @JsonProperty("finding_users")
-  @Queryable(filterable = true, dynamicValues = true, path = "users.id")
-  private List<User> users = new ArrayList<>();
 
   @Getter(onMethod_ = @JsonIgnore)
   @Transient
@@ -298,16 +244,44 @@ public class Finding implements TenantBase {
     return getSimulations().stream().map(Exercise::getScenario).filter(Objects::nonNull).toList();
   }
 
+  // -- LOCATION --
+  // Filter keys of the location: the list, the entity pages and the saved filters filter on them
+
+  @JsonProperty("finding_asset")
+  @JsonSerialize(using = MonoIdSerializer.class)
+  @Schema(implementation = String.class)
+  @Queryable(filterable = true, dynamicValues = true, path = "location.asset.id")
+  public Asset getAsset() {
+    return location == null ? null : location.getAsset();
+  }
+
+  @JsonProperty("finding_user")
+  @JsonSerialize(using = MonoIdSerializer.class)
+  @Schema(implementation = String.class)
+  @Queryable(filterable = true, dynamicValues = true, path = "location.user.id")
+  public User getUser() {
+    return location == null ? null : location.getUser();
+  }
+
+  /** The teams of the user the finding is located on. */
+  @JsonProperty("finding_teams")
+  @JsonSerialize(using = MultiIdListSerializer.class)
+  @Schema(implementation = String[].class)
+  @Queryable(filterable = true, dynamicValues = true, path = "location.user.teams.id")
+  public List<Team> getTeams() {
+    User user = getUser();
+    return user == null ? List.of() : user.getTeams();
+  }
+
   /**
-   * The asset groups that statically contain one of the finding's assets. Never the groups its
-   * injects targeted: those include groups the hit asset is not in. The API and the search index
-   * also add the dynamic groups, through {@link AssetGroupMembershipResolver}.
+   * Declares the {@code finding_asset_groups} filter only: dynamic groups have no relation to read
+   * here. Use {@link AssetGroupMembershipResolver}.
    */
+  @JsonIgnore
   @JsonProperty("finding_asset_groups")
-  @Queryable(filterable = true, dynamicValues = true, path = "assets.assetGroups.id")
+  @Queryable(filterable = true, dynamicValues = true, path = "location.asset.assetGroups.id")
   public Set<AssetGroup> getAssetGroups() {
-    return getAssets().stream()
-        .flatMap(asset -> asset.getAssetGroups().stream())
-        .collect(Collectors.toSet());
+    throw new NotImplementedException(
+        "NOT AVAILABLE; this property exists for exposing a filter only.");
   }
 }

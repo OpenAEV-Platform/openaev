@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { fetchMyUnreadNewsFeedCount, type NewsFeedCategory } from '../../../actions/news_feed/news-feed-actions';
 import { MESSAGING$ } from '../../../utils/Environment';
 import { subscribeStreamEvent } from '../../../utils/hooks/useDataLoader';
-import { isFeatureEnabled } from '../../../utils/utils';
+import { useIsFeatureEnabled } from '../../../utils/utils';
 import { NEWS_FEED_STREAM_BATCH_MS, parseNewsFeedItemStreamEvent } from './newsFeedStream';
 
 /**
@@ -17,7 +17,7 @@ import { NEWS_FEED_STREAM_BATCH_MS, parseNewsFeedItemStreamEvent } from './newsF
  * and the count is 0.
  */
 const useNewsFeedUnreadCount = (category?: NewsFeedCategory, available = true): number => {
-  const enabled = isFeatureEnabled('XTM_HUB_NEWS_FEED') && available;
+  const enabled = useIsFeatureEnabled('XTM_HUB_NEWS_FEED') && available;
   const [count, setCount] = useState(0);
 
   useEffect(() => {

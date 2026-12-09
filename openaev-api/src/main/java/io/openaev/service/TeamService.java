@@ -35,8 +35,12 @@ import jakarta.persistence.criteria.*;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.function.TriFunction;
@@ -207,6 +211,21 @@ public class TeamService {
   /** The teams among the given ids that belong to the given tenant. */
   public List<Team> teams(@NotBlank final String tenantId, @NotNull final List<String> teamIds) {
     return teamRepository.findAllByIdInTenant(teamIds, tenantId);
+  }
+
+  /** The member user ids of each given team; a team out of the caller's scope is absent. */
+  @Transactional(readOnly = true)
+  public Map<String, Set<String>> memberUserIdsByTeam(@NotNull final Collection<String> teamIds) {
+    Map<String, Set<String>> members = new HashMap<>();
+    if (teamIds.isEmpty()) {
+      return members;
+    }
+    for (Team team : getTeamsByIds(List.copyOf(teamIds))) {
+      Set<String> userIds = new HashSet<>();
+      team.getUsers().forEach(user -> userIds.add(user.getId()));
+      members.put(team.getId(), userIds);
+    }
+    return members;
   }
 
   /**

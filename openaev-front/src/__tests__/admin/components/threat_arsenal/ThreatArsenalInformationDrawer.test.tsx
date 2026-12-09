@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
   install: vi.fn(),
 }));
 
-vi.mock('../../../../utils/utils', () => ({ isFeatureEnabled: () => true }));
+vi.mock('../../../../utils/utils', () => ({ useIsFeatureEnabled: () => true }));
 vi.mock('../../../../utils/permissions/permissionsContext', () => ({ useAbility: () => ({ can: mocks.can }) }));
 vi.mock('../../../../admin/components/threat_arsenal/versions/usePayloadVersions', () => ({ default: mocks.versions }));
 vi.mock('../../../../admin/components/threat_arsenal/versions/usages/useUsageCounts', () => ({ default: mocks.counts }));

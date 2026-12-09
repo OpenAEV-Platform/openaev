@@ -12,12 +12,11 @@ import io.openaev.IntegrationTest;
 import io.openaev.api.snapshot.form.SnapshotSearchInput;
 import io.openaev.config.EngineConfig;
 import io.openaev.database.model.Capability;
+import io.openaev.database.model.FindingLocationKeys;
 import io.openaev.database.model.IndexingStatus;
-import io.openaev.database.model.Inject;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.IndexingStatusRepository;
 import io.openaev.utils.TenantIsolationTestHelper;
-import io.openaev.utils.fixtures.InjectFixture;
 import io.openaev.utils.mockUser.WithMockUser;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
@@ -118,9 +117,6 @@ class SnapshotObservationTenantScopeTest extends IntegrationTest {
   /** One CVE finding on one endpoint of {@code tenant}, updated at {@code updatedAt}. */
   private void seedCveFinding(Tenant tenant, Instant updatedAt) {
     // injects is not an activated table: the entity path is fine for it.
-    Inject inject = InjectFixture.getDefaultInject();
-    inject.setTenant(tenant);
-    entityManager.persist(inject);
     entityManager.flush();
 
     String assetId = UUID.randomUUID().toString();
@@ -135,23 +131,25 @@ class SnapshotObservationTenantScopeTest extends IntegrationTest {
         .setParameter("tenantId", tenant.getId())
         .executeUpdate();
 
-    String findingId = UUID.randomUUID().toString();
+    String locationId = UUID.randomUUID().toString();
     entityManager
         .createNativeQuery(
-            "INSERT INTO findings (finding_id, finding_field, finding_type, finding_value,"
-                + " finding_inject_id, finding_created_at, finding_updated_at, tenant_id)"
-                + " VALUES (:id, 'cve', 'CVE', :value, :injectId, :ts, :ts, :tenantId)")
-        .setParameter("id", findingId)
-        .setParameter("value", "CVE-" + UUID.randomUUID())
-        .setParameter("injectId", inject.getId())
-        .setParameter("ts", updatedAt)
-        .setParameter("tenantId", tenant.getId())
+            "INSERT INTO finding_locations (finding_location_id, finding_location_asset_id,"
+                + " finding_location_key) VALUES (:id, :assetId, :key)")
+        .setParameter("id", locationId)
+        .setParameter("assetId", assetId)
+        .setParameter("key", FindingLocationKeys.keyOf(assetId, null))
         .executeUpdate();
     entityManager
         .createNativeQuery(
-            "INSERT INTO findings_assets (finding_id, asset_id) VALUES (:findingId, :assetId)")
-        .setParameter("findingId", findingId)
-        .setParameter("assetId", assetId)
+            "INSERT INTO findings (finding_id, finding_type, finding_value, finding_location_id,"
+                + " finding_created_at, finding_updated_at, tenant_id)"
+                + " VALUES (:id, 'CVE', :value, :locationId, :ts, :ts, :tenantId)")
+        .setParameter("id", UUID.randomUUID().toString())
+        .setParameter("value", "CVE-" + UUID.randomUUID())
+        .setParameter("locationId", locationId)
+        .setParameter("ts", updatedAt)
+        .setParameter("tenantId", tenant.getId())
         .executeUpdate();
   }
 
