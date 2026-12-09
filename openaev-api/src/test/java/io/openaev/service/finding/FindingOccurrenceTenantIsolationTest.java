@@ -6,8 +6,10 @@ import io.openaev.IntegrationTest;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Finding;
+import io.openaev.database.model.Inject;
 import io.openaev.database.repository.FindingOccurrenceRepository;
 import io.openaev.database.repository.FindingRepository;
+import io.openaev.database.repository.InjectRepository;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
@@ -36,6 +38,7 @@ class FindingOccurrenceTenantIsolationTest extends IntegrationTest {
   @Autowired private TenantScopedTransaction tenantTx;
   @Autowired private FindingOccurrenceService findingOccurrenceService;
   @Autowired private FindingRepository findingRepository;
+  @Autowired private InjectRepository injectRepository;
   @Autowired private FindingOccurrenceRepository findingOccurrenceRepository;
 
   private JdbcTemplate jdbc;
@@ -107,18 +110,19 @@ class FindingOccurrenceTenantIsolationTest extends IntegrationTest {
     @DisplayName("Should record the occurrence of a finding of its own tenant")
     void given_aFindingOfTheScopedTenant_should_recordItsOccurrence() {
       // Arrange
-      String findingA = seedFinding(tenantA, injectA);
+      String findingA = seedFinding(tenantA);
 
       // Act
       tenantTx.execute(
           TxCtx.forTenant(tenantA),
           () -> {
             Finding finding = findingRepository.findById(findingA).orElseThrow();
+            Inject inject = injectRepository.findById(injectA).orElseThrow();
             findingOccurrenceService.recordOccurrences(
-                finding.getInject(),
-                FindingOccurrenceService.occurrenceDate(finding.getInject()),
+                inject,
+                FindingOccurrenceService.occurrenceDate(inject),
                 List.of(finding),
-                Collections.singletonMap(finding.getId(), finding.getField()));
+                Collections.singletonMap(finding.getId(), "field"));
           });
 
       // Assert
@@ -168,21 +172,20 @@ class FindingOccurrenceTenantIsolationTest extends IntegrationTest {
     return id;
   }
 
-  private String seedFinding(String tenantId, String injectId) {
+  private String seedFinding(String tenantId) {
     String id = UUID.randomUUID().toString();
     jdbc.update(
-        "INSERT INTO findings (finding_id, finding_field, finding_type, finding_value,"
-            + " finding_inject_id, finding_created_at, finding_updated_at, tenant_id)"
-            + " VALUES (?, 'field', 'Text', ?, ?, now(), now(), ?)",
+        "INSERT INTO findings (finding_id, finding_type, finding_value, finding_created_at,"
+            + " finding_updated_at, tenant_id)"
+            + " VALUES (?, 'Text', ?, now(), now(), ?)",
         id,
         "isolation-" + id,
-        injectId,
         tenantId);
     return id;
   }
 
   private String seedFindingWithOccurrence(String tenantId, String injectId) {
-    String findingId = seedFinding(tenantId, injectId);
+    String findingId = seedFinding(tenantId);
     jdbc.update(
         "INSERT INTO finding_occurrences (finding_occurrence_id, finding_occurrence_finding_id,"
             + " finding_occurrence_inject_id, finding_occurrence_date, finding_occurrence_field)"

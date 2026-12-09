@@ -7,6 +7,7 @@ import static io.openaev.database.model.BaseInjectExpectation.EXPECTATION_TYPE.D
 import static io.openaev.database.model.BaseInjectExpectation.EXPECTATION_TYPE.PREVENTION;
 import static io.openaev.utils.fixtures.InjectExpectationFixture.createExpectationWithTypeAndStatus;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -39,16 +40,19 @@ import io.openaev.utils.fixtures.AssetGroupFixture;
 import io.openaev.utils.fixtures.EndpointFixture;
 import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.FindingFixture;
+import io.openaev.utils.fixtures.FindingOccurrenceFixture;
 import io.openaev.utils.fixtures.InjectFixture;
 import io.openaev.utils.fixtures.ScenarioFixture;
 import io.openaev.utils.fixtures.composers.AssetGroupComposer;
 import io.openaev.utils.fixtures.composers.EndpointComposer;
 import io.openaev.utils.fixtures.composers.ExerciseComposer;
 import io.openaev.utils.fixtures.composers.FindingComposer;
+import io.openaev.utils.fixtures.composers.FindingOccurrenceComposer;
 import io.openaev.utils.fixtures.composers.InjectComposer;
 import io.openaev.utils.fixtures.composers.InjectExpectationComposer;
 import io.openaev.utils.fixtures.composers.ScenarioComposer;
 import io.openaev.utils.mockUser.WithMockUser;
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -88,6 +92,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
   @Autowired private EndpointComposer endpointComposer;
   @Autowired private AssetGroupComposer assetGroupComposer;
   @Autowired private FindingComposer findingComposer;
+  @Autowired private FindingOccurrenceComposer findingOccurrenceComposer;
   @Autowired private InjectComposer injectComposer;
   @Autowired private InjectExpectationComposer expectationComposer;
   @Autowired private ExerciseComposer exerciseComposer;
@@ -111,6 +116,7 @@ class GraphExplorationServiceTest extends IntegrationTest {
     endpointComposer.reset();
     assetGroupComposer.reset();
     findingComposer.reset();
+    findingOccurrenceComposer.reset();
     injectComposer.reset();
     expectationComposer.reset();
     exerciseComposer.reset();
@@ -983,6 +989,30 @@ class GraphExplorationServiceTest extends IntegrationTest {
             p -> assertThat(p.kind()).isEqualTo(GraphStartingPointOutput.Kind.LATEST_SIMULATION));
     assertThat(points.stream().filter(p -> p.kind() == GraphStartingPointOutput.Kind.TOP_FINDING))
         .hasSizeLessThanOrEqualTo(GraphLandingService.RAIL_SIZE);
+  }
+
+  @Test
+  @DisplayName("top findings are ranked by occurrence count, the most detected first")
+  void topFindingsByOccurrences() {
+    scopeToSeedTenant();
+    findingOccurrenceComposer
+        .forOccurrence(
+            FindingOccurrenceFixture.createOccurrence(
+                entityManager.getReference(Finding.class, f2.getId()),
+                entityManager.getReference(Inject.class, i2.getId()),
+                Instant.now(),
+                FindingOccurrenceFixture.OTHER_FIELD))
+        .persist();
+    entityManager.flush();
+
+    List<GraphLandingService.Ranked> top =
+        landing.topFindings(scope).stream()
+            .filter(r -> r.id().equals(f1.getId()) || r.id().equals(f2.getId()))
+            .toList();
+
+    assertThat(top)
+        .extracting(GraphLandingService.Ranked::id, GraphLandingService.Ranked::score)
+        .containsExactly(tuple(f2.getId(), 2L), tuple(f1.getId(), 1L));
   }
 
   @Test

@@ -7,9 +7,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import io.openaev.IntegrationTest;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
 import io.openaev.database.audit.BaseEvent;
-import io.openaev.database.model.Asset;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Finding;
+import io.openaev.database.model.FindingLocation;
+import io.openaev.database.model.FindingLocationKeys;
 import io.openaev.database.model.NotificationTriggerEventType;
 import io.openaev.database.model.Tenant;
 import io.openaev.helper.ObjectMapperHelper;
@@ -58,6 +59,7 @@ class NotificationMarkingClearanceTenantScopeTest extends IntegrationTest {
   private String assetId;
   private String assetName;
   private String findingId;
+  private String locationId;
   private String markingId;
   private String capabilityGroupId;
   private String markingGroupId;
@@ -74,6 +76,7 @@ class NotificationMarkingClearanceTenantScopeTest extends IntegrationTest {
     assetId = UUID.randomUUID().toString();
     assetName = "notif-marking-" + UUID.randomUUID();
     findingId = UUID.randomUUID().toString();
+    locationId = UUID.randomUUID().toString();
     markingId = UUID.randomUUID().toString();
     capabilityGroupId = UUID.randomUUID().toString();
     markingGroupId = UUID.randomUUID().toString();
@@ -110,15 +113,20 @@ class NotificationMarkingClearanceTenantScopeTest extends IntegrationTest {
         (Object) new String[] {markingId},
         assetId);
 
-    // A finding carries no marking of its own; it is shown or hidden through its linked asset.
+    // A finding carries no marking of its own; it is shown or hidden through its location.
+    jdbc.update(
+        "INSERT INTO finding_locations (finding_location_id, finding_location_asset_id,"
+            + " finding_location_key) VALUES (?, ?, ?)",
+        locationId,
+        assetId,
+        FindingLocationKeys.keyOf(assetId, null));
     jdbc.update(
         "INSERT INTO findings (finding_id, finding_type, finding_value, finding_status, tenant_id,"
-            + " finding_created_at, finding_updated_at)"
-            + " VALUES (?, 'Text', 'finding on the marked asset', 'OPEN', ?, now(), now())",
+            + " finding_location_id, finding_created_at, finding_updated_at)"
+            + " VALUES (?, 'Text', 'finding on the marked asset', 'OPEN', ?, ?, now(), now())",
         findingId,
-        tenantId);
-    jdbc.update(
-        "INSERT INTO findings_assets (finding_id, asset_id) VALUES (?, ?)", findingId, assetId);
+        tenantId,
+        locationId);
 
     // One role, one group, shared by both recipients: the only difference between them must be
     // their marking clearance, never their RBAC rights on ASSET / FINDING.
@@ -193,8 +201,8 @@ class NotificationMarkingClearanceTenantScopeTest extends IntegrationTest {
         "DELETE FROM notification_triggers WHERE notification_trigger_id IN (?, ?)",
         assetTriggerId,
         findingTriggerId);
-    jdbc.update("DELETE FROM findings_assets WHERE finding_id = ?", findingId);
     jdbc.update("DELETE FROM findings WHERE finding_id = ?", findingId);
+    jdbc.update("DELETE FROM finding_locations WHERE finding_location_id = ?", locationId);
     jdbc.update(
         "DELETE FROM users_groups WHERE group_id IN (?, ?)", capabilityGroupId, markingGroupId);
     jdbc.update("DELETE FROM groups_markings WHERE group_id = ?", markingGroupId);
@@ -235,9 +243,12 @@ class NotificationMarkingClearanceTenantScopeTest extends IntegrationTest {
     Endpoint asset = new Endpoint();
     asset.setId(assetId);
     asset.setName(assetName);
+    FindingLocation location = new FindingLocation();
+    location.setId(locationId);
+    location.setAsset(asset);
     Finding finding = new Finding();
     finding.setId(findingId);
-    finding.setAssets(List.<Asset>of(asset));
+    finding.setLocation(location);
     BaseEvent event = new BaseEvent(DATA_PERSIST, finding, ObjectMapperHelper.openAEVJsonMapper());
 
     notificationEngineService.handleEvent(

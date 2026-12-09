@@ -620,7 +620,8 @@ public final class LazyAssociationCatalog {
   /**
    * Whether Jackson writes this field. Mirrors the rules this codebase relies on: an ignored field
    * or getter is not written, a write-only property is not written, a {@code @JsonProperty} field
-   * is written, and otherwise a field is written when it has a public getter.
+   * is written, and otherwise a field is written when it has a public getter or is a record
+   * component.
    */
   static boolean serialised(Class<?> type, Field field) {
     if (ignored(field.getAnnotation(JsonIgnore.class))) {
@@ -645,6 +646,13 @@ public final class LazyAssociationCatalog {
   }
 
   private static Method getter(Class<?> type, Field field) {
+    if (type.isRecord()) {
+      // Jackson writes a record component through its accessor, which has no "get" prefix.
+      Method accessor = ReflectionUtils.findMethod(type, field.getName());
+      if (accessor != null && Modifier.isPublic(accessor.getModifiers())) {
+        return accessor;
+      }
+    }
     Method method = ReflectionUtils.findMethod(type, getterName(field));
     if (method == null && (field.getType() == boolean.class)) {
       String name = field.getName();

@@ -177,7 +177,7 @@ const useSearchOptions = () => {
           setOptions(response.data);
         });
         break;
-      case 'finding_assets':
+      case 'finding_asset':
         // Contextual findings tabs (inject / simulation / scenario / asset) narrow the options to
         // assets already linked to findings in that context. Without a context (global findings
         // page, notification trigger criteria) the whole asset inventory must be proposed:
@@ -210,7 +210,7 @@ const useSearchOptions = () => {
           setOptions(response.data);
         });
         break;
-      case 'finding_users':
+      case 'finding_user':
       case 'secret_reference_created_by':
       case 'asset_linked_person':
         searchPlayersAsOption(search).then((response) => {

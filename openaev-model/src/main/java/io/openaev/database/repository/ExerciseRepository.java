@@ -370,10 +370,10 @@ public interface ExerciseRepository
                 FROM injects i
                 INNER JOIN finding_occurrences fo ON fo.finding_occurrence_inject_id = i.inject_id
                 INNER JOIN findings f ON f.finding_id = fo.finding_occurrence_finding_id
-                LEFT JOIN findings_assets fa ON fa.finding_id = f.finding_id
+                LEFT JOIN finding_locations fl ON fl.finding_location_id = f.finding_location_id
                 LEFT JOIN exercises e ON i.inject_exercise = e.exercise_id
                 LEFT JOIN scenarios_exercises se ON se.exercise_id = e.exercise_id
-                WHERE (se.scenario_id = :sourceId OR fa.asset_id = :sourceId)
+                WHERE (se.scenario_id = :sourceId OR fl.finding_location_asset_id = :sourceId)
                 AND (:name IS NULL OR LOWER(e.exercise_name) LIKE LOWER(CONCAT('%', COALESCE(:name, ''), '%')))
                 ORDER BY e.exercise_created_at DESC;
             """,

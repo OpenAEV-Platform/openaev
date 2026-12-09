@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.database.model.Capability;
+import io.openaev.database.model.Filters;
 import io.openaev.database.model.NotificationTrigger;
 import io.openaev.database.model.NotificationTriggerEventType;
 import io.openaev.database.model.NotificationTriggerPeriod;
@@ -153,6 +154,57 @@ public class NotificationTriggerApiTest extends IntegrationTest {
             .contentType(MediaType.APPLICATION_JSON)
             .accept(MediaType.APPLICATION_JSON)
             .with(csrf()));
+  }
+
+  @Test
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+  @DisplayName("A finding trigger sent with the former filter keys is stored with the current ones")
+  void given_formerFindingFilterKeys_should_storeTheCurrentKeys() throws Exception {
+    // Arrange
+    NotificationTriggerInput input =
+        NotificationTriggerInput.builder()
+            .name("Finding watcher")
+            .type(NotificationTriggerType.LIVE)
+            .resourceType(ResourceType.FINDING)
+            .eventTypes(List.of(NotificationTriggerEventType.CREATE))
+            .filters(
+                Filters.FilterGroup.builder()
+                    .mode(Filters.FilterMode.and)
+                    .filters(
+                        List.of(
+                            Filters.Filter.builder()
+                                .key("finding_assets")
+                                .mode(Filters.FilterMode.or)
+                                .operator(Filters.FilterOperator.eq)
+                                .values(List.of("asset-id"))
+                                .build(),
+                            Filters.Filter.builder()
+                                .key("finding_users")
+                                .mode(Filters.FilterMode.or)
+                                .operator(Filters.FilterOperator.eq)
+                                .values(List.of("user-id"))
+                                .build()))
+                    .build())
+            .notifierIds(List.of(uiNotifierId()))
+            .build();
+
+    // Act
+    String created =
+        mvc.perform(
+                post(NOTIFICATION_TRIGGER_URI)
+                    .content(asJsonString(input))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .accept(MediaType.APPLICATION_JSON)
+                    .with(csrf()))
+            .andExpect(status().is2xxSuccessful())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+
+    // Assert
+    assertEquals(
+        List.of("finding_asset", "finding_user"),
+        JsonPath.read(created, "$.notification_trigger_filters.filters[*].key"));
   }
 
   @Test

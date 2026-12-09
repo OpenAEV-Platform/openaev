@@ -86,8 +86,6 @@ class FindingGenerationTest extends IntegrationTest {
 
   @AfterEach
   void sweep() {
-    String ofTenant = " WHERE finding_id IN (SELECT finding_id FROM findings WHERE tenant_id = ?)";
-    jdbc.update("DELETE FROM findings_assets" + ofTenant, tenantId);
     jdbc.update("DELETE FROM findings WHERE tenant_id = ?", tenantId);
     jdbc.update("DELETE FROM assets WHERE tenant_id = ?", tenantId);
     jdbc.update("DELETE FROM injects WHERE tenant_id = ?", tenantId);

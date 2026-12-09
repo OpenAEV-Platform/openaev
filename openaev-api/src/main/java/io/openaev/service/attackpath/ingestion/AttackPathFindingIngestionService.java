@@ -2,13 +2,11 @@ package io.openaev.service.attackpath.ingestion;
 
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
-import io.openaev.database.model.Asset;
 import io.openaev.database.model.Finding;
 import io.openaev.database.model.FindingOccurrence;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.Step;
 import io.openaev.database.model.Team;
-import io.openaev.database.model.User;
 import io.openaev.database.model.attackpath.AttackPathExecution;
 import io.openaev.database.repository.FindingRepository;
 import io.openaev.database.repository.attackpath.AttackPathExecutionRepository;
@@ -313,22 +311,22 @@ public class AttackPathFindingIngestionService {
   }
 
   /**
-   * The endpoints to attribute a finding to: the finding's own assets that are real targets of this
-   * run. When none match, a human-in-the-loop finding (e.g. credentials a phishing recipient
-   * submitted) carries no asset but names its users and teams instead: attribute it to the PERSON
-   * rows of its users, or failing that to the TEAM rows of its teams - those rows are the run's
-   * targets for a team-targeted inject, and a team step always spans several of them (the team and
-   * its recipients), so the single-endpoint fallback below would drop the finding. Otherwise (a
-   * finding with no asset, or an asset that is not a run target, e.g. a discovered raw target),
-   * fall back to the run's endpoint only if the step has a single one (source == target, or several
-   * agents on one endpoint) - never source-agent, and never sprayed across several endpoints, where
-   * there is no per-finding signal to pick the right one. A finding that cannot be tied to a single
-   * endpoint is skipped rather than shown on endpoints it was not found on (multi-target
-   * per-finding attribution is out of the MVP scope).
+   * The endpoints to attribute a finding to: the asset of its location when it is a real target of
+   * this run. When none match, a human-in-the-loop finding (e.g. credentials a phishing recipient
+   * submitted) is located on a user instead: attribute it to the PERSON rows of that user, or
+   * failing that to the TEAM rows of the user's teams - those rows are the run's targets for a
+   * team-targeted inject, and a team step always spans several of them (the team and its
+   * recipients), so the single-endpoint fallback below would drop the finding. Otherwise (a finding
+   * with no asset, or an asset that is not a run target, e.g. a discovered raw target), fall back
+   * to the run's endpoint only if the step has a single one (source == target, or several agents on
+   * one endpoint) - never source-agent, and never sprayed across several endpoints, where there is
+   * no per-finding signal to pick the right one. A finding that cannot be tied to a single endpoint
+   * is skipped rather than shown on endpoints it was not found on (multi-target per-finding
+   * attribution is out of the MVP scope).
    *
-   * <p>{@code getUsers()} / {@code getTeams()} are lazy and read only when no asset matched; the
+   * <p>{@code getUser()} / {@code getTeams()} are lazy and read only when no asset matched; the
    * copy runs inside its own transaction, and the platform batch fetch size groups those loads
-   * across the inject's findings (two bags cannot be fetch-joined alongside {@code assets}).
+   * across the inject's findings (two bags cannot be fetch-joined alongside the location).
    */
   // Both loaders only return findings with an occurrence on the inject.
   private static String fieldOnInject(Finding finding, String injectId) {
@@ -346,22 +344,14 @@ public class AttackPathFindingIngestionService {
       Map<String, List<AttackPathExecution>> rowsByTeam,
       List<AttackPathExecution> allRows) {
     List<AttackPathExecution> matched = new ArrayList<>();
-    for (Asset asset : finding.getAssets()) {
-      List<AttackPathExecution> byAsset = rowsByAsset.get(asset.getId());
-      if (byAsset != null) {
-        matched.addAll(byAsset);
-      }
+    if (finding.getAsset() != null) {
+      matched.addAll(rowsByAsset.getOrDefault(finding.getAsset().getId(), List.of()));
     }
     if (!matched.isEmpty()) {
       return matched;
     }
-    if (!rowsByPerson.isEmpty()) {
-      for (User user : finding.getUsers()) {
-        List<AttackPathExecution> byPerson = rowsByPerson.get(user.getId());
-        if (byPerson != null) {
-          matched.addAll(byPerson);
-        }
-      }
+    if (!rowsByPerson.isEmpty() && finding.getUser() != null) {
+      matched.addAll(rowsByPerson.getOrDefault(finding.getUser().getId(), List.of()));
       if (!matched.isEmpty()) {
         return matched;
       }
