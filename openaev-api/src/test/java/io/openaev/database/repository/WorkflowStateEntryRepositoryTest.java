@@ -12,6 +12,7 @@ import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.WorkflowFixture;
 import io.openaev.utils.fixtures.composers.ExerciseComposer;
 import io.openaev.utils.fixtures.composers.WorkflowComposer;
+import jakarta.persistence.EntityManager;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
@@ -38,6 +39,7 @@ class WorkflowStateEntryRepositoryTest extends IntegrationTest {
   @Autowired private ExerciseComposer exerciseComposer;
   @Autowired private WorkflowStateRepository workflowStateRepository;
   @Autowired private WorkflowStateEntryRepository workflowStateEntryRepository;
+  @Autowired private EntityManager entityManager;
 
   private static final String CORRELATION_HASH = "0123456789abcdef0123456789abcdef";
   private static final String OTHER_CORRELATION_HASH = "fedcba9876543210fedcba9876543210";
@@ -279,9 +281,57 @@ class WorkflowStateEntryRepositoryTest extends IntegrationTest {
           .getMarkingIds();
     }
 
+    /** Inserts the value under the marking, then lowers it when stored, as a marked sync does. */
     private int insertPort(String value, String... markingIds) {
       return workflowStateEntryRepository.insertMarkedInputs(
+              workflowState.getId(), new String[] {"Port"}, new String[] {value}, markingIds)
+          + lowerPort(value, markingIds);
+    }
+
+    private int lowerPort(String value, String... markingIds) {
+      return workflowStateEntryRepository.lowerMarkingOfInputs(
           workflowState.getId(), new String[] {"Port"}, new String[] {value}, markingIds);
+    }
+
+    private Object lockerOfPort(String value) {
+      return entityManager
+          .createNativeQuery(
+              "SELECT CAST(xmax AS text) FROM workflow_state_entries"
+                  + " WHERE workflow_state_id = :stateId AND entry_key = 'Port'"
+                  + " AND entry_value = :value")
+          .setParameter("stateId", workflowState.getId())
+          .setParameter("value", value)
+          .getSingleResult();
+    }
+
+    @Test
+    @DisplayName("a lowering never inserts a value the state does not hold")
+    void given_valueNotStored_when_lowered_should_stayOutOfTheState() {
+      // Act
+      int lowered = lowerPort("445");
+
+      // Assert
+      assertThat(lowered).isZero();
+      assertThat(
+              values(
+                  workflowStateEntryRepository.findInputs(workflowState.getId(), Set.of("Port"))))
+          .isEmpty();
+    }
+
+    @Test
+    @DisplayName("a replay of values not lowered locks none of their rows")
+    void given_replayNotLowering_should_lockNoRow() {
+      // Arrange
+      insertPort("445");
+      insertPort("22", "red");
+
+      // Act
+      insertPort("445");
+      insertPort("22", "red", "amber");
+
+      // Assert
+      assertThat(lockerOfPort("445")).isEqualTo("0");
+      assertThat(lockerOfPort("22")).isEqualTo("0");
     }
 
     @Test
@@ -370,7 +420,7 @@ class WorkflowStateEntryRepositoryTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("insertCorrelated lowers the marking of a tuple field like insertInputs")
+    @DisplayName("lowerMarkingOfCorrelated lowers the marking of a tuple field like the inputs")
     void given_tupleFieldFoundByUnmarkedStep_should_dropTheMarking() {
       // Arrange
       workflowStateEntryRepository.insertMarkedCorrelated(
@@ -388,6 +438,12 @@ class WorkflowStateEntryRepositoryTest extends IntegrationTest {
           new String[] {"10.0.0.1", "445"},
           new String[] {CORRELATION_HASH, CORRELATION_HASH},
           new String[] {"PortsScan", "PortsScan"},
+          new String[0]);
+      workflowStateEntryRepository.lowerMarkingOfCorrelated(
+          workflowState.getId(),
+          new String[] {"IPv4", "Port"},
+          new String[] {"10.0.0.1", "445"},
+          new String[] {CORRELATION_HASH, CORRELATION_HASH},
           new String[0]);
 
       // Assert

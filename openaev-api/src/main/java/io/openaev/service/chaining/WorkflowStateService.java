@@ -53,6 +53,29 @@ public class WorkflowStateService {
       Map<String, ChainingMappedType> typeMappings,
       Workflow workflowRun,
       List<String> markingIds) {
+    sync(dataToSync, typeMappings, workflowRun, markingIds, false);
+  }
+
+  /**
+   * Gives the values of an output already synced the less restrictive marking {@code markingIds} of
+   * their producing step, in the global state and in the local states that already hold them.
+   * Nothing is inserted and no local state is created: the templates added or changed since the
+   * output was synced do not get it, so a lowering never makes a step run.
+   */
+  public void lowerMarkingOfState(
+      JsonElement dataToSync,
+      Map<String, ChainingMappedType> typeMappings,
+      Workflow workflowRun,
+      List<String> markingIds) {
+    sync(dataToSync, typeMappings, workflowRun, Objects.requireNonNull(markingIds), true);
+  }
+
+  private void sync(
+      JsonElement dataToSync,
+      Map<String, ChainingMappedType> typeMappings,
+      Workflow workflowRun,
+      List<String> markingIds,
+      boolean lowerOnly) {
     if (!dataToSync.isJsonObject()) {
       return;
     }
@@ -66,8 +89,14 @@ public class WorkflowStateService {
       return;
     }
 
-    append(workflowStateStore.getOrCreateGlobalStateId(workflowRun), globalDelta, markingIds);
-    propagateToLocalStates(ingestion, workflowRun, markingIds);
+    if (lowerOnly) {
+      workflowStateStore
+          .findGlobalStateId(workflowRun.getId())
+          .ifPresent(stateId -> workflowStateStore.lowerMarking(stateId, globalDelta, markingIds));
+    } else {
+      append(workflowStateStore.getOrCreateGlobalStateId(workflowRun), globalDelta, markingIds);
+    }
+    propagateToLocalStates(ingestion, workflowRun, markingIds, lowerOnly);
   }
 
   /** Appends a delta; an untracked one takes the plain append, as before markings existed. */
@@ -92,9 +121,10 @@ public class WorkflowStateService {
    * @param ingestion the output of the ingestion phase for this sync call
    * @param workflowRun the running workflow execution
    * @param markingIds the marking of the producing step, stamped on every local delta
+   * @param lowerOnly only lower the marking of the values the local states already hold
    */
   private void propagateToLocalStates(
-      IngestionResult ingestion, Workflow workflowRun, List<String> markingIds) {
+      IngestionResult ingestion, Workflow workflowRun, List<String> markingIds, boolean lowerOnly) {
 
     if (ingestion.isEmpty() || workflowRun.getWorkflowTemplate() == null) {
       return;
@@ -122,7 +152,12 @@ public class WorkflowStateService {
         .forEach(
             stepEntry ->
                 propagateValuesToStep(
-                    stepEntry.getKey(), stepEntry.getValue(), ingestion, workflowRun, markingIds));
+                    stepEntry.getKey(),
+                    stepEntry.getValue(),
+                    ingestion,
+                    workflowRun,
+                    markingIds,
+                    lowerOnly));
   }
 
   /**
@@ -203,13 +238,15 @@ public class WorkflowStateService {
    * @param ingestion the ingestion result carrying primitive values and new correlated tuples
    * @param workflowRun the running workflow execution
    * @param markingIds the marking of the producing step, stamped on the local delta
+   * @param lowerOnly only lower the marking of the values the local state already holds
    */
   private void propagateValuesToStep(
       Step stepTemplate,
       List<Condition> rootConditions,
       IngestionResult ingestion,
       Workflow workflowRun,
-      List<String> markingIds) {
+      List<String> markingIds,
+      boolean lowerOnly) {
 
     Map<String, List<String>> valuesToPropagate =
         filterValuesMatchingConditions(rootConditions, ingestion.parsedByType());
@@ -227,10 +264,16 @@ public class WorkflowStateService {
     // Tuples already present in the local state are ignored by the store (same content hash).
     localDelta.getCorrelated().addAll(correlatedToPropagate);
 
-    append(
-        workflowStateStore.getOrCreateLocalStateId(stepTemplate, workflowRun),
-        localDelta,
-        markingIds);
+    if (lowerOnly) {
+      workflowStateStore
+          .findLocalStateId(stepTemplate.getId(), workflowRun.getId())
+          .ifPresent(stateId -> workflowStateStore.lowerMarking(stateId, localDelta, markingIds));
+    } else {
+      append(
+          workflowStateStore.getOrCreateLocalStateId(stepTemplate, workflowRun),
+          localDelta,
+          markingIds);
+    }
   }
 
   /**

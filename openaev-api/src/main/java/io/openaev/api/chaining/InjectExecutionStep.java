@@ -613,8 +613,15 @@ public class InjectExecutionStep implements ActionStep {
   public void replaceMarking(Step step, List<String> markingIds) {
     // Not caught: a failure must leave the step data unchanged, so the replacement is retried.
     step.setData(ChainingMarkings.replaceInJson(step.getData(), markingIds));
+    lowerMarkingOfOutputs(step, markingIds);
+    // Last: the graph version row it bumps stays locked until the commit, and every attack-path
+    // write of the simulation waits for it.
     attackPathFindingIngestion.replaceStepMarking(
         step.getId(), step.getWorkflow().getTenant().getId(), markingIds);
+  }
+
+  /** The values the step already produced take the marking; nothing is inserted. */
+  private void lowerMarkingOfOutputs(Step step, List<String> markingIds) {
     String injectId = StepService.getField(step.getData(), "inject_id");
     if (step.getOutput() == null || injectId == null || injectId.isBlank()) {
       return; // nothing produced yet: the outputs to come are synced under the new marking
@@ -636,8 +643,15 @@ public class InjectExecutionStep implements ActionStep {
                                 Map.Entry::getValue,
                                 (first, second) -> second,
                                 LinkedHashMap::new))));
-    // The values are already stored: syncing them again only lowers their marking.
-    processOutputAndStateSync(step, output, injectService.inject(injectId));
+    JsonObject outputData = extractDataFromParsed(output);
+    if (outputData.isEmpty()) {
+      return;
+    }
+    workflowStateService.lowerMarkingOfState(
+        outputData,
+        buildTypeMappingsFromInject(injectService.inject(injectId)),
+        step.getWorkflow(),
+        markingIds);
   }
 
   /** Extracts structured "parsed" output entries into normalized arrays by key. */

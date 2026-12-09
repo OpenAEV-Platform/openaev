@@ -523,6 +523,33 @@ class WorkflowStateServiceTest {
     }
 
     @Test
+    @DisplayName(
+        "a lowering only lowers the states that exist, and never creates nor appends to one")
+    void given_lowering_should_onlyLowerTheExistingStates() {
+      // Arrange: a global state, and a template matching the output without a local state yet
+      when(primitiveValidationContextBuilder.build(anyMap(), eq(workflowRun)))
+          .thenReturn(emptyValidationContext());
+      givenStepEventOnHost();
+      when(conditionUtils.matchesAnyLeafCondition(eq("10.0.0.1"), any(), any())).thenReturn(true);
+      when(workflowStateStore.findGlobalStateId("wf-run")).thenReturn(Optional.of("global"));
+      when(workflowStateStore.findLocalStateId("step-template", "wf-run"))
+          .thenReturn(Optional.empty());
+
+      // Act
+      workflowStateService.lowerMarkingOfState(
+          portScanOutput(), portScanMappings, workflowRun, List.of("green"));
+
+      // Assert
+      verify(workflowStateStore, times(1)).lowerMarking(any(), any(), any());
+      verify(workflowStateStore)
+          .lowerMarking(eq("global"), any(WorkflowStateEntries.class), eq(List.of("green")));
+      verify(workflowStateStore, never()).getOrCreateGlobalStateId(any());
+      verify(workflowStateStore, never()).getOrCreateLocalStateId(any(), any());
+      verify(workflowStateStore, never()).append(any(), any());
+      verify(workflowStateStore, never()).append(any(), any(), any());
+    }
+
+    @Test
     @DisplayName("when no value is accepted, no state is created nor written")
     void given_noAcceptedValue_should_notTouchTheStore() {
       when(primitiveValidationContextBuilder.build(anyMap(), eq(workflowRun)))

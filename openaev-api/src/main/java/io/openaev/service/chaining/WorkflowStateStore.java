@@ -89,8 +89,15 @@ public class WorkflowStateStore {
    * {@link #commitExecutionHashes}.
    */
   public void append(String stateId, WorkflowStateEntries delta) {
-    appendInputs(stateId, delta.getInputs(), null);
-    appendCorrelated(stateId, delta.getCorrelated(), null);
+    InputRows inputs = inputRows(delta);
+    if (!inputs.isEmpty()) {
+      workflowStateEntryRepository.insertInputs(stateId, inputs.keys(), inputs.values());
+    }
+    CorrelatedRows correlated = correlatedRows(delta);
+    if (!correlated.isEmpty()) {
+      workflowStateEntryRepository.insertCorrelated(
+          stateId, correlated.keys(), correlated.values(), correlated.hashes(), correlated.types());
+    }
   }
 
   /**
@@ -100,97 +107,123 @@ public class WorkflowStateStore {
    * restricted producer becomes visible to the readers of that producer.
    */
   public void append(String stateId, WorkflowStateEntries delta, Collection<String> markingIds) {
-    String[] markings =
-        ChainingMarkings.union(Collections.singletonList(markingIds)).toArray(String[]::new);
-    appendInputs(stateId, delta.getInputs(), markings);
-    appendCorrelated(stateId, delta.getCorrelated(), markings);
+    String[] markings = markings(markingIds);
+    InputRows inputs = inputRows(delta);
+    if (!inputs.isEmpty()) {
+      workflowStateEntryRepository.insertMarkedInputs(
+          stateId, inputs.keys(), inputs.values(), markings);
+    }
+    CorrelatedRows correlated = correlatedRows(delta);
+    if (!correlated.isEmpty()) {
+      workflowStateEntryRepository.insertMarkedCorrelated(
+          stateId,
+          correlated.keys(),
+          correlated.values(),
+          correlated.hashes(),
+          correlated.types(),
+          markings);
+    }
+    lowerMarking(stateId, inputs, correlated, markings);
   }
 
-  /** {@code markings} null: the writer does not track markings, stored ones are left alone. */
-  private void appendInputs(
-      String stateId, List<WorkflowStateEntries.Input> inputs, String[] markings) {
-    if (inputs == null || inputs.isEmpty()) {
-      return;
+  /**
+   * Gives the entries of {@code delta} already stored in a state the marking {@code markingIds}
+   * (empty = unmarked) when it is less restrictive than theirs. Nothing is inserted: an entry the
+   * state does not hold stays out of it.
+   */
+  public void lowerMarking(
+      String stateId, WorkflowStateEntries delta, Collection<String> markingIds) {
+    lowerMarking(stateId, inputRows(delta), correlatedRows(delta), markings(markingIds));
+  }
+
+  private void lowerMarking(
+      String stateId, InputRows inputs, CorrelatedRows correlated, String[] markings) {
+    if (!inputs.isEmpty()) {
+      workflowStateEntryRepository.lowerMarkingOfInputs(
+          stateId, inputs.keys(), inputs.values(), markings);
     }
+    if (!correlated.isEmpty()) {
+      workflowStateEntryRepository.lowerMarkingOfCorrelated(
+          stateId, correlated.keys(), correlated.values(), correlated.hashes(), markings);
+    }
+  }
+
+  private static String[] markings(Collection<String> markingIds) {
+    return ChainingMarkings.union(Collections.singletonList(markingIds)).toArray(String[]::new);
+  }
+
+  /** The INPUT rows of a delta, as parallel arrays: {@code keys[i]} = {@code values[i]}. */
+  private record InputRows(String[] keys, String[] values) {
+    boolean isEmpty() {
+      return keys.length == 0;
+    }
+  }
+
+  /** The CORRELATED rows of a delta, one per tuple field, as parallel arrays. */
+  private record CorrelatedRows(String[] keys, String[] values, String[] hashes, String[] types) {
+    boolean isEmpty() {
+      return keys.length == 0;
+    }
+  }
+
+  private static InputRows inputRows(WorkflowStateEntries delta) {
     List<String> keys = new ArrayList<>();
     List<String> values = new ArrayList<>();
-    for (WorkflowStateEntries.Input input : inputs) {
-      if (input.getKey() == null || input.getValues() == null) {
-        continue;
-      }
-      for (String value : new LinkedHashSet<>(input.getValues())) {
-        if (value != null) {
-          keys.add(input.getKey());
-          values.add(value);
+    List<WorkflowStateEntries.Input> inputs = delta.getInputs();
+    if (inputs != null) {
+      for (WorkflowStateEntries.Input input : inputs) {
+        if (input.getKey() == null || input.getValues() == null) {
+          continue;
+        }
+        for (String value : new LinkedHashSet<>(input.getValues())) {
+          if (value != null) {
+            keys.add(input.getKey());
+            values.add(value);
+          }
         }
       }
     }
-    if (keys.isEmpty()) {
-      return;
-    }
-    if (markings == null) {
-      workflowStateEntryRepository.insertInputs(
-          stateId, keys.toArray(String[]::new), values.toArray(String[]::new));
-    } else {
-      workflowStateEntryRepository.insertMarkedInputs(
-          stateId, keys.toArray(String[]::new), values.toArray(String[]::new), markings);
-    }
+    return new InputRows(keys.toArray(String[]::new), values.toArray(String[]::new));
   }
 
-  private void appendCorrelated(
-      String stateId, List<WorkflowStateEntries.Correlated> tuples, String[] markings) {
-    if (tuples == null || tuples.isEmpty()) {
-      return;
-    }
+  private static CorrelatedRows correlatedRows(WorkflowStateEntries delta) {
     List<String> keys = new ArrayList<>();
     List<String> values = new ArrayList<>();
     List<String> hashes = new ArrayList<>();
     List<String> types = new ArrayList<>();
-    // A conflict branch cannot touch a row twice in one statement: write each field once, even when
-    // the same tuple is in the delta twice.
+    // Each field once, even when the same tuple is in the delta twice.
     Set<List<String>> seenFields = new HashSet<>();
-    for (WorkflowStateEntries.Correlated tuple : tuples) {
-      if (tuple.getValues() == null) {
-        continue;
-      }
-      List<WorkflowStateEntries.Pair> pairs =
-          tuple.getValues().stream()
-              .filter(pair -> pair.key() != null && pair.value() != null)
-              .toList();
-      if (pairs.isEmpty()) {
-        continue;
-      }
-      // Must stay consistent with the hash computed by the JSONB conversion migration.
-      String hash = ChainingHashUtils.hashTuple(pairs);
-      for (WorkflowStateEntries.Pair pair : pairs) {
-        if (!seenFields.add(List.of(hash, pair.key(), pair.value()))) {
+    List<WorkflowStateEntries.Correlated> tuples = delta.getCorrelated();
+    if (tuples != null) {
+      for (WorkflowStateEntries.Correlated tuple : tuples) {
+        if (tuple.getValues() == null) {
           continue;
         }
-        keys.add(pair.key());
-        values.add(pair.value());
-        hashes.add(hash);
-        types.add(tuple.getType());
+        List<WorkflowStateEntries.Pair> pairs =
+            tuple.getValues().stream()
+                .filter(pair -> pair.key() != null && pair.value() != null)
+                .toList();
+        if (pairs.isEmpty()) {
+          continue;
+        }
+        // Must stay consistent with the hash computed by the JSONB conversion migration.
+        String hash = ChainingHashUtils.hashTuple(pairs);
+        for (WorkflowStateEntries.Pair pair : pairs) {
+          if (!seenFields.add(List.of(hash, pair.key(), pair.value()))) {
+            continue;
+          }
+          keys.add(pair.key());
+          values.add(pair.value());
+          hashes.add(hash);
+          types.add(tuple.getType());
+        }
       }
     }
-    if (keys.isEmpty()) {
-      return;
-    }
-    if (markings == null) {
-      workflowStateEntryRepository.insertCorrelated(
-          stateId,
-          keys.toArray(String[]::new),
-          values.toArray(String[]::new),
-          hashes.toArray(String[]::new),
-          types.toArray(String[]::new));
-    } else {
-      workflowStateEntryRepository.insertMarkedCorrelated(
-          stateId,
-          keys.toArray(String[]::new),
-          values.toArray(String[]::new),
-          hashes.toArray(String[]::new),
-          types.toArray(String[]::new),
-          markings);
-    }
+    return new CorrelatedRows(
+        keys.toArray(String[]::new),
+        values.toArray(String[]::new),
+        hashes.toArray(String[]::new),
+        types.toArray(String[]::new));
   }
 
   /**
