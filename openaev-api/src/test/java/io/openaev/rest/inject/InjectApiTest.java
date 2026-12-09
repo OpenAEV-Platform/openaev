@@ -558,11 +558,15 @@ class InjectApiTest extends IntegrationTest {
       CredentialSecretReference aiTargetCredential = saveApiTokenCredential();
       inject.setAssets(new ArrayList<>(List.of(saveAiTarget(aiTargetCredential))));
       inject.setInjectorContract(
-          injectTestHelper.forceSaveInjectorContract(
-              InjectorContractFixture.createInjectorContract(
-                  mapper.readValue(
-                      "{\"fields\": [{\"key\": \"ai_targets\", \"type\": \"ai-target\"}]}",
-                      ObjectNode.class))));
+          injectorContractComposer
+              .forInjectorContract(
+                  InjectorContractFixture.createInjectorContract(
+                      mapper.readValue(
+                          "{\"fields\": [{\"key\": \"ai_targets\", \"type\": \"ai-target\"}]}",
+                          ObjectNode.class)))
+              .withInjector(InjectorFixture.createDefaultPayloadInjector())
+              .persist()
+              .get());
       injectRepository.save(inject);
       input.setAttachmentId(aiTargetCredential.getId());
       SecretsProvider provider = mock(SecretsProvider.class);
