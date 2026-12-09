@@ -151,6 +151,44 @@ class NotificationDispatchServiceTest extends IntegrationTest {
     @DisplayName("renders a webhook template as JSON with the content as an array")
     void given_webhookTemplate_should_sendAJsonBody() throws Exception {
       // Arrange
+      Map<String, Object> configuration =
+          Map.of(
+              "url",
+              "https://hooks.example.org/dispatch",
+              "template",
+              "{\"name\": \"${notification_name}\", \"content\": ${content}}");
+
+      // Act
+      String received = dispatchToLocalWebhook("Say \"hi\"", configuration);
+
+      // Assert
+      JsonNode json = new ObjectMapper().readTree(received);
+      assertEquals("Say \"hi\"", json.get("name").asText());
+      assertEquals(
+          "[scenario] Sample scenario created",
+          json.get("content").get(0).get("events").get(0).get("message").asText());
+    }
+
+    @Test
+    @DisplayName("sends the default JSON payload when the webhook has no template")
+    void given_webhookWithoutTemplate_should_sendTheDefaultPayload() throws Exception {
+      // Arrange
+      Map<String, Object> configuration = Map.of("url", "https://hooks.example.org/dispatch");
+
+      // Act
+      String received = dispatchToLocalWebhook("Default payload", configuration);
+
+      // Assert
+      JsonNode json = new ObjectMapper().readTree(received);
+      assertEquals("Default payload", json.get(NotificationTemplate.NOTIFICATION_NAME).asText());
+      assertEquals("live", json.get(NotificationTemplate.NOTIFICATION_TYPE).asText());
+      assertEquals(recipient.getEmail(), json.get(NotificationTemplate.USER_EMAIL).asText());
+      assertTrue(json.get(NotificationTemplate.CONTENT).isArray());
+    }
+
+    // Dispatches to a webhook notifier served by a local HTTP server and returns the body it got
+    private String dispatchToLocalWebhook(String triggerName, Map<String, Object> configuration)
+        throws Exception {
       AtomicReference<String> received = new AtomicReference<>();
       HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
       server.createContext(
@@ -169,31 +207,16 @@ class NotificationDispatchServiceTest extends IntegrationTest {
             .validateUrl(anyString());
         ResolvedNotificationTrigger trigger =
             trigger(
-                "Say \"hi\"",
+                triggerName,
                 List.of(
                     new ResolvedNotifier(
-                        "webhook",
-                        "Webhook",
-                        NotifierType.WEBHOOK,
-                        Map.of(
-                            "url",
-                            "https://hooks.example.org/dispatch",
-                            "template",
-                            "{\"name\": \"${notification_name}\", \"content\": ${content}}"))));
-
-        // Act
+                        "webhook", "Webhook", NotifierType.WEBHOOK, configuration)));
         dispatchService.dispatch(
             trigger, NotificationTriggerType.LIVE, List.of(recipient.getId()), groups());
       } finally {
         server.stop(0);
       }
-
-      // Assert
-      JsonNode json = new ObjectMapper().readTree(received.get());
-      assertEquals("Say \"hi\"", json.get("name").asText());
-      assertEquals(
-          "[scenario] Sample scenario created",
-          json.get("content").get(0).get("events").get(0).get("message").asText());
+      return received.get();
     }
   }
 

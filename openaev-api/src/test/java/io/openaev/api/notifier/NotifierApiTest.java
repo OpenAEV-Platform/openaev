@@ -180,6 +180,18 @@ public class NotifierApiTest extends IntegrationTest {
 
     @Test
     @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+    @DisplayName("A body template that is not text is rejected")
+    void given_nonTextTemplate_should_rejectTheNotifier() throws Exception {
+      // Arrange
+      NotifierInput input = emailNotifierInput(null, null);
+      input.getConfiguration().put("template", 42);
+
+      // Act & Assert
+      postNotifier(input).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     @DisplayName("A webhook body template longer than the limit is rejected")
     void given_tooLongWebhookTemplate_should_rejectTheNotifier() throws Exception {
       // Arrange
