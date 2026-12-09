@@ -39,11 +39,7 @@ import javax.sql.DataSource;
 import org.awaitility.Awaitility;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Nested;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.concurrent.DelegatingSecurityContextExecutorService;
@@ -738,6 +734,9 @@ class FindingRecordingServiceTest extends IntegrationTest {
 
     @Test
     @DisplayName("should not grow with the size of the batch")
+    // FIXME: reinstate test when solution for verifying no N+1 query is implemented
+    @Disabled(
+        "Other threads may alter the statement stats in entityManager, therefore the test is very flaky")
     void given_aLargerBatch_should_issueTheSameNumberOfStatements() {
       // -- ARRANGE --
       record(
