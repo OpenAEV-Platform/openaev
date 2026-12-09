@@ -22,7 +22,7 @@ import CounterpartRowMark from './XtmRowMark';
 
 export const XTM_ONE_PRODUCT = 'xtmone';
 // The XTM One connection is deployment configuration (openaev.xtm.one.*), documented on its page.
-export const CONNECT_XTM_ONE_DOC_URL = 'https://filigran.io/docs/xtm-one/use/in-openaev/';
+export const CONNECT_XTM_ONE_DOC_URL = 'https://filigran.io/docs/xtm-one/use/in-openaev/#connect-openaev-to-xtm-one';
 
 /** The XTM One glyph: the canonical XTM One purple when found, the disabled ink otherwise. */
 export const XtmOneMark: FunctionComponent<{

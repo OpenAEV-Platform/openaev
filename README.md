@@ -183,7 +183,7 @@ docker compose -p openaev -f docker-compose.yml up -d
 Open the URL set by `OPENAEV_HOST` and `OPENAEV_PORT` in `.env`, install an agent on a test endpoint and launch your first atomic test. The stack also starts XTM One next to OpenAEV.
 
 - **Docker**: [`openaev/platform`](https://hub.docker.com/r/openaev/platform), one tag per [release](https://github.com/OpenAEV-Platform/openaev/releases).
-- **Helm**: the [installation guide](https://filigran.io/docs/deploy/install/docker-compose/).
+- **Helm**: the [Kubernetes topologies](https://filigran.io/docs/deploy/plan/topologies/#kubernetes).
 - **The whole XTM Platform**: [FiligranHQ/xtm-docker](https://github.com/FiligranHQ/xtm-docker).
 
 ## Editions
@@ -195,7 +195,7 @@ Open the URL set by `OPENAEV_HOST` and `OPENAEV_PORT` in `.env`, install an agen
 | Generative AI and the autonomous attack path | | Yes |
 | Multi-tenancy | | Yes |
 
-Enable the Enterprise Edition in **Settings > Filigran Experience** with a license; the [documentation](https://filigran.io/docs/start/editions/) lists what it adds.
+Enable the Enterprise Edition in **Settings > Filigran Experience** with a license; the [documentation](https://filigran.io/docs/start/editions/#what-the-enterprise-edition-adds-to-openaev) lists what it adds.
 
 ## Integrations and ecosystem
 

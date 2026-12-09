@@ -41,7 +41,7 @@ public class MdeExecutorIntegration extends Integration {
   public static final String MDE_EXECUTOR_TYPE = "openaev_mde_executor";
   public static final String MDE_EXECUTOR_NAME = "Microsoft Defender for Endpoint";
   private static final String MDE_EXECUTOR_DOCUMENTATION_LINK =
-      "https://filigran.io/docs/openaev/use/executors/";
+      "https://filigran.io/docs/openaev/use/executors/mde/";
   private static final String MDE_EXECUTOR_BACKGROUND_COLOR = "#0078D4";
 
   @QualifiedComponent(identifier = MdeExecutorContextService.SERVICE_NAME)

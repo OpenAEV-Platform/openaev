@@ -39,7 +39,8 @@ import org.springframework.web.bind.annotation.*;
     externalDocs =
         @ExternalDocumentation(
             description = "Documentation about users",
-            url = "https://filigran.io/docs/openaev/administer/"))
+            url =
+                "https://filigran.io/docs/openaev/concepts/access/#users-groups-and-roles-in-a-tenant"))
 @RequestMapping({USER_URI, TENANT_USER_URI})
 public class TenantUserApi extends RestBehavior {
 

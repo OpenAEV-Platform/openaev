@@ -17,8 +17,8 @@ const ownerPage = (page: string) => ({ scenarioId, exerciseId }: HealthcheckOwne
 const documentation = (path: string) => (): HealthcheckFixLink => ({ href: `${DOCUMENTATION_ROOT_URL}${path}` });
 
 const FIX_LINKS: Partial<Record<HealthCheck['type'], (owner: HealthcheckOwner) => HealthcheckFixLink>> = {
-  SMTP: documentation('reference/openaev/configuration/'),
-  IMAP: documentation('reference/openaev/configuration/'),
+  SMTP: documentation('reference/openaev/configuration/#spring-mail'),
+  IMAP: documentation('reference/openaev/configuration/#openaev-mail'),
   AGENT_OR_EXECUTOR: () => ({ to: '/admin/agents' }),
   SECURITY_SYSTEM_COLLECTOR: documentation('openaev/use/collectors/'),
   INJECT: ownerPage('injects'),
