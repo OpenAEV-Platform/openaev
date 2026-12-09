@@ -1703,7 +1703,12 @@ class TenantActiveTableAccessArchTest {
               // Scoped writer: deletes a simulation's findings on reset/delete through the tenant
               // primitive (executeNew with the exercise's tenant). Pinned by
               // AttackPathIngestionTenantAttributionTest#deleteClearsTheSimulationScopedToItsTenant.
-              AttackPathExecutionIngestionService.class)
+              AttackPathExecutionIngestionService.class,
+              // Scoped writer: lowers the marking of a step's findings inside the per-step
+              // replacement transaction StepService opens with the workflow's tenant, with an
+              // explicit tenantId predicate. Pinned by AttackPathFindingWriterTest and
+              // ChainedRunInheritedMarkingTest:
+              AttackPathFindingIngestionService.class)
           .should()
           .dependOnClassesThat()
           .areAssignableTo(AttackPathFindingRepository.class)

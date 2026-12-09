@@ -405,7 +405,7 @@ class AttackPathFindingWriterTest extends IntegrationTest {
 
   /** Lowers in a transaction scoped to {@code tenantId}, as the chaining caller does. */
   private void lower(String executionId, String tenantId, String level, long rowVersion) {
-    tenantTx.executeNew(
+    tenantTx.execute(
         TxCtx.forTenant(tenantId),
         () -> {
           findingRepository.lowerMarkingOfLinkedFindings(
