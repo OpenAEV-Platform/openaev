@@ -102,8 +102,7 @@ public class ScenarioRevisionService {
 
   /** The content of a scenario as a revision keeps it and a merge compares it. */
   public ObjectNode content(Scenario scenario, Collection<Inject> injects) {
-    return reader.fromEntities(
-        scenario, variableService.variablesFromScenario(scenario.getId()), injects);
+    return reader.fromEntities(scenario, variableService.variablesOfScenario(scenario), injects);
   }
 
   // -- CREATE --

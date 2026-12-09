@@ -437,7 +437,7 @@ class ScenarioUpdateApiTest extends IntegrationTest {
   }
 
   private List<Variable> variables(Scenario scenario) {
-    return variableService.variablesFromScenario(scenario.getId());
+    return variableService.variablesOfScenario(scenario);
   }
 
   private void renameInjectLocally(Scenario scenario) {

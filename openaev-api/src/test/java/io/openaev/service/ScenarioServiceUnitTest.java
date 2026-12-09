@@ -11,6 +11,7 @@ import io.openaev.database.repository.*;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.healthcheck.utils.HealthCheckUtils;
 import io.openaev.injectors.email.service.PlatformMailSender;
+import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.inject.service.InjectDuplicateService;
 import io.openaev.rest.inject.service.InjectService;
 import io.openaev.service.scenario.ScenarioService;
@@ -445,5 +446,17 @@ class ScenarioServiceUnitTest {
       verify(injectRepository, never()).removeTeamsForScenario(any(), any());
       verify(lessonsCategoryRepository, never()).removeTeamsForScenario(any(), any());
     }
+  }
+
+  @Test
+  @DisplayName("given an empty scope when checking a scenario then it is refused without a query")
+  void given_emptyScope_should_refuseWithoutQuery() {
+    // Act & Assert
+    assertThrows(
+        ElementNotFoundException.class,
+        () -> scenarioService.existsInScope(TxCtx.missing(), "scenario-id"));
+
+    // Assert
+    verifyNoInteractions(scenarioRepository);
   }
 }
