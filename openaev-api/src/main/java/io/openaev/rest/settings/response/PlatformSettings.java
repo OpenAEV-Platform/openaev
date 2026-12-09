@@ -105,8 +105,7 @@ public class PlatformSettings extends PublicPlatformSettings {
       externalDocs =
           @ExternalDocumentation(
               description = "How to configure AI service",
-              url =
-                  "https://filigran.io/docs/reference/openaev/configuration/"))
+              url = "https://filigran.io/docs/reference/openaev/configuration/"))
   private String aiType;
 
   @JsonProperty("platform_ai_model")

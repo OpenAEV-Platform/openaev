@@ -69,8 +69,7 @@ import org.springframework.web.bind.annotation.*;
     externalDocs =
         @ExternalDocumentation(
             description = "Documentation about teams",
-            url =
-                "https://filigran.io/docs/openaev/use/targets/people/#group-them-in-teams"))
+            url = "https://filigran.io/docs/openaev/use/targets/people/#group-them-in-teams"))
 public class TeamApi extends RestBehavior {
 
   public static final String TEAM_URI = "/api/teams";
