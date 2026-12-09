@@ -40,7 +40,7 @@ public class PaloAltoCortexExecutorIntegration extends Integration {
   public static final String PALOALTOCORTEX_EXECUTOR_TYPE = "openaev_paloaltocortex_executor";
   public static final String PALOALTOCORTEX_EXECUTOR_NAME = "PaloAltoCortex";
   private static final String PALOALTOCORTEX_EXECUTOR_DOCUMENTATION_LINK =
-      "https://docs.openaev.io/latest/deployment/ecosystem/executors/#paloaltocortex-agent";
+      "https://filigran.io/docs/openaev/use/executors/";
   private static final String PALOALTOCORTEX_EXECUTOR_BACKGROUND_COLOR = "#00CC66";
 
   @QualifiedComponent(identifier = PALOALTOCORTEX_EXECUTOR_NAME)

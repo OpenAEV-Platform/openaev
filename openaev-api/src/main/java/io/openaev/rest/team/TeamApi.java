@@ -70,7 +70,7 @@ import org.springframework.web.bind.annotation.*;
         @ExternalDocumentation(
             description = "Documentation about teams",
             url =
-                "https://docs.openaev.io/latest/usage/teams_and_players_and_organizations/#teams"))
+                "https://filigran.io/docs/openaev/use/targets/people/#group-them-in-teams"))
 public class TeamApi extends RestBehavior {
 
   public static final String TEAM_URI = "/api/teams";

@@ -39,7 +39,7 @@ public class TaniumExecutorIntegration extends Integration {
   public static final String TANIUM_EXECUTOR_TYPE = "openaev_tanium";
   public static final String TANIUM_EXECUTOR_NAME = "Tanium";
   private static final String TANIUM_EXECUTOR_DOCUMENTATION_LINK =
-      "https://docs.openaev.io/latest/deployment/ecosystem/executors/#tanium-agent";
+      "https://filigran.io/docs/openaev/use/executors/";
   private static final String TANIUM_EXECUTOR_BACKGROUND_COLOR = "#E03E41";
 
   @QualifiedComponent(identifier = TANIUM_EXECUTOR_NAME)

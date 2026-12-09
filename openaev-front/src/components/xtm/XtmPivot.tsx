@@ -20,7 +20,7 @@ import CounterpartRowMark from './XtmRowMark';
 
 // The OpenCTI connection of a tenant is deployment configuration (openaev.xtm.opencti.{tenant}.*),
 // so the emblem of a configurer opens its documentation page.
-export const CONNECT_OPENCTI_DOC_URL = 'https://docs.openaev.io/latest/integrations/xtm-suite/xtm-suite-connector/';
+export const CONNECT_OPENCTI_DOC_URL = 'https://filigran.io/docs/openaev/use/coverage-enrichment/';
 
 /** The OpenCTI glyph in the theme primary, the one colour of every found emblem (Sam, 22 Nov 2026). */
 export const ProductMark: FunctionComponent<{

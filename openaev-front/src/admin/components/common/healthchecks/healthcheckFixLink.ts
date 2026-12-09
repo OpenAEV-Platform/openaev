@@ -1,6 +1,6 @@
 import type { HealthCheck } from '../../../../utils/api-types';
 
-const DOCUMENTATION_ROOT_URL = 'https://docs.openaev.io';
+const DOCUMENTATION_ROOT_URL = 'https://filigran.io/docs/openaev/';
 
 // A page of the platform (to), or a documentation page (href).
 interface HealthcheckFixLink {
