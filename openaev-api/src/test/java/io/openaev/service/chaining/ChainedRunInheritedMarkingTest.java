@@ -1,6 +1,7 @@
 package io.openaev.service.chaining;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -496,6 +497,29 @@ class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
                 .attackPathExecutions())
         .as("TLP:GREEN is now the highest TLP definition left: it covers the levels above it")
         .hasSize(3);
+  }
+
+  @Test
+  @DisplayName("a marking replacement that fails leaves the attack path at the marking it had")
+  void given_replacementRolledBack_should_keepTheGraphAtItsMarking() {
+    // Arrange
+    Chain chain = runTheChain();
+    Rows rows = inTenant(() -> record(chain));
+
+    // Act: the consumer takes GREEN, then the rest of its replacement fails
+    assertThatThrownBy(
+            () ->
+                inTenant(
+                    () -> {
+                      injectExecutionStep.replaceMarking(chain.consumer(), List.of(tlpGreen));
+                      throw new IllegalStateException("the re-sync of the outputs failed");
+                    }))
+        .isInstanceOf(IllegalStateException.class);
+
+    // Assert
+    assertThat(levelsOf(rows.consumer()))
+        .as("rolled back with the step and its outputs")
+        .isEqualTo("TLP:90");
   }
 
   @Test

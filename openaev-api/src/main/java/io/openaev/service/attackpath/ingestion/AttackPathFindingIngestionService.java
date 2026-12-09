@@ -75,30 +75,29 @@ public class AttackPathFindingIngestionService {
    * the findings linked to them take it when it is strictly less restrictive than theirs. Bumps the
    * graph version so the change reaches the delta read.
    *
+   * <p>Runs in the caller's transaction, the one that replaces the step's marking and lowers its
+   * outputs: the graph, the step and the state commit or roll back together, and the version event
+   * is only sent once they are committed.
+   *
    * @param markingIds the new marking of the step; empty = unmarked
    */
   public void replaceStepMarking(String stepId, String tenantId, List<String> markingIds) {
-    tenantTx.executeNew(
-        TxCtx.forTenant(tenantId),
-        () -> {
-          List<AttackPathExecution> rows =
-              executionRepository.findByStepIdAndTenantId(stepId, tenantId);
-          if (rows.isEmpty()) {
-            return; // the step has not run yet: its rows will be stamped from its new marking
-          }
-          String[] levels = markingLevels.levelsOf(markingIds, tenantId);
-          String simulationId = rows.getFirst().getSimulationId();
-          long version = versionService.bump(simulationId, tenantId);
-          rows.forEach(
-              row -> {
-                row.setMarkingLevels(levels.length > 0 ? levels : null);
-                row.setRowVersion(version);
-              });
-          executionRepository.saveAll(rows);
-          findingWriter.lowerMarkingOfLinkedFindings(
-              rows.stream().map(AttackPathExecution::getId).toList(), tenantId, levels, version);
-          versionService.publishChanged(simulationId, tenantId, version);
+    List<AttackPathExecution> rows = executionRepository.findByStepIdAndTenantId(stepId, tenantId);
+    if (rows.isEmpty()) {
+      return; // the step has not run yet: its rows will be stamped from its new marking
+    }
+    String[] levels = markingLevels.levelsOf(markingIds, tenantId);
+    String simulationId = rows.getFirst().getSimulationId();
+    long version = versionService.bump(simulationId, tenantId);
+    rows.forEach(
+        row -> {
+          row.setMarkingLevels(levels.length > 0 ? levels : null);
+          row.setRowVersion(version);
         });
+    executionRepository.saveAll(rows);
+    findingWriter.lowerMarkingOfLinkedFindings(
+        rows.stream().map(AttackPathExecution::getId).toList(), tenantId, levels, version);
+    versionService.publishChanged(simulationId, tenantId, version);
   }
 
   /**
