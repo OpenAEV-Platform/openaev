@@ -488,8 +488,13 @@ class UserGroupMembershipWriteSafetyTest extends IntegrationTest {
           groupA.getId());
 
       // Act: delete tenant A's group
-      tenantTx.execute(
-          TxCtx.forTenant(tenantA), () -> tenantGroupService.delete(tenantA, groupA.getId()));
+      adminSession.open();
+      try {
+        tenantTx.execute(
+            TxCtx.forTenant(tenantA), () -> tenantGroupService.delete(tenantA, groupA.getId()));
+      } finally {
+        SecurityContextHolder.clearContext();
+      }
 
       // Assert: tenant A's row is gone, tenant B's row survives
       assertThat(groupIdsOf(user.getId())).containsExactly(groupB.getId());

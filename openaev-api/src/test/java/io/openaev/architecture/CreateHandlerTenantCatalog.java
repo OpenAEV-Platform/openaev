@@ -160,6 +160,11 @@ final class CreateHandlerTenantCatalog {
         "rotates the token of the installer of one tenant: no row is created for the caller, and the documented default tenant fallback of the agent installer routes applies",
         null);
     put(
+        "ExerciseLessonsApi#createPlayerLessonsAnswer",
+        Category.PARENT_ROW,
+        "the lessons answer has no tenant column and follows its simulation, read in the request scope; the in-memory rights view of the caller (UserMapper.withRightsIn) is the instantiation the path reaches, and it is never persisted",
+        "PlayerLessonsScopeTest");
+    put(
         "HostedPublicApi#submit",
         Category.HOSTED_PAGE,
         "a public submit writes in the tenant its token resolves to (HostedPublicApi#resolveTenantAndAttributeEvents)",
@@ -259,6 +264,11 @@ final class CreateHandlerTenantCatalog {
         Category.SELECTOR_BY_DESIGN,
         "imports injects into an existing scenario and writes them in the tenant of that scenario; the selector scopes the lookup of the parent, which must lie inside the request scope",
         "InjectImportWriteScopeTest");
+    put(
+        "SimulationChallengeApi#validateChallenge",
+        Category.PARENT_ROW,
+        "the challenge attempt has no tenant column and follows its simulation, read in the request scope; the in-memory rights view of the caller (UserMapper.withRightsIn) is the instantiation the path reaches, and it is never persisted",
+        "PlayerUrlTokenRoutesTenantPathTest");
     put(
         "SimulationInjectApi#createInjectForExercise",
         Category.PARENT_ROW,

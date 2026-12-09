@@ -2,6 +2,7 @@ package io.openaev.database.repository;
 
 import io.openaev.database.model.ContractOutputType;
 import io.openaev.database.model.Finding;
+import io.openaev.database.model.FindingStatus;
 import io.openaev.database.raw.RawFindingIndexing;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -32,6 +33,20 @@ public interface FindingRepository
   /** The findings whose pending re-test is the given inject. */
   List<Finding> findAllByRetestInjectIdAndTenantId(
       @NotNull String retestInjectId, @NotNull String tenantId);
+
+  /**
+   * The findings of a tenant in a status, of the given types, located on one of the given assets:
+   * the candidates a recurring scan settles on the assets it observed.
+   */
+  @Query(
+      "SELECT f FROM Finding f JOIN f.location l"
+          + " WHERE f.tenant.id = :tenantId AND f.status = :status AND f.type IN :types"
+          + " AND l.asset.id IN :assetIds")
+  List<Finding> findAllByStatusAndTypeInAndAssetIdInAndTenantId(
+      @NotNull @Param("status") FindingStatus status,
+      @NotNull @Param("types") Collection<ContractOutputType> types,
+      @NotNull @Param("assetIds") Collection<String> assetIds,
+      @NotNull @Param("tenantId") String tenantId);
 
   // For testing purposes only
   @Query(
