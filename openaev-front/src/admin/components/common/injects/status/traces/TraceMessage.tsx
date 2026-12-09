@@ -10,7 +10,7 @@ import { FONT_FAMILY_CODE } from '../../../../../../components/Theme';
 import { useHelper } from '../../../../../../store';
 import { type ExecutionTraceOutput, type PlatformSettings } from '../../../../../../utils/api-types';
 import { getStatusIconComponent } from '../../../../../../utils/statusIcons';
-import { getAgentStatusTooltip, getTraceStatusLabel } from '../../../../../../utils/statusLabels';
+import { getAgentStatusTooltip, getStatusLabel } from '../../../../../../utils/statusLabels';
 import EEChip from '../../../entreprise_edition/EEChip';
 import { type Severity, severityColor, severityForStatus } from './severity';
 
@@ -67,7 +67,7 @@ const TraceMessage = ({ traces, variant = 'boxed' }: Props) => {
         const severity: Severity = severityForStatus(tr.execution_status);
         const color = severityColor(theme, severity);
         const Icon = getStatusIconComponent(tr.execution_status);
-        const label = getTraceStatusLabel(tr.execution_status);
+        const label = t(getStatusLabel(tr.execution_status));
         const tooltip = getAgentStatusTooltip(tr.execution_status);
 
         const isExpanded = expandedMessages.has(index);

@@ -305,7 +305,7 @@ class InjectsFinalizationJobTest extends IntegrationTest {
                                 executionTraceComposer.forExecutionTrace(
                                     assetTrace(
                                         "asset-done",
-                                        ExecutionTraceStatus.SUCCESS,
+                                        ExecutionTraceStatus.EXECUTED,
                                         ExecutionTraceAction.COMPLETE)))
                             .withExecutionTrace(
                                 executionTraceComposer.forExecutionTrace(

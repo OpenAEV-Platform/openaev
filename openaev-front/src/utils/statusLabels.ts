@@ -22,6 +22,8 @@ const statusLabelMap: Record<string, string> = {
   AGENT_INACTIVE: 'Agent inactive',
   ASSET_AGENTLESS: 'Asset agentless',
   ASSET_CLEARANCE_RESTRICTED: 'Asset not targeted',
+  ERROR: 'Error',
+  QUEUING: 'Queued',
 };
 
 // Sentence-case catalogue keys: an unmapped status falls back to the raw enum, which t()
@@ -40,18 +42,6 @@ const injectStatusLabelMap: Record<string, string> = {
 export const getInjectStatusLabel = (status: string | undefined | null): string => {
   if (!status) return '';
   return injectStatusLabelMap[status.toUpperCase()] ?? status;
-};
-
-const traceStatusLabelMap: Record<string, string> = {
-  EXECUTED: 'EXECUTED',
-  EXECUTED_WITH_CLEANUP_FAILURE: 'EXECUTED_WITH_CLEANUP_FAILURE',
-  WARNING: 'EXECUTED_WITH_WARNING',
-  QUEUING: 'PENDING IN QUEUE',
-};
-
-export const getTraceStatusLabel = (status: string | undefined | null): string => {
-  if (!status) return '';
-  return traceStatusLabelMap[status.toUpperCase()] ?? status;
 };
 
 // ---
