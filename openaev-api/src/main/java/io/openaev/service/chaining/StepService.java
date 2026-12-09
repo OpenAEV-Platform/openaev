@@ -470,17 +470,35 @@ public class StepService {
     if (executionBatches == null || executionBatches.isEmpty()) {
       return ReadySteps.NONE;
     }
-    MarkingReplacements markingReplacements = MarkingReplacements.NONE;
+    boolean injectExecution =
+        StepActionClass.INJECT_EXECUTION.equals(persistedTemplate.getStepAction());
+    // Loaded once: nothing is committed for this template before the end of this call.
+    Set<String> committedTargetHashes =
+        injectExecution || executionBatches.stream().anyMatch(batch -> batch.hash() != null)
+            ? conditionService.getCommittedHashes(persistedTemplate, workflowRun)
+            : Set.of();
+    List<ConditionService.ExecutionBatch> executedBatches = new ArrayList<>();
 
     // Expand each condition batch into one batch per scope target so that each READY step handles
     // exactly one inject → one execution unit. The injector-vs-payload targeting policy (external
     // injectors also expand per manual IP target) is owned by expandTargetBatches, so StepService
     // stays agnostic here.
-    if (StepActionClass.INJECT_EXECUTION.equals(persistedTemplate.getStepAction())) {
+    if (injectExecution) {
+      // While markings are tracked, the combo-level dedup keeps the combinations already executed
+      // so their marking can be lowered. Set them aside before the expansion, as that dedup does
+      // otherwise: a target found since must not run an executed combination again.
+      executedBatches.addAll(
+          executionBatches.stream()
+              .filter(batch -> isCommitted(batch, committedTargetHashes))
+              .toList());
       executionBatches =
-          injectExecutionStep.expandTargetBatches(executionBatches, workflowRun, persistedTemplate);
-      if (executionBatches.isEmpty()) {
-        return ReadySteps.NONE;
+          executionBatches.stream()
+              .filter(batch -> !isCommitted(batch, committedTargetHashes))
+              .toList();
+      if (!executionBatches.isEmpty()) {
+        executionBatches =
+            injectExecutionStep.expandTargetBatches(
+                executionBatches, workflowRun, persistedTemplate);
       }
 
       // Every INJECT_EXECUTION batch MUST carry a stable, non-null dedup hash so it is committed
@@ -502,33 +520,26 @@ public class StepService {
 
     // Per-target deduplication: expanded batches carry a per-target hash (combo + target).
     // The combo-level dedup in prepareInputsForStepExecution runs BEFORE expansion and only
-    // knows the combo hash, so it cannot skip individual targets already executed. Load the
-    // committed hashes once and drop batches whose target was already turned into a READY step,
-    // preventing the same inject from being re-executed on every scheduling cycle. While markings
+    // knows the combo hash, so it cannot skip individual targets already executed. Drop the
+    // batches whose target was already turned into a READY step, preventing the same inject from
+    // being re-executed on every scheduling cycle. While markings
     // are tracked, the combo-level dedup keeps the executed combinations too (their marking may
     // have dropped since), so this runs for every action, before the rate limit counts them.
-    if (executionBatches.stream().anyMatch(batch -> batch.hash() != null)) {
-      Set<String> committedTargetHashes =
-          conditionService.getCommittedHashes(persistedTemplate, workflowRun);
-      if (!committedTargetHashes.isEmpty()) {
-        if (StepActionClass.INJECT_EXECUTION.equals(persistedTemplate.getStepAction())) {
-          markingReplacements =
-              markingReplacementsOfExecutedSteps(
-                  persistedTemplate,
-                  workflowRun,
-                  executionBatches.stream()
-                      .filter(batch -> committedTargetHashes.contains(batch.hash()))
-                      .toList());
-        }
-        executionBatches =
-            executionBatches.stream()
-                .filter(batch -> !committedTargetHashes.contains(batch.hash()))
-                .toList();
-        if (executionBatches.isEmpty()) {
-          return new ReadySteps(
-              List.of(), replaceMarkingOfExecutedSteps(workflowRun, markingReplacements));
-        }
-      }
+    executedBatches.addAll(
+        executionBatches.stream()
+            .filter(batch -> isCommitted(batch, committedTargetHashes))
+            .toList());
+    executionBatches =
+        executionBatches.stream()
+            .filter(batch -> !isCommitted(batch, committedTargetHashes))
+            .toList();
+    MarkingReplacements markingReplacements =
+        injectExecution
+            ? markingReplacementsOfExecutedSteps(persistedTemplate, workflowRun, executedBatches)
+            : MarkingReplacements.NONE;
+    if (executionBatches.isEmpty()) {
+      return new ReadySteps(
+          List.of(), replaceMarkingOfExecutedSteps(workflowRun, markingReplacements));
     }
     List<ConditionService.ExecutionBatch> proceedingBatches = new ArrayList<>();
     Set<String> hashesToCommit = new HashSet<>();
@@ -566,6 +577,10 @@ public class StepService {
     }
     return new ReadySteps(
         stepReadys, replaceMarkingOfExecutedSteps(workflowRun, markingReplacements));
+  }
+
+  private static boolean isCommitted(ConditionService.ExecutionBatch batch, Set<String> hashes) {
+    return batch.hash() != null && hashes.contains(batch.hash());
   }
 
   /**

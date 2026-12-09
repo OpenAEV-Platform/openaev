@@ -759,7 +759,12 @@ class StepServiceTest {
                 ChainingMarkings.addToJson("{}", found), List.of(), batchHash);
         when(conditionService.checkCondition(persistedTemplate, workflowRun, "{}"))
             .thenReturn(List.of(foundAgain));
-        when(injectExecutionStep.expandTargetBatches(any(), eq(workflowRun), eq(persistedTemplate)))
+        // A committed combination is set aside before the expansion; a step without mapper only
+        // gets its hash after it.
+        lenient()
+            .when(
+                injectExecutionStep.expandTargetBatches(
+                    any(), eq(workflowRun), eq(persistedTemplate)))
             .thenAnswer(invocation -> invocation.getArgument(0));
         when(conditionService.getCommittedHashes(persistedTemplate, workflowRun))
             .thenReturn(Set.of(committedHash));
@@ -800,6 +805,15 @@ class StepServiceTest {
         // Assert
         verify(injectExecutionStep).replaceMarking(executed, List.of("green"));
         assertTrue(lowered);
+      }
+
+      @Test
+      void given_combinationAlreadyExecuted_should_neverReachTheTargetExpansion() throws Exception {
+        // Arrange / Act: a target found since must not run it again, as when markings are off
+        executedUnderThenFoundAgain(List.of("green", "red"), List.of("green"));
+
+        // Assert
+        verify(injectExecutionStep, never()).expandTargetBatches(any(), any(), any());
       }
 
       @Test
