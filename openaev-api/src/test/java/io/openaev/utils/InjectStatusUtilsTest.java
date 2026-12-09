@@ -7,7 +7,7 @@ import io.openaev.database.model.ExecutionStatus;
 import io.openaev.database.model.ExecutionTrace;
 import io.openaev.database.model.ExecutionTraceAction;
 import io.openaev.database.model.ExecutionTraceStatus;
-import io.openaev.utils.InjectStatusUtils.CompleteTrace;
+import io.openaev.utils.InjectStatusUtils.TargetTrace;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -67,16 +67,12 @@ class InjectStatusUtilsTest {
     private static final String GREEN_ASSET = "green-asset";
     private static final String RED_ASSET = "red-asset";
 
-    private static CompleteTrace of(String agentId, ExecutionTraceStatus status) {
-      return new CompleteTrace(status, agentId);
+    private static TargetTrace of(String targetId, ExecutionTraceStatus status) {
+      return new TargetTrace(status, targetId);
     }
 
-    private static CompleteTrace naming(String targetId, ExecutionTraceStatus status) {
-      return new CompleteTrace(status, null, List.of(targetId), false);
-    }
-
-    private static CompleteTrace sentToInjector(String assetId) {
-      return new CompleteTrace(INFO, null, List.of(assetId), true);
+    private static TargetTrace sentToInjector(String assetId) {
+      return new TargetTrace(ExecutionTraceAction.START, INFO, assetId);
     }
 
     @Test
@@ -84,7 +80,7 @@ class InjectStatusUtilsTest {
     void given_everyAgentHidden_should_returnNotVisible() {
       // -- ACT --
       ExecutionStatus result =
-          InjectStatusUtils.visibleStatus(ExecutionStatus.EXECUTED, 2, true, List.of());
+          InjectStatusUtils.visibleStatus(ExecutionStatus.EXECUTED, 2, List.of());
 
       // -- ASSERT --
       assertThat(result).isEqualTo(ExecutionStatus.NOT_VISIBLE);
@@ -96,7 +92,7 @@ class InjectStatusUtilsTest {
       // -- ACT --
       ExecutionStatus result =
           InjectStatusUtils.visibleStatus(
-              ExecutionStatus.PARTIAL, 2, true, List.of(of(GREEN_AGENT, ERROR)));
+              ExecutionStatus.PARTIAL, 2, List.of(of(GREEN_AGENT, ERROR)));
 
       // -- ASSERT --
       assertThat(result).isEqualTo(ExecutionStatus.ERROR);
@@ -108,10 +104,7 @@ class InjectStatusUtilsTest {
       // -- ACT --
       ExecutionStatus result =
           InjectStatusUtils.visibleStatus(
-              ExecutionStatus.PARTIAL,
-              2,
-              true,
-              List.of(of(RED_AGENT, EXECUTED), of(GREEN_AGENT, ERROR)));
+              ExecutionStatus.PARTIAL, 2, List.of(of(RED_AGENT, EXECUTED), of(GREEN_AGENT, ERROR)));
 
       // -- ASSERT --
       assertThat(result).isEqualTo(ExecutionStatus.PARTIAL);
@@ -122,7 +115,7 @@ class InjectStatusUtilsTest {
     void given_noAgentDispatched_should_returnStored() {
       // -- ACT --
       ExecutionStatus result =
-          InjectStatusUtils.visibleStatus(ExecutionStatus.EXECUTED, null, true, List.of());
+          InjectStatusUtils.visibleStatus(ExecutionStatus.EXECUTED, null, List.of());
 
       // -- ASSERT --
       // No trace for anyone: hiding nothing, the reader sees what the admin sees
@@ -131,17 +124,17 @@ class InjectStatusUtilsTest {
 
     @Test
     @DisplayName(
-        "Given a platform error trace and a hidden success should return the visible ERROR, not"
-            + " the stored PARTIAL")
-    void given_platformErrorAndHiddenSuccess_should_returnVisibleError() {
+        "Given a global verdict and every target hidden should return NOT_VISIBLE, not the"
+            + " verdict")
+    void given_globalVerdictAndHiddenTarget_should_returnNotVisible() {
       // -- ACT --
-      // Stored PARTIAL counts the hidden RED agent's success with the platform's error
+      // A global COMPLETE can be an injector's verdict over the hidden target too
       ExecutionStatus result =
           InjectStatusUtils.visibleStatus(
-              ExecutionStatus.PARTIAL, 1, true, List.of(of(null, INTERRUPTED)));
+              ExecutionStatus.PARTIAL, 1, List.of(of(null, INTERRUPTED)));
 
       // -- ASSERT --
-      assertThat(result).isEqualTo(ExecutionStatus.ERROR);
+      assertThat(result).isEqualTo(ExecutionStatus.NOT_VISIBLE);
     }
 
     @Test
@@ -155,7 +148,6 @@ class InjectStatusUtilsTest {
           InjectStatusUtils.visibleStatus(
               ExecutionStatus.EXECUTED,
               1,
-              true,
               List.of(of(GREEN_AGENT, ERROR), of("undispatched-agent", ERROR)));
 
       // -- ASSERT --
@@ -168,10 +160,7 @@ class InjectStatusUtilsTest {
       // -- ACT --
       ExecutionStatus result =
           InjectStatusUtils.visibleStatus(
-              ExecutionStatus.EXECUTED,
-              2,
-              true,
-              List.of(of(GREEN_AGENT, ASSET_CLEARANCE_RESTRICTED)));
+              ExecutionStatus.EXECUTED, 2, List.of(of(GREEN_AGENT, ASSET_CLEARANCE_RESTRICTED)));
 
       // -- ASSERT --
       assertThat(result).isEqualTo(ExecutionStatus.NOT_VISIBLE);
@@ -182,49 +171,45 @@ class InjectStatusUtilsTest {
     void given_pending_should_keepStored() {
       // -- ACT --
       ExecutionStatus result =
-          InjectStatusUtils.visibleStatus(ExecutionStatus.PENDING, 2, true, List.of());
+          InjectStatusUtils.visibleStatus(ExecutionStatus.PENDING, 2, List.of());
 
       // -- ASSERT --
       assertThat(result).isEqualTo(ExecutionStatus.PENDING);
     }
 
     @Test
-    @DisplayName("Given every target of an injector visible should return the stored status")
+    @DisplayName("Given every asset sent to an injector visible should return the stored status")
     void given_everyInjectorTargetVisible_should_returnStored() {
       // -- ACT --
-      // The injector's verdict, then the platform's trace for each target: one sent, and one
-      // refused to the launcher, which the verdict does not cover
       ExecutionStatus result =
           InjectStatusUtils.visibleStatus(
-              ExecutionStatus.ERROR,
-              1,
-              false,
+              ExecutionStatus.PARTIAL,
+              2,
               List.of(
-                  of(null, ERROR),
                   sentToInjector(GREEN_ASSET),
-                  naming(RED_ASSET, ASSET_CLEARANCE_RESTRICTED)));
+                  of(GREEN_ASSET, EXECUTED),
+                  sentToInjector(RED_ASSET),
+                  of(RED_ASSET, ERROR)));
 
       // -- ASSERT --
-      assertThat(result).isEqualTo(ExecutionStatus.ERROR);
+      assertThat(result).isEqualTo(ExecutionStatus.PARTIAL);
     }
 
     @Test
     @DisplayName(
-        "Given one target of an injector hidden should return NOT_VISIBLE, not the verdict over"
-            + " both")
-    void given_oneInjectorTargetHidden_should_returnNotVisible() {
+        "Given one asset sent to an injector hidden should recompute from the visible asset, as"
+            + " for agents")
+    void given_oneInjectorTargetHidden_should_recompute() {
       // -- ACT --
-      // The RED asset's trace is hidden; an INFO trace the injector reports naming a user does not
-      // stand for it
+      // The RED asset's ERROR is hidden
       ExecutionStatus result =
           InjectStatusUtils.visibleStatus(
-              ExecutionStatus.EXECUTED,
+              ExecutionStatus.PARTIAL,
               2,
-              false,
-              List.of(of(null, EXECUTED), sentToInjector(GREEN_ASSET), naming("user", INFO)));
+              List.of(sentToInjector(GREEN_ASSET), of(GREEN_ASSET, EXECUTED)));
 
       // -- ASSERT --
-      assertThat(result).isEqualTo(ExecutionStatus.NOT_VISIBLE);
+      assertThat(result).isEqualTo(ExecutionStatus.EXECUTED);
     }
   }
 }

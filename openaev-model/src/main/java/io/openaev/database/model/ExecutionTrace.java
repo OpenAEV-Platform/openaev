@@ -29,9 +29,6 @@ import org.hibernate.annotations.UuidGenerator;
 @Table(name = "execution_traces")
 public class ExecutionTrace implements TenantBase {
 
-  /** The message of the trace the platform writes for each asset it sends to an injector. */
-  public static final String SENT_TO_INJECTOR_MESSAGE = "Sent to the injector";
-
   @Id
   @Column(name = "execution_trace_id")
   @JsonProperty("execution_trace_id")

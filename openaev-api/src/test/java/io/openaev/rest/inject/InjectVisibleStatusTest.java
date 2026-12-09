@@ -64,6 +64,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -783,6 +784,54 @@ class InjectVisibleStatusTest extends IntegrationTest {
                   redInject, "$.inject_status.status_traces[*].execution_message"))
           .as("inject, RED clearance")
           .hasSize(assetsRed.size() + 1);
+    }
+
+    @Test
+    @DisplayName(
+        "given one result per asset, should show the GREEN clearance the status of the GREEN"
+            + " asset, as for agents")
+    void given_resultPerAsset_should_recomputeFromTheVisibleAssets() throws Exception {
+      // Arrange: the GREEN asset succeeded, the RED one failed
+      Inject inject = injectorInject(List.of(false, true), List.of(), false);
+      String statusId = inject.getStatus().orElseThrow().getId();
+      jdbc.update(
+          "DELETE FROM execution_traces WHERE execution_inject_status_id = ?"
+              + " AND execution_context_identifiers IS NULL",
+          statusId);
+      jdbc.update(
+          "UPDATE injects_statuses SET status_name = 'PARTIAL' WHERE status_id = ?", statusId);
+      List<String> assets =
+          jdbc.queryForList(
+              "SELECT a.asset_id FROM assets a JOIN injects_assets ia ON ia.asset_id = a.asset_id"
+                  + " WHERE ia.inject_id = ? ORDER BY cardinality(a.marking_ids), a.asset_id",
+              String.class,
+              inject.getId());
+      for (String asset : assets) {
+        jdbc.update(
+            "INSERT INTO execution_traces (execution_trace_id, execution_inject_status_id,"
+                + " execution_action, execution_status, execution_message, tenant_id,"
+                + " execution_context_identifiers) SELECT ?, ?, 'COMPLETE',"
+                + " CASE WHEN EXISTS (SELECT 1 FROM assets WHERE asset_id = ? AND ? = ANY(marking_ids))"
+                + " THEN 'ERROR' ELSE 'EXECUTED' END, 'scan', tenant_id, ARRAY[?]"
+                + " FROM execution_traces WHERE execution_inject_status_id = ? LIMIT 1",
+            UUID.randomUUID().toString(),
+            statusId,
+            asset,
+            tlpRed.getId(),
+            asset,
+            statusId);
+      }
+
+      // Act
+      grant(tlpGreen);
+      String greenDetails = getJson(INJECT_STATUS_URI + "?injectId=" + inject.getId());
+      entityManager.clear();
+      grant(tlpRed);
+      String redDetails = getJson(INJECT_STATUS_URI + "?injectId=" + inject.getId());
+
+      // Assert
+      assertThat(JsonPath.<String>read(greenDetails, "$.status_name")).isEqualTo("EXECUTED");
+      assertThat(JsonPath.<String>read(redDetails, "$.status_name")).isEqualTo("PARTIAL");
     }
   }
 

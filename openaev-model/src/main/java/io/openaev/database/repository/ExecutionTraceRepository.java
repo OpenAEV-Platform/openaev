@@ -64,27 +64,16 @@ public interface ExecutionTraceRepository
       @Param("injectId") String injectId, @Param("targetId") String targetId);
 
   /**
-   * The status, agent and targets of every COMPLETE trace of the given injects, one row per trace
-   * the reader may see: {@code [injectId, ExecutionTraceStatus, agentId or null, String[]
-   * identifiers or null, Boolean sent to the injector]}. The marking filter on {@code
-   * execution_traces} drops the traces of agents above the reader's clearance, and those naming
-   * such an asset.
-   *
-   * <p>The action is a literal, not a parameter, so the planner can always use the partial index
-   * {@code idx_execution_traces_complete_inject_status}: a cached generic plan does not know the
-   * value of a parameter, and so cannot prove the index's {@code WHERE execution_action =
-   * 'COMPLETE'}.
+   * The START and COMPLETE traces of the given injects the reader may see: {@code [injectId,
+   * ExecutionTraceAction, ExecutionTraceStatus, agentId or null, String[] identifiers or null]}.
    */
   @Query(
-      "SELECT s.inject.id, t.status, t.agent.id, t.identifiers,"
-          + " CASE WHEN t.message = '"
-          + ExecutionTrace.SENT_TO_INJECTOR_MESSAGE
-          + "' THEN true ELSE false END FROM ExecutionTrace t"
+      "SELECT s.inject.id, t.action, t.status, t.agent.id, t.identifiers FROM ExecutionTrace t"
           + " JOIN t.injectStatus s"
           + " WHERE s.inject.id IN :injectIds"
-          + " AND t.action = io.openaev.database.model.ExecutionTraceAction.COMPLETE")
-  List<Object[]> findCompleteStatusesAndAgentsByInjectIds(
-      @Param("injectIds") Collection<String> injectIds);
+          + " AND t.action IN (io.openaev.database.model.ExecutionTraceAction.START,"
+          + " io.openaev.database.model.ExecutionTraceAction.COMPLETE)")
+  List<Object[]> findTargetTracesByInjectIds(@Param("injectIds") Collection<String> injectIds);
 
   /**
    * Deletes one bounded batch of execution traces older than the given threshold. Batched so the

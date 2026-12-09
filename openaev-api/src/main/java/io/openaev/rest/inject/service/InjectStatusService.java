@@ -156,25 +156,28 @@ public class InjectStatusService {
     }
   }
 
-  private int countCompletedAgents(Inject inject) {
+  private int countCompletedTargets(Inject inject) {
     return inject
         .getStatus()
-        .map(s -> ExecutionTraceUtils.getCompletedAgentIds(s.getTraces()).size())
+        .map(s -> ExecutionTraceUtils.getCompletedTargetIds(s.getTraces()).size())
         .orElse(0);
   }
 
-  private boolean isAllInjectAgentsExecuted(Inject inject) {
-    int completedAgentCount = countCompletedAgents(inject);
-    // Use the agent count persisted at launch when available: it avoids re-resolving the full
+  private boolean isAllInjectTargetsExecuted(Inject inject, @Nullable Agent agent) {
+    int completedTargetCount = countCompletedTargets(inject);
+    // Use the target count persisted at launch when available: it avoids re-resolving the full
     // asset/agent graph (incl. dynamic asset-group filters) on every COMPLETE callback
-    Integer expectedAgentCount =
+    Integer expectedTargetCount =
         inject.getStatus().map(InjectStatus::getExpectedAgentCount).orElse(null);
-    if (expectedAgentCount != null) {
-      return completedAgentCount >= expectedAgentCount;
+    if (expectedTargetCount != null) {
+      return completedTargetCount >= expectedTargetCount;
+    }
+    if (agent == null) {
+      return true;
     }
     // Fallback for injects launched before the expected count was persisted
     List<Agent> agents = this.injectAgentResolverService.getAgentsByInject(inject);
-    return agents.size() == completedAgentCount;
+    return agents.size() == completedTargetCount;
   }
 
   /**
@@ -193,7 +196,7 @@ public class InjectStatusService {
         InjectStatusUtils.computeStatus(completeTraces(injectStatus.getTraces()).toList());
     if (injectStatus.getExpectedAgentCount() == null) {
       injectStatus.setExpectedAgentCount(
-          ExecutionTraceUtils.getCompletedAgentIds(injectStatus.getTraces()).size());
+          ExecutionTraceUtils.getCompletedTargetIds(injectStatus.getTraces()).size());
     }
     injectStatus.setTrackingEndDate(Instant.now());
     injectStatus.setName(finalStatus);
@@ -297,7 +300,7 @@ public class InjectStatusService {
     InjectStatus injectStatus = inject.getStatus().orElseThrow(ElementNotFoundException::new);
 
     ExecutionTrace trace = createExecutionTrace(injectStatus, input, agent, structuredOutput);
-    if (isLateTrace(injectStatus, agent)) {
+    if (isLateTrace(injectStatus, trace)) {
       // The first COMPLETE trace of an agent is authoritative: a later one never changes the status
       markAsLateTrace(injectStatus, trace, agent);
     } else {
@@ -323,14 +326,15 @@ public class InjectStatusService {
     return trace;
   }
 
-  /** A trace is late once the inject is closed, or once its agent already has a COMPLETE trace. */
-  private boolean isLateTrace(InjectStatus injectStatus, @Nullable Agent agent) {
+  /** A trace is late once the inject is closed, or once its target already has a COMPLETE trace. */
+  private boolean isLateTrace(InjectStatus injectStatus, ExecutionTrace trace) {
     ExecutionStatus status = injectStatus.getName();
     boolean injectClosed = status != null && status.isClosed();
+    String targetId = ExecutionTraceUtils.targetId(trace);
     return injectClosed
-        || (agent != null
-            && ExecutionTraceUtils.getCompletedAgentIds(injectStatus.getTraces())
-                .contains(agent.getId()));
+        || (targetId != null
+            && ExecutionTraceUtils.getCompletedTargetIds(injectStatus.getTraces())
+                .contains(targetId));
   }
 
   /**
@@ -354,8 +358,10 @@ public class InjectStatusService {
   }
 
   private boolean isCompletingInject(Inject inject, ExecutionTrace trace, @Nullable Agent agent) {
+    // A global COMPLETE, an injector's single verdict over all its targets, closes the inject
     return ExecutionTraceAction.COMPLETE.equals(trace.getAction())
-        && (agent == null || isAllInjectAgentsExecuted(inject));
+        && (ExecutionTraceUtils.targetId(trace) == null
+            || isAllInjectTargetsExecuted(inject, agent));
   }
 
   /**

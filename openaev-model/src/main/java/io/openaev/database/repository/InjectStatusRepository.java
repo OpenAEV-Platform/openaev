@@ -23,19 +23,18 @@ public interface InjectStatusRepository
   Optional<InjectStatus> findByInjectId(@NotNull String injectId);
 
   /**
-   * The execution status name of many injects at once, with the number of targets each was
-   * dispatched to and whether they were agents (to show the reader's status). The attack-path graph
-   * read ships every execution's "did it actually run" status, so resolving it per row would be one
-   * query per visible execution. Injects with no status row yet simply do not appear.
+   * The execution status name of many injects at once, with the number of agents each was
+   * dispatched to (to show the reader's status). The attack-path graph read ships every execution's
+   * "did it actually run" status, so resolving it per row would be one query per visible execution.
+   * Injects with no status row yet simply do not appear.
    *
    * @param injectIds the injects whose status name is wanted
    * @return one row per inject that has a status: {@code [injectId, statusName, expectedAgentCount
-   *     or null, injector_contract_needs_executor or null]}
+   *     or null]}
    */
   @Query(
-      "SELECT i.id, istatus.name, istatus.expectedAgentCount, c.needsExecutor"
-          + " FROM InjectStatus istatus JOIN istatus.inject i LEFT JOIN i.injectorContract c"
-          + " WHERE i.id IN :injectIds AND istatus.name IS NOT NULL")
+      "SELECT istatus.inject.id, istatus.name, istatus.expectedAgentCount FROM InjectStatus istatus"
+          + " WHERE istatus.inject.id IN :injectIds AND istatus.name IS NOT NULL")
   List<Object[]> findStatusNamesAndExpectedAgentCountsByInjectIds(
       @Param("injectIds") Collection<String> injectIds);
 

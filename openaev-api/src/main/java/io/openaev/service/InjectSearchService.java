@@ -557,9 +557,7 @@ public class InjectSearchService {
         storedByInjectId.put(
             inject.getId(),
             new StoredStatus(
-                ExecutionStatus.fromName(status.getName()),
-                status.getExpectedAgentCount(),
-                status.isThroughAgents()));
+                ExecutionStatus.fromName(status.getName()), status.getExpectedAgentCount()));
       }
     }
     Map<String, ExecutionStatus> visibleByInjectId =
@@ -763,7 +761,6 @@ public class InjectSearchService {
         injectorContractJoin.get("convertedContent").alias("convertedContent"),
         injectorContractJoin.get("platforms").alias("injector_contract_platforms"),
         injectorContractJoin.get("labels").alias("injector_contract_labels"),
-        injectorContractJoin.get("needsExecutor").alias("injector_contract_needs_executor"),
         payloadJoin.get("id").alias("payload_id"),
         payloadJoin.get("type").alias("payload_type"),
         collectorTypeJoin.get("name").alias("payload_collector_type"),
@@ -787,7 +784,6 @@ public class InjectSearchService {
             injectorContractJoin.get("content"),
             injectorContractJoin.get("platforms"),
             injectorContractJoin.get("labels"),
-            injectorContractJoin.get("needsExecutor"),
             injectorJoin.get("id"),
             injectorJoin.get("type"),
             payloadJoin.get("id"),
@@ -810,9 +806,6 @@ public class InjectSearchService {
                         .name(status.name())
                         .trackingSentDate(tuple.get("status_tracking_sent_date", Instant.class))
                         .expectedAgentCount(tuple.get("status_expected_agent_count", Integer.class))
-                        .throughAgents(
-                            Boolean.TRUE.equals(
-                                tuple.get("injector_contract_needs_executor", Boolean.class)))
                         .build();
               } else {
                 injectStatus = InjectStatusSimple.builder().build();

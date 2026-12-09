@@ -7,7 +7,6 @@ import com.fasterxml.jackson.databind.node.TextNode;
 import io.openaev.config.MarkedTable;
 import io.openaev.context.MarkingCtx;
 import io.openaev.database.model.ExecutionStatus;
-import io.openaev.database.model.ExecutionTrace;
 import io.openaev.database.model.ExecutionTraceAction;
 import io.openaev.database.model.ExecutionTraceStatus;
 import io.openaev.service.stream.StreamMarkingRules.EmbeddedRule;
@@ -140,40 +139,42 @@ public final class StreamVisibility {
       return;
     }
     ExecutionStatus stored = ExecutionStatus.fromName(status.get("status_name").asText());
-    List<InjectStatusUtils.CompleteTrace> visibleCompleteTraces = completeTraces(filtered);
+    List<InjectStatusUtils.TargetTrace> visibleTraces = targetTraces(filtered);
     ExecutionStatus visible =
-        InjectStatusUtils.visibleStatus(
-            stored, expectedAgentCount, throughAgents, visibleCompleteTraces);
+        InjectStatusUtils.visibleStatus(stored, expectedAgentCount, visibleTraces);
     status.put("status_name", visible.name());
     if (!InjectStatusUtils.showsGlobalTraces(
-            visible, expectedAgentCount, throughAgents, visibleCompleteTraces)
+            visible, expectedAgentCount, throughAgents, visibleTraces)
         && status.get("status_traces") instanceof ArrayNode traces) {
       ExecutionTraceUtils.removeGlobalTraces(traces);
     }
   }
 
-  private static List<InjectStatusUtils.CompleteTrace> completeTraces(JsonNode injectPayload) {
-    List<InjectStatusUtils.CompleteTrace> traces = new ArrayList<>();
+  private static List<InjectStatusUtils.TargetTrace> targetTraces(JsonNode injectPayload) {
+    List<InjectStatusUtils.TargetTrace> traces = new ArrayList<>();
     injectPayload
         .path("inject_status")
         .path("status_traces")
         .forEach(
             trace -> {
-              if (ExecutionTraceAction.COMPLETE
-                      .name()
-                      .equals(trace.path("execution_action").asText())
+              String action = trace.path("execution_action").asText();
+              if ((ExecutionTraceAction.COMPLETE.name().equals(action)
+                      || ExecutionTraceAction.START.name().equals(action))
                   && trace.hasNonNull("execution_status")) {
                 List<String> identifiers = new ArrayList<>();
                 trace
                     .path("execution_context_identifiers")
                     .forEach(identifier -> identifiers.add(identifier.asText()));
+                ExecutionTraceStatus status =
+                    ExecutionTraceStatus.fromName(trace.get("execution_status").asText());
                 traces.add(
-                    new InjectStatusUtils.CompleteTrace(
-                        ExecutionTraceStatus.fromName(trace.get("execution_status").asText()),
-                        trace.hasNonNull("agent") ? trace.get("agent").asText() : null,
-                        identifiers,
-                        ExecutionTrace.SENT_TO_INJECTOR_MESSAGE.equals(
-                            trace.path("execution_message").asText())));
+                    new InjectStatusUtils.TargetTrace(
+                        ExecutionTraceAction.valueOf(action),
+                        status,
+                        ExecutionTraceUtils.targetId(
+                            trace.hasNonNull("agent") ? trace.get("agent").asText() : null,
+                            status,
+                            identifiers)));
               }
             });
     return traces;

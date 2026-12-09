@@ -36,7 +36,4 @@ public class InjectStatusSimple {
 
   // Read to show the reader's status (InjectVisibleStatusService), never sent
   @JsonIgnore private Integer expectedAgentCount;
-
-  // Read to show the reader's status (InjectVisibleStatusService), never sent
-  @JsonIgnore private boolean throughAgents;
 }

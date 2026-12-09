@@ -4,7 +4,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import io.openaev.database.model.*;
 import io.openaev.rest.inject.form.InjectExecutionAction;
+import jakarta.annotation.Nullable;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -107,6 +109,39 @@ public class ExecutionTraceUtils {
         .filter(t -> t.getAgent() != null)
         .map(t -> t.getAgent().getId())
         .collect(Collectors.toSet());
+  }
+
+  /** Returns the targets, agents or assets named by an injector, that have a COMPLETE trace. */
+  public static Set<String> getCompletedTargetIds(List<ExecutionTrace> traces) {
+    return completeTraces(traces)
+        .map(ExecutionTraceUtils::targetId)
+        .filter(Objects::nonNull)
+        .collect(Collectors.toSet());
+  }
+
+  /**
+   * The target a trace reports on: its agent, or the one asset an injector trace names. Null for a
+   * global trace, and for an asset never dispatched to (no agent, or not cleared for the launcher).
+   */
+  @Nullable
+  public static String targetId(ExecutionTrace trace) {
+    return targetId(
+        trace.getAgent() == null ? null : trace.getAgent().getId(),
+        trace.getStatus(),
+        trace.getIdentifiers());
+  }
+
+  @Nullable
+  public static String targetId(
+      @Nullable String agentId, ExecutionTraceStatus status, List<String> identifiers) {
+    if (agentId != null) {
+      return agentId;
+    }
+    return identifiers.size() == 1
+            && status != ExecutionTraceStatus.ASSET_AGENTLESS
+            && status != ExecutionTraceStatus.ASSET_CLEARANCE_RESTRICTED
+        ? identifiers.getFirst()
+        : null;
   }
 
   // -- TRACE BUILDERS --

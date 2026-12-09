@@ -37,6 +37,8 @@ import org.springframework.stereotype.Service;
 public class ExecutionExecutorService {
 
   private static final String ASSET_NOT_TARGETED_MESSAGE = "Asset not targeted";
+  static final String SENT_TO_INJECTOR_MESSAGE = "Sent to the injector";
+
   private final ManagerFactory managerFactory;
   private final ExecutionTraceRepository executionTraceRepository;
   private final InjectStatusRepository injectStatusRepository;
@@ -270,6 +272,7 @@ public class ExecutionExecutorService {
         assetsAgentless,
         injectStatus,
         ExecutionTraceStatus.ASSET_AGENTLESS,
+        ExecutionTraceAction.COMPLETE,
         asset -> "Asset " + asset.getName() + " has no agent, unable to launch the inject");
   }
 
@@ -288,11 +291,9 @@ public class ExecutionExecutorService {
   }
 
   /**
-   * Dispatch to an injector, which reports one verdict over all the assets sent to it: counts them
-   * and writes one INFO trace naming each, so that a reader who cannot see one of them is shown
-   * NOT_VISIBLE ({@code InjectStatusUtils.visibleStatus}). The assets refused to the launcher are
-   * never scanned, so the verdict does not cover them: they get their ASSET_CLEARANCE_RESTRICTED
-   * trace and are not counted.
+   * Dispatch to an injector: each asset is a target, as an agent is, closed by its own COMPLETE
+   * trace. The trace naming each asset sent to the injector lets a reader's missing target be told
+   * while the injector runs.
    */
   public void saveInjectorTargetsTraces(
       ResolvedAssetsToExecute resolvedAssets, InjectStatus injectStatus) {
@@ -308,7 +309,8 @@ public class ExecutionExecutorService {
         clearedAssets,
         injectStatus,
         ExecutionTraceStatus.INFO,
-        asset -> ExecutionTrace.SENT_TO_INJECTOR_MESSAGE);
+        ExecutionTraceAction.START,
+        asset -> SENT_TO_INJECTOR_MESSAGE);
     saveAssetsWithoutClearanceTraces(resolvedAssets.withoutClearance(), injectStatus);
   }
 
@@ -323,6 +325,7 @@ public class ExecutionExecutorService {
         assetsWithoutClearance,
         injectStatus,
         ExecutionTraceStatus.ASSET_CLEARANCE_RESTRICTED,
+        ExecutionTraceAction.COMPLETE,
         asset -> ASSET_NOT_TARGETED_MESSAGE);
   }
 
@@ -357,6 +360,7 @@ public class ExecutionExecutorService {
       Set<Asset> assets,
       InjectStatus injectStatus,
       ExecutionTraceStatus status,
+      ExecutionTraceAction action,
       Function<Asset, String> message) {
     if (assets.isEmpty()) {
       return;
@@ -371,7 +375,7 @@ public class ExecutionExecutorService {
                           status,
                           List.of(asset.getId()),
                           message.apply(asset),
-                          ExecutionTraceAction.COMPLETE,
+                          action,
                           null,
                           null);
                   injectStatus.addTrace(trace);
