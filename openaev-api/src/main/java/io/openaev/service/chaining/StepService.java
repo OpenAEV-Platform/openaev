@@ -697,12 +697,17 @@ public class StepService {
   /**
    * The fallback hash of a step template and its input, without the marking the input carries: an
    * action never runs again because the same input is found under another marking. An unmarked
-   * input is hashed as is, so the hashes already committed stay valid.
+   * input is hashed as is, so the hashes already committed stay valid. An empty object is hashed as
+   * a missing input: a marking added to no input makes it one ({@link ChainingMarkings#addToJson}),
+   * and a step losing its last marking must not run again.
    */
   static String fallbackHash(String templateId, String inputString) {
     String input = inputString != null ? inputString : "";
     if (!ChainingMarkings.fromJson(input).isEmpty()) {
       input = ChainingMarkings.replaceInJson(input, List.of());
+    }
+    if ("{}".equals(input)) {
+      input = "";
     }
     return "direct:" + templateId + ":" + Integer.toHexString(input.hashCode());
   }

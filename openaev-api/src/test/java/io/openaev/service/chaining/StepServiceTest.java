@@ -2355,4 +2355,46 @@ class StepServiceTest {
       return entry;
     }
   }
+
+  @Nested
+  @DisplayName("fallbackHash")
+  class FallbackHash {
+
+    @Test
+    @DisplayName("an input that only carries a marking is hashed as no input")
+    void given_markingsOnlyInput_should_hashLikeNoInput() {
+      // Arrange
+      String marked = ChainingMarkings.addToJson(null, List.of("tlp-red"));
+
+      // Act
+      String hash = StepService.fallbackHash("template", marked);
+
+      // Assert
+      assertEquals(StepService.fallbackHash("template", null), hash);
+    }
+
+    @Test
+    @DisplayName("an empty object is hashed as no input")
+    void given_emptyObjectInput_should_hashLikeNoInput() {
+      // Act
+      String hash = StepService.fallbackHash("template", "{}");
+
+      // Assert
+      assertEquals(StepService.fallbackHash("template", null), hash);
+    }
+
+    @Test
+    @DisplayName("a marked input is hashed as the same input unmarked")
+    void given_markedInput_should_hashLikeTheUnmarkedInput() {
+      // Arrange
+      String input = "{\"Port\":\"445\"}";
+      String marked = ChainingMarkings.addToJson(input, List.of("tlp-red"));
+
+      // Act
+      String hash = StepService.fallbackHash("template", marked);
+
+      // Assert
+      assertEquals(StepService.fallbackHash("template", input), hash);
+    }
+  }
 }
