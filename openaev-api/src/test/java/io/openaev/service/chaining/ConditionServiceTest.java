@@ -536,6 +536,28 @@ public class ConditionServiceTest {
     }
 
     @Test
+    void given_executedCombinationWhileMarkingsAreTracked_should_keepItForTheMarkingComparison() {
+      // -------- Arrange --------
+      Step stepTemplate = mock(Step.class);
+      Workflow workflowRun = mock(Workflow.class);
+      List<Condition> mappers = List.of(mapper(MappingType.LOCAL, PrimitiveType.IPv4, null));
+      String executedHash = hashCombo(Map.of("mapper#0", "10.0.0.1"));
+      WorkflowStateEntries localEntries =
+          entries(List.of(input("IPv4", "10.0.0.1")), List.of(), Set.of(executedHash));
+      when(workflowStateService.loadLocalEntries(
+              eq(stepTemplate), eq(workflowRun), anyCollection(), anyBoolean(), anyBoolean()))
+          .thenReturn(localEntries);
+
+      // -------- Act --------
+      List<ConditionService.ExecutionBatch> batches =
+          conditionService.prepareInputsForStepExecution(stepTemplate, workflowRun, mappers);
+
+      // -------- Assert --------
+      assertEquals(1, batches.size(), "StepService drops it after comparing the markings");
+      assertEquals(executedHash, batches.get(0).hash());
+    }
+
+    @Test
     void given_markedEntriesWithMarkingsOff_should_carryNoMarking() {
       // -------- Arrange --------
       when(previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)).thenReturn(false);
@@ -790,6 +812,8 @@ public class ConditionServiceTest {
     @Test
     void given_fullCorrelatedCoverageButAlreadyExecuted_shouldKeepBestEffortCombinations() {
       // -------- Arrange --------
+      // Markings off: the executed combination is dropped here (on, StepService drops it)
+      when(previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)).thenReturn(false);
       Step stepTemplate = mock(Step.class);
       Workflow workflowRun = mock(Workflow.class);
 
@@ -1012,6 +1036,8 @@ public class ConditionServiceTest {
       value2Mapper.setKey("value2");
       List<Condition> mappers = List.of(valueMapper, value2Mapper);
 
+      // Markings off: the executed combination is dropped here (on, StepService drops it)
+      when(previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)).thenReturn(false);
       // Mark "value=key / value2=pass" (mapper#0="key", mapper#1="pass") as already executed.
       Map<String, String> executedCombo = new java.util.TreeMap<>();
       executedCombo.put("mapper#0", "key");

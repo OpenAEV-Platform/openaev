@@ -1656,7 +1656,9 @@ public class ConditionService {
    * Adds one batch if valid and not duplicated.
    *
    * <p>Skips combos that miss required keys or are already known by hash. Static DEFAULT values are
-   * merged after dedup.
+   * merged after dedup. While markings are tracked, a combination already executed is kept: the
+   * caller drops it before readying anything, after comparing its marking with the executed step's
+   * (a less restricted producer may have found its values since).
    *
    * @param markingSources the marking of the value each dynamic mapper took, by mapper position;
    *     {@code null} when markings are not tracked
@@ -1688,7 +1690,8 @@ public class ConditionService {
     // The marking stays out of the hash: a combination already executed never runs again, even when
     // a less restricted producer later finds the same value.
     String hash = ChainingHashUtils.hashCombo(comboIdentity(comboPairs));
-    if (localEntries.getHashExecution().contains(hash) || pendingHashes.contains(hash)) {
+    if (pendingHashes.contains(hash)
+        || (markingSources == null && localEntries.getHashExecution().contains(hash))) {
       return;
     }
 
