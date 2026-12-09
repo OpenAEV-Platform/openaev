@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  applyPredefinedExpectations,
   buildContractDefaults,
   getPlaceholderDefault,
   mapFieldLinksToStepConditions,
@@ -225,6 +226,36 @@ describe('contract default values', () => {
 
       // Act & Assert
       expect(withEnabledExpectations([textField], false)).toEqual([textField]);
+    });
+  });
+
+  describe('applyPredefinedExpectations', () => {
+    const detection = {
+      expectation_type: 'DETECTION' as const,
+      expectation_name: 'Detection',
+      expectation_score: 100,
+      expectation_expectation_group: false,
+      expectation_expiration_time: 3600,
+      expectation_is_predefined: true,
+    };
+    const expectationField = field({
+      key: 'expectations',
+      type: 'expectation',
+      defaultValue: undefined,
+      availableExpectations: [detection],
+    });
+
+    it.each([
+      ['no expectations key', {}],
+      ['null expectations', { expectations: null }],
+    ])('given %s, adds the predefined expectations', (_, content) => {
+      // Act & Assert
+      expect(applyPredefinedExpectations(content, [expectationField])).toEqual({ expectations: [detection] });
+    });
+
+    it('given expectations removed by the user, keeps them empty', () => {
+      // Act & Assert
+      expect(applyPredefinedExpectations({ expectations: [] }, [expectationField])).toEqual({ expectations: [] });
     });
   });
 

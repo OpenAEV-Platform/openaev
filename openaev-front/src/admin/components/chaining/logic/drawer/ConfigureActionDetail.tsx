@@ -266,11 +266,6 @@ const ConfigureActionDetail: FunctionComponent<ConfigureActionDetailProps> = ({
 
   const onSubmit = (formData: FormValues) => {
     if (readOnly || !action) return;
-    // Final safety: remove frontend-only keys before sending to backend.
-    const contentWithExpectations = applyPredefinedExpectations(
-      stripFrontendMetadataKeys(formData.inject_content),
-      contractFields,
-    );
     const selectedTeams = formData.inject_all_teams ? [] : (formData.inject_teams ?? []);
     onSave({
       inject_title: formData.inject_title.trim(),
@@ -284,7 +279,8 @@ const ConfigureActionDetail: FunctionComponent<ConfigureActionDetailProps> = ({
       inject_teams: targetsTeams ? selectedTeams : [],
       inject_all_teams: targetsTeams ? (formData.inject_all_teams ?? false) : false,
       inject_documents: formData.inject_documents ?? [],
-      inject_content: contentWithExpectations,
+      // Final safety: remove frontend-only keys before sending to backend.
+      inject_content: stripFrontendMetadataKeys(formData.inject_content),
       inject_field_links: fieldLinks,
       contract_fields: contractFields,
     });
