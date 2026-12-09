@@ -2,6 +2,7 @@ package io.openaev.rest.finding;
 
 import static io.openaev.helper.StreamHelper.fromIterable;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
+import static io.openaev.utils.pagination.SearchPaginationInputMapper.withoutFilter;
 import static org.springframework.util.StringUtils.hasText;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -19,9 +20,16 @@ import io.openaev.finding.identity.LocationIdentity.AssetLocation;
 import io.openaev.rest.inject.service.ContractOutputContext;
 import io.openaev.rest.inject.service.ExecutionProcessingContext;
 import io.openaev.service.finding.FindingRecordingService;
+import io.openaev.utils.FilterUtilsJpa;
 import io.openaev.utils.TxCtxScopeUtils;
 import io.openaev.utils.pagination.SearchPaginationInput;
+import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
+import jakarta.persistence.Tuple;
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.CriteriaQuery;
+import jakarta.persistence.criteria.Path;
+import jakarta.persistence.criteria.Root;
 import jakarta.validation.constraints.NotNull;
 import java.util.*;
 import java.util.function.Function;
@@ -43,7 +51,9 @@ import org.springframework.transaction.annotation.Transactional;
 public class FindingService {
 
   private static final String HOST = "host";
+  private static final String TYPE_FILTER = "finding_type";
 
+  private final EntityManager entityManager;
   private final FindingRepository findingRepository;
   private final FindingRecordingService findingRecordingService;
   private final AssetRepository assetRepository;
@@ -244,6 +254,38 @@ public class FindingService {
         .location(location)
         .tagIds(new HashSet<>(Arrays.asList(contractOutputContext.tagIds())))
         .build();
+  }
+
+  /**
+   * The number of findings per type label under the filters and the text search of the input, its
+   * type filter left out: the findings sidebar counts what each type would show, so a checked type
+   * does not hide the others. The findings are matched like {@link #searchFindings}.
+   */
+  @Transactional(readOnly = true)
+  public Map<String, Long> countFindingsByType(
+      @NotNull final SearchPaginationInput searchPaginationInput) {
+    SearchPaginationInput input =
+        this.assetGroupFilterResolver.resolve(withoutFilter(searchPaginationInput, TYPE_FILTER));
+    Specification<Finding> matching =
+        FindingSpecification.matching(
+            FilterUtilsJpa.<Finding>computeFilterGroupJpa(input.getFilterGroup())
+                .and(FindingSpecification.textSearch(input.getTextSearch())));
+
+    CriteriaBuilder cb = this.entityManager.getCriteriaBuilder();
+    CriteriaQuery<Tuple> query = cb.createTupleQuery();
+    Root<Finding> finding = query.from(Finding.class);
+    Path<ContractOutputType> type = finding.get("type");
+    jakarta.persistence.criteria.Predicate predicate = matching.toPredicate(finding, query, cb);
+    if (predicate != null) {
+      query.where(predicate);
+    }
+    query.multiselect(type, cb.count(finding)).groupBy(type);
+
+    Map<String, Long> counts = new LinkedHashMap<>();
+    for (Tuple row : this.entityManager.createQuery(query).getResultList()) {
+      counts.put(row.get(0, ContractOutputType.class).getLabel(), row.get(1, Long.class));
+    }
+    return counts;
   }
 
   /** The number of findings per asset id, for the XTM counterpart lookup facts. */

@@ -186,6 +186,17 @@
             ],
             minimumReleaseAge: null,
         },
+        // Kibana refuses to start on an older Elasticsearch, so both images move in one PR.
+        // The 8.x Elasticsearch image is left out: it tests the 8 client and has no Kibana.
+        {
+            description: 'Elasticsearch 9 and Kibana images move together',
+            matchPackageNames: [
+                'docker.elastic.co/elasticsearch/elasticsearch',
+                'docker.elastic.co/kibana/kibana',
+            ],
+            matchCurrentVersion: '/^9\\./',
+            groupName: 'elastic stack',
+        },
         {
             description: 'openaev-es8-client holds the Elasticsearch 8 client next to the 9 one in openaev-es9-client, so it stays on 8.x (#8900)',
             matchFileNames: [

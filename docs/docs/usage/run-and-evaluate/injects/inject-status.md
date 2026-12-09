@@ -105,6 +105,15 @@ Once an Inject is sent, OpenAEV waits for each targeted Agent to report back. Th
 
 The OpenAEV implant started on the endpoint is also stopped after this delay.
 
+### Injector restarted while executing: `ERROR`
+
+An external Injector (Nuclei, Nmap, ...) sends its process start time each time it registers and pings OpenAEV.
+When that start time is later than the one OpenAEV knows, the Injector restarted: the Injects it had received before the
+restart and not completed are lost with the previous process. OpenAEV ends them at once as `ERROR`, with the trace
+`The injector <name> restarted at <time> while executing this inject: the execution was lost. Relaunch the inject.`,
+instead of waiting for the execution threshold. Relaunch the Inject to run it again. An Injector that does not send its
+start time keeps the threshold behaviour.
+
 ### Late reports after a timeout
 
 An Agent can report back after its `TIMEOUT` trace was written, for example when the endpoint was slow or offline.

@@ -115,7 +115,6 @@ tagged `Workplace`.
 
 ![Example of a Group configuration](assets/assetsgroup_creation.png)
 
-{% if feature_visible("EXPLORATION_GRAPH") %}
 ## Asset links
 
 A link records how two Assets relate, so the [exploration graph](../run-and-evaluate/exploration-graph.md) can
@@ -139,7 +138,6 @@ changing them the right to manage it. Deleting an Asset deletes its links.
 The Asset page also has a **Graph** tab that shows the Asset and its neighbours, and an **Explore in graph** button
 that opens the full graph focused on it.
 
-{% endif %}
 ## Security platforms
 
 Some integrations in OpenAEV are connected to your security platforms, such as Microsoft Sentinel, Microsoft Defender,
@@ -159,6 +157,4 @@ security platform integration is not yet available, you can create it manually h
 {%- if feature_visible("CREDENTIAL_ASSET") %}
 - [Credentials](credentials.md) -- Store the secrets your Injects authenticate with
 {%- endif %}
-{%- if feature_visible("EXPLORATION_GRAPH") %}
 - [Exploration graph](../run-and-evaluate/exploration-graph.md) -- Follow how your Assets connect
-{%- endif %}

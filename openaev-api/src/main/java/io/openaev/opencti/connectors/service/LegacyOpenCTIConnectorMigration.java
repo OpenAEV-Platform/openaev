@@ -75,7 +75,7 @@ public class LegacyOpenCTIConnectorMigration {
       if (groupRepository.existsById(OPENCTI_CONNECTOR.access().groupId())) {
         groupRepository.deleteById(OPENCTI_CONNECTOR.access().groupId());
       }
-      tenantRoleService.delete(DEFAULT_TENANT_UUID, OPENCTI_CONNECTOR.access().roleId());
+      tenantRoleService.deleteInternal(DEFAULT_TENANT_UUID, OPENCTI_CONNECTOR.access().roleId());
     }
   }
 }

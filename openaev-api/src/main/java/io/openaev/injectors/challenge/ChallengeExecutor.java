@@ -85,7 +85,7 @@ public class ChallengeExecutor extends Injector {
         String publishedMessage = "Challenges (" + challengeNames + ") marked as published";
         execution.addTrace(getNewSuccessTrace(publishedMessage, ExecutionTraceAction.COMPLETE));
         // Send the publication message.
-        Exercise exercise = injection.getInjection().getExercise();
+        Exercise exercise = injection.getInjection().requireExercise();
         String from = this.context.getPlatformMailSender().getEmail();
         String fromName = exercise.getFromName();
         List<String> replyTos = exercise.getReplyTos();

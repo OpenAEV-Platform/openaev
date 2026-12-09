@@ -35,7 +35,6 @@ import { useHelper } from '../../../../store';
 import { type Filter, type InjectResultOutput, type PlayerOutput, type SearchPaginationInput, type Team, type TeamOutput, type User } from '../../../../utils/api-types';
 import { useAppDispatch } from '../../../../utils/hooks';
 import useDataLoader from '../../../../utils/hooks/useDataLoader';
-import useExplorationGraph from '../../../../utils/hooks/useExplorationGraph';
 import { useAbility } from '../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../utils/permissions/types';
 import InjectResultList from '../../atomic_testings/InjectResultList';
@@ -66,7 +65,9 @@ const withFilter = (input: SearchPaginationInput, key: string, values: string[])
 };
 
 // Routed tabs (/admin/teams/:id[/graph]): the Graph tab of #9447 sits beside the overview.
+// The Graph tab reads the graph routes, which need READ on assets (ACCESS_ASSETS).
 const TEAM_TABS = ['overview', 'graph'];
+const TEAM_TABS_WITHOUT_GRAPH = ['overview'];
 
 // Business-side team overview: headline metrics, identity + organization
 // pivot, the team members (pivot to persons), the injects the team played and
@@ -79,10 +80,8 @@ const TeamDetail = () => {
   const dispatch = useAppDispatch();
   const ability = useAbility();
   const { teamId } = useParams() as { teamId: string };
-  // The tab bar (Overview | Graph) exists only with the exploration graph preview feature on; off,
-  // the page is the overview alone, as before it.
-  const graphEnabled = useExplorationGraph();
-  const { currentTab, handleChangeTab } = useRoutedTabs(graphEnabled ? TEAM_TABS : ['overview'], 'overview');
+  const canAccessAssets = ability.can(ACTIONS.ACCESS, SUBJECTS.ASSETS);
+  const { currentTab, handleChangeTab } = useRoutedTabs(canAccessAssets ? TEAM_TABS : TEAM_TABS_WITHOUT_GRAPH, 'overview');
 
   const [managing, setManaging] = useState(false);
 
@@ -262,24 +261,24 @@ const TeamDetail = () => {
           )}
         />
 
-        {graphEnabled && (
-          <Tabs
-            entries={[
-              {
-                key: 'overview',
-                label: t('Overview'),
-              },
-              {
-                key: 'graph',
-                label: t('Graph'),
-              },
-            ]}
-            currentTab={currentTab}
-            onChange={handleChangeTab}
-          />
-        )}
+        <Tabs
+          entries={[
+            {
+              key: 'overview',
+              label: t('Overview'),
+            },
+            ...(canAccessAssets
+              ? [{
+                  key: 'graph',
+                  label: t('Graph'),
+                }]
+              : []),
+          ]}
+          currentTab={currentTab}
+          onChange={handleChangeTab}
+        />
 
-        {graphEnabled && currentTab === 'graph' && <EntityGraph type="TEAM" entityId={teamId} variant="embedded" />}
+        {canAccessAssets && currentTab === 'graph' && <EntityGraph type="TEAM" entityId={teamId} variant="embedded" />}
 
         {currentTab === 'overview' && (
           <>

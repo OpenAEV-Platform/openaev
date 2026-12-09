@@ -18,8 +18,8 @@ import {
 } from '../../../../utils/api-types';
 import { useAppDispatch } from '../../../../utils/hooks';
 import useDataLoader from '../../../../utils/hooks/useDataLoader';
-import useExplorationGraph from '../../../../utils/hooks/useExplorationGraph';
-import { INHERITED_CONTEXT } from '../../../../utils/permissions/types';
+import { useAbility } from '../../../../utils/permissions/permissionsContext';
+import { ACTIONS, INHERITED_CONTEXT, SUBJECTS } from '../../../../utils/permissions/types';
 import useScenarioPermissions from '../../../../utils/permissions/useScenarioPermissions';
 import { isFeatureEnabled } from '../../../../utils/utils';
 import AutonomousReasoningPanel from '../../autonomous/AutonomousReasoningPanel';
@@ -66,7 +66,6 @@ const IndexScenarioComponent: FunctionComponent<{
   const isChained = !!scenario.scenario_workflow_id;
   // Only a time-based scenario installed from the catalogue takes its newer versions.
   const installedVersion = isFeatureEnabled('CATALOG') && !isChained ? scenario.scenario_version : undefined;
-  const graphEnabled = useExplorationGraph();
   // The AI cockpit (right-hand reasoning panel + read-only Scope/Logic) is live only while a run
   // is ACTIVE. A settled run unlocks Scope/Logic again; the overview itself always stays the
   // normal scenario page with the AI outcome layered on top (see overviewElement).
@@ -103,6 +102,8 @@ const IndexScenarioComponent: FunctionComponent<{
   const [panelWidth, setPanelWidth] = useAutonomousPanelWidth();
   const contentPaddingRight = hasCockpit ? `${panelWidth}px` : undefined;
   const permissions = useScenarioPermissions(scenario.scenario_id);
+  const ability = useAbility();
+  const canAccessAssets = ability.can(ACTIONS.ACCESS, SUBJECTS.ASSETS);
   // Stable context identities: these providers wrap the whole scenario subtree and a
   // new value each render forces every consumer (incl. the injects list) to re-render.
   const permissionsContext: PermissionsContextType = useMemo(() => ({
@@ -139,9 +140,9 @@ const IndexScenarioComponent: FunctionComponent<{
         <TabsList>
           {buildScenarioTabs({
             isChained,
-            graphEnabled,
             lessonsEnabled: scenario.scenario_lessons_enabled,
             versionsEnabled: !!installedVersion,
+            canAccessAssets,
             t,
           }).map(([suffix, label]) => {
             const path = `/admin/scenarios/${scenario.scenario_id}${suffix}`;
@@ -229,7 +230,7 @@ const IndexScenarioComponent: FunctionComponent<{
                   {/* Scenario-scoped custom dashboard, surfaced as the Statistics tab. */}
                   <Route path="statistics" element={errorWrapper(ScenarioStatistics)()} />
                   {/* The scenario's graph: its injects, their targets and the latest results. */}
-                  {graphEnabled && <Route path="graph" element={<EntityGraph type="SCENARIO" entityId={scenario.scenario_id} variant="embedded" />} />}
+                  {canAccessAssets && <Route path="graph" element={<EntityGraph type="SCENARIO" entityId={scenario.scenario_id} variant="embedded" />} />}
                   {/* Statistics replaced the hero dashboard quick action and the old
                       Analysis tab; keep redirects for old links. */}
                   <Route path="dashboard" element={<Navigate to={`/admin/scenarios/${scenario.scenario_id}/statistics`} replace />} />
