@@ -2623,10 +2623,30 @@ public class InjectTargetSearchTest extends IntegrationTest {
                     BaseInjectExpectation.EXPECTATION_TYPE.VULNERABILITY,
                     BaseInjectExpectation.EXPECTATION_STATUS.PENDING)
                 .withAssetGroup(assetGroupWrapper);
+        // Marking is on for the whole suite (see application.properties): the group row's score
+        // is now recomputed at read time from its own asset-level children (ADR-016), so the
+        // group's directly-set score alone is not enough - give it one visible member per type
+        // reporting the same outcome.
+        EndpointComposer.Composer memberEndpointWrapper =
+            endpointComposer.forEndpoint(EndpointFixture.createEndpoint());
+        InjectExpectationComposer.Composer expectationDetectionChildWrapper =
+            getExpectationWrapperWithResult(
+                    BaseInjectExpectation.EXPECTATION_TYPE.DETECTION,
+                    BaseInjectExpectation.EXPECTATION_STATUS.SUCCESS)
+                .withAssetGroup(assetGroupWrapper)
+                .withEndpoint(memberEndpointWrapper);
+        InjectExpectationComposer.Composer expectationPreventionChildWrapper =
+            getExpectationWrapperWithResult(
+                    BaseInjectExpectation.EXPECTATION_TYPE.PREVENTION,
+                    BaseInjectExpectation.EXPECTATION_STATUS.FAILED)
+                .withAssetGroup(assetGroupWrapper)
+                .withEndpoint(memberEndpointWrapper);
         injectWrapper.withAssetGroup(assetGroupWrapper);
         injectWrapper.withExpectation(expectationDetectionWrapper);
         injectWrapper.withExpectation(expectationPreventionWrapper);
         injectWrapper.withExpectation(expectationHumanResponseWrapper);
+        injectWrapper.withExpectation(expectationDetectionChildWrapper);
+        injectWrapper.withExpectation(expectationPreventionChildWrapper);
         Inject inject = injectWrapper.persist().get();
         entityManager.flush();
         entityManager.clear();
