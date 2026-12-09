@@ -2865,13 +2865,18 @@ public class ConditionServiceTest {
       // Access private method via reflection
       java.lang.reflect.Method method =
           ConditionService.class.getDeclaredMethod(
-              "isFilterTreeSatisfied", Condition.class, java.util.function.Supplier.class);
+              "isFilterTreeSatisfied",
+              Condition.class,
+              java.util.function.Supplier.class,
+              java.util.function.Predicate.class);
       method.setAccessible(true);
 
       java.util.function.Supplier<?> dummySupplier = () -> null;
 
+      java.util.function.Predicate<java.util.Set<String>> admitAll = marking -> true;
+
       // Act
-      boolean result = (boolean) method.invoke(conditionService, andNode, dummySupplier);
+      boolean result = (boolean) method.invoke(conditionService, andNode, dummySupplier, admitAll);
 
       // Assert — an empty AND must NOT be satisfied (gate must stay closed)
       assertFalse(result);
@@ -2885,13 +2890,18 @@ public class ConditionServiceTest {
 
       java.lang.reflect.Method method =
           ConditionService.class.getDeclaredMethod(
-              "isFilterTreeSatisfied", Condition.class, java.util.function.Supplier.class);
+              "isFilterTreeSatisfied",
+              Condition.class,
+              java.util.function.Supplier.class,
+              java.util.function.Predicate.class);
       method.setAccessible(true);
 
       java.util.function.Supplier<?> dummySupplier = () -> null;
 
+      java.util.function.Predicate<java.util.Set<String>> admitAll = marking -> true;
+
       // Act
-      boolean result = (boolean) method.invoke(conditionService, andNode, dummySupplier);
+      boolean result = (boolean) method.invoke(conditionService, andNode, dummySupplier, admitAll);
 
       // Assert
       assertFalse(result);
