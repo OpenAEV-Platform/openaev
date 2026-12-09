@@ -27,6 +27,12 @@ No repetition: a copied block, key or check is blocking; injector contract JSON 
 
 Check that the application architecture layers are respected. Flag infractions found in existing code that was not introduced in the reviewed patch, and advise to either fix or open an issue (search for an existing issue first where possible). 
 
+## Code Comments
+
+> Full rules: [backend.instructions.md › Code Comments](backend.instructions.md#code-comments)
+
+Key checks: read every comment the patch adds (Javadoc length, private methods, ticket numbers); the rules say what to flag.
+
 ## Multi-Tenancy
 
 > Full rules: [multi-tenancy.instructions.md](multi-tenancy.instructions.md)
