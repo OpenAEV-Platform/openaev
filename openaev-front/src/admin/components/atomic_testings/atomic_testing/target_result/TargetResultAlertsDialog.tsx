@@ -35,6 +35,21 @@ const extractHost = (link?: string): string | undefined => {
   }
 };
 
+// Extracts the id of the log event a trace points to, so that traces with the
+// same name can be told apart. Links without an event id (alerts, for example) return undefined.
+const extractEventId = (link?: string): string | undefined => {
+  if (!link) {
+    return undefined;
+  }
+  try {
+    const params = new URL(link).searchParams;
+    return params.get('q')?.match(/_cd="([^"]+)"$/)?.[1]
+      ?? params.get('filter')?.match(/event\.id = '([^']+)'$/)?.[1];
+  } catch {
+    return undefined;
+  }
+};
+
 const TargetResultAlertsDialog: FunctionComponent<Props> = ({
   injectExpectation,
   sourceId,
@@ -241,6 +256,7 @@ const TargetResultAlertsDialog: FunctionComponent<Props> = ({
             {sortedTraces.map((expectationTrace, traceIndex) => {
               const alertName = expectationTrace.inject_expectation_trace_alert_name?.trim() || t('Unknown');
               const alertLink = expectationTrace.inject_expectation_trace_alert_link;
+              const alertEventId = extractEventId(alertLink);
               const alertHost = extractHost(alertLink);
               const alertDate = expectationTrace.inject_expectation_trace_date ?? expectationTrace.inject_expectation_trace_created_at;
               // What matched the inject in a log event (marker or IP), only written for Logging.
@@ -296,7 +312,7 @@ const TargetResultAlertsDialog: FunctionComponent<Props> = ({
                       fontVariantNumeric: 'tabular-nums',
                     }}
                     >
-                      {[alertHost, matchTypeKey ? t(matchTypeKey) : undefined, alertDate ? fldt(alertDate) : undefined].filter(Boolean).join(' · ')}
+                      {[alertEventId, alertHost, matchTypeKey ? t(matchTypeKey) : undefined, alertDate ? fldt(alertDate) : undefined].filter(Boolean).join(' · ')}
                     </Typography>
                   </div>
                   {alertLink && (
