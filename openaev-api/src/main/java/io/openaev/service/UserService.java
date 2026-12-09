@@ -586,7 +586,7 @@ public class UserService {
     String resetToken = randomUtils.getRandomAlphanumeric(64);
     if (optionalUser.isPresent()) {
       User user = optionalUser.get();
-      String username = escapeName(user.getName() != null ? user.getName() : user.getEmail());
+      String username = escapeName(user.getName());
       // Background @Async path (no ambient transaction, no v2 scope): sendEmail resolves the
       // tenant-scoped injectors table for the email notifier, and this reset flow is anonymous/
       // global (login only, no tenant selector), so it always uses the platform default tenant's
