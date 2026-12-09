@@ -1,9 +1,7 @@
 package io.openaev.migration;
 
-import java.sql.Connection;
-import java.sql.SQLException;
-import java.sql.Statement;
-import lombok.extern.slf4j.Slf4j;
+import io.openaev.utils.MigrationTableLocks;
+import java.util.List;
 import org.flywaydb.core.api.migration.BaseJavaMigration;
 import org.flywaydb.core.api.migration.Context;
 import org.springframework.stereotype.Component;
@@ -28,61 +26,31 @@ import org.springframework.stereotype.Component;
  * catalog. A {@code NULL} array reads as the empty set, which every clearance contains: rows
  * written before this migration stay visible, and a marking can only reduce visibility.
  *
- * <p>{@code workflow_state_entries} is the write-hot table of ADR-011. The lock the {@code ALTER}
- * needs is requested under a short {@code lock_timeout} and retried, so the table never queues
- * behind a long transaction (every later query on it would wait behind the queued request). The
- * migration therefore runs outside a transaction: a failed attempt must not abort the next one.
+ * <p>{@code workflow_state_entries} is the write-hot table of ADR-011, and a running platform reads
+ * the three tables meanwhile: their locks are taken together with {@code NOWAIT} and retried a
+ * bounded number of times ({@link MigrationTableLocks}), so none of them queues behind a long
+ * transaction.
  *
  * <p>No index: nothing searches by marking, and a GIN index would cost every state insert.
  */
-@Slf4j
 @Component
 public class V6_20261207085000000__Add_markings_to_attack_path_and_workflow_state_entries
     extends BaseJavaMigration {
 
-  /** Table, then the column it gets. */
-  private static final String[][] COLUMNS = {
-    {"attackpath_execution", "marking_levels"},
-    {"attackpath_finding", "marking_levels"},
-    {"workflow_state_entries", "chaining_marking_ids"}
-  };
-
-  private static final String LOCK_TIMEOUT = "5s";
-  private static final String LOCK_NOT_AVAILABLE = "55P03";
-  private static final long LOCK_RETRY_MILLIS = 2_000L;
-
-  @Override
-  public boolean canExecuteInTransaction() {
-    return false;
-  }
-
   @Override
   public void migrate(Context context) throws Exception {
-    Connection connection = context.getConnection();
-    for (String[] column : COLUMNS) {
-      addMarkingColumn(connection, column[0], column[1]);
-    }
-  }
-
-  private static void addMarkingColumn(Connection connection, String table, String column)
-      throws SQLException, InterruptedException {
-    String sql = "ALTER TABLE " + table + " ADD COLUMN IF NOT EXISTS " + column + " text[]";
-    while (true) {
-      try (Statement statement = connection.createStatement()) {
-        statement.execute("SET lock_timeout = '" + LOCK_TIMEOUT + "'");
-        statement.execute(sql);
-        return;
-      } catch (SQLException e) {
-        if (!LOCK_NOT_AVAILABLE.equals(e.getSQLState())) {
-          throw e;
-        }
-        log.info("{}: waits for a lock another transaction holds, retrying", table);
-        Thread.sleep(LOCK_RETRY_MILLIS);
-      } finally {
-        try (Statement statement = connection.createStatement()) {
-          statement.execute("RESET lock_timeout");
-        }
-      }
-    }
+    MigrationTableLocks.runLocked(
+        context.getConnection(),
+        "Chained run marking columns",
+        List.of("attackpath_execution", "attackpath_finding", "workflow_state_entries"),
+        statement -> {
+          statement.execute(
+              "ALTER TABLE attackpath_execution ADD COLUMN IF NOT EXISTS marking_levels text[]");
+          statement.execute(
+              "ALTER TABLE attackpath_finding ADD COLUMN IF NOT EXISTS marking_levels text[]");
+          statement.execute(
+              "ALTER TABLE workflow_state_entries"
+                  + " ADD COLUMN IF NOT EXISTS chaining_marking_ids text[]");
+        });
   }
 }
