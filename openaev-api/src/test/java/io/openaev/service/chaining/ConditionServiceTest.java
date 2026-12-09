@@ -450,6 +450,38 @@ public class ConditionServiceTest {
     }
 
     @Test
+    void given_valueMarkedInTheOtherPool_should_takeTheMarkingOfThePoolTheMapperReads() {
+      // -------- Arrange --------
+      // A LOCAL IP and a GLOBAL port: the local pool also holds port 445, RED, which no mapper
+      // reads; the global 445 the port mapper takes is GREEN.
+      Step stepTemplate = mock(Step.class);
+      Workflow workflowRun = mock(Workflow.class);
+      List<Condition> mappers =
+          List.of(
+              mapper(MappingType.LOCAL, PrimitiveType.IPv4, null),
+              mapper(MappingType.GLOBAL, PrimitiveType.Port, null));
+      WorkflowStateEntries localEntries =
+          entries(List.of(input("IPv4", "10.0.0.1"), input("Port", "445")), List.of());
+      localEntries.putMarking("IPv4", "10.0.0.1", List.of("green"));
+      localEntries.putMarking("Port", "445", List.of("red"));
+      WorkflowStateEntries globalEntries = entries(List.of(input("Port", "445")), List.of());
+      globalEntries.putMarking("Port", "445", List.of("green"));
+      when(workflowStateService.loadGlobalEntries(eq(workflowRun), anyCollection(), anyBoolean()))
+          .thenReturn(globalEntries);
+      when(workflowStateService.loadLocalEntries(
+              eq(stepTemplate), eq(workflowRun), anyCollection(), anyBoolean(), anyBoolean()))
+          .thenReturn(localEntries);
+
+      // -------- Act --------
+      List<ConditionService.ExecutionBatch> batches =
+          conditionService.prepareInputsForStepExecution(stepTemplate, workflowRun, mappers);
+
+      // -------- Assert --------
+      assertEquals(1, batches.size());
+      assertEquals(List.of("green"), ChainingMarkings.fromJson(batches.get(0).inputString()));
+    }
+
+    @Test
     void given_valueLoweredButStillInARedTuple_should_markOnlyTheBatchesTakingTheTuple() {
       // -------- Arrange --------
       // Port 445 was found in a RED tuple, then again by a GREEN producer: its input entry is

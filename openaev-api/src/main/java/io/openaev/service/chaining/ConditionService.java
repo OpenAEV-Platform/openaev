@@ -1487,7 +1487,7 @@ public class ConditionService {
             break;
           }
           perMapperPairs.add(fallbackPairs);
-          markingSources.add(poolsMarkingSource(localEntries, globalEntries));
+          markingSources.add(poolMarkingSource(mapperContext, localEntries, globalEntries));
         }
 
         if (skipTuple) {
@@ -1511,7 +1511,7 @@ public class ConditionService {
     // Step 2: fallback cartesian (always runs; dedup skips duplicates from step 1)
     List<MarkingSource> poolSources =
         preparation.dynamicMappers().stream()
-            .map(mapper -> poolsMarkingSource(localEntries, globalEntries))
+            .map(mapper -> poolMarkingSource(mapper, localEntries, globalEntries))
             .toList();
     for (List<WorkflowStateEntries.Pair> comboPairs :
         localEntries.cartesianProduct(preparation.dynamicPairs())) {
@@ -1821,16 +1821,14 @@ public class ConditionService {
     Set<String> of(WorkflowStateEntries.Pair pair);
   }
 
-  /** The marking of a value a mapper took from the pools: its marking in each of them. */
-  private static MarkingSource poolsMarkingSource(
-      WorkflowStateEntries localEntries, WorkflowStateEntries globalEntries) {
-    return pair ->
-        new TreeSet<>(
-            ChainingMarkings.union(
-                Stream.of(localEntries, globalEntries)
-                    .filter(Objects::nonNull)
-                    .map(entries -> entries.markingOfValue(pair.key(), pair.value()))
-                    .toList()));
+  /** The marking of a value a mapper took from its own pool (GLOBAL, else LOCAL). */
+  private static MarkingSource poolMarkingSource(
+      DynamicMapperContext mapper,
+      WorkflowStateEntries localEntries,
+      WorkflowStateEntries globalEntries) {
+    WorkflowStateEntries pool =
+        mapper.mappingType() == MappingType.GLOBAL ? globalEntries : localEntries;
+    return pair -> pool.markingOfValue(pair.key(), pair.value());
   }
 
   private record WorkflowContext(
