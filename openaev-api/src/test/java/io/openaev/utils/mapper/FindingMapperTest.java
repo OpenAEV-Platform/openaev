@@ -1,17 +1,18 @@
 package io.openaev.utils.mapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 
 import io.openaev.api.injector.dto.InjectorSimple;
 import io.openaev.database.model.Finding;
-import io.openaev.database.model.Inject;
-import io.openaev.database.model.Injector;
+import io.openaev.database.raw.RawFindingSource;
 import io.openaev.rest.finding.form.FindingSimple;
 import io.openaev.service.AssetGroupService;
+import io.openaev.service.finding.FindingOccurrenceService;
 import io.openaev.utils.fixtures.FindingFixture;
-import io.openaev.utils.fixtures.FindingOccurrenceFixture;
-import io.openaev.utils.fixtures.InjectorFixture;
-import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -28,26 +29,40 @@ class FindingMapperTest {
   @Mock private ExerciseMapper exerciseMapper;
   @Mock private InjectMapper injectMapper;
   @Mock private AssetGroupService assetGroupService;
+  @Mock private FindingOccurrenceService findingOccurrenceService;
 
   private FindingMapper buildMapper() {
     return new FindingMapper(
-        endpointMapper, assetGroupMapper, exerciseMapper, injectMapper, assetGroupService);
+        endpointMapper,
+        assetGroupMapper,
+        exerciseMapper,
+        injectMapper,
+        assetGroupService,
+        findingOccurrenceService);
   }
 
-  private static Inject injectDetectedBy(Injector injector) {
-    Inject inject = new Inject();
-    inject.setInjector(injector);
-    return inject;
-  }
+  private static RawFindingSource source(String findingId, String id, String name, String type) {
+    return new RawFindingSource() {
+      @Override
+      public String getFindingId() {
+        return findingId;
+      }
 
-  private static Finding findingOccurringIn(Inject... injects) {
-    Finding finding = FindingFixture.createDefaultTextFinding();
-    for (Inject inject : injects) {
-      finding
-          .getOccurrences()
-          .add(FindingOccurrenceFixture.createOccurrence(finding, inject, Instant.now(), null));
-    }
-    return finding;
+      @Override
+      public String getInjectorId() {
+        return id;
+      }
+
+      @Override
+      public String getInjectorName() {
+        return name;
+      }
+
+      @Override
+      public String getInjectorType() {
+        return type;
+      }
+    };
   }
 
   @Nested
@@ -55,60 +70,39 @@ class FindingMapperTest {
   class Sources {
 
     @Test
-    @DisplayName("Should expose the id, name and type of the injector of each occurrence")
-    void given_occurrencesFromTwoInjectors_should_exposeBothAsSources() {
+    @DisplayName("Should expose each injector of the finding in the order of the service")
+    void given_sourcesOfTheFinding_should_exposeThemInOrder() {
       // Arrange
-      Injector nuclei = InjectorFixture.createInjector("nuclei-id", "Nuclei", "openaev_nuclei");
-      Injector email = InjectorFixture.createInjector("email-id", "Email", "openaev_email");
-      Finding finding = findingOccurringIn(injectDetectedBy(nuclei), injectDetectedBy(email));
+      Finding finding = FindingFixture.createDefaultTextFinding();
+      finding.setId("finding-id");
+      when(findingOccurrenceService.sourcesByFindingId(any()))
+          .thenReturn(
+              Map.of(
+                  finding.getId(),
+                  List.of(
+                      source(finding.getId(), "email-id", "Email", "openaev_email"),
+                      source(finding.getId(), "nuclei-id", "Nuclei", "openaev_nuclei"))));
 
       // Act
       FindingSimple output = buildMapper().toFindingSimple(finding);
 
       // Assert
       assertThat(output.sources())
-          .containsExactlyInAnyOrder(
+          .containsExactly(
+              InjectorSimple.builder().id("email-id").name("Email").type("openaev_email").build(),
               InjectorSimple.builder()
                   .id("nuclei-id")
                   .name("Nuclei")
                   .type("openaev_nuclei")
-                  .build(),
-              InjectorSimple.builder().id("email-id").name("Email").type("openaev_email").build());
+                  .build());
     }
 
     @Test
-    @DisplayName("Should list an injector once when several occurrences come from it")
-    void given_severalOccurrencesFromTheSameInjector_should_listItOnce() {
+    @DisplayName("Should return an empty list, not null, when the finding has no source")
+    void given_aFindingWithoutSource_should_returnNoSource() {
       // Arrange
-      Injector nuclei = InjectorFixture.createInjector("nuclei-id", "Nuclei", "openaev_nuclei");
-      Finding finding = findingOccurringIn(injectDetectedBy(nuclei), injectDetectedBy(nuclei));
-
-      // Act
-      FindingSimple output = buildMapper().toFindingSimple(finding);
-
-      // Assert
-      assertThat(output.sources()).hasSize(1);
-    }
-
-    @Test
-    @DisplayName("Should skip an occurrence whose inject has no injector")
-    void given_anInjectWithoutInjector_should_skipIt() {
-      // Arrange
-      Injector nuclei = InjectorFixture.createInjector("nuclei-id", "Nuclei", "openaev_nuclei");
-      Finding finding = findingOccurringIn(injectDetectedBy(nuclei), injectDetectedBy(null));
-
-      // Act
-      FindingSimple output = buildMapper().toFindingSimple(finding);
-
-      // Assert
-      assertThat(output.sources()).extracting(InjectorSimple::id).containsExactly("nuclei-id");
-    }
-
-    @Test
-    @DisplayName("Should return an empty set, not null, when the finding has no occurrence")
-    void given_aFindingWithoutOccurrence_should_returnNoSource() {
-      // Arrange
-      Finding finding = findingOccurringIn();
+      Finding finding = FindingFixture.createDefaultTextFinding();
+      when(findingOccurrenceService.sourcesByFindingId(any())).thenReturn(Map.of());
 
       // Act
       FindingSimple output = buildMapper().toFindingSimple(finding);

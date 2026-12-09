@@ -94,12 +94,8 @@ class StreamMarkingRulesTest {
         .containsExactlyInAnyOrder(
             new ListingRule("asset_group_assets", "assets"),
             new ListingRule("asset_group_dynamic_assets", "assets"));
-    // The sources of a finding are serialized whole: the security platform of an injector is a
-    // listing too
     assertThat(rules.forEntity(Finding.class).listings())
-        .containsExactlyInAnyOrder(
-            new ListingRule("finding_asset", "assets"),
-            new ListingRule("finding_sources.injector_security_platform", "assets"));
+        .containsExactly(new ListingRule("finding_asset", "assets"));
     assertThat(rules.forEntity(Finding.class).row())
         .isEqualTo(RowRule.parent("findings", "finding_location", "finding_locations"));
   }

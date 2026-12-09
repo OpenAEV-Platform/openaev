@@ -1,6 +1,7 @@
 package io.openaev.database.repository;
 
 import io.openaev.database.model.FindingOccurrence;
+import io.openaev.database.raw.RawFindingSource;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -42,4 +43,16 @@ public interface FindingOccurrenceRepository
   // The join on the finding is what scopes the read: finding_occurrences has no tenant of its own
   @Query("SELECT COUNT(o) FROM FindingOccurrence o JOIN o.finding f WHERE f.id = :findingId")
   long countByFindingId(@Param("findingId") String findingId);
+
+  /** The distinct injectors of the findings, each finding's in the order of first detection. */
+  // The join on the finding is what scopes the read: finding_occurrences has no tenant of its own
+  @Query(
+      "SELECT f.id AS findingId, injector.id AS injectorId, injector.name AS injectorName,"
+          + " injector.type AS injectorType"
+          + " FROM FindingOccurrence o JOIN o.finding f JOIN o.inject i JOIN i.injector injector"
+          + " WHERE f.id IN :findingIds"
+          + " GROUP BY f.id, injector.id, injector.name, injector.type"
+          + " ORDER BY MIN(o.date), injector.name")
+  List<RawFindingSource> findSourcesByFindingIds(
+      @Param("findingIds") Collection<String> findingIds);
 }

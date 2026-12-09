@@ -216,6 +216,7 @@ public class Finding implements TenantBase {
   }
 
   @JsonProperty("finding_sources")
+  @JsonIgnore
   @Queryable(filterable = true, dynamicValues = true, path = "occurrences.inject.injector.id")
   public List<Injector> getInjectors() {
     return getInjects().stream()

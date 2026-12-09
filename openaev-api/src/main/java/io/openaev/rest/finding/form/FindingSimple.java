@@ -9,7 +9,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
-import java.util.Set;
+import java.util.List;
 import lombok.Builder;
 
 /**
@@ -38,9 +38,10 @@ public record FindingSimple(
         EndpointSimple asset,
     @Schema(
             description =
-                "Injectors that detected the finding, across every occurrence of the finding")
+                "Injectors that detected the finding, across every occurrence of the finding, in"
+                    + " the order of their first detection")
         @JsonProperty("finding_sources")
-        Set<InjectorSimple> sources,
+        List<InjectorSimple> sources,
     @JsonProperty("finding_first_seen") @NotNull Instant firstSeen,
     @JsonProperty("finding_last_seen") @NotNull Instant lastSeen,
     @JsonUnwrapped FindingSimpleDeprecatedFields deprecated) {}

@@ -10,6 +10,7 @@ import static io.openaev.utils.fixtures.FindingFixture.createDefaultTextFindingW
 import static io.openaev.utils.fixtures.FindingOccurrenceFixture.createOccurrence;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -75,6 +76,7 @@ class FindingApiTest extends IntegrationTest {
   @Autowired private MockMvc mvc;
 
   @Autowired private FindingComposer findingComposer;
+  @Autowired private FindingOccurrenceComposer findingOccurrenceComposer;
   @Autowired private AssetGroupComposer assetGroupComposer;
   @Autowired private EndpointComposer endpointComposer;
   @Autowired private InjectComposer injectComposer;
@@ -140,6 +142,7 @@ class FindingApiTest extends IntegrationTest {
     userComposer.reset();
     agentComposer.reset();
     findingComposer.reset();
+    findingOccurrenceComposer.reset();
     endpointComposer.reset();
     assetGroupComposer.reset();
     injectorContractComposer.reset();
@@ -1673,6 +1676,77 @@ class FindingApiTest extends IntegrationTest {
                     + detectedByImplant.getId()
                     + "')].finding_sources[*].injector_id");
         assertThat(emailSources).containsExactly(emailInjector.getId());
+      }
+
+      @Test
+      @DisplayName("Should list the sources in the order of their first detection")
+      void given_anInjectorThatDetectedTheFindingFirst_should_listItFirst() throws Exception {
+        // Arrange
+        Finding finding =
+            findingComposer
+                .forFinding(FindingFixture.createDefaultTextFinding())
+                .withInject(injectWrapper)
+                .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
+                .persist()
+                .get();
+        findingOccurrenceComposer
+            .forOccurrence(
+                createOccurrence(
+                    finding,
+                    injectWrapper2.persist().get(),
+                    Instant.now().minus(1, ChronoUnit.DAYS),
+                    null))
+            .persist();
+        entityManager.flush();
+        entityManager.clear();
+
+        // Act & Assert
+        performCallbackRequest(FINDING_URI + "/search", new SearchPaginationInput())
+            .andExpect(status().isOk())
+            .andExpect(
+                jsonPath("$.content.[0].finding_sources[*].injector_id")
+                    .value(contains(emailInjector.getId(), implantInjector.getId())));
+      }
+
+      @Test
+      @DisplayName("Should read the sources of a page in the same statements, whatever its size")
+      void given_moreFindingsOnThePage_should_notRunMoreStatements() throws Exception {
+        // Arrange
+        findingComposer
+            .forFinding(FindingFixture.createDefaultTextFinding())
+            .withInject(injectWrapper)
+            .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
+            .persist();
+        long statementsForOneFinding = statementsToSearch();
+        findingComposer
+            .forFinding(FindingFixture.createDefaultIPV6Finding())
+            .withInject(injectWrapper2)
+            .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
+            .persist();
+        findingComposer
+            .forFinding(FindingFixture.createDefaultKerberoastableAccountFinding())
+            .withInject(injectWrapper)
+            .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
+            .persist();
+
+        // Act
+        long statementsForThreeFindings = statementsToSearch();
+
+        // Assert
+        assertThat(statementsForThreeFindings).isEqualTo(statementsForOneFinding);
+      }
+
+      private long statementsToSearch() throws Exception {
+        entityManager.flush();
+        entityManager.clear();
+        Statistics stats =
+            entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true);
+        stats.clear();
+        FindingSearchInput input = new FindingSearchInput();
+        input.setIncludedAttributeValues(Set.of());
+        performCallbackRequest(FINDING_URI + "/search", input).andExpect(status().isOk());
+        return stats.getPrepareStatementCount();
       }
 
       @Test

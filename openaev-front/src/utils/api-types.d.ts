@@ -6813,10 +6813,7 @@ export interface FindingSimple {
    * @deprecated
    */
   finding_simulation?: ExerciseSimple;
-  /**
-   * Injectors that detected the finding, across every occurrence of the finding
-   * @uniqueItems true
-   */
+  /** Injectors that detected the finding, across every occurrence of the finding, in the order of their first detection */
   finding_sources?: InjectorSimple[];
   /**
    * Deprecated: teams of the player the finding is located on.
