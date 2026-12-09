@@ -17,7 +17,6 @@ import org.springframework.stereotype.Component;
  * adds no guarantee to a {@code VALUES} insert, so a batched copy cannot go through Hibernate.
  * {@code tenant_id} is set explicitly on every finding row and never touched by the conflict branch
  * (which only re-stamps the row version and lowers the marking), so no tenant guarantee is lost.
- * The marking replacement names its tenant in its {@code WHERE} clause.
  */
 @Component
 @RequiredArgsConstructor
@@ -26,8 +25,7 @@ import org.springframework.stereotype.Component;
         "batched multi-row INSERT ... ON CONFLICT for the attack-path findings copy; the inspector"
             + " rejects INSERT ... SELECT and adds no guarantee to a VALUES insert (ADR-003, as the"
             + " seed generator). tenant_id is set explicitly on every row, and the conflict branch"
-            + " only re-stamps the row version and lowers the marking; the marking replacement"
-            + " filters on tenant_id.")
+            + " only re-stamps the row version and lowers the marking.")
 public class AttackPathFindingWriter {
 
   /** Rows per statement; 12 params each keeps well under the Postgres parameter limit. */
@@ -184,31 +182,5 @@ public class AttackPathFindingWriter {
       }
       jdbcTemplate.update(sql, args.toArray());
     }
-  }
-
-  /**
-   * Replaces the marking of the findings linked to {@code executionIds} by {@code markingLevels}
-   * when it is strictly less restrictive than theirs. A finding already unmarked, or held lower by
-   * another path, keeps its marking. Every linked finding is re-stamped: the link to an execution
-   * that becomes visible only reaches the delta read with its finding row.
-   */
-  public void lowerMarkingOfLinkedFindings(
-      List<String> executionIds, String tenantId, String[] markingLevels, long rowVersion) {
-    jdbcTemplate.update(
-        "UPDATE attackpath_finding f SET marking_levels = CASE"
-            + " WHEN COALESCE(cardinality(f.marking_levels), 0) > 0"
-            + " AND marking_level_set_covers(f.marking_levels, CAST(? AS text[]))"
-            + " AND NOT marking_level_set_covers(CAST(? AS text[]), f.marking_levels)"
-            + " THEN CAST(? AS text[]) ELSE f.marking_levels END,"
-            + " attackpath_finding_row_version = ?"
-            + " WHERE f.tenant_id = ?"
-            + " AND f.attackpath_finding_id IN (SELECT l.finding_id"
-            + " FROM attackpath_execution_finding l WHERE l.execution_id = ANY(CAST(? AS text[])))",
-        markingLevels,
-        markingLevels,
-        markingLevels,
-        rowVersion,
-        tenantId,
-        executionIds.toArray(String[]::new));
   }
 }

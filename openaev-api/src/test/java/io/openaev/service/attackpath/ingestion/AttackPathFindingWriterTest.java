@@ -3,7 +3,10 @@ package io.openaev.service.attackpath.ingestion;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
+import io.openaev.context.TenantScopedTransaction;
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.Tenant;
+import io.openaev.database.repository.attackpath.AttackPathFindingRepository;
 import io.openaev.service.attackpath.AttackPathIds;
 import io.openaev.service.attackpath.ingestion.AttackPathFindingWriter.FindingRow;
 import io.openaev.service.attackpath.ingestion.AttackPathFindingWriter.Link;
@@ -38,6 +41,8 @@ class AttackPathFindingWriterTest extends IntegrationTest {
   private static final String PAP = "PAP:3";
 
   @Autowired private AttackPathFindingWriter findingWriter;
+  @Autowired private AttackPathFindingRepository findingRepository;
+  @Autowired private TenantScopedTransaction tenantTx;
   @Autowired private TenantIsolationTestHelper tenantHelper;
   @Autowired private DataSource dataSource;
 
@@ -214,8 +219,7 @@ class AttackPathFindingWriterTest extends IntegrationTest {
         List.of(new Link("exec-lowered", linked), new Link("exec-other", other)));
 
     // Act
-    findingWriter.lowerMarkingOfLinkedFindings(
-        List.of("exec-lowered"), tenant.getId(), new String[] {AMBER}, 5L);
+    lower("exec-lowered", tenant.getId(), AMBER, 5L);
 
     // Assert
     assertThat(markingOf(linked)).isEqualTo(AMBER);
@@ -236,10 +240,8 @@ class AttackPathFindingWriterTest extends IntegrationTest {
     findingWriter.insertLinks(List.of(new Link("exec-wider", id)));
 
     // Act
-    findingWriter.lowerMarkingOfLinkedFindings(
-        List.of("exec-wider"), tenant.getId(), new String[] {RED}, 5L);
-    findingWriter.lowerMarkingOfLinkedFindings(
-        List.of("exec-wider"), tenant.getId(), new String[] {PAP}, 6L);
+    lower("exec-wider", tenant.getId(), RED, 5L);
+    lower("exec-wider", tenant.getId(), PAP, 6L);
 
     // Assert
     assertThat(markingOf(id)).isEqualTo(AMBER);
@@ -261,10 +263,8 @@ class AttackPathFindingWriterTest extends IntegrationTest {
         List.of(new Link("exec-kept", unmarked), new Link("exec-kept", marked)));
 
     // Act
-    findingWriter.lowerMarkingOfLinkedFindings(
-        List.of("exec-kept"), tenant.getId(), new String[] {RED}, 5L);
-    findingWriter.lowerMarkingOfLinkedFindings(
-        List.of("exec-kept"), "another-tenant", new String[] {AMBER}, 6L);
+    lower("exec-kept", tenant.getId(), RED, 5L);
+    lower("exec-kept", "another-tenant", AMBER, 6L);
 
     // Assert
     assertThat(markingOf(unmarked)).isNull();
@@ -401,5 +401,15 @@ class AttackPathFindingWriterTest extends IntegrationTest {
         "SELECT count(*) FROM attackpath_execution_finding WHERE execution_id = ?",
         Integer.class,
         executionId);
+  }
+
+  /** Lowers in a transaction scoped to {@code tenantId}, as the chaining caller does. */
+  private void lower(String executionId, String tenantId, String level, long rowVersion) {
+    tenantTx.execute(
+        TxCtx.forTenant(tenantId),
+        () -> {
+          findingRepository.lowerMarkingOfLinkedFindings(
+              tenantId, new String[] {executionId}, new String[] {level}, rowVersion);
+        });
   }
 }

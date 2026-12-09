@@ -12,6 +12,7 @@ import io.openaev.database.model.User;
 import io.openaev.database.model.attackpath.AttackPathExecution;
 import io.openaev.database.repository.FindingRepository;
 import io.openaev.database.repository.attackpath.AttackPathExecutionRepository;
+import io.openaev.database.repository.attackpath.AttackPathFindingRepository;
 import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.attackpath.AttackPathIds;
@@ -54,6 +55,7 @@ public class AttackPathFindingIngestionService {
   private final AttackPathExecutionRepository executionRepository;
   private final FindingRepository findingRepository;
   private final AttackPathFindingWriter findingWriter;
+  private final AttackPathFindingRepository attackPathFindingRepository;
   private final AttackPathVersionService versionService;
   private final AttackPathMarkingLevels markingLevels;
   private final PreviewFeatureService previewFeatureService;
@@ -95,8 +97,11 @@ public class AttackPathFindingIngestionService {
           row.setRowVersion(version);
         });
     executionRepository.saveAll(rows);
-    findingWriter.lowerMarkingOfLinkedFindings(
-        rows.stream().map(AttackPathExecution::getId).toList(), tenantId, levels, version);
+    attackPathFindingRepository.lowerMarkingOfLinkedFindings(
+        tenantId,
+        rows.stream().map(AttackPathExecution::getId).toArray(String[]::new),
+        levels,
+        version);
     versionService.publishChanged(simulationId, tenantId, version);
   }
 
