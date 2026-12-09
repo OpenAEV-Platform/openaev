@@ -318,9 +318,9 @@ public class FindingRecordingService {
   // -- OBSERVATION --
 
   /**
-   * When a detection was observed: the source's own time for a passive lookup, never later than
-   * the inject's date (a source clock ahead of ours, or a bogus timestamp, cannot move a finding
-   * into the future); the inject's date otherwise.
+   * When a detection was observed: the source's own time for a passive lookup, never later than the
+   * inject's date (a source clock ahead of ours, or a bogus timestamp, cannot move a finding into
+   * the future); the inject's date otherwise.
    */
   static Instant seenDate(Instant occurrenceDate, DetectedFinding detection) {
     Instant observedAt = detection.observedAt();

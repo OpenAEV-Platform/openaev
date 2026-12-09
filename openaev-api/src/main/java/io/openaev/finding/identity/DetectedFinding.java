@@ -20,8 +20,8 @@ import lombok.Builder;
  * @param valueHash computed from the type, the value and the location: the one passed is ignored
  * @param observedAt when the source itself observed it (a passive lookup), null when the inject's
  *     run is the observation
- * @param observation active (the inject observed it) or passive (a third-party source reported
- *     it); active when null
+ * @param observation active (the inject observed it) or passive (a third-party source reported it);
+ *     active when null
  */
 @Builder(toBuilder = true)
 public record DetectedFinding(

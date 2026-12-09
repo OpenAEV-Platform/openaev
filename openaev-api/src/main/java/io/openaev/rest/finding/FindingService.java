@@ -60,6 +60,7 @@ public class FindingService {
 
   /** Optional on every object output: {@code active} (default) or {@code passive}. */
   public static final String OBSERVATION = "observation";
+
   private static final String TYPE_FILTER = "finding_type";
 
   private final EntityManager entityManager;

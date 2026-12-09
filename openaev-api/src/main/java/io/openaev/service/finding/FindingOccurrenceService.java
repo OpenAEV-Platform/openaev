@@ -63,7 +63,7 @@ public class FindingOccurrenceService {
   @Transactional(rollbackFor = Exception.class)
   public List<FindingOccurrence> recordOccurrences(
       Inject inject, Instant date, List<Finding> findings, Map<String, String> fieldByFindingId) {
-    return recordOccurrences(inject, date, findings, fieldByFindingId, Map.of());
+    return insertOccurrences(inject, date, findings, fieldByFindingId, Map.of());
   }
 
   /**
@@ -72,6 +72,16 @@ public class FindingOccurrenceService {
    */
   @Transactional(rollbackFor = Exception.class)
   public List<FindingOccurrence> recordOccurrences(
+      Inject inject,
+      Instant date,
+      List<Finding> findings,
+      Map<String, String> fieldByFindingId,
+      Map<String, Observed> observedByFindingId) {
+    return insertOccurrences(inject, date, findings, fieldByFindingId, observedByFindingId);
+  }
+
+  // Body of both recordOccurrences: a direct call between them would bypass the Spring proxy.
+  private List<FindingOccurrence> insertOccurrences(
       Inject inject,
       Instant date,
       List<Finding> findings,
