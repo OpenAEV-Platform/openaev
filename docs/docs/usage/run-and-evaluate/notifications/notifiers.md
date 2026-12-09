@@ -18,7 +18,7 @@ This page documents the Notifier settings and the templates you can write for th
 | Setting       | Description                                                                                        | Default                  |
 |---------------|----------------------------------------------------------------------------------------------------|--------------------------|
 | URL           | The `http` or `https` address to call. By default, it must resolve to a public address.            | None, required           |
-| Verb          | The HTTP method: `POST`, `PUT`, `GET` or `DELETE`.                                                 | `POST`                   |
+| Verb          | The HTTP method: `POST`, `PUT`, `PATCH`, `GET` or `DELETE`.                                        | `POST`                   |
 | Headers       | Extra HTTP headers, for example an authorization token.                                            | None                     |
 | Body template | JSON body of the call. At most 100,000 characters. Leave it empty to send the default JSON payload. | The default JSON payload |
 
@@ -72,5 +72,5 @@ Each item of `events` has a `title` and a list of `events`, each with `operation
 
 ## What's next?
 
-- [Triggers](triggers.md): choose which events a Trigger watches and which Notifiers it uses
-- [Notification Center](notification-center.md): review the Notifications you receive in the platform
+- [Triggers](triggers.md) -- Choose which events a Trigger watches and which Notifiers it uses
+- [Notification Center](notification-center.md) -- Review the Notifications you receive in the platform
