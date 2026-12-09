@@ -59,12 +59,7 @@ public class InjectStatusUtils {
    *     for a global trace
    */
   public record TargetTrace(
-      ExecutionTraceAction action, ExecutionTraceStatus status, @Nullable String targetId) {
-
-    public TargetTrace(ExecutionTraceStatus status, @Nullable String targetId) {
-      this(ExecutionTraceAction.COMPLETE, status, targetId);
-    }
-  }
+      ExecutionTraceAction action, ExecutionTraceStatus status, @Nullable String targetId) {}
 
   /**
    * The status shown to a reader who may not see every target, agent or asset sent to an injector:

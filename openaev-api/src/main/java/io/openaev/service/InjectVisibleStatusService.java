@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -111,7 +112,9 @@ public class InjectVisibleStatusService {
       return visible;
     }
     Map<String, List<TargetTrace>> tracesByInjectId =
-        executionTraceRepository.findTargetTracesByInjectIds(dependOnTheReader).stream()
+        Stream.concat(
+                executionTraceRepository.findCompleteTracesByInjectIds(dependOnTheReader).stream(),
+                executionTraceRepository.findStartTracesByInjectIds(dependOnTheReader).stream())
             .collect(
                 groupingBy(
                     row -> (String) row[0],

@@ -3,7 +3,6 @@ package io.openaev.rest.inject.service;
 import static io.openaev.utils.ExecutionTraceUtils.agentTraces;
 import static io.openaev.utils.ExecutionTraceUtils.completeTraces;
 import static io.openaev.utils.ExecutionTraceUtils.convertExecutionAction;
-import static io.openaev.utils.ExecutionTraceUtils.isAgentTrace;
 import static org.springframework.util.StringUtils.hasText;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -41,6 +40,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -173,7 +173,8 @@ public class InjectStatusService {
       return completedTargetCount >= expectedTargetCount;
     }
     if (agent == null) {
-      return true;
+      // An injector inject launched before the count: only its global COMPLETE closes it
+      return false;
     }
     // Fallback for injects launched before the expected count was persisted
     List<Agent> agents = this.injectAgentResolverService.getAgentsByInject(inject);
@@ -302,7 +303,7 @@ public class InjectStatusService {
     ExecutionTrace trace = createExecutionTrace(injectStatus, input, agent, structuredOutput);
     if (isLateTrace(injectStatus, trace)) {
       // The first COMPLETE trace of an agent is authoritative: a later one never changes the status
-      markAsLateTrace(injectStatus, trace, agent);
+      markAsLateTrace(injectStatus, trace);
     } else {
       resolveCompleteTraceStatus(injectStatus, trace, agent);
     }
@@ -342,9 +343,8 @@ public class InjectStatusService {
    * implant's JSON output), the TIMEOUT it follows says that a report came later, and a late
    * COMPLETE is stored as an EXECUTION so that the agent is never completed twice.
    */
-  private void markAsLateTrace(
-      InjectStatus injectStatus, ExecutionTrace lateTrace, @Nullable Agent agent) {
-    findTimeoutTrace(injectStatus, agent).ifPresent(InjectStatusService::flagLateReport);
+  private void markAsLateTrace(InjectStatus injectStatus, ExecutionTrace lateTrace) {
+    findTimeoutTrace(injectStatus, lateTrace).ifPresent(InjectStatusService::flagLateReport);
     if (ExecutionTraceAction.COMPLETE.equals(lateTrace.getAction())) {
       lateTrace.setAction(ExecutionTraceAction.EXECUTION);
     }
@@ -365,16 +365,25 @@ public class InjectStatusService {
   }
 
   /**
-   * The TIMEOUT trace the platform wrote for the reporter: the agent's own one, or the inject's one
-   * for an agent-less trace. A TIMEOUT of another reporter is never returned, its message would not
-   * be true; nor is a TIMEOUT completion the reporter sent itself (an injector stopped at its own
-   * time limit): a later trace of that reporter follows a report already received.
+   * The TIMEOUT trace the platform wrote for the late trace's target: its agent, its asset, or the
+   * inject for a global trace. A TIMEOUT of another reporter is never returned, its message would
+   * not be true; nor is a TIMEOUT completion the reporter sent itself (an injector stopped at its
+   * own time limit): a later trace of that reporter follows a report already received.
    */
   private Optional<ExecutionTrace> findTimeoutTrace(
-      InjectStatus injectStatus, @Nullable Agent agent) {
+      InjectStatus injectStatus, ExecutionTrace lateTrace) {
+    String targetId = ExecutionTraceUtils.targetId(lateTrace);
+    Optional<ExecutionTrace> own = platformTimeoutOf(injectStatus, targetId);
+    return own.isPresent() || lateTrace.getAgent() != null
+        ? own
+        : platformTimeoutOf(injectStatus, null);
+  }
+
+  private static Optional<ExecutionTrace> platformTimeoutOf(
+      InjectStatus injectStatus, @Nullable String targetId) {
     return completeTraces(injectStatus.getTraces())
         .filter(ExecutionTraceUtils::isPlatformTimeoutTrace)
-        .filter(t -> agent == null ? t.getAgent() == null : isAgentTrace(t, agent.getId()))
+        .filter(t -> Objects.equals(ExecutionTraceUtils.targetId(t), targetId))
         .findFirst();
   }
 

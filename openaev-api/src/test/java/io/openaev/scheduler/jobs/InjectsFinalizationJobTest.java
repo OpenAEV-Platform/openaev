@@ -282,6 +282,60 @@ class InjectsFinalizationJobTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("given an injector inject should time out only the assets with no complete trace")
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void given_injectorInject_should_timeOutOnlyPendingAssets() {
+      String injectId =
+          seedPendingInject(
+              () -> {
+                InjectStatus statusToSave = InjectStatusFixture.createPendingInjectStatus();
+                statusToSave.setTrackingSentDate(Instant.now().minus(20, ChronoUnit.MINUTES));
+                return injectComposer
+                    .forInject(InjectFixture.getDefaultInject())
+                    .withInjectStatus(
+                        injectStatusComposer
+                            .forInjectStatus(statusToSave)
+                            .withExecutionTrace(
+                                executionTraceComposer.forExecutionTrace(
+                                    assetTrace(
+                                        "asset-done",
+                                        ExecutionTraceStatus.INFO,
+                                        ExecutionTraceAction.START)))
+                            .withExecutionTrace(
+                                executionTraceComposer.forExecutionTrace(
+                                    assetTrace(
+                                        "asset-done",
+                                        ExecutionTraceStatus.SUCCESS,
+                                        ExecutionTraceAction.COMPLETE)))
+                            .withExecutionTrace(
+                                executionTraceComposer.forExecutionTrace(
+                                    assetTrace(
+                                        "asset-silent",
+                                        ExecutionTraceStatus.INFO,
+                                        ExecutionTraceAction.START))))
+                    .persist()
+                    .get();
+              });
+      try {
+        job.handlePendingInject();
+        inTransaction(
+            () ->
+                assertThat(
+                        reload(injectId).getTraces().stream()
+                            .filter(t -> ExecutionTraceStatus.TIMEOUT.equals(t.getStatus()))
+                            .map(ExecutionTrace::getIdentifiers))
+                    .containsExactly(List.of("asset-silent")));
+      } finally {
+        sweep(injectId);
+      }
+    }
+
+    private static ExecutionTrace assetTrace(
+        String assetId, ExecutionTraceStatus status, ExecutionTraceAction action) {
+      return new ExecutionTrace(null, status, List.of(assetId), "trace", action, null, null);
+    }
+
+    @Test
     @DisplayName(
         "given agentless pending inject with only a not targeted trace should still add the"
             + " agentless timeout trace")

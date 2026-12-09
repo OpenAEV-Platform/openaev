@@ -14,7 +14,6 @@ import io.openaev.integration.ComponentRequest;
 import io.openaev.integration.Manager;
 import io.openaev.integration.ManagerFactory;
 import io.openaev.rest.inject.output.AgentsAndAssetsAgentless;
-import io.openaev.rest.inject.service.AssetToExecute;
 import io.openaev.rest.inject.service.InjectService;
 import io.openaev.rest.inject.service.ResolvedAssetsToExecute;
 import io.openaev.service.EndpointService;
@@ -290,17 +289,13 @@ public class ExecutionExecutorService {
         agent -> ASSET_NOT_TARGETED_MESSAGE);
   }
 
-  /**
-   * Dispatch to an injector: each asset is a target, as an agent is, closed by its own COMPLETE
-   * trace. The trace naming each asset sent to the injector lets a reader's missing target be told
-   * while the injector runs.
-   */
+  /** Each endpoint sent to the injector is a target, closed by its own COMPLETE trace. */
   public void saveInjectorTargetsTraces(
       ResolvedAssetsToExecute resolvedAssets, InjectStatus injectStatus) {
     Set<Asset> clearedAssets =
         new HashSet<>(
             resolvedAssets.cleared().stream()
-                .map(AssetToExecute::asset)
+                .flatMap(asset -> asset.endpoint().stream())
                 .collect(Collectors.toMap(Asset::getId, asset -> asset, (first, same) -> first))
                 .values());
     injectStatus.setExpectedAgentCount(clearedAssets.size());

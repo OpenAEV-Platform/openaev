@@ -1,15 +1,12 @@
 package io.openaev.execution;
 
-import io.openaev.database.model.Endpoint;
 import io.openaev.rest.inject.service.AssetToExecute;
 import io.openaev.rest.inject.service.InjectService;
 import io.openaev.utils.mapper.AssetGroupMapper;
 import io.openaev.utils.mapper.EndpointMapper;
 import java.util.List;
-import java.util.Objects;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
-import org.hibernate.Hibernate;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -36,16 +33,8 @@ public class ExecutableInjectDTOMapper {
         .injection(executableInject.getInjection())
         .assets(
             assetsToExecute.stream()
-                .map(AssetToExecute::asset)
-                // Only endpoints are conveyed as endpoint targets. A group may resolve
-                // non-endpoint assets (e.g. AI targets); those are handled by their own injector
-                // (which resolves them from the asset group), not through the endpoint asset list.
-                // Unproxy first: a lazy proxy typed as Asset would fail a plain instanceof even
-                // for a real endpoint and silently drop it from the target list.
-                .map(
-                    asset ->
-                        Hibernate.unproxy(asset) instanceof Endpoint endpoint ? endpoint : null)
-                .filter(Objects::nonNull)
+                // AI targets are resolved by their own injector from the asset group
+                .flatMap(asset -> asset.endpoint().stream())
                 .map(endpointMapper::toEndpointTargetOutput)
                 .collect(Collectors.toSet()))
         // NOT marking-filtered: asset groups carry no marking of their own - whether/how a group

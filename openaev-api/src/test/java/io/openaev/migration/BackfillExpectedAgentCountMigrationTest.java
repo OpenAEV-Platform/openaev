@@ -12,6 +12,7 @@ import static org.mockito.Mockito.verify;
 
 import io.openaev.IntegrationTest;
 import io.openaev.database.model.ExecutionStatus;
+import io.openaev.database.model.ExecutionTraceAction;
 import io.openaev.database.model.ExecutionTraceStatus;
 import io.openaev.utils.InjectStatusUtils;
 import io.openaev.utils.InjectStatusUtils.TargetTrace;
@@ -360,7 +361,9 @@ class BackfillExpectedAgentCountMigrationTest extends IntegrationTest {
   }
 
   private static List<TargetTrace> completeOf(String agent, String traceStatus) {
-    return List.of(new TargetTrace(ExecutionTraceStatus.valueOf(traceStatus), agent));
+    return List.of(
+        new TargetTrace(
+            ExecutionTraceAction.COMPLETE, ExecutionTraceStatus.valueOf(traceStatus), agent));
   }
 
   private void seedTrace(String status, String agent, String action, String traceStatus)

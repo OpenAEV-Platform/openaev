@@ -68,7 +68,7 @@ class InjectStatusUtilsTest {
     private static final String RED_ASSET = "red-asset";
 
     private static TargetTrace of(String targetId, ExecutionTraceStatus status) {
-      return new TargetTrace(status, targetId);
+      return new TargetTrace(ExecutionTraceAction.COMPLETE, status, targetId);
     }
 
     private static TargetTrace sentToInjector(String assetId) {

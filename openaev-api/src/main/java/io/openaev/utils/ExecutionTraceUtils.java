@@ -111,6 +111,15 @@ public class ExecutionTraceUtils {
         .collect(Collectors.toSet());
   }
 
+  /** Returns the assets sent to an injector, named by their START trace. */
+  public static Set<String> getSentAssetIds(List<ExecutionTrace> traces) {
+    return traces.stream()
+        .filter(t -> ExecutionTraceAction.START.equals(t.getAction()) && t.getAgent() == null)
+        .map(ExecutionTraceUtils::targetId)
+        .filter(Objects::nonNull)
+        .collect(Collectors.toSet());
+  }
+
   /** Returns the targets, agents or assets named by an injector, that have a COMPLETE trace. */
   public static Set<String> getCompletedTargetIds(List<ExecutionTrace> traces) {
     return completeTraces(traces)
@@ -137,11 +146,7 @@ public class ExecutionTraceUtils {
     if (agentId != null) {
       return agentId;
     }
-    return identifiers.size() == 1
-            && status != ExecutionTraceStatus.ASSET_AGENTLESS
-            && status != ExecutionTraceStatus.ASSET_CLEARANCE_RESTRICTED
-        ? identifiers.getFirst()
-        : null;
+    return identifiers.size() == 1 && status.reachesNamedAsset() ? identifiers.getFirst() : null;
   }
 
   // -- TRACE BUILDERS --
@@ -218,6 +223,20 @@ public class ExecutionTraceUtils {
         agentlessTimeoutMessage(thresholdMinutes),
         ExecutionTraceAction.COMPLETE,
         null);
+  }
+
+  /** Adds a COMPLETE/TIMEOUT trace for an asset the injector never reported on. */
+  public static void addAssetTimeoutTrace(
+      InjectStatus status, String assetId, int thresholdMinutes) {
+    status.addTrace(
+        new ExecutionTrace(
+            status,
+            ExecutionTraceStatus.TIMEOUT,
+            List.of(assetId),
+            agentlessTimeoutMessage(thresholdMinutes),
+            ExecutionTraceAction.COMPLETE,
+            null,
+            null));
   }
 
   /** The message of the TIMEOUT trace the reaper writes for an agent-less inject. */
