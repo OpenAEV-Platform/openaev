@@ -125,8 +125,6 @@ const legacyJsFiles = [
   'src/public/components/channels/ChannelPreview.jsx',
   'src/public/components/channels/ChannelTvChannel.jsx',
   'src/public/components/comcheck/Comcheck.jsx',
-  'src/public/components/lessons/LessonsPlayer.jsx',
-  'src/public/components/lessons/LessonsPreview.jsx',
   'src/public/components/login/Reset.jsx',
   'src/reducers/App.js',
   'src/utils/SortingFiltering.jsx',
