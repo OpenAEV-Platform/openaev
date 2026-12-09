@@ -36,6 +36,7 @@ public final class NotificationTemplate {
   private static final Pattern PLACEHOLDER =
       Pattern.compile("\\$\\{(" + String.join("|", PLACEHOLDERS) + ")}");
   private static final Pattern ANY_PLACEHOLDER = Pattern.compile("\\$\\{[^}]*}");
+  private static final int MAX_ECHOED_LENGTH = 64;
   private static final Pattern DIRECTIVE = Pattern.compile("</?[#@]");
 
   private static final String GROUP_TITLE_HTML =
@@ -82,11 +83,16 @@ public final class NotificationTemplate {
         throw new IllegalArgumentException(
             field
                 + " uses "
-                + placeholder.group()
+                + shortened(placeholder.group())
                 + ", which is not supported. Supported placeholders: "
                 + supportedPlaceholders());
       }
     }
+  }
+
+  // Echoes at most a short prefix of what the user wrote
+  private static String shortened(String text) {
+    return text.length() <= MAX_ECHOED_LENGTH ? text : text.substring(0, MAX_ECHOED_LENGTH) + "...";
   }
 
   /** Renders plain text on one line, such as an email subject. */
