@@ -225,7 +225,9 @@ class AttackPathFindingWriterTest extends IntegrationTest {
   }
 
   @Test
-  @DisplayName("a wider or incomparable marking never replaces the one of a linked finding")
+  @DisplayName(
+      "a wider or incomparable marking never replaces the one of a linked finding, which is still"
+          + " re-stamped")
   void given_widerMarkingOfAnExecution_should_keepTheMarkingOfItsFindings() {
     // Arrange
     String id = AttackPathIds.findingRow(SIM, "port", "text_field", "445", "asset-1");
@@ -241,11 +243,13 @@ class AttackPathFindingWriterTest extends IntegrationTest {
 
     // Assert
     assertThat(markingOf(id)).isEqualTo(AMBER);
-    assertThat(rowVersion(id)).isEqualTo(1L);
+    assertThat(rowVersion(id)).isEqualTo(6L);
   }
 
   @Test
-  @DisplayName("a linked finding already lower, or of another tenant, keeps its marking")
+  @DisplayName(
+      "a linked finding already lower keeps its marking but carries the link into the delta; one"
+          + " of another tenant is untouched")
   void given_findingAlreadyLowerOrOfAnotherTenant_should_keepItsMarking() {
     // Arrange: an unmarked finding (held lower by another path) and a marked one
     String unmarked = AttackPathIds.findingRow(SIM, "port", "text_field", "445", "asset-1");
@@ -264,8 +268,9 @@ class AttackPathFindingWriterTest extends IntegrationTest {
 
     // Assert
     assertThat(markingOf(unmarked)).isNull();
+    assertThat(rowVersion(unmarked)).isEqualTo(5L);
     assertThat(markingOf(marked)).isEqualTo(RED);
-    assertThat(rowVersion(marked)).isEqualTo(1L);
+    assertThat(rowVersion(marked)).isEqualTo(5L);
   }
 
   @Test

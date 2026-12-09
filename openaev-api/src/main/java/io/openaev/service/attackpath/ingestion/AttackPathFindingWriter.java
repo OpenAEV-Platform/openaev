@@ -188,25 +188,27 @@ public class AttackPathFindingWriter {
 
   /**
    * Replaces the marking of the findings linked to {@code executionIds} by {@code markingLevels}
-   * when it is strictly less restrictive than theirs, and re-stamps their row version so the change
-   * reaches the delta read. A finding already unmarked, or held lower by another path, is kept.
+   * when it is strictly less restrictive than theirs. A finding already unmarked, or held lower by
+   * another path, keeps its marking. Every linked finding is re-stamped: the link to an execution
+   * that becomes visible only reaches the delta read with its finding row.
    */
   public void lowerMarkingOfLinkedFindings(
       List<String> executionIds, String tenantId, String[] markingLevels, long rowVersion) {
     jdbcTemplate.update(
-        "UPDATE attackpath_finding f SET marking_levels = CAST(? AS text[]),"
+        "UPDATE attackpath_finding f SET marking_levels = CASE"
+            + " WHEN COALESCE(cardinality(f.marking_levels), 0) > 0"
+            + " AND marking_level_set_covers(f.marking_levels, CAST(? AS text[]))"
+            + " AND NOT marking_level_set_covers(CAST(? AS text[]), f.marking_levels)"
+            + " THEN CAST(? AS text[]) ELSE f.marking_levels END,"
             + " attackpath_finding_row_version = ?"
             + " WHERE f.tenant_id = ?"
             + " AND f.attackpath_finding_id IN (SELECT l.finding_id"
-            + " FROM attackpath_execution_finding l WHERE l.execution_id = ANY(CAST(? AS text[])))"
-            + " AND COALESCE(cardinality(f.marking_levels), 0) > 0"
-            + " AND marking_level_set_covers(f.marking_levels, CAST(? AS text[]))"
-            + " AND NOT marking_level_set_covers(CAST(? AS text[]), f.marking_levels)",
+            + " FROM attackpath_execution_finding l WHERE l.execution_id = ANY(CAST(? AS text[])))",
+        markingLevels,
+        markingLevels,
         markingLevels,
         rowVersion,
         tenantId,
-        executionIds.toArray(String[]::new),
-        markingLevels,
-        markingLevels);
+        executionIds.toArray(String[]::new));
   }
 }
