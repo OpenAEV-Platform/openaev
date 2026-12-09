@@ -745,11 +745,20 @@ class FindingRecordingServiceTest extends IntegrationTest {
               ContractOutputType.Text, "warm-up", "text", null, UnknownLocation.INSTANCE, tagX));
 
       // -- ACT --
-      long oneDetection = statementsToRecord(1);
-      long thirtyDetections = statementsToRecord(30);
+      long oneDetection = fewestStatementsToRecord(1);
+      long thirtyDetections = fewestStatementsToRecord(30);
 
       // -- ASSERT --
       assertThat(thirtyDetections).isEqualTo(oneDetection);
+    }
+
+    // Other threads only add to the factory-wide statistics: keep the fewest run.
+    private long fewestStatementsToRecord(int size) {
+      long fewest = Long.MAX_VALUE;
+      for (int run = 0; run < 3; run++) {
+        fewest = Math.min(fewest, statementsToRecord(size));
+      }
+      return fewest;
     }
 
     private long statementsToRecord(int size) {
