@@ -29,6 +29,11 @@ import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Root;
 import jakarta.validation.constraints.NotNull;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
 import java.util.*;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -49,6 +54,12 @@ import org.springframework.transaction.annotation.Transactional;
 public class FindingService {
 
   private static final String HOST = "host";
+
+  /** Optional on every object output: when the source itself observed the finding (ISO 8601). */
+  public static final String OBSERVED_AT = "observed_at";
+
+  /** Optional on every object output: {@code active} (default) or {@code passive}. */
+  public static final String OBSERVATION = "observation";
   private static final String TYPE_FILTER = "finding_type";
 
   private final EntityManager entityManager;
@@ -242,10 +253,44 @@ public class FindingService {
         continue;
       }
       for (LocationIdentity location : locationExtractor.apply(node)) {
-        detections.add(detection(contractOutputContext, value, location));
+        detections.add(
+            detection(contractOutputContext, value, location).toBuilder()
+                .observedAt(observedAtOf(node))
+                .observation(observationOf(node))
+                .build());
       }
     }
     return detections;
+  }
+
+  /**
+   * The source's own observation time of an output entry, null when absent or not ISO 8601 (the
+   * inject's date is then used). A time without offset is read as UTC: Shodan writes its crawl
+   * {@code timestamp} that way.
+   */
+  static Instant observedAtOf(JsonNode node) {
+    JsonNode observedAt = node == null ? null : node.get(OBSERVED_AT);
+    if (observedAt == null || !observedAt.isTextual() || !hasText(observedAt.asText())) {
+      return null;
+    }
+    String text = observedAt.asText().strip();
+    try {
+      return OffsetDateTime.parse(text).toInstant();
+    } catch (DateTimeParseException withoutOffset) {
+      try {
+        return LocalDateTime.parse(text).toInstant(ZoneOffset.UTC);
+      } catch (DateTimeParseException notIso) {
+        log.warn("Ignoring {} that is not ISO 8601: {}", OBSERVED_AT, text);
+        return null;
+      }
+    }
+  }
+
+  /** How an output entry was observed: passive only when it says so. */
+  static FindingObservation observationOf(JsonNode node) {
+    JsonNode observation = node == null ? null : node.get(OBSERVATION);
+    return FindingObservation.fromOutput(
+        observation == null || !observation.isTextual() ? null : observation.asText());
   }
 
   private static DetectedFinding detection(

@@ -11,6 +11,7 @@ import io.openaev.context.TxCtx;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.ContractOutputType;
 import io.openaev.database.model.Finding;
+import io.openaev.database.model.FindingObservation;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectStatus;
 import io.openaev.finding.identity.DetectedFinding;
@@ -418,6 +419,95 @@ class FindingRecordingServiceTest extends IntegrationTest {
   }
 
   @Nested
+  @DisplayName("When a passive lookup reports a finding (#10399)")
+  class WhenAPassiveLookupReports {
+
+    private final Instant crawledOnSaturday = Instant.parse("2026-10-31T00:00:00Z");
+
+    @Test
+    @DisplayName("should keep the source's observation time and mark the finding passive")
+    void given_aPassiveLookup_should_keepTheSourceTimeAndMarkItPassive() {
+      // -- ACT --
+      Finding finding =
+          record(tuesdayInject, passive(new AssetLocation(assetA), crawledOnSaturday)).get(0);
+
+      // -- ASSERT --
+      assertThat(seenOf(finding.getId())).containsExactly(crawledOnSaturday, crawledOnSaturday);
+      assertThat(observationOf(finding.getId())).isEqualTo("PASSIVE");
+      Map<String, Object> occurrence = occurrenceOf(finding.getId(), tuesdayInject);
+      assertThat(((Timestamp) occurrence.get("finding_occurrence_date")).toInstant())
+          .isEqualTo(TUESDAY);
+      assertThat(((Timestamp) occurrence.get("finding_occurrence_observed_at")).toInstant())
+          .isEqualTo(crawledOnSaturday);
+      assertThat(occurrence.get("finding_occurrence_observation")).isEqualTo("PASSIVE");
+      assertThat(locationKeyOf(finding.getId())).contains(assetA);
+    }
+
+    @Test
+    @DisplayName("with the same stale time on a later lookup, should not move last seen")
+    void given_aLaterLookupWithTheSameStaleTime_should_notMoveLastSeen() {
+      // -- ARRANGE --
+      Finding monday =
+          record(mondayInject, passive(new AssetLocation(assetA), crawledOnSaturday)).get(0);
+
+      // -- ACT --
+      record(tuesdayInject, passive(new AssetLocation(assetA), crawledOnSaturday));
+
+      // -- ASSERT --
+      assertThat(seenOf(monday.getId())).containsExactly(crawledOnSaturday, crawledOnSaturday);
+      assertThat(countOccurrences(monday.getId())).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("with a time later than the inject, should cap it at the inject's date")
+    void given_aTimeLaterThanTheInject_should_capItAtTheInjectDate() {
+      // -- ACT --
+      Finding finding = record(mondayInject, passive(new AssetLocation(assetA), WEDNESDAY)).get(0);
+
+      // -- ASSERT --
+      assertThat(seenOf(finding.getId())).containsExactly(MONDAY, MONDAY);
+    }
+
+    @Test
+    @DisplayName("then an active detection, should move last seen to its run and turn active")
+    void given_anActiveDetectionAfterAPassiveOne_should_moveLastSeenAndTurnActive() {
+      // -- ARRANGE --
+      Finding passive =
+          record(mondayInject, passive(new AssetLocation(assetA), crawledOnSaturday)).get(0);
+
+      // -- ACT --
+      record(tuesdayInject, cve(CVE, "cve", "OpenSSL", new AssetLocation(assetA)));
+
+      // -- ASSERT --
+      assertThat(seenOf(passive.getId())).containsExactly(crawledOnSaturday, TUESDAY);
+      assertThat(observationOf(passive.getId())).isEqualTo("ACTIVE");
+      assertThat(occurrenceOf(passive.getId(), tuesdayInject).get("finding_occurrence_observed_at"))
+          .isNull();
+    }
+
+    @Test
+    @DisplayName("without the new fields, should record an active finding at the inject's date")
+    void given_noObservationFields_should_recordAsToday() {
+      // -- ACT --
+      Finding finding =
+          record(mondayInject, cve(CVE, "cve", "OpenSSL", new AssetLocation(assetA))).get(0);
+
+      // -- ASSERT --
+      assertThat(seenOf(finding.getId())).containsExactly(MONDAY, MONDAY);
+      assertThat(observationOf(finding.getId())).isEqualTo("ACTIVE");
+      assertThat(occurrenceOf(finding.getId(), mondayInject).get("finding_occurrence_observation"))
+          .isEqualTo("ACTIVE");
+    }
+
+    private DetectedFinding passive(LocationIdentity location, Instant observedAt) {
+      return cve(CVE, "cve", "OpenSSL", location).toBuilder()
+          .observedAt(observedAt)
+          .observation(FindingObservation.PASSIVE)
+          .build();
+    }
+  }
+
+  @Nested
   @DisplayName("When the scope names no single tenant")
   class WhenTheScopeNamesNoSingleTenant {
 
@@ -821,6 +911,20 @@ class FindingRecordingServiceTest extends IntegrationTest {
             + " WHERE f.finding_id = ?",
         String.class,
         findingId);
+  }
+
+  private String observationOf(String findingId) {
+    return jdbc.queryForObject(
+        "SELECT finding_observation FROM findings WHERE finding_id = ?", String.class, findingId);
+  }
+
+  private Map<String, Object> occurrenceOf(String findingId, Inject inject) {
+    return jdbc.queryForMap(
+        "SELECT finding_occurrence_date, finding_occurrence_observed_at,"
+            + " finding_occurrence_observation FROM finding_occurrences"
+            + " WHERE finding_occurrence_finding_id = ? AND finding_occurrence_inject_id = ?",
+        findingId,
+        inject.getId());
   }
 
   /** First seen, then last seen. */
