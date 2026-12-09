@@ -498,22 +498,28 @@ public class StepService {
           executionBatches.stream()
               .map(batch -> ensureNonNullBatchHash(batch, persistedTemplate))
               .toList();
+    }
 
-      // Per-target deduplication: expanded batches carry a per-target hash (combo + target).
-      // The combo-level dedup in prepareInputsForStepExecution runs BEFORE expansion and only
-      // knows the combo hash, so it cannot skip individual targets already executed. Load the
-      // committed hashes once and drop batches whose target was already turned into a READY step,
-      // preventing the same inject from being re-executed on every scheduling cycle.
+    // Per-target deduplication: expanded batches carry a per-target hash (combo + target).
+    // The combo-level dedup in prepareInputsForStepExecution runs BEFORE expansion and only
+    // knows the combo hash, so it cannot skip individual targets already executed. Load the
+    // committed hashes once and drop batches whose target was already turned into a READY step,
+    // preventing the same inject from being re-executed on every scheduling cycle. While markings
+    // are tracked, the combo-level dedup keeps the executed combinations too (their marking may
+    // have dropped since), so this runs for every action, before the rate limit counts them.
+    if (executionBatches.stream().anyMatch(batch -> batch.hash() != null)) {
       Set<String> committedTargetHashes =
           conditionService.getCommittedHashes(persistedTemplate, workflowRun);
       if (!committedTargetHashes.isEmpty()) {
-        markingReplacements =
-            markingReplacementsOfExecutedSteps(
-                persistedTemplate,
-                workflowRun,
-                executionBatches.stream()
-                    .filter(batch -> committedTargetHashes.contains(batch.hash()))
-                    .toList());
+        if (StepActionClass.INJECT_EXECUTION.equals(persistedTemplate.getStepAction())) {
+          markingReplacements =
+              markingReplacementsOfExecutedSteps(
+                  persistedTemplate,
+                  workflowRun,
+                  executionBatches.stream()
+                      .filter(batch -> committedTargetHashes.contains(batch.hash()))
+                      .toList());
+        }
         executionBatches =
             executionBatches.stream()
                 .filter(batch -> !committedTargetHashes.contains(batch.hash()))
