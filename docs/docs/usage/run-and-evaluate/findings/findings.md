@@ -17,6 +17,11 @@ Findings are created automatically during Inject execution. When an Inject produ
 
 Each Finding is deduplicated by its combination of value, type, and field. If the same Finding is detected again in a later execution, the existing record is updated with a new "last seen" timestamp rather than creating a duplicate.
 
+!!! note
+
+    A Finding value is limited to 2,048 bytes. OpenAEV skips a longer value and logs a warning, and still records the
+    other Findings of the execution.
+
 ## Finding types
 
 | Type | Description |
