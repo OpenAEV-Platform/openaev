@@ -65,8 +65,9 @@ public class NotificationDispatchService {
    * notifiers. Falls back to no-op when the trigger has no notifiers.
    *
    * <p>Must be called outside any transaction. Recipients are read and UI notifications written in
-   * a short transaction scoped to the trigger's tenant; emails and webhooks are rendered and sent
-   * after it commits, so no database connection is held while they run.
+   * a short transaction scoped to the trigger's tenant. Templates are rendered and webhooks sent
+   * after it commits, with no database connection held. The email send itself reads the tenant's
+   * email integration, so it opens its own short scope once the email is rendered.
    */
   public void dispatch(
       ResolvedNotificationTrigger trigger,
@@ -94,7 +95,8 @@ public class NotificationDispatchService {
           }
         }
       } catch (Exception | StackOverflowError | OutOfMemoryError e) {
-        // A failing render or send costs this delivery only, never the engine thread
+        // A template can exhaust the stack or the heap while it renders. What it allocated is
+        // garbage once it fails, so only this delivery is lost, not the next ones.
         logDeliveryFailure(trigger, delivery.notifier(), delivery.user().getId(), e);
       }
     }
@@ -174,7 +176,8 @@ public class NotificationDispatchService {
     String bodyTemplate = stringConfig(notifier, "template").orElseGet(this::defaultEmailTemplate);
     String subject = TemplateHelper.buildContentWithDataMap(subjectTemplate, data);
     String body = TemplateHelper.buildContentWithDataMap(bodyTemplate, data);
-    // The send reads the tenant's email integration, so it runs in its own short scope
+    // Rendered above, outside any scope. The send reads the tenant's email integration, so it
+    // runs in its own short scope.
     tenantTx.execute(
         TxCtx.forTenant(trigger.tenantId()),
         () -> mailingService.sendEmail(subject, body, List.of(user), trigger.tenantId()));

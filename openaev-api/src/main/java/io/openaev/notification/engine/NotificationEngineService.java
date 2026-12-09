@@ -292,15 +292,19 @@ public class NotificationEngineService {
    * Runs {@code prepare} in the trigger's scope, the only place the live stage opens one: a
    * transaction scoped to the trigger's tenant ({@code TxCtx}) scopes the reads and every row
    * written names that tenant. The permission checks run in the trigger's tenant through {@link
-   * NotificationRecipientFilter}. What it returns is dispatched after the scope commits: dispatch
-   * opens its own short scope and sends emails and webhooks outside any transaction.
+   * NotificationRecipientFilter}. What it returns is dispatched after the scope commits, each
+   * dispatch on its own: one that fails is logged and the next ones still go out.
    */
   private void inTriggerScope(
       ResolvedNotificationTrigger trigger, Supplier<List<Dispatch>> prepare) {
     List<Dispatch> dispatches = tenantTx.execute(TxCtx.forTenant(trigger.tenantId()), prepare);
     for (Dispatch dispatch : dispatches) {
-      dispatchService.dispatch(
-          trigger, NotificationTriggerType.LIVE, dispatch.users(), dispatch.groups());
+      try {
+        dispatchService.dispatch(
+            trigger, NotificationTriggerType.LIVE, dispatch.users(), dispatch.groups());
+      } catch (Exception e) {
+        log.error("Notification trigger {} dispatch failed", trigger.id(), e);
+      }
     }
   }
 
