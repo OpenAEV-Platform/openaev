@@ -94,9 +94,9 @@ public class NotificationDispatchService {
             // Written in the platform before any outbound delivery
           }
         }
-      } catch (Exception | StackOverflowError | OutOfMemoryError e) {
-        // A template can exhaust the stack or the heap while it renders. What it allocated is
-        // garbage once it fails, so only this delivery is lost, not the next ones.
+      } catch (Exception | StackOverflowError e) {
+        // A recursive template can exhaust the stack while it renders: only this delivery is
+        // lost, not the next ones
         logDeliveryFailure(trigger, delivery.notifier(), delivery.user().getId(), e);
       }
     }
@@ -122,11 +122,9 @@ public class NotificationDispatchService {
           deliveries.add(new Delivery(user.get(), notifier));
           continue;
         }
-        try {
-          handleUiNotification(trigger, notificationType, user.get(), groups);
-        } catch (Exception e) {
-          logDeliveryFailure(trigger, notifier, userId, e);
-        }
+        // Not caught here: a failed write marks this transaction rollback-only, so the whole
+        // scope fails and the caller logs it
+        handleUiNotification(trigger, notificationType, user.get(), groups);
       }
     }
     return deliveries;

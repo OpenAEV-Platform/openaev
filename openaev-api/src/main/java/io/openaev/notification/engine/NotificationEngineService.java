@@ -289,11 +289,11 @@ public class NotificationEngineService {
   private record Dispatch(List<String> users, List<NotificationContent.Group> groups) {}
 
   /**
-   * Runs {@code prepare} in the trigger's scope, the only place the live stage opens one: a
-   * transaction scoped to the trigger's tenant ({@code TxCtx}) scopes the reads and every row
-   * written names that tenant. The permission checks run in the trigger's tenant through {@link
-   * NotificationRecipientFilter}. What it returns is dispatched after the scope commits, each
-   * dispatch on its own: one that fails is logged and the next ones still go out.
+   * Runs {@code prepare} in the trigger's scope: a transaction scoped to the trigger's tenant
+   * ({@code TxCtx}) scopes the reads and every row written names that tenant. The permission checks
+   * run in the trigger's tenant through {@link NotificationRecipientFilter}. What it returns is
+   * dispatched after the scope commits, each dispatch on its own: one that fails is logged and the
+   * next ones still go out.
    */
   private void inTriggerScope(
       ResolvedNotificationTrigger trigger, Supplier<List<Dispatch>> prepare) {
