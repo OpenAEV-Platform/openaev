@@ -70,7 +70,10 @@ class OpenTenantRouteTxCtxArchTest {
    * The first takes the path tenant and checks that the scope of the caller holds it before reading
    * configuration, which no scoped table bounds. The stream has no scope: it sends a caller of no
    * tenant the ping alone. The others name the tenant of the URL only to describe the caller or to
-   * read configuration of that tenant, and a caller of no tenant is refused on them.
+   * read configuration of that tenant, and a caller of no tenant is refused on them. The XTM Hub
+   * JWKS route is public: it reads the platform {@code tenants} table alone, to refuse an unknown
+   * or deleted tenant, and answers the tenant's public key, derived and never stored ({@code
+   * XtmHubJwksApiTest}).
    */
   static final Set<String> PATH_TENANT_EXCEPTIONS =
       Set.of(
@@ -81,7 +84,8 @@ class OpenTenantRouteTxCtxArchTest {
           "io.openaev.rest.user.MeApi#updateProfile",
           "io.openaev.rest.user.MeApi#updateInformation",
           "io.openaev.rest.user.MeApi#updatePassword",
-          "io.openaev.rest.user.MeApi#updateEmail");
+          "io.openaev.rest.user.MeApi#updateEmail",
+          "io.openaev.api.xtmhub.XtmHubApi#jwks");
 
   @ArchTest
   static final ArchRule an_open_handler_under_the_tenant_prefix_does_not_take_the_path_tenant =
