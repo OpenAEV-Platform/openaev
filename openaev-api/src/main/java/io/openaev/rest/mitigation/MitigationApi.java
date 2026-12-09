@@ -7,8 +7,10 @@ import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
 import io.openaev.aop.AccessControl;
 import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TxCtx;
+import io.openaev.database.model.Action;
 import io.openaev.database.model.AttackPattern;
 import io.openaev.database.model.Mitigation;
+import io.openaev.database.model.ResourceType;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.AttackPatternRepository;
 import io.openaev.database.repository.MitigationRepository;
@@ -33,6 +35,10 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
+/**
+ * Mitigations belong to the attack pattern taxonomy: their writes require the capabilities of
+ * {@link ResourceType#ATTACK_PATTERN}.
+ */
 @RestController
 @RequiredArgsConstructor
 @RequestMapping({MitigationApi.MITIGATION_URI, MitigationApi.TENANT_MITIGATION_URI})
@@ -109,10 +115,7 @@ public class MitigationApi extends RestBehavior {
   // -- CREATE --
 
   @PostMapping
-  @AccessControl(
-      skipRBAC =
-          true) // TODO: Mitigation API is not called anywhere yet (by us or opencti), so no RBAC
-  // yet
+  @AccessControl(actionPerformed = Action.CREATE, resourceType = ResourceType.ATTACK_PATTERN)
   @Transactional(rollbackFor = Exception.class)
   public Mitigation createMitigation(TxCtx ctx, @Valid @RequestBody MitigationCreateInput input) {
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
@@ -129,9 +132,9 @@ public class MitigationApi extends RestBehavior {
   @PutMapping("/{mitigationId}")
   @Transactional
   @AccessControl(
-      skipRBAC =
-          true) // TODO: Mitigation API is not called anywhere yet (by us or opencti), so no RBAC
-  // yet
+      resourceId = "#mitigationId",
+      actionPerformed = Action.WRITE,
+      resourceType = ResourceType.ATTACK_PATTERN)
   // TxCtx scopes the lookup and the update to the caller's tenants; a mitigation outside the scope
   // is not found, so a cross-tenant write cannot reach it. The handler does not use it directly.
   public Mitigation updateMitigation(
@@ -151,10 +154,7 @@ public class MitigationApi extends RestBehavior {
   // -- UPSERT --
 
   @PostMapping("/upsert")
-  @AccessControl(
-      skipRBAC =
-          true) // TODO: Mitigation API is not called anywhere yet (by us or opencti), so no RBAC
-  // yet
+  @AccessControl(actionPerformed = Action.CREATE, resourceType = ResourceType.ATTACK_PATTERN)
   @Transactional(rollbackFor = Exception.class)
   public Iterable<Mitigation> upsertMitigation(
       TxCtx ctx, @Valid @RequestBody MitigationUpsertInput input) {
@@ -206,9 +206,9 @@ public class MitigationApi extends RestBehavior {
   @DeleteMapping("/{mitigationId}")
   @Transactional
   @AccessControl(
-      skipRBAC =
-          true) // TODO: Mitigation API is not called anywhere yet (by us or opencti), so no RBAC
-  // yet
+      resourceId = "#mitigationId",
+      actionPerformed = Action.DELETE,
+      resourceType = ResourceType.ATTACK_PATTERN)
   // TxCtx scopes the delete to the caller's tenants; a delete outside the scope matches no row and
   // removes nothing. The handler does not use it directly.
   public void deleteMitigation(TxCtx ctx, @PathVariable String mitigationId) {
