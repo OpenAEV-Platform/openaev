@@ -1,5 +1,6 @@
 package io.openaev.notification.engine;
 
+import static io.openaev.utils.fixtures.NotifierFixture.templateValues;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -8,8 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.openaev.database.model.NotificationTriggerEventType;
-import io.openaev.database.model.ResourceType;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -19,24 +18,6 @@ import org.junit.jupiter.api.Test;
 class NotificationTemplateTest {
 
   private static final ObjectMapper MAPPER = new ObjectMapper();
-
-  private static NotificationTemplate.Values values(String notificationName, String userName) {
-    return new NotificationTemplate.Values(
-        notificationName,
-        "live",
-        "https://openaev.example.org",
-        "ada@example.org",
-        userName,
-        List.of(
-            new NotificationContent.Group(
-                "Scenarios",
-                List.of(
-                    new NotificationContent.Event(
-                        NotificationTriggerEventType.CREATE,
-                        "[scenario] <Q1> created",
-                        ResourceType.SCENARIO,
-                        "scenario-id")))));
-  }
 
   @Nested
   @DisplayName("Rendering")
@@ -49,7 +30,7 @@ class NotificationTemplateTest {
       String template = "${notification_name} (${notification_type}) for ${user_name}";
 
       // Act
-      String rendered = NotificationTemplate.renderText(template, values("Daily", "Ada"));
+      String rendered = NotificationTemplate.renderText(template, templateValues("Daily", "Ada"));
 
       // Assert
       assertEquals("Daily (live) for Ada", rendered);
@@ -63,7 +44,7 @@ class NotificationTemplateTest {
 
       // Act
       String rendered =
-          NotificationTemplate.renderText(template, values("Daily", "Ada ${user_email}"));
+          NotificationTemplate.renderText(template, templateValues("Daily", "Ada ${user_email}"));
 
       // Assert
       assertEquals("Hello Ada ${user_email}", rendered);
@@ -76,7 +57,7 @@ class NotificationTemplateTest {
       String template = "<#if x>${unknown} ${notification_name}</#if>";
 
       // Act
-      String rendered = NotificationTemplate.renderText(template, values("Daily", "Ada"));
+      String rendered = NotificationTemplate.renderText(template, templateValues("Daily", "Ada"));
 
       // Assert
       assertEquals("<#if x>${unknown} Daily</#if>", rendered);
@@ -87,7 +68,8 @@ class NotificationTemplateTest {
     void given_valueWithLineBreaks_should_renderTheTextOnOneLine() {
       // Act
       String rendered =
-          NotificationTemplate.renderText("[OpenAEV] ${notification_name}", values("A\r\nB", "x"));
+          NotificationTemplate.renderText(
+              "[OpenAEV] ${notification_name}", templateValues("A\r\nB", "x"));
 
       // Assert
       assertEquals("[OpenAEV] A  B", rendered);
@@ -101,7 +83,7 @@ class NotificationTemplateTest {
 
       // Act
       String rendered =
-          NotificationTemplate.renderHtml(template, values("<b>Daily</b>", "Ada & Bob"));
+          NotificationTemplate.renderHtml(template, templateValues("<b>Daily</b>", "Ada & Bob"));
 
       // Assert
       assertTrue(rendered.startsWith("<h2>&lt;b&gt;Daily&lt;/b&gt;</h2><p>Ada &amp; Bob</p>"));
@@ -119,7 +101,8 @@ class NotificationTemplateTest {
 
       // Act
       String rendered =
-          NotificationTemplate.renderJson(template, values("Say \"hi\"\n", "Ada\\Bob"), MAPPER);
+          NotificationTemplate.renderJson(
+              template, templateValues("Say \"hi\"\n", "Ada\\Bob"), MAPPER);
 
       // Assert
       JsonNode json = MAPPER.readTree(rendered);
@@ -172,6 +155,24 @@ class NotificationTemplateTest {
                       "Body template", "Hello ${user.name}", NotificationTemplate.MAX_BODY_LENGTH));
       assertTrue(error.getMessage().contains("${user.name}"));
       assertTrue(error.getMessage().contains("${notification_name}"));
+    }
+
+    @Test
+    @DisplayName("echoes only the start of a long unsupported placeholder")
+    void given_longUnsupportedPlaceholder_should_echoOnlyItsStart() {
+      // Arrange
+      String template = "${" + "x".repeat(10_000) + "}";
+
+      // Act
+      IllegalArgumentException error =
+          assertThrows(
+              IllegalArgumentException.class,
+              () ->
+                  NotificationTemplate.validate(
+                      "Body template", template, NotificationTemplate.MAX_BODY_LENGTH));
+
+      // Assert
+      assertTrue(error.getMessage().length() < 500);
     }
 
     @Test
