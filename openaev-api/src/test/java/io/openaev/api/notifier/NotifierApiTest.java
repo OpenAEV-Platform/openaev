@@ -1,6 +1,8 @@
 package io.openaev.api.notifier;
 
 import static io.openaev.utils.JsonTestUtils.asJsonString;
+import static io.openaev.utils.fixtures.NotifierFixture.emailNotifierInput;
+import static io.openaev.utils.fixtures.NotifierFixture.webhookNotifierInput;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -32,7 +34,6 @@ import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utilstest.RabbitMQTestListener;
 import io.openaev.utilstest.RowTenantScope;
 import jakarta.persistence.EntityManagerFactory;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
@@ -146,7 +147,7 @@ public class NotifierApiTest extends IntegrationTest {
     void given_supportedPlaceholders_should_saveTheNotifier() throws Exception {
       // Arrange
       NotifierInput input =
-          emailNotifier(
+          emailNotifierInput(
               "[OpenAEV] ${notification_name}",
               "<p>${user_name}, ${notification_type} on ${platform_url}</p>${content}");
 
@@ -159,7 +160,8 @@ public class NotifierApiTest extends IntegrationTest {
     @DisplayName("A body template with a directive is rejected")
     void given_directiveInBody_should_rejectTheNotifier() throws Exception {
       // Arrange
-      NotifierInput input = emailNotifier(null, "<#list content as group>${group.title}</#list>");
+      NotifierInput input =
+          emailNotifierInput(null, "<#list content as group>${group.title}</#list>");
 
       // Act & Assert
       postNotifier(input).andExpect(status().isBadRequest());
@@ -170,7 +172,7 @@ public class NotifierApiTest extends IntegrationTest {
     @DisplayName("A subject template with an unsupported placeholder is rejected")
     void given_unsupportedPlaceholderInSubject_should_rejectTheNotifier() throws Exception {
       // Arrange
-      NotifierInput input = emailNotifier("${user.email}", null);
+      NotifierInput input = emailNotifierInput("${user.email}", null);
 
       // Act & Assert
       postNotifier(input).andExpect(status().isBadRequest());
@@ -182,34 +184,10 @@ public class NotifierApiTest extends IntegrationTest {
     void given_tooLongWebhookTemplate_should_rejectTheNotifier() throws Exception {
       // Arrange
       NotifierInput input =
-          NotifierInput.builder()
-              .name("Long webhook")
-              .type(NotifierType.WEBHOOK)
-              .configuration(
-                  Map.of(
-                      "url",
-                      "https://example.org/webhook",
-                      "template",
-                      "x".repeat(NotificationTemplate.MAX_BODY_LENGTH + 1)))
-              .build();
+          webhookNotifierInput("x".repeat(NotificationTemplate.MAX_BODY_LENGTH + 1));
 
       // Act & Assert
       postNotifier(input).andExpect(status().isBadRequest());
-    }
-
-    private NotifierInput emailNotifier(String subject, String template) {
-      Map<String, Object> configuration = new HashMap<>();
-      if (subject != null) {
-        configuration.put("subject", subject);
-      }
-      if (template != null) {
-        configuration.put("template", template);
-      }
-      return NotifierInput.builder()
-          .name("Templated email")
-          .type(NotifierType.EMAIL)
-          .configuration(configuration)
-          .build();
     }
 
     private ResultActions postNotifier(NotifierInput input) throws Exception {

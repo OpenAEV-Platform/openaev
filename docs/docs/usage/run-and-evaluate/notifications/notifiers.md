@@ -49,6 +49,12 @@ The value of a placeholder depends on where you use it:
 When you save a Notifier, OpenAEV rejects a template that uses any other placeholder, a template directive such as
 `<#list>` or `<#if>`, or more characters than the limit.
 
+!!! warning "Templates saved by an earlier version"
+
+    Earlier versions accepted template directives. A Notifier saved with one still works, but the directive is
+    sent as written and is no longer evaluated. Edit the template to use the placeholders above: the Notifier
+    cannot be saved again until you do.
+
 ## Example
 
 A webhook body for a chat tool:
