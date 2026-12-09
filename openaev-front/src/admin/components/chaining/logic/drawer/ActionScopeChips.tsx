@@ -1,10 +1,11 @@
 import { Chip, Tooltip, TooltipContent, TooltipTrigger } from '@filigran/design-system';
-import { GroupsOutlined, InfoOutlined } from '@mui/icons-material';
+import { GroupsOutlined, InfoOutlined, LanguageOutlined, LanOutlined, RouterOutlined } from '@mui/icons-material';
 import { Box, Typography } from '@mui/material';
 
 import { useFormatter } from '../../../../../components/i18n';
 import type { ScopeAssetOutput, ScopeTeamOutput } from '../../../../../utils/api-types';
 import InjectFormSection from '../../../common/injects/form/InjectFormSection';
+import type { ScopeCsvRule, ScopeCsvType } from '../../scope-rules-csv';
 
 interface ActionScopeChipsProps {
   isPayload: boolean;
@@ -14,9 +15,17 @@ interface ActionScopeChipsProps {
   teams?: ScopeTeamOutput[];
   /** When true, the action targets every team; a single "All teams" chip is shown instead. */
   allTeams?: boolean;
+  /** Allowlisted domain / IP / subnet scope rules; shown only for external injectors (not payloads). */
+  manualTargets?: ScopeCsvRule[];
 }
 
-const ActionScopeChips = ({ isPayload, assets, teams = [], allTeams = false }: ActionScopeChipsProps) => {
+const MANUAL_TARGET_ICONS: Record<ScopeCsvType, typeof LanguageOutlined> = {
+  DOMAIN: LanguageOutlined,
+  IP: RouterOutlined,
+  IP_SUBNET: LanOutlined,
+};
+
+const ActionScopeChips = ({ isPayload, assets, teams = [], allTeams = false, manualTargets = [] }: ActionScopeChipsProps) => {
   const { t } = useFormatter();
 
   const title = isPayload ? t('Initial Source Assets') : t('Initial Target');
@@ -25,7 +34,9 @@ const ActionScopeChips = ({ isPayload, assets, teams = [], allTeams = false }: A
     : t('Additional targets may be included during simulation based on real decision logic.');
   const emptyLabel = isPayload ? t('No assets in the allow list.') : t('No targets configured.');
 
-  const hasTargets = assets.length > 0 || allTeams || teams.length > 0;
+  // Payloads run on implants: only external injectors receive the scope's domains and IPs.
+  const shownManualTargets = isPayload ? [] : manualTargets;
+  const hasTargets = assets.length > 0 || shownManualTargets.length > 0 || allTeams || teams.length > 0;
 
   return (
     <InjectFormSection
@@ -49,6 +60,10 @@ const ActionScopeChips = ({ isPayload, assets, teams = [], allTeams = false }: A
           {assets.map(asset => (
             <Chip key={`asset-${asset.asset_id ?? ''}`} label={asset.asset_name ?? ''} />
           ))}
+          {shownManualTargets.map(({ type, value }) => {
+            const Icon = MANUAL_TARGET_ICONS[type];
+            return <Chip key={`manual-${value}`} startIcon={<Icon />} label={value} />;
+          })}
           {allTeams ? (
             <Chip key="team-all" startIcon={<GroupsOutlined />} label={t('All teams')} />
           ) : (
