@@ -43,6 +43,9 @@ COPY --from=api-builder /opt/openaev-build/openaev/openaev-api/target/openaev-ap
 RUN DEBIAN_FRONTEND=noninteractive java -Dloader.main=com.microsoft.playwright.CLI -jar openaev-api.jar install --with-deps chromium \
     && rm -rf /var/lib/apt/lists/* \
     && chmod -R a+rX /ms-playwright
+# The renderer uses only the Chromium installed above: without this, Playwright downloads every
+# browser at the first report. Set after the install step, so the image is never built without it.
+ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 RUN set -eux; \
     sed -i -E 's|^(mozilla/emSign_.*\.crt)$|!\1|' /etc/ca-certificates.conf; \
     update-ca-certificates --fresh; \
