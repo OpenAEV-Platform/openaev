@@ -66,6 +66,26 @@ describe('ImportUploaderEndpoints', () => {
     expect(navigateMock).not.toHaveBeenCalled();
   });
 
+  it('shows each created marking with its label when the import created markings', async () => {
+    // Arrange
+    importEndpointsMock.mockResolvedValue({
+      ...report,
+      endpoint_import_created_markings: [{
+        marking_definition_type: 'tlp',
+        marking_definition_definition: 'amber',
+        marking_definition_color: '#ffc000',
+        marking_definition_order: 3,
+      }],
+    });
+    renderComponent();
+
+    // Act
+    uploadFile();
+
+    // Assert
+    expect(await screen.findByText('TLP:AMBER')).toBeInTheDocument();
+  });
+
   it('reloads the list straight away when the import returns no report', async () => {
     // Arrange
     importEndpointsMock.mockResolvedValue(null);

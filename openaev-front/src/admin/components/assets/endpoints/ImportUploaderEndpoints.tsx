@@ -9,6 +9,7 @@ import ImportReportDialog from '../../../../components/common/import/ImportRepor
 import ImportUploader from '../../../../components/common/ImportUploader';
 import { useFormatter } from '../../../../components/i18n';
 import { type EndpointImportReport } from '../../../../utils/api-types';
+import { markingLabel } from '../../../../utils/markings';
 import { type MarkingDefinitionImportReason } from '../../settings/marking_definitions/marking-definition-import-reasons';
 import endpointImportReasons from './endpoint-import-reasons';
 
@@ -105,7 +106,7 @@ const ImportUploaderEndpoints = () => {
           >
             <span>{`${t('Markings created')}:`}</span>
             {createdMarkings.map(marking => (
-              <Chip key={`${marking.type}-${marking.definition}`} label={marking.definition} severity="neutral" />
+              <Chip key={`${marking.marking_definition_type}-${marking.marking_definition_definition}`} label={markingLabel(marking)} color={marking.marking_definition_color} style={{ maxWidth: '100%' }} />
             ))}
           </div>
         )}

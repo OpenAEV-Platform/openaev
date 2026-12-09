@@ -179,7 +179,7 @@ class EndpointImportMarkingsApiTest extends IntegrationTest {
       // Assert
       assertThatJson(report).node("endpoint_import_report.import_created").isEqualTo(1);
       assertThatJson(report)
-          .node("endpoint_import_created_markings[0].definition")
+          .node("endpoint_import_created_markings[0].marking_definition_definition")
           .isString()
           .isEqualTo(definition.toUpperCase());
       String createdId =

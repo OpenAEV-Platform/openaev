@@ -4659,7 +4659,7 @@ export interface Endpoint {
 }
 
 export interface EndpointImportReport {
-  endpoint_import_created_markings: Record<string, string>[];
+  endpoint_import_created_markings: MarkingDefinitionSimple[];
   endpoint_import_report: ImportReport;
 }
 
@@ -9287,6 +9287,17 @@ export interface MarkingDefinitionOutput {
   marking_definition_order: number;
   marking_definition_protected: boolean;
   marking_definition_stix_id?: string;
+  /** @minLength 1 */
+  marking_definition_type: string;
+}
+
+export interface MarkingDefinitionSimple {
+  /** @minLength 1 */
+  marking_definition_color: string;
+  /** @minLength 1 */
+  marking_definition_definition: string;
+  /** @format int32 */
+  marking_definition_order: number;
   /** @minLength 1 */
   marking_definition_type: string;
 }
