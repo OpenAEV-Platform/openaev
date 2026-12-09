@@ -54,11 +54,13 @@ public class TxCtxArgumentResolver implements HandlerMethodArgumentResolver {
 
   static final String TENANT_ID_PATH_VARIABLE = "tenantId";
   static final String RUN_ID_PATH_VARIABLE = "runId";
+  static final String INJECT_ID_PATH_VARIABLE = "injectId";
   static final String TENANT_IDS_HEADER = "X-Tenant-Ids";
 
   private final TenantScopeResolver scopeResolver;
   private final TenantMembershipCacheManager membershipCache;
   private final AutonomousRunTenantLocator runTenantLocator;
+  private final InjectTenantLocator injectTenantLocator;
 
   @Override
   public boolean supportsParameter(MethodParameter parameter) {
@@ -96,6 +98,9 @@ public class TxCtxArgumentResolver implements HandlerMethodArgumentResolver {
     if (authorized.isEmpty() && isOpenRouteOfTenantPrefix(parameter, webRequest)) {
       return TxCtx.missing();
     }
+    if (selector.isEmpty() && parameter.getParameterAnnotation(InjectTenantScope.class) != null) {
+      selector = injectTenantSelector(webRequest, authorized);
+    }
     RequireTenantSelector required = parameter.getParameterAnnotation(RequireTenantSelector.class);
     if (selector.isEmpty() && required != null) {
       selector = fallbackSelector(authorized, required.refuseAmbiguousCaller());
@@ -108,6 +113,25 @@ public class TxCtxArgumentResolver implements HandlerMethodArgumentResolver {
       throw new TenantSingleScopeRequiredException();
     }
     return resolved;
+  }
+
+  /**
+   * The selector an {@link InjectTenantScope} parameter takes when the request names no tenant: the
+   * tenant of the inject its {@code {injectId}} path variable names, only when the caller is a
+   * member of it. Empty otherwise (no inject id, unknown inject, inject of a tenant the caller does
+   * not belong to), so the standard resolution applies and an unreachable inject answers exactly
+   * like an unknown one.
+   */
+  private Set<String> injectTenantSelector(NativeWebRequest webRequest, Set<String> authorized) {
+    String injectId = pathVariable(webRequest, INJECT_ID_PATH_VARIABLE);
+    if (injectId == null || injectId.isBlank()) {
+      return Set.of();
+    }
+    return injectTenantLocator
+        .findInjectTenant(injectId.trim())
+        .filter(authorized::contains)
+        .map(Set::of)
+        .orElse(Set.of());
   }
 
   /**

@@ -204,6 +204,13 @@ hand:
 
 ## Opening a Pull Request
 
+Before opening it, reread the whole diff once and simplify:
+
+- remove any check the query or the model already guarantees;
+- filter in the query (tenant first), not in Java after loading;
+- no map or nested loop for what the object already carries;
+- comments: one short line, only where the code cannot explain itself.
+
 > **The PR description MUST follow [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md).**
 > Read the template before writing the body — never invent your own headings.
 

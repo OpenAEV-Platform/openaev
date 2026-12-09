@@ -5,10 +5,10 @@ import {
   CardInfoGroup,
   CardOverview,
   CardTitle,
+  Thumbnail,
 } from '@filigran/design-system';
 import { Link } from 'react-router';
 
-import CardThumbnail from '../../../../components/common/card/CardThumbnail';
 import FindingIcon from '../../../../components/FindingIcon';
 import { useFormatter } from '../../../../components/i18n';
 import { type FindingSimple } from '../../../../utils/api-types';
@@ -21,7 +21,14 @@ const FindingCard = ({ finding }: Props) => {
 
   return (
     <Card data-testid="finding-card" to={`/admin/findings/${finding.finding_id}`} linkComponent={Link}>
-      <CardHeader icon={<CardThumbnail icon={<FindingIcon findingType={finding.finding_type} />} />}>
+      <CardHeader
+        icon={(
+          // One layer above the card, as the Figma Card_Header draws it.
+          <Thumbnail elevation={2}>
+            <FindingIcon findingType={finding.finding_type} />
+          </Thumbnail>
+        )}
+      >
         <CardOverview>{t(ContractOutputElementType[finding.finding_type] ?? finding.finding_type)}</CardOverview>
         <CardTitle>{finding.finding_value}</CardTitle>
       </CardHeader>

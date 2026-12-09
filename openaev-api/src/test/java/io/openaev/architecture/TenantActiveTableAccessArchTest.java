@@ -4652,6 +4652,7 @@ class TenantActiveTableAccessArchTest {
               io.openaev.service.ExerciseExpectationService.class,
               io.openaev.service.ExerciseTeamUserService.class,
               io.openaev.service.GrantService.class,
+              io.openaev.service.PlayerAccessService.class,
               io.openaev.service.ScenarioToExerciseService.class,
               io.openaev.service.attackpath.AttackPathCausalSeedService.class,
               io.openaev.service.autonomous.AutonomousRunService.class,
@@ -4701,6 +4702,7 @@ class TenantActiveTableAccessArchTest {
               io.openaev.rest.inject.service.InjectDuplicateService.class,
               io.openaev.search.FullTextSearchService.class,
               io.openaev.service.GrantService.class,
+              io.openaev.service.PlayerAccessService.class,
               io.openaev.service.scenario.ScenarioService.class,
               io.openaev.service.stix.SecurityCoverageService.class,
               // Reverse counterpart lookup behind CounterpartApi (TxCtx-carrying HTTP), reading

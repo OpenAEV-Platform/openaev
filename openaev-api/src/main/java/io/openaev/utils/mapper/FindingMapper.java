@@ -7,8 +7,10 @@ import io.openaev.rest.asset_group.form.AssetGroupSimple;
 import io.openaev.rest.atomic_testing.form.TargetSimple;
 import io.openaev.rest.finding.form.FindingOutput;
 import io.openaev.rest.finding.form.FindingOutputDeprecatedAttribute;
+import io.openaev.rest.finding.form.FindingOutputDeprecatedFields;
 import io.openaev.rest.finding.form.FindingSimple;
 import io.openaev.rest.finding.form.FindingSimpleDeprecatedAttribute;
+import io.openaev.rest.finding.form.FindingSimpleDeprecatedFields;
 import io.openaev.rest.finding.form.FindingSummaryOutput;
 import io.openaev.rest.scenario.form.ScenarioSimple;
 import io.openaev.service.AssetGroupService;
@@ -53,10 +55,12 @@ public class FindingMapper {
    * asset; a list is what the clients of the former output read.
    */
   private static List<Asset> assetsOf(Finding finding) {
-    return Optional.ofNullable(finding.getLocation())
-        .map(FindingLocation::getAsset)
-        .map(List::of)
-        .orElse(List.of());
+    return Optional.ofNullable(finding.getAsset()).map(List::of).orElse(List.of());
+  }
+
+  /** The user of a finding's location, as a list for the clients of the former output. */
+  private static List<User> usersOf(Finding finding) {
+    return Optional.ofNullable(finding.getUser()).map(List::of).orElse(List.of());
   }
 
   /**
@@ -105,7 +109,7 @@ public class FindingMapper {
         .occurrences(occurrencesCount)
         .assetsCount(assetsOf(finding).size())
         .teamsCount(finding.getTeams().size())
-        .usersCount(finding.getUsers().size())
+        .usersCount(usersOf(finding).size())
         .build();
   }
 
@@ -144,11 +148,18 @@ public class FindingMapper {
         .lastTested(finding.getLastTested())
         .statusInjectId(finding.getStatusInjectId())
         .retestInjectId(finding.getRetestInjectId())
-        .assets(assetsOf(finding).stream().map(Asset::getId).toList())
-        .teams(finding.getTeams().stream().map(Team::getId).toList())
-        .users(finding.getUsers().stream().map(User::getId).toList())
         .occurrencesCount(occurrencesCount)
         .location(toLocation(finding.getLocation()))
+        .deprecated(toDeprecatedFields(finding, occurrence, simulation, attributes))
+        .build();
+  }
+
+  private FindingOutputDeprecatedFields toDeprecatedFields(
+      Finding finding,
+      Optional<FindingOccurrence> occurrence,
+      Optional<Exercise> simulation,
+      Set<FindingOutputDeprecatedAttribute> attributes) {
+    return FindingOutputDeprecatedFields.builder()
         .field(
             attributes.contains(FindingOutputDeprecatedAttribute.FIELD)
                 ? occurrence.map(FindingOccurrence::getField).orElse(null)
@@ -164,6 +175,18 @@ public class FindingMapper {
         .assetGroups(
             attributes.contains(FindingOutputDeprecatedAttribute.ASSET_GROUPS)
                 ? assetGroupsOf(finding, assetGroupsByAssetId(List.of(finding)))
+                : null)
+        .assets(
+            attributes.contains(FindingOutputDeprecatedAttribute.ASSETS)
+                ? assetsOf(finding).stream().map(Asset::getId).toList()
+                : null)
+        .teams(
+            attributes.contains(FindingOutputDeprecatedAttribute.TEAMS)
+                ? finding.getTeams().stream().map(Team::getId).toList()
+                : null)
+        .users(
+            attributes.contains(FindingOutputDeprecatedAttribute.USERS)
+                ? usersOf(finding).stream().map(User::getId).toList()
                 : null)
         .build();
   }
@@ -197,23 +220,12 @@ public class FindingMapper {
       Finding finding,
       Set<FindingSimpleDeprecatedAttribute> attributes,
       Map<String, List<AssetGroup>> assetGroupsByAssetId) {
-    // The simulation and the scenario are reached through the inject of the latest occurrence
-    Optional<Inject> inject =
-        Collections.disjoint(attributes, OCCURRENCE_CHAIN)
-            ? Optional.empty()
-            : latestOccurrence(finding).map(FindingOccurrence::getInject);
-    Optional<Exercise> simulation =
-        attributes.contains(FindingSimpleDeprecatedAttribute.SIMULATION)
-                || attributes.contains(FindingSimpleDeprecatedAttribute.SCENARIO)
-            ? inject.map(Inject::getExercise)
-            : Optional.empty();
     return FindingSimple.builder()
         .id(finding.getId())
         .type(finding.getType())
         .value(finding.getValueDisplay())
         .asset(
-            Optional.ofNullable(finding.getLocation())
-                .map(FindingLocation::getAsset)
+            Optional.ofNullable(finding.getAsset())
                 .map(endpointMapper::toEndpointSimple)
                 .orElse(null))
         .sources(
@@ -230,6 +242,25 @@ public class FindingMapper {
                 .collect(Collectors.toSet()))
         .firstSeen(firstSeenOf(finding))
         .lastSeen(lastSeenOf(finding))
+        .deprecated(toDeprecatedFields(finding, attributes, assetGroupsByAssetId))
+        .build();
+  }
+
+  private FindingSimpleDeprecatedFields toDeprecatedFields(
+      Finding finding,
+      Set<FindingSimpleDeprecatedAttribute> attributes,
+      Map<String, List<AssetGroup>> assetGroupsByAssetId) {
+    // The simulation and the scenario are reached through the inject of the latest occurrence
+    Optional<Inject> inject =
+        Collections.disjoint(attributes, OCCURRENCE_CHAIN)
+            ? Optional.empty()
+            : latestOccurrence(finding).map(FindingOccurrence::getInject);
+    Optional<Exercise> simulation =
+        attributes.contains(FindingSimpleDeprecatedAttribute.SIMULATION)
+                || attributes.contains(FindingSimpleDeprecatedAttribute.SCENARIO)
+            ? inject.map(Inject::getExercise)
+            : Optional.empty();
+    return FindingSimpleDeprecatedFields.builder()
         .creationDate(
             attributes.contains(FindingSimpleDeprecatedAttribute.CREATED_AT)
                 ? finding.getCreationDate()
@@ -274,7 +305,7 @@ public class FindingMapper {
                 : null)
         .users(
             attributes.contains(FindingSimpleDeprecatedAttribute.USERS)
-                ? finding.getUsers().stream()
+                ? usersOf(finding).stream()
                     .map(
                         user ->
                             TargetSimple.builder()

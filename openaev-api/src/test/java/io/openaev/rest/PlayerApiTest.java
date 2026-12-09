@@ -90,6 +90,35 @@ class PlayerApiTest extends IntegrationTest {
         LessonsCategoryComposer.Composer categoryWrapper,
         LessonsQuestionsComposer.Composer questionWrapper) {}
 
+    /** The users are players of the simulation, as the player routes require. */
+    private void makePlayersOf(String simulationId, User... users) {
+      String team = java.util.UUID.randomUUID().toString();
+      entityManager
+          .createNativeQuery(
+              "INSERT INTO teams (team_id, team_name, tenant_id) VALUES (:team, :name, :tenant)")
+          .setParameter("team", team)
+          .setParameter("name", "player-api-" + team)
+          .setParameter("tenant", Tenant.DEFAULT_TENANT_UUID)
+          .executeUpdate();
+      entityManager
+          .createNativeQuery("INSERT INTO exercises_teams (exercise_id, team_id) VALUES (:e, :t)")
+          .setParameter("e", simulationId)
+          .setParameter("t", team)
+          .executeUpdate();
+      for (User user : users) {
+        entityManager
+            .createNativeQuery(
+                "INSERT INTO exercises_teams_users (exercise_id, team_id, user_id)"
+                    + " VALUES (:e, :t, :u)")
+            .setParameter("e", simulationId)
+            .setParameter("t", team)
+            .setParameter("u", user.getId())
+            .executeUpdate();
+      }
+      entityManager.flush();
+      entityManager.clear();
+    }
+
     private PlayerApiObjectWrappers getExerciseWrapper() {
       UserComposer.Composer userWrapper =
           userComposer.forUser(UserFixture.getUserWithDefaultEmail());
@@ -116,6 +145,7 @@ class PlayerApiTest extends IntegrationTest {
                                   .forLessonsAnswer(LessonsAnswerFixture.createLessonsAnswer())
                                   .withUser(otherUserWrapper))))
               .persist();
+      makePlayersOf(simulationWrapper.get().getId(), userWrapper.get(), otherUserWrapper.get());
       return new PlayerApiObjectWrappers(
           simulationWrapper, userWrapper, otherUserWrapper, categoryWrapper, questionWrapper);
     }
@@ -577,6 +607,7 @@ class PlayerApiTest extends IntegrationTest {
           // create extra user
           UserComposer.Composer extraUserWrapper =
               userComposer.forUser(UserFixture.getUserWithDefaultEmail()).persist();
+          makePlayersOf(wrappers.simulationWrapper().get().getId(), extraUserWrapper.get());
           createUrlAccessToken(wrappers.simulationWrapper().get(), extraUserWrapper.get(), url)
               .persist();
           entityManager.flush();
@@ -641,6 +672,7 @@ class PlayerApiTest extends IntegrationTest {
           // create extra user
           UserComposer.Composer extraUserWrapper =
               userComposer.forUser(UserFixture.getUserWithDefaultEmail()).persist();
+          makePlayersOf(wrappers.simulationWrapper().get().getId(), extraUserWrapper.get());
           String url =
               getAnswersUrl(
                   wrappers.simulationWrapper().get().getId(), extraUserWrapper.get().getId());
@@ -672,6 +704,7 @@ class PlayerApiTest extends IntegrationTest {
           // create extra user
           UserComposer.Composer extraUserWrapper =
               userComposer.forUser(UserFixture.getUserWithDefaultEmail()).persist();
+          makePlayersOf(wrappers.simulationWrapper().get().getId(), extraUserWrapper.get());
           String url =
               getAnswersUrl(
                   wrappers.simulationWrapper().get().getId(), wrappers.userWrapper().get().getId());
@@ -742,6 +775,7 @@ class PlayerApiTest extends IntegrationTest {
           // create extra user
           UserComposer.Composer extraUserWrapper =
               userComposer.forUser(UserFixture.getUserWithDefaultEmail()).persist();
+          makePlayersOf(wrappers.simulationWrapper().get().getId(), extraUserWrapper.get());
           String url =
               getAnswersUrl(
                   wrappers.simulationWrapper().get().getId(), extraUserWrapper.get().getId());

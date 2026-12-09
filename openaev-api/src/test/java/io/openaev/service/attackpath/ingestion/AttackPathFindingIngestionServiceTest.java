@@ -15,12 +15,14 @@ import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.EndpointFixture;
 import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.FindingFixture;
+import io.openaev.utils.fixtures.FindingLocationFixture;
 import io.openaev.utils.fixtures.InjectFixture;
 import io.openaev.utils.fixtures.TeamFixture;
 import io.openaev.utils.fixtures.UserFixture;
 import io.openaev.utils.fixtures.composers.EndpointComposer;
 import io.openaev.utils.fixtures.composers.ExerciseComposer;
 import io.openaev.utils.fixtures.composers.FindingComposer;
+import io.openaev.utils.fixtures.composers.FindingLocationComposer;
 import io.openaev.utils.fixtures.composers.InjectComposer;
 import io.openaev.utils.fixtures.composers.TeamComposer;
 import io.openaev.utils.fixtures.composers.UserComposer;
@@ -62,6 +64,7 @@ class AttackPathFindingIngestionServiceTest extends IntegrationTest {
   @Autowired private PlatformTransactionManager transactionManager;
   @Autowired private EndpointComposer endpointComposer;
   @Autowired private FindingComposer findingComposer;
+  @Autowired private FindingLocationComposer findingLocationComposer;
   @Autowired private InjectComposer injectComposer;
   @Autowired private ExerciseComposer exerciseComposer;
   @Autowired private TeamComposer teamComposer;
@@ -204,8 +207,7 @@ class AttackPathFindingIngestionServiceTest extends IntegrationTest {
     Team team = persistTeam();
     User victim = persistUser();
     User other = persistUser();
-    Inject inject =
-        persistInjectWithCredentials("victim / hunter2", List.of(victim), List.of(team));
+    Inject inject = persistInjectWithCredentials("victim / hunter2", victim);
     freezeTeamExecution("exec-team", team.getId());
     freezePersonExecution("exec-victim", victim.getId(), team.getId());
     freezePersonExecution("exec-other", other.getId(), team.getId());
@@ -224,12 +226,13 @@ class AttackPathFindingIngestionServiceTest extends IntegrationTest {
   }
 
   @Test
-  @DisplayName("a finding naming only a team is attached to that team's TEAM row")
-  void given_findingWithOnlyTeam_should_attachToTeamRow() {
+  @DisplayName("a finding on a user with no PERSON row is attached to the TEAM row of its team")
+  void given_findingOnTeamMemberWithoutPersonRow_should_attachToTeamRow() {
     // -- ARRANGE --
-    Team team = persistTeam();
+    Team team = persistTeamWithNewMember();
+    User member = team.getUsers().getFirst();
     User recipient = persistUser();
-    Inject inject = persistInjectWithCredentials("team-only", List.of(), List.of(team));
+    Inject inject = persistInjectWithCredentials("team-member", member);
     freezeTeamExecution("exec-team", team.getId());
     freezePersonExecution("exec-recipient", recipient.getId(), team.getId());
 
@@ -237,41 +240,18 @@ class AttackPathFindingIngestionServiceTest extends IntegrationTest {
     copy(inject);
 
     // -- ASSERT --
-    assertThat(findingCountForValue("team-only", team.getId())).isEqualTo(1);
+    assertThat(findingCountForValue("team-member", team.getId())).isEqualTo(1);
     assertThat(linkCount("exec-team")).isEqualTo(1);
     assertThat(linkCount("exec-recipient")).isZero();
   }
 
   @Test
-  @DisplayName("a finding's matching asset still wins over its users")
-  void given_findingWithAssetAndUser_should_attachToAssetRowOnly() {
-    // -- ARRANGE --
-    Endpoint endpoint = persistEndpoint();
-    User user = persistUser();
-    Finding finding = FindingFixture.createDefaultFindingCredentials();
-    finding.setValue("asset-first");
-    finding.setAssets(new ArrayList<>(List.of(endpoint)));
-    finding.setUsers(new ArrayList<>(List.of(user)));
-    Inject inject = persistInjectWithFinding(finding);
-    freezeExecution("exec-asset", endpoint.getId());
-    freezePersonExecution("exec-person", user.getId(), "team-of-person");
-
-    // -- ACT --
-    copy(inject);
-
-    // -- ASSERT --
-    assertThat(findingCountForValue("asset-first", endpoint.getId())).isEqualTo(1);
-    assertThat(linkCount("exec-asset")).isEqualTo(1);
-    assertThat(linkCount("exec-person")).isZero();
-  }
-
-  @Test
-  @DisplayName("a finding with no asset, user nor team is still skipped on a multi-target step")
+  @DisplayName("a finding with no location is still skipped on a multi-target step")
   void given_findingWithoutAnyTarget_should_beSkippedOnMultiTargetStep() {
     // -- ARRANGE --
     Team team = persistTeam();
     User recipient = persistUser();
-    Inject inject = persistInjectWithCredentials("orphan", List.of(), List.of());
+    Inject inject = persistInjectWithCredentials("orphan", null);
     freezeTeamExecution("exec-team", team.getId());
     freezePersonExecution("exec-recipient", recipient.getId(), team.getId());
 
@@ -290,7 +270,7 @@ class AttackPathFindingIngestionServiceTest extends IntegrationTest {
     // -- ARRANGE --
     Team team = persistTeam();
     User victim = persistUser();
-    Inject inject = persistInjectWithCredentials("deferred", List.of(victim), List.of(team));
+    Inject inject = persistInjectWithCredentials("deferred", victim);
     String findingId = onlyFindingOf(inject);
     freezeTeamExecution("exec-team", team.getId());
     freezePersonExecution("exec-victim", victim.getId(), team.getId());
@@ -319,13 +299,10 @@ class AttackPathFindingIngestionServiceTest extends IntegrationTest {
     Team team = persistTeam();
     User victim = persistUser();
     User other = persistUser();
-    Finding submitted = FindingFixture.createDefaultFindingCredentials();
-    submitted.setValue("victim / hunter2");
-    submitted.setUsers(new ArrayList<>(List.of(victim)));
-    Finding earlier = FindingFixture.createDefaultFindingCredentials();
-    earlier.setValue("other / letmein");
-    earlier.setUsers(new ArrayList<>(List.of(other)));
-    Inject inject = persistInjectWithFindings(List.of(submitted, earlier));
+    Finding submitted = credentials("victim / hunter2");
+    Inject inject =
+        persistInjectWithFindings(
+            List.of(onUser(submitted, victim), onUser(credentials("other / letmein"), other)));
     freezeTeamExecution("exec-team", team.getId());
     freezePersonExecution("exec-victim", victim.getId(), team.getId());
     freezePersonExecution("exec-other", other.getId(), team.getId());
@@ -354,32 +331,57 @@ class AttackPathFindingIngestionServiceTest extends IntegrationTest {
         .get();
   }
 
-  // Persists exercise -> inject -> a CVE finding of the given value, linked to already-committed
-  // endpoints, and returns the inject with its exercise and tenant set (as the seam hands it over).
+  // Persists exercise -> inject -> one CVE finding of the given value per already-committed
+  // endpoint (a finding is located on one asset), or one with no location when there is none, and
+  // returns the inject with its exercise and tenant set (as the seam hands it over).
   private Inject persistInjectWithCve(String value, List<Endpoint> endpoints) {
-    Finding cve = FindingFixture.createDefaultCveFindingWithRandomTitle();
-    cve.setValue(value);
-    cve.setAssets(new ArrayList<>(endpoints));
-    return persistInjectWithFinding(cve);
+    if (endpoints.isEmpty()) {
+      return persistInjectWithFindings(List.of(findingComposer.forFinding(cve(value))));
+    }
+    return persistInjectWithFindings(
+        endpoints.stream().map(endpoint -> onAsset(cve(value), endpoint)).toList());
   }
 
-  // A human-in-the-loop finding (phishing credentials): no asset, attributed to users and teams.
-  private Inject persistInjectWithCredentials(String value, List<User> users, List<Team> teams) {
-    Finding credentials = FindingFixture.createDefaultFindingCredentials();
-    credentials.setValue(value);
-    credentials.setUsers(new ArrayList<>(users));
-    credentials.setTeams(new ArrayList<>(teams));
-    return persistInjectWithFinding(credentials);
+  // A human-in-the-loop finding (phishing credentials), located on the user who submitted it, or
+  // nowhere when the user is null.
+  private Inject persistInjectWithCredentials(String value, User user) {
+    Finding finding = credentials(value);
+    return persistInjectWithFindings(
+        List.of(user == null ? findingComposer.forFinding(finding) : onUser(finding, user)));
   }
 
-  private Inject persistInjectWithFinding(Finding finding) {
-    return persistInjectWithFindings(List.of(finding));
+  private static Finding cve(String value) {
+    Finding finding = FindingFixture.createDefaultCveFindingWithRandomTitle();
+    finding.setValue(value);
+    return finding;
   }
 
-  private Inject persistInjectWithFindings(List<Finding> findings) {
+  private static Finding credentials(String value) {
+    Finding finding = FindingFixture.createDefaultFindingCredentials();
+    finding.setValue(value);
+    return finding;
+  }
+
+  private FindingComposer.Composer onAsset(Finding finding, Endpoint endpoint) {
+    return findingComposer
+        .forFinding(finding)
+        .withLocation(
+            findingLocationComposer.forFindingLocation(
+                FindingLocationFixture.createAssetLocation(endpoint)));
+  }
+
+  private FindingComposer.Composer onUser(Finding finding, User user) {
+    return findingComposer
+        .forFinding(finding)
+        .withLocation(
+            findingLocationComposer.forFindingLocation(
+                FindingLocationFixture.createUserLocation(user)));
+  }
+
+  private Inject persistInjectWithFindings(List<FindingComposer.Composer> findings) {
     InjectComposer.Composer injectWrapper =
         injectComposer.forInject(InjectFixture.getDefaultInject()).withTenant(tenant);
-    findings.forEach(finding -> injectWrapper.withFinding(findingComposer.forFinding(finding)));
+    findings.forEach(injectWrapper::withFinding);
     ExerciseComposer.Composer exerciseWrapper =
         exerciseComposer
             .forExercise(ExerciseFixture.createDefaultExercise())
@@ -402,6 +404,20 @@ class AttackPathFindingIngestionServiceTest extends IntegrationTest {
         .withTenant(tenant)
         .persist()
         .get();
+  }
+
+  // The member is inserted with the team: saving an already-committed user merges it, and the merge
+  // reads its organizations outside any tenant scope.
+  private Team persistTeamWithNewMember() {
+    Team team =
+        teamComposer
+            .forTeam(TeamFixture.createTeamWithName(null))
+            .withTenant(tenant)
+            .withUser(userComposer.forUser(UserFixture.getUserWithDefaultEmail()))
+            .persist()
+            .get();
+    userIds.add(team.getUsers().getFirst().getId());
+    return team;
   }
 
   private User persistUser() {

@@ -1857,6 +1857,130 @@ class InjectServiceTest {
   }
 
   @Nested
+  @DisplayName("host name match with the access of the launcher")
+  class HostnameMatchForLauncherTests {
+
+    private Asset assetNamed(String id, String hostname, String tenantId, String... markings) {
+      Asset asset = new Asset();
+      asset.setId(id);
+      asset.setName(id);
+      asset.setHostname(hostname);
+      asset.setTenant(new Tenant(tenantId));
+      asset.setMarkingIds(markings);
+      return asset;
+    }
+
+    private Inject injectLaunchedBy(String launcherId) {
+      Inject inject = InjectFixture.getDefaultInject();
+      inject.setId(INJECT_ID);
+      inject.setTenant(new Tenant("tenant-1"));
+      User launcher = new User();
+      launcher.setId(launcherId);
+      stubLauncher(launcher);
+      return inject;
+    }
+
+    @BeforeEach
+    void markingEnabled() {
+      lenient()
+          .when(previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING))
+          .thenReturn(true);
+    }
+
+    @Test
+    @DisplayName("given a RED asset and a GREEN launcher, should not match the host")
+    void given_assetAboveTheLauncherClearance_should_notMatch() {
+      // -- ARRANGE --
+      Inject inject = injectLaunchedBy("user-green");
+      doReturn(MarkingCtx.forMarkings(List.of("m-green")))
+          .when(markingClearanceCacheManager)
+          .findClearance("user-green", "tenant-1");
+      when(assetService.findAllByTenantIdAndHostnameIn("tenant-1", Set.of("host-x.test")))
+          .thenReturn(List.of(assetNamed("asset-red", "host-x.test", "tenant-1", "m-red")));
+
+      // -- ACT --
+      List<Asset> matches = injectService.matchHostnamesForLauncher(inject, List.of("Host-X.test"));
+
+      // -- ASSERT --
+      assertThat(matches).isEmpty();
+    }
+
+    @Test
+    @DisplayName("given a launcher cleared for the asset's markings, should match the host")
+    void given_launcherClearedForTheAsset_should_match() {
+      // -- ARRANGE --
+      Inject inject = injectLaunchedBy("user-red");
+      doReturn(MarkingCtx.forMarkings(List.of("m-green", "m-red")))
+          .when(markingClearanceCacheManager)
+          .findClearance("user-red", "tenant-1");
+      Asset red = assetNamed("asset-red", "host-x.test", "tenant-1", "m-red");
+      when(assetService.findAllByTenantIdAndHostnameIn("tenant-1", Set.of("host-x.test")))
+          .thenReturn(List.of(red));
+
+      // -- ACT --
+      List<Asset> matches =
+          injectService.matchHostnamesForLauncher(inject, List.of(" host-x.test "));
+
+      // -- ASSERT --
+      assertThat(matches).containsExactly(red);
+    }
+
+    @Test
+    @DisplayName("given no launcher, should match only the unmarked assets")
+    void given_noLauncher_should_matchOnlyUnmarkedAssets() {
+      // -- ARRANGE --
+      Inject inject = InjectFixture.getDefaultInject();
+      inject.setId(INJECT_ID);
+      inject.setTenant(new Tenant("tenant-1"));
+      when(injectRepository.findLauncherId(INJECT_ID)).thenReturn(Optional.empty());
+      Asset open = assetNamed("asset-open", "open.test", "tenant-1");
+      when(assetService.findAllByTenantIdAndHostnameIn("tenant-1", Set.of("open.test", "red.test")))
+          .thenReturn(List.of(open, assetNamed("asset-red", "red.test", "tenant-1", "m-red")));
+
+      // -- ACT --
+      List<Asset> matches =
+          injectService.matchHostnamesForLauncher(inject, List.of("open.test", "red.test"));
+
+      // -- ASSERT --
+      assertThat(matches).containsExactly(open);
+    }
+
+    @Test
+    @DisplayName("given an inject, should read only the assets of the inject's tenant")
+    void given_inject_should_readOnlyTheInjectTenant() {
+      // -- ARRANGE --
+      Inject inject = injectLaunchedBy("user-green");
+      lenient()
+          .doReturn(MarkingCtx.forMarkings(List.of("m-green")))
+          .when(markingClearanceCacheManager)
+          .findClearance("user-green", "tenant-1");
+      when(assetService.findAllByTenantIdAndHostnameIn("tenant-1", Set.of("host-x.test")))
+          .thenReturn(List.of());
+
+      // -- ACT --
+      List<Asset> matches = injectService.matchHostnamesForLauncher(inject, List.of("host-x.test"));
+
+      // -- ASSERT --
+      assertThat(matches).isEmpty();
+      verify(assetService).findAllByTenantIdAndHostnameIn("tenant-1", Set.of("host-x.test"));
+      verify(assetService, never()).findAllByHostnameIn(any());
+    }
+
+    @Test
+    @DisplayName("given no host name, should not search the inventory")
+    void given_noHostname_should_notSearch() {
+      // -- ACT --
+      List<Asset> matches =
+          injectService.matchHostnamesForLauncher(
+              InjectFixture.getDefaultInject(), Arrays.asList(" ", null));
+
+      // -- ASSERT --
+      assertThat(matches).isEmpty();
+      verifyNoInteractions(assetService);
+    }
+  }
+
+  @Nested
   @DisplayName("dispatch with the MARKING preview feature off")
   class MarkingFeatureOffTests {
 

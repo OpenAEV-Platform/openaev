@@ -47,6 +47,9 @@ public interface AssetRepository
    */
   List<Asset> findAllByHostnameIn(Collection<String> hostnames);
 
+  /** The assets of one tenant whose hostname is one of the given lower-case keys. */
+  List<Asset> findAllByTenantIdAndHostnameIn(String tenantId, Collection<String> hostnames);
+
   /**
    * Feeds the {@code asset} search index with the whole asset inventory: every asset type except
    * security platforms, which have their own index and never surface in the inventory (mirrors
@@ -85,9 +88,9 @@ public interface AssetRepository
               + AssetType.Values.SECURITY_PLATFORM_TYPE
               + "' WHERE s.scenario_updated_at > :from "
               + "UNION ALL "
-              + "SELECT fa.asset_id, f.finding_updated_at FROM findings_assets fa "
-              + "JOIN findings f ON fa.finding_id = f.finding_id "
-              + "JOIN assets a ON fa.asset_id = a.asset_id AND a.asset_type <> '"
+              + "SELECT fl.finding_location_asset_id, f.finding_updated_at FROM findings f "
+              + "JOIN finding_locations fl ON fl.finding_location_id = f.finding_location_id "
+              + "JOIN assets a ON fl.finding_location_asset_id = a.asset_id AND a.asset_type <> '"
               + AssetType.Values.SECURITY_PLATFORM_TYPE
               + "' WHERE f.finding_updated_at > :from"
               + "), "
@@ -96,8 +99,11 @@ public interface AssetRepository
               + "GROUP BY asset_id ORDER BY asset_sort ASC LIMIT :limit"
               + "), "
               + "findings_agg AS ("
-              + "SELECT fa.asset_id, array_agg(fa.finding_id) AS asset_findings "
-              + "FROM findings_assets fa JOIN ranked_assets ra ON ra.asset_id = fa.asset_id GROUP BY fa.asset_id"
+              + "SELECT fl.finding_location_asset_id AS asset_id, array_agg(f.finding_id) AS asset_findings "
+              + "FROM findings f "
+              + "JOIN finding_locations fl ON fl.finding_location_id = f.finding_location_id "
+              + "JOIN ranked_assets ra ON ra.asset_id = fl.finding_location_asset_id "
+              + "GROUP BY fl.finding_location_asset_id"
               + "), "
               + "tags_agg AS ("
               + "SELECT at.asset_id, array_agg(DISTINCT at.tag_id) AS asset_tags "

@@ -95,7 +95,7 @@ public class GraphRelationCounter {
             new CountQuery(
                 GraphEdgeType.FOUND_ON,
                 GraphNodeType.FINDING,
-                "SELECT a.id, COUNT(DISTINCT f.id) FROM Finding f JOIN f.assets a"
+                "SELECT a.id, COUNT(DISTINCT f.id) FROM Finding f JOIN f.location.asset a"
                     + " WHERE a.id IN :ids AND f.tenant.id"
                     + T
                     + " GROUP BY a.id"),
@@ -129,7 +129,7 @@ public class GraphRelationCounter {
             new CountQuery(
                 GraphEdgeType.FOUND_ON,
                 GraphNodeType.ASSET,
-                "SELECT f.id, COUNT(DISTINCT a.id) FROM Finding f JOIN f.assets a"
+                "SELECT f.id, COUNT(DISTINCT a.id) FROM Finding f JOIN f.location.asset a"
                     + " WHERE f.id IN :ids AND a.tenant.id"
                     + T
                     + " GROUP BY f.id"),

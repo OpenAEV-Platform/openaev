@@ -35,10 +35,10 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
  * <p>{@link OpenCTIConnectorPrivilegeService#ensurePrivilegedUserExistsForConnector} scopes its
  * transaction to the connector's own tenant before calling {@link
  * LegacyOpenCTIConnectorMigration#deleteLegacyConnectorIfExists}, which deletes the
- * pre-multi-tenant role through {@link io.openaev.service.TenantRoleService#delete} in the default
- * tenant. With {@code roles} armed, a read scoped to the connector's tenant cannot see a role of
- * the default tenant, so an unscoped cleanup call comes back empty and throws, rolling back the
- * whole provisioning.
+ * pre-multi-tenant role through {@link io.openaev.service.TenantRoleService#deleteInternal} in the
+ * default tenant. With {@code roles} armed, a read scoped to the connector's tenant cannot see a
+ * role of the default tenant, so an unscoped cleanup call comes back empty and throws, rolling back
+ * the whole provisioning.
  */
 @TestPropertySource(
     properties = {

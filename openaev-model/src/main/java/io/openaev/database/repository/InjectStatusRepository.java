@@ -38,6 +38,28 @@ public interface InjectStatusRepository
   List<Object[]> findStatusNamesAndExpectedAgentCountsByInjectIds(
       @Param("injectIds") Collection<String> injectIds);
 
+  /**
+   * The injects an injector instance received (status PENDING: its process acknowledged them)
+   * before the given instant and has not completed. Used when that instance reports a process start
+   * later than this instant: the process that held them is gone, and nothing would ever complete
+   * them.
+   *
+   * @param injectorId the injector instance id
+   * @param tenantId the tenant of the injector instance
+   * @param before the start time of the new process
+   * @return the statuses of the injects lost by the previous process
+   */
+  @Query(
+      "SELECT istatus FROM InjectStatus istatus"
+          + " WHERE istatus.inject.injector.id = :injectorId"
+          + " AND istatus.inject.tenant.id = :tenantId"
+          + " AND istatus.name = io.openaev.database.model.ExecutionStatus.PENDING"
+          + " AND istatus.trackingSentDate < :before")
+  List<InjectStatus> findPendingByInjectorSentBefore(
+      @Param("injectorId") String injectorId,
+      @Param("tenantId") String tenantId,
+      @Param("before") Instant before);
+
   @Modifying(clearAutomatically = true)
   @Query("delete from InjectStatus i where i.id in :ids")
   void deleteAllByIds(@Param("ids") List<String> ids);

@@ -2633,7 +2633,7 @@ Both held MUI X and, with it, the `LocalizationProvider` the rest of the product
 
 ## 75. `Card` has no tags slot
 
-**Status.** Open. Worked around in the product: `MarketplaceCard` lays its chips out in a plain row, 8px apart, between the subtitle and the description (PR #9712).
+**Status.** Closed by the library at `ef204e24` (1.15.0) and consumed: `MarketplaceCard` puts its tags in `CardTags` (PR #9996).
 
 **Measured.** The Figma Card (node 8486:41702) has a tags slot. The library `Card` of 1.13.0 has none.
 

@@ -10,7 +10,7 @@
 
     <groupId>io.openaev</groupId>
     <artifactId>openaev-platform</artifactId>
-    <version>3.261204.0</version>
+    <version>3.261207.1</version>
     <packaging>pom</packaging>
 
     <name>OpenAEV platform</name>
@@ -35,11 +35,11 @@
         <jackson-2-bom.version>2.23.0</jackson-2-bom.version>
         <netty.version>4.2.21.Final</netty.version>
         <commons-lang3.version>3.22.0</commons-lang3.version>
-        <tomcat.version>11.0.29</tomcat.version>
+        <tomcat.version>11.0.30</tomcat.version>
         <!-- Override Spring Boot BOM: httpcore5-h2 HTTP/2 HPACK DoS CVE-2026-54428 -->
         <httpcore5.version>5.5</httpcore5.version>
         <velocity-engine-core.version>2.5</velocity-engine-core.version>
-        <opensaml.version>5.2.3</opensaml.version>
+        <opensaml.version>5.3.0</opensaml.version>
         <logback.version>1.6.8</logback.version>
         <log4j2.version>2.26.1</log4j2.version>
         <httpclient5.version>5.6.5</httpclient5.version>

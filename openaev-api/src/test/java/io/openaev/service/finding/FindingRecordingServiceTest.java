@@ -109,8 +109,6 @@ class FindingRecordingServiceTest extends IntegrationTest {
   @AfterEach
   void sweep() {
     String ofTenant = " WHERE finding_id IN (SELECT finding_id FROM findings WHERE tenant_id = ?)";
-    jdbc.update("DELETE FROM findings_assets" + ofTenant, tenantId);
-    jdbc.update("DELETE FROM findings_users" + ofTenant, tenantId);
     jdbc.update("DELETE FROM findings_tags" + ofTenant, tenantId);
     jdbc.update("DELETE FROM findings WHERE tenant_id = ?", tenantId);
     jdbc.update("DELETE FROM tags WHERE tenant_id = ?", tenantId);
@@ -138,13 +136,10 @@ class FindingRecordingServiceTest extends IntegrationTest {
       assertThat(countFindings()).isEqualTo(1);
       assertThat(locationKeyOf(findingId)).isEqualTo("asset:" + assetA);
       assertThat(
-              jdbc.queryForMap(
-                  "SELECT finding_value_hash, finding_inject_id, finding_field FROM findings"
-                      + " WHERE finding_id = ?",
+              jdbc.queryForObject(
+                  "SELECT finding_value_hash FROM findings WHERE finding_id = ?",
+                  String.class,
                   findingId))
-          .containsEntry("finding_inject_id", null)
-          .containsEntry("finding_field", null)
-          .extractingByKey("finding_value_hash")
           .isNotNull();
       assertThat(seenOf(findingId)).containsExactly(MONDAY, MONDAY);
       assertThat(countOccurrences(findingId)).isEqualTo(1);
@@ -153,13 +148,6 @@ class FindingRecordingServiceTest extends IntegrationTest {
           .extracting(Inject::getId)
           .containsExactly(mondayInject.getId());
       assertThat(finding.getFields()).containsExactly("cve");
-      assertThat(
-              count(
-                  "SELECT count(*) FROM findings_assets WHERE finding_id = ? AND asset_id = ?",
-                  findingId,
-                  assetA))
-          .as("readers still go through findings_assets until chunk 7")
-          .isEqualTo(1);
     }
 
     @Test
@@ -182,13 +170,6 @@ class FindingRecordingServiceTest extends IntegrationTest {
       assertThat(recorded)
           .extracting(finding -> locationKeyOf(finding.getId()))
           .containsExactlyInAnyOrder("user:" + userId, "unknown");
-      assertThat(
-              count(
-                  "SELECT count(*) FROM findings_users u JOIN findings f"
-                      + " ON f.finding_id = u.finding_id WHERE f.tenant_id = ? AND u.user_id = ?",
-                  tenantId,
-                  userId))
-          .isEqualTo(1);
     }
   }
 
@@ -219,11 +200,6 @@ class FindingRecordingServiceTest extends IntegrationTest {
         // -- ASSERT --
         assertThat(recorded).hasSize(1);
         assertThat(locationKeyOf(recorded.get(0).getId())).isEqualTo("unknown");
-        assertThat(
-                count(
-                    "SELECT count(*) FROM findings_assets WHERE finding_id = ?",
-                    recorded.get(0).getId()))
-            .isZero();
       } finally {
         jdbc.update("DELETE FROM assets WHERE tenant_id = ?", otherTenantId);
         jdbc.update("DELETE FROM tenants WHERE tenant_id = ?", otherTenantId);
@@ -261,11 +237,6 @@ class FindingRecordingServiceTest extends IntegrationTest {
         // -- ASSERT --
         assertThat(recorded).hasSize(1);
         assertThat(locationKeyOf(recorded.get(0).getId())).isEqualTo("unknown");
-        assertThat(
-                count(
-                    "SELECT count(*) FROM findings_users WHERE finding_id = ?",
-                    recorded.get(0).getId()))
-            .isZero();
       } finally {
         jdbc.update("DELETE FROM users_tenants WHERE user_id = ?", foreignUser);
         jdbc.update("DELETE FROM users WHERE user_id = ?", foreignUser);
