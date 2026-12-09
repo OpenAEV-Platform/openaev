@@ -134,12 +134,13 @@ public final class MarkingDimension implements ScopeDimension {
    * only a row holding a level in neither list asks {@code is_marking_level_set_allowed}, which
    * stays the reference. {@code arraycontained} and {@code arrayoverlap} are the functions of the
    * {@code <@} and {@code &&} operators: JSqlParser, which re-reads the predicate, takes {@code &&}
-   * for a logical AND.
+   * for a logical AND. An unmarked row holds NULL, which every branch but the COALESCE turns into
+   * NULL.
    */
   private static String levelsPredicate(String levels, String tenantId) {
-    return "(cardinality("
+    return "(COALESCE(cardinality("
         + levels
-        + ") = 0 OR arraycontained("
+        + "), 0) = 0 OR arraycontained("
         + levels
         + ", (SELECT marking_allowed_levels())) OR (NOT arrayoverlap("
         + levels

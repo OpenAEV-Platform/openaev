@@ -230,6 +230,29 @@ class MarkingLevelFunctionsTest {
       assertThat(denied).doesNotContain("LVL:X:3");
     }
 
+    @ParameterizedTest(name = "holding {0}")
+    @CsvSource({"''", "lvl-mid"})
+    @DisplayName("keeps an unmarked row, whose levels are NULL")
+    void given_nullLevels_should_beVisible(String clearance) {
+      // Arrange
+      inScope(TENANT);
+      holding(clearance.isEmpty() ? new String[0] : clearance.split(";"));
+
+      // Act
+      Object visible =
+          entityManager
+              .createNativeQuery(
+                  "SELECT "
+                      + predicate
+                      + " FROM (SELECT CAST(NULL AS text[]) AS marking_levels,"
+                      + " CAST(:t AS text) AS tenant_id) r")
+              .setParameter("t", TENANT)
+              .getSingleResult();
+
+      // Assert
+      assertThat(visible).isEqualTo(true);
+    }
+
     @ParameterizedTest(name = "{0} holding {1}")
     @CsvSource({
       "'', ''",

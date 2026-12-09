@@ -79,7 +79,7 @@ class MarkingDimensionTest {
                   Map.of("results", new MarkedTable("results", MarkedTable.LEVEL_COLUMN))));
       String predicate = levels.readPredicate("results", "r");
       assertEquals(
-          "(cardinality(r.marking_levels) = 0"
+          "(COALESCE(cardinality(r.marking_levels), 0) = 0"
               + " OR arraycontained(r.marking_levels, (SELECT marking_allowed_levels()))"
               + " OR (NOT arrayoverlap(r.marking_levels, (SELECT marking_denied_levels()))"
               + " AND is_marking_level_set_allowed(r.marking_levels, r.tenant_id)))",
