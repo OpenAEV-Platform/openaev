@@ -12,7 +12,7 @@ import { aFinding, aQueryableHelpers, renderInApp } from '../findingTestUtils';
 // The MARKING flag reads the store: off, the list has no Markings column.
 vi.mock('../../../../../utils/utils', async importOriginal => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  isFeatureEnabled: () => false,
+  useIsFeatureEnabled: () => false,
 }));
 
 // Prints what the list hands to the chips, as `TYPE:name`.

@@ -12,6 +12,7 @@ import {
 } from '../../../utils/api-types';
 import { useAbility } from '../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../utils/permissions/types';
+import { useIsFeatureEnabled } from '../../../utils/utils';
 import CatalogPayloadVersionPreview from './catalog/CatalogPayloadVersionPreview';
 import PayloadUpdateBanner from './customization/PayloadUpdateBanner';
 import PayloadHistoryTab from './history/PayloadHistoryTab';
@@ -105,7 +106,8 @@ const ThreatArsenalInformationDrawer: FunctionComponent<Props> = ({
     install,
     afterSave,
   } = useActionDrawer(open, threatArsenalAction, initialTab, onUpdate, onShowSaved);
-  const shownRevoked = isShownRevoked(shownAction);
+  const catalog = useIsFeatureEnabled('CATALOG');
+  const shownRevoked = isShownRevoked(shownAction, catalog);
   const payloadTabs: Record<string, () => ReactNode> = {
     versions: () => (
       <PayloadVersionsTab

@@ -11,7 +11,7 @@ import { type SortHelpers } from '../../../../components/common/queryable/sort/S
 import ItemTags from '../../../../components/ItemTags';
 import PaginatedListLoader from '../../../../components/PaginatedListLoader';
 import { type AssetOutput } from '../../../../utils/api-types';
-import { isFeatureEnabled } from '../../../../utils/utils';
+import { useIsFeatureEnabled } from '../../../../utils/utils';
 import EndpointListItemFragments from '../../common/endpoints/EndpointListItemFragments';
 import AssetCategoryIcon from '../AssetCategoryIcon';
 import { type AssetPopoverProps } from './AssetPopover';
@@ -60,7 +60,7 @@ const AssetsList = <T extends AssetOutput>({
 }: Props<T>) => {
   // Standard hooks
   const { classes } = useStyles();
-  const markingEnabled = isFeatureEnabled('MARKING');
+  const markingEnabled = useIsFeatureEnabled('MARKING');
 
   const component = (asset: T) => {
     return renderActions(asset);
