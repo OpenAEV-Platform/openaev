@@ -16,6 +16,8 @@ import io.openaev.database.repository.WorkflowRepository;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ChainingException;
 import io.openaev.rest.exception.WorkflowNotEditableException;
+import io.openaev.rest.settings.PreviewFeature;
+import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.marking_definition.MarkingDefinitionService;
 import io.openaev.utils.ConditionUtils;
 import jakarta.persistence.EntityNotFoundException;
@@ -51,6 +53,7 @@ public class ConditionServiceTest {
   @Mock private WorkflowRepository workflowRepository;
   @Mock private WorkflowStateService workflowStateService;
   @Mock private MarkingDefinitionService markingDefinitionService;
+  @Mock private PreviewFeatureService previewFeatureService;
   @Spy private ConditionUtils conditionUtils;
 
   /**
@@ -63,6 +66,8 @@ public class ConditionServiceTest {
     Workflow workflow = new Workflow();
     workflow.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     lenient().when(workflowRepository.findById(anyString())).thenReturn(Optional.of(workflow));
+    // The suite runs with the MARKING feature on.
+    lenient().when(previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)).thenReturn(true);
   }
 
   /* ============================================================
@@ -528,6 +533,30 @@ public class ConditionServiceTest {
           List.of("red"),
           ChainingMarkings.fromJson(tupleBatches.get(0).inputString()),
           "a consumer of the tuple reads the tuple's marking");
+    }
+
+    @Test
+    void given_markedEntriesWithMarkingsOff_should_carryNoMarking() {
+      // -------- Arrange --------
+      when(previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)).thenReturn(false);
+      Step stepTemplate = mock(Step.class);
+      Workflow workflowRun = mock(Workflow.class);
+      List<Condition> mappers = List.of(mapper(MappingType.GLOBAL, PrimitiveType.IPv4, null));
+      WorkflowStateEntries globalEntries = entries(List.of(input("IPv4", "10.0.0.1")), List.of());
+      globalEntries.putMarking("IPv4", "10.0.0.1", List.of("red"));
+      when(workflowStateService.loadGlobalEntries(eq(workflowRun), anyCollection(), anyBoolean()))
+          .thenReturn(globalEntries);
+      when(workflowStateService.loadLocalEntries(
+              eq(stepTemplate), eq(workflowRun), anyCollection(), anyBoolean(), anyBoolean()))
+          .thenReturn(entries(List.of(), List.of()));
+
+      // -------- Act --------
+      List<ConditionService.ExecutionBatch> batches =
+          conditionService.prepareInputsForStepExecution(stepTemplate, workflowRun, mappers);
+
+      // -------- Assert --------
+      assertEquals(1, batches.size());
+      assertFalse(inputJson(batches.get(0)).has(ChainingMarkings.KEY));
     }
 
     @Test

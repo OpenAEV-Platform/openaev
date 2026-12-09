@@ -3,6 +3,7 @@ package io.openaev.service.chaining;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.database.model.Step;
+import io.openaev.database.model.Workflow;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -63,6 +64,55 @@ class ChainedRunInheritedMarkingFlagOffTest extends ChainedRunMarkingScenario {
                 Integer.class,
                 workflowId))
         .as("the state entries")
+        .isZero();
+  }
+
+  @Test
+  @DisplayName("a run marked before the feature was turned off takes and freezes no marking")
+  void given_markingsStoredBeforeTheFeatureWasTurnedOff_should_neitherPropagateNorFreezeThem() {
+    // Arrange: the port was stored RED, and the discovery readied RED, while the feature was on
+    Step discovery =
+        inTenant(
+            () -> {
+              Step step = ready(workflow(), "discovery", red, List.of(noInput()));
+              step.setData(ChainingMarkings.addToJson(step.getData(), List.of(tlpRed)));
+              syncPortUnder(step, workflow());
+              return step;
+            });
+    int marked =
+        jdbc.update(
+            "UPDATE workflow_state_entries e SET chaining_marking_ids = ARRAY[?]"
+                + " FROM workflow_states s WHERE s.workflow_state_id = e.workflow_state_id"
+                + " AND s.workflow_execution_id = ? AND e.entry_value = ?",
+            tlpRed,
+            workflowId,
+            PORT);
+    assertThat(marked).as("the stored port entries").isPositive();
+
+    // Act: the feature is off now
+    Chain chain =
+        inTenant(
+            () -> {
+              Workflow run = workflow();
+              Step consumerTemplate = template("consumer");
+              Step consumer =
+                  ready(run, consumerTemplate, green, consumingAPort(consumerTemplate, run));
+              Step control = ready(run, "control", green, List.of(noInput()));
+              return new Chain(discovery, consumer, control);
+            });
+    inTenant(() -> record(chain));
+
+    // Assert
+    assertThat(ChainingMarkings.fromJson(chain.consumer().getData()))
+        .as("the step consuming the RED port")
+        .isEmpty();
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT count(*) FROM attackpath_execution"
+                    + " WHERE attackpath_execution_simulation_id = ? AND marking_levels IS NOT NULL",
+                Integer.class,
+                simulationId))
+        .as("the attack-path rows, the RED step's included")
         .isZero();
   }
 

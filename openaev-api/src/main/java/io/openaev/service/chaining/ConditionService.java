@@ -14,6 +14,8 @@ import io.openaev.database.repository.StepRepository;
 import io.openaev.database.repository.WorkflowRepository;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ChainingException;
+import io.openaev.rest.settings.PreviewFeature;
+import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.marking_definition.MarkingDefinitionService;
 import io.openaev.utils.ConditionKeyTypesUtils;
 import io.openaev.utils.ConditionUtils;
@@ -49,6 +51,7 @@ public class ConditionService {
   private final StepRepository stepRepository;
   private final WorkflowRepository workflowRepository;
   private final MarkingDefinitionService markingDefinitionService;
+  private final PreviewFeatureService previewFeatureService;
 
   /** Lets a filter read every value, whatever its marking. */
   private static final Predicate<Set<String>> ADMIT_ALL = marking -> true;
@@ -841,7 +844,9 @@ public class ConditionService {
       }
     }
 
-    markingsOut.addAll(lowestFilterMarkings(filterConditions, contextSupplier, workflowRun));
+    if (markingsOn()) {
+      markingsOut.addAll(lowestFilterMarkings(filterConditions, contextSupplier, workflowRun));
+    }
     return true;
   }
 
@@ -1284,7 +1289,7 @@ public class ConditionService {
     // that actually proceed (i.e. are not rate-limited) via commitHashes().
     List<ExecutionBatch> batches =
         buildExecutionBatches(
-            mappers, context.localEntries(), context.globalEntries(), preparation);
+            mappers, context.localEntries(), context.globalEntries(), preparation, markingsOn());
 
     return batches;
   }
@@ -1448,7 +1453,8 @@ public class ConditionService {
       List<Condition> mappers,
       WorkflowStateEntries localEntries,
       WorkflowStateEntries globalEntries,
-      MapperInputPreparation preparation) {
+      MapperInputPreparation preparation,
+      boolean markingsOn) {
 
     List<ConditionService.ExecutionBatch> batches = new ArrayList<>();
     Set<String> pendingHashes = new HashSet<>();
@@ -1499,7 +1505,7 @@ public class ConditionService {
           tryAddBatch(
               comboPairs,
               preparation,
-              markingSources,
+              markingsOn ? markingSources : null,
               localEntries,
               mappers,
               pendingHashes,
@@ -1510,9 +1516,11 @@ public class ConditionService {
 
     // Step 2: fallback cartesian (always runs; dedup skips duplicates from step 1)
     List<MarkingSource> poolSources =
-        preparation.dynamicMappers().stream()
-            .map(mapper -> poolMarkingSource(mapper, localEntries, globalEntries))
-            .toList();
+        markingsOn
+            ? preparation.dynamicMappers().stream()
+                .map(mapper -> poolMarkingSource(mapper, localEntries, globalEntries))
+                .toList()
+            : null;
     for (List<WorkflowStateEntries.Pair> comboPairs :
         localEntries.cartesianProduct(preparation.dynamicPairs())) {
       tryAddBatch(
@@ -1650,7 +1658,8 @@ public class ConditionService {
    * <p>Skips combos that miss required keys or are already known by hash. Static DEFAULT values are
    * merged after dedup.
    *
-   * @param markingSources the marking of the value each dynamic mapper took, by mapper position
+   * @param markingSources the marking of the value each dynamic mapper took, by mapper position;
+   *     {@code null} when markings are not tracked
    */
   private void tryAddBatch(
       List<WorkflowStateEntries.Pair> comboPairs,
@@ -1668,7 +1677,9 @@ public class ConditionService {
     // The step holds the marking of every entry it consumes, read where the mapper took it: it only
     // exists through that data.
     List<String> consumedMarkings =
-        ChainingMarkings.union(
+        markingSources == null
+            ? List.of()
+            : ChainingMarkings.union(
                 IntStream.range(0, comboPairs.size())
                     .filter(index -> comboPairs.get(index).value() != null)
                     .mapToObj(index -> markingSources.get(index).of(comboPairs.get(index)))
@@ -1829,6 +1840,10 @@ public class ConditionService {
     WorkflowStateEntries pool =
         mapper.mappingType() == MappingType.GLOBAL ? globalEntries : localEntries;
     return pair -> pool.markingOfValue(pair.key(), pair.value());
+  }
+
+  private boolean markingsOn() {
+    return previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING);
   }
 
   private record WorkflowContext(
