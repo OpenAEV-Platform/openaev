@@ -1,11 +1,11 @@
-import { type ImportRowReason } from '../../../../components/common/import/import-report-types';
+import { type ImportReason, type ImportRowReason } from '../../../../components/common/import/import-report-types';
 import { type Translate } from '../../../../components/i18n';
-import markingDefinitionImportReasons, { type MarkingDefinitionImportReason } from '../../settings/marking_definitions/marking-definition-import-reasons';
+import markingDefinitionImportReasons from '../../settings/marking_definitions/marking-definition-import-reasons';
 
 // An endpoint is skipped either for one of its own cells or for one of its markings. A marking
 // reason carries `marking_type` and `marking_definition` (EndpointImportDecider): its sentence is
 // the one of the marking import, after the marking's name.
-const endpointImportReasons = (t: Translate): Record<ImportRowReason, MarkingDefinitionImportReason> => {
+const endpointImportReasons = (t: Translate): Record<ImportRowReason, ImportReason> => {
   const markingReasons = markingDefinitionImportReasons(t);
 
   const endpointSentence = (reason: ImportRowReason, params: Record<string, string>): string | null => {
@@ -47,7 +47,7 @@ const endpointImportReasons = (t: Translate): Record<ImportRowReason, MarkingDef
     return markingReasons[reason].message(params);
   };
 
-  const withEndpointSentences = (reason: ImportRowReason): MarkingDefinitionImportReason => ({
+  const withEndpointSentences = (reason: ImportRowReason): ImportReason => ({
     ...markingReasons[reason],
     message: (params) => {
       const sentence = endpointSentence(reason, params);

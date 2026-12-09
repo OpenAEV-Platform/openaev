@@ -1,49 +1,25 @@
-import { type FunctionComponent, useState } from 'react';
+import { type FunctionComponent } from 'react';
 
 import { importMarkingDefinitions } from '../../../../actions/marking_definitions/marking-definition-actions';
-import { ImportFileError, type ImportRowReason } from '../../../../components/common/import/import-report-types';
 import ImportReportDialog from '../../../../components/common/import/ImportReportDialog';
+import useImportReport from '../../../../components/common/import/useImportReport';
 import ImportUploader from '../../../../components/common/ImportUploader';
 import { useFormatter } from '../../../../components/i18n';
-import { type ImportReport } from '../../../../utils/api-types';
-import markingDefinitionImportReasons, { type MarkingDefinitionImportReason } from './marking-definition-import-reasons';
+import markingDefinitionImportReasons from './marking-definition-import-reasons';
 
 interface Props { onImported: () => void }
 
 const MarkingDefinitionImport: FunctionComponent<Props> = ({ onImported }) => {
   const { t } = useFormatter();
-  const [loading, setLoading] = useState(false);
-  const [open, setOpen] = useState(false);
-  const [report, setReport] = useState<ImportReport | null>(null);
-  const [fileError, setFileError] = useState<string | null>(null);
-
-  const reasons = markingDefinitionImportReasons(t);
-  const reasonEntries = Object.entries(reasons) as [ImportRowReason, MarkingDefinitionImportReason][];
-  const reasonLabels = Object.fromEntries(reasonEntries.map(([reason, { label }]) => [reason, label]));
-  const reasonSeverities = Object.fromEntries(reasonEntries.flatMap(([reason, { severity }]) => severity ? [[reason, severity]] : []));
-
-  const handleUpload = (_formData: FormData, file: File) => {
-    setLoading(true);
-    setReport(null);
-    setFileError(null);
-    return importMarkingDefinitions(file)
-      .then((importReport) => {
-        setReport(importReport);
-        setOpen(true);
-        if (importReport.import_created > 0) {
-          onImported();
-        }
-      })
-      .catch((error: unknown) => {
-        // A file-level failure (empty file, missing column, too big...) imports nothing: show it in
-        // the report dialog. Any other failure was already notified by the API layer.
-        if (error instanceof ImportFileError) {
-          setFileError(error.message);
-          setOpen(true);
-        }
-      })
-      .finally(() => setLoading(false));
-  };
+  const { loading, result, handleUpload, close, dialogProps } = useImportReport(
+    (_formData, file) => importMarkingDefinitions(file),
+    markingDefinitionImportReasons(t),
+    (report) => {
+      if ((report?.import_created ?? 0) > 0) {
+        onImported();
+      }
+    },
+  );
 
   return (
     <>
@@ -54,20 +30,16 @@ const MarkingDefinitionImport: FunctionComponent<Props> = ({ onImported }) => {
         disabled={loading}
       />
       <ImportReportDialog
-        open={open}
-        onClose={() => setOpen(false)}
+        {...dialogProps}
+        onClose={close}
         title={t('Import marking definitions')}
-        report={report}
-        fileError={fileError}
+        report={result}
         columnLabels={{
           type: t('Type'),
           definition: t('Definition'),
           color: t('Color'),
           order: t('Order'),
         }}
-        reasonLabels={reasonLabels}
-        reasonSeverities={reasonSeverities}
-        rowMessage={row => (row.import_row_reason ? reasons[row.import_row_reason]?.message(row.import_row_params) ?? null : null)}
         downloadFileName="MarkingDefinitionsSkipped.csv"
       />
     </>
