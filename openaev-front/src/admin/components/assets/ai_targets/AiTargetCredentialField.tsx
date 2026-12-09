@@ -42,6 +42,9 @@ const AiTargetCredentialField: FunctionComponent<Props> = ({ value, onChange, di
           {t('Choose a credential')}
         </Button>
       </div>
+      <Text variant="content-compact" className="text-default-secondary">
+        {t('Leave empty for targets that require no authentication.')}
+      </Text>
       <CredentialsPicker
         initialState={value ? [value] : []}
         open={open}

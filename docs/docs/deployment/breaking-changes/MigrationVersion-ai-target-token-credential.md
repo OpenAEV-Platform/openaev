@@ -16,6 +16,8 @@ once and picked from the AI target form.
 
 ## Migration guide
 
-1. Create a new API token at your AI provider, and revoke the old one.
-2. In OpenAEV, create an **API token** credential holding the new token.
-3. Edit each AI target that needs a token and choose this credential.
+1. Upgrade the Injectors and the Python client to the same version as the platform. An older Injector still shows a
+   token field in the Inject form, and saves what you type there in clear text.
+2. Create a new API token at your AI provider, and revoke the old one.
+3. In OpenAEV, create an **API token** credential holding the new token.
+4. Edit each AI target that needs a token and choose this credential.

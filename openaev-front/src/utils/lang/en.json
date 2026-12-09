@@ -2653,6 +2653,7 @@
   "Learn more about parser.": "Learn more about parser.",
   "Learn more information about how to setup simulation agents": "Learn more information about how to setup simulation agents",
   "learn_more": "Learn more",
+  "Leave empty for targets that require no authentication.": "Leave empty for targets that require no authentication.",
   "Leave empty to cover all kill chains.": "Leave empty to cover all kill chains.",
   "Leave empty to let the AI resolve the scope": "Leave empty to let the AI resolve the scope",
   "Leave empty to use the injector contract default, then the platform setting.": "Leave empty to use the injector contract default, then the platform setting.",
