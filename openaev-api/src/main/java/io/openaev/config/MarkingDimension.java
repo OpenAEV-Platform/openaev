@@ -24,8 +24,8 @@ import java.util.Set;
  * composite, be marked with no special case.
  *
  * <p>A table whose own column holds frozen {@code TYPE:ORDER} levels ({@link
- * MarkedTable#LEVEL_COLUMN}) is tested by {@code is_marking_level_set_allowed(t.marking_levels,
- * t.tenant_id)} instead: same reading, but the levels are compared by type and order with the
+ * MarkedTable#LEVEL_COLUMN}) is tested against the levels the clearance covers instead (see {@code
+ * levelsPredicate}): same reading, but the levels are compared by type and order with the
  * definitions the clearance holds, so a row keeps its meaning when a definition is deleted.
  *
  * <p>A table can instead be marked <i>through a parent</i> (see {@link MarkedTable#parent()}): it
@@ -104,13 +104,7 @@ public final class MarkingDimension implements ScopeDimension {
     }
     MarkedTable.ParentLink parent = marked.parent();
     if (parent == null && marked.hasLevels()) {
-      return "is_marking_level_set_allowed("
-          + alias
-          + "."
-          + marked.markingColumn()
-          + ", "
-          + alias
-          + ".tenant_id)";
+      return levelsPredicate(alias + "." + marked.markingColumn(), alias + ".tenant_id");
     }
     if (parent == null) {
       return "is_marking_set_allowed(" + alias + "." + marked.markingColumn() + ")";
@@ -132,6 +126,28 @@ public final class MarkingDimension implements ScopeDimension {
         + " AND "
         + predicate(parent.parentTable(), parentAlias, depth + 1)
         + "))";
+  }
+
+  /**
+   * The predicate of a column of frozen levels. The two lists are uncorrelated sub-selects, run
+   * once per statement, so a row whose levels all still exist is decided by an array comparison;
+   * only a row holding a level in neither list asks {@code is_marking_level_set_allowed}, which
+   * stays the reference. {@code arraycontained} and {@code arrayoverlap} are the functions of the
+   * {@code <@} and {@code &&} operators: JSqlParser, which re-reads the predicate, takes {@code &&}
+   * for a logical AND.
+   */
+  private static String levelsPredicate(String levels, String tenantId) {
+    return "(cardinality("
+        + levels
+        + ") = 0 OR arraycontained("
+        + levels
+        + ", (SELECT marking_allowed_levels())) OR (NOT arrayoverlap("
+        + levels
+        + ", (SELECT marking_denied_levels())) AND is_marking_level_set_allowed("
+        + levels
+        + ", "
+        + tenantId
+        + ")))";
   }
 
   /**

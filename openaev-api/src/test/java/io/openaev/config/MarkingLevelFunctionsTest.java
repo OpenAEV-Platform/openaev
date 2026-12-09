@@ -4,10 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.utilstest.RabbitMQTestListener;
 import jakarta.persistence.EntityManager;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.TestExecutionListeners;
@@ -154,6 +159,105 @@ class MarkingLevelFunctionsTest {
           .as("the tenant where only the lowest level is held")
           .isFalse();
       assertThat(allowed(OTHER_TENANT, "LVL:X:1")).isTrue();
+    }
+  }
+
+  @Nested
+  @DisplayName("the read predicate of a table with levels")
+  class ReadPredicate {
+
+    private final String predicate =
+        new MarkingDimension(
+                new MarkedTables(
+                    Map.of("results", new MarkedTable("results", MarkedTable.LEVEL_COLUMN))))
+            .readPredicate("results", "r");
+
+    private void inScope(String... tenantIds) {
+      entityManager
+          .createNativeQuery("SELECT set_config('app.current_tenants', :scope, true)")
+          .setParameter("scope", String.join(",", tenantIds))
+          .getSingleResult();
+    }
+
+    private List<String> levels(String function) {
+      Object[] levels =
+          (Object[]) entityManager.createNativeQuery("SELECT " + function + "()").getSingleResult();
+      return Arrays.stream(levels).map(String::valueOf).toList();
+    }
+
+    private boolean visible(String... levels) {
+      return Boolean.TRUE.equals(
+          entityManager
+              .createNativeQuery(
+                  "SELECT "
+                      + predicate
+                      + " FROM (SELECT CAST(:levels AS text[]) AS marking_levels,"
+                      + " CAST(:t AS text) AS tenant_id) r")
+              .setParameter("levels", levels)
+              .setParameter("t", TENANT)
+              .getSingleResult());
+    }
+
+    @Test
+    @DisplayName("lists the levels of the scope the clearance covers, and those it does not")
+    void given_clearance_should_splitTheLevelsOfTheScope() {
+      // Arrange
+      inScope(TENANT);
+      holding("lvl-mid");
+
+      // Act
+      List<String> allowed = levels("marking_allowed_levels");
+      List<String> denied = levels("marking_denied_levels");
+
+      // Assert
+      assertThat(allowed).contains("LVL:X:1", "LVL:X:2").doesNotContain("LVL:X:3", "OTHER:1");
+      assertThat(denied).contains("LVL:X:3", "OTHER:1").doesNotContain("LVL:X:1", "LVL:X:2");
+    }
+
+    @Test
+    @DisplayName("lists a level only when every tenant of the scope gives it the same answer")
+    void given_tenantsThatDisagree_should_listTheLevelInNeither() {
+      // Arrange: the other tenant has no LVL:X definition, so LVL:X:3 is visible there
+      inScope(TENANT, "another-tenant");
+      holding("lvl-mid");
+
+      // Act
+      List<String> allowed = levels("marking_allowed_levels");
+      List<String> denied = levels("marking_denied_levels");
+
+      // Assert
+      assertThat(allowed).doesNotContain("LVL:X:3");
+      assertThat(denied).doesNotContain("LVL:X:3");
+    }
+
+    @ParameterizedTest(name = "{0} holding {1}")
+    @CsvSource({
+      "'', ''",
+      "LVL:X:1, lvl-mid",
+      "LVL:X:2, lvl-mid",
+      "LVL:X:3, lvl-mid",
+      "LVL:X:3, ''",
+      "LVL:X:9, lvl-mid",
+      "LVL:X:9, lvl-top",
+      "GONE:7, ''",
+      "LVL:X:1;OTHER:1, lvl-top",
+      "LVL:X:1;OTHER:1, lvl-top;other-one",
+      "LVL:X:1;GONE:7, lvl-mid",
+      "LVL:X:3;GONE:7, lvl-mid",
+    })
+    @DisplayName("keeps exactly the rows is_marking_level_set_allowed keeps")
+    void given_levelsAndClearance_should_matchTheReferenceFunction(
+        String levels, String clearance) {
+      // Arrange
+      inScope(TENANT);
+      holding(clearance.isEmpty() ? new String[0] : clearance.split(";"));
+      String[] rowLevels = levels.isEmpty() ? new String[0] : levels.split(";");
+
+      // Act
+      boolean visible = visible(rowLevels);
+
+      // Assert
+      assertThat(visible).isEqualTo(allowed(TENANT, rowLevels));
     }
   }
 

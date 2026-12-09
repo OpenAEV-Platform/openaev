@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import net.sf.jsqlparser.parser.CCJSqlParserUtil;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -68,15 +69,24 @@ class MarkingDimensionTest {
     }
 
     @Test
-    @DisplayName("tests frozen levels by type and order, in the tenant of the row")
-    void levelColumnUsesTheLevelTest() {
+    @DisplayName(
+        "tests frozen levels against the lists computed once per statement, then in the tenant of"
+            + " the row, and survives the parser that re-reads it")
+    void levelColumnUsesTheLevelTest() throws Exception {
       MarkingDimension levels =
           new MarkingDimension(
               new MarkedTables(
                   Map.of("results", new MarkedTable("results", MarkedTable.LEVEL_COLUMN))));
+      String predicate = levels.readPredicate("results", "r");
       assertEquals(
-          "is_marking_level_set_allowed(r.marking_levels, r.tenant_id)",
-          levels.readPredicate("results", "r"));
+          "(cardinality(r.marking_levels) = 0"
+              + " OR arraycontained(r.marking_levels, (SELECT marking_allowed_levels()))"
+              + " OR (NOT arrayoverlap(r.marking_levels, (SELECT marking_denied_levels()))"
+              + " AND is_marking_level_set_allowed(r.marking_levels, r.tenant_id)))",
+          predicate);
+      String reread = CCJSqlParserUtil.parseCondExpression(predicate).toString();
+      assertTrue(reread.contains("arraycontained(r.marking_levels"), reread);
+      assertTrue(reread.contains("arrayoverlap(r.marking_levels"), reread);
     }
 
     @Test
