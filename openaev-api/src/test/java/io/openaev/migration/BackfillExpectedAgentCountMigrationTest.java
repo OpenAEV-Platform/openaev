@@ -1,6 +1,7 @@
 package io.openaev.migration;
 
 import static io.openaev.database.model.Tenant.DEFAULT_TENANT_UUID;
+import static io.openaev.migration.MigrationTestHelper.compact;
 import static io.openaev.migration.V6_20261120120000000__Backfill_expected_agent_count_on_closed_inject_statuses.UNKNOWN_DENSITY_PAGES_PER_BATCH;
 import static io.openaev.migration.V6_20261120120000000__Backfill_expected_agent_count_on_closed_inject_statuses.pagesPerBatch;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -255,7 +256,8 @@ class BackfillExpectedAgentCountMigrationTest extends IntegrationTest {
           + " final pass")
   void given_walk_should_awaitThePacerBeforeTheFirstRangeAfterEachRangeAndTheFinalPass()
       throws SQLException {
-    // Arrange
+    // Arrange: compacted, so autovacuum cannot truncate pages before the walk counts them
+    compact(connection, "injects_statuses");
     String status = seedStatus("EXECUTED", null);
     seedTrace(status, agentA, "COMPLETE", "EXECUTED");
     long ranges = pagesOnDisk();
