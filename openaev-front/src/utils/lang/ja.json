@@ -4567,6 +4567,7 @@
   "The file is not a valid CSV file": "ファイルが有効な CSV ファイルではありません",
   "The file is not encoded in UTF-8": "ファイルが UTF-8 でエンコードされていません",
   "The file was not imported.": "ファイルはインポートされませんでした。",
+  "The findings could not be loaded.": "ファインディングを読み込めませんでした。",
   "The generation is still running - check the report page for the result.": "生成処理は現在も実行中です。結果についてはレポートページをご確認ください。",
   "The generation is taking longer than expected - its result will appear in the generations list.": "生成に予想より時間がかかっています - 結果は生成一覧に表示されます。",
   "The graph could not be loaded": "グラフを読み込めませんでした",

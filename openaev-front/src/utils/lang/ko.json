@@ -4567,6 +4567,7 @@
   "The file is not a valid CSV file": "파일이 올바른 CSV 파일이 아닙니다",
   "The file is not encoded in UTF-8": "파일이 UTF-8로 인코딩되지 않았습니다",
   "The file was not imported.": "파일을 가져오지 않았습니다.",
+  "The findings could not be loaded.": "결과를 불러올 수 없습니다.",
   "The generation is still running - check the report page for the result.": "생성 작업이 아직 진행 중입니다. 결과 확인을 위해 보고서 페이지를 확인하십시오.",
   "The generation is taking longer than expected - its result will appear in the generations list.": "생성에 예상보다 시간이 오래 걸리고 있습니다 - 결과는 생성 목록에 표시됩니다.",
   "The graph could not be loaded": "그래프를 불러올 수 없습니다",

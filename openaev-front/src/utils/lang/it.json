@@ -4567,6 +4567,7 @@
   "The file is not a valid CSV file": "Il file non è un file CSV valido",
   "The file is not encoded in UTF-8": "Il file non è codificato in UTF-8",
   "The file was not imported.": "Il file non è stato importato.",
+  "The findings could not be loaded.": "Impossibile caricare i risultati.",
   "The generation is still running - check the report page for the result.": "La generazione è ancora in corso: controlla la pagina dei report per il risultato.",
   "The generation is taking longer than expected - its result will appear in the generations list.": "La generazione sta richiedendo più tempo del previsto - il suo risultato apparirà nell'elenco delle generazioni.",
   "The graph could not be loaded": "Impossibile caricare il grafo",
