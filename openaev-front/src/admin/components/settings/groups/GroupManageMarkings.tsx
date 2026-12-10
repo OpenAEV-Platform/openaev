@@ -12,7 +12,7 @@ import { type MarkingDefinitionOutput } from '../../../../utils/api-types';
 import { sortMarkings } from '../../../../utils/markings';
 import { useAbility } from '../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../utils/permissions/types';
-import { isFeatureEnabled } from '../../../../utils/utils';
+import { useIsFeatureEnabled } from '../../../../utils/utils';
 
 interface Props {
   initialState: string[];
@@ -48,7 +48,7 @@ const GroupManageMarkings: FunctionComponent<Props> = ({
   const [markingToRemove, setMarkingToRemove] = useState<MarkingDefinitionOutput | null>(null);
   const ability = useAbility();
   const canAssignMarking = ability.can(ACTIONS.MANAGE, SUBJECTS.MARKING_ASSIGNMENT);
-  const isMarkingEnabled = isFeatureEnabled('MARKING');
+  const isMarkingEnabled = useIsFeatureEnabled('MARKING');
 
   useEffect(() => {
     if (open) {
