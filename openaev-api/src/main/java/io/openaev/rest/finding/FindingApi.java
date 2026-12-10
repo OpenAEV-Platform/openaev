@@ -28,6 +28,8 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.util.List;
@@ -235,13 +237,18 @@ public class FindingApi extends RestBehavior {
    * Deletes a finding and its occurrences. The injects, simulations, scenarios and assets it was
    * linked to are kept. 404 when the finding is not in the request's tenant scope.
    */
-  @DeleteMapping({FINDING_URI + "/{id}", TENANT_FINDING_URI + "/{id}"})
+  @DeleteMapping(TENANT_FINDING_URI + "/{id}")
   @Transactional
   @AccessControl(
       resourceId = "#id",
       actionPerformed = Action.DELETE,
       resourceType = ResourceType.FINDING)
   @Operation(summary = "Delete a finding and its occurrences")
+  @ApiResponses({
+    @ApiResponse(responseCode = "200", description = "Finding and its occurrences deleted"),
+    @ApiResponse(responseCode = "403", description = "No right to delete findings"),
+    @ApiResponse(responseCode = "404", description = "Finding not found in the tenant")
+  })
   public void deleteFinding(
       @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable @NotNull final String id) {
@@ -253,10 +260,15 @@ public class FindingApi extends RestBehavior {
    * id unknown or outside the request's tenant scope is skipped.
    */
   @LogExecutionTime
-  @PostMapping({FINDING_URI + "/delete", TENANT_FINDING_URI + "/delete"})
+  @PostMapping(TENANT_FINDING_URI + "/delete")
   @Transactional
   @AccessControl(actionPerformed = Action.DELETE, resourceType = ResourceType.FINDING)
   @Operation(summary = "Delete several findings and their occurrences")
+  @ApiResponses({
+    @ApiResponse(responseCode = "200", description = "Ids of the findings deleted"),
+    @ApiResponse(responseCode = "403", description = "No right to delete findings"),
+    @ApiResponse(responseCode = "404", description = "Tenant not found")
+  })
   public List<String> bulkDeleteFindings(
       @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @Valid @RequestBody final FindingDeleteInput input) {
