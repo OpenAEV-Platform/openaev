@@ -260,6 +260,27 @@ class WorkflowStateStoreTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("a tuple keeps its marking apart from the input entries of its values")
+    void given_valueInAnUnmarkedInputAndARedTuple_should_keepBothMarkingsApart() {
+      // Arrange
+      String stateId = workflowStateStore.getOrCreateGlobalStateId(workflowRun);
+      workflowStateStore.append(stateId, delta(Map.of("Port", Set.of("445"))), List.of());
+      workflowStateStore.append(
+          stateId,
+          delta(
+              Map.of(), tuple("PortsScan", new Pair("Host", "10.0.0.9"), new Pair("Port", "445"))),
+          List.of("red"));
+
+      // Act
+      WorkflowStateEntries view = workflowStateStore.load(stateId, Set.of("Port"), true, false);
+
+      // Assert
+      assertThat(view.markingOf("Port", "445")).as("the input entry").isEmpty();
+      assertThat(view.getCorrelated()).singleElement();
+      assertThat(view.getCorrelated().getFirst().getMarkingIds()).containsExactly("red");
+    }
+
+    @Test
     @DisplayName("appending again an input or a tuple already stored adds nothing")
     void given_entriesAppendedTwice_should_storeThemOnce() {
       // Arrange

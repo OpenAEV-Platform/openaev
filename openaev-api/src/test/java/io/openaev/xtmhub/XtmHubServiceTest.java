@@ -31,11 +31,9 @@ import io.openaev.database.repository.TenantXtmHubRegistrationRepository;
 import io.openaev.ee.License;
 import io.openaev.ee.LicenseTypeEnum;
 import io.openaev.rest.exception.ForbiddenException;
-import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.rest.settings.response.PlatformSettings;
 import io.openaev.service.NewsFeedItemService;
 import io.openaev.service.PlatformSettingsService;
-import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.UserService;
 import io.openaev.service.settings.TenantSettingsService;
 import io.openaev.xtmhub.config.XtmHubConfig;
@@ -88,7 +86,6 @@ class XtmHubServiceTest {
   @Mock private TenantRepository tenantRepository;
   @Mock private TenantWriteScopeResolver tenantWriteScopeResolver;
   @Mock private TenantScopedTransaction tenantTx;
-  @Mock private PreviewFeatureService previewFeatureService;
   @Mock private NewsFeedItemService newsFeedItemService;
 
   private XtmHubConfig xtmHubConfig;
@@ -203,7 +200,6 @@ class XtmHubServiceTest {
             tenantRepository,
             tenantWriteScopeResolver,
             tenantTx,
-            previewFeatureService,
             newsFeedItemService);
   }
 
@@ -1443,10 +1439,7 @@ class XtmHubServiceTest {
             .formatted(ITEM);
 
     @BeforeEach
-    void enableFeatureAndSetPlatformId() {
-      lenient()
-          .when(previewFeatureService.isFeatureEnabled(PreviewFeature.XTM_HUB_NEWS_FEED))
-          .thenReturn(true);
+    void setPlatformId() {
       mockSettings.setPlatformId(PLATFORM_ID);
       lenient().when(platformSettingsService.findSettings()).thenReturn(mockSettings);
       // the client closes the HTTP client after each call, so a fallback needs a fresh one; like
@@ -1507,22 +1500,6 @@ class XtmHubServiceTest {
               (ArgumentCaptor<?>) ArgumentCaptor.forClass(Collection.class);
       verify(newsFeedItemService).applyProvisionedItems(any(), tenantIds.capture());
       return tenantIds.getValue();
-    }
-
-    @Test
-    @DisplayName("Given the feature flag is off, should not call the Hub")
-    void given_featureFlagOff_should_notCallHub() {
-      // Arrange
-      when(previewFeatureService.isFeatureEnabled(PreviewFeature.XTM_HUB_NEWS_FEED))
-          .thenReturn(false);
-
-      // Act
-      xtmHubService.syncNewsFeed();
-
-      // Assert
-      verifyNoInteractions(newsFeedItemService);
-      verifyNoRequestSentToHub();
-      verifyNoInteractions(tenantXtmHubRegistrationRepository);
     }
 
     @Test

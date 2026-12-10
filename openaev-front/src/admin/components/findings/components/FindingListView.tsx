@@ -17,7 +17,7 @@ import PaginatedListLoader from '../../../../components/PaginatedListLoader';
 import { OpenCrqRowMark } from '../../../../components/xtm/XtmOpenCrq';
 import { OpenCtiRowMark } from '../../../../components/xtm/XtmPivot';
 import { type FindingSimple, type TargetSimple } from '../../../../utils/api-types';
-import { isFeatureEnabled } from '../../../../utils/utils';
+import { useIsFeatureEnabled } from '../../../../utils/utils';
 import ContractOutputElementType from '../ContractOutputElementType';
 import FindingSource from './FindingSource';
 
@@ -41,7 +41,7 @@ const inlineStyles: Record<string, CSSProperties> = ({
 const FindingListView = ({ loading, findings, queryableHelpers, hiddenFields = [] }: Props) => {
   const { t, nsdt } = useFormatter();
   const bodyItemsStyles = useBodyItemsStyles();
-  const markingEnabled = isFeatureEnabled('MARKING');
+  const markingEnabled = useIsFeatureEnabled('MARKING');
 
   const headers = [
     {

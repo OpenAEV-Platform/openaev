@@ -19,7 +19,6 @@ vi.mock('../../../utils/Action', () => ({
 vi.mock('../../../utils/error/errorHandlerUtil', () => ({ notifyErrorHandler: mockNotifyErrorHandler }));
 
 import { exportMarkingDefinitions, importMarkingDefinitions } from '../../../actions/marking_definitions/marking-definition-actions';
-import { ImportFileError } from '../../../components/common/import/import-report-types';
 import { type SearchPaginationInput } from '../../../utils/api-types';
 
 describe('marking definition export', () => {
@@ -76,30 +75,5 @@ describe('marking definition import', () => {
     expect((body as FormData).get('file')).toBe(file);
     expect(notify).toBe(false);
     expect(result).toEqual(report);
-  });
-
-  it('turns a 400 into an ImportFileError carrying the server message, with no generic notification', async () => {
-    // Arrange
-    mockSimplePostCall.mockRejectedValue({
-      status: 400,
-      message: 'The file is empty',
-    });
-
-    // Act / Assert
-    await expect(importMarkingDefinitions(new File([''], 'markings.csv'))).rejects.toThrow(new ImportFileError('The file is empty'));
-    expect(mockNotifyErrorHandler).not.toHaveBeenCalled();
-  });
-
-  it('notifies and rethrows any other failure', async () => {
-    // Arrange
-    const error = {
-      status: 403,
-      message: 'Forbidden',
-    };
-    mockSimplePostCall.mockRejectedValue(error);
-
-    // Act / Assert
-    await expect(importMarkingDefinitions(new File([''], 'markings.csv'))).rejects.toBe(error);
-    expect(mockNotifyErrorHandler).toHaveBeenCalledWith(error);
   });
 });

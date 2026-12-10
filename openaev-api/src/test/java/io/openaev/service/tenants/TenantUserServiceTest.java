@@ -258,7 +258,7 @@ class TenantUserServiceTest extends IntegrationTest {
       User user = persistedUserInTenant("Edward", "Alderson", "max@test.invalid");
 
       // -- ACT --
-      tenantUserService.detach(ctx(), user.getId());
+      tenantUserService.detach(ctx(), userService.currentUser(), user.getId());
       entityManager.flush();
       entityManager.clear();
 
@@ -285,7 +285,7 @@ class TenantUserServiceTest extends IntegrationTest {
           .contains(created.id());
 
       // -- ACT --
-      tenantUserService.detach(ctx(), created.id());
+      tenantUserService.detach(ctx(), userService.currentUser(), created.id());
 
       // -- ASSERT --
       entityManager.flush();
@@ -309,7 +309,7 @@ class TenantUserServiceTest extends IntegrationTest {
               "shared-tenant@test.invalid", "Shared", "Tenant", "BrandNewP@ssword!", null);
 
       // -- ACT --
-      tenantUserService.detach(ctx(), user.getId());
+      tenantUserService.detach(ctx(), userService.currentUser(), user.getId());
       UserOutput reattached = tenantUserService.createOrAttach(ctx(), reAttachInput);
 
       // -- ASSERT --
@@ -353,6 +353,7 @@ class TenantUserServiceTest extends IntegrationTest {
       }
       entityManager.flush();
       entityManager.clear();
+      User caller = userService.currentUser();
       Statistics stats = entityManager.unwrap(Session.class).getSessionFactory().getStatistics();
       boolean statisticsWereEnabled = stats.isStatisticsEnabled();
       stats.setStatisticsEnabled(true);
@@ -361,7 +362,7 @@ class TenantUserServiceTest extends IntegrationTest {
       // -- ACT --
       long loadedUsers;
       try {
-        tenantUserService.detach(ctx(), target.getId());
+        tenantUserService.detach(ctx(), caller, target.getId());
         loadedUsers = stats.getEntityStatistics(User.class.getName()).getLoadCount();
       } finally {
         stats.setStatisticsEnabled(statisticsWereEnabled);
@@ -407,7 +408,7 @@ class TenantUserServiceTest extends IntegrationTest {
       entityManager.clear();
 
       // -- ACT --
-      tenantUserService.detach(ctx(), user.getId());
+      tenantUserService.detach(ctx(), userService.currentUser(), user.getId());
 
       // -- ASSERT --
       assertThat(groupRepository.findUserIdsByGroupId(groupOfTenant.getId()))

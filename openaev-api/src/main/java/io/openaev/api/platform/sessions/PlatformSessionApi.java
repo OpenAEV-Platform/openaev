@@ -1,13 +1,14 @@
 package io.openaev.api.platform.sessions;
 
+import static io.openaev.rest.session.SessionMapper.toSessionOutputs;
+
 import io.openaev.aop.AccessControl;
-import io.openaev.config.SessionManager;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.ResourceType;
 import io.openaev.rest.helper.RestBehavior;
-import io.openaev.rest.session.SessionMapper;
 import io.openaev.rest.session.response.SessionOutput;
+import io.openaev.service.SessionService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.List;
@@ -35,8 +36,7 @@ public class PlatformSessionApi extends RestBehavior {
 
   public static final String PLATFORM_SESSIONS_URI = "/api/platform-sessions";
 
-  private final SessionManager sessionManager;
-  private final SessionMapper sessionMapper;
+  private final SessionService sessionService;
 
   @GetMapping
   @Transactional(readOnly = true)
@@ -48,18 +48,20 @@ public class PlatformSessionApi extends RestBehavior {
       summary = "List platform sessions",
       description = "List every live user session across the whole platform")
   public List<SessionOutput> sessions(TxCtx ctx) {
-    return sessionMapper.toSessionOutputs(sessionManager.findAllSessions());
+    return toSessionOutputs(sessionService.listPlatformSessions());
   }
 
-  @DeleteMapping("/{sessionId}")
+  @DeleteMapping("/{sessionReference}")
   @Transactional
   @AccessControl(
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.PLATFORM_SESSION,
       isEnterpriseEdition = true)
-  @Operation(summary = "Kill a platform session", description = "Kill a single session by id")
-  public ResponseEntity<Void> killSession(TxCtx ctx, @PathVariable String sessionId) {
-    return sessionManager.invalidateSession(sessionId)
+  @Operation(
+      summary = "Kill a platform session",
+      description = "Kill a single session by its listed reference")
+  public ResponseEntity<Void> killSession(TxCtx ctx, @PathVariable String sessionReference) {
+    return sessionService.killPlatformSession(sessionReference)
         ? ResponseEntity.ok().build()
         : ResponseEntity.notFound().build();
   }
@@ -74,7 +76,7 @@ public class PlatformSessionApi extends RestBehavior {
       summary = "Kill platform user sessions",
       description = "Kill every live session of a user across the platform")
   public ResponseEntity<Void> killUserSessions(TxCtx ctx, @PathVariable String userId) {
-    sessionManager.invalidateUserSession(userId);
+    sessionService.killPlatformUserSessions(userId);
     return ResponseEntity.ok().build();
   }
 }

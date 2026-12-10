@@ -11,6 +11,7 @@ import static io.openaev.database.specification.InjectSpecification.*;
 import static io.openaev.helper.CryptoHelper.hashWithSHA256;
 import static io.openaev.helper.StreamHelper.fromIterable;
 import static io.openaev.helper.StreamHelper.iterableToSet;
+import static io.openaev.injectors.channel.ChannelContract.CHANNEL_PUBLISH;
 import static io.openaev.rest.exception.CredentialResolutionException.ErrorCode.CREDENTIAL_ACCESS_DENIED;
 import static io.openaev.rest.exception.CredentialResolutionException.ErrorCode.CREDENTIAL_INACTIVE;
 import static io.openaev.rest.exception.CredentialResolutionException.ErrorCode.CREDENTIAL_NOT_FOUND;
@@ -671,6 +672,17 @@ public class InjectService {
 
   public Set<Inject> findByScenarioId(String scenarioId) {
     return injectRepository.findByScenarioId(scenarioId);
+  }
+
+  @Transactional(readOnly = true)
+  public List<Inject> findChannelPublishBySimulationId(String simulationId) {
+    return injectRepository.findAll(
+        fromSimulation(simulationId).and(fromContract(CHANNEL_PUBLISH)));
+  }
+
+  @Transactional(readOnly = true)
+  public List<Inject> findChannelPublishByScenarioId(String scenarioId) {
+    return injectRepository.findAll(fromScenario(scenarioId).and(fromContract(CHANNEL_PUBLISH)));
   }
 
   /**

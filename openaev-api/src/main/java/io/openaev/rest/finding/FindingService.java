@@ -19,6 +19,7 @@ import io.openaev.rest.inject.service.ContractOutputContext;
 import io.openaev.rest.inject.service.ExecutionProcessingContext;
 import io.openaev.service.finding.FindingRecordingService;
 import io.openaev.utils.FilterUtilsJpa;
+import io.openaev.utils.SensitiveValueMaskingUtils;
 import io.openaev.utils.TxCtxScopeUtils;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import jakarta.persistence.EntityManager;
@@ -29,6 +30,12 @@ import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Root;
 import jakarta.validation.constraints.NotNull;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
 import java.util.*;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -49,7 +56,17 @@ import org.springframework.transaction.annotation.Transactional;
 public class FindingService {
 
   private static final String HOST = "host";
+
+  /** Optional on every object output: when the source itself observed the finding (ISO 8601). */
+  public static final String OBSERVED_AT = "observed_at";
+
+  /** Optional on every object output: {@code active} (default) or {@code passive}. */
+  public static final String OBSERVATION = "observation";
+
   private static final String TYPE_FILTER = "finding_type";
+
+  // Keeps a value under the 2704-byte row limit of the findings index on (type, displayed value)
+  static final int MAX_VALUE_BYTES = 2048;
 
   private final EntityManager entityManager;
 
@@ -167,11 +184,36 @@ public class FindingService {
   // Each attempt runs in its own REQUIRES_NEW transaction, so a failed one leaves the next clean
   private List<Finding> recordWithRetry(
       TxCtx ctx, Inject inject, List<DetectedFinding> detections) {
+    List<DetectedFinding> recordable = withoutTooLongValues(inject, detections);
     try {
-      return findingRecordingService.recordFindingsByInject(ctx, inject, detections);
+      return findingRecordingService.recordFindingsByInject(ctx, inject, recordable);
     } catch (DataIntegrityViolationException concurrentBatch) {
-      return findingRecordingService.recordFindingsByInject(ctx, inject, detections);
+      return findingRecordingService.recordFindingsByInject(ctx, inject, recordable);
     }
+  }
+
+  // One displayed value over the limit would fail the insert of every finding of the inject
+  private static List<DetectedFinding> withoutTooLongValues(
+      Inject inject, List<DetectedFinding> detections) {
+    return detections.stream()
+        .filter(
+            detection -> {
+              String displayed =
+                  SensitiveValueMaskingUtils.maskIfNeededFailClosed(
+                      detection.type(), detection.value());
+              int bytes = displayed.getBytes(StandardCharsets.UTF_8).length;
+              if (bytes <= MAX_VALUE_BYTES) {
+                return true;
+              }
+              log.warn(
+                  "Skipping {} finding of inject {}: displayed value of {} bytes, over {} bytes",
+                  detection.type(),
+                  inject.getId(),
+                  bytes,
+                  MAX_VALUE_BYTES);
+              return false;
+            })
+        .toList();
   }
 
   private List<DetectedFinding> toAgentDetections(
@@ -242,10 +284,44 @@ public class FindingService {
         continue;
       }
       for (LocationIdentity location : locationExtractor.apply(node)) {
-        detections.add(detection(contractOutputContext, value, location));
+        detections.add(
+            detection(contractOutputContext, value, location).toBuilder()
+                .observedAt(observedAtOf(node))
+                .observation(observationOf(node))
+                .build());
       }
     }
     return detections;
+  }
+
+  /**
+   * The source's own observation time of an output entry, null when absent or not ISO 8601 (the
+   * inject's date is then used). A time without offset is read as UTC: Shodan writes its crawl
+   * {@code timestamp} that way.
+   */
+  static Instant observedAtOf(JsonNode node) {
+    JsonNode observedAt = node == null ? null : node.get(OBSERVED_AT);
+    if (observedAt == null || !observedAt.isTextual() || !hasText(observedAt.asText())) {
+      return null;
+    }
+    String text = observedAt.asText().strip();
+    try {
+      return OffsetDateTime.parse(text).toInstant();
+    } catch (DateTimeParseException withoutOffset) {
+      try {
+        return LocalDateTime.parse(text).toInstant(ZoneOffset.UTC);
+      } catch (DateTimeParseException notIso) {
+        log.warn("Ignoring {} that is not ISO 8601: {}", OBSERVED_AT, text);
+        return null;
+      }
+    }
+  }
+
+  /** How an output entry was observed: passive only when it says so. */
+  static FindingObservation observationOf(JsonNode node) {
+    JsonNode observation = node == null ? null : node.get(OBSERVATION);
+    return FindingObservation.fromOutput(
+        observation == null || !observation.isTextual() ? null : observation.asText());
   }
 
   private static DetectedFinding detection(

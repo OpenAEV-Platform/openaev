@@ -9,21 +9,30 @@ import io.openaev.api.chaining.dto.ConditionCreateInput;
 import io.openaev.api.chaining.dto.StepInput;
 import io.openaev.api.chaining.dto.StepOutput;
 import io.openaev.api.chaining.dto.StepsCreateInput;
+import io.openaev.context.TenantScopedTransaction;
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.StepRepository;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ChainingException;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.inject.service.InjectService;
+import io.openaev.rest.settings.PreviewFeature;
+import io.openaev.service.PreviewFeatureService;
+import io.openaev.service.marking_definition.MarkingDefinitionService;
 import jakarta.validation.constraints.NotNull;
 import java.io.IOException;
 import java.util.*;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.math.NumberUtils;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Slf4j
 @RequiredArgsConstructor
@@ -39,11 +48,19 @@ public class StepService {
   private final StepAutoLinkService stepAutoLinkService;
   private final QueueChainingService queueChainingService;
   private final SimulationRateLimitService simulationRateLimitService;
+  private final PreviewFeatureService previewFeatureService;
+  private final MarkingDefinitionService markingDefinitionService;
+  private final TenantScopedTransaction tenantScopedTransaction;
 
   private final StepRepository stepRepository;
+  private final TenantScopedTransaction tenantTx;
+  private final ApplicationEventPublisher eventPublisher;
 
   public static final List<StepStatus> ACTIVE_STEP_STATUS =
       List.of(StepStatus.READY, StepStatus.RUN);
+
+  /** Key of the anti-replay hash of the batch a step was created from, in its step data. */
+  static final String EXECUTION_HASH_KEY = "_chaining_hash";
 
   /**
    * Create a single step template.
@@ -423,6 +440,26 @@ public class StepService {
   @Transactional(rollbackFor = Exception.class)
   public List<Step> createReadySteps(
       Step nextStepTemplateToExecute, Workflow workflowRun, String input) throws ChainingException {
+    return readyStepsOf(nextStepTemplateToExecute, workflowRun, input).steps();
+  }
+
+  /**
+   * The steps created from a template, and whether the marking of a step it already executed was
+   * lowered meanwhile: what consumed that step's outputs must then be evaluated again to take it.
+   */
+  public record ReadySteps(List<Step> steps, boolean markingLowered) {
+    static final ReadySteps NONE = new ReadySteps(List.of(), false);
+  }
+
+  /** Same as {@link #createReadySteps}, telling also whether a marking was lowered. */
+  @Transactional(rollbackFor = Exception.class)
+  public ReadySteps readySteps(Step nextStepTemplateToExecute, Workflow workflowRun, String input)
+      throws ChainingException {
+    return readyStepsOf(nextStepTemplateToExecute, workflowRun, input);
+  }
+
+  private ReadySteps readyStepsOf(
+      Step nextStepTemplateToExecute, Workflow workflowRun, String input) throws ChainingException {
 
     // Re-load the step template within this transaction so lazy collections can be initialized.
     // The parameter may be a detached entity loaded outside any session (e.g. from a Quartz job).
@@ -436,18 +473,37 @@ public class StepService {
         conditionService.checkCondition(persistedTemplate, workflowRun, input);
 
     if (executionBatches == null || executionBatches.isEmpty()) {
-      return List.of();
+      return ReadySteps.NONE;
     }
+    boolean injectExecution =
+        StepActionClass.INJECT_EXECUTION.equals(persistedTemplate.getStepAction());
+    // Loaded once: nothing is committed for this template before the end of this call.
+    Set<String> committedTargetHashes =
+        injectExecution || executionBatches.stream().anyMatch(batch -> batch.hash() != null)
+            ? conditionService.getCommittedHashes(persistedTemplate, workflowRun)
+            : Set.of();
+    List<ConditionService.ExecutionBatch> executedBatches = new ArrayList<>();
 
     // Expand each condition batch into one batch per scope target so that each READY step handles
     // exactly one inject → one execution unit. The injector-vs-payload targeting policy (external
     // injectors also expand per manual IP target) is owned by expandTargetBatches, so StepService
     // stays agnostic here.
-    if (StepActionClass.INJECT_EXECUTION.equals(persistedTemplate.getStepAction())) {
+    if (injectExecution) {
+      // While markings are tracked, the combo-level dedup keeps the combinations already executed
+      // so their marking can be lowered. Set them aside before the expansion, as that dedup does
+      // otherwise: a target found since must not run an executed combination again.
+      executedBatches.addAll(
+          executionBatches.stream()
+              .filter(batch -> isCommitted(batch, committedTargetHashes))
+              .toList());
       executionBatches =
-          injectExecutionStep.expandTargetBatches(executionBatches, workflowRun, persistedTemplate);
-      if (executionBatches.isEmpty()) {
-        return List.of();
+          executionBatches.stream()
+              .filter(batch -> !isCommitted(batch, committedTargetHashes))
+              .toList();
+      if (!executionBatches.isEmpty()) {
+        executionBatches =
+            injectExecutionStep.expandTargetBatches(
+                executionBatches, workflowRun, persistedTemplate);
       }
 
       // Every INJECT_EXECUTION batch MUST carry a stable, non-null dedup hash so it is committed
@@ -465,23 +521,30 @@ public class StepService {
           executionBatches.stream()
               .map(batch -> ensureNonNullBatchHash(batch, persistedTemplate))
               .toList();
+    }
 
-      // Per-target deduplication: expanded batches carry a per-target hash (combo + target).
-      // The combo-level dedup in prepareInputsForStepExecution runs BEFORE expansion and only
-      // knows the combo hash, so it cannot skip individual targets already executed. Load the
-      // committed hashes once and drop batches whose target was already turned into a READY step,
-      // preventing the same inject from being re-executed on every scheduling cycle.
-      Set<String> committedTargetHashes =
-          conditionService.getCommittedHashes(persistedTemplate, workflowRun);
-      if (!committedTargetHashes.isEmpty()) {
-        executionBatches =
-            executionBatches.stream()
-                .filter(batch -> !committedTargetHashes.contains(batch.hash()))
-                .toList();
-        if (executionBatches.isEmpty()) {
-          return List.of();
-        }
-      }
+    // Per-target deduplication: expanded batches carry a per-target hash (combo + target).
+    // The combo-level dedup in prepareInputsForStepExecution runs BEFORE expansion and only
+    // knows the combo hash, so it cannot skip individual targets already executed. Drop the
+    // batches whose target was already turned into a READY step, preventing the same inject from
+    // being re-executed on every scheduling cycle. While markings
+    // are tracked, the combo-level dedup keeps the executed combinations too (their marking may
+    // have dropped since), so this runs for every action, before the rate limit counts them.
+    executedBatches.addAll(
+        executionBatches.stream()
+            .filter(batch -> isCommitted(batch, committedTargetHashes))
+            .toList());
+    executionBatches =
+        executionBatches.stream()
+            .filter(batch -> !isCommitted(batch, committedTargetHashes))
+            .toList();
+    MarkingReplacements markingReplacements =
+        injectExecution
+            ? markingReplacementsOfExecutedSteps(persistedTemplate, workflowRun, executedBatches)
+            : MarkingReplacements.NONE;
+    if (executionBatches.isEmpty()) {
+      return new ReadySteps(
+          List.of(), replaceMarkingOfExecutedSteps(workflowRun, markingReplacements));
     }
     List<ConditionService.ExecutionBatch> proceedingBatches = new ArrayList<>();
     Set<String> hashesToCommit = new HashSet<>();
@@ -517,8 +580,123 @@ public class StepService {
         stepReadys.add(createReadyStepFromBatch(actionStep, persistedTemplate, workflowRun, batch));
       }
     }
+    return new ReadySteps(
+        stepReadys, replaceMarkingOfExecutedSteps(workflowRun, markingReplacements));
+  }
 
-    return stepReadys;
+  private static boolean isCommitted(ConditionService.ExecutionBatch batch, Set<String> hashes) {
+    return batch.hash() != null && hashes.contains(batch.hash());
+  }
+
+  /**
+   * A combination already executed never runs again, but it can come back from a less restricted
+   * input provenance: a value a RED asset found first, then a GREEN one. The step created the first
+   * time then takes the new marking when it is strictly less restrictive than its own (RED is
+   * replaced by GREEN, never GREEN by RED), so a reader of the new provenance sees it and what
+   * follows. Nothing runs again.
+   *
+   * @param batches the batches dropped because their hash is already committed
+   * @return the new marking of each executed step to lower, by step id
+   */
+  private MarkingReplacements markingReplacementsOfExecutedSteps(
+      Step template, Workflow workflowRun, List<ConditionService.ExecutionBatch> batches) {
+    if (batches.isEmpty() || !previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)) {
+      return MarkingReplacements.NONE;
+    }
+    Map<String, List<String>> markingByHash = new HashMap<>();
+    batches.forEach(
+        batch -> markingByHash.put(batch.hash(), ChainingMarkings.fromJson(batch.inputString())));
+    List<Step> executed =
+        stepRepository.findMarkedByStepTemplateIdAndWorkflowIdAndHashes(
+            template.getId(), workflowRun.getId(), markingByHash.keySet().toArray(String[]::new));
+    Map<Step, List<String>> candidates = new HashMap<>();
+    for (Step step : executed) {
+      List<String> marking = markingByHash.get(getField(step.getData(), EXECUTION_HASH_KEY));
+      if (marking != null && !marking.equals(ChainingMarkings.fromJson(step.getData()))) {
+        candidates.put(step, marking);
+      }
+    }
+    if (candidates.isEmpty()) {
+      return MarkingReplacements.NONE;
+    }
+    List<String> ids =
+        ChainingMarkings.union(
+            candidates.entrySet().stream()
+                .flatMap(
+                    entry ->
+                        Stream.of(
+                            entry.getValue(), ChainingMarkings.fromJson(entry.getKey().getData())))
+                .toList());
+    Map<String, MarkingDefinition> definitions =
+        markingDefinitionService.findAllByIds(ids, workflowRun.getTenant().getId()).stream()
+            .collect(Collectors.toMap(MarkingDefinition::getId, definition -> definition));
+    Map<String, List<String>> replacements = new HashMap<>();
+    candidates.forEach(
+        (step, marking) -> {
+          if (ChainingMarkings.isStrictlyBelow(
+              definitions, marking, ChainingMarkings.fromJson(step.getData()))) {
+            replacements.put(step.getId(), marking);
+          }
+        });
+    return new MarkingReplacements(replacements, definitions);
+  }
+
+  /** The new marking of each executed step, by step id, and the definitions to compare them. */
+  private record MarkingReplacements(
+      Map<String, List<String>> byStepId, Map<String, MarkingDefinition> definitions) {
+    static final MarkingReplacements NONE = new MarkingReplacements(Map.of(), Map.of());
+  }
+
+  /**
+   * Gives each executed step its new marking, after the steps of this evaluation are created, each
+   * in its own transaction: a step that fails keeps its marking and is retried on the next
+   * evaluation, without undoing this one. The step is read under its row lock, as the update
+   * consumer reads it, so neither overwrites the other; the marking is checked again on that read,
+   * since another evaluation may have lowered it meanwhile.
+   *
+   * @return whether at least one step was lowered
+   */
+  private boolean replaceMarkingOfExecutedSteps(
+      Workflow workflowRun, MarkingReplacements replacements) {
+    if (replacements.byStepId().isEmpty()) {
+      return false;
+    }
+    TxCtx ctx = TxCtx.forTenant(workflowRun.getTenant().getId());
+    boolean lowered = false;
+    for (Map.Entry<String, List<String>> replacement : replacements.byStepId().entrySet()) {
+      try {
+        lowered |=
+            tenantScopedTransaction.executeNew(
+                ctx,
+                () -> lowerMarkingOf(replacement.getKey(), replacement.getValue(), replacements));
+      } catch (RuntimeException e) {
+        log.warn(
+            "[Chaining] Marking replacement of step {} failed, retried on the next evaluation",
+            replacement.getKey(),
+            e);
+      }
+    }
+    return lowered;
+  }
+
+  /** Lowers the marking of a step read under its row lock; false when it is no longer higher. */
+  private boolean lowerMarkingOf(
+      String stepId, List<String> marking, MarkingReplacements replacements) {
+    Optional<Step> step =
+        stepRepository
+            .findForUpdateById(stepId)
+            .filter(
+                locked ->
+                    ChainingMarkings.isStrictlyBelow(
+                        replacements.definitions(),
+                        marking,
+                        ChainingMarkings.fromJson(locked.getData())));
+    step.ifPresent(
+        locked -> {
+          injectExecutionStep.replaceMarking(locked, marking);
+          stepRepository.save(locked);
+        });
+    return step.isPresent();
   }
 
   /**
@@ -536,11 +714,28 @@ public class StepService {
     if (batch.hash() != null) {
       return batch;
     }
-    String input = batch.inputString() != null ? batch.inputString() : "";
-    String fallbackHash =
-        "direct:" + template.getId() + ":" + Integer.toHexString(input.hashCode());
     return new ConditionService.ExecutionBatch(
-        batch.inputString(), batch.usedMappers(), fallbackHash);
+        batch.inputString(),
+        batch.usedMappers(),
+        fallbackHash(template.getId(), batch.inputString()));
+  }
+
+  /**
+   * The fallback hash of a step template and its input, without the marking the input carries: an
+   * action never runs again because the same input is found under another marking. An unmarked
+   * input is hashed as is, so the hashes already committed stay valid. An empty object is hashed as
+   * a missing input: a marking added to no input makes it one ({@link ChainingMarkings#addToJson}),
+   * and a step losing its last marking must not run again.
+   */
+  static String fallbackHash(String templateId, String inputString) {
+    String input = inputString != null ? inputString : "";
+    if (!ChainingMarkings.fromJson(input).isEmpty()) {
+      input = ChainingMarkings.replaceInJson(input, List.of());
+    }
+    if ("{}".equals(input)) {
+      input = "";
+    }
+    return "direct:" + templateId + ":" + Integer.toHexString(input.hashCode());
   }
 
   /**
@@ -568,10 +763,23 @@ public class StepService {
                     new ChainingException(
                         "Error creating step (READY) from step (TEMPLATE). Step ID: "
                             + template.getId()));
+    if (batch.hash() != null) {
+      stepReady.setData(withExecutionHash(stepReady.getData(), batch.hash()));
+    }
     stepReady = saveStep(stepReady);
 
     linkBatchConditions(batch, stepReady);
     return stepReady;
+  }
+
+  /** The step data with the hash of its batch, so a later provenance can find the step again. */
+  private static String withExecutionHash(String data, String hash) {
+    JsonObject object =
+        data == null || data.isBlank()
+            ? new JsonObject()
+            : JsonParser.parseString(data).getAsJsonObject();
+    object.addProperty(EXECUTION_HASH_KEY, hash);
+    return object.toString();
   }
 
   /**
@@ -590,24 +798,84 @@ public class StepService {
   }
 
   /**
-   * Pushes already-created READY steps to the queue.
+   * Pushes READY steps to the queue once the current transaction is committed, so the consumer
+   * finds them.
    *
    * @param stepReadys steps to queue
    * @param workflowRun workflow run owning these steps
+   * @throws IllegalStateException outside a transaction
    */
-  public void enqueueReadySteps(List<Step> stepReadys, Workflow workflowRun)
-      throws ChainingException {
-    for (Step stepReady : stepReadys) {
-      try {
-        queueChainingService.readyStep(stepReady, workflowRun);
-      } catch (IOException e) {
-        stepReady.setStatus(StepStatus.END);
-        saveStep(stepReady);
-        throw new ChainingException(
-            "Failed to push step (READY) into ready queue. Step moved to (END) state. Step ID: "
-                + stepReady.getId(),
-            e);
+  public void enqueueReadySteps(List<Step> stepReadys, Workflow workflowRun) {
+    List<StepEvent> events =
+        stepReadys.stream()
+            .map(stepReady -> queueChainingService.newReadyEvent(stepReady, workflowRun))
+            .toList();
+    TransactionSynchronizationManager.registerSynchronization(
+        new TransactionSynchronization() {
+          @Override
+          public void afterCommit() {
+            publishOrEndSteps(events, workflowRun);
+          }
+        });
+  }
+
+  /** Publishes the ready events, then has the run evaluated once if the queue refused any. */
+  private void publishOrEndSteps(List<StepEvent> events, Workflow workflowRun) {
+    List<String> endedStepIds = new ArrayList<>();
+    String tenantId = null;
+    for (StepEvent event : events) {
+      if (publishOrEndStep(event)) {
+        endedStepIds.add(event.getStepId());
+        tenantId = event.getTenantId();
       }
+    }
+    if (!endedStepIds.isEmpty()) {
+      eventPublisher.publishEvent(new ReadyStepEndedEvent(workflowRun, tenantId, endedStepIds));
+    }
+  }
+
+  /** Publishes a ready event; returns true when the queue refused it and its step was ended. */
+  private boolean publishOrEndStep(StepEvent event) {
+    try {
+      queueChainingService.publishReadyEvent(event);
+      return false;
+    } catch (IOException | RuntimeException e) {
+      log.error(
+          "[Chaining] Failed to push step (READY) {} into ready queue. Step moved to (END).",
+          event.getStepId(),
+          e);
+      return endUnpublishedStep(event);
+    }
+  }
+
+  /** Moves a READY step to END in a transaction of its own; returns true when it was ended. */
+  private boolean endUnpublishedStep(StepEvent event) {
+    if (event.getTenantId() == null) {
+      log.error(
+          "[Chaining] No tenant for step {}: it stays READY until the workflow timeout.",
+          event.getStepId());
+      return false;
+    }
+    try {
+      return tenantTx.executeNew(
+          TxCtx.forTenant(event.getTenantId()),
+          () ->
+              stepRepository
+                  .findForUpdateById(event.getStepId())
+                  .filter(step -> step.getStatus() == StepStatus.READY)
+                  .map(
+                      step -> {
+                        step.setStatus(StepStatus.END);
+                        stepRepository.save(step);
+                        return true;
+                      })
+                  .orElse(false));
+    } catch (RuntimeException e) {
+      log.error(
+          "[Chaining] Could not end step {} after its event was refused, it stays READY.",
+          event.getStepId(),
+          e);
+      return false;
     }
   }
 
@@ -782,7 +1050,9 @@ public class StepService {
           "inject_trigger_now_date",
           "inject_expectations_drift_dismissed",
           "inject_depends_on",
-          "_chaining_target");
+          "_chaining_target",
+          EXECUTION_HASH_KEY,
+          ChainingMarkings.KEY);
 
   /**
    * Rewrites the owning object of a {@code step_data} blob and strips its execution artefacts.
@@ -1418,6 +1688,16 @@ public class StepService {
   public Step findById(String stepId) {
     return stepRepository
         .findById(stepId)
+        .orElseThrow(() -> new ElementNotFoundException("Step not found. Step ID: " + stepId));
+  }
+
+  /**
+   * The step read under its row lock, held until the caller's transaction ends: a concurrent
+   * marking replacement of the same step waits for it, or is seen by it once committed.
+   */
+  public Step findForUpdateById(String stepId) {
+    return stepRepository
+        .findForUpdateById(stepId)
         .orElseThrow(() -> new ElementNotFoundException("Step not found. Step ID: " + stepId));
   }
 

@@ -13,8 +13,8 @@ export const fetchUserSessions = (userId: string) => {
   return simpleCall(`${SESSION_URI}/user/${userId}`);
 };
 
-export const killSession = (sessionId: string) => {
-  return simpleDelCall(`${SESSION_URI}/${sessionId}`, {}, true, true);
+export const killSession = (sessionReference: string) => {
+  return simpleDelCall(`${SESSION_URI}/${sessionReference}`, {}, true, true);
 };
 
 export const killUserSessions = (userId: string) => {
@@ -27,8 +27,8 @@ export const fetchPlatformSessions = () => {
   return simpleCall(PLATFORM_SESSION_URI);
 };
 
-export const killPlatformSession = (sessionId: string) => {
-  return simpleDelCall(`${PLATFORM_SESSION_URI}/${sessionId}`, {}, true, true);
+export const killPlatformSession = (sessionReference: string) => {
+  return simpleDelCall(`${PLATFORM_SESSION_URI}/${sessionReference}`, {}, true, true);
 };
 
 export const killPlatformUserSessions = (userId: string) => {

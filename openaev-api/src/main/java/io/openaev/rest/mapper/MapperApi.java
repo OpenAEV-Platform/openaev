@@ -7,6 +7,8 @@ import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
 import com.fasterxml.jackson.core.type.TypeReference;
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.LogExecutionTime;
+import io.openaev.api.asset.endpoint.EndpointImportReportMapper;
+import io.openaev.api.asset.endpoint.dto.EndpointImportReport;
 import io.openaev.config.RequireTenantSelector;
 import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TxCtx;
@@ -27,6 +29,8 @@ import io.openaev.rest.scenario.response.ImportPostSummary;
 import io.openaev.rest.scenario.response.ImportTestSummary;
 import io.openaev.service.InjectImportService;
 import io.openaev.service.MapperService;
+import io.openaev.service.UserService;
+import io.openaev.service.endpoint_import.EndpointCsvImportService;
 import io.openaev.utils.CsvType;
 import io.openaev.utils.constants.Constants;
 import io.openaev.utils.pagination.SearchPaginationInput;
@@ -64,6 +68,8 @@ public class MapperApi extends RestBehavior {
   private final MapperService mapperService;
   private final InjectImportService injectImportService;
   private final TenantWriteScopeResolver writeScopeResolver;
+  private final EndpointCsvImportService endpointCsvImportService;
+  private final UserService userService;
 
   @PostMapping("/search")
   @Transactional
@@ -141,7 +147,7 @@ public class MapperApi extends RestBehavior {
       @RequestParam CsvType csvType,
       @RequestBody @Valid final SearchPaginationInput input,
       HttpServletResponse response) {
-    mapperService.exportMappersCsv(csvType, input, response);
+    mapperService.exportMappersCsv(csvType, input, ctx, response);
   }
 
   @PostMapping("/import")
@@ -245,14 +251,20 @@ public class MapperApi extends RestBehavior {
 
   // -- IMPORT --
   @Operation(
-      description = "Import all datas from a specific target (endpoint,...) through a csv file")
+      description =
+          "Import all datas from a specific target (endpoint,...) through a csv file. With the"
+              + " marking feature on, endpoints are imported with their markings and the import"
+              + " report is returned; otherwise the response is empty.")
   @AccessControl(actionPerformed = Action.WRITE, resourceType = ResourceType.MAPPER)
   @PostMapping("/import/csv")
   @LogExecutionTime
   @Transactional(rollbackFor = Exception.class)
-  public void importEndpoints(
-      TxCtx ctx, @RequestParam CsvType csvType, @RequestPart("file") @NotNull MultipartFile file)
-      throws Exception {
-    mapperService.importMappersCsv(ctx, file, csvType);
+  public EndpointImportReport importEndpoints(
+      TxCtx ctx, @RequestParam CsvType csvType, @RequestPart("file") @NotNull MultipartFile file) {
+    String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
+    return endpointCsvImportService
+        .importCsv(ctx, csvType, tenantId, userService.currentUser(), file)
+        .map(EndpointImportReportMapper::toReport)
+        .orElse(null);
   }
 }

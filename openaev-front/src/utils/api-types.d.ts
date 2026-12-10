@@ -4658,6 +4658,11 @@ export interface Endpoint {
   listened?: boolean;
 }
 
+export interface EndpointImportReport {
+  endpoint_import_created_markings: MarkingDefinitionOutput[];
+  endpoint_import_report: ImportReport;
+}
+
 export interface EndpointInput {
   asset_category?:
     | "HOST"
@@ -11615,7 +11620,6 @@ export interface PlatformSettings {
     | "MARKING"
     | "RATE_LIMITING"
     | "BULK_SNAPSHOT_EXPORT"
-    | "XTM_HUB_NEWS_FEED"
     | "LOGGING_EXPECTATION"
     | "CATALOG"
     | "XTM_COUNTERPARTS"
@@ -12030,7 +12034,6 @@ export interface PublicPlatformSettings {
     | "MARKING"
     | "RATE_LIMITING"
     | "BULK_SNAPSHOT_EXPORT"
-    | "XTM_HUB_NEWS_FEED"
     | "LOGGING_EXPECTATION"
     | "CATALOG"
     | "XTM_COUNTERPARTS"
@@ -13570,13 +13573,13 @@ export interface SessionOutput {
    * @format date-time
    */
   session_expires_at?: string;
-  /** Identifier of the session */
-  session_id?: string;
   /**
    * Last time the session was used
    * @format date-time
    */
   session_last_access_at?: string;
+  /** Reference of the session, accepted by the kill routes */
+  session_reference?: string;
   /** Identifier of the user owning the session */
   session_user_id?: string;
   /** Display name of the user owning the session, or their email */

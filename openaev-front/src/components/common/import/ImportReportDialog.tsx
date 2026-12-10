@@ -1,7 +1,7 @@
 import { Button, Chip } from '@filigran/design-system';
 // fds:keep-mui Dialog and Alert have no library equivalent yet
 import { Alert, Dialog, DialogActions, DialogContent, DialogTitle, useTheme } from '@mui/material';
-import { type FunctionComponent } from 'react';
+import { type FunctionComponent, type ReactNode } from 'react';
 import { CSVLink } from 'react-csv';
 
 import { type ImportReport, type ImportReportRow } from '../../../utils/api-types';
@@ -38,6 +38,8 @@ interface Props {
   // `import_row_params`. Without it, only the reason chip shows.
   rowMessage?: (row: ImportReportRow) => string | null;
   downloadFileName: string;
+  // What the import did beside the rows, shown under the counts (e.g. the markings it created).
+  summary?: ReactNode;
 }
 
 const ImportReportDialog: FunctionComponent<Props> = ({
@@ -51,6 +53,7 @@ const ImportReportDialog: FunctionComponent<Props> = ({
   reasonSeverities = {},
   rowMessage,
   downloadFileName,
+  summary,
 }) => {
   const { t } = useFormatter();
   const theme = useTheme();
@@ -115,6 +118,7 @@ const ImportReportDialog: FunctionComponent<Props> = ({
                   <Chip label={`${report.import_ignored} ${t('ignored (already identical)')}`} severity="neutral" />
                 )}
               </div>
+              {summary}
               {skippedRows.length > 0 && (
                 <Alert severity="warning">
                   {t('The rows below were not imported and nothing existing was overwritten. Fix them in your file and import it again.')}

@@ -50,12 +50,13 @@ vi.mock('../../../../../admin/components/settings/roles/RoleScopeContext', () =>
 
 vi.mock('../../../../../components/common/queryable/useQueryableWithLocalStorage', () => ({ useQueryable: () => queryable }));
 
-vi.mock('../../../../../components/common/queryable/pagination/PaginationComponentV2', () => ({
-  default: ({ setContent }: { setContent: (roles: RoleOutput[]) => void }) => {
+vi.mock('../../../../../components/common/queryable/pagination/PaginationComponentV2', () => {
+  const PaginationComponentV2 = ({ setContent }: { setContent: (roles: RoleOutput[]) => void }) => {
     useEffect(() => setContent(ROLES), [setContent]);
     return null;
-  },
-}));
+  };
+  return { default: PaginationComponentV2 };
+});
 
 vi.mock('@filigran/design-system', () => ({
   Tooltip: ({ children }: { children: ReactNode }) => <>{children}</>,

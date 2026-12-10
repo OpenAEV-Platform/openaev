@@ -121,6 +121,14 @@ public class Finding implements TenantBase {
   @JsonProperty("finding_last_seen")
   private Instant lastSeen;
 
+  /** Active as soon as one occurrence is; passive when only third-party lookups reported it. */
+  @Queryable(filterable = true, sortable = true, label = "observation")
+  @Enumerated(EnumType.STRING)
+  @Column(name = "finding_observation", nullable = false)
+  @JsonProperty("finding_observation")
+  @NotNull
+  private FindingObservation observation = FindingObservation.ACTIVE;
+
   // -- LIFECYCLE --
 
   /** Whether the finding is still reproduced: moved by detections and re-tests. */

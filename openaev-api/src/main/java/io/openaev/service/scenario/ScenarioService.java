@@ -814,10 +814,13 @@ public class ScenarioService {
 
   // -- DELETE --
 
-  /** Validates that the scenario exists inside the request's tenant scope. Throws if not. */
+  /**
+   * Validates that the scenario exists inside the request's tenant scope, without loading it. An
+   * empty scope refuses without a query. Throws if not found there.
+   */
   public void existsInScope(@NotNull final TxCtx ctx, @NotBlank final String scenarioId) {
-    if (!this.scenarioRepository.existsByIdAndTenantIdIn(
-        scenarioId, TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx))) {
+    Set<String> scope = TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
+    if (scope.isEmpty() || !this.scenarioRepository.existsByIdAndTenantIdIn(scenarioId, scope)) {
       throw new ElementNotFoundException("Scenario not found");
     }
   }
@@ -1022,7 +1025,7 @@ public class ScenarioService {
       objectMapper.addMixIn(LessonsQuestion.class, Mixins.LessonsQuestion.class);
     }
     // Add Variables
-    List<Variable> variables = this.variableService.variablesFromScenario(scenarioId);
+    List<Variable> variables = this.variableService.variablesOfScenario(scenario);
     scenarioFileExport.setVariables(variables);
     if (isWithVariableValues) {
       objectMapper.addMixIn(Variable.class, VariableWithValueMixin.class);
@@ -1640,7 +1643,7 @@ public class ScenarioService {
   }
 
   private void getListOfVariables(Scenario scenario, Scenario scenarioOrigin) {
-    List<Variable> variables = variableService.variablesFromScenario(scenarioOrigin.getId());
+    List<Variable> variables = variableService.variablesOfScenario(scenarioOrigin);
     List<Variable> variableList =
         variables.stream()
             .map(
