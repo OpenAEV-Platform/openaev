@@ -318,6 +318,7 @@ class DashboardApiTest extends IntegrationTest {
       // simulation are searchable, or the read can run on an index still empty (total 0).
       String response =
           Awaitility.await()
+              .pollInSameThread()
               .atMost(30, TimeUnit.SECONDS)
               .until(
                   () ->
