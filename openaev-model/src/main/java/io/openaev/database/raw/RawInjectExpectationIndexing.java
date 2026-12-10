@@ -78,6 +78,24 @@ public interface RawInjectExpectationIndexing extends RawTenant {
   Boolean getInject_expectation_group();
 
   /**
+   * Returns whether this row was closed with no proof that a test completed on its target (see
+   * {@code BaseInjectExpectation#isUntested()}), as opposed to one still genuinely pending.
+   *
+   * @return {@code true} when the row has no score and carries an "Untested" result line
+   */
+  Boolean getInject_expectation_untested();
+
+  /**
+   * Returns the worst direct VULNERABLE verdict carried by this row's own results, ignoring
+   * expiration-manager and "Expired" entries (see {@code
+   * InjectExpectationUtils#reconcileWithDirectVulnerableVerdict}).
+   *
+   * @return the direct verdict score, or {@code null} when this is not a VULNERABILITY expectation
+   *     or it carries no such verdict
+   */
+  Double getInject_expectation_direct_vulnerable_score();
+
+  /**
    * Returns the creation timestamp of the expectation.
    *
    * @return the creation timestamp

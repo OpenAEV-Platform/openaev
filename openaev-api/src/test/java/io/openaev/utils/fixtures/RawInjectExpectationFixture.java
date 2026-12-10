@@ -31,7 +31,9 @@ public class RawInjectExpectationFixture {
       Set<String> securityPlatformIds,
       Set<String> domainIds,
       Instant trackingSentDate,
-      String tenantId)
+      String tenantId,
+      Boolean expectationUntested,
+      Double directVulnerableScore)
       implements RawInjectExpectationIndexing {
 
     @Override
@@ -77,6 +79,16 @@ public class RawInjectExpectationFixture {
     @Override
     public Boolean getInject_expectation_group() {
       return expectationGroup;
+    }
+
+    @Override
+    public Boolean getInject_expectation_untested() {
+      return expectationUntested;
+    }
+
+    @Override
+    public Double getInject_expectation_direct_vulnerable_score() {
+      return directVulnerableScore;
     }
 
     @Override
@@ -181,6 +193,77 @@ public class RawInjectExpectationFixture {
         null,
         null,
         null,
+        null,
+        false,
         null);
+  }
+
+  /** A child closed with no proof that a test completed on its target (see isUntested()). */
+  public static RawInjectExpectationIndexing createUntestedChildExpectation(
+      String expectationType) {
+    return new TestableRawInjectExpectation(
+        null,
+        null,
+        null,
+        null,
+        expectationType,
+        null,
+        null,
+        null,
+        null,
+        false,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        true,
+        null);
+  }
+
+  /**
+   * A group row carrying a direct legacy VULNERABLE verdict (see
+   * reconcileWithDirectVulnerableVerdict).
+   */
+  public static RawInjectExpectationIndexing createGroupExpectationWithDirectVulnerableScore(
+      Double expectedScore, Double directVulnerableScore) {
+    return new TestableRawInjectExpectation(
+        null,
+        null,
+        null,
+        null,
+        "VULNERABILITY",
+        null,
+        null,
+        expectedScore,
+        null,
+        true,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        false,
+        directVulnerableScore);
   }
 }
