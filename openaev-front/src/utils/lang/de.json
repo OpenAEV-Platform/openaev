@@ -5309,5 +5309,7 @@
   "ZIP must contain a json file": "Die ZIP-Datei muss eine JSON-Datei enthalten",
   "Zoom in": "Vergrößern",
   "Zoom out": "Verkleinern",
-  "Zoom to this node": "Auf diesen Knoten zoomen"
+  "Zoom to this node": "Auf diesen Knoten zoomen",
+  "Do you want to delete this finding? Its occurrences are deleted with it; the injects, simulations and assets it was found on are kept.": "Möchten Sie diesen Befund löschen? Seine Vorkommen werden mit ihm gelöscht; die Injects, Simulationen und Assets, auf denen er gefunden wurde, bleiben erhalten.",
+  "Do you want to delete these {count} findings? Their occurrences are deleted with them; the injects, simulations and assets they were found on are kept.": "Möchten Sie diese {count} Befunde löschen? Ihre Vorkommen werden mit ihnen gelöscht; die Injects, Simulationen und Assets, auf denen sie gefunden wurden, bleiben erhalten."
 }

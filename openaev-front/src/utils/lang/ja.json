@@ -5309,5 +5309,7 @@
   "ZIP must contain a json file": "ZIPファイルにはjsonファイルが含まれている必要があります",
   "Zoom in": "ズームイン",
   "Zoom out": "ズームアウト",
-  "Zoom to this node": "このノードにズーム"
+  "Zoom to this node": "このノードにズーム",
+  "Do you want to delete this finding? Its occurrences are deleted with it; the injects, simulations and assets it was found on are kept.": "この検出結果を削除しますか？その発生も一緒に削除されます。検出元のインジェクト、シミュレーション、アセットは保持されます。",
+  "Do you want to delete these {count} findings? Their occurrences are deleted with them; the injects, simulations and assets they were found on are kept.": "これら {count} 件の検出結果を削除しますか？その発生も一緒に削除されます。検出元のインジェクト、シミュレーション、アセットは保持されます。"
 }

@@ -5309,5 +5309,7 @@
   "ZIP must contain a json file": "ZIP 文件必须包含一个 JSON 文件",
   "Zoom in": "放大",
   "Zoom out": "缩小",
-  "Zoom to this node": "缩放到此节点"
+  "Zoom to this node": "缩放到此节点",
+  "Do you want to delete this finding? Its occurrences are deleted with it; the injects, simulations and assets it was found on are kept.": "是否删除此发现？其出现记录将一并删除；发现它的注入、模拟和资产将保留。",
+  "Do you want to delete these {count} findings? Their occurrences are deleted with them; the injects, simulations and assets they were found on are kept.": "是否删除这 {count} 个发现？其出现记录将一并删除；发现它们的注入、模拟和资产将保留。"
 }

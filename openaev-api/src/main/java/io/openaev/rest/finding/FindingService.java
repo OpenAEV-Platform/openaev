@@ -9,6 +9,7 @@ import static org.springframework.util.StringUtils.hasText;
 import com.fasterxml.jackson.databind.JsonNode;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
+import io.openaev.database.repository.FindingOccurrenceRepository;
 import io.openaev.database.repository.FindingRepository;
 import io.openaev.database.repository.FindingRepository.FindingCountRow;
 import io.openaev.database.specification.FindingSpecification;
@@ -75,6 +76,7 @@ public class FindingService {
       Map.of("finding_assets", "finding_asset", "finding_users", "finding_user");
 
   private final FindingRepository findingRepository;
+  private final FindingOccurrenceRepository findingOccurrenceRepository;
   private final FindingRecordingService findingRecordingService;
   private final FindingAssetGroupFilterResolver assetGroupFilterResolver;
   private final FindingTeamFilterResolver teamFilterResolver;
@@ -95,6 +97,40 @@ public class FindingService {
     return this.findingRepository
         .findByIdAndTenantIdIn(id, TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx))
         .orElseThrow(() -> new EntityNotFoundException("Finding not found with id: " + id));
+  }
+
+  /**
+   * Deletes the findings of the request's tenant scope among {@code ids}, with their occurrences,
+   * and returns the ids deleted. An id outside the scope, or unknown, is skipped. The injects,
+   * simulations, scenarios and assets the findings were linked to are never deleted: an occurrence
+   * only references its inject, and the location of a finding is shared by the other findings of
+   * that asset or user. Each deleted finding leaves the search index through the delete event of
+   * the entity listener, in the same transaction.
+   */
+  public List<String> deleteFindings(
+      @NotNull final TxCtx ctx, @NotNull final Collection<String> ids) {
+    if (ids.isEmpty()) {
+      return List.of();
+    }
+    List<Finding> findings =
+        this.findingRepository.findAllByIdInAndTenantIdIn(
+            new HashSet<>(ids), TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx));
+    if (findings.isEmpty()) {
+      return List.of();
+    }
+    List<String> deletedIds = findings.stream().map(Finding::getId).toList();
+    this.findingOccurrenceRepository.deleteByFindingIdIn(deletedIds);
+    // The occurrence delete cleared the persistence context: load the findings again to remove them
+    // through the entity listener, which takes them out of the search index.
+    this.findingRepository.deleteAll(this.findingRepository.findAllById(deletedIds));
+    return deletedIds;
+  }
+
+  /** Deletes one finding of the request's tenant scope. Throws if not found there. */
+  public void deleteFinding(@NotNull final TxCtx ctx, @NotNull final String id) {
+    if (deleteFindings(ctx, List.of(id)).isEmpty()) {
+      throw new EntityNotFoundException("Finding not found with id: " + id);
+    }
   }
 
   /**

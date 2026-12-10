@@ -18,6 +18,7 @@ import type { FindingOutput } from '../../../utils/api-types';
 import ExploreInGraphButton from '../graph/ExploreInGraphButton';
 import ContractOutputElementType from './ContractOutputElementType';
 import FindingOccurrences from './FindingOccurrences';
+import FindingPopover from './FindingPopover';
 import FindingVulnerabilityPanel from './FindingVulnerabilityPanel';
 
 const FindingOverview = () => {
@@ -74,6 +75,7 @@ const FindingOverview = () => {
             {/* The single XTM One emblem first (its own XTM_COUNTERPARTS flag), then the graph. */}
             {isCVE && <XtmCounterpartsEmblem kind="vulnerabilities" objectKey={finding.finding_value} />}
             <ExploreInGraphButton type="FINDING" entityId={findingId} />
+            <FindingPopover findingId={findingId} />
           </>
         )}
         chips={cvssScore != null
