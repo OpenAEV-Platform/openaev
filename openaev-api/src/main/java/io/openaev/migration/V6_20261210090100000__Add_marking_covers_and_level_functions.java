@@ -38,7 +38,7 @@ import org.springframework.stereotype.Component;
  * after the last one.
  */
 @Component
-public class V6_20261207090000000__Add_marking_covers_and_level_functions
+public class V6_20261210090100000__Add_marking_covers_and_level_functions
     extends BaseJavaMigration {
 
   @Override

@@ -34,7 +34,7 @@ import org.springframework.stereotype.Component;
  * <p>No index: nothing searches by marking, and a GIN index would cost every state insert.
  */
 @Component
-public class V6_20261207085000000__Add_markings_to_attack_path_and_workflow_state_entries
+public class V6_20261210090000000__Add_markings_to_attack_path_and_workflow_state_entries
     extends BaseJavaMigration {
 
   @Override

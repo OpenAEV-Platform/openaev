@@ -18,7 +18,7 @@ import org.springframework.stereotype.Component;
  * to {@code is_marking_level_set_allowed}.
  */
 @Component
-public class V6_20261209090000000__Add_marking_allowed_and_denied_level_functions
+public class V6_20261210090200000__Add_marking_allowed_and_denied_level_functions
     extends BaseJavaMigration {
 
   @Override
