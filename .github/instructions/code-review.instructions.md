@@ -73,7 +73,7 @@ writer of what the refactoring removes.
 
 > Agent: `docs-reviewer`
 
-Key checks: a change to a mechanism documented in `docs/` (tenant isolation, attack path, injector and collector contracts, translations, REST API conventions, bulk snapshot export: see `docs/README.md`) updates the matching page in the same PR or links a follow-up doc issue. The user documentation is generated at https://filigran.io/docs/ from the code: never ask for a user page in `docs/`. Endpoints are documented by Swagger only.
+Key checks: a change to a mechanism documented in `docs/` (tenant isolation, attack path, injector and collector contracts, translations, REST API, bulk snapshot export: see `docs/README.md`) updates the matching page in the same PR or links a follow-up doc issue. The user documentation is generated at https://filigran.io/docs/ from the code: never ask for a user page in `docs/`. A new endpoint is documented by Swagger only; a change to an endpoint with its own section in `docs/rest-api.md` updates that section.
 
 ## Review Style
 

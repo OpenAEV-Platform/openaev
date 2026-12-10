@@ -51,7 +51,7 @@ Heuristic: use judgment for edge cases, and read the page to confirm it covers w
 | `openaev-front/src/utils/lang/`, the translation scripts of `openaev-front/scripts/` and their `yarn` commands in `openaev-front/package.json`, backend error messages shown through `t()` | `docs/translations.md` |
 | Cross-cutting REST behavior: authentication, search and pagination input, tenant context, rate limiting, error format | `docs/rest-api.md` |
 | `io/openaev/api/snapshot/**`, the snapshot observation model | `docs/bulk-snapshot.md` |
-| An endpoint with its own section in `docs/rest-api.md`: exploration graph, asset links, asset bulk update, asset freshness, reachability assertions, finding re-test, marking definitions in OpenCTI format, XTM Hub public key | `docs/rest-api.md` (that section) |
+| An endpoint with its own section in `docs/rest-api.md`: dashboard widget analytics, exploration graph, asset links, asset bulk update, asset freshness, reachability assertions, finding re-test, marking definitions in OpenCTI format, XTM Hub public key | `docs/rest-api.md` (that section) |
 | `rest/settings/PreviewFeature.java`: a constant that a page names is removed or renamed | the page that names it (`grep -n "<CONSTANT>" docs/*.md`) |
 
 A change outside this table needs no update in `docs/`. A new endpoint is documented by Swagger only.

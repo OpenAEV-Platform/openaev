@@ -36,11 +36,11 @@ If there are zero code files changed: output `PASS` and stop.
 Match each code file against the **Code-to-Doc Mapping** table in `.github/agents/docs-reviewer.agent.md`.
 
 ```bash
-gh pr diff --name-only | grep -iE "attack[-_]?path([^e]|$)|/api/snapshot/|snapshotobservation|utils/lang/|i18n|front/scripts/"
+gh pr diff --name-only | grep -iE "attack[-_]?path|/api/snapshot/|snapshotobservation|utils/lang/|i18n|front/scripts/|front/package\.json"
 gh pr diff --name-only | grep -E "TxCtx|TenantStatementInspector|archunit_store|[Tt]enant"
 gh pr diff --name-only | grep -E "[Ii]njector|[Cc]ollector|[Ee]xpectation|InjectApi|ratelimit|PreviewFeature"
 # Endpoints with their own section in docs/rest-api.md
-gh pr diff --name-only | grep -E "GraphExplorationApi|AssetLinkApi|Asset.*Api|TenantSettingsApi|ScenarioApi|FindingApi|[Mm]arking|[Xx]tm[Hh]ub"
+gh pr diff --name-only | grep -E "/api/graph/|AssetLink|AssetBulk|EndpointApi|AssetFreshness|[Rr]eachability|FindingRetest|TenantSettingsApi|ScenarioApi|FindingApi|MarkingDefinition(Exporter|Importer)|[Xx]tm[Hh]ub|rest/dashboard/"
 ```
 
 Then, for each page that may be concerned, search the page for the names the PR changes (classes, methods, routes,
