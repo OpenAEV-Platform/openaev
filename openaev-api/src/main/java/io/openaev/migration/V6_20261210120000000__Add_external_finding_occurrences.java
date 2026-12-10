@@ -9,9 +9,9 @@ import org.springframework.stereotype.Component;
 /**
  * External findings: an occurrence an external source pushed (XTM One distributing a scanner's
  * finding) carries its source, the source's own key, the pushing platform, the run-as author and
- * its withdrawal time; the finding carries the platform that created it. An ingest is idempotent
- * on the source and its key, per finding. Existing rows are inject detections, so the new columns
- * stay null. NOWAIT lock, as the platform writes findings meanwhile.
+ * its withdrawal time; the finding carries the platform that created it. An ingest is idempotent on
+ * the source and its key, per finding. Existing rows are inject detections, so the new columns stay
+ * null. NOWAIT lock, as the platform writes findings meanwhile.
  */
 @Component
 public class V6_20261210120000000__Add_external_finding_occurrences extends BaseJavaMigration {
