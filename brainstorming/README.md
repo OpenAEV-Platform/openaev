@@ -27,3 +27,4 @@ durable content promoted to `docs/docs/development/`.
 | Folder | Feature | Decision |
 | --- | --- | --- |
 | [`marking/`](./marking/) | Marking-based access control (STIX TLP/PAP) for assets | [ADR-009](../adr/ADR-009-marking-based-access-control.md) — Proposed |
+| [`payload-approval/`](./payload-approval/) | Approval of payload versions before they run | — (builds on ADR-019, ADR-020, ADR-021) |
