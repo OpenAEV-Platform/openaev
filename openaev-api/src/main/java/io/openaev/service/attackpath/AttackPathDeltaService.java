@@ -16,6 +16,9 @@ import io.openaev.service.attackpath.dto.AttackPathDeltaDTO;
 import io.openaev.service.attackpath.dto.AttackPathEdges;
 import io.openaev.service.attackpath.dto.AttackPathNodeDTO;
 import io.openaev.service.attackpath.ingestion.AttackPathVersionService;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.FlushModeType;
+import jakarta.persistence.PersistenceContext;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -26,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -69,6 +73,8 @@ public class AttackPathDeltaService {
   private final AttackPathExecutionRepository executionRepository;
   private final AttackPathFindingRepository findingRepository;
   private final AttackPathVersionService versionService;
+
+  @PersistenceContext private EntityManager entityManager;
 
   /**
    * The counters of one (simulation, version) tick, computed once however many clients poll for it.
@@ -198,18 +204,33 @@ public class AttackPathDeltaService {
    * projection, so N viewers of a running simulation would otherwise pay N aggregations for every
    * write. Shipped whole, never as increments (FR1).
    *
-   * <p>The tenant scope belongs in the key, not only the simulation and version: the counts are
-   * inspector-filtered per scope, so keying on the simulation alone would serve one scope's counts
-   * to another.
+   * <p>The tenant scope and the marking clearance belong in the key, not only the simulation and
+   * version: the counts are inspector-filtered per scope and per clearance, so keying on the
+   * simulation alone would serve one reader's counts to another.
    */
   private AttackPathCounters counters(
       String simulationId, long version, Collection<String> tenantIds) {
     return countersCache.get(
-        simulationId + ' ' + version + ' ' + String.join(",", tenantIds),
+        simulationId + ' ' + version + ' ' + String.join(",", tenantIds) + ' ' + clearance(),
         key ->
             graphService.collapsedCounters(
                 executionRepository.countEndpoints(simulationId),
                 findingRepository.findTypeCounts(simulationId)));
+  }
+
+  /**
+   * The marking clearance of the current transaction ({@code app.current_markings}, set by {@code
+   * TenantScopedTransaction} from the caller's groups), sorted: the counters were read through the
+   * marking inspector under exactly this clearance. Empty when no clearance is set.
+   */
+  private String clearance() {
+    Object value =
+        entityManager
+            .createNativeQuery("SELECT COALESCE(current_setting('app.current_markings', true), '')")
+            .setFlushMode(FlushModeType.COMMIT)
+            .getSingleResult();
+    String guc = value == null ? "" : value.toString();
+    return guc.isBlank() ? "" : String.join(",", new TreeSet<>(List.of(guc.split(","))));
   }
 
   /**

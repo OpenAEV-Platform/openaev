@@ -23,6 +23,7 @@ import io.openaev.service.EndpointService;
 import io.openaev.service.InjectExpectationTraceService;
 import io.openaev.service.attackpath.AttackPathIds;
 import io.openaev.service.attackpath.dto.AttackPathAlertDTO;
+import io.openaev.service.chaining.ChainingMarkings;
 import jakarta.annotation.Nullable;
 import jakarta.validation.constraints.NotBlank;
 import java.time.Instant;
@@ -60,6 +61,7 @@ public class AttackPathExecutionIngestionService {
   private final SecurityPlatformRepository securityPlatformRepository;
   private final TenantScopedTransaction tenantTx;
   private final AttackPathVersionService versionService;
+  private final AttackPathMarkingLevels markingLevels;
   private final ObjectMapper objectMapper;
 
   /**
@@ -373,6 +375,12 @@ public class AttackPathExecutionIngestionService {
           List<AttackPathExecution> rows = getAttackPathExecution(inject, step, command);
           if (rows.isEmpty()) {
             return; // nothing written, so nothing to version: never bump on an empty write
+          }
+          // Frozen now; only ever lowered later (replaceStepMarking), never raised.
+          String[] levels =
+              markingLevels.levelsOf(ChainingMarkings.fromJson(step.getData()), tenantId);
+          if (levels.length > 0) {
+            rows.forEach(row -> row.setMarkingLevels(levels));
           }
           // Bump and stamp inside this transaction, so the version a client can observe is never
           // ahead of the rows backing it (#6647, spec 002).
