@@ -1,5 +1,5 @@
 import { Button, Paper } from '@filigran/design-system';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Form } from 'react-final-form';
 import { useDispatch } from 'react-redux';
 import { useSearchParams } from 'react-router';
@@ -38,50 +38,47 @@ const Reset = ({ onCancel }) => {
   const codeFromLink = searchParams.get('code');
   const [step, setStep] = useState(STEP_ASK_RESET);
   const [token, setToken] = useState();
-  const [expiredLink, setExpiredLink] = useState(false);
-  // The account activation and password reset emails link here with the code in the query string,
-  // so their recipient lands on the password form instead of retyping a 64-character code.
-  useEffect(() => {
-    if (!codeFromLink) {
-      return;
-    }
+  const [invalidCode, setInvalidCode] = useState(false);
+  // Opens the password form for a code the platform still holds; otherwise back to the first step,
+  // whether the code came from the emailed link or was typed in.
+  const applyCode = useCallback((code) => {
     const onUnusableCode = () => {
-      setExpiredLink(true);
+      setInvalidCode(true);
       setStep(STEP_ASK_RESET);
     };
-    dispatch(validateResetToken(codeFromLink))
+    return dispatch(validateResetToken(code))
       .then((response) => {
         if (response?.data === true) {
-          setToken(codeFromLink);
+          setToken(code);
           setStep(STEP_RESET_PASSWORD);
         } else {
           onUnusableCode();
         }
       })
       .catch(onUnusableCode);
-  }, [codeFromLink, dispatch]);
+  }, [dispatch]);
+  // The account activation and password reset emails link here with the code in the query string,
+  // so their recipient lands on the password form instead of retyping a 64-character code.
+  useEffect(() => {
+    if (codeFromLink) {
+      applyCode(codeFromLink);
+    }
+  }, [codeFromLink, applyCode]);
   const onSubmitAskToken = (data) => {
     dispatch(askReset(data.username, locale)).then(() => {
       setStep(STEP_VALIDATE_TOKEN);
     });
   };
-  const onSubmitValidateToken = (data) => {
-    dispatch(validateResetToken(data.code)).then((response) => {
-      if (response) {
-        setToken(data.code);
-        setStep(STEP_RESET_PASSWORD);
-      }
-    });
-  };
+  const onSubmitValidateToken = data => applyCode(data.code);
   const onSubmitValidatePassword = data => dispatch(resetPassword(token, data));
   const onGoToValidateToken = () => setStep(STEP_VALIDATE_TOKEN);
   return (
     <div className={classes.container}>
       <Paper padding={0}>
         <div style={{ padding: 15 }}>
-          {expiredLink && (
+          {invalidCode && (
             <div style={{ marginBottom: 15 }}>
-              {t('This link is no longer valid. Enter your email address to receive a new code.')}
+              {t('This code is not valid or has expired. Enter your email address to receive a new one.')}
             </div>
           )}
           {step === STEP_ASK_RESET && (
