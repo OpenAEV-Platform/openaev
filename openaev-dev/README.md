@@ -129,6 +129,19 @@ To use them, copy the `*.run.xml` files to your `.idea/runConfigurations/` folde
 |--------|----------|-------------|
 | `setup-auto-db.sh` | Linux / macOS / Git Bash | Installs the auto-start database feature |
 | `setup-auto-db.ps1` | Windows PowerShell | Same as above |
+| `review-pr.sh` | Linux / macOS / Git Bash | Runs a pull request locally on its own database |
+
+### Test a pull request (`review-pr`)
+
+Builds a pull request in its own folder (`../openaev-review/pr-<n>`, or `$OPENAEV_REVIEW_DIR`) and starts
+the back and the front on a database made for it, so the shared dev database is not touched. The dev
+containers must be up and `application-dev.properties` must exist.
+
+```bash
+openaev-dev/review-pr.sh start 1234   # prints the URL and a generated admin password
+openaev-dev/review-pr.sh stop         # stops the back and the front
+openaev-dev/review-pr.sh clean 1234   # deletes the database, indexes, queues, bucket and folder
+```
 
 ### Auto-Start Database (`setup-auto-db`)
 
