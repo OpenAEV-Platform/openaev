@@ -4,7 +4,6 @@ import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.LogExecutionTime;
-import io.openaev.config.RequireTenantSelector;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.Finding;
@@ -218,30 +217,28 @@ public class FindingApi extends RestBehavior {
    * and CVE, the asset matched or created from the scanner's identity keys. Idempotent on the
    * source and the key; the caller is the author.
    */
-  @PostMapping({FINDING_URI + "/external", TENANT_FINDING_URI + "/external"})
+  @PostMapping(TENANT_FINDING_URI + "/external")
   @Transactional
   @AccessControl(actionPerformed = Action.WRITE, resourceType = ResourceType.FINDING)
   @Operation(summary = "Record findings an external source reports, as passive occurrences")
-  public ResponseEntity<List<ExternalFindingResult>> ingestExternalFindings(
-      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
-      @Valid @RequestBody final ExternalFindingIngestInput input) {
+  public List<ExternalFindingResult> ingestExternalFindings(
+      TxCtx ctx, @Valid @RequestBody final ExternalFindingIngestInput input) {
     String tenantId = TxCtxScopeUtils.requireOneTenantOfScope(ctx);
-    return ResponseEntity.ok(this.findingService.recordExternalFindings(ctx, tenantId, input));
+    return this.findingService.recordExternalFindings(ctx, tenantId, input);
   }
 
   /**
    * Withdraws occurrences an external source reported: a finding left with no standing occurrence
    * is resolved.
    */
-  @PostMapping({FINDING_URI + "/external/close", TENANT_FINDING_URI + "/external/close"})
+  @PostMapping(TENANT_FINDING_URI + "/external/close")
   @Transactional
   @AccessControl(actionPerformed = Action.WRITE, resourceType = ResourceType.FINDING)
   @Operation(summary = "Withdraw occurrences an external source reported")
-  public ResponseEntity<List<ExternalFindingResult>> closeExternalFindings(
-      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
-      @Valid @RequestBody final ExternalFindingCloseInput input) {
+  public List<ExternalFindingResult> closeExternalFindings(
+      TxCtx ctx, @Valid @RequestBody final ExternalFindingCloseInput input) {
     String tenantId = TxCtxScopeUtils.requireOneTenantOfScope(ctx);
-    return ResponseEntity.ok(this.findingService.closeExternalFindings(ctx, tenantId, input));
+    return this.findingService.closeExternalFindings(ctx, tenantId, input);
   }
 
   // -- LIFECYCLE --

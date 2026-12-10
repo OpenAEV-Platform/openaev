@@ -363,45 +363,6 @@ POST /api/findings/retest
 - **Errors**: `400` when an Asset of a Finding is no longer a target of its Inject, directly or through an Asset group; `404` when a Finding is not in the Tenant or has no Inject left.
 - **Access**: the right to launch each Inject that is copied.
 
-## External findings
-
-An integration such as XTM One pushes the findings an external scanner or code-scanning tool reports. Each is recorded as a `PASSIVE` occurrence named by its source, on one Finding per Asset and CVE: several sources and a simulation on the same Asset and CVE stay one Finding with several occurrences. Check `platform_external_findings_ingest` on `GET /api/settings` before calling. Both endpoints are also available under the Tenant prefix `/api/tenants/{tenantId}/findings/...`.
-
-```http
-POST /api/findings/external
-```
-
-```json
-{
-  "source": "Tenable via XTM One",
-  "origin": "xtm_one",
-  "findings": [
-    {"external_id": "<source key>", "cve": "CVE-2024-3094", "observed_at": "2026-12-01T09:00:00Z",
-     "hostname": "web-01.example", "ips": ["10.0.0.5"]}
-  ]
-}
-```
-
-- **Asset**: `asset_id` when known; else the Asset matched by `cloud_id` (its external reference), hostname and an IP, or hostname and a MAC address; else one created from these keys. A finding with none of them is answered `rejected`.
-- **Idempotent**: on `source` and `external_id`. A repeated push answers `unchanged`; a push of a withdrawn key answers `reopened`.
-- **Passive**: the Finding stays `PASSIVE` until a simulation observes it; its occurrences carry `finding_occurrence_source`, `finding_occurrence_external_id`, `finding_occurrence_origin` and `finding_occurrence_closed_at`. Validation and expectation scores are computed from Injects only, so an external finding never changes them.
-- **Origin**: `finding_origin` names the platform that created the Finding, so that platform skips the `finding_created` events it authored.
-- **Response**: one entry per `external_id`: `finding_id`, `finding_occurrence_id`, `asset_id`, `outcome` (`created`, `unchanged`, `reopened`, `rejected`) and `finding_status`. At most 1,000 findings per call.
-
-To withdraw what a source no longer reports:
-
-```http
-POST /api/findings/external/close
-```
-
-```json
-{"source": "Tenable via XTM One", "external_ids": ["<source key>"]}
-```
-
-The occurrences are closed; a Finding left with no standing occurrence turns `RESOLVED`. Each entry answers `closed` or `not_found`.
-
-- **Access**: the right to write Findings in the Tenant; the caller is recorded as the author of each occurrence.
-
 ## Marking definitions in OpenCTI format
 
 Every Marking definition carries `marking_definition_stix_id`, the STIX id OpenCTI gives the same marking: OpenCTI's fixed ids for TLP:CLEAR, TLP:GREEN, TLP:AMBER, TLP:AMBER+STRICT and TLP:RED, and for any other marking the id OpenCTI derives from its type and definition. A marking is then the same object in OpenAEV and in OpenCTI. The id is set when the Marking definition is created; it stays empty when another Marking definition of the Tenant already carries it (TLP:WHITE next to TLP:CLEAR).

@@ -11766,7 +11766,7 @@ export interface PlatformSettings {
   platform_commit?: string;
   /** Definition of the dark theme */
   platform_dark_theme?: ThemeInput;
-  /** True when the platform records the findings an external source reports (POST /api/findings/external); absent on an older version */
+  /** True when the platform records the findings an external source reports (POST /api/tenants/{tenantId}/findings/external); absent on an older version */
   platform_external_findings_ingest?: boolean;
   /** id of the platform */
   platform_id?: string;

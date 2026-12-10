@@ -92,11 +92,6 @@ public class FindingOccurrence implements Base {
   @JsonProperty("finding_occurrence_closed_at")
   private Instant closedAt;
 
-  /** An occurrence an external source pushed, not one an inject detected. */
-  public boolean isExternal() {
-    return externalId != null;
-  }
-
   @Column(name = "finding_occurrence_created_at", nullable = false, updatable = false)
   @JsonProperty("finding_occurrence_created_at")
   @NotNull
