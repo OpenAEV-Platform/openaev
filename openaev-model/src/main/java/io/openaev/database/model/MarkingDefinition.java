@@ -59,7 +59,7 @@ public class MarkingDefinition implements TenantBase, Auditable {
   @NotBlank
   private String definition;
 
-  @Queryable(filterable = true, sortable = true)
+  @Queryable(filterable = true, searchable = true, sortable = true)
   @Column(name = "marking_definition_color", nullable = false)
   @JsonProperty("marking_definition_color")
   @NotBlank
