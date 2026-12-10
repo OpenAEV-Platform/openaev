@@ -20,6 +20,7 @@ import io.openaev.rest.document.DocumentService;
 import io.openaev.rest.reporting.ReportingService;
 import io.openaev.scheduler.TenantScopedJobRunner;
 import io.openaev.service.FileService;
+import io.openaev.service.PlatformEmailLayout;
 import io.openaev.service.UserService;
 import java.io.InputStream;
 import java.time.Duration;
@@ -66,6 +67,7 @@ public class ReportingScheduleService {
   private final PlatformMailSender platformMailSender;
   private final FileService fileService;
   private final OpenAEVConfig openAEVConfig;
+  private final PlatformEmailLayout platformEmailLayout;
   private final TenantScopedJobRunner tenantScopedJobRunner;
 
   /**
@@ -326,62 +328,35 @@ public class ReportingScheduleService {
     Instant generatedAt =
         generation.getCompletedAt() != null ? generation.getCompletedAt() : Instant.now();
     return emailShell(
-        escapeHtml(reporting.getName()),
-        "<p style=\"margin: 0 0 8px\">Your scheduled report <strong>"
+        reporting.getName(),
+        "<p>Your scheduled report <strong>"
             + escapeHtml(reporting.getName())
             + "</strong> ("
             + escapeHtml(describeContext(reporting))
             + ") was generated on "
             + GENERATION_DATE_FORMAT.format(generatedAt)
             + ".</p>"
-            + "<p style=\"margin: 0\">The report is attached to this email.</p>");
+            + "<p>The report is attached to this email.</p>");
   }
 
   private String buildFailureBody(Reporting reporting, String error) {
     return emailShell(
         "Report generation failed",
-        "<p style=\"margin: 0 0 8px\">The scheduled generation of report <strong>"
+        "<p>The scheduled generation of report <strong>"
             + escapeHtml(reporting.getName())
             + "</strong> ("
             + escapeHtml(describeContext(reporting))
             + ") failed.</p>"
-            + "<p style=\"margin: 0\">Reason: "
+            + "<p>Reason: "
             + escapeHtml(error)
             + "</p>");
   }
 
-  /** Minimal branded HTML shell, modeled on the platform notification email template. */
   private String emailShell(String title, String contentHtml) {
-    String platformName = escapeHtml(platformName());
     String baseUrl = openAEVConfig.getBaseUrl();
     String linkHtml =
-        hasText(baseUrl)
-            ? "<div style=\"padding-top: 24px; text-align: center\">"
-                + "<a href=\""
-                + escapeHtml(baseUrl)
-                + "\" style=\"display: inline-block; border-radius: 4px; padding: 12px 20px;"
-                + " font-size: 14px; font-weight: 600; text-decoration: none; color: #F4F4F6;"
-                + " background-color: #001BDB\">Access platform</a></div>"
-            : "";
-    return "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"></head>"
-        + "<body style=\"margin: 0; background-color: #F1F5F9; padding: 24px;"
-        + " font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif\">"
-        + "<div style=\"max-width: 552px; margin: 0 auto\">"
-        + "<h2 style=\"margin: 0 0 16px; text-align: center; font-size: 20px; color: #00020c\">"
-        + platformName
-        + "</h2>"
-        + "<div style=\"border-radius: 4px; background-color: #ffffff; padding: 32px;"
-        + " font-size: 14px; color: #00020c\">"
-        + "<h3 style=\"margin: 0 0 16px; font-size: 18px\">"
-        + title
-        + "</h3>"
-        + contentHtml
-        + linkHtml
-        + "</div>"
-        + "<p style=\"padding: 16px; text-align: center; font-size: 12px; color: #00020c\">"
-        + platformName
-        + " - Open Adversarial Exposure Validation Platform</p>"
-        + "</div></body></html>";
+        hasText(baseUrl) ? PlatformEmailLayout.button(escapeHtml(baseUrl), "Access platform") : "";
+    return platformEmailLayout.render(title, contentHtml + linkHtml);
   }
 
   private String describeContext(Reporting reporting) {

@@ -31,6 +31,7 @@ import io.openaev.injectors.email.service.PlatformMailSender;
 import io.openaev.rest.reporting.ReportingService;
 import io.openaev.scheduler.TenantScopedJobRunner;
 import io.openaev.service.FileService;
+import io.openaev.service.PlatformEmailLayout;
 import io.openaev.service.UserService;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -44,6 +45,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.core.io.DefaultResourceLoader;
 
 @DisplayName("Reporting schedule engine")
 class ReportingScheduleServiceTest {
@@ -84,6 +86,7 @@ class ReportingScheduleServiceTest {
             platformMailSender,
             fileService,
             openAEVConfig,
+            new PlatformEmailLayout(new DefaultResourceLoader()),
             tenantScopedJobRunner);
     when(platformMailSender.getEmail()).thenReturn("noreply@filigran.io");
     // The poll re-read runs inside supplyInTenant; here it just runs the supplied work so these

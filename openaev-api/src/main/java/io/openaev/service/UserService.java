@@ -721,33 +721,33 @@ public class UserService {
     newAddressRecipient.setEmail(newEmail);
     String confirmSubject = "OpenAEV email change to " + newEmail + " requested";
     String confirmBody =
-        """
-            Hi,<br/>
-            <br/>
-            This address was submitted as the new email address for an OpenAEV account. The change
-            will only take effect after you confirm it from this address.<br/>
-            <br/>
-            If you did not expect this, you can ignore this message.<br/>
-            <br/>
-            Follow this link to confirm and apply the email address change: <a href="%s">confirm email change</a>.<br/>
-            <br/>
-            The link is valid for %s minutes.
-            """
-            .formatted(confirmLink, validityMinutes);
+        platformEmailLayout.render(
+            "Confirm your new email address",
+            PlatformEmailLayout.paragraph("Hi,")
+                + PlatformEmailLayout.paragraph(
+                    "This address was submitted as the new email address for an OpenAEV account."
+                        + " The change will only take effect after you confirm it from this"
+                        + " address.")
+                + PlatformEmailLayout.button(confirmLink, "Confirm the email change")
+                + PlatformEmailLayout.paragraph(
+                    "The link is valid for %s minutes.".formatted(validityMinutes))
+                + PlatformEmailLayout.paragraph(
+                    "If you did not expect this, you can ignore this message."));
 
     // Notify the current address that a change was requested, without the confirmation link, so the
     // account owner can react if they did not start it.
     String noticeSubject = "OpenAEV email change requested";
     String noticeBody =
-        """
-            Hi %s,<br/>
-            <br/>
-            A request to change your account's email address on OpenAEV was submitted. The change
-            will only take effect after it is confirmed from the new address.<br/>
-            <br/>
-            If you have not requested this change yourself, please take steps to secure your account.<br/>
-            """
-            .formatted(user.getName());
+        platformEmailLayout.render(
+            "Email change requested",
+            PlatformEmailLayout.paragraph("Hi %s,".formatted(escapeForEmailBody(user.getName())))
+                + PlatformEmailLayout.paragraph(
+                    "A request to change your account's email address on OpenAEV was submitted."
+                        + " The change will only take effect after it is confirmed from the new"
+                        + " address.")
+                + PlatformEmailLayout.paragraph(
+                    "If you have not requested this change yourself, please take steps to secure"
+                        + " your account."));
 
     tenantTx.executeNew(
         TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
@@ -833,14 +833,15 @@ public class UserService {
       previousAddressRecipient.setEmail(previousEmail);
       String subject = "OpenAEV account email changed";
       String body =
-          """
-              Hi,<br/>
-              <br/>
-              Your OpenAEV account's email address was changed to %s.<br/>
-              <br/>
-              If you did not make this change, please take steps to secure your account.<br/>
-              """
-              .formatted(escapeForEmailBody(newEmail));
+          platformEmailLayout.render(
+              "Your email address was changed",
+              PlatformEmailLayout.paragraph("Hi,")
+                  + PlatformEmailLayout.paragraph(
+                      "Your OpenAEV account's email address was changed to %s."
+                          .formatted(escapeForEmailBody(newEmail)))
+                  + PlatformEmailLayout.paragraph(
+                      "If you did not make this change, please take steps to secure your"
+                          + " account."));
       tenantTx.executeNew(
           TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
           () -> mailingService.sendEmail(subject, body, List.of(previousAddressRecipient)));
@@ -852,12 +853,12 @@ public class UserService {
   public void sendEmailChangeConfirmationEmail(User user) {
     String subject = "OpenAEV email was changed to " + user.getEmail();
     String body =
-        """
-            Hi %s,<br/>
-            <br/>
-            Your OpenAEV account's email address was successfully changed to this present address.<br/>
-            """
-            .formatted(user.getName());
+        platformEmailLayout.render(
+            "Your email address was changed",
+            PlatformEmailLayout.paragraph("Hi %s,".formatted(escapeForEmailBody(user.getName())))
+                + PlatformEmailLayout.paragraph(
+                    "Your OpenAEV account's email address was successfully changed to this"
+                        + " address."));
     tenantTx.executeNew(
         TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
         () -> mailingService.sendEmail(subject, body, List.of(user)));
