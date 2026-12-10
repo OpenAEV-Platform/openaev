@@ -4,6 +4,7 @@ import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.LogExecutionTime;
+import io.openaev.config.RequireTenantSelector;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.Finding;
@@ -12,6 +13,7 @@ import io.openaev.database.specification.FindingSpecification;
 import io.openaev.rest.finding.form.ExternalFindingCloseInput;
 import io.openaev.rest.finding.form.ExternalFindingIngestInput;
 import io.openaev.rest.finding.form.ExternalFindingResult;
+import io.openaev.rest.finding.form.FindingDeleteInput;
 import io.openaev.rest.finding.form.FindingOutput;
 import io.openaev.rest.finding.form.FindingOutputDeprecatedAttribute;
 import io.openaev.rest.finding.form.FindingRetestInput;
@@ -270,5 +272,49 @@ public class FindingApi extends RestBehavior {
             .stream()
             .map(retest -> new FindingRetestOutput(retest.findingId(), retest.retestInjectId()))
             .toList());
+  }
+
+  // -- DELETE --
+
+  /**
+   * Deletes a finding and its occurrences. The injects, simulations, scenarios and assets it was
+   * linked to are kept. 404 when the finding is not in the request's tenant scope.
+   */
+  @DeleteMapping(TENANT_FINDING_URI + "/{id}")
+  @Transactional
+  @AccessControl(
+      resourceId = "#id",
+      actionPerformed = Action.DELETE,
+      resourceType = ResourceType.FINDING)
+  @Operation(summary = "Delete a finding and its occurrences")
+  @ApiResponses({
+    @ApiResponse(responseCode = "200", description = "Finding and its occurrences deleted"),
+    @ApiResponse(responseCode = "403", description = "No right to delete findings"),
+    @ApiResponse(responseCode = "404", description = "Finding not found in the tenant")
+  })
+  public void deleteFinding(
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable @NotNull final String id) {
+    this.findingService.deleteFinding(ctx, id);
+  }
+
+  /**
+   * Deletes the findings of a list of ids, with their occurrences, and returns the ids deleted. An
+   * id unknown or outside the request's tenant scope is skipped.
+   */
+  @LogExecutionTime
+  @PostMapping(TENANT_FINDING_URI + "/delete")
+  @Transactional
+  @AccessControl(actionPerformed = Action.DELETE, resourceType = ResourceType.FINDING)
+  @Operation(summary = "Delete several findings and their occurrences")
+  @ApiResponses({
+    @ApiResponse(responseCode = "200", description = "Ids of the findings deleted"),
+    @ApiResponse(responseCode = "403", description = "No right to delete findings"),
+    @ApiResponse(responseCode = "404", description = "Tenant not found")
+  })
+  public List<String> bulkDeleteFindings(
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @Valid @RequestBody final FindingDeleteInput input) {
+    return this.findingService.deleteFindings(ctx, input.getFindingIds());
   }
 }
