@@ -31,6 +31,7 @@ import io.openaev.injectors.email.service.PlatformMailSender;
 import io.openaev.rest.reporting.ReportingService;
 import io.openaev.scheduler.TenantScopedJobRunner;
 import io.openaev.service.FileService;
+import io.openaev.service.PlatformEmailLayout;
 import io.openaev.service.UserService;
 import io.openaev.service.tenants.TenantUserService;
 import java.io.ByteArrayInputStream;
@@ -46,6 +47,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.core.io.DefaultResourceLoader;
 
 @DisplayName("Reporting schedule engine")
 class ReportingScheduleServiceTest {
@@ -88,6 +90,7 @@ class ReportingScheduleServiceTest {
             platformMailSender,
             fileService,
             openAEVConfig,
+            new PlatformEmailLayout(new DefaultResourceLoader()),
             tenantScopedJobRunner,
             tenantUserService);
     when(platformMailSender.getEmail()).thenReturn("noreply@filigran.io");
