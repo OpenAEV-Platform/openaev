@@ -13,17 +13,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.openaev.IntegrationTest;
 import io.openaev.context.TxCtx;
+import io.openaev.database.model.Document;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.Tenant;
+import io.openaev.database.repository.DocumentRepository;
 import io.openaev.database.repository.ExerciseRepository;
 import io.openaev.database.repository.ScenarioRepository;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.rest.exercise.exports.ExportOptions;
 import io.openaev.rest.inject.service.InjectExportService;
 import io.openaev.service.FileService;
-import io.openaev.service.MinioService;
 import io.openaev.service.scenario.ScenarioService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.constants.Constants;
@@ -41,18 +42,24 @@ import io.openaev.utils.fixtures.composers.InjectComposer;
 import io.openaev.utils.fixtures.composers.InjectorContractComposer;
 import io.openaev.utils.fixtures.composers.PayloadComposer;
 import io.openaev.utils.fixtures.composers.ScenarioComposer;
+import io.openaev.utils.fixtures.files.PlainTextFile;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.hibernate.Session;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -88,6 +95,10 @@ class InjectImportWriteScopeTest extends IntegrationTest {
 
   private static final String TENANT_HEADER = "X-Tenant-Ids";
   private static final String DEFAULT_TENANT = Tenant.DEFAULT_TENANT_UUID;
+  private static final String SIMULATION = "simulation";
+  private static final PlainTextFile PLAIN_TEXT = FileFixture.getPlainTextFileContent();
+  private static final String PLAIN_TEXT_STORAGE_NAME =
+      FileFixture.storageNameOf(PLAIN_TEXT.getFileName());
 
   @Autowired private MockMvc mvc;
   @Autowired private TenantIsolationTestHelper tenantHelper;
@@ -97,8 +108,9 @@ class InjectImportWriteScopeTest extends IntegrationTest {
   @Autowired private ScenarioRepository scenarioRepository;
   @Autowired private ExerciseComposer exerciseComposer;
   @Autowired private DocumentComposer documentComposer;
+  @Autowired private DocumentRepository documentRepository;
   @Autowired private FileService fileService;
-  @Autowired private MinioService minioService;
+  @Autowired private ScenarioArchiveTestSupport archives;
   @Autowired private ScenarioComposer scenarioComposer;
   @Autowired private InjectComposer injectComposer;
   @Autowired private InjectorContractComposer injectorContractComposer;
@@ -109,11 +121,12 @@ class InjectImportWriteScopeTest extends IntegrationTest {
 
   private String sourceInjectId;
   private String sourceInjectTitle;
-  // Tenant under which the import stored the bundled document's bytes, removed in teardown.
-  private String importedDocumentTenant;
+  // Files the composers and the import store, removed in teardown.
+  private final List<StoredFile> storedFiles = new ArrayList<>();
 
   @BeforeEach
   void resetComposers() {
+    documentComposer.reset();
     exerciseComposer.reset();
     scenarioComposer.reset();
     injectComposer.reset();
@@ -124,17 +137,17 @@ class InjectImportWriteScopeTest extends IntegrationTest {
   }
 
   @AfterEach
-  void clearContext() throws Exception {
-    if (importedDocumentTenant != null) {
-      String target = FileFixture.getPlainTextFileContent().getFileName();
-      fileService.deleteFile(Tenant.DEFAULT_TENANT_UUID, target);
-      try {
-        minioService.deleteFileForTenant(importedDocumentTenant, target);
-      } catch (Exception e) {
-        // best-effort cleanup: a missing object must not fail teardown
-      }
-      importedDocumentTenant = null;
+  void removeStoredFiles() throws Exception {
+    for (StoredFile file : storedFiles) {
+      fileService.deleteFile(file.tenantId(), file.name());
     }
+    storedFiles.clear();
+  }
+
+  static Stream<Arguments> injectsImportRoutes() {
+    return Stream.of(
+        Arguments.of(SIMULATION, EXERCISE_URI + "/{parentId}/injects/import"),
+        Arguments.of("scenario", SCENARIO_URI + "/{parentId}/injects/import"));
   }
 
   @Nested
@@ -297,7 +310,7 @@ class InjectImportWriteScopeTest extends IntegrationTest {
       String tenantB = tenantHelper.createTenantWithCurrentUser("sim-inj-doc-b").getId();
       byte[] zip = injectZipWithDocument();
       String exerciseId = saveExercise(tenantB);
-      importedDocumentTenant = tenantB;
+      track(tenantB, PLAIN_TEXT_STORAGE_NAME);
 
       // Act
       importZip(
@@ -529,7 +542,77 @@ class InjectImportWriteScopeTest extends IntegrationTest {
     }
   }
 
+  @Nested
+  @DisplayName("Documents attached to the imported injects")
+  class ImportedInjectDocuments {
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("io.openaev.importer.InjectImportWriteScopeTest#injectsImportRoutes")
+    @DisplayName("given_sameBytesStoredInOtherTenantOfCaller_should_attachDocumentOfParentTenant")
+    void given_sameBytesStoredInOtherTenantOfCaller_should_attachDocumentOfParentTenant(
+        String parentKind, String route) throws Exception {
+      // Arrange: the caller is a member of both tenants and the header selects B, the tenant of
+      // the parent. The default tenant holds a document stored under the name of the bundled
+      // bytes, not under the name of the bundled entry.
+      tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
+      String tenantB = tenantHelper.createTenantWithCurrentUser("inj-doc-other-tenant").getId();
+      byte[] zip = injectZipWithDocument();
+      String sameBytesDocumentId =
+          plainTextDocumentNamed(PLAIN_TEXT_STORAGE_NAME).persist().get().getId();
+      String parentId =
+          SIMULATION.equals(parentKind) ? saveExercise(tenantB) : saveScenario(tenantB);
+      track(tenantB, PLAIN_TEXT_STORAGE_NAME);
+
+      // Act
+      ResultActions result = importZip(multipart(route, parentId), zip, tenantB);
+
+      // Assert
+      result.andExpect(status().isOk());
+      Optional<String> createdInB = plainTextDocumentOf(tenantB);
+      assertThat(createdInB).as("a document of B stored under the name of the bytes").isPresent();
+      assertThat(attachedDocuments(tenantB, parentId))
+          .containsExactly(new AttachedDocument(createdInB.get(), true));
+      assertThat(documentTarget(DEFAULT_TENANT, sameBytesDocumentId))
+          .contains(PLAIN_TEXT_STORAGE_NAME);
+    }
+
+    @Test
+    @DisplayName("given_twoEntriesWithSameBytes_should_attachOneDocumentOnce")
+    void given_twoEntriesWithSameBytes_should_attachOneDocumentOnce() throws Exception {
+      // Arrange: the inject carries two documents stored under two names with the same bytes, one
+      // of them not attached.
+      tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
+      String tenantB = tenantHelper.createTenantWithCurrentUser("inj-doc-same-bytes").getId();
+      InjectComposer.Composer inject =
+          composeInject()
+              .withDocument(plainTextDocumentNamed("first-" + UUID.randomUUID() + ".txt"))
+              .withDocument(plainTextDocumentNamed("second-" + UUID.randomUUID() + ".txt"));
+      inject.get().getDocuments().getLast().setAttached(false);
+      byte[] zip = injectZip(inject);
+      String exerciseId = saveExercise(tenantB);
+      track(tenantB, PLAIN_TEXT_STORAGE_NAME);
+
+      // Act
+      ResultActions result =
+          importZip(
+              multipart(
+                  TENANT_EXERCISE_URI + "/{simulationId}/injects/import", tenantB, exerciseId),
+              zip);
+
+      // Assert
+      result.andExpect(status().isOk());
+      Optional<String> createdInB = plainTextDocumentOf(tenantB);
+      assertThat(createdInB).isPresent();
+      assertThat(attachedDocuments(tenantB, exerciseId))
+          .containsExactly(new AttachedDocument(createdInB.get(), true));
+    }
+  }
+
   // -- Helpers --
+
+  private record StoredFile(String tenantId, String name) {}
+
+  private record AttachedDocument(String documentId, boolean attached) {}
 
   /** One inject with its contract, injector and payload, composed in the default tenant. */
   private InjectComposer.Composer composeInject() {
@@ -551,11 +634,14 @@ class InjectImportWriteScopeTest extends IntegrationTest {
   /** Same bundle, the inject carrying a document whose bytes are stored in the default tenant. */
   private byte[] injectZipWithDocument() throws Exception {
     return injectZip(
-        composeInject()
-            .withDocument(
-                documentComposer
-                    .forDocument(DocumentFixture.getDocument(FileFixture.getPlainTextFileContent()))
-                    .withInMemoryFile(FileFixture.getPlainTextFileContent())));
+        composeInject().withDocument(plainTextDocumentNamed(PLAIN_TEXT.getFileName())));
+  }
+
+  /** A document of the default tenant holding the plain text bytes under {@code name}. */
+  private DocumentComposer.Composer plainTextDocumentNamed(String name) {
+    PlainTextFile file = new PlainTextFile(PLAIN_TEXT.getContent(), name);
+    track(DEFAULT_TENANT, name);
+    return documentComposer.forDocument(DocumentFixture.getDocument(file)).withInMemoryFile(file);
   }
 
   private byte[] injectZip(InjectComposer.Composer wrapper) throws Exception {
@@ -624,6 +710,43 @@ class InjectImportWriteScopeTest extends IntegrationTest {
 
   private static String uniqueName() {
     return "inject-import-scope-" + UUID.randomUUID();
+  }
+
+  private void track(String tenantId, String name) {
+    storedFiles.add(new StoredFile(tenantId, name));
+  }
+
+  /** The documents attached to the injects imported under the parent, read in its tenant. */
+  private List<AttachedDocument> attachedDocuments(String tenantId, String parentId) {
+    return archives.read(
+        tenantId,
+        () ->
+            Stream.concat(
+                    exerciseRepository.findById(parentId).stream()
+                        .flatMap(exercise -> exercise.getInjects().stream()),
+                    scenarioRepository.findById(parentId).stream()
+                        .flatMap(scenario -> scenario.getInjects().stream()))
+                .flatMap(inject -> inject.getDocuments().stream())
+                .map(
+                    link ->
+                        new AttachedDocument(
+                            link.getCompositeId().getDocumentId(), link.isAttached()))
+                .toList());
+  }
+
+  /** The document of the tenant stored under the name of the plain text bytes. */
+  private Optional<String> plainTextDocumentOf(String tenantId) {
+    return archives.read(
+        tenantId,
+        () ->
+            documentRepository
+                .findFirstByTargetAndTenantIdOrderByIdAsc(PLAIN_TEXT_STORAGE_NAME, tenantId)
+                .map(Document::getId));
+  }
+
+  private Optional<String> documentTarget(String tenantId, String documentId) {
+    return archives.read(
+        tenantId, () -> documentRepository.findById(documentId).map(Document::getTarget));
   }
 
   private List<String> importedInjectTenants() {

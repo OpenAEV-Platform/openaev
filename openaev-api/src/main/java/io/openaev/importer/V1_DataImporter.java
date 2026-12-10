@@ -63,6 +63,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.FlushModeType;
 import jakarta.validation.constraints.NotNull;
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.time.Instant;
 import java.util.*;
 import java.util.function.Supplier;
@@ -72,6 +73,7 @@ import java.util.stream.StreamSupport;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.codec.digest.DigestUtils;
+import org.apache.commons.io.FilenameUtils;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.NoTransactionException;
 import org.springframework.transaction.annotation.Transactional;
@@ -86,7 +88,8 @@ public class V1_DataImporter implements Importer {
 
   // region variables
   @Resource protected ObjectMapper mapper;
-  private final FileService documentService;
+  private final FileService fileService;
+  private final DocumentService documentService;
   private final DocumentRepository documentRepository;
   private final TagRepository tagRepository;
   private final AttackPatternRepository attackPatternRepository;
@@ -1010,13 +1013,42 @@ public class V1_DataImporter implements Importer {
     // Scope the create/update decision to the write tenant: a lookup by target alone would match a
     // document with the same target in another tenant of the scope and re-link it here.
     Optional<Document> targetDocument =
-        this.documentRepository.findFirstByTargetAndTenantIdOrderByIdAsc(target, writeTenant);
+        this.documentService.findInTenantByTarget(target, writeTenant);
 
     if (targetDocument.isPresent()) {
       updateExistingDocument(nodeDoc, targetDocument.get(), savedExercise, savedScenario, baseIds);
+      return;
+    }
+    // The archive names the entry, not the stored file: the file takes the name of its bytes, as
+    // an uploaded document does, and a document of the write tenant with the same bytes is linked.
+    byte[] content = readEntry(entry);
+    FileFingerprint fingerprint = FileFingerprint.of(content, FilenameUtils.getExtension(target));
+    Optional<Document> sameContentDocument =
+        this.documentService.findInTenantByTarget(fingerprint.storageName(), writeTenant);
+    if (sameContentDocument.isPresent()) {
+      updateExistingDocument(
+          nodeDoc, sameContentDocument.get(), savedExercise, savedScenario, baseIds);
     } else {
       uploadNewDocument(
-          nodeDoc, entry, target, writeTenant, savedExercise, savedScenario, contentType, baseIds);
+          nodeDoc,
+          content,
+          fingerprint,
+          writeTenant,
+          savedExercise,
+          savedScenario,
+          contentType,
+          baseIds);
+    }
+  }
+
+  /** Reads the bytes of an entry and puts them back, for a later document of the same entry. */
+  private static byte[] readEntry(ImportEntry entry) {
+    try {
+      byte[] content = entry.getData().readAllBytes();
+      entry.setData(new ByteArrayInputStream(content));
+      return content;
+    } catch (IOException e) {
+      throw new ImportException(e);
     }
   }
 
@@ -1044,23 +1076,21 @@ public class V1_DataImporter implements Importer {
 
   private void uploadNewDocument(
       JsonNode nodeDoc,
-      ImportEntry entry,
-      String target,
+      byte[] content,
+      FileFingerprint fingerprint,
       String writeTenant,
       Exercise savedExercise,
       Scenario savedScenario,
       String contentType,
       Map<String, Base> baseIds) {
-    byte[] content;
     try {
-      content = entry.getData().readAllBytes();
       // Store the object under the write tenant, the same tenant the row below is attributed to, so
       // it is retrievable whatever the route of the request.
-      this.documentService.uploadFile(
+      this.fileService.uploadFile(
           writeTenant,
-          target,
+          fingerprint.storageName(),
           new ByteArrayInputStream(content),
-          entry.getContentLength(),
+          content.length,
           contentType);
     } catch (Exception e) {
       throw new ImportException(e);
@@ -1068,9 +1098,7 @@ public class V1_DataImporter implements Importer {
 
     Document document = new Document();
     document.setTenant(new Tenant(writeTenant));
-    document.setTarget(target);
-    // The zip names the stored file: it keeps its name, only its content hash is computed.
-    document.setContentHash(FileFingerprint.contentHashOf(content));
+    document.describeFile(fingerprint);
     document.setName(DocumentService.safeFileName(nodeDoc.get("document_name").textValue()));
     document.setDescription(nodeDoc.get("document_description").textValue());
     if (savedExercise != null) {
@@ -1088,6 +1116,39 @@ public class V1_DataImporter implements Importer {
     document.setType(contentType);
     Document savedDocument = this.documentRepository.save(document);
     baseIds.put(nodeDoc.get("document_id").textValue(), savedDocument);
+  }
+
+  /** A reference of the archive to an imported document, attached or not. */
+  private record DocumentLink(Document document, boolean attached) {}
+
+  /**
+   * One link per document, in the order of first reference: two entries with the same bytes resolve
+   * to one document, and an owner holds a document once. The link is attached when one of its
+   * references is.
+   */
+  private static Collection<DocumentLink> oneLinkPerDocument(List<DocumentLink> links) {
+    Map<String, DocumentLink> linkByDocumentId = new LinkedHashMap<>();
+    links.forEach(
+        link ->
+            linkByDocumentId.merge(
+                link.document().getId(),
+                link,
+                (first, other) ->
+                    new DocumentLink(first.document(), first.attached() || other.attached())));
+    return linkByDocumentId.values();
+  }
+
+  /** The documents {@code field} names, one per imported document. */
+  private List<Document> resolveDocuments(JsonNode node, String field, Map<String, Base> baseIds) {
+    return oneLinkPerDocument(
+            resolveJsonIds(node, field).stream()
+                .map(docId -> (Document) baseIds.get(docId))
+                .filter(Objects::nonNull)
+                .map(document -> new DocumentLink(document, false))
+                .toList())
+        .stream()
+        .map(DocumentLink::document)
+        .toList();
   }
 
   // -- ORGANIZATION --
@@ -1345,11 +1406,7 @@ public class V1_DataImporter implements Importer {
     challenge.setContent(nodeChallenge.get("challenge_content").textValue());
     challenge.setScore(nodeChallenge.get("challenge_score").asDouble(0.0));
     challenge.setMaxAttempts(nodeChallenge.get("challenge_max_attempts").asInt(0));
-    challenge.setDocuments(
-        resolveJsonIds(nodeChallenge, "challenge_documents").stream()
-            .map(docId -> (Document) baseIds.get(docId))
-            .filter(Objects::nonNull)
-            .toList());
+    challenge.setDocuments(resolveDocuments(nodeChallenge, "challenge_documents", baseIds));
     challenge.setFlags(
         resolveJsonElements(nodeChallenge, "challenge_flags")
             .map(node -> this.createChallengeFlag(node, challenge))
@@ -1453,11 +1510,7 @@ public class V1_DataImporter implements Importer {
     } else if (savedScenario != null) {
       article.setScenario(savedScenario);
     }
-    article.setDocuments(
-        resolveJsonIds(nodeArticle, "article_documents").stream()
-            .map(docId -> (Document) baseIds.get(docId))
-            .filter(Objects::nonNull)
-            .toList());
+    article.setDocuments(resolveDocuments(nodeArticle, "article_documents", baseIds));
     article.setChannel((Channel) baseIds.get(nodeArticle.get("article_channel").textValue()));
 
     return article;
@@ -1796,19 +1849,25 @@ public class V1_DataImporter implements Importer {
                 injectRepository.addTeam(injectId, base.getId());
               });
           // Documents
-          List<JsonNode> injectDocuments =
-              resolveJsonElements(injectNode, "inject_documents").toList();
-          injectDocuments.forEach(
-              jsonNode -> {
-                String docId = jsonNode.get("document_id").textValue();
-                if (hasText(docId) && baseIds.get(docId) != null) {
-                  String documentId = baseIds.get(docId).getId();
-                  boolean docAttached = jsonNode.get("document_attached").booleanValue();
-                  injectDocumentRepository.addInjectDoc(injectId, documentId, docAttached);
-                } else {
-                  log.warn("Missing document in the exercise_documents property");
-                }
-              });
+          List<DocumentLink> documentLinks = new ArrayList<>();
+          resolveJsonElements(injectNode, "inject_documents")
+              .forEach(
+                  jsonNode -> {
+                    String docId = jsonNode.get("document_id").textValue();
+                    if (hasText(docId) && baseIds.get(docId) != null) {
+                      documentLinks.add(
+                          new DocumentLink(
+                              (Document) baseIds.get(docId),
+                              jsonNode.get("document_attached").booleanValue()));
+                    } else {
+                      log.warn("Missing document in the exercise_documents property");
+                    }
+                  });
+          oneLinkPerDocument(documentLinks)
+              .forEach(
+                  link ->
+                      injectDocumentRepository.addInjectDoc(
+                          injectId, link.document().getId(), link.attached()));
 
           // Define default AssetsGroup or Assets
           Optional<Inject> injectOpt = injectRepository.findById(injectId);
@@ -3988,7 +4047,8 @@ public class V1_DataImporter implements Importer {
    * instance without a bundled file) is kept as-is. An id that resolves to nothing is dropped: the
    * run-time lookup in {@code InjectExecutionStep#getInjectFromDataStep} is tenant-filtered and
    * would drop the attachment anyway, so dropping here keeps the persisted step data free of dead
-   * references.
+   * references. References that resolve to one document become their first element, attached when
+   * one of them is: the run persists one link per document.
    */
   private void rewriteImportedInjectDocuments(
       ObjectNode dataObject, Map<String, Base> baseIds, String writeTenant) {
@@ -3996,7 +4056,8 @@ public class V1_DataImporter implements Importer {
     if (documentsNode == null || !documentsNode.isArray()) {
       return;
     }
-    ArrayNode rewritten = mapper.createArrayNode();
+    List<DocumentLink> links = new ArrayList<>();
+    Map<String, JsonNode> firstElementByDocumentId = new HashMap<>();
     for (JsonNode linkNode : documentsNode) {
       String rawId = null;
       if (linkNode instanceof ObjectNode linkObject) {
@@ -4008,22 +4069,30 @@ public class V1_DataImporter implements Importer {
       if (!hasText(rawId)) {
         continue;
       }
-      String resolvedId = resolveImportedDocumentId(rawId, baseIds, writeTenant);
-      if (resolvedId == null) {
+      Document document = resolveImportedDocument(rawId, baseIds, writeTenant);
+      if (document == null) {
         continue;
       }
-      if (linkNode instanceof ObjectNode linkObject) {
-        linkObject.put("document_id", resolvedId);
+      firstElementByDocumentId.putIfAbsent(document.getId(), linkNode);
+      // Read as InjectDocumentDeserializer reads it: a scalar id is attached.
+      links.add(new DocumentLink(document, linkNode.path("document_attached").asBoolean(true)));
+    }
+    ArrayNode rewritten = mapper.createArrayNode();
+    for (DocumentLink link : oneLinkPerDocument(links)) {
+      String documentId = link.document().getId();
+      if (firstElementByDocumentId.get(documentId) instanceof ObjectNode linkObject) {
+        linkObject.put("document_id", documentId);
+        linkObject.put("document_attached", link.attached());
         rewritten.add(linkObject);
       } else {
-        rewritten.add(resolvedId);
+        rewritten.add(documentId);
       }
     }
     dataObject.set("inject_documents", rewritten);
   }
 
   /**
-   * Resolves a step_data document reference to a TARGET-instance document id: the {@code baseIds}
+   * Resolves a step_data document reference to a TARGET-instance document: the {@code baseIds}
    * mapping seeded by the document import first, then a lookup confined to the tenant the import
    * writes into (re-import on the same instance where the export did not bundle the file), {@code
    * null} when the id resolves to nothing. The raw id comes from the import file, and the request
@@ -4034,18 +4103,18 @@ public class V1_DataImporter implements Importer {
    * successful fallback is cached back into {@code baseIds}, so an id referenced by several links
    * or steps costs at most one query per import instead of one per occurrence.
    */
-  private String resolveImportedDocumentId(
+  private Document resolveImportedDocument(
       String rawId, Map<String, Base> baseIds, String writeTenant) {
     if (baseIds.get(rawId) instanceof Document resolvedDocument
         && resolvedDocument.getId() != null) {
-      return resolvedDocument.getId();
+      return resolvedDocument;
     }
     return documentRepository
         .findByIdAndTenantId(rawId, writeTenant)
         .map(
             document -> {
               baseIds.put(rawId, document);
-              return document.getId();
+              return document;
             })
         .orElse(null);
   }
