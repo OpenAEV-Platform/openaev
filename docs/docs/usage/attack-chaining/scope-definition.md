@@ -85,6 +85,31 @@ seconds)** to every chained run — a run is never allowed to continue indefinit
 When enabled without further changes, the rate limit defaults to **1 attempt per 30 minutes** — adjust both values to
 match the behavior you want to model.
 
+### Targets discovered during the run
+
+Actions can add IPs, domains, and hostnames to the run while it executes (for example, a domain discovery that lists
+the hosts of a domain). The scope decides which of them later Actions target:
+
+| Action | Targets |
+|--------|---------|
+| Listens to no Event and runs after no other Action | The scope only: values discovered later never run it again |
+| Listens to an Event | The scope, then the discovered values its Event matches, never the ones it produced itself |
+| Runs after another Action | The scope, then every IP, domain and hostname that Action discovered |
+
+| Allow list | A discovered IP | A discovered domain or hostname |
+|------------|-----------------|---------------------------------|
+| Holds an IP or IP subnet | Targeted unless the deny list excludes it: through the Asset it matches when that Asset's hostname is an allowed domain or one of its subdomains, as a raw IP otherwise | Targeted through the Asset it matches, when that Asset's hostname is an allowed domain or one of its subdomains |
+| Holds domains only | Targeted only through the Asset it matches, when that Asset's hostname is an allowed domain or one of its subdomains | Same |
+
+!!! note
+
+    With an allow list of domains only, an IP that a passive source (Censys, Shodan) resolves under your domain can
+    belong to a third party, such as a CDN or a cloud host. The Chaining Engine targets it only when an Asset under an
+    allowed domain carries it. To chain a discovery with a scan on such a scope, turn **Auto-Create assets** on in the
+    discovery Action (see [Censys](../../integrations/injectors/censys.md)): it creates the in-scope hosts as Assets,
+    and the next Actions target them. With **Auto-Create assets** off and no matching Asset in your inventory, the
+    discovered IPs reach no Action.
+
 ## Example
 
 You are targeting a subnet of 50 endpoints represented by an Asset group, but two of them are production systems you

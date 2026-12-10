@@ -322,8 +322,8 @@ class ScopeServiceTest {
 
     @Test
     @DisplayName(
-        "given a pool IP and a pool host matching endpoints under an allowed domain, should target"
-            + " the endpoints and keep only the unmatched values")
+        "given a domain-only allowlist and local values matching endpoints under it, should"
+            + " target the endpoints and drop the unmatched local IPs")
     void given_poolIpAndHostOfInScopeEndpoints_should_targetTheEndpoints() {
       // Arrange
       Endpoint byIp = endpoint("by-ip", "WWW.Filigran.IO", "1.2.3.4");
@@ -343,20 +343,22 @@ class ScopeServiceTest {
 
       // Assert
       assertThat(targets.endpoints()).containsExactly(byIp, byHostname);
-      assertThat(targets.values()).containsExactlyInAnyOrder("filigran.io", "5.6.7.8");
+      assertThat(targets.values()).containsExactly("filigran.io");
       assertThat(lookedUpValues())
           .containsExactlyInAnyOrder("filigran.io", "1.2.3.4", "5.6.7.8", "api.filigran.io");
     }
 
     @Test
     @DisplayName(
-        "given endpoints out of the allowed domains or denied, should keep the raw values instead")
+        "given an allowlist with an IP rule and endpoints out of the allowed domains or denied,"
+            + " should keep the raw local IPs instead")
     void given_outOfScopeOrDeniedEndpoints_should_notResolveThem() {
       // Arrange
       when(workflowScopeRuleRepository.findAllByWorkflowId(WORKFLOW_ID))
           .thenReturn(
               List.of(
                   allowlistRule(ScopeRuleValueType.DOMAIN, "filigran.io"),
+                  allowlistRule(ScopeRuleValueType.IP, "8.8.8.8"),
                   denylistRule(ScopeRuleValueType.DOMAIN, "internal.filigran.io"),
                   denylistRule(ScopeRuleValueType.IP, "9.9.9.9")));
       when(workflowStateService.getLocalInputValues(STEP_ID, WORKFLOW_ID, IP_KEYS))
@@ -378,7 +380,7 @@ class ScopeServiceTest {
       // Assert
       assertThat(targets.endpoints()).isEmpty();
       assertThat(targets.values())
-          .containsExactlyInAnyOrder("filigran.io", "1.1.1.1", "2.2.2.2", "3.3.3.3");
+          .containsExactlyInAnyOrder("filigran.io", "8.8.8.8", "1.1.1.1", "2.2.2.2", "3.3.3.3");
     }
 
     @Test

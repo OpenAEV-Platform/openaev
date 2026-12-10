@@ -350,8 +350,9 @@ public class ScopeService {
    * delivered during the run; never its own outputs (see {@link
    * WorkflowStateService#syncStepOutput}). These IPs are filtered against the scope denylist only
    * (a denied IP or an IP inside a denied subnet is excluded); the scope allowlist does not
-   * restrict them. Results are deduplicated while preserving insertion order (scope targets first,
-   * then local-state IPs).
+   * restrict them, except when it holds domain rules only: a local-state IP is then never a raw
+   * target and only reaches the in-scope endpoint it matches. Results are deduplicated while
+   * preserving insertion order (scope targets first, then local-state IPs).
    *
    * <p>A value, or a domain or host name of the local state, that matches an endpoint of the
    * workflow tenant by IP or hostname stands for that endpoint when the hostname is a DOMAIN
@@ -417,13 +418,19 @@ public class ScopeService {
       }
     }
 
-    // 2. Add non-denied local state IPs (appended after rule targets)
-    getLocalValues(workflowId, stepTemplateId, PrimitiveType.IPv4, PrimitiveType.IPv6).stream()
-        .filter(ip -> !PrimitiveValueValidator.isIpDeniedByScope(ip, context))
-        .forEach(validTargets::add);
+    // 2. Add non-denied local state IPs (appended after rule targets); with a domain-only
+    // allowlist, an IP only reaches the in-scope endpoint it matches (step 3)
+    List<String> localIps =
+        getLocalValues(workflowId, stepTemplateId, PrimitiveType.IPv4, PrimitiveType.IPv6).stream()
+            .filter(ip -> !PrimitiveValueValidator.isIpDeniedByScope(ip, context))
+            .toList();
+    if (!isDomainOnlyAllowlist(allRules)) {
+      validTargets.addAll(localIps);
+    }
 
     // 3. Values matching an in-scope endpoint target that endpoint
     Set<String> candidates = new LinkedHashSet<>(validTargets);
+    candidates.addAll(localIps);
     candidates.addAll(
         getLocalValues(workflowId, stepTemplateId, PrimitiveType.Domain, PrimitiveType.Host));
     List<Endpoint> endpoints = getInScopeEndpoints(allRules, candidates);
@@ -432,6 +439,20 @@ public class ScopeService {
             .filter(value -> endpoints.stream().noneMatch(e -> endpointMatchesValue(e, value)))
             .toList();
     return new ManualTargets(endpoints, values);
+  }
+
+  /**
+   * An allowlist made of domain rules only: the IPs a discovery resolves under them (CDN, cloud
+   * hosting) belong to third parties unless an in-scope endpoint carries them.
+   */
+  private static boolean isDomainOnlyAllowlist(List<WorkflowScopeRule> allRules) {
+    List<WorkflowScopeRule> allowlist =
+        allRules.stream()
+            .filter(rule -> ScopeRuleSelectedMode.ALLOWLIST.equals(rule.getSelectedMode()))
+            .toList();
+    return !allowlist.isEmpty()
+        && allowlist.stream()
+            .allMatch(rule -> ScopeRuleValueType.DOMAIN.equals(rule.getValueType()));
   }
 
   private Set<String> getLocalValues(
