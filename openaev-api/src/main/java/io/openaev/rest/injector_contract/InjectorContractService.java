@@ -240,6 +240,48 @@ public class InjectorContractService implements DependenciesManager {
     return injectorContractInTenant(injectorContractId, tenantId);
   }
 
+  // -- LIST --
+
+  /**
+   * The contracts of the request scope that the user may see through {@link
+   * InjectorContractSpecification#hasAccessToInjectorContract}, every copy of a contract id.
+   */
+  @Transactional(readOnly = true)
+  public List<InjectorContract> findAllVisibleTo(@NotNull final User user) {
+    return injectorContractRepository.findAll(
+        InjectorContractSpecification.hasAccessToInjectorContract(user));
+  }
+
+  /**
+   * The contracts of an attack pattern that the user may see through {@link
+   * InjectorContractSpecification#hasAccessToInjectorContract}, every copy of a contract id.
+   *
+   * @throws ElementNotFoundException if the attack pattern is not in the request scope
+   */
+  @Transactional(readOnly = true)
+  public List<InjectorContract> findAllOfAttackPatternVisibleTo(
+      @NotNull final User user, @NotBlank final String attackPatternId) {
+    attackPatternService.findById(attackPatternId);
+    return injectorContractRepository.findAll(
+        InjectorContractSpecification.fromAttackPattern(attackPatternId)
+            .and(InjectorContractSpecification.hasAccessToInjectorContract(user)));
+  }
+
+  /**
+   * The contracts of an injector that the user may see through {@link
+   * InjectorContractSpecification#hasAccessToInjectorContract}.
+   *
+   * @throws ElementNotFoundException if the injector is not in the request scope
+   */
+  @Transactional(readOnly = true)
+  public List<InjectorContract> findAllOfInjectorVisibleTo(
+      @NotNull final User user, @NotBlank final String injectorId) {
+    Injector injector = injectorService.injector(injectorId);
+    return injectorContractRepository.findAll(
+        InjectorContractSpecification.fromInjector(injector)
+            .and(InjectorContractSpecification.hasAccessToInjectorContract(user)));
+  }
+
   // -- OTHERS --
 
   @Setter

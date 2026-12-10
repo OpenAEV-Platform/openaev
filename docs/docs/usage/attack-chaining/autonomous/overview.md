@@ -73,7 +73,7 @@ Everything the AI does is streamed to a timeline next to the animated graph. Eac
 | **Decision** | A concrete choice the AI made (pick a technique, a target, a pivot). |
 | **Tool action** | A call into OpenAEV (recon, launch an Inject, read scope). |
 | **Handover** | A switch between orchestrator sub-agents (recon → exploit → lateral movement...). |
-| **Gap** | A capability gap: no installed injector or contract can perform a needed technique. |
+| **Gap** | A capability gap: no installed injector or contract that the requesting user may see can perform a needed technique. |
 | **Status** | A run-status transition. |
 | **Directive** | A steering directive you sent that the run consumed. |
 | **Question** | A question the AI raised to you when it is blocked (human-in-the-loop). |
@@ -98,6 +98,13 @@ The AI can only run techniques your installed arsenal supports. When a needed te
 contract, the run does not fail silently: it records a **capability gap** and, where possible, tells you which
 marketplace connector to install to close it. The run continues with the paths it can still execute. This turns
 missing capabilities into actionable advice for hardening your testing coverage.
+
+Only the contracts that the requesting user may see count: the operator in the UI, or, for the orchestrator, the
+OpenAEV user matching the email of its XTM One token. A technique that an installed contract performs is also reported
+as a gap when that user may not see the contract (access to Threat Arsenal actions comes from a grant or from the
+`Access threat arsenal` capability, see [Users and RBAC](../../../administration/users-and-rbac.md#special-cases)).
+The advice is the same in that case: it lists marketplace connectors and does not mention the missing access, so check
+that user's access before installing anything.
 
 Before falling back to a gap, the orchestrator can also close some of these holes itself: it consults specialist
 agents in XTM One, including the built-in **payload creator**, to generate a payload or piece of code on demand for
