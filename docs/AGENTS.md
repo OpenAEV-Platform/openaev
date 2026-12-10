@@ -8,6 +8,8 @@ lives at https://filigran.io/docs/ and is generated from the code at each releas
 - Plain GitHub Markdown, read on GitHub or in an IDE. Nothing is built or published.
 - Pages live directly in `docs/`, with their images in `docs/assets/`. ADRs, skills, instructions and agents link to
   them: when you rename or move a page, update those links in the same PR, and add the page to `docs/README.md`.
+- `docs/docs/integrations/executors/assets/` holds executor scripts that the user documentation links to: keep their
+  path.
 - English only.
 
 ## Writing style
