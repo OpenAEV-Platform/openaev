@@ -33,7 +33,8 @@ class InjectorContractQueryShapeTest {
   @Test
   void convertedContentReadsTheSameColumnAsContent() throws NoSuchFieldException {
     Column content = field(InjectorContract.class, "content").getAnnotation(Column.class);
-    Column converted = field(InjectorContract.class, "convertedContent").getAnnotation(Column.class);
+    Column converted =
+        field(InjectorContract.class, "convertedContent").getAnnotation(Column.class);
 
     assertThat(content.name()).isEqualTo("injector_contract_content");
     assertThat(converted.name()).isEqualTo(content.name());
