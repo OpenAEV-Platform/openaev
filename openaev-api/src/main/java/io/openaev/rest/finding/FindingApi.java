@@ -4,11 +4,15 @@ import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.LogExecutionTime;
+import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.Finding;
 import io.openaev.database.model.ResourceType;
 import io.openaev.database.specification.FindingSpecification;
+import io.openaev.rest.finding.form.ExternalFindingCloseInput;
+import io.openaev.rest.finding.form.ExternalFindingIngestInput;
+import io.openaev.rest.finding.form.ExternalFindingResult;
 import io.openaev.rest.finding.form.FindingOutput;
 import io.openaev.rest.finding.form.FindingOutputDeprecatedAttribute;
 import io.openaev.rest.finding.form.FindingRetestInput;
@@ -18,6 +22,7 @@ import io.openaev.rest.finding.form.FindingSimple;
 import io.openaev.rest.finding.form.FindingSummaryOutput;
 import io.openaev.rest.helper.RestBehavior;
 import io.openaev.rest.inject.service.InjectService;
+import io.openaev.service.finding.ExternalFindingIngestService;
 import io.openaev.service.finding.FindingOccurrenceService;
 import io.openaev.service.finding.FindingRetestService;
 import io.openaev.utils.TxCtxScopeUtils;
@@ -52,6 +57,8 @@ public class FindingApi extends RestBehavior {
   private final FindingOccurrenceService findingOccurrenceService;
   private final InjectService injectService;
   private final FindingRetestService findingRetestService;
+  private final ExternalFindingIngestService externalFindingIngestService;
+  private final TenantScopedTransaction tenantTx;
 
   // -- READ --
 
@@ -204,6 +211,38 @@ public class FindingApi extends RestBehavior {
     return this.findingMapper.toFindingSimplePage(
         this.findingService.searchFindings(scope, searchInput),
         searchInput.getIncludedAttributeValues());
+  }
+
+  // -- EXTERNAL SOURCES (#10469) --
+
+  /**
+   * Records the findings an external source reports (XTM One distributing a scanner's findings): a
+   * PASSIVE occurrence per finding, named by the source and its own key, on one finding per asset
+   * and CVE, the asset matched or created from the scanner's identity keys. Idempotent on the
+   * source and the key; the caller is the author.
+   */
+  @PostMapping({FINDING_URI + "/external", TENANT_FINDING_URI + "/external"})
+  @AccessControl(actionPerformed = Action.WRITE, resourceType = ResourceType.FINDING)
+  @Operation(summary = "Record findings an external source reports, as passive occurrences")
+  public ResponseEntity<List<ExternalFindingResult>> ingestExternalFindings(
+      TxCtx ctx, @Valid @RequestBody final ExternalFindingIngestInput input) {
+    String tenantId = TxCtxScopeUtils.requireOneTenantOfScope(ctx);
+    return ResponseEntity.ok(
+        tenantTx.execute(ctx, () -> this.externalFindingIngestService.ingest(tenantId, input)));
+  }
+
+  /**
+   * Withdraws occurrences an external source reported: a finding left with no standing occurrence
+   * is resolved.
+   */
+  @PostMapping({FINDING_URI + "/external/close", TENANT_FINDING_URI + "/external/close"})
+  @AccessControl(actionPerformed = Action.WRITE, resourceType = ResourceType.FINDING)
+  @Operation(summary = "Withdraw occurrences an external source reported")
+  public ResponseEntity<List<ExternalFindingResult>> closeExternalFindings(
+      TxCtx ctx, @Valid @RequestBody final ExternalFindingCloseInput input) {
+    String tenantId = TxCtxScopeUtils.requireOneTenantOfScope(ctx);
+    return ResponseEntity.ok(
+        tenantTx.execute(ctx, () -> this.externalFindingIngestService.close(tenantId, input)));
   }
 
   // -- LIFECYCLE --
