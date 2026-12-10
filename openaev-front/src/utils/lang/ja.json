@@ -4527,6 +4527,7 @@
   "The autonomous run has neither a live simulation nor a scenario to update steps on": "自律実行には、ライブシミュレーションも、ステップを更新するためのシナリオも存在しません",
   "The autonomous run has no live simulation to attach a team to": "自律実行には、チームを割り当てるためのライブシミュレーションが存在しません",
   "The autonomous run has not produced attack-path data yet. It appears live here as the AI executes.": "自律実行はまだ attack path のデータを生成していません。AI の実行に伴い、ここにライブで表示されます。",
+  "The code is invalid or has expired.": "コードが無効か、有効期限が切れています。",
   "The color differs: this row has {color}, row {row} of the file has {known}.": "色が異なります。この行は {color}、ファイルの {row} 行目は {known} です。",
   "The color differs: this row has {color}, the existing marking has {known}.": "色が異なります。この行は {color}、既存のマーキングは {known} です。",
   "The color must be a hex value such as #4CAF50.": "色は #4CAF50 のような16進数の値で指定してください。",

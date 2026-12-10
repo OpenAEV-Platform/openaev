@@ -4527,6 +4527,7 @@
   "The autonomous run has neither a live simulation nor a scenario to update steps on": "L'exécution autonome ne dispose ni d'une simulation en direct ni d'un scénario sur lequel baser la mise à jour des étapes",
   "The autonomous run has no live simulation to attach a team to": "L'exécution autonome ne dispose d'aucune simulation en direct à laquelle associer une équipe",
   "The autonomous run has not produced attack-path data yet. It appears live here as the AI executes.": "L'exécution autonome n'a pas encore produit de données d'attack path. Elles apparaissent ici en direct au fur et à mesure que l'IA s'exécute.",
+  "The code is invalid or has expired.": "Le code est invalide ou a expiré.",
   "The color differs: this row has {color}, row {row} of the file has {known}.": "La couleur diffère : cette ligne a {color}, la ligne {row} du fichier a {known}.",
   "The color differs: this row has {color}, the existing marking has {known}.": "La couleur diffère : cette ligne a {color}, le marquage existant a {known}.",
   "The color must be a hex value such as #4CAF50.": "La couleur doit être une valeur hexadécimale, par exemple #4CAF50.",

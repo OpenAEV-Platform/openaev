@@ -4527,6 +4527,7 @@
   "The autonomous run has neither a live simulation nor a scenario to update steps on": "자율 실행에는 단계를 업데이트할 라이브 시뮬레이션이나 시나리오가 없습니다",
   "The autonomous run has no live simulation to attach a team to": "자율 실행에는 팀을 연결할 라이브 시뮬레이션이 없습니다",
   "The autonomous run has not produced attack-path data yet. It appears live here as the AI executes.": "자율 실행이 아직 attack path 데이터를 생성하지 않았습니다. AI가 실행됨에 따라 여기에 실시간으로 표시됩니다.",
+  "The code is invalid or has expired.": "코드가 유효하지 않거나 만료되었습니다.",
   "The color differs: this row has {color}, row {row} of the file has {known}.": "색이 다릅니다. 이 행은 {color}, 파일의 {row}번째 행은 {known}입니다.",
   "The color differs: this row has {color}, the existing marking has {known}.": "색이 다릅니다. 이 행은 {color}, 기존 마킹은 {known}입니다.",
   "The color must be a hex value such as #4CAF50.": "색은 #4CAF50과 같은 16진수 값이어야 합니다.",
