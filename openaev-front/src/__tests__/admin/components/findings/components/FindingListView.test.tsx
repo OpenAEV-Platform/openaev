@@ -135,11 +135,12 @@ describe('FindingListView', () => {
   });
 
   describe('selection', () => {
+    const toolbarLabel = 'bulk actions';
     const aSelection = (selectedIds: string[] = []) => ({
       selectedIds,
       onToggleFinding: vi.fn(),
       onToggleAll: vi.fn(),
-      toolbar: <span>bulk actions</span>,
+      toolbar: <span>{toolbarLabel}</span>,
     });
 
     it('should show no checkbox without a selection', () => {
@@ -171,7 +172,7 @@ describe('FindingListView', () => {
       renderInApp(<FindingListView loading={false} findings={[finding]} queryableHelpers={aQueryableHelpers()} selection={aSelection([finding.finding_id])} />);
 
       // Assert
-      expect(screen.getByText('bulk actions')).toBeInTheDocument();
+      expect(screen.getByText(toolbarLabel)).toBeInTheDocument();
       expect(screen.queryByText('Type')).toBeNull();
     });
   });

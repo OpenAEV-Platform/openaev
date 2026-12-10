@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.openaev.IntegrationTest;
 import io.openaev.database.model.*;
+import io.openaev.multitenancy.DependenciesManagerException;
 import io.openaev.rest.finding.form.FindingDeleteInput;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.*;
@@ -105,7 +106,7 @@ class FindingDeleteApiTest extends IntegrationTest {
     return containers;
   }
 
-  private Tenant tenantWith(Capability... capabilities) {
+  private Tenant tenantWith(Capability... capabilities) throws DependenciesManagerException {
     return tenantIsolationHelper.createTenantWithCapabilities(
         "Tenant " + java.util.UUID.randomUUID(), Set.of(capabilities));
   }
@@ -121,7 +122,7 @@ class FindingDeleteApiTest extends IntegrationTest {
     };
   }
 
-  private Tenant fullTenant() {
+  private Tenant fullTenant() throws DependenciesManagerException {
     return tenantWith(
         Capability.ACCESS_FINDINGS,
         Capability.MANAGE_FINDINGS,
