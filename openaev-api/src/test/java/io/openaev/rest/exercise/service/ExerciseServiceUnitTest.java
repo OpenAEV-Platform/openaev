@@ -736,4 +736,16 @@ class ExerciseServiceUnitTest {
       verify(lessonsCategoryRepository, never()).removeTeamsForExercise(any(), any());
     }
   }
+
+  @Test
+  @DisplayName("given an empty scope when checking a simulation then it is refused without a query")
+  void given_emptyScope_should_refuseWithoutQuery() {
+    // Act & Assert
+    assertThrows(
+        ElementNotFoundException.class,
+        () -> mockedExerciseService.existsInScope(TxCtx.missing(), "simulation-id"));
+
+    // Assert
+    verifyNoInteractions(exerciseRepository);
+  }
 }

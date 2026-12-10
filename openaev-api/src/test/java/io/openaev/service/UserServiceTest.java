@@ -1,5 +1,6 @@
 package io.openaev.service;
 
+import static io.openaev.service.UserService.USER_IDS_PER_QUERY;
 import static io.openaev.utils.fixtures.UserFixture.*;
 import static org.assertj.core.api.Assertions.*;
 
@@ -9,6 +10,7 @@ import io.openaev.database.model.Group;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.Token;
 import io.openaev.database.model.User;
+import io.openaev.database.raw.RawUserIdentity;
 import io.openaev.database.repository.TokenRepository;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.group.form.GroupUpdateUsersInput;
@@ -23,10 +25,17 @@ import io.openaev.utilstest.GroupFixtureWriter;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
 import org.hibernate.Session;
+import org.hibernate.SessionEventListener;
 import org.hibernate.stat.Statistics;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -499,5 +508,118 @@ class UserServiceTest extends IntegrationTest {
     // -- ACT & ASSERT --
     assertThatThrownBy(() -> userService.renewUserToken(UUID.randomUUID().toString()))
         .isInstanceOf(ElementNotFoundException.class);
+  }
+
+  // -- READS BY A LIST OF IDS --
+
+  @Nested
+  @DisplayName("Reads by a list of tenant or user ids")
+  class ReadsByListOfIds {
+
+    @BeforeEach
+    void resetComposers() {
+      userComposer.reset();
+      tenantComposer.reset();
+    }
+
+    @Test
+    @DisplayName("given empty lists, the reads answer nothing and run no statement")
+    void given_emptyLists_should_readNothing() {
+      // Act
+      Counted<List<String>> userIds =
+          withStatementCount(() -> userService.findUserIdsInTenants(Set.of()));
+      Counted<List<RawUserIdentity>> identities =
+          withStatementCount(() -> userService.findUserIdentities(List.of()));
+
+      // Assert
+      assertThat(userIds.answer()).isEmpty();
+      assertThat(userIds.statements()).isZero();
+      assertThat(identities.answer()).isEmpty();
+      assertThat(identities.statements()).isZero();
+    }
+
+    @Test
+    @DisplayName("given more user ids than one query takes, the identities are read by two queries")
+    void given_moreUserIdsThanOneQueryTakes_should_findTheMemberWithTwoQueries() {
+      // Arrange
+      User member =
+          userComposer
+              .forUser(getUser("Identity", "Member", UUID.randomUUID() + "@test.invalid"))
+              .persist()
+              .get();
+      List<String> userIds =
+          Stream.concat(
+                  Stream.generate(() -> UUID.randomUUID().toString()).limit(USER_IDS_PER_QUERY),
+                  Stream.of(member.getId()))
+              .toList();
+
+      // Act
+      Counted<List<RawUserIdentity>> identities =
+          withStatementCount(() -> userService.findUserIdentities(userIds));
+
+      // Assert
+      assertThat(identities.statements()).isEqualTo(2);
+      assertThat(identities.answer())
+          .extracting(RawUserIdentity::getUser_id, RawUserIdentity::getUser_email)
+          .containsExactly(tuple(member.getId(), member.getEmail()));
+    }
+
+    @Test
+    @DisplayName("given two tenants, the users of both are found, and only its own for one tenant")
+    void given_twoTenants_should_findTheUsersOfEach() {
+      // Arrange
+      Tenant tenantA =
+          tenantComposer.forTenant(TenantFixture.getTenant("user-ids-a")).persist().get();
+      Tenant tenantB =
+          tenantComposer.forTenant(TenantFixture.getTenant("user-ids-b")).persist().get();
+      User memberOfA = createMemberOf(tenantA);
+      User memberOfB = createMemberOf(tenantB);
+      entityManager.flush();
+      entityManager.clear();
+
+      // Act
+      List<String> ofBoth =
+          userService.findUserIdsInTenants(Set.of(tenantA.getId(), tenantB.getId()));
+      List<String> ofA = userService.findUserIdsInTenants(Set.of(tenantA.getId()));
+
+      // Assert
+      assertThat(ofBoth).contains(memberOfA.getId(), memberOfB.getId());
+      assertThat(ofA).contains(memberOfA.getId()).doesNotContain(memberOfB.getId());
+    }
+
+    private User createMemberOf(Tenant tenant) {
+      return userService.createUser(
+          getUserInputWithTenants(
+              UUID.randomUUID() + "@test.invalid",
+              "Member",
+              "Tenant",
+              "secureP@ss1",
+              List.of(tenant.getId())),
+          UserCreationScope.PLATFORM);
+    }
+
+    private record Counted<T>(T answer, long statements) {}
+
+    /**
+     * Runs a read on a flushed, empty persistence context and counts the statements the test's own
+     * session prepares for it. The session factory's statistics would also count the statements of
+     * the scheduler threads.
+     */
+    private <T> Counted<T> withStatementCount(Supplier<T> read) {
+      entityManager.flush();
+      entityManager.clear();
+      AtomicLong prepared = new AtomicLong();
+      entityManager
+          .unwrap(Session.class)
+          .addEventListeners(
+              new SessionEventListener() {
+                @Override
+                public void jdbcPrepareStatementStart() {
+                  prepared.incrementAndGet();
+                }
+              });
+      T answer = read.get();
+      return new Counted<>(answer, prepared.get());
+    }
   }
 }

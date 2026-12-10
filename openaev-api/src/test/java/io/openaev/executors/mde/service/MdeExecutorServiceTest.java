@@ -420,6 +420,16 @@ public class MdeExecutorServiceTest {
   }
 
   @Test
+  @DisplayName("given an action to cancel, should cancel it on MDE")
+  void given_actionToCancel_should_cancelItOnMde() {
+    // Act
+    mdeExecutorContextService.cancel("action-1");
+
+    // Assert
+    verify(client).cancelAtThreshold("action-1");
+  }
+
+  @Test
   @DisplayName("given a successful sync pass, should record the executor heartbeat")
   void given_successfulSync_should_recordHeartbeat() {
     // Arrange

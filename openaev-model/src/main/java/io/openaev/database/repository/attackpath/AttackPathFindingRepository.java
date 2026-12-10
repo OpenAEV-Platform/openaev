@@ -12,6 +12,7 @@ import java.util.Collection;
 import java.util.List;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.CrudRepository;
 import org.springframework.data.repository.query.Param;
@@ -212,6 +213,34 @@ public interface AttackPathFindingRepository extends CrudRepository<AttackPathFi
           + "WHERE ef.executionId = :executionId "
           + "ORDER BY f.type, f.value")
   List<AttackPathEndpointFindingRow> findByExecutionId(@Param("executionId") String executionId);
+
+  /**
+   * Replaces the marking of the findings linked to {@code executionIds} by {@code markingLevels}
+   * when it is strictly less restrictive than theirs. A finding already unmarked, or held lower by
+   * another path, keeps its marking. Every linked finding is re-stamped: the link to an execution
+   * that becomes visible only reaches the delta read with its finding row.
+   */
+  // Native: compares text[] level sets with marking_level_set_covers, which JPQL cannot call;
+  // attackpath_finding is not indexed, audited or streamed, so no session side effect is lost.
+  @Modifying(flushAutomatically = true)
+  @Query(
+      value =
+          "UPDATE attackpath_finding f SET marking_levels = CASE"
+              + " WHEN COALESCE(cardinality(f.marking_levels), 0) > 0"
+              + " AND marking_level_set_covers(f.marking_levels, CAST(:levels AS text[]))"
+              + " AND NOT marking_level_set_covers(CAST(:levels AS text[]), f.marking_levels)"
+              + " THEN CAST(:levels AS text[]) ELSE f.marking_levels END,"
+              + " attackpath_finding_row_version = :rowVersion"
+              + " WHERE f.tenant_id = :tenantId"
+              + " AND f.attackpath_finding_id IN (SELECT l.finding_id"
+              + " FROM attackpath_execution_finding l"
+              + " WHERE l.execution_id = ANY(CAST(:executionIds AS text[])))",
+      nativeQuery = true)
+  int lowerMarkingOfLinkedFindings(
+      @Param("tenantId") String tenantId,
+      @Param("executionIds") String[] executionIds,
+      @Param("levels") String[] levels,
+      @Param("rowVersion") long rowVersion);
 
   /**
    * Delete every finding of a simulation. Through Hibernate so the tenant inspector scopes it; the

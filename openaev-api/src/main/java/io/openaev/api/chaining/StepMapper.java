@@ -26,6 +26,7 @@ import java.util.stream.Collectors;
 public final class StepMapper {
 
   private static final String INJECT_ASSETS = "inject_assets";
+  private static final String INJECT_ASSET_GROUPS = "inject_asset_groups";
   private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
   private static final Map<String, ContractOutputType> CONTRACT_OUTPUT_TYPE_BY_LABEL =
       Arrays.stream(ContractOutputType.values())
@@ -56,13 +57,29 @@ public final class StepMapper {
     }
   }
 
+  /** The asset group ids a step template carries in its data ({@code inject_asset_groups}). */
+  public static List<String> assetGroupIdsOf(Step step) {
+    if (step.getData() == null) {
+      return List.of();
+    }
+    try {
+      return idsOf(OBJECT_MAPPER.readTree(step.getData()), INJECT_ASSET_GROUPS);
+    } catch (JsonProcessingException e) {
+      return List.of();
+    }
+  }
+
   private static List<String> assetIdsOf(JsonNode dataNode) {
-    JsonNode assets = dataNode == null ? null : dataNode.get(INJECT_ASSETS);
-    if (assets == null || !assets.isArray()) {
+    return idsOf(dataNode, INJECT_ASSETS);
+  }
+
+  private static List<String> idsOf(JsonNode dataNode, String field) {
+    JsonNode values = dataNode == null ? null : dataNode.get(field);
+    if (values == null || !values.isArray()) {
       return List.of();
     }
     List<String> ids = new java.util.ArrayList<>();
-    assets.forEach(asset -> ids.add(asset.asText()));
+    values.forEach(value -> ids.add(value.asText()));
     return ids;
   }
 

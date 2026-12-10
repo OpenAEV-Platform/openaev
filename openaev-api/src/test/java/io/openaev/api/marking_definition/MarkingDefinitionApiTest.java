@@ -53,6 +53,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
@@ -751,9 +753,10 @@ class MarkingDefinitionApiTest extends IntegrationTest {
       assertThat(ids).doesNotContain(wrongColor.getId(), wrongType.getId());
     }
 
-    @Test
-    @DisplayName("given_textSearch_should_matchDefinition")
-    void given_textSearch_should_matchDefinition() throws Exception {
+    @ParameterizedTest(name = "search {0}")
+    @ValueSource(strings = {"SEARCH-ME", "1a2b3c", "#1A2B3C"})
+    @DisplayName("given_textInDefinitionOrColor_should_matchItsRowOnly")
+    void given_textInDefinitionOrColor_should_matchItsRowOnly(String textSearch) throws Exception {
       // Arrange
       Tenant tenant =
           tenantIsolationTestHelper.createTenantWithCapabilities(
@@ -764,7 +767,7 @@ class MarkingDefinitionApiTest extends IntegrationTest {
               tenant.getId(),
               "TLP",
               "SEARCH-ME-DEFINITION",
-              "#101010",
+              "#1A2B3C",
               4,
               Instant.parse("2026-04-01T09:00:00Z"));
       MarkingDefinition other =
@@ -778,7 +781,7 @@ class MarkingDefinitionApiTest extends IntegrationTest {
 
       grantToCaller(matching, other);
       SearchPaginationInput input = new SearchPaginationInput();
-      input.setTextSearch("SEARCH-ME");
+      input.setTextSearch(textSearch);
 
       // Act
       String response =

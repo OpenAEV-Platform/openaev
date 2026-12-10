@@ -1703,7 +1703,12 @@ class TenantActiveTableAccessArchTest {
               // Scoped writer: deletes a simulation's findings on reset/delete through the tenant
               // primitive (executeNew with the exercise's tenant). Pinned by
               // AttackPathIngestionTenantAttributionTest#deleteClearsTheSimulationScopedToItsTenant.
-              AttackPathExecutionIngestionService.class)
+              AttackPathExecutionIngestionService.class,
+              // Scoped writer: lowers the marking of a step's findings inside the per-step
+              // replacement transaction StepService opens with the workflow's tenant, with an
+              // explicit tenantId predicate. Pinned by AttackPathFindingWriterTest and
+              // ChainedRunInheritedMarkingTest:
+              AttackPathFindingIngestionService.class)
           .should()
           .dependOnClassesThat()
           .areAssignableTo(AttackPathFindingRepository.class)
@@ -4652,6 +4657,7 @@ class TenantActiveTableAccessArchTest {
               io.openaev.service.ExerciseExpectationService.class,
               io.openaev.service.ExerciseTeamUserService.class,
               io.openaev.service.GrantService.class,
+              io.openaev.service.PlayerAccessService.class,
               io.openaev.service.ScenarioToExerciseService.class,
               io.openaev.service.attackpath.AttackPathCausalSeedService.class,
               io.openaev.service.autonomous.AutonomousRunService.class,
@@ -4701,6 +4707,7 @@ class TenantActiveTableAccessArchTest {
               io.openaev.rest.inject.service.InjectDuplicateService.class,
               io.openaev.search.FullTextSearchService.class,
               io.openaev.service.GrantService.class,
+              io.openaev.service.PlayerAccessService.class,
               io.openaev.service.scenario.ScenarioService.class,
               io.openaev.service.stix.SecurityCoverageService.class,
               // Reverse counterpart lookup behind CounterpartApi (TxCtx-carrying HTTP), reading

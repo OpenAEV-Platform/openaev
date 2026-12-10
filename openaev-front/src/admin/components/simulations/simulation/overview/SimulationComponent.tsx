@@ -17,7 +17,7 @@ import { useFormatter } from '../../../../../components/i18n';
 import Loader from '../../../../../components/Loader';
 import { useHelper } from '../../../../../store';
 import { type Exercise, type ExpectationResultsByType, type Inject, type InjectExpectationResultsByAttackPattern } from '../../../../../utils/api-types';
-import { isFeatureEnabled } from '../../../../../utils/utils';
+import { useIsFeatureEnabled } from '../../../../../utils/utils';
 import InjectResultList from '../../../atomic_testings/InjectResultList';
 import MitreCoverageMatrix from '../../../common/matrix/MitreCoverageMatrix';
 import { CONTEXTUAL_POSTURE_WIDGET_ID, contextualResultsUrl } from '../../../workspaces/custom_dashboards/results/contextualWidgets';
@@ -68,7 +68,7 @@ const SimulationComponent = () => {
   // Standard hooks
   const theme = useTheme();
   const { t } = useFormatter();
-  const isLoggingEnabled = isFeatureEnabled('LOGGING_EXPECTATION');
+  const isLoggingEnabled = useIsFeatureEnabled('LOGGING_EXPECTATION');
   const [scrolledToAnchor, setScrolledToAnchor] = useState<boolean>(false);
 
   // Fetching data

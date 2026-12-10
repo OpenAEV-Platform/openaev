@@ -506,7 +506,9 @@ class PhishingTrackingRoutesTenantTest extends IntegrationTest {
     assertThat(
             jdbc.queryForList(
                 "SELECT f.tenant_id FROM phishing_results r"
-                    + " JOIN findings f ON f.finding_id = r.phishing_result_finding"
+                    + " JOIN finding_occurrences o"
+                    + " ON o.finding_occurrence_id = r.phishing_result_finding_occurrence"
+                    + " JOIN findings f ON f.finding_id = o.finding_occurrence_finding_id"
                     + " WHERE r.phishing_result_token = ? AND f.finding_type = ?",
                 String.class,
                 b.token(),

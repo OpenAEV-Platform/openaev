@@ -146,7 +146,7 @@ const useRetrieveOptions = () => {
           setOptions([]);
         }
         break;
-      case 'finding_assets':
+      case 'finding_asset':
         // Findings can attach to any asset category (agentless web applications included), so
         // labels must resolve through the whole asset inventory, not the endpoint-only options.
         if (ability.can(ACTIONS.ACCESS, SUBJECTS.ASSETS)) {
@@ -175,7 +175,7 @@ const useRetrieveOptions = () => {
           setOptions(response.data);
         });
         break;
-      case 'finding_users':
+      case 'finding_user':
       case 'payload_author_user':
       case 'asset_linked_person':
         searchPlayerByIdAsOption(ids).then((response) => {

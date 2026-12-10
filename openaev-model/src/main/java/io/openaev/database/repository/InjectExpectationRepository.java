@@ -72,6 +72,14 @@ public interface InjectExpectationRepository
   @Query("SELECT e FROM InjectExpectation e JOIN e.inject i WHERE e.id IN :ids")
   List<BaseInjectExpectation> findAllByIdOfInjectInScope(@Param("ids") Collection<String> ids);
 
+  // The same join, for a check that needs only the ids: the expectation and its collections are
+  // not loaded.
+  @Query("SELECT e.id FROM InjectExpectation e JOIN e.inject i WHERE e.id = :id")
+  Optional<String> findIdOfInjectInScope(@Param("id") String id);
+
+  @Query("SELECT e.id FROM InjectExpectation e JOIN e.inject i WHERE e.id IN :ids")
+  Set<String> findIdsOfInjectInScope(@Param("ids") Collection<String> ids);
+
   // -- COLLECTOR-POLLED "NOT FILLED" QUERIES --
   // These used to load the entire expectation table for a type and filter in Java; the
   // source/result filtering is now pushed into SQL and the result set is bounded.

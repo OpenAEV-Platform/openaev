@@ -15,6 +15,7 @@ import Loader from '../../../../components/Loader';
 import type { RoleInput } from '../../../../utils/api-types';
 import useCapabilities from '../../../../utils/hooks/useCapabilities';
 import useCapabilityGrants from '../../../../utils/hooks/useCapabilityGrants';
+import { CAPABILITY_SCOPES } from '../../../../utils/permissions/types';
 import CapabilitiesTab from './CapabilitiesTab';
 import { useRoleScope } from './RoleScopeContext';
 
@@ -47,7 +48,9 @@ const RoleForm: FunctionComponent<Props> = ({
         role_name: z.string().min(1, { message: t('Should not be empty') }),
         role_description: z.string().optional(),
         role_capabilities: z.string().array().superRefine((values, ctx) => {
-          const restricted = missingCapabilities(values);
+          // On a tenant role the picker locks every capability the user does not hold, and the API
+          // checks only the capabilities added or removed, so the ones already stored never block.
+          const restricted = scope === CAPABILITY_SCOPES.TENANT ? [] : missingCapabilities(values);
           if (restricted.length > 0) {
             ctx.addIssue({
               code: 'custom',
@@ -57,7 +60,7 @@ const RoleForm: FunctionComponent<Props> = ({
           }
         }),
       }),
-    [t, missingCapabilities],
+    [t, missingCapabilities, scope],
   );
 
   type FormInput = z.infer<typeof schema>;

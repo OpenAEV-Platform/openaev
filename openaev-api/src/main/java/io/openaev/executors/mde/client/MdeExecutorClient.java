@@ -58,6 +58,8 @@ public class MdeExecutorClient implements Closeable {
 
   private static final String MACHINES_URI = "/machines";
   private static final String MACHINE_ACTIONS_URI = "/machineactions";
+  private static final String STALE_PENDING_COMMENT = "OpenAEV: cancel stale pending Live Response";
+  private static final String THRESHOLD_COMMENT = "OpenAEV: inject execution threshold reached";
   private static final String ADVANCED_QUERIES_URI = "/advancedqueries/run";
   private static final String ACTIVE_REQUEST_ALREADY_EXISTS = "ActiveRequestAlreadyExists";
   private static final Pattern ERROR_CODE_FORMAT = Pattern.compile("[A-Za-z0-9_.-]{1,64}");
@@ -264,7 +266,7 @@ public class MdeExecutorClient implements Closeable {
       Instant staleBefore = Instant.now().minusSeconds(thresholdSeconds);
       for (MdeMachineAction action : response.getValue()) {
         if (isStalePendingAction(action, staleBefore)) {
-          cancelMachineAction(action.getId());
+          cancelMachineAction(action.getId(), STALE_PENDING_COMMENT);
         }
       }
     } catch (Exception e) {
@@ -285,11 +287,21 @@ public class MdeExecutorClient implements Closeable {
     }
   }
 
-  private void cancelMachineAction(@NotBlank final String actionId) throws IOException {
+  /** Cancels an action OpenAEV started. Throws {@link ExecutorException} when MDE refuses. */
+  public void cancelAtThreshold(@NotBlank String actionId) {
+    try {
+      cancelMachineAction(actionId, THRESHOLD_COMMENT);
+    } catch (IOException e) {
+      throw new ExecutorException(e, e.getMessage(), MDE_EXECUTOR_NAME);
+    }
+  }
+
+  private void cancelMachineAction(@NotBlank final String actionId, String comment)
+      throws IOException {
     Map<String, Object> body = new HashMap<>();
-    body.put("Comment", "OpenAEV: cancel stale pending Live Response blocking new sessions");
+    body.put("Comment", comment);
     post(MACHINE_ACTIONS_URI + "/" + actionId + "/cancel", body, EDR_SEND_TIMEOUT);
-    log.info("Cancelled stale pending MDE Live Response action {}", actionId);
+    log.info("Cancelled MDE action {}: {}", actionId, comment);
   }
 
   // -- HTTP --

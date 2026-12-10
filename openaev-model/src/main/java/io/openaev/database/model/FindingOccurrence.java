@@ -50,6 +50,19 @@ public class FindingOccurrence implements Base {
   @JsonProperty("finding_occurrence_field")
   private String field;
 
+  // The source's own observation time, never later than the date; null for an active detection
+  @Queryable(filterable = true, sortable = true, label = "observed at")
+  @Column(name = "finding_occurrence_observed_at")
+  @JsonProperty("finding_occurrence_observed_at")
+  private Instant observedAt;
+
+  @Queryable(filterable = true, label = "observation")
+  @Enumerated(EnumType.STRING)
+  @Column(name = "finding_occurrence_observation", nullable = false)
+  @JsonProperty("finding_occurrence_observation")
+  @NotNull
+  private FindingObservation observation = FindingObservation.ACTIVE;
+
   @Column(name = "finding_occurrence_created_at", nullable = false, updatable = false)
   @JsonProperty("finding_occurrence_created_at")
   @NotNull

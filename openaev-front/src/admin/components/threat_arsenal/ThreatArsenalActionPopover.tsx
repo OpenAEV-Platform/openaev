@@ -16,7 +16,7 @@ import { type ThreatArsenalAction } from '../../../utils/api-types';
 import { MESSAGING$ } from '../../../utils/Environment';
 import { useAbility } from '../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../utils/permissions/types';
-import { download, isFeatureEnabled } from '../../../utils/utils';
+import { download, useIsFeatureEnabled } from '../../../utils/utils';
 import useCanUpdateAction from './hook/useCanUpdateAction';
 import { type OpenedTab } from './hook/useOpenedAction';
 import PayloadLiftDialog from './revocation/PayloadLiftDialog';
@@ -58,8 +58,8 @@ const ThreatArsenalActionPopover = ({
   // Dummy injectors were removed (#6779): an action whose injector is not registered has no injector type.
   const isUnregistered = action.action_injector_type == null;
   const isFromCollector = action.action_payload?.payload_collector_type != null;
-  const catalog = isFeatureEnabled('CATALOG');
-  const customized = isCustomizedCopy(action);
+  const catalog = useIsFeatureEnabled('CATALOG');
+  const customized = isCustomizedCopy(action, catalog);
   // A Filigran payload changes only through Customize.
   const disableUpdate = isFromCollector || isUnregistered || (catalog && !!action.action_payload_managed);
   const disableDuplicate = action.action_payload == null || isUnregistered;

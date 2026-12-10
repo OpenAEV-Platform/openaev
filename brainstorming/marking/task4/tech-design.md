@@ -657,6 +657,7 @@ A derived table is "marked" in exactly the same sense as `assets`: same clearanc
 | `MarkedTable` shape | Example | Predicate emitted by `MarkingDimension.predicate()` |
 |---|---|---|
 | **Own column** | `assets` | `is_marking_set_allowed(t.marking_ids)` |
+| **Own frozen levels** (`marking_levels`): a snapshot of a chained run | `attackpath_execution`, `attackpath_finding` | `levelsPredicate(t.marking_levels, t.tenant_id)`, see below |
 | **Parent link** (`linkedTo`) — the table points to one marked row | `injects_expectations.asset_id → assets` | `(t.fk IS NULL OR EXISTS (SELECT 1 FROM parent p WHERE p.key = t.fk AND <parent predicate>))` |
 | **Link rows** (`throughLinkRows`) — rows of a link table point to it | `findings ← findings_assets` | `(NOT EXISTS (<links>) OR EXISTS (<links> AND <link table predicate>))` |
 
@@ -664,6 +665,51 @@ A derived table is "marked" in exactly the same sense as `assets`: same clearanc
 chain resolves hop by hop down to the one table that holds `marking_ids`. A separate dimension would
 have duplicated the active-table set, the chain validation and the recursion, and the inspector would
 only have ANDed two predicates that test the same clearance.
+
+### Snapshot of a chained run: frozen levels (`levelsPredicate`)
+
+A chained run's attack path is not derived through an asset: its visibility depends on its lineage, and it must
+not move when an asset is re-marked later (ADR-026, section "Chaining and attack path" below). The engine
+freezes the step's marking on the rows it produces, in a `marking_levels text[]` column
+(`MarkedTable.LEVEL_COLUMN`). It holds levels, not ids: `TYPE:ORDER` (e.g. `{TLP:4}`), so a row keeps its
+meaning when a definition is deleted.
+
+It is a fourth shape of the same `MarkingDimension`: the same clearance, the same rule for reads and writes.
+Only the comparison changes, from ids to levels by type and order:
+
+```sql
+( COALESCE(cardinality(t.marking_levels), 0) = 0                                     -- (a) unmarked
+  OR arraycontained(t.marking_levels, (SELECT marking_allowed_levels()))             -- (b) all covered
+  OR ( NOT arrayoverlap(t.marking_levels, (SELECT marking_denied_levels()))          -- (c) none denied,
+       AND is_marking_level_set_allowed(t.marking_levels, t.tenant_id) ) )           --     decide per row
+```
+
+- **(a) Unmarked.** `NULL` and `{}` are visible to every reader. `COALESCE` is required: `cardinality(NULL)` is
+  `NULL`, and the other branches turn a `NULL` row into `NULL`, which would hide every unmarked row.
+- **(b), (c) Once per statement.** `marking_allowed_levels()` and `marking_denied_levels()` list the levels
+  defined in the scope's tenants that the clearance (`app.current_markings`) covers, and those it does not. They
+  are uncorrelated sub-selects, so Postgres runs them once per statement, and most rows are decided by an
+  array comparison (`arraycontained` / `arrayoverlap` are the functions behind `<@` / `&&`: JSqlParser, which
+  re-reads the predicate, takes `&&` for a logical AND).
+- **Reference rule.** `is_marking_level_set_allowed(levels, row_tenant_id)` decides the rest: a row holding a
+  level in neither list (its definition was deleted, or the tenants of the scope disagree). For each type in the
+  row, the reader must hold a definition of that type, in the row's tenant, whose order is greater than or
+  equal to the row's. A level above every remaining definition of its type is covered by the highest. A type
+  with no definition left hides nothing. Both list functions decide each level with this function, so the rule
+  lives in one place.
+- **Tenant.** Only the definitions held in the row's tenant count. A level names no tenant, unlike an id: a
+  `TLP:RED` held in tenant A must not cover the `TLP:4` rows of tenant B.
+
+**Which tables.** `MarkingFilteringConfig` detects every `marking_levels text[]` column from the schema. These
+tables are always filtered while `MARKING` is on. They cannot be listed in `openaev.marking.active-tables`,
+which stays `assets`. Engine state (`workflow_state_entries.chaining_marking_ids`, `step_data._chaining_markings`)
+uses other names on purpose: the engine must see every value, so it is never filtered.
+
+**Writes.** The same predicate guards updates. The rows are stamped by the attack path writers and only ever
+lowered (`marking_level_set_covers`), never raised (section "Chaining and attack path").
+
+**Tests.** `MarkingDimensionTest` (emitted SQL), `MarkingLevelFunctionsTest` (`NULL` levels, deleted
+definition, two tenants, the two lists against the reference function).
 
 ### Which tables: a registry in code, not a property
 
@@ -1227,3 +1273,302 @@ ES indexes the stored verdict (`EsInject.inject_status`), and ES queries apply n
 reader until Chunk 13. A single verdict per inject cannot be filtered per reader in ES: a dashboard that
 respects clearance has to aggregate per-target documents (`EsInjectExpectation.base_asset_side`), not
 `inject_status`.
+
+### Chained runs: scope, launcher and dispatch
+
+**Principle.** The launcher's clearance decides what a chained run executes on, as in a classic simulation. The
+engine expands the scope at system clearance and applies the deny list. Each step's inject then goes through the
+same dispatch gate (`Executor.execute` → `resolveAssetsToExecuteByClearance`). A RED target of a GREEN launcher
+is dropped there and traced "Asset not targeted". The expansion is **not** filtered: that would erase the trace.
+
+**Scope rules and their photos** (ADR-025). `workflow_scope_rules`, their launch and end photos (JSON) and the
+step templates' `inject_assets` hold asset ids the inspector can't see:
+
+- **Photos** are frozen at system clearance (`ScopeSnapshotService.freezeLaunch` / `freezeEnd`). Otherwise a
+  GREEN launcher's photo differs from the system's end photo, and every group reads `MODIFIED_DURING_EXECUTION`.
+- **Read:** `hiddenAssetIds` separates "hidden" (exists, not visible) from "deleted". `WorkflowConfigurationMapper`
+  and `StepMapper` drop the hidden rules, photo members and template ids. No placeholder.
+- **Write:** `WorkflowService` never removes or rewrites a rule on a hidden asset (`applyScopeRules`), keeps the
+  hidden ids when realigning templates, and a reset only drops rules whose asset no longer exists.
+- **Configured targets:** when the scope resolves no asset and no IP, the step runs on its template's
+  `inject_assets` and `inject_asset_groups`. Their markings, group members included, join the step's marking
+  (`ScopeSnapshotService.markingIdsOf`). They are read at system clearance, so an evaluation started by a GREEN
+  user's request still sees a RED configured asset. They are read live, not from the launch photo: the photo only
+  holds the scope's assets.
+
+**Launcher.**
+
+- **Autonomous runs:** create, restart and promote stamp the operator as launcher and copy the scenario through
+  `FaithfulCopyTransaction`, so targets the operator isn't cleared for are kept and dropped at the gate.
+- **Inject not committed yet:** `InjectService.launcherIdOf` falls back to the loaded inject when the attack path's
+  `REQUIRES_NEW` transaction can't see it. Without this, the Attack Path tab is empty for marked assets.
+- A missing launcher means zero clearance (fail closed).
+
+**Other decisions.**
+
+- Chaining creates no assets: discovered endpoints are IPs, so no marking policy is needed for created assets.
+- No new flag: `MARKING` covers it. With the flag off, nothing is hidden and nothing is propagated, even on a
+  run marked before the flag was turned off. `ConditionService` computes no consumed or filter marking, and
+  `AttackPathMarkingLevels` freezes no level, whatever marking a step readied earlier carries.
+- A conditional step on a hidden finding gets no special handling: it follows the "not targeted" trace.
+- The execution and findings pages are shared with time-based simulations, so they're already filtered through
+  derived tables.
+- The engine-only tables (`steps` READY/RUN, `workflow_state*`, `step_delay_queue`) have no endpoint.
+  `ConditionOutput.value` is what the author typed.
+- The export drops asset rules and `inject_assets`, and the audit log tracks no asset.
+
+**Tests.** `ChainedRunDispatchParityTest` (expansion, photos, read and write as GREEN, autonomous copy, reset),
+`ChainedRunMarkingFlagOffTest`, `ChainedRunInheritedMarkingFlagOffTest` (a run marked before the flag was turned
+off), `ChainedRunInheritedMarkingTest` (empty scope with a RED configured asset, GREEN request),
+`InjectLaunchClearanceOutsideSessionTest`, `AutonomousRunScenarioRequestScopeTest`,
+`ScopeSnapshotServiceTest`, `WorkflowServiceTest`, the mapper tests.
+
+**Open.**
+
+- Statistics on dashboards (aggregates built from unmarked tables).
+- The admin / bypass case.
+- A full run of a conditional step asserting that no RED value leaks.
+- One integration test per autonomous entry point with a GREEN operator.
+- `extractScopeStateSeed` puts hidden ids into the engine state. It's engine-only, and the gate still blocks them.
+- The agentless "not targeted" trace is keyed by asset id. That's classic behaviour; fix it once for both.
+
+### Chaining and attack path
+
+**Problem.** A chained step exists only through the data it consumed. A scan on a `TLP:RED` asset finds
+`10.0.0.5`; a later step on a `TLP:GREEN` asset targets it. That step, and what it finds, reveal what the RED
+scan found: a GREEN reader must not see them, although every asset they touch is GREEN. Visibility depends on
+the step's **lineage**, not on one asset.
+
+**Why a copy, not a derived table.** The derived tables above follow one foreign key to one asset. Lineage is
+transitive (every value consumed by every ancestor step), and a value found by several steps is as visible as
+its least restricted producer. Deriving it at read would walk the run's history on every graph read. A chained
+run is also a snapshot (ADR-006): its visibility must not move when an asset is re-marked later. So the engine
+computes the marking once, when it creates the step, and freezes it on the rows the run produces.
+
+**The rule.**
+
+```
+marking(step)  = ∪ marking(each value it consumed)          mappers (ConditionService.tryAddBatch)
+               ∪ marking(its target)                        launch photo of the asset, or the markings of a discovered IP,
+                                                            or, with no scope target, its configured assets and groups (live)
+               ∪ lowest level of values that opens its filters
+marking(value) = least restrictive marking among the steps that produced it (lowered, never raised)
+```
+
+A consumed value takes the marking of where its mapper read it. A value from a correlated tuple takes the
+tuple's own marking, which is kept apart from the input entries (`WorkflowStateEntries.Correlated.markingIds`).
+A value from a pool takes the marking of its input entry in that pool (GLOBAL, else LOCAL). When there is no
+input entry, it takes the union of the tuples that hold it (`WorkflowStateEntries.markingOfValue`). A pool no
+mapper reads adds nothing: a RED 445 in the local pool does not raise a GREEN 445 read from the global pool.
+
+**Where the marking lives.**
+
+| Where | Holds | Filtered | Scrubbed on definition delete |
+|---|---|---|---|
+| Launch photo, `ScopeRuleSnapshot.AssetSnapshot.markingIds` | Each scope asset's marking at launch | No | No |
+| `workflow_state_entries.chaining_marking_ids` | Marking of each value (global and local pools) | **Never**: the engine must see every value | No (not named `marking_ids`) |
+| `step_data._chaining_markings`, `_chaining_hash` | The step's marking; the hash to find an executed step again | No | No |
+| `attackpath_execution.marking_levels`, `attackpath_finding.marking_levels` | The step's marking frozen as `TYPE:ORDER` levels (e.g. `TLP:4`); a finding keeps the least restrictive of the steps that found it | **Always** while `MARKING` is on (`is_marking_level_set_allowed`), not in `active-tables` | No: a level outlives its definition |
+
+`openaev.marking.active-tables` stays `assets`: `MarkingFilteringConfig` detects `marking_levels` columns and
+always filters them while the flag is on.
+
+**Run: compute, freeze, stamp.**
+
+```mermaid
+sequenceDiagram
+    participant L as Launch
+    participant WS as WorkflowService
+    participant SS as StepService
+    participant CS as ConditionService
+    participant IES as InjectExecutionStep
+    participant ST as Workflow state
+    participant AP as Attack path ingestion
+    L->>L: launch photo: scope assets with their markingIds
+    WS->>SS: readySteps(template)
+    SS->>CS: checkCondition
+    CS-->>SS: batches + markings of consumed values and filters (hash without marking)
+    SS->>IES: expandTargetBatches
+    IES-->>SS: + target marking (asset: launch photo, else live, or discovered IP: its value marking)
+    SS->>SS: READY step, step_data += _chaining_markings, _chaining_hash
+    IES->>AP: onRun: execution rows, marking_levels = levelsOf(step marking)
+    IES->>ST: syncState(outputs, step marking): insert new values, lower stored ones if strictly lower
+    IES->>AP: copy findings: stamped, lowered on conflict (marking_level_set_covers)
+```
+
+**Lowering: the same value found again by a less restricted producer.** No step runs again: the marking is
+out of the execution hash, and a step with no mapper hashes a marking-only input as no input (`fallbackHash`).
+While markings are tracked, `ConditionService.tryAddBatch` keeps the combinations already executed.
+`StepService` sets them aside before the target expansion, so a target found since does not run them. It
+compares their marking, then drops them before the rate limit counts them. This holds for every action,
+including audience-centric steps that commit the combination hash itself. With the flag off, the combination
+dedup is unchanged.
+
+```mermaid
+sequenceDiagram
+    participant ST as Workflow state
+    participant WS as WorkflowService
+    participant SS as StepService
+    participant IES as InjectExecutionStep
+    participant AP as Attack path ingestion
+    Note over ST: GREEN step finds V, stored RED: V lowered to GREEN
+    WS->>SS: readySteps(consumer template)
+    SS->>SS: hash already committed: no new step
+    SS->>SS: executed step found by _chaining_hash, new marking strictly lower?
+    SS->>IES: replaceMarking (one transaction per step, step row locked, marking checked again)
+    IES->>IES: step data: _chaining_markings replaced
+    IES->>ST: lowerMarkingOfState: stored values lowered, nothing inserted, no local state created
+    IES->>AP: last: execution levels replaced, linked findings lowered and all re-stamped, graph version bumped
+    SS-->>WS: markingLowered
+    WS->>WS: evaluate the templates again, at most one pass each
+```
+
+**Engine changes.**
+
+- `ConditionService`: unions the consumed values' markings and the filter contribution; the hash excludes the
+  marking.
+- `ConditionService`: reads each mapper value's marking from its source (tuple, or the pool it reads); computes
+  nothing while the flag is off.
+- `InjectExecutionStep.expandTargetBatches`: adds the target's marking, read from the launch photo
+  (`ScopeService.getLaunchMarkingsByAssetId`), or with no scope target from the configured assets and groups
+  (`ScopeSnapshotService.markingIdsOf`, system clearance). It bakes `_chaining_markings` into the step data,
+  and refuses to create a step whose marking cannot be baked (fail closed). `ChainingMarkings.fromJson` throws
+  on a marking it cannot read, instead of reading it as unmarked.
+- `WorkflowStateEntryRepository`: inserts with `ON CONFLICT DO NOTHING`, then lowers the stored rows with
+  `lowerMarkingOfInputs` / `lowerMarkingOfCorrelated` (`marking_set_covers`). Only the rewritten rows are
+  locked, in id order, so concurrent lowerings cannot deadlock. A lowering (`lowerMarkingOfState`) runs only
+  the update.
+- `StepService` / `WorkflowService`: find executed steps by `_chaining_hash`, replace their marking in one
+  transaction per step, re-evaluate.
+- Attack path writers: stamp `AttackPathMarkingLevels.levelsOf` (ids with no definition left add no level, and
+  nothing is frozen while the flag is off). `AttackPathFindingWriter` lowers with `marking_level_set_covers` and
+  re-stamps every linked finding, so the link to an execution that becomes visible reaches the delta.
+  `replaceStepMarking` runs in the caller's transaction: the graph commits or rolls back with the step and its
+  state, and the version event is sent after the commit.
+- Reads: `MarkingDimension.levelsPredicate`. `NULL` levels are unmarked. Held definitions count only in the
+  row's tenant. The allowed and denied levels are computed once per statement. The delta counter cache key
+  includes the reader's clearance.
+- Migration: the three `ADD COLUMN` locks are taken together with `NOWAIT` and a bounded retry
+  (`MigrationTableLocks.runLocked`).
+
+**Behaviour.**
+
+| Case | Result |
+|---|---|
+| RED producer first or GREEN first | Same end state: the value and its consumers end GREEN; no step runs twice |
+| GREEN → RED → GREEN | The last stage is RED (transitive) |
+| Asset re-marked during or after the run | No change for a scope asset: its marking comes from the launch photo. A configured target (empty scope) is read live when the step is created |
+| RED tuple holding a port a GREEN producer lowered | The port read alone stays GREEN; a consumer of the tuple stays RED |
+| Marking definition deleted | Rows keep their level; a level above every remaining definition of its type is covered by the highest; a type with no definition left hides nothing |
+| `MARKING` off | Nothing computed, stamped or filtered, even for steps readied while it was on |
+| Rows written before the change | Unmarked: reset and relaunch the simulation |
+
+**Known limits.**
+
+- **Findings menu**: `findings` still follows the location asset only. A finding found on a GREEN asset by a RED
+  chain is visible there.
+- Authored IPs and domains of the scope contribute no marking.
+- The filter contribution is pool-wide per key: over-restrictive, fail-closed.
+- Two markings of unrelated types: the stored one is kept (order-dependent, fail-closed).
+- Lowering is re-propagated at most one pass per template: beyond, the higher marking stays (fail-closed).
+- Elasticsearch reads (dashboards) are not filtered by marking (issue #3768).
+
+### Findings: propagating `marking_levels` (issue #9978)
+
+> Proposal, not implemented. Builds on the findings model of #7848 (PR #10367) and on the attack path design above
+> (ADR-026). To agree with the #7848 owners before coding.
+
+**Gap.** After #10367, a finding is visible when its location asset is (`findings` → `finding_locations` →
+`assets`, derived). It never asks *how* the finding was found: a RED chain's finding on a GREEN asset is hidden in
+the attack path but visible in the Findings menu and on the asset page.
+
+**Model.**
+
+| Table | One row per | Marking |
+|---|---|---|
+| `finding_locations` | Asset, user or unknown place, shared by its findings | Unchanged: derived, `linkedTo` assets |
+| `finding_occurrences` | Detection of a finding by an inject | **`marking_levels`**: frozen at detection |
+| `findings` | Value at a location, shared across simulations | **`marking_levels`**: least restrictive level of its occurrences |
+
+`findings` and `finding_occurrences` leave `MarkingDerivedTables` (a table has one shape). Their `marking_levels`
+columns are detected from the schema and always filtered while `MARKING` is on, like `attackpath_*`.
+They use the same predicate (`MarkingDimension.levelsPredicate`):
+
+- **Unmarked:** `NULL` and `{}` both mean unmarked and visible to every reader. An unmarked occurrence or finding
+  needs no write.
+- **Tenant:** a level is covered only by a definition the reader holds in the row's tenant.
+- **Cost:** the reader's allowed and denied levels are computed once per statement (`marking_allowed_levels()`,
+  `marking_denied_levels()`), not once per row. This matters for the Findings list pages.
+
+**The rule: one formula, no branch on the simulation type.**
+
+```
+path(occurrence)    = marking of the chained step that ran the inject      // {} for a time-based inject, or flag off
+marking(occurrence) = levelsOf( marking(location asset) ∪ path(occurrence) ) // {} for a user or unknown location
+marking(finding)    = lowest( marking(o) for each occurrence o )           // attached or detached
+```
+
+| Case | Occurrence | Finding in the menu, GREEN reader |
+|---|---|---|
+| Time-based, finding on a RED asset | `TLP:4` | Hidden (as today) |
+| Time-based, user or unknown location | `{}` | Visible (as today) |
+| Chained step marked RED, finding on a GREEN asset | `TLP:4` | **Hidden** (today: visible) |
+| Same finding also found by a GREEN time-based scan | `TLP:4` and `TLP:2` | Visible: lowest wins; the RED occurrence stays hidden |
+
+**Write paths.**
+
+```mermaid
+sequenceDiagram
+    participant OP as Output processor
+    participant REC as FindingRecordingService
+    participant DB as finding_occurrences and findings
+    participant IES as InjectExecutionStep.replaceMarking
+    OP->>REC: recordFindingsByInject(inject, detections)
+    REC->>REC: path = ChainingMarkings.fromJson(data of the inject's step), if any
+    REC->>REC: levels = levelsOf(location asset markings + path)
+    REC->>DB: INSERT occurrence with marking_levels (same transaction)
+    REC->>DB: new finding takes them, existing finding lowered (marking_level_set_covers)
+    Note over IES,DB: a chained step's marking is lowered later, in StepService's per-step transaction
+    IES->>IES: step data, then its values in the state (lowered, nothing inserted)
+    IES->>DB: lower the occurrences of the step's inject, then their findings
+    IES->>IES: attack path last (replaceStepMarking: graph version row locked until commit)
+```
+
+- **Fail closed.** The levels are written by the occurrence's `INSERT`, never by a later pass.
+- **Unreadable path fails.** `ChainingMarkings.fromJson` throws when the step data holds a
+  `_chaining_markings` it cannot read. The recording fails with it: it never records the occurrence as unmarked.
+- **Path lookup.** Findings are recorded by the output processors, not by the chaining engine, so the recording
+  path resolves the step from the inject. `findStepIdByInjectId` scans every step: use the shape of
+  `findStepIdActiveByInjectId` instead (inject → workflow of its simulation → its steps, so a time-based inject
+  reads no step), without the status filter, since an ended step still has its marking.
+- **One transaction for lowering.** `replaceMarking` runs in the caller's per-step transaction, under the step's
+  row lock (`StepService.replaceMarkingOfExecutedSteps`). The lowering of occurrences and findings runs in it as
+  well, before `replaceStepMarking`, so the step, the state, the graph and the Findings menu commit or roll back
+  together, and the graph version row stays locked as briefly as possible.
+- **Backfill.** Occurrences take their location asset's current levels, findings the lowest: visibility
+  unchanged. Rows on an unmarked asset, a user or an unknown location keep `NULL`. `findings` is a growing table:
+  the backfill follows ADR-023 (`WalLagPacer`), and the `ADD COLUMN` locks are taken with
+  `MigrationTableLocks.runLocked`, as the attack-path migration does.
+- **Deleted definitions.** Levels outlive them, as for `attackpath_*`.
+
+**Decision to take: re-marking a location asset.** Frozen levels make the Findings menu a snapshot: re-marking an
+asset RED no longer hides the findings already detected on it, which it does today for time-based simulations.
+
+| | (a) Full snapshot | (b) Freeze the path, follow the asset (recommended) |
+|---|---|---|
+| Rule | Levels fixed at detection | On an asset marking change, its occurrences become `levelsOf(new asset marking) ∪ path levels`, findings recomputed |
+| Fits ADR-026 | Yes | Yes: the path, which RED data led there, stays frozen |
+| Findings menu | Regression: no longer follows the asset's access policy | Same as today |
+| Cost | None | A `finding_occurrence_path_levels` column (unfiltered: not named `marking_levels`), a hook on asset marking updates in `AssetService` |
+
+**To check.**
+
+- `StreamMarkingRules` / `StreamVisibility`: a `Finding` row rule on `marking_levels` (today the stream compares ids).
+- Lowering with a native `UPDATE` bypasses the listener chain: a finding that becomes visible sends no stream
+  event and is not reindexed. Either emit the events explicitly, or lower through the session.
+- The cost of resolving the step on every recording (JSONB path query), or pass the step down from the chaining path.
+- Elasticsearch (dashboards) stays unfiltered (#3768).
+
+**Scope.** Migration (two columns, backfill), `MarkingDerivedTables`, `FindingRecordingService` and
+`FindingOccurrenceService`, `InjectExecutionStep.replaceMarking`, `AssetService` for (b), stream rules, tests (RED chain
+on a GREEN asset, GREEN and RED occurrences of one finding, lowering, asset re-marked, simulation reset, flag off).

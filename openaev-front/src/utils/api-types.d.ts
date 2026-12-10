@@ -6565,6 +6565,11 @@ export interface FilterGroup {
   mode: "and" | "or";
 }
 
+export interface FindingFacetCountsOutput {
+  /** Number of findings per type label, the type filter left out */
+  types: Record<string, number>;
+}
+
 export interface FindingOccurrenceContext {
   /** @minLength 1 */
   context_id: string;
@@ -6590,7 +6595,10 @@ export interface FindingOutput {
    * @uniqueItems true
    */
   finding_asset_groups?: AssetGroupSimple[];
-  /** Asset ids linked to the finding */
+  /**
+   * Deprecated: the asset of the location, use finding_location
+   * @deprecated
+   */
   finding_assets?: string[];
   /**
    * When the finding row was created. A storage time, not a detection: read finding_first_seen for that.
@@ -6654,7 +6662,10 @@ export interface FindingOutput {
    * @uniqueItems true
    */
   finding_tags?: string[];
-  /** Team ids linked to the finding */
+  /**
+   * Deprecated: teams of the user of the location
+   * @deprecated
+   */
   finding_teams?: string[];
   /**
    * Represents the data type being extracted.
@@ -6691,7 +6702,10 @@ export interface FindingOutput {
    * @format date-time
    */
   finding_updated_at: string;
-  /** User ids linked to the finding */
+  /**
+   * Deprecated: the user of the location, use finding_location
+   * @deprecated
+   */
   finding_users?: string[];
   /**
    * Finding value. Masked when the finding type holds secret material: the API never discloses the cleartext value of a sensitive finding.
@@ -6800,7 +6814,7 @@ export interface FindingSimple {
    */
   finding_simulation?: ExerciseSimple;
   /**
-   * Deprecated: teams linked to the finding.
+   * Deprecated: teams of the player the finding is located on.
    * @deprecated
    * @uniqueItems true
    */
@@ -6842,7 +6856,7 @@ export interface FindingSimple {
    */
   finding_updated_at?: string;
   /**
-   * Deprecated: players linked to the finding.
+   * Deprecated: the player the finding is located on.
    * @deprecated
    * @uniqueItems true
    */
@@ -7748,6 +7762,24 @@ export interface InjectExportTarget {
   inject_id?: string;
 }
 
+export interface InjectHostnameMatchInput {
+  /**
+   * Host names to match, compared to the asset hostname case-insensitively
+   * @maxItems 1000
+   * @minItems 0
+   */
+  hostnames: string[];
+}
+
+export interface InjectHostnameMatchOutput {
+  /** Id of an asset whose hostname is exactly that name */
+  asset_id?: string;
+  /** Name of that asset */
+  asset_name?: string;
+  /** The host name asked, in lower case */
+  hostname?: string;
+}
+
 export interface InjectImporter {
   /** @format date-time */
   inject_importer_created_at?: string;
@@ -8493,6 +8525,8 @@ export interface InjectorCreateInput {
   /** @minLength 1 */
   injector_name: string;
   injector_payloads?: boolean;
+  /** @format date-time */
+  injector_started_at?: string;
   /** @minLength 1 */
   injector_type: string;
 }
@@ -8580,10 +8614,12 @@ export interface JsonApiDocumentResourceObject {
 export type JsonNode = any;
 
 export interface JwkOutput {
+  alg?: string;
   crv?: string;
   key_ops?: string[];
   kid?: string;
   kty?: string;
+  use?: string;
   x?: string;
 }
 
@@ -11558,7 +11594,6 @@ export interface PlatformSettings {
     | "BULK_SNAPSHOT_EXPORT"
     | "LOGGING_EXPECTATION"
     | "CATALOG"
-    | "EXPLORATION_GRAPH"
     | "XTM_COUNTERPARTS"
   )[];
   /** True if the Tanium Executor is enabled */
@@ -11973,7 +12008,6 @@ export interface PublicPlatformSettings {
     | "BULK_SNAPSHOT_EXPORT"
     | "LOGGING_EXPECTATION"
     | "CATALOG"
-    | "EXPLORATION_GRAPH"
     | "XTM_COUNTERPARTS"
   )[];
   /** Map of the messages to display on the screen by their level (the level available are DEBUG, INFO, WARN, ERROR, FATAL) */
@@ -13511,13 +13545,13 @@ export interface SessionOutput {
    * @format date-time
    */
   session_expires_at?: string;
-  /** Identifier of the session */
-  session_id?: string;
   /**
    * Last time the session was used
    * @format date-time
    */
   session_last_access_at?: string;
+  /** Reference of the session, accepted by the kill routes */
+  session_reference?: string;
   /** Identifier of the user owning the session */
   session_user_id?: string;
   /** Display name of the user owning the session, or their email */

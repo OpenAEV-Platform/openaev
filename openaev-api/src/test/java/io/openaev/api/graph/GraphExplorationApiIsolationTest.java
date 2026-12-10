@@ -41,7 +41,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Transactional
 @WithMockUser(isAdmin = true)
-@TestPropertySource(properties = "openaev.enabled-dev-features=MARKING,EXPLORATION_GRAPH")
+@TestPropertySource(properties = "openaev.enabled-dev-features=MARKING")
 @DisplayName("Exploration graph: tenant isolation and access gate through the real HTTP endpoints")
 class GraphExplorationApiIsolationTest extends IntegrationTest {
 
