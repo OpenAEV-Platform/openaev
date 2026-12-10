@@ -874,6 +874,18 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
       ],
       "outputs": [{"type": "portscan", "field": "ports_scan", "isMultiple": true}]}""";
 
+  /** A CVE watchlist: a mandatory CVE id before the hostname, and host outputs. */
+  private static final String CVE_WATCHLIST_CONTRACT =
+      """
+      {"fields": [
+        {"key": "target_selector", "type": "select", "mandatory": true},
+        {"key": "vulnerability", "type": "text", "mandatory": true, "argumentType": "cve"},
+        {"key": "hostname", "type": "text", "mandatory": false, "argumentType": "domain",
+         "mandatoryConditionFields": ["target_selector"],
+         "mandatoryConditionValues": {"target_selector": ["manual"]}}
+      ],
+      "outputs": [{"type": "ipv4", "field": "ips", "isMultiple": true}]}""";
+
   /** A contract that sends a request: a mandatory text field, but no host among its outputs. */
   private static final String REQUEST_CONTRACT =
       """
@@ -897,6 +909,11 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
             MANUAL_HOSTNAME_CONTRACT,
             "{\"target_selector\": \"manual\", \"hostname\": \"example.com\"}",
             List.of("example.com")),
+        Arguments.of(
+            CVE_WATCHLIST_CONTRACT,
+            "{\"target_selector\": \"manual\", \"vulnerability\": \"CVE-2024-3400\","
+                + " \"hostname\": \"example.com\"}",
+            List.of("example.com")),
         Arguments.of(TEAM_CONTRACT, "{\"subject\": \"Hello\"}", List.of()),
         Arguments.of(
             REQUEST_CONTRACT, "{\"uri\": \"https://hooks.example.com/notify\"}", List.of()));
@@ -906,7 +923,8 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
   @MethodSource("discoveryInjects")
   @DisplayName(
       "Injector inject given its targets as text: one discovered row per target, indexed on the"
-          + " first; a team or request contract with no target selector has none")
+          + " first; a CVE field is not a target, a team or request contract with no target"
+          + " selector has none")
   void given_injectorGivenTargetsAsText_should_resolveOneDiscoveredRowPerTarget(
       String contractContent, String injectContent, List<String> expectedTargets) throws Exception {
     // Arrange: a domain discovery takes a seed domain (no target_selector), a manual contract may

@@ -607,9 +607,9 @@ public class AttackPathExecutionIngestionService {
 
   /**
    * The targets an injector inject is given as text: its manual targets, or else the values of the
-   * text fields its contract makes mandatory for it (the hostname of a manual domain discovery, the
-   * seed domain of a contract with no target selector). A contract with no target selector that
-   * takes teams targets an audience and has none.
+   * host text fields its contract makes mandatory for it (the hostname of a manual domain
+   * discovery, the seed domain of a contract with no target selector; never a CVE id). A contract
+   * with no target selector that takes teams targets an audience and has none.
    */
   private List<String> discoveryTargets(Inject inject) {
     List<String> manualTargets = InjectContentUtils.contentManualTargets(inject.getContent());
@@ -629,7 +629,7 @@ public class AttackPathExecutionIngestionService {
     if (selectsOtherTargets || targetsAudience || !discoversHosts) {
       return List.of();
     }
-    List<String> textFields = contractContent.fieldKeysOfType(contract, ContractFieldType.Text);
+    List<String> textFields = contractContent.hostTextFieldKeys(contract);
     return contractContent.mandatoryFieldGroups(inject).stream()
         .filter(group -> group.size() == 1)
         .map(group -> group.iterator().next())

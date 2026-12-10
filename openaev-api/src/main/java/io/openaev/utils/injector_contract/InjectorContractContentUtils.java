@@ -32,6 +32,14 @@ public class InjectorContractContentUtils {
   private final ExpectationPropertiesConfig expectationPropertiesConfig;
 
   public static final String OUTPUTS = "outputs";
+  public static final String CONTRACT_ELEMENT_CONTENT_ARGUMENT_TYPE = "argumentType";
+  private static final Set<PrimitiveType> HOST_ARGUMENT_TYPES =
+      Set.of(
+          PrimitiveType.Domain,
+          PrimitiveType.Host,
+          PrimitiveType.IPv4,
+          PrimitiveType.IPv6,
+          PrimitiveType.IpSubnet);
   public static final String FIELDS = "fields";
   public static final String MULTIPLE = "n";
 
@@ -414,6 +422,29 @@ public class InjectorContractContentUtils {
     } catch (JsonProcessingException e) {
       return null;
     }
+  }
+
+  /**
+   * The keys of the contract's text fields that can hold a host, in contract order: those with no
+   * {@code argumentType} (a plain hostname or domain field) or a host-like one. A text field typed
+   * as a CVE, a port or a username is not a host.
+   */
+  public List<String> hostTextFieldKeys(InjectorContract injectorContract) {
+    List<String> keys = new ArrayList<>();
+    fields(injectorContract)
+        .forEach(
+            (key, field) -> {
+              String argumentType = field.path(CONTRACT_ELEMENT_CONTENT_ARGUMENT_TYPE).asText("");
+              if (ContractFieldType.Text.label.equals(
+                      field.path(CONTRACT_ELEMENT_CONTENT_TYPE).asText())
+                  && (argumentType.isBlank()
+                      || PrimitiveType.fromLabelOptional(argumentType)
+                          .filter(HOST_ARGUMENT_TYPES::contains)
+                          .isPresent())) {
+                keys.add(key);
+              }
+            });
+    return keys;
   }
 
   /** The keys of the contract's fields of the given type, in contract order. */
