@@ -1,7 +1,8 @@
 import { Button, Paper } from '@filigran/design-system';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Form } from 'react-final-form';
 import { useDispatch } from 'react-redux';
+import { useNavigate, useSearchParams } from 'react-router';
 import { makeStyles } from 'tss-react/mui';
 
 import { askReset, resetPassword, validateResetToken } from '../../../actions/Application';
@@ -33,8 +34,33 @@ const Reset = ({ onCancel }) => {
   const { classes } = useStyles();
   const { t, locale } = useFormatter();
   const dispatch = useDispatch();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const codeFromLink = searchParams.get('code');
   const [step, setStep] = useState(STEP_ASK_RESET);
   const [token, setToken] = useState();
+  const [expiredLink, setExpiredLink] = useState(false);
+  // The account activation and password reset emails link here with the code in the query string,
+  // so their recipient lands on the password form instead of retyping a 64-character code.
+  useEffect(() => {
+    if (!codeFromLink) {
+      return;
+    }
+    const onUnusableCode = () => {
+      setExpiredLink(true);
+      setStep(STEP_ASK_RESET);
+    };
+    dispatch(validateResetToken(codeFromLink))
+      .then((response) => {
+        if (response?.data === true) {
+          setToken(codeFromLink);
+          setStep(STEP_RESET_PASSWORD);
+        } else {
+          onUnusableCode();
+        }
+      })
+      .catch(onUnusableCode);
+  }, [codeFromLink, dispatch]);
   const onSubmitAskToken = (data) => {
     dispatch(askReset(data.username, locale)).then(() => {
       setStep(STEP_VALIDATE_TOKEN);
@@ -50,10 +76,18 @@ const Reset = ({ onCancel }) => {
   };
   const onSubmitValidatePassword = data => dispatch(resetPassword(token, data));
   const onGoToValidateToken = () => setStep(STEP_VALIDATE_TOKEN);
+  // Rendered both inside the login screen, which hands over an onCancel, and on its own /reset
+  // route, reached from the emailed link, where going back means leaving the page.
+  const backToLogin = () => (onCancel ? onCancel() : navigate('/'));
   return (
     <div className={classes.container}>
       <Paper padding={0}>
         <div style={{ padding: 15 }}>
+          {expiredLink && (
+            <div style={{ marginBottom: 15 }}>
+              {t('This link is no longer valid. Enter your email address to receive a new code.')}
+            </div>
+          )}
           {step === STEP_ASK_RESET && (
             <Form
               onSubmit={onSubmitAskToken}
@@ -136,7 +170,7 @@ const Reset = ({ onCancel }) => {
             cursor: 'pointer',
           }}
           >
-            <a onClick={() => onCancel()}>{t('Back to login')}</a>
+            <a onClick={backToLogin}>{t('Back to login')}</a>
           </div>
         </div>
       </Paper>

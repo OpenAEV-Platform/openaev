@@ -73,6 +73,55 @@ class PlatformUserApiTest extends IntegrationTest {
 
   @Test
   @WithMockUser(withCapabilities = {Capability.MANAGE_PLATFORM_USERS_GROUPS_AND_ROLES})
+  @DisplayName(
+      "given_creationWithoutPassword_should_mailAnActivationLinkAndKeepTheCodeOutOfTheSubject")
+  @Transactional(propagation = Propagation.NEVER)
+  void given_creationWithoutPassword_should_mailAnActivationLink() throws Exception {
+    // -- ARRANGE --
+    UserInput input =
+        new UserInput(
+            "api-activation-" + UUID.randomUUID() + "@filigran.io",
+            "Ada",
+            "Lovelace",
+            null,
+            null,
+            null,
+            null,
+            null,
+            List.of(),
+            false,
+            List.of());
+
+    // -- ACT --
+    mvc.perform(
+            post(PLATFORM_USERS_URI)
+                .content(asJsonString(input))
+                .contentType(MediaType.APPLICATION_JSON)
+                .accept(MediaType.APPLICATION_JSON)
+                .with(csrf()))
+        .andExpect(status().is2xxSuccessful());
+
+    // -- ASSERT --
+    ArgumentCaptor<String> subject = ArgumentCaptor.forClass(String.class);
+    ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+    ArgumentCaptor<List<User>> recipients = ArgumentCaptor.forClass(List.class);
+    Awaitility.await()
+        .atMost(10, TimeUnit.SECONDS)
+        .untilAsserted(
+            () ->
+                verify(mailingService, atLeastOnce())
+                    .sendEmail(subject.capture(), body.capture(), recipients.capture()));
+    // The account was created, so the email says so instead of announcing a reset nobody asked for
+    assertThat(subject.getValue()).isEqualTo("Welcome to OpenAEV: activate your account");
+    assertThat(recipients.getValue()).extracting(User::getEmail).containsExactly(input.email());
+    // The recipient follows a link to the password form instead of retyping the code
+    assertThat(body.getValue()).contains("/reset?code=");
+    assertThat(body.getValue()).contains("valid for 10 minutes");
+    assertThat(subject.getValue()).doesNotContain("code=");
+  }
+
+  @Test
+  @WithMockUser(withCapabilities = {Capability.MANAGE_PLATFORM_USERS_GROUPS_AND_ROLES})
   @DisplayName("given_creationWithTenants_should_assignPlatformAndTenantAutoAssignGroups")
   @Transactional(propagation = Propagation.NEVER)
   void given_creationWithTenants_should_assignAutoAssignGroups() throws Exception {
