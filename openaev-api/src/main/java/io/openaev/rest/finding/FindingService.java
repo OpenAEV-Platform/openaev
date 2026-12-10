@@ -19,6 +19,7 @@ import io.openaev.rest.inject.service.ContractOutputContext;
 import io.openaev.rest.inject.service.ExecutionProcessingContext;
 import io.openaev.service.finding.FindingRecordingService;
 import io.openaev.utils.FilterUtilsJpa;
+import io.openaev.utils.SensitiveValueMaskingUtils;
 import io.openaev.utils.TxCtxScopeUtils;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import jakarta.persistence.EntityManager;
@@ -29,6 +30,7 @@ import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Root;
 import jakarta.validation.constraints.NotNull;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -62,6 +64,9 @@ public class FindingService {
   public static final String OBSERVATION = "observation";
 
   private static final String TYPE_FILTER = "finding_type";
+
+  // Keeps a value under the 2704-byte row limit of the findings index on (type, displayed value)
+  static final int MAX_VALUE_BYTES = 2048;
 
   private final EntityManager entityManager;
 
@@ -179,11 +184,36 @@ public class FindingService {
   // Each attempt runs in its own REQUIRES_NEW transaction, so a failed one leaves the next clean
   private List<Finding> recordWithRetry(
       TxCtx ctx, Inject inject, List<DetectedFinding> detections) {
+    List<DetectedFinding> recordable = withoutTooLongValues(inject, detections);
     try {
-      return findingRecordingService.recordFindingsByInject(ctx, inject, detections);
+      return findingRecordingService.recordFindingsByInject(ctx, inject, recordable);
     } catch (DataIntegrityViolationException concurrentBatch) {
-      return findingRecordingService.recordFindingsByInject(ctx, inject, detections);
+      return findingRecordingService.recordFindingsByInject(ctx, inject, recordable);
     }
+  }
+
+  // One displayed value over the limit would fail the insert of every finding of the inject
+  private static List<DetectedFinding> withoutTooLongValues(
+      Inject inject, List<DetectedFinding> detections) {
+    return detections.stream()
+        .filter(
+            detection -> {
+              String displayed =
+                  SensitiveValueMaskingUtils.maskIfNeededFailClosed(
+                      detection.type(), detection.value());
+              int bytes = displayed.getBytes(StandardCharsets.UTF_8).length;
+              if (bytes <= MAX_VALUE_BYTES) {
+                return true;
+              }
+              log.warn(
+                  "Skipping {} finding of inject {}: displayed value of {} bytes, over {} bytes",
+                  detection.type(),
+                  inject.getId(),
+                  bytes,
+                  MAX_VALUE_BYTES);
+              return false;
+            })
+        .toList();
   }
 
   private List<DetectedFinding> toAgentDetections(
