@@ -17,6 +17,7 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 
 /**
@@ -179,22 +180,36 @@ public class StepEventService implements StepEventHandler, ExternalUpdateEventHa
    * @param cause the step, or delayed entry, whose change is evaluated, for the logs
    */
   public void evaluateAfterCommit(Workflow workflowRun, String tenantId, String cause) {
+    evaluate(workflowRun, tenantId, cause, false);
+  }
+
+  /** Runs in an after-commit callback, so the evaluation opens a new transaction. */
+  @EventListener
+  public void onReadyStepEnded(ReadyStepEndedEvent event) {
+    evaluate(event.workflowRun(), event.tenantId(), String.join(",", event.stepIds()), true);
+  }
+
+  private void evaluate(
+      Workflow workflowRun, String tenantId, String cause, boolean afterCommitCallback) {
     if (workflowRun == null) {
       return;
     }
+    Runnable evaluation =
+        () -> {
+          try {
+            workflowService.saveWorkflowRun(workflowService.evaluateWorkflowProgress(workflowRun));
+          } catch (ChainingException e) {
+            throw new IllegalStateException(e.getMessage(), e);
+          }
+        };
     int attempts = 1 + chainingConfig.getMaxRetryCount();
     for (int attempt = 1; attempt <= attempts; attempt++) {
       try {
-        tenantTx.execute(
-            TxCtx.forTenant(tenantId),
-            () -> {
-              try {
-                workflowService.saveWorkflowRun(
-                    workflowService.evaluateWorkflowProgress(workflowRun));
-              } catch (ChainingException e) {
-                throw new IllegalStateException(e.getMessage(), e);
-              }
-            });
+        if (afterCommitCallback) {
+          tenantTx.executeNew(TxCtx.forTenant(tenantId), evaluation);
+        } else {
+          tenantTx.execute(TxCtx.forTenant(tenantId), evaluation);
+        }
         return;
       } catch (Exception e) {
         log.error(
