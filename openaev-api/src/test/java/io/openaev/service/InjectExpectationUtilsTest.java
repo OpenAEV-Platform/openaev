@@ -7,10 +7,14 @@ import io.openaev.database.model.AssetGroup;
 import io.openaev.database.model.BaseInjectExpectation;
 import io.openaev.database.model.DetectionInjectExpectation;
 import io.openaev.database.model.Inject;
+import io.openaev.database.model.InjectExpectationResult;
 import io.openaev.database.model.TechnicalInjectExpectation;
+import io.openaev.database.model.VulnerabilityInjectExpectation;
+import io.openaev.database.raw.RawInjectExpectationIndexing;
 import io.openaev.utils.fixtures.AssetFixture;
 import io.openaev.utils.fixtures.AssetGroupFixture;
 import io.openaev.utils.fixtures.InjectFixture;
+import io.openaev.utils.fixtures.RawInjectExpectationFixture;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -116,6 +120,35 @@ class InjectExpectationUtilsTest {
       // stored score computed from members they cannot see.
       assertThat(recomputed.getScore()).isNull();
     }
+
+    @Test
+    @DisplayName(
+        "given_noVisibleChildrenButDirectVulnerableVerdict_should_preserveAuthorizedVerdict")
+    void given_noVisibleChildrenButDirectVulnerableVerdict_should_preserveAuthorizedVerdict() {
+      // Arrange: a legacy assessment injector (e.g. Nuclei) answered the group row itself, with no
+      // asset-level children at all - not a clearance restriction, just older data. This direct
+      // verdict must survive for every viewer, including one with no restricted members to hide.
+      Inject inject = InjectFixture.getDefaultInject();
+      AssetGroup assetGroup = AssetGroupFixture.createDefaultAssetGroup("group");
+      VulnerabilityInjectExpectation group = new VulnerabilityInjectExpectation();
+      group.setInject(inject);
+      group.setAssetGroup(assetGroup);
+      group.setExpectedScore(EXPECTED_SCORE);
+      group.addResult(
+          InjectExpectationResult.builder()
+              .sourceId("legacy-assessment-injector")
+              .result("Vulnerable")
+              .score(InjectExpectationUtils.FAILED_SCORE_VALUE)
+              .build());
+
+      // Act
+      BaseInjectExpectation recomputed =
+          InjectExpectationUtils.recomputeGroupScoreFromVisibleChildren(group, List.of());
+
+      // Assert: the direct verdict is preserved, not hidden behind the "no visible children"
+      // default.
+      assertThat(recomputed.getScore()).isEqualTo(InjectExpectationUtils.FAILED_SCORE_VALUE);
+    }
   }
 
   @Nested
@@ -160,6 +193,81 @@ class InjectExpectationUtilsTest {
       // groupless direct-asset row never gets attributed to either group.
       assertThat(recomputed.get(0).getScore()).isEqualTo(EXPECTED_SCORE);
       assertThat(recomputed.get(1).getScore()).isEqualTo(InjectExpectationUtils.FAILED_SCORE_VALUE);
+    }
+  }
+
+  @Nested
+  @DisplayName("recomputeRawGroupScoreFromVisibleChildren")
+  class RecomputeRawGroupScoreFromVisibleChildren {
+
+    @Test
+    @DisplayName(
+        "given_allAssetsMode_whenOneSuccessAndOneUntestedChild_should_notTreatGroupAsPending")
+    void given_allAssetsMode_whenOneSuccessAndOneUntestedChild_should_notTreatGroupAsPending() {
+      // Arrange: "all assets" mode. One visible child succeeded, the other was closed as untested
+      // (no proof a test ever completed on its target) - its null score is not a real signal and
+      // must not drag the group down to PENDING, unlike the detail (entity) view.
+      RawInjectExpectationIndexing group =
+          RawInjectExpectationFixture.createDefaultInjectExpectation(
+              "DETECTION", null, EXPECTED_SCORE);
+      RawInjectExpectationIndexing successChild =
+          RawInjectExpectationFixture.createDefaultInjectExpectation(
+              "DETECTION", EXPECTED_SCORE, EXPECTED_SCORE);
+      RawInjectExpectationIndexing untestedChild =
+          RawInjectExpectationFixture.createUntestedChildExpectation("DETECTION");
+
+      // Act
+      RawInjectExpectationIndexing recomputed =
+          InjectExpectationUtils.recomputeRawGroupScoreFromVisibleChildren(
+              group, List.of(successChild, untestedChild));
+
+      // Assert
+      assertThat(recomputed.getInject_expectation_score()).isEqualTo(EXPECTED_SCORE);
+    }
+
+    @Test
+    @DisplayName("given_allAssetsMode_whenOneSuccessAndOneGenuinelyPendingChild_should_stayPending")
+    void given_allAssetsMode_whenOneSuccessAndOneGenuinelyPendingChild_should_stayPending() {
+      // Arrange: unlike an untested child, a genuinely pending one (no score yet, no "Untested"
+      // closure) may still be answered, so it must keep the group at PENDING rather than being
+      // excluded from the computation.
+      RawInjectExpectationIndexing group =
+          RawInjectExpectationFixture.createDefaultInjectExpectation(
+              "DETECTION", null, EXPECTED_SCORE);
+      RawInjectExpectationIndexing successChild =
+          RawInjectExpectationFixture.createDefaultInjectExpectation(
+              "DETECTION", EXPECTED_SCORE, EXPECTED_SCORE);
+      RawInjectExpectationIndexing pendingChild =
+          RawInjectExpectationFixture.createDefaultInjectExpectation(
+              "DETECTION", null, EXPECTED_SCORE);
+
+      // Act
+      RawInjectExpectationIndexing recomputed =
+          InjectExpectationUtils.recomputeRawGroupScoreFromVisibleChildren(
+              group, List.of(successChild, pendingChild));
+
+      // Assert
+      assertThat(recomputed.getInject_expectation_score()).isNull();
+    }
+
+    @Test
+    @DisplayName(
+        "given_noVisibleChildrenButDirectVulnerableVerdict_should_preserveAuthorizedVerdict")
+    void given_noVisibleChildrenButDirectVulnerableVerdict_should_preserveAuthorizedVerdict() {
+      // Arrange: same legacy-data case as the entity-path test above, replicated on the raw/
+      // list-view path: the direct verdict is precomputed by the query (see
+      // InjectExpectationRepository#DIRECT_VULNERABLE_SCORE) and must survive here too.
+      RawInjectExpectationIndexing group =
+          RawInjectExpectationFixture.createGroupExpectationWithDirectVulnerableScore(
+              EXPECTED_SCORE, InjectExpectationUtils.FAILED_SCORE_VALUE);
+
+      // Act
+      RawInjectExpectationIndexing recomputed =
+          InjectExpectationUtils.recomputeRawGroupScoreFromVisibleChildren(group, List.of());
+
+      // Assert
+      assertThat(recomputed.getInject_expectation_score())
+          .isEqualTo(InjectExpectationUtils.FAILED_SCORE_VALUE);
     }
   }
 }

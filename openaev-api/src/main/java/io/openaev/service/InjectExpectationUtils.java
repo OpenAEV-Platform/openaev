@@ -186,16 +186,14 @@ public class InjectExpectationUtils {
     BaseInjectExpectation clone = groupExpectation.copyForDisplay();
     List<TechnicalInjectExpectation> testedChildren =
         visibleChildren.stream().filter(child -> !child.isUntested()).toList();
-    if (testedChildren.isEmpty()) {
-      clone.setScore(null);
-      return clone;
-    }
-    Double score =
-        computeChildrenScore(
-            groupExpectation.isExpectationGroup(),
-            groupExpectation.getExpectedScore(),
-            testedChildren);
-    clone.setScore(reconcileWithDirectVulnerableVerdict(groupExpectation, score));
+    Double childrenScore =
+        testedChildren.isEmpty()
+            ? null
+            : computeChildrenScore(
+                groupExpectation.isExpectationGroup(),
+                groupExpectation.getExpectedScore(),
+                testedChildren);
+    clone.setScore(reconcileWithDirectVulnerableVerdict(groupExpectation, childrenScore));
     return clone;
   }
 
@@ -255,22 +253,26 @@ public class InjectExpectationUtils {
 
   /**
    * Raw-projection counterpart of {@link #recomputeGroupScoreFromVisibleChildren}. The projection
-   * carries no {@code results}, so the "untested child" distinction and a direct legacy vulnerable
-   * verdict (see {@link #reconcileWithDirectVulnerableVerdict}) can't be read back here - a
-   * narrower, not incorrect, recompute.
+   * carries no {@code results}, so the "untested child" distinction and the direct legacy
+   * vulnerable verdict (see {@link #reconcileWithDirectVulnerableVerdict}) are instead precomputed
+   * per row by the query itself ({@code inject_expectation_untested} / {@code
+   * inject_expectation_direct_vulnerable_score}, see {@code InjectExpectationRepository}).
    */
   public static RawInjectExpectationIndexing recomputeRawGroupScoreFromVisibleChildren(
       @NotNull final RawInjectExpectationIndexing groupExpectation,
       @NotNull final List<RawInjectExpectationIndexing> visibleChildren) {
-    List<Double> childScores =
+    List<Double> testedChildScores =
         visibleChildren.stream()
+            .filter(child -> !Boolean.TRUE.equals(child.getInject_expectation_untested()))
             .map(RawInjectExpectationIndexing::getInject_expectation_score)
             .toList();
-    Double score =
+    Double childrenScore =
         computeChildrenScoreFromScores(
             Boolean.TRUE.equals(groupExpectation.getInject_expectation_group()),
             groupExpectation.getInject_expectation_expected_score(),
-            childScores);
+            testedChildScores);
+    Double directVulnerableScore = groupExpectation.getInject_expectation_direct_vulnerable_score();
+    Double score = directVulnerableScore != null ? directVulnerableScore : childrenScore;
     return withOverriddenScore(groupExpectation, score);
   }
 

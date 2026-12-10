@@ -535,6 +535,24 @@ public interface InjectExpectationRepository
       @Param("injectId") @NotBlank final String injectId,
       @Param("assetGroupId") @NotBlank final String assetGroupId);
 
+  // Mirrors InjectExpectationUtils#reconcileWithDirectVulnerableVerdict for the raw/list-view
+  // path: the worst direct VULNERABLE verdict carried by the row's own results (never a child's),
+  // ignoring the expiration manager's own writes (its collector id,
+  // ExpectationsExpirationManagerConfig.COLLECTOR_ID, hardcoded here because openaev-model cannot
+  // depend on the openaev-api module that declares it) and "Expired" closures, which are
+  // defaults, not signals. Null when the row is not a VULNERABILITY expectation, has no expected
+  // score, or carries no such verdict.
+  String DIRECT_VULNERABLE_SCORE =
+      """
+      CASE WHEN i.inject_expectation_type = 'VULNERABILITY' AND i.inject_expectation_expected_score IS NOT NULL
+        THEN (SELECT MIN(r.inject_expectation_result_score) FROM inject_expectation_results r
+              WHERE r.inject_expectation_result_inject_expectation_id = i.inject_expectation_id
+                AND r.inject_expectation_result_source_id IS DISTINCT FROM '96e476e0-b9c4-4660-869c-98585adf754d'
+                AND r.inject_expectation_result_result IS DISTINCT FROM 'Expired'
+                AND r.inject_expectation_result_score < i.inject_expectation_expected_score)
+        ELSE NULL END
+      """;
+
   @Query(
       value =
           "SELECT "
@@ -550,7 +568,9 @@ public interface InjectExpectationRepository
               + "i.inject_expectation_score AS inject_expectation_score, "
               + "'[]'::jsonb AS inject_expectation_results, "
               + "i.inject_expectation_expected_score AS inject_expectation_expected_score, "
-              + "i.inject_expectation_group AS inject_expectation_group "
+              + "i.inject_expectation_group AS inject_expectation_group, "
+              + DIRECT_VULNERABLE_SCORE
+              + " AS inject_expectation_direct_vulnerable_score "
               + "FROM injects_expectations i "
               + "WHERE i.inject_id IN (:injectIds) "
               + "AND i.user_id is null "
@@ -594,7 +614,9 @@ public interface InjectExpectationRepository
               + "i.user_id AS user_id, "
               + "i.inject_expectation_score AS inject_expectation_score, "
               + "i.inject_expectation_expected_score AS inject_expectation_expected_score, "
-              + "i.inject_expectation_group AS inject_expectation_group "
+              + "i.inject_expectation_group AS inject_expectation_group, "
+              + DIRECT_VULNERABLE_SCORE
+              + " AS inject_expectation_direct_vulnerable_score "
               + "FROM injects_expectations i "
               + "WHERE i.exercise_id IN (:exerciseIds) "
               + "AND i.user_id is null "
@@ -627,6 +649,18 @@ public interface InjectExpectationRepository
   List<BaseInjectExpectation> findAllAssetGroupChildrenByInjectIds(
       @Param("injectIds") Set<String> injectIds);
 
+  // Precomputed here because the raw projection is read-only and carries no `results`: lets
+  // InjectExpectationUtils tell a child closed with no proof a test completed (untested - its null
+  // score is not a signal) from one still genuinely pending (also null, but a real answer may still
+  // come), mirroring BaseInjectExpectation#isUntested().
+  String EXPECTATION_UNTESTED =
+      """
+      (i.inject_expectation_score IS NULL
+        AND EXISTS (SELECT 1 FROM inject_expectation_results r
+                    WHERE r.inject_expectation_result_inject_expectation_id = i.inject_expectation_id
+                      AND r.inject_expectation_result_result LIKE 'Untested%'))
+      """;
+
   // Raw-projection counterpart of findAllAssetGroupChildrenByInjectIds, for the list-view global
   // score built from rawForComputeGlobalByExerciseIds (see ExerciseService#setGlobalScore): same
   // scoring input, on the lightweight raw shape instead of loaded entities.
@@ -641,7 +675,9 @@ public interface InjectExpectationRepository
               + "i.inject_expectation_type AS inject_expectation_type, "
               + "i.inject_expectation_score AS inject_expectation_score, "
               + "i.inject_expectation_expected_score AS inject_expectation_expected_score, "
-              + "i.inject_expectation_group AS inject_expectation_group "
+              + "i.inject_expectation_group AS inject_expectation_group, "
+              + EXPECTATION_UNTESTED
+              + " AS inject_expectation_untested "
               + "FROM injects_expectations i "
               + "WHERE i.inject_id IN (:injectIds) "
               + "AND i.asset_group_id IS NOT NULL "
