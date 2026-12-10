@@ -10,7 +10,6 @@ import io.openaev.database.model.NewsFeedType;
 import io.openaev.database.model.User;
 import io.openaev.database.raw.RawNewsFeedRecipient;
 import io.openaev.database.repository.NewsFeedItemRepository;
-import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.utils.NewsFeedUtils;
 import io.openaev.utils.ReferenceResolver;
 import io.openaev.utils.pagination.SearchPaginationInput;
@@ -58,7 +57,6 @@ public class NewsFeedItemService {
   private final UserService userService;
   private final ReferenceResolver referenceResolver;
   private final TenantScopedTransaction tenantTx;
-  private final PreviewFeatureService previewFeatureService;
 
   private record UserItem(String userId, String hubItemId) {}
 
@@ -68,10 +66,6 @@ public class NewsFeedItemService {
   private static final String GITHUB_RELEASE_TYPE = NewsFeedType.GITHUB_RELEASE.name();
 
   // -- READ --
-
-  public boolean isFeatureEnabled() {
-    return previewFeatureService.isFeatureEnabled(PreviewFeature.XTM_HUB_NEWS_FEED);
-  }
 
   /**
    * Searches the news feed items of the current user, only those of the given category when there

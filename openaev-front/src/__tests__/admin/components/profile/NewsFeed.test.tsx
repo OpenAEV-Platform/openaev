@@ -8,7 +8,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type NewsFeedSettingsOutput } from '../../../../utils/api-types';
 
-let enabled = false;
 let canManageTenantSettings = true;
 let xtmHubReachable = true;
 const {
@@ -25,7 +24,6 @@ const {
   mockNotifyErrorHandler: vi.fn(),
 }));
 
-vi.mock('../../../../utils/utils', () => ({ useIsFeatureEnabled: () => enabled }));
 vi.mock('../../../../utils/permissions/permissionsContext', () => ({ useAbility: () => ({ can: (action: string, subject: string) => canManageTenantSettings && action === 'MANAGE' && subject === 'TENANT_SETTINGS' }) }));
 vi.mock('../../../../utils/hooks/useAuth', () => ({ default: () => ({ settings: { xtm_hub_reachable: xtmHubReachable } }) }));
 vi.mock('../../../../actions/news_feed/news-feed-actions', () => ({
@@ -58,7 +56,6 @@ vi.mock('../../../../admin/components/profile/news_feed/NewsFeedBlogPosts', asyn
 });
 vi.mock('../../../../admin/components/profile/news_feed/NewsFeedGithubReleases', () => ({ default: () => <div data-testid="news-feed-github-releases" /> }));
 vi.mock('../../../../admin/components/nav/useNewsFeedUnreadCount', () => ({ default: mockUnreadCount }));
-vi.mock('../../../../components/NotFound', () => ({ default: () => <div data-testid="not-found" /> }));
 
 const { default: NewsFeed } = await import('../../../../admin/components/profile/news_feed/NewsFeed');
 const { MESSAGING$ } = await import('../../../../utils/Environment');
@@ -90,7 +87,6 @@ const renderPage = (tab: 'blog_posts' | 'github_releases' | 'settings') => rende
 
 describe('NewsFeed page', () => {
   beforeEach(() => {
-    enabled = true;
     canManageTenantSettings = true;
     xtmHubReachable = true;
     mockFetchSettings.mockResolvedValue({ data: buildSettings() });
@@ -101,18 +97,7 @@ describe('NewsFeed page', () => {
 
   afterEach(() => {
     cleanup();
-    enabled = false;
     vi.clearAllMocks();
-  });
-
-  describe('route guard', () => {
-    it('is not reachable when the feature is disabled', () => {
-      enabled = false;
-      renderPage('blog_posts');
-      expect(screen.getByTestId('not-found')).toBeInTheDocument();
-      expect(screen.queryByTestId('news-feed-blog-posts')).not.toBeInTheDocument();
-      expect(mockFetchSettings).not.toHaveBeenCalled();
-    });
   });
 
   describe('unread items', () => {
@@ -189,12 +174,6 @@ describe('NewsFeed page', () => {
     it('does not mark anything read under the Settings tab', async () => {
       renderPage('settings');
       await screen.findByRole('switch', { name: ENABLE_ALL });
-      expect(mockMarkAllRead).not.toHaveBeenCalled();
-    });
-
-    it('does not mark anything read when the feature is disabled', () => {
-      enabled = false;
-      renderPage('blog_posts');
       expect(mockMarkAllRead).not.toHaveBeenCalled();
     });
 

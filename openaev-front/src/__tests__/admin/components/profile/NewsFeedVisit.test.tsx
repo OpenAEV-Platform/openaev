@@ -24,10 +24,6 @@ const {
   mockFetchUnreadCount: vi.fn(),
 }));
 
-vi.mock('../../../../utils/utils', async importOriginal => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  useIsFeatureEnabled: () => true,
-}));
 vi.mock('../../../../utils/permissions/permissionsContext', () => ({ useAbility: () => ({ can: () => true }) }));
 vi.mock('../../../../actions/news_feed/news-feed-actions', () => ({
   searchMyNewsFeedItems: mockSearchMyNewsFeedItems,
