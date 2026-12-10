@@ -9,6 +9,9 @@ import io.openaev.database.model.Action;
 import io.openaev.database.model.Finding;
 import io.openaev.database.model.ResourceType;
 import io.openaev.database.specification.FindingSpecification;
+import io.openaev.rest.finding.form.ExternalFindingCloseInput;
+import io.openaev.rest.finding.form.ExternalFindingIngestInput;
+import io.openaev.rest.finding.form.ExternalFindingResult;
 import io.openaev.rest.finding.form.FindingOutput;
 import io.openaev.rest.finding.form.FindingOutputDeprecatedAttribute;
 import io.openaev.rest.finding.form.FindingRetestInput;
@@ -26,6 +29,8 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.util.List;
@@ -204,6 +209,46 @@ public class FindingApi extends RestBehavior {
     return this.findingMapper.toFindingSimplePage(
         this.findingService.searchFindings(scope, searchInput),
         searchInput.getIncludedAttributeValues());
+  }
+
+  // -- EXTERNAL SOURCES --
+
+  /**
+   * Records the findings an external source reports (XTM One distributing a scanner's findings): a
+   * PASSIVE occurrence per finding, named by the source and its own key, on one finding per asset
+   * and CVE, the asset matched or created from the scanner's identity keys. Idempotent on the
+   * source and the key; the caller is the author.
+   */
+  @PostMapping(TENANT_FINDING_URI + "/external")
+  @Transactional
+  @AccessControl(actionPerformed = Action.WRITE, resourceType = ResourceType.FINDING)
+  @Operation(summary = "Record findings an external source reports")
+  @ApiResponses({
+    @ApiResponse(responseCode = "200", description = "Findings recorded"),
+    @ApiResponse(responseCode = "400", description = "Invalid input")
+  })
+  public List<ExternalFindingResult> ingestExternalFindings(
+      TxCtx ctx, @Valid @RequestBody final ExternalFindingIngestInput input) {
+    String tenantId = TxCtxScopeUtils.requireOneTenantOfScope(ctx);
+    return this.findingService.recordExternalFindings(ctx, tenantId, input);
+  }
+
+  /**
+   * Withdraws occurrences an external source reported: a finding left with no standing occurrence
+   * is resolved.
+   */
+  @PostMapping(TENANT_FINDING_URI + "/external/close")
+  @Transactional
+  @AccessControl(actionPerformed = Action.WRITE, resourceType = ResourceType.FINDING)
+  @Operation(summary = "Withdraw occurrences an external source reported")
+  @ApiResponses({
+    @ApiResponse(responseCode = "200", description = "Occurrences withdrawn"),
+    @ApiResponse(responseCode = "400", description = "Invalid input")
+  })
+  public List<ExternalFindingResult> closeExternalFindings(
+      TxCtx ctx, @Valid @RequestBody final ExternalFindingCloseInput input) {
+    String tenantId = TxCtxScopeUtils.requireOneTenantOfScope(ctx);
+    return this.findingService.closeExternalFindings(ctx, tenantId, input);
   }
 
   // -- LIFECYCLE --
