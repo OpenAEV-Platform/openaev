@@ -5,6 +5,7 @@ import io.openaev.helper.TemplateHelper;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Year;
 import java.util.Map;
 import org.springframework.core.io.ResourceLoader;
 import org.springframework.stereotype.Component;
@@ -53,7 +54,9 @@ public class PlatformEmailLayout {
             "platformTitle",
             HtmlUtils.htmlEscape(title, StandardCharsets.UTF_8.name()),
             "body",
-            body);
+            body,
+            "year",
+            String.valueOf(Year.now().getValue()));
     try {
       return TemplateHelper.buildContentWithDataMap(template, data);
     } catch (IOException | TemplateException e) {

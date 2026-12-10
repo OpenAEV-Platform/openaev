@@ -10,8 +10,10 @@ import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
@@ -36,6 +38,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -118,6 +122,13 @@ class PlatformUserApiTest extends IntegrationTest {
     assertThat(body.getValue()).contains("/reset?code=");
     assertThat(body.getValue()).contains("valid for 10 minutes");
     assertThat(subject.getValue()).doesNotContain("code=");
+    assertThat(body.getValue().strip()).endsWith("</html>");
+    // The code of the link is accepted by the page it opens
+    Matcher code = Pattern.compile("/reset\\?code=([A-Za-z0-9]+)").matcher(body.getValue());
+    assertThat(code.find()).isTrue();
+    mvc.perform(get("/api/reset/" + code.group(1)))
+        .andExpect(status().isOk())
+        .andExpect(content().string("true"));
   }
 
   @Test
