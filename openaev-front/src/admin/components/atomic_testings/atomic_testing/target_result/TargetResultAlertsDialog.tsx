@@ -35,23 +35,8 @@ const extractHost = (link?: string): string | undefined => {
   }
 };
 
-// Extracts the id of the log event a trace points to, so that traces with the
-// same name can be told apart. Links without an event id (alerts, for example) return undefined.
-const extractEventId = (link?: string): string | undefined => {
-  if (!link) {
-    return undefined;
-  }
-  try {
-    const params = new URL(link).searchParams;
-    return params.get('q')?.match(/_cd="([^"]+)"$/)?.[1]
-      ?? params.get('filter')?.match(/event\.id = '([^']+)'$/)?.[1];
-  } catch {
-    return undefined;
-  }
-};
-
-// Reads a text value the collector put in the trace metadata. Traces from collectors that send
-// no metadata fall back to reading the link.
+// Reads a text value the collector put in the trace metadata, such as the event id that tells
+// traces with the same name apart.
 const readMetadata = (trace: InjectExpectationTrace, key: string): string | undefined => {
   const value = trace.inject_expectation_trace_metadata?.[key];
   return typeof value === 'string' && value ? value : undefined;
@@ -263,7 +248,8 @@ const TargetResultAlertsDialog: FunctionComponent<Props> = ({
             {sortedTraces.map((expectationTrace, traceIndex) => {
               const alertName = expectationTrace.inject_expectation_trace_alert_name?.trim() || t('Unknown');
               const alertLink = expectationTrace.inject_expectation_trace_alert_link;
-              const alertEventId = readMetadata(expectationTrace, 'event_id') ?? extractEventId(alertLink);
+              const alertEventId = readMetadata(expectationTrace, 'event_id');
+              // Collectors that send no metadata (Detection, Prevention) still show the link's host.
               const alertHost = readMetadata(expectationTrace, 'host') ?? extractHost(alertLink);
               const alertDate = expectationTrace.inject_expectation_trace_date ?? expectationTrace.inject_expectation_trace_created_at;
               // What matched the inject in a log event (marker or IP), only written for Logging.
