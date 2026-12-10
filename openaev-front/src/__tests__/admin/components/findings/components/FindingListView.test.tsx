@@ -133,4 +133,46 @@ describe('FindingListView', () => {
       expect(screen.getByText('No finding found.')).toBeInTheDocument();
     });
   });
+
+  describe('selection', () => {
+    const aSelection = (selectedIds: string[] = []) => ({
+      selectedIds,
+      onToggleFinding: vi.fn(),
+      onToggleAll: vi.fn(),
+      toolbar: <span>bulk actions</span>,
+    });
+
+    it('should show no checkbox without a selection', () => {
+      // Arrange + Act
+      renderInApp(<FindingListView loading={false} findings={[aFinding()]} queryableHelpers={aQueryableHelpers()} />);
+
+      // Assert
+      expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+    });
+
+    it('should toggle the clicked finding without following its link', () => {
+      // Arrange
+      const finding = aFinding();
+      const selection = aSelection();
+      renderInApp(<FindingListView loading={false} findings={[finding]} queryableHelpers={aQueryableHelpers()} selection={selection} />);
+
+      // Act
+      fireEvent.click(within(screen.getByTestId('finding-row')).getByRole('checkbox'));
+
+      // Assert
+      expect(selection.onToggleFinding).toHaveBeenCalledWith(finding, expect.anything());
+    });
+
+    it('should replace the column headers by the toolbar while a finding is selected', () => {
+      // Arrange
+      const finding = aFinding();
+
+      // Act
+      renderInApp(<FindingListView loading={false} findings={[finding]} queryableHelpers={aQueryableHelpers()} selection={aSelection([finding.finding_id])} />);
+
+      // Assert
+      expect(screen.getByText('bulk actions')).toBeInTheDocument();
+      expect(screen.queryByText('Type')).toBeNull();
+    });
+  });
 });
