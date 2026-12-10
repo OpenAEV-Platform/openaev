@@ -49,7 +49,7 @@ comment. The decisions below are settled:
   model, and existing dashboards and API read it directly;
 - deleting an inject sets the inject of its occurrences to null: neither the occurrence nor the finding is deleted;
 - findings and occurrences are never deleted by the platform; only a user deletes a finding, with its occurrences,
-  through `DELETE /api/findings/{id}` or the bulk delete (#10456);
+  through `DELETE /api/tenants/{tenantId}/findings/{id}` or the bulk delete (#10456);
 - the finding index counts occurrences, not findings.
 
 A reviewer does not flag these decisions, or code that follows them, as an issue. An agent that hits a case the
