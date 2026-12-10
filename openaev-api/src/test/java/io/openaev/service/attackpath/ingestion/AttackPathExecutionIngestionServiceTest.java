@@ -784,10 +784,9 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
   }
 
   /**
-   * Injector contents the write side resolves no row for: a domain discovery takes a seed domain
-   * (no target_selector), a manual contract may name its field "hostname" instead of "targets" or
-   * leave it blank, and an inject may carry no content or a null selector; each used to fail the
-   * step update.
+   * Injector contents the write side resolves no row for when the contract declares no field: a
+   * seed domain (no target_selector), a "hostname" field instead of "targets", blank targets, a
+   * null selector or no content; each used to fail the step update.
    */
   static Stream<Arguments> injectorContentsWithoutTargets() {
     JsonNodeFactory json = JsonNodeFactory.instance;
@@ -813,7 +812,7 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
       String label, ObjectNode content) {
     // Arrange
     Tenant tenant = tenantRepository.save(TenantFixture.getTenant("ap-no-target-fields"));
-    Inject inject = discoveryInject(tenant, content);
+    Inject inject = discoveryInject(tenant, null, content);
     Step step = stepOf("tmpl-no-target-fields", "step-no-target-fields");
 
     // Act + Assert
@@ -831,6 +830,7 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
     Inject inject =
         discoveryInject(
             tenant,
+            null,
             JsonNodeFactory.instance
                 .objectNode()
                 .put("target_selector", "manual")
@@ -856,8 +856,84 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
             AttackPathIds.executionNode("inject-discovery", "a.example.com", "injector-censys"));
   }
 
-  /** A discovery inject run by an injector (no executor) with the given content. */
-  private static Inject discoveryInject(Tenant tenant, ObjectNode content) {
+  private static final String SEED_DOMAIN_CONTRACT =
+      """
+      {"fields": [
+        {"key": "domain", "type": "text", "mandatory": true},
+        {"key": "organization", "type": "text", "mandatory": false}
+      ]}""";
+
+  private static final String MANUAL_HOSTNAME_CONTRACT =
+      """
+      {"fields": [
+        {"key": "target_selector", "type": "select", "mandatory": true},
+        {"key": "hostname", "type": "text", "mandatory": false,
+         "mandatoryConditionFields": ["target_selector"],
+         "mandatoryConditionValues": {"target_selector": ["manual"]}}
+      ]}""";
+
+  private static final String TEAM_CONTRACT =
+      """
+      {"fields": [
+        {"key": "teams", "type": "team", "mandatory": false},
+        {"key": "subject", "type": "text", "mandatory": true}
+      ]}""";
+
+  static Stream<Arguments> discoveryInjects() {
+    return Stream.of(
+        Arguments.of(
+            SEED_DOMAIN_CONTRACT,
+            "{\"domain\": \"example.com, example.org\", \"organization\": \"Example\"}",
+            List.of("example.com", "example.org")),
+        Arguments.of(
+            MANUAL_HOSTNAME_CONTRACT,
+            "{\"target_selector\": \"manual\", \"hostname\": \"example.com\"}",
+            List.of("example.com")),
+        Arguments.of(TEAM_CONTRACT, "{\"subject\": \"Hello\"}", List.of()));
+  }
+
+  @ParameterizedTest
+  @MethodSource("discoveryInjects")
+  @DisplayName(
+      "Injector inject given its targets as text: one discovered row per target, indexed on the"
+          + " first; a team contract with no target selector has none")
+  void given_injectorGivenTargetsAsText_should_resolveOneDiscoveredRowPerTarget(
+      String contractContent, String injectContent, List<String> expectedTargets) throws Exception {
+    // Arrange: a domain discovery takes a seed domain (no target_selector), a manual contract may
+    // name its field "hostname" instead of "targets"
+    Tenant tenant = tenantRepository.save(TenantFixture.getTenant("ap-discovery-targets"));
+    Inject inject =
+        discoveryInject(
+            tenant,
+            contractContent,
+            (ObjectNode) new com.fasterxml.jackson.databind.ObjectMapper().readTree(injectContent));
+    Step step = stepOf("tmpl-discovery-targets", "step-discovery-targets");
+
+    // Act
+    List<AttackPathExecution> rows = ingestionService.getAttackPathExecution(inject, step, null);
+    String index = ingestionService.getExecutionIndex(inject, null);
+
+    // Assert
+    assertThat(rows)
+        .extracting(AttackPathExecution::getTargetKey)
+        .containsExactlyElementsOf(expectedTargets);
+    assertThat(rows).allSatisfy(row -> assertThat(row.getTargetKind()).isEqualTo("DISCOVERED"));
+    if (expectedTargets.isEmpty()) {
+      assertThat(index).isNull();
+    } else {
+      assertThat(index)
+          .isEqualTo(
+              AttackPathIds.executionNode(
+                  inject.getId(), expectedTargets.getFirst(), inject.getInjector().getId()));
+      assertThat(rows.getFirst().getId()).isEqualTo(index);
+    }
+  }
+
+  /**
+   * A discovery inject run by an injector (no executor) with the given content, on a contract with
+   * the given content (none: the default contract, with no field).
+   */
+  private static Inject discoveryInject(Tenant tenant, String contractContent, ObjectNode content) {
     Exercise exercise = new Exercise();
     exercise.setId("SIM-DISCOVERY");
 
@@ -868,6 +944,9 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
 
     InjectorContract contract = contractOf(tenant);
     contract.setNeedsExecutor(false);
+    if (contractContent != null) {
+      contract.setContent(contractContent);
+    }
 
     Inject inject = InjectFixture.getDefaultInject();
     inject.setId("inject-discovery");

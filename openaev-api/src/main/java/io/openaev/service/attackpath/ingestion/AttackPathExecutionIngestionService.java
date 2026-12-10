@@ -1,5 +1,7 @@
 package io.openaev.service.attackpath.ingestion;
 
+import static io.openaev.utils.InjectContentUtils.MANUAL_TARGET_SELECTOR;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -16,6 +18,7 @@ import io.openaev.database.repository.attackpath.AttackPathExecutionRemediationR
 import io.openaev.database.repository.attackpath.AttackPathExecutionRepository;
 import io.openaev.database.repository.attackpath.AttackPathFindingRepository;
 import io.openaev.expectation.ExpectationType;
+import io.openaev.injector_contract.fields.ContractFieldType;
 import io.openaev.rest.inject.output.AgentsAndAssetsAgentless;
 import io.openaev.rest.inject.service.InjectService;
 import io.openaev.service.AssetGroupService;
@@ -25,6 +28,7 @@ import io.openaev.service.attackpath.AttackPathIds;
 import io.openaev.service.attackpath.dto.AttackPathAlertDTO;
 import io.openaev.service.chaining.ChainingMarkings;
 import io.openaev.utils.InjectContentUtils;
+import io.openaev.utils.injector_contract.InjectorContractContentUtils;
 import jakarta.annotation.Nullable;
 import jakarta.validation.constraints.NotBlank;
 import java.time.Instant;
@@ -64,6 +68,7 @@ public class AttackPathExecutionIngestionService {
   private final AttackPathVersionService versionService;
   private final AttackPathMarkingLevels markingLevels;
   private final ObjectMapper objectMapper;
+  private final InjectorContractContentUtils contractContent;
 
   /**
    * Argument types that can name an endpoint, so a Command payload carrying exactly one of them
@@ -561,11 +566,9 @@ public class AttackPathExecutionIngestionService {
         attackPathExecutions.addAll(getTeamTargetExecutions(inject, step));
       }
 
-      // Empty unless the selector is manual and the content has targets: a team-only inject, a
-      // domain discovery taking a seed domain or a manual contract with a hostname field get none.
-      List<String> manualTargets = InjectContentUtils.contentManualTargets(inject.getContent());
-      if (!manualTargets.isEmpty()) { // DISCOVERY
-        for (String injectorTargets : manualTargets) {
+      List<String> discoveryTargets = discoveryTargets(inject);
+      if (!discoveryTargets.isEmpty()) { // DISCOVERY
+        for (String injectorTargets : discoveryTargets) {
           AttackPathExecution attackPathExecution = new AttackPathExecution();
           attackPathExecution.setId(
               AttackPathIds.executionNode(
@@ -592,6 +595,45 @@ public class AttackPathExecutionIngestionService {
       }
     }
     return attackPathExecutions;
+  }
+
+  /**
+   * The targets an injector inject is given as text: its manual targets, or else the values of the
+   * text fields its contract makes mandatory for it (the hostname of a manual domain discovery, the
+   * seed domain of a contract with no target selector). A contract with no target selector that
+   * takes teams targets an audience and has none.
+   */
+  private List<String> discoveryTargets(Inject inject) {
+    List<String> manualTargets = InjectContentUtils.contentManualTargets(inject.getContent());
+    if (!manualTargets.isEmpty()) {
+      return manualTargets;
+    }
+    Optional<String> targetSelector = InjectContentUtils.contentTargetSelector(inject.getContent());
+    InjectorContract contract = inject.getInjectorContract().orElse(null);
+    boolean selectsOtherTargets =
+        targetSelector.filter(selector -> !MANUAL_TARGET_SELECTOR.equals(selector)).isPresent();
+    boolean targetsAudience =
+        targetSelector.isEmpty()
+            && !contractContent.fieldKeysOfType(contract, ContractFieldType.Team).isEmpty();
+    if (selectsOtherTargets || targetsAudience) {
+      return List.of();
+    }
+    List<String> textFields = contractContent.fieldKeysOfType(contract, ContractFieldType.Text);
+    return contractContent.mandatoryFieldGroups(inject).stream()
+        .filter(group -> group.size() == 1)
+        .map(group -> group.iterator().next())
+        .filter(textFields::contains)
+        .map(field -> contentText(inject, field))
+        .flatMap(value -> InjectContentUtils.splitTargets(value).stream())
+        .distinct()
+        .toList();
+  }
+
+  /** The text of an inject content field, or null when the content or the field is absent. */
+  private static String contentText(Inject inject, String field) {
+    JsonNode content = inject.getContent();
+    JsonNode node = content == null ? null : content.get(field);
+    return node == null || node.isNull() ? null : node.asText();
   }
 
   /**
@@ -729,10 +771,10 @@ public class AttackPathExecutionIngestionService {
     } else { // INJECTOR -> 1 Execution by target
       // Mirrors the write side: an inject it wrote no row for has no index, and its traces are
       // skipped instead of failing the whole step update.
-      List<String> manualTargets = InjectContentUtils.contentManualTargets(inject.getContent());
-      if (!manualTargets.isEmpty()) { // DISCOVERY
+      List<String> discoveryTargets = discoveryTargets(inject);
+      if (!discoveryTargets.isEmpty()) { // DISCOVERY
         return AttackPathIds.executionNode(
-            inject.getId(), manualTargets.getFirst(), inject.getInjector().getId());
+            inject.getId(), discoveryTargets.getFirst(), inject.getInjector().getId());
 
       } else if (InjectContentUtils.contentSelectsAssets(inject.getContent())) { // ASSET
         if (inject.getAssets().isEmpty()) return null;
