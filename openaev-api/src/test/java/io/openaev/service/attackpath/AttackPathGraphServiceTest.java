@@ -40,6 +40,7 @@ import io.openaev.utils.fixtures.composers.WorkflowComposer;
 import io.openaev.utils.fixtures.files.AttackPatternFixture;
 import java.time.Instant;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -618,10 +619,18 @@ class AttackPathGraphServiceTest extends IntegrationTest {
   @Test
   @DisplayName("Expand an endpoint returns its finding types and findings in a single query")
   void expand_returns_finding_types_and_findings() {
-    assertThat(fewestStatements(entityManager, () -> service.expandEndpoint(SIM, "dc-01")))
-        .isEqualTo(1);
-    AttackPathExpandDTO dto = service.expandEndpoint(SIM, "dc-01");
+    // Arrange: the DTO of the measured call, so the service runs only in the count
+    AtomicReference<AttackPathExpandDTO> expanded = new AtomicReference<>();
 
+    // Act
+    long statements =
+        fewestStatements(
+            entityManager,
+            () -> expanded.updateAndGet(previous -> service.expandEndpoint(SIM, "dc-01")));
+
+    // Assert
+    AttackPathExpandDTO dto = expanded.get();
+    assertThat(statements).isEqualTo(1);
     assertThat(dto.findingTypes())
         .extracting(AttackPathNodeDTO::getTypeFindings)
         .containsExactlyInAnyOrder("credentials", "cve");
@@ -637,14 +646,20 @@ class AttackPathGraphServiceTest extends IntegrationTest {
     // A bounded, constant number of statements whatever the endpoint's size: the edge set, the feed
     // page and its total. Not one any more (#6647, spec 003: the feed is paged), but still not a
     // function of the row count.
-    assertThat(
-            fewestStatements(
-                entityManager,
-                () -> service.endpointRelations(SIM, "dc-01", PageRequest.of(0, 50))))
-        .isEqualTo(3);
-    AttackPathEndpointRelationsDTO dto =
-        service.endpointRelations(SIM, "dc-01", PageRequest.of(0, 50));
+    // Arrange: the DTO of the measured call, so the service runs only in the count
+    AtomicReference<AttackPathEndpointRelationsDTO> relations = new AtomicReference<>();
 
+    // Act
+    long statements =
+        fewestStatements(
+            entityManager,
+            () ->
+                relations.updateAndGet(
+                    previous -> service.endpointRelations(SIM, "dc-01", PageRequest.of(0, 50))));
+
+    // Assert
+    AttackPathEndpointRelationsDTO dto = relations.get();
+    assertThat(statements).isEqualTo(3);
     assertThat(dto.executions()).hasSize(2);
     assertThat(dto.totalExecutions()).isEqualTo(2);
     assertThat(dto.edges()).hasSize(1);
