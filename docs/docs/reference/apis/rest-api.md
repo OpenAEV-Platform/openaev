@@ -363,6 +363,29 @@ POST /api/findings/retest
 - **Errors**: `400` when an Asset of a Finding is no longer a target of its Inject, directly or through an Asset group; `404` when a Finding is not in the Tenant or has no Inject left.
 - **Access**: the right to launch each Inject that is copied.
 
+## Finding deletion
+
+A user deletes a Finding with its occurrences. The platform itself never deletes a Finding. Both endpoints live under the Tenant prefix only.
+
+```http
+DELETE /api/tenants/{tenantId}/findings/{id}
+```
+
+To delete several Findings, send their ids (1 to 1,000):
+
+```http
+POST /api/tenants/{tenantId}/findings/delete
+```
+
+```json
+{"finding_ids": ["<finding-uuid>", "<finding-uuid>"]}
+```
+
+- **What is deleted**: the Finding and its occurrences; the Finding leaves the search index in the same change. The Injects, Simulations, Scenarios and Assets it was linked to are kept.
+- **Response**: the bulk endpoint returns the ids deleted; an id unknown or outside the Tenant is skipped.
+- **Errors**: `404` when the Finding is not in the Tenant (single delete).
+- **Access**: the delete right on Findings (`DELETE_FINDINGS`); without it, `403`.
+
 ## Marking definitions in OpenCTI format
 
 Every Marking definition carries `marking_definition_stix_id`, the STIX id OpenCTI gives the same marking: OpenCTI's fixed ids for TLP:CLEAR, TLP:GREEN, TLP:AMBER, TLP:AMBER+STRICT and TLP:RED, and for any other marking the id OpenCTI derives from its type and definition. A marking is then the same object in OpenAEV and in OpenCTI. The id is set when the Marking definition is created; it stays empty when another Marking definition of the Tenant already carries it (TLP:WHITE next to TLP:CLEAR).
