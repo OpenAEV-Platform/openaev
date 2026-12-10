@@ -1,5 +1,6 @@
 package io.openaev.importer;
 
+import static io.openaev.database.model.InjectorContract.INJECTOR_CONTRACT_CONTENT;
 import static io.openaev.helper.StreamHelper.fromIterable;
 import static io.openaev.helper.StreamHelper.iterableToSet;
 import static io.openaev.injectors.challenge.ChallengeContract.CHALLENGE_PUBLISH;
@@ -1879,7 +1880,7 @@ public class V1_DataImporter implements Importer {
 
     injectorContract.setId(importNode.get("injector_contract_id").textValue());
     injectorContract.setCustom(false);
-    injectorContract.setContent(importNode.get("injector_contract_content").textValue());
+    injectorContract.setContent(importNode.get(INJECTOR_CONTRACT_CONTENT).textValue());
     injectorContract.setTenant(new Tenant(writeTenant));
     injectorContract.setConvertedContent((ObjectNode) importNode.get("convertedContent"));
     injectorContract.setExternalId(importNode.get("injector_contract_external_id").textValue());
