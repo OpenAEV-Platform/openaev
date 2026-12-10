@@ -6,6 +6,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import org.apache.commons.lang3.StringUtils;
 
 /**
@@ -25,6 +26,9 @@ public final class InjectContentUtils {
 
   /** Value of {@link #TARGET_SELECTOR_CONTENT_KEY} selecting a raw manual target. */
   public static final String MANUAL_TARGET_SELECTOR = "manual";
+
+  /** Values of {@link #TARGET_SELECTOR_CONTENT_KEY} selecting the inject's assets and groups. */
+  private static final Set<String> ASSET_TARGET_SELECTORS = Set.of("assets", "asset_group");
 
   private InjectContentUtils() {}
 
@@ -47,11 +51,7 @@ public final class InjectContentUtils {
    * content selects manual targeting ({@code target_selector = "manual"}).
    */
   public static Optional<String> contentManualTarget(ObjectNode content) {
-    if (content == null) {
-      return Optional.empty();
-    }
-    JsonNode selector = content.get(TARGET_SELECTOR_CONTENT_KEY);
-    if (selector == null || !MANUAL_TARGET_SELECTOR.equals(selector.asText())) {
+    if (!contentTargetSelector(content).filter(MANUAL_TARGET_SELECTOR::equals).isPresent()) {
       return Optional.empty();
     }
     JsonNode targets = content.get(MANUAL_TARGETS_CONTENT_KEY);
@@ -59,6 +59,22 @@ public final class InjectContentUtils {
       return Optional.empty();
     }
     return Optional.ofNullable(StringUtils.trimToNull(targets.asText()));
+  }
+
+  /** Whether the content selects the inject's assets and asset groups as targets. */
+  public static boolean contentSelectsAssets(ObjectNode content) {
+    return contentTargetSelector(content).filter(ASSET_TARGET_SELECTORS::contains).isPresent();
+  }
+
+  private static Optional<String> contentTargetSelector(ObjectNode content) {
+    if (content == null) {
+      return Optional.empty();
+    }
+    JsonNode selector = content.get(TARGET_SELECTOR_CONTENT_KEY);
+    if (selector == null || selector.isNull()) {
+      return Optional.empty();
+    }
+    return Optional.of(selector.asText());
   }
 
   /**
