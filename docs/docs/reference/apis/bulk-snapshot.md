@@ -8,7 +8,7 @@ polls these endpoints and syncs only what changed.
 > [!NOTE]
 > **Preview feature**
 >
-> The bulk snapshot export is a preview feature, off by default.
+> The bulk snapshot export is a preview feature, behind the `BULK_SNAPSHOT_EXPORT` flag, off by default.
 
 ## Enable the feature
 

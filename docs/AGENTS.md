@@ -13,6 +13,10 @@ lives at https://filigran.io/docs/ and is generated from the code at each releas
 ## Writing style
 
 - Use active voice and present tense. Be clear and concise.
+- Explain an acronym the first time a page uses it, for example **GRC (Governance, Risk and Compliance)**. Common
+  technical acronyms (API, HTTP, JSON, REST, SQL, UI, URL, UUID…) need no expansion.
+- Capitalize OpenAEV entities when they mean the OpenAEV object: Scenario, Simulation, Inject, Asset, Team, Payload,
+  Finding, Executor, Collector, Injector, Tenant. Use lowercase for the generic sense.
 - Use sentence case for headings, `##` for sections and `###` for subsections.
 - Use tables for parameters and fields, numbered lists for steps, and code blocks with a language tag.
 - Use GitHub alerts for emphasis: `> [!NOTE]`, `> [!TIP]`, `> [!WARNING]`, `> [!CAUTION]`. Put a title in bold on the
@@ -23,9 +27,11 @@ lives at https://filigran.io/docs/ and is generated from the code at each releas
 
 ## Preview features
 
-Document a preview feature like any other, and say it is one with a `> [!NOTE]` that names its `PreviewFeature`
-constant. Remove the note when the backend removes the constant.
+Document a preview feature like any other, and say it is one, naming its `PreviewFeature` constant: in a
+`> [!NOTE]`, or inline where a note does not fit (a table, a diagram). Remove the mention when the backend removes the
+constant.
 
+The `<!-- filigran-*:start/end -->` blocks below are maintained by a sync tool: do not edit or remove them.
 
 <!-- filigran-conventions:start -->
 ## Commit, PR & issue conventions
