@@ -225,6 +225,20 @@ class FindingGenerationTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("given a secret whose masked value is under the limit, should record it")
+    void given_aSecretWhoseMaskedValueIsUnderTheLimit_should_recordIt() throws Exception {
+      // -- ARRANGE --
+      String credentials = "admin:" + randomHex(3000);
+
+      // -- ACT --
+      generateAgentFindings(
+          ContractOutputType.Credentials, "[{\"id\": \"%s\"}]".formatted(credentials), Map.of());
+
+      // -- ASSERT --
+      assertThat(findingValues()).containsExactly(credentials);
+    }
+
+    @Test
     @DisplayName("given a host matching no targeted asset, should drop the finding")
     void given_aHostMatchingNoTargetedAsset_should_dropTheFinding() throws Exception {
       // -- ACT --
@@ -246,7 +260,7 @@ class FindingGenerationTest extends IntegrationTest {
   private void generateInjectorFindings(String output, boolean multiple) throws Exception {
     findingService.generateFindings(
         new ExecutionProcessingContext(inject, null, null, Map.of()),
-        context(multiple),
+        context(ContractOutputType.CVE, multiple),
         MAPPER.readTree(output),
         HAS_ID,
         ID,
@@ -255,20 +269,25 @@ class FindingGenerationTest extends IntegrationTest {
 
   private void generateAgentFindings(String output, Map<String, Endpoint> targetedAssets)
       throws Exception {
+    generateAgentFindings(ContractOutputType.CVE, output, targetedAssets);
+  }
+
+  private void generateAgentFindings(
+      ContractOutputType type, String output, Map<String, Endpoint> targetedAssets)
+      throws Exception {
     Agent agent = new Agent();
     agent.setAsset(endpoint(assetA));
     findingService.generateFindings(
         new ExecutionProcessingContext(inject, agent, null, targetedAssets),
-        context(true),
+        context(type, true),
         MAPPER.readTree(output),
         HAS_ID,
         ID,
         node -> List.of(UnknownLocation.INSTANCE));
   }
 
-  private static ContractOutputContext context(boolean multiple) {
-    return new ContractOutputContext(
-        "cves", "CVE", ContractOutputType.CVE, multiple, new String[0]);
+  private static ContractOutputContext context(ContractOutputType type, boolean multiple) {
+    return new ContractOutputContext(type.name(), type.name(), type, multiple, new String[0]);
   }
 
   // Random, so PostgreSQL cannot compress it under the index row limit as it would a repeated text

@@ -19,8 +19,8 @@ Each Finding is deduplicated by its combination of value, type, and field. If th
 
 !!! note
 
-    A Finding value is limited to 2,048 bytes. OpenAEV skips a longer value and logs a warning, and still records the
-    other Findings of the execution.
+    The value of a Finding, as the platform displays it, is limited to 2,048 bytes. OpenAEV skips a longer value and
+    writes a warning in the platform logs. It still records the other Findings of the execution.
 
 ## Finding types
 

@@ -19,6 +19,7 @@ import io.openaev.rest.inject.service.ContractOutputContext;
 import io.openaev.rest.inject.service.ExecutionProcessingContext;
 import io.openaev.service.finding.FindingRecordingService;
 import io.openaev.utils.FilterUtilsJpa;
+import io.openaev.utils.SensitiveValueMaskingUtils;
 import io.openaev.utils.TxCtxScopeUtils;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import jakarta.persistence.EntityManager;
@@ -191,18 +192,21 @@ public class FindingService {
     }
   }
 
-  // One value over the limit would fail the insert of every finding of the inject, not only its own
+  // One displayed value over the limit would fail the insert of every finding of the inject
   private static List<DetectedFinding> withoutTooLongValues(
       Inject inject, List<DetectedFinding> detections) {
     return detections.stream()
         .filter(
             detection -> {
-              int bytes = detection.value().getBytes(StandardCharsets.UTF_8).length;
+              String displayed =
+                  SensitiveValueMaskingUtils.maskIfNeededFailClosed(
+                      detection.type(), detection.value());
+              int bytes = displayed.getBytes(StandardCharsets.UTF_8).length;
               if (bytes <= MAX_VALUE_BYTES) {
                 return true;
               }
               log.warn(
-                  "Skipping {} finding of inject {}: value of {} bytes, over the {} bytes limit",
+                  "Skipping {} finding of inject {}: displayed value of {} bytes, over {} bytes",
                   detection.type(),
                   inject.getId(),
                   bytes,
