@@ -152,7 +152,7 @@ class FailClosedGateExtensionTest {
               "io.openaev.rest.user.UserApi.login:81",
               TOKEN_LOAD + ":810",
               "io.openaev.service.UserService.resetPassword:751",
-              "io.openaev.service.UserService.sendPasswordResetEmail:505",
+              "io.openaev.service.UserService.sendPasswordSetupEmail:505",
               "io.openaev.service.UserService.user:267");
 
       // Act
@@ -233,7 +233,7 @@ class FailClosedGateExtensionTest {
               read("groups", "io.openaev.service.UserService.findWithRoles"),
               read("groups", "io.openaev.service.UserService.replaceTags"),
               read("groups", "io.openaev.service.UserService.resetPassword"),
-              read("groups", "io.openaev.service.UserService.sendPasswordResetEmail"),
+              read("groups", "io.openaev.service.UserService.sendPasswordSetupEmail"),
               read(
                   "groups",
                   "io.openaev.service.platform.groups.PlatformGroupService.lambda$search$1"),
