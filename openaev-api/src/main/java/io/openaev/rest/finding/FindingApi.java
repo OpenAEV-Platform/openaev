@@ -29,6 +29,8 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.util.List;
@@ -220,7 +222,11 @@ public class FindingApi extends RestBehavior {
   @PostMapping(TENANT_FINDING_URI + "/external")
   @Transactional
   @AccessControl(actionPerformed = Action.WRITE, resourceType = ResourceType.FINDING)
-  @Operation(summary = "Record findings an external source reports, as passive occurrences")
+  @Operation(summary = "Record findings an external source reports")
+  @ApiResponses({
+    @ApiResponse(responseCode = "200", description = "Findings recorded"),
+    @ApiResponse(responseCode = "400", description = "Invalid input")
+  })
   public List<ExternalFindingResult> ingestExternalFindings(
       TxCtx ctx, @Valid @RequestBody final ExternalFindingIngestInput input) {
     String tenantId = TxCtxScopeUtils.requireOneTenantOfScope(ctx);
@@ -235,6 +241,10 @@ public class FindingApi extends RestBehavior {
   @Transactional
   @AccessControl(actionPerformed = Action.WRITE, resourceType = ResourceType.FINDING)
   @Operation(summary = "Withdraw occurrences an external source reported")
+  @ApiResponses({
+    @ApiResponse(responseCode = "200", description = "Occurrences withdrawn"),
+    @ApiResponse(responseCode = "400", description = "Invalid input")
+  })
   public List<ExternalFindingResult> closeExternalFindings(
       TxCtx ctx, @Valid @RequestBody final ExternalFindingCloseInput input) {
     String tenantId = TxCtxScopeUtils.requireOneTenantOfScope(ctx);
