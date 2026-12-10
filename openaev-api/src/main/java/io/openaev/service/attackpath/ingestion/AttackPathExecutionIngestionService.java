@@ -70,6 +70,14 @@ public class AttackPathExecutionIngestionService {
   private final ObjectMapper objectMapper;
   private final InjectorContractContentUtils contractContent;
 
+  /** Output types naming the hosts a discovery finds. */
+  private static final Set<ContractOutputType> HOST_OUTPUT_TYPES =
+      Set.of(
+          ContractOutputType.IPv4,
+          ContractOutputType.IPv6,
+          ContractOutputType.PortsScan,
+          ContractOutputType.Asset);
+
   /**
    * Argument types that can name an endpoint, so a Command payload carrying exactly one of them
    * targets that value rather than the endpoint it runs on.
@@ -615,7 +623,10 @@ public class AttackPathExecutionIngestionService {
     boolean targetsAudience =
         targetSelector.isEmpty()
             && !contractContent.fieldKeysOfType(contract, ContractFieldType.Team).isEmpty();
-    if (selectsOtherTargets || targetsAudience) {
+    // A contract that sends a message or a request (Slack, HTTP) has text fields too, but outputs
+    // no host: its fields are not discovery targets.
+    boolean discoversHosts = contractContent.declaresOutputOfType(contract, HOST_OUTPUT_TYPES);
+    if (selectsOtherTargets || targetsAudience || !discoversHosts) {
       return List.of();
     }
     List<String> textFields = contractContent.fieldKeysOfType(contract, ContractFieldType.Text);

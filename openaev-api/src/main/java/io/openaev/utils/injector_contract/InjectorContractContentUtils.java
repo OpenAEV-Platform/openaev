@@ -17,6 +17,7 @@ import io.openaev.injector_contract.outputs.InjectorContractContentOutputElement
 import jakarta.validation.constraints.NotNull;
 import java.util.*;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -48,6 +49,19 @@ public class InjectorContractContentUtils {
       InjectorContract injectorContract) {
     return this.getContractOutputs(injectorContract.getConvertedContent(), mapper).stream()
         .toList();
+  }
+
+  /** Whether the contract declares an output of one of {@code types}; false without a contract. */
+  public boolean declaresOutputOfType(
+      InjectorContract injectorContract, Set<ContractOutputType> types) {
+    JsonNode content = injectorContract == null ? null : readContent(injectorContract.getContent());
+    if (content == null || !content.path(OUTPUTS).isArray()) {
+      return false;
+    }
+    Set<String> labels =
+        types.stream().map(ContractOutputType::getLabel).collect(Collectors.toSet());
+    return StreamSupport.stream(content.get(OUTPUTS).spliterator(), false)
+        .anyMatch(output -> labels.contains(output.path("type").asText()));
   }
 
   /**

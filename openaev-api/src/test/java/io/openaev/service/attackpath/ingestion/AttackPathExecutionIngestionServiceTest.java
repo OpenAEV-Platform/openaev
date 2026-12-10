@@ -861,7 +861,8 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
       {"fields": [
         {"key": "domain", "type": "text", "mandatory": true},
         {"key": "organization", "type": "text", "mandatory": false}
-      ]}""";
+      ],
+      "outputs": [{"type": "ipv4", "field": "ips", "isMultiple": true}]}""";
 
   private static final String MANUAL_HOSTNAME_CONTRACT =
       """
@@ -870,7 +871,14 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
         {"key": "hostname", "type": "text", "mandatory": false,
          "mandatoryConditionFields": ["target_selector"],
          "mandatoryConditionValues": {"target_selector": ["manual"]}}
-      ]}""";
+      ],
+      "outputs": [{"type": "portscan", "field": "ports_scan", "isMultiple": true}]}""";
+
+  /** A contract that sends a request: a mandatory text field, but no host among its outputs. */
+  private static final String REQUEST_CONTRACT =
+      """
+      {"fields": [{"key": "uri", "type": "text", "mandatory": true}],
+       "outputs": [{"type": "text", "field": "response", "isMultiple": false}]}""";
 
   private static final String TEAM_CONTRACT =
       """
@@ -889,14 +897,16 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
             MANUAL_HOSTNAME_CONTRACT,
             "{\"target_selector\": \"manual\", \"hostname\": \"example.com\"}",
             List.of("example.com")),
-        Arguments.of(TEAM_CONTRACT, "{\"subject\": \"Hello\"}", List.of()));
+        Arguments.of(TEAM_CONTRACT, "{\"subject\": \"Hello\"}", List.of()),
+        Arguments.of(
+            REQUEST_CONTRACT, "{\"uri\": \"https://hooks.example.com/notify\"}", List.of()));
   }
 
   @ParameterizedTest
   @MethodSource("discoveryInjects")
   @DisplayName(
       "Injector inject given its targets as text: one discovered row per target, indexed on the"
-          + " first; a team contract with no target selector has none")
+          + " first; a team or request contract with no target selector has none")
   void given_injectorGivenTargetsAsText_should_resolveOneDiscoveredRowPerTarget(
       String contractContent, String injectContent, List<String> expectedTargets) throws Exception {
     // Arrange: a domain discovery takes a seed domain (no target_selector), a manual contract may
