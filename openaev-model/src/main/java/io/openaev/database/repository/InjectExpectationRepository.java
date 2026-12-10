@@ -535,13 +535,9 @@ public interface InjectExpectationRepository
       @Param("injectId") @NotBlank final String injectId,
       @Param("assetGroupId") @NotBlank final String assetGroupId);
 
-  // Mirrors InjectExpectationUtils#reconcileWithDirectVulnerableVerdict for the raw/list-view
-  // path: the worst direct VULNERABLE verdict carried by the row's own results (never a child's),
-  // ignoring the expiration manager's own writes (its collector id,
-  // ExpectationsExpirationManagerConfig.COLLECTOR_ID, hardcoded here because openaev-model cannot
-  // depend on the openaev-api module that declares it) and "Expired" closures, which are
-  // defaults, not signals. Null when the row is not a VULNERABILITY expectation, has no expected
-  // score, or carries no such verdict.
+  // Worst direct VULNERABLE verdict carried by the row's own results (never a child's), ignoring
+  // the expiration manager's writes and "Expired" closures. Null outside VULNERABILITY
+  // expectations.
   String DIRECT_VULNERABLE_SCORE =
       """
       CASE WHEN i.inject_expectation_type = 'VULNERABILITY' AND i.inject_expectation_expected_score IS NOT NULL
@@ -638,10 +634,8 @@ public interface InjectExpectationRepository
   List<BaseInjectExpectation> findAllForGlobalScoreByInjects(
       @Param("injectIds") Set<String> injectIds);
 
-  // Asset-level children (not agent-level) of any asset group targeted by the given injects: the
-  // scoring input for a marking-aware read-time recompute of the group rows returned by
-  // forComputeGlobalByInjectIds (see
-  // InjectExpectationUtils#recomputeGroupScoresFromVisibleChildren).
+  // Asset-level children of any asset group targeted by the given injects.
+  // Scoring input for the marking-aware recompute of forComputeGlobalByInjectIds's group rows.
   @Query(
       value =
           "select i from InjectExpectation i where i.inject.id in :injectIds"
@@ -649,10 +643,9 @@ public interface InjectExpectationRepository
   List<BaseInjectExpectation> findAllAssetGroupChildrenByInjectIds(
       @Param("injectIds") Set<String> injectIds);
 
-  // Precomputed here because the raw projection is read-only and carries no `results`: lets
-  // InjectExpectationUtils tell a child closed with no proof a test completed (untested - its null
-  // score is not a signal) from one still genuinely pending (also null, but a real answer may still
-  // come), mirroring BaseInjectExpectation#isUntested().
+  // True when a row closed with no proof a test completed, as opposed to one still genuinely
+  // pending.
+  // Precomputed here since the raw projection carries no results collection to inspect in Java.
   String EXPECTATION_UNTESTED =
       """
       (i.inject_expectation_score IS NULL
@@ -661,9 +654,8 @@ public interface InjectExpectationRepository
                       AND r.inject_expectation_result_result LIKE 'Untested%'))
       """;
 
-  // Raw-projection counterpart of findAllAssetGroupChildrenByInjectIds, for the list-view global
-  // score built from rawForComputeGlobalByExerciseIds (see ExerciseService#setGlobalScore): same
-  // scoring input, on the lightweight raw shape instead of loaded entities.
+  // Raw-projection counterpart of findAllAssetGroupChildrenByInjectIds.
+  // Scoring input for the list-view global score built from rawForComputeGlobalByExerciseIds.
   @Query(
       value =
           "SELECT "
