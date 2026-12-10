@@ -13,7 +13,7 @@ reversed, re-scoped and rewritten as the work teaches us things.
 | Kind | Home | Why |
 | --- | --- | --- |
 | The **decision** — options weighed, choice made, consequences accepted | [`adr/`](../adr/) | Short, reviewed, numbered, dated. Stable enough to cite in two years |
-| **How to work with a shipped mechanism** | [`docs/docs/development/`](../docs/docs/development/) | Published to docs.openaev.io. Documents what exists, not what we intend |
+| **How to work with a shipped mechanism** | [`docs/docs/development/`](../docs/docs/development/) | Plain Markdown, read on GitHub. Documents what exists, not what we intend |
 | Reusable **agent prompts** | [`.github/prompts/`](../.github/prompts/) | Invoked as slash commands — a different kind of artifact entirely |
 
 The distinction that matters: an ADR is *reviewed and stable*, a brainstorming doc is *honest and

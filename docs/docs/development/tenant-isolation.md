@@ -8,10 +8,12 @@ This page explains how the platform enforces that rule at the SQL layer, how a r
 background job obtains its tenant scope, and what you need to know when you write code that touches
 a tenant-isolated table.
 
-!!! info "Who should read this"
-    Anyone contributing to the OpenAEV backend. The isolation mechanism changes how you write
-    controllers, services and background jobs, and the most common mistakes fail silently by
-    design. Reading this page first will save you a debugging session.
+> [!NOTE]
+> **Who should read this**
+>
+> Anyone contributing to the OpenAEV backend. The isolation mechanism changes how you write
+> controllers, services and background jobs, and the most common mistakes fail silently by
+> design. Reading this page first will save you a debugging session.
 
 ## The idea in one paragraph
 
@@ -93,12 +95,14 @@ sequenceDiagram
     DB-->>C: only tenant t1's rows
 ```
 
-!!! warning "The TxCtx parameter looks unused. It is not."
-    The handler body never touches `ctx`. The aspect reads it from the method arguments when the
-    transaction opens. If a refactoring removes the parameter, the endpoint silently loses its
-    scope and every query on an isolated table returns nothing. An architecture test
-    (`TenantScopedEntrypointsTxCtxArchTest`) fails the build when a registered endpoint loses its
-    `TxCtx`.
+> [!WARNING]
+> **The TxCtx parameter looks unused. It is not.**
+>
+> The handler body never touches `ctx`. The aspect reads it from the method arguments when the
+> transaction opens. If a refactoring removes the parameter, the endpoint silently loses its
+> scope and every query on an isolated table returns nothing. An architecture test
+> (`TenantScopedEntrypointsTxCtxArchTest`) fails the build when a registered endpoint loses its
+> `TxCtx`.
 
 Two details matter here:
 
@@ -180,17 +184,19 @@ scope where the right holds in others returns an HTTP 403 whose message starts w
 `TENANT_SCOPE_FORBIDDEN`. That message states the rule and the remedy, and never names the tenant
 that refused, so the response discloses no membership beyond what the caller sent.
 
-!!! warning "API clients on the regular path"
-    A client that belongs to several tenants and calls the regular path with no selector is
-    refused as soon as one of its tenants lacks the right, even for rows of a tenant where it
-    holds the right. Use the tenant path, or send `X-Tenant-Ids` naming only tenants where the
-    right is held. The web interface sends every call whose
-    decision depends on the tenant to the tenant path of the tenant it is working in, except the
-    mail attachment download. That call stays on the regular path until mail attachments are
-    stored under their simulation's tenant
-    ([#8796](https://github.com/OpenAEV-Platform/openaev/issues/8796)). The other calls it leaves
-    on the regular path go to platform endpoints, whose rights are platform rights, or to
-    endpoints that make no `@AccessControl` decision.
+> [!WARNING]
+> **API clients on the regular path**
+>
+> A client that belongs to several tenants and calls the regular path with no selector is
+> refused as soon as one of its tenants lacks the right, even for rows of a tenant where it
+> holds the right. Use the tenant path, or send `X-Tenant-Ids` naming only tenants where the
+> right is held. The web interface sends every call whose
+> decision depends on the tenant to the tenant path of the tenant it is working in, except the
+> mail attachment download. That call stays on the regular path until mail attachments are
+> stored under their simulation's tenant
+> ([#8796](https://github.com/OpenAEV-Platform/openaev/issues/8796)). The other calls it leaves
+> on the regular path go to platform endpoints, whose rights are platform rights, or to
+> endpoints that make no `@AccessControl` decision.
 
 Where the rule does not apply:
 
@@ -226,12 +232,14 @@ The rewriting is fail-closed too. When the inspector meets a SQL shape it cannot
 cover, it refuses the statement with a `TenantFilteringException` rather than letting it run
 unfiltered. This has one practical consequence for contributors:
 
-!!! warning "Native queries on isolated tables must be exercised by a test"
-    Native queries written through Hibernate (`@Query(nativeQuery = true)`,
-    `entityManager.createNativeQuery(...)`) DO go through the inspector. If your hand-written SQL
-    uses a shape the rewriter does not support, the query breaks loudly at run time. Cover every
-    native query on an isolated table with an integration test so this surfaces in CI, not in
-    production.
+> [!WARNING]
+> **Native queries on isolated tables must be exercised by a test**
+>
+> Native queries written through Hibernate (`@Query(nativeQuery = true)`,
+> `entityManager.createNativeQuery(...)`) DO go through the inspector. If your hand-written SQL
+> uses a shape the rewriter does not support, the query breaks loudly at run time. Cover every
+> native query on an isolated table with an integration test so this surfaces in CI, not in
+> production.
 
 A native query on a self-isolated table is not rewritten, so it carries its own
 `WHERE tenant_id = :tenantId`: nothing else restricts it to a tenant.
