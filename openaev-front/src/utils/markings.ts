@@ -8,7 +8,7 @@ import { type Option } from './Option';
 // type/definition were cased when the marking was created.
 // Shared by every marking display (MarkingField's picker, ItemMarkings and its tooltip) so
 // they all render the exact same label instead of re-deriving their own "type:definition" format.
-export const markingLabel = (marking: Pick<MarkingDefinitionOutput, 'marking_definition_type' | 'marking_definition_definition'>) => {
+export const markingLabel = (marking: MarkingDefinitionOutput) => {
   const type = marking.marking_definition_type.toUpperCase();
   const definition = marking.marking_definition_definition.toUpperCase();
   return definition.startsWith(`${type}:`) ? definition : `${type}:${definition}`;

@@ -189,6 +189,9 @@ class EndpointImportMarkingsApiTest extends IntegrationTest {
               String.class,
               definition.toUpperCase(),
               tenantId);
+      assertThatJson(report)
+          .node("endpoint_import_created_markings[0].marking_definition_id")
+          .isEqualTo(createdId);
       assertArrayEquals(new String[] {createdId}, markingsOf(name));
     }
 

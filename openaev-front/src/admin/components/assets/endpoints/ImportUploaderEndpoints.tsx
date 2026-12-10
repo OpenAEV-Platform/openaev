@@ -1,4 +1,3 @@
-import { Chip } from '@filigran/design-system';
 import { useTheme } from '@mui/material';
 import { useNavigate } from 'react-router';
 
@@ -7,7 +6,7 @@ import ImportReportDialog from '../../../../components/common/import/ImportRepor
 import useImportReport from '../../../../components/common/import/useImportReport';
 import ImportUploader from '../../../../components/common/ImportUploader';
 import { useFormatter } from '../../../../components/i18n';
-import { markingLabel } from '../../../../utils/markings';
+import ItemMarking from '../../../../components/ItemMarking';
 import endpointImportReasons from './endpoint-import-reasons';
 
 const ImportUploaderEndpoints = () => {
@@ -75,7 +74,7 @@ const ImportUploaderEndpoints = () => {
           >
             <span>{`${t('Markings created')}:`}</span>
             {createdMarkings.map(marking => (
-              <Chip key={`${marking.marking_definition_type}-${marking.marking_definition_definition}`} label={markingLabel(marking)} color={marking.marking_definition_color} style={{ maxWidth: '100%' }} />
+              <ItemMarking key={marking.marking_definition_id} marking={marking} />
             ))}
           </div>
         )}

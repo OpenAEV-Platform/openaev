@@ -75,6 +75,9 @@ describe('ImportUploaderEndpoints', () => {
         marking_definition_definition: 'amber',
         marking_definition_color: '#ffc000',
         marking_definition_order: 3,
+        marking_definition_id: 'marking-amber',
+        marking_definition_protected: false,
+        marking_definition_created_at: '2026-12-10T00:00:00Z',
       }],
     });
     renderComponent();

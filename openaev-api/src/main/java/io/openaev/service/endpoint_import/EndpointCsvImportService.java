@@ -43,6 +43,7 @@ import io.openaev.service.import_report.ImportResultRow;
 import io.openaev.service.import_report.ImportRowReason;
 import io.openaev.service.import_report.ImportRowStatus;
 import io.openaev.service.import_report.RowImportResult;
+import io.openaev.service.marking_definition.MarkingCsvParser;
 import io.openaev.service.marking_definition.MarkingDefinitionService;
 import io.openaev.service.marking_definition.MarkingKey;
 import io.openaev.service.marking_definition.MarkingRow;
@@ -67,6 +68,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
@@ -104,10 +106,10 @@ public class EndpointCsvImportService {
 
   /**
    * @param endpoints the report of the file, one row per endpoint
-   * @param createdMarkings the marking rows created for the imported endpoints
+   * @param createdMarkings the markings created for the imported endpoints
    */
   public record EndpointImportResult(
-      RowImportResult endpoints, List<ImportResultRow> createdMarkings) {}
+      RowImportResult endpoints, List<MarkingDefinition> createdMarkings) {}
 
   private record JsonCells(String[] ips, String[] macAddresses, Set<TagExportImport> tags) {}
 
@@ -193,14 +195,17 @@ public class EndpointCsvImportService {
             afterCreation(preview, toCreate, creation),
             rights,
             refusedBeforeMarkings(rows));
-    List<ImportResultRow> createdMarkings =
-        creation.rows().stream().filter(row -> row.status() == ImportRowStatus.CREATED).toList();
-    Map<MarkingKey, String> markingIdsByKey = markingIdsByKey(tenantId);
+    Map<MarkingKey, MarkingDefinition> markingsByKey = markingsByKey(tenantId);
+    List<MarkingDefinition> createdMarkings =
+        creation.rows().stream()
+            .filter(row -> row.status() == ImportRowStatus.CREATED)
+            .map(row -> markingsByKey.get(keyOf(row)))
+            .toList();
     List<ImportResultRow> reportRows = new ArrayList<>();
     for (EndpointDecision decision : applied.endpoints()) {
       ParsedRow row = rows.get(decision.position() - 1);
       if (decision.reason() == null) {
-        createEndpoint(ctx, tenantId, row, markingIdsOf(row.position(), markings, markingIdsByKey));
+        createEndpoint(ctx, tenantId, row, markingIdsOf(row.position(), markings, markingsByKey));
         reportRows.add(
             new ImportResultRow(
                 row.position(), ImportRowStatus.CREATED, null, Map.of(), row.values()));
@@ -361,25 +366,31 @@ public class EndpointCsvImportService {
     return RowImportResult.of(preview.columns(), rows);
   }
 
-  private Map<MarkingKey, String> markingIdsByKey(String tenantId) {
+  private Map<MarkingKey, MarkingDefinition> markingsByKey(String tenantId) {
     return markingDefinitionService.findAllInTenant(tenantId).stream()
         .collect(
             Collectors.toMap(
                 marking -> MarkingKey.of(marking.getType(), marking.getDefinition()),
-                MarkingDefinition::getId));
+                Function.identity()));
+  }
+
+  private static MarkingKey keyOf(ImportResultRow row) {
+    return MarkingKey.of(
+        row.values().get(MarkingCsvParser.COLUMN_TYPE),
+        row.values().get(MarkingCsvParser.COLUMN_DEFINITION));
   }
 
   private static Set<String> markingIdsOf(
-      int position, ExtractedMarkings markings, Map<MarkingKey, String> markingIdsByKey) {
+      int position, ExtractedMarkings markings, Map<MarkingKey, MarkingDefinition> markingsByKey) {
     Set<String> ids = new LinkedHashSet<>();
     for (int index : markings.rowIndexesByEndpoint().getOrDefault(position, List.of())) {
       MarkingRow row = markings.rows().get(index);
-      String id = markingIdsByKey.get(row.key());
-      if (id == null) {
+      MarkingDefinition marking = markingsByKey.get(row.key());
+      if (marking == null) {
         throw new IllegalStateException(
             "Marking of row " + position + " was neither found nor created");
       }
-      ids.add(id);
+      ids.add(marking.getId());
     }
     return ids;
   }
