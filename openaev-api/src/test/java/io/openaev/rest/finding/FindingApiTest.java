@@ -31,6 +31,7 @@ import io.openaev.rest.finding.form.FindingOutputDeprecatedAttribute;
 import io.openaev.rest.finding.form.FindingSearchInput;
 import io.openaev.rest.finding.form.FindingSimple;
 import io.openaev.rest.finding.form.FindingSimpleDeprecatedAttribute;
+import io.openaev.service.finding.FindingOccurrenceService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.*;
 import io.openaev.utils.fixtures.composers.*;
@@ -90,6 +91,7 @@ class FindingApiTest extends IntegrationTest {
   @Autowired private InjectorFixture injectorFixture;
   @Autowired private FindingRepository findingRepository;
   @Autowired private FindingMapper findingMapper;
+  @Autowired private FindingOccurrenceService findingOccurrenceService;
   @Autowired private EntityManager entityManager;
   @Autowired private TenantIsolationTestHelper tenantIsolationHelper;
   @Autowired private TenantScopedTransaction tenantTx;
@@ -124,6 +126,11 @@ class FindingApiTest extends IntegrationTest {
     entityManager.flush();
     markingClearanceCacheManager.evictForUser(testUserHolder.get().getId());
     return marking;
+  }
+
+  private FindingSimple toFindingSimple(Finding finding) {
+    return findingMapper.toFindingSimple(
+        finding, findingOccurrenceService.sourcesByFindingIds(List.of(finding.getId())));
   }
 
   @BeforeEach
@@ -280,7 +287,7 @@ class FindingApiTest extends IntegrationTest {
         // every finding is visible, whatever the simulation it comes from
         List<FindingSimple> expectedFindings =
             fromIterable(findingRepository.findAll()).stream()
-                .map(findingMapper::toFindingSimple)
+                .map(FindingApiTest.this::toFindingSimple)
                 .toList();
 
         // The expectation is read through the SAME transaction the request just scoped: the aspect
@@ -352,7 +359,7 @@ class FindingApiTest extends IntegrationTest {
         // every finding is visible, including those of the running simulations
         List<FindingSimple> expectedFindings =
             fromIterable(findingRepository.findAll()).stream()
-                .map(findingMapper::toFindingSimple)
+                .map(FindingApiTest.this::toFindingSimple)
                 .toList();
 
         // The expectation is read through the SAME transaction the request just scoped: the aspect
@@ -414,7 +421,7 @@ class FindingApiTest extends IntegrationTest {
 
         List<FindingSimple> expectedFindings =
             fromIterable(findingRepository.findAllById(expectedFindingIds)).stream()
-                .map(findingMapper::toFindingSimple)
+                .map(FindingApiTest.this::toFindingSimple)
                 .toList();
 
         // The expectation is read through the SAME transaction the request just scoped: the aspect
@@ -475,7 +482,7 @@ class FindingApiTest extends IntegrationTest {
                 .sorted(
                     Comparator.comparing(Finding::getCreationDate)
                         .thenComparing(Finding::getValueDisplay))
-                .map(findingMapper::toFindingSimple)
+                .map(FindingApiTest.this::toFindingSimple)
                 .limit(input.getSize())
                 .toList();
 
@@ -529,7 +536,7 @@ class FindingApiTest extends IntegrationTest {
                     findingRepository.findAllById(
                         findingsOf(inject).stream().map(Finding::getId).toList()))
                 .stream()
-                .map(findingMapper::toFindingSimple)
+                .map(FindingApiTest.this::toFindingSimple)
                 .limit(input.getSize())
                 .toList();
 
@@ -623,7 +630,7 @@ class FindingApiTest extends IntegrationTest {
 
         List<FindingSimple> expectedFindings =
             fromIterable(findingRepository.findAllById(expectedFindingIds)).stream()
-                .map(findingMapper::toFindingSimple)
+                .map(FindingApiTest.this::toFindingSimple)
                 .toList();
 
         // The expectation is read through the SAME transaction the request just scoped: the aspect
@@ -703,7 +710,7 @@ class FindingApiTest extends IntegrationTest {
 
         List<FindingSimple> expectedFindings =
             fromIterable(findingRepository.findAllById(expectedFindingIds)).stream()
-                .map(findingMapper::toFindingSimple)
+                .map(FindingApiTest.this::toFindingSimple)
                 .toList();
 
         // The expectation is read through the SAME transaction the request just scoped: the aspect
@@ -807,7 +814,7 @@ class FindingApiTest extends IntegrationTest {
 
         List<FindingSimple> expectedFindings =
             fromIterable(findingRepository.findAllById(expectedFindingIds)).stream()
-                .map(findingMapper::toFindingSimple)
+                .map(FindingApiTest.this::toFindingSimple)
                 .toList();
 
         // The expectation is read through the SAME transaction the request just scoped: the aspect
