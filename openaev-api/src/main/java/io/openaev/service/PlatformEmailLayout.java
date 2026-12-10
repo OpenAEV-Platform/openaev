@@ -1,0 +1,85 @@
+package io.openaev.service;
+
+import freemarker.template.TemplateException;
+import io.openaev.helper.TemplateHelper;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import org.springframework.core.io.ResourceLoader;
+import org.springframework.stereotype.Component;
+import org.springframework.web.util.HtmlUtils;
+
+/**
+ * The branded layout of the emails the platform composes itself (logo, heading, footer), and the
+ * blocks their bodies are made of. The layout is built with tables and inline styles: mail clients
+ * drop stylesheets, and Outlook ignores most of the CSS box model.
+ */
+@Component
+public class PlatformEmailLayout {
+
+  private static final String TEMPLATE_PATH = "classpath:email/generic_template_en.html";
+
+  // Filigran blue, the colour of the layout's top bar and footer link
+  private static final String ACCENT = "#001bda";
+
+  private static final String BUTTON =
+      """
+      <table border="0" cellpadding="0" cellspacing="0" style="margin: 24px 0;"><tbody><tr>
+        <td align="center" bgcolor="%1$s" style="border-radius: 4px; background-color: %1$s;">
+          <a href="%2$s" target="_blank" style="display: inline-block; padding: 12px 24px; font-size: 16px; font-weight: 600; color: #ffffff; text-decoration: none; border-radius: 4px;">%3$s</a>
+        </td>
+      </tr></tbody></table>""";
+
+  private static final String CODE =
+      """
+      <p style="padding: 12px 16px; background-color: #f5f8fa; border: 1px solid #eaf0f6; border-radius: 4px; font-family: Consolas, 'Courier New', monospace; font-size: 14px; word-break: break-all; color: #33475b;">%s</p>""";
+
+  private final String template;
+
+  public PlatformEmailLayout(ResourceLoader resourceLoader) {
+    this.template = readTemplate(resourceLoader);
+  }
+
+  /**
+   * Wraps a body in the layout, under a heading.
+   *
+   * @param title plain text, escaped here
+   * @param body HTML, inserted as is
+   */
+  public String render(String title, String body) {
+    Map<String, Object> data =
+        Map.of(
+            "platformTitle",
+            HtmlUtils.htmlEscape(title, StandardCharsets.UTF_8.name()),
+            "body",
+            body);
+    try {
+      return TemplateHelper.buildContentWithDataMap(template, data);
+    } catch (IOException | TemplateException e) {
+      throw new IllegalStateException("Failed to render the platform email layout", e);
+    }
+  }
+
+  public static String paragraph(String html) {
+    return "<p>" + html + "</p>";
+  }
+
+  /** A call to action drawn as a link: a {@code <button>} does nothing in a mail client. */
+  public static String button(String href, String label) {
+    return BUTTON.formatted(ACCENT, href, label);
+  }
+
+  /** A value the recipient copies or types in by hand. */
+  public static String code(String value) {
+    return CODE.formatted(value);
+  }
+
+  private static String readTemplate(ResourceLoader resourceLoader) {
+    try (InputStream inputStream = resourceLoader.getResource(TEMPLATE_PATH).getInputStream()) {
+      return new String(inputStream.readAllBytes(), StandardCharsets.UTF_8);
+    } catch (IOException e) {
+      throw new IllegalStateException("Failed to read the email layout " + TEMPLATE_PATH, e);
+    }
+  }
+}

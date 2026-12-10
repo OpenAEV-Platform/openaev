@@ -131,6 +131,7 @@ public class UserService {
   private final ApplicationEventPublisher eventPublisher;
   private final ObjectProvider<AuditLogger> auditLoggerProvider;
   private final OpenAEVConfig openAEVConfig;
+  private final PlatformEmailLayout platformEmailLayout;
 
   /** Cache for admin users to improve lookup performance. */
   private Cache adminCache;
@@ -669,19 +670,19 @@ public class UserService {
       String escapedUsername, String resetToken, SetupEmailWording wording) {
     String link = passwordSetupLink(resetToken);
     StringBuilder content = new StringBuilder();
-    content.append(PlatformEmailTemplate.paragraph(wording.greeting().formatted(escapedUsername)));
-    content.append(PlatformEmailTemplate.paragraph(wording.intro()));
+    content.append(PlatformEmailLayout.paragraph(wording.greeting().formatted(escapedUsername)));
+    content.append(PlatformEmailLayout.paragraph(wording.intro()));
     if (link == null) {
-      content.append(PlatformEmailTemplate.paragraph(wording.codeOnlyHint()));
+      content.append(PlatformEmailLayout.paragraph(wording.codeOnlyHint()));
     } else {
-      content.append(PlatformEmailTemplate.button(link, wording.action()));
-      content.append(PlatformEmailTemplate.paragraph(wording.linkHint()));
+      content.append(PlatformEmailLayout.button(link, wording.action()));
+      content.append(PlatformEmailLayout.paragraph(wording.linkHint()));
     }
-    content.append(PlatformEmailTemplate.code(resetToken));
+    content.append(PlatformEmailLayout.code(resetToken));
     content.append(
-        PlatformEmailTemplate.paragraph(wording.validity().formatted(TOKEN_VALIDITY_MINUTES)));
-    content.append(PlatformEmailTemplate.paragraph(wording.closing()));
-    return PlatformEmailTemplate.compose(wording.subject(), content.toString());
+        PlatformEmailLayout.paragraph(wording.validity().formatted(TOKEN_VALIDITY_MINUTES)));
+    content.append(PlatformEmailLayout.paragraph(wording.closing()));
+    return platformEmailLayout.render(wording.subject(), content.toString());
   }
 
   /** Null when the platform has no base URL configured: the email then carries the code alone. */
