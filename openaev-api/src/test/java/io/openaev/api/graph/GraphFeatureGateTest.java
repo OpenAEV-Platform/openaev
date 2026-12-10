@@ -5,7 +5,6 @@ import static io.openaev.database.model.Tenant.DEFAULT_TENANT_UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
@@ -20,7 +19,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,9 +27,8 @@ import org.springframework.transaction.annotation.Transactional;
  * The exploration graph is generally available (#10301): the graph and asset link routes are served
  * with no preview feature set. The configuration below still lists the retired {@code
  * EXPLORATION_GRAPH} flag, as an instance upgraded from a version that had it would: the name is
- * ignored and the platform keeps reading its settings. The XTM counterpart routes keep their own
- * flag, {@code XTM_COUNTERPARTS}, off by default: they answer a 404, so no call goes out to a
- * connected product.
+ * ignored and the platform keeps reading its settings. The XTM counterpart routes are generally
+ * available too.
  */
 @Transactional
 @WithMockUser(isAdmin = true)
@@ -42,7 +39,6 @@ class GraphFeatureGateTest extends IntegrationTest {
   static final String STORY = TENANT_PREFIX + "/graph/story";
   static final String LINKS = "/api/assets/{assetId}/links";
   static final String CONNECTIONS = TENANT_PREFIX + "/xtm/connections";
-  static final String LOCAL_ASSETS = TENANT_PREFIX + "/xtm/objects/assets";
 
   @Autowired private MockMvc mvc;
   @Autowired private TenantIsolationTestHelper tenantHelper;
@@ -80,15 +76,8 @@ class GraphFeatureGateTest extends IntegrationTest {
   }
 
   @Test
-  @DisplayName("given XTM_COUNTERPARTS off, the XTM connections and reverse lookups are not found")
-  void given_counterpartsFlagOff_should_refuseXtmCounterparts() throws Exception {
-    mvc.perform(get(CONNECTIONS, DEFAULT_TENANT_UUID).with(csrf()))
-        .andExpect(status().isNotFound());
-    mvc.perform(
-            post(LOCAL_ASSETS, DEFAULT_TENANT_UUID)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"counterpart_keys\":[\"srv-01\"]}")
-                .with(csrf()))
-        .andExpect(status().isNotFound());
+  @DisplayName("the XTM connections are served with no preview feature for them")
+  void given_noCounterpartsFlag_should_serveXtmConnections() throws Exception {
+    mvc.perform(get(CONNECTIONS, DEFAULT_TENANT_UUID).with(csrf())).andExpect(status().isOk());
   }
 }

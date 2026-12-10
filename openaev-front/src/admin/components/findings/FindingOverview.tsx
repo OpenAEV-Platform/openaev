@@ -71,7 +71,7 @@ const FindingOverview = () => {
         title={finding.finding_value}
         action={(
           <>
-            {/* The single XTM One emblem first (its own XTM_COUNTERPARTS flag), then the graph. */}
+            {/* The single XTM One emblem first, then the graph. */}
             {isCVE && <XtmCounterpartsEmblem kind="vulnerabilities" objectKey={finding.finding_value} />}
             <ExploreInGraphButton type="FINDING" entityId={findingId} />
           </>

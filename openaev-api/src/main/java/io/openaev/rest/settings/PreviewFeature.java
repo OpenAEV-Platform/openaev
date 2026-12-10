@@ -28,10 +28,7 @@ public enum PreviewFeature {
   BULK_SNAPSHOT_EXPORT("BULK_SNAPSHOT_EXPORT"),
   XTM_HUB_NEWS_FEED("XTM_HUB_NEWS_FEED"),
   LOGGING_EXPECTATION("LOGGING_EXPECTATION"),
-  CATALOG("CATALOG"),
-  // The cross-product counterparts (the XTM One emblem and its surface): the /xtm routes and every
-  // outbound counterpart call. Off by default.
-  XTM_COUNTERPARTS("XTM_COUNTERPARTS");
+  CATALOG("CATALOG");
 
   private final String value;
 
