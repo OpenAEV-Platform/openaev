@@ -138,7 +138,7 @@ Do NOT look for conventions here — they live in dedicated instruction files, a
 | PR touches frontend (`.tsx`, `.ts`, forms, components, design system) | **Frontend Reviewer** |
 | PR adds a new feature without tests, or coverage is below threshold | **Test Specialist** |
 | PR touches chaining (steps, conditions, workflows, queues, scope, WorkflowState) | **Chaining Engine Reviewer** |
-| PR changes a mechanism documented in `docs/` (tenant isolation, attack path, injector or collector contract, translations, REST API conventions) | **Docs Reviewer** |
+| PR changes a mechanism documented in `docs/` (tenant isolation, attack path, injector or collector contract, translations, REST API, bulk snapshot export) | **Docs Reviewer** |
 | A feature's user stories and tech design are ready, before development | **Task Splitter** |
 | Critical PR (new entities, migrations, auth changes) | **Code Reviewer** + all relevant specialists |
 

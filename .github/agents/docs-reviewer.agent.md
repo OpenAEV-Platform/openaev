@@ -45,14 +45,16 @@ Heuristic: use judgment for edge cases, and read the page to confirm it covers w
 | Code area | Technical page |
 |---|---|
 | Tenant isolation: `TxCtx`, `TenantStatementInspector`, `can_access_tenant`, tenant-scoped transactions, the background transaction primitive, `archunit_store/` | `docs/tenant-isolation.md` |
-| `**/attackpath/**` (API, service, model, repository), the attack path seed | `docs/attack-path.md` |
-| Injector registration, contracts, execution callback, credential fetch (`/api/injectors`, `/api/injects/execution/callback`) | `docs/injectors.md` |
+| `**/attackpath/**` (API, service, model, repository), the front folders `attack_path/` and `attack-path/`, the attack path migrations and seed | `docs/attack-path.md` |
+| Injector registration, contracts, execution callback, credential fetch (`/api/injectors`, `InjectApi`: `/execution/callback`, `/attachment/secret`) | `docs/injectors.md` |
 | Collector registration, expectation routes and traces (`/api/injects/expectations`, `/api/inject-expectations-traces`) | `docs/collectors.md` |
-| `openaev-front/src/utils/lang/`, the translation scripts and `i18n-checker`, backend error messages shown through `t()` | `docs/translations.md` |
+| `openaev-front/src/utils/lang/`, the translation scripts of `openaev-front/scripts/` and their `yarn` commands in `openaev-front/package.json`, backend error messages shown through `t()` | `docs/translations.md` |
 | Cross-cutting REST behavior: authentication, search and pagination input, tenant context, rate limiting, error format | `docs/rest-api.md` |
 | `io/openaev/api/snapshot/**`, the snapshot observation model | `docs/bulk-snapshot.md` |
+| An endpoint with its own section in `docs/rest-api.md`: exploration graph, asset links, asset bulk update, asset freshness, reachability assertions, finding re-test, marking definitions in OpenCTI format, XTM Hub public key | `docs/rest-api.md` (that section) |
+| `rest/settings/PreviewFeature.java`: a constant that a page names is removed or renamed | the page that names it (`grep -n "<CONSTANT>" docs/*.md`) |
 
-A change outside this table needs no update in `docs/`. A single endpoint is documented by Swagger only.
+A change outside this table needs no update in `docs/`. A new endpoint is documented by Swagger only.
 
 ## Output Format
 

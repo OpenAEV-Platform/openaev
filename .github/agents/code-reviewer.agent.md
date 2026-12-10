@@ -107,6 +107,7 @@ Findings: 🔴 [n] | 🟠 [n] | 🟡 [n] | 🟢 [n] | 👏 [n]
 - ☐ Multi-Tenancy Reviewer needed: [yes/no — reason]
 - ☐ Frontend Reviewer needed: [yes/no — reason]
 - ☐ Test Specialist needed: [yes/no — reason]
+- ☐ Docs Reviewer needed: [yes/no, reason]
 
 ## Verdict
 [APPROVED ✅ | CHANGES REQUESTED 🔴 | CONDITIONAL ⚠️]

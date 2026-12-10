@@ -25,7 +25,8 @@ git diff --name-only $(git merge-base HEAD origin/main)
 ```
 
 Separate the changed files into two categories:
-- **Code files**: anything in `openaev-api/`, `openaev-model/`, `openaev-front/src/`, `openaev-framework/`
+- **Code files**: anything in `openaev-api/`, `openaev-model/`, `openaev-front/src/`, `openaev-front/scripts/`,
+  `openaev-front/package.json`, `openaev-framework/`
 - **Doc files**: anything in `docs/`
 
 If there are zero code files changed: output `PASS` and stop.
@@ -35,18 +36,22 @@ If there are zero code files changed: output `PASS` and stop.
 Match each code file against the **Code-to-Doc Mapping** table in `.github/agents/docs-reviewer.agent.md`.
 
 ```bash
-gh pr diff --name-only | grep -E "attackpath|/api/snapshot/|snapshotobservation|utils/lang/|i18n"
+gh pr diff --name-only | grep -iE "attack[-_]?path([^e]|$)|/api/snapshot/|snapshotobservation|utils/lang/|i18n|front/scripts/"
 gh pr diff --name-only | grep -E "TxCtx|TenantStatementInspector|archunit_store|[Tt]enant"
-gh pr diff --name-only | grep -E "[Ii]njector|[Cc]ollector|[Ee]xpectation|ratelimit"
+gh pr diff --name-only | grep -E "[Ii]njector|[Cc]ollector|[Ee]xpectation|InjectApi|ratelimit|PreviewFeature"
+# Endpoints with their own section in docs/rest-api.md
+gh pr diff --name-only | grep -E "GraphExplorationApi|AssetLinkApi|Asset.*Api|TenantSettingsApi|ScenarioApi|FindingApi|[Mm]arking|[Xx]tm[Hh]ub"
 ```
 
 Then, for each page that may be concerned, search the page for the names the PR changes (classes, methods, routes,
 fields, scripts):
 
 ```bash
-# Example: does a page cite a class or a route the PR touches?
+# Example: does a page cite a class, a route or a preview flag the PR touches?
 grep -n "TenantStatementInspector" docs/*.md
 grep -n "/api/injects/expectations" docs/*.md
+grep -n "/findings/retest" docs/rest-api.md
+grep -n "CREDENTIAL_ASSET" docs/*.md
 ```
 
 If no page is concerned: output `PASS` and stop.
