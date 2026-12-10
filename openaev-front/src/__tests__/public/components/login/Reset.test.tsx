@@ -4,6 +4,7 @@ import { TooltipProvider } from '@filigran/design-system';
 import { createTheme, ThemeProvider } from '@mui/material/styles';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { IntlProvider } from 'react-intl';
+import type * as ReactRedux from 'react-redux';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import Reset from '../../../../public/components/login/Reset';
@@ -11,7 +12,7 @@ import en from '../../../../utils/lang/en.json';
 
 const dispatch = vi.fn();
 vi.mock('react-redux', async importOriginal => ({
-  ...(await importOriginal<typeof import('react-redux')>()),
+  ...(await importOriginal<typeof ReactRedux>()),
   useDispatch: () => dispatch,
 }));
 vi.mock('../../../../actions/Application', () => ({
