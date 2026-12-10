@@ -222,6 +222,15 @@ public class PermissionService {
     return decision.test(rightsIn(caller, tenantId));
   }
 
+  public boolean holdsCapabilityInTenant(
+      @NotNull final String tenantId,
+      @NotNull final User user,
+      final @NotNull ResourceType resourceType,
+      @NotNull final Action action) {
+    return holdsInTenant(
+        tenantId, user, caller -> hasCapabilityPermission(caller, resourceType, action));
+  }
+
   /**
    * Whether {@code decision} holds in every tenant of {@code ctx}, as {@link #holdsInTenant}
    * evaluates it. For a decision taken before the rows are read, or on rows whose tenant is not

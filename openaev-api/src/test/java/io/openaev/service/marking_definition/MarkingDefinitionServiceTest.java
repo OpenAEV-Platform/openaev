@@ -853,6 +853,110 @@ class MarkingDefinitionServiceTest {
   }
 
   @Nested
+  @DisplayName("previewAll")
+  class Preview {
+
+    @Test
+    @DisplayName("given_newMarking_should_reportCreatedAndSaveNothing")
+    void given_newMarking_should_reportCreatedAndSaveNothing() {
+      // Arrange
+      tenantHas(tlpClear);
+
+      // Act
+      RowImportResult result =
+          service()
+              .previewAll(
+                  TENANT_ID, User.ADMIN_UUID, List.of(row(1, "PAP", "PAP:RED", "#ff0000", "4")));
+
+      // Assert
+      assertEquals(ImportRowStatus.CREATED, at(result, 1).status());
+      verify(repository, never()).saveAll(any());
+      verifyNoInteractions(tenantGroupService, actionMetricCollector);
+      verify(markingClearanceCacheManager, never()).evictAll();
+    }
+
+    @Test
+    @DisplayName("given_sameKeyOtherOrder_should_reportConflictAndSaveNothing")
+    void given_sameKeyOtherOrder_should_reportConflictAndSaveNothing() {
+      // Arrange
+      tenantHas(tlpAmber);
+
+      // Act
+      RowImportResult result =
+          service()
+              .previewAll(
+                  TENANT_ID, User.ADMIN_UUID, List.of(row(1, "TLP", "TLP:AMBER", "#ffc107", "2")));
+
+      // Assert
+      assertEquals(ImportRowReason.CONFLICT, at(result, 1).reason());
+      verify(repository, never()).saveAll(any());
+    }
+  }
+
+  @Nested
+  @DisplayName("assignableMarkings")
+  class Assignable {
+
+    @Test
+    @DisplayName("given_existingTypeWithinClearance_should_cover")
+    void given_existingTypeWithinClearance_should_cover() {
+      // Arrange
+      tenantHas(tlpClear, tlpGreen, tlpAmber, tlpRed);
+      callerHolds("clear", "green", "amber");
+
+      // Act
+      AssignableMarkings assignable = service().assignableMarkings(TENANT_ID, USER_ID);
+
+      // Assert
+      assertTrue(assignable.covers("tlp", 3));
+    }
+
+    @Test
+    @DisplayName("given_existingTypeAboveClearance_should_notCover")
+    void given_existingTypeAboveClearance_should_notCover() {
+      // Arrange
+      tenantHas(tlpClear, tlpGreen, tlpAmber, tlpRed);
+      callerHolds("clear", "green", "amber");
+
+      // Act
+      AssignableMarkings assignable = service().assignableMarkings(TENANT_ID, USER_ID);
+
+      // Assert
+      assertFalse(assignable.covers("TLP", 4));
+    }
+
+    @Test
+    @DisplayName("given_newTypeAndAutoNewMarkingGroup_should_cover")
+    void given_newTypeAndAutoNewMarkingGroup_should_cover() {
+      // Arrange
+      tenantHas(tlpClear);
+      callerHolds("clear");
+      when(tenantGroupService.receivesNewMarkings(TENANT_ID, USER_ID)).thenReturn(true);
+
+      // Act
+      AssignableMarkings assignable = service().assignableMarkings(TENANT_ID, USER_ID);
+
+      // Assert
+      assertTrue(assignable.covers("PAP", 4));
+    }
+
+    @Test
+    @DisplayName("given_newTypeAndNoAutoNewMarkingGroup_should_notCover")
+    void given_newTypeAndNoAutoNewMarkingGroup_should_notCover() {
+      // Arrange
+      tenantHas(tlpClear);
+      callerHolds("clear");
+      when(tenantGroupService.receivesNewMarkings(TENANT_ID, USER_ID)).thenReturn(false);
+
+      // Act
+      AssignableMarkings assignable = service().assignableMarkings(TENANT_ID, USER_ID);
+
+      // Assert
+      assertFalse(assignable.covers("PAP", 4));
+    }
+  }
+
+  @Nested
   @DisplayName("import preconditions")
   class ImportPreconditions {
 

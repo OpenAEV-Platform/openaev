@@ -4658,6 +4658,11 @@ export interface Endpoint {
   listened?: boolean;
 }
 
+export interface EndpointImportReport {
+  endpoint_import_created_markings: MarkingDefinitionOutput[];
+  endpoint_import_report: ImportReport;
+}
+
 export interface EndpointInput {
   asset_category?:
     | "HOST"
