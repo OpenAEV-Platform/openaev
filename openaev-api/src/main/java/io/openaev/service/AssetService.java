@@ -1,7 +1,7 @@
 package io.openaev.service;
 
-import static io.openaev.database.specification.AssetSpecification.carriesAnyMarking;
 import static io.openaev.helper.StreamHelper.fromIterable;
+import static io.openaev.utils.OperationUtilsJpa.equalsTexts;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
 import static io.openaev.utils.pagination.SearchUtilsJpa.computeSearchJpa;
 
@@ -310,6 +310,11 @@ public class AssetService {
     }
     List<String> markingIds = markingDefinitionService.findAssignableIdsByLabel(ctx, text);
     return markingIds.isEmpty() ? searchable : searchable.or(carriesAnyMarking(markingIds));
+  }
+
+  // The same predicate as the asset_markings filter with the eq operator.
+  private static Specification<Asset> carriesAnyMarking(final List<String> markingIds) {
+    return (root, query, cb) -> equalsTexts(root.get("markingIds"), cb, markingIds, String[].class);
   }
 
   // Criteria query selecting only the id column, via the Hibernate session so the tenant filter

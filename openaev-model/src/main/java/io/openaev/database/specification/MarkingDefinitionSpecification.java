@@ -49,20 +49,23 @@ public class MarkingDefinitionSpecification {
   }
 
   /**
-   * Matches the definitions whose {@code TYPE:DEFINITION} label, as the UI displays it, contains
-   * the text, ignoring case. A definition already prefixed with its type ({@code TLP:RED}) gives
-   * {@code TLP:TLP:RED}, which still contains every label the UI can show for it.
+   * Matches the definitions whose label, as {@code markingLabel} in {@code
+   * openaev-front/src/utils/markings.ts} displays it, contains the text, ignoring case: the
+   * definition as is when it already carries its type ({@code TLP:RED}), {@code TYPE:DEFINITION}
+   * otherwise.
    */
   public static Specification<MarkingDefinition> labelContains(String text) {
     String needle = text.toLowerCase(Locale.ROOT);
-    return (root, query, criteriaBuilder) -> {
+    return (root, query, cb) -> {
+      Expression<String> type = cb.lower(root.get("type"));
+      Expression<String> definition = cb.lower(root.get("definition"));
+      Expression<String> typePrefix = cb.concat(type, ":");
       Expression<String> label =
-          criteriaBuilder.lower(
-              criteriaBuilder.concat(
-                  criteriaBuilder.concat(root.<String>get("type"), ":"),
-                  root.<String>get("definition")));
+          cb.<String>selectCase()
+              .when(cb.equal(cb.locate(definition, typePrefix), 1), definition)
+              .otherwise(cb.concat(typePrefix, definition));
       // locate() looks for the text as is: no LIKE wildcard to escape.
-      return criteriaBuilder.greaterThan(criteriaBuilder.locate(label, needle), 0);
+      return cb.greaterThan(cb.locate(label, needle), 0);
     };
   }
 }

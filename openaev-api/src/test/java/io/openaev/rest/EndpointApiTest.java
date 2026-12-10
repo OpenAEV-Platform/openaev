@@ -1659,6 +1659,32 @@ class EndpointApiTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("given_definitionCarryingItsType_should_notMatchTheTypeTwice")
+    void given_definitionCarryingItsType_should_notMatchTheTypeTwice() throws Exception {
+      // Arrange
+      // Displayed as TYPE:RED: TYPE:TYPE is not in its label.
+      String type = MarkingDefinitionFixture.uniqueSearchToken();
+      MarkingDefinition marking =
+          persistMarking(
+              MarkingDefinitionFixture.createMarkingDefinition(
+                  type,
+                  type + ":RED",
+                  MarkingDefinitionFixture.DEFAULT_ORDER,
+                  MarkingDefinitionFixture.DEFAULT_COLOR));
+      clearCaller(marking);
+      persistEndpointMarkedWith("MarkingLabelTypeTwice", marking);
+
+      // Act
+      String response =
+          performAssetSearch(
+              ASSET_URI + "/search", PaginationFixture.simpleTextSearch(type + ":" + type));
+
+      // Assert
+      List<String> ids = JsonPath.read(response, "$.content[*].asset_id");
+      assertThat(ids).isEmpty();
+    }
+
+    @Test
     @DisplayName("given_markingAboveCallerClearance_should_notMatchItsLabel")
     void given_markingAboveCallerClearance_should_notMatchItsLabel() throws Exception {
       // Arrange
