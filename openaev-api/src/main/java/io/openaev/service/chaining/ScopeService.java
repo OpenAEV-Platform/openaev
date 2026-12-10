@@ -462,8 +462,8 @@ public class ScopeService {
                 workflowTenantId,
                 values.stream().map(v -> v.toLowerCase(Locale.ROOT)).toArray(String[]::new))
             .stream()
-            .filter(e -> isUnderAnyDomain(e.getHostname(), allowedDomains))
-            .filter(e -> !isUnderAnyDomain(e.getHostname(), deniedDomains))
+            .filter(e -> isHostnameUnderAnyDomain(e.getHostname(), allowedDomains))
+            .filter(e -> !isHostnameUnderAnyDomain(e.getHostname(), deniedDomains))
             .toList();
     List<WorkflowScopeRule> denylistRules =
         allRules.stream()
@@ -473,7 +473,12 @@ public class ScopeService {
     return inScope.stream().filter(e -> !deniedAssetIds.contains(e.getId())).toList();
   }
 
-  private static boolean isUnderAnyDomain(String hostname, Set<String> domains) {
+  /**
+   * An endpoint hostname belongs to a domain rule when it is that domain or one of its subdomains:
+   * a discovery lists the hosts under the domain. A domain rule value as a target ({@link
+   * PrimitiveValueValidator#isDomainAllowedByScope}) only matches the rules exactly.
+   */
+  private static boolean isHostnameUnderAnyDomain(String hostname, Set<String> domains) {
     if (hostname == null) {
       return false;
     }

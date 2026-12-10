@@ -1012,9 +1012,9 @@ public class InjectExecutionStep implements ActionStep {
    * into the step data for {@link #run} to consume.
    *
    * <p>Manual targets only make sense for external injectors, which can target a raw IP. Payload-
-   * based injects run on an agent/endpoint, so they are expanded per asset only. A step set to run
-   * on its configured seed is not expanded at all (see {@link
-   * StepTargetingService#runsOnConfiguredSeed}). This targeting decision is owned by {@link
+   * based injects run on an agent/endpoint, so they are expanded per asset only. A step that reads
+   * its target from its own field is not expanded at all (see {@link
+   * StepTargetingService#readsTargetFromOwnField}). This targeting decision is owned by {@link
    * StepTargetingService} so callers stay agnostic.
    *
    * <p>The dedup hash of an expanded batch is the target and the batch inputs the expansion keeps:
@@ -1036,7 +1036,7 @@ public class InjectExecutionStep implements ActionStep {
     // a single inject against its resolved audience instead of one bogus asset-targeted inject per
     // scoped asset (which fails email with "needs at least one user").
     if (!stepTargetingService.isAssetCentric(stepTemplate)
-        || stepTargetingService.runsOnConfiguredSeed(stepTemplate)) {
+        || stepTargetingService.readsTargetFromOwnField(stepTemplate)) {
       return batches;
     }
 
@@ -1580,12 +1580,12 @@ public class InjectExecutionStep implements ActionStep {
         // Expansion sets _chaining_target -> one asset per step (external injectors also expand
         // per manual IP target). If no target was baked in (e.g. no assets in scope), fall back to
         // all scope assets so the executor can still distribute across every scoped endpoint,
-        // unless the step runs on its configured seed.
+        // unless the step reads its target from its own field.
         boolean targetApplied =
             applyChainingTarget(inject, step.getData(), !stepTargetingService.hasPayload(step));
         if (!targetApplied
             && step.getWorkflow() != null
-            && !stepTargetingService.runsOnConfiguredSeed(step)) {
+            && !stepTargetingService.readsTargetFromOwnField(step)) {
           List<Asset> scopedAssets = scopeService.getValidAssets(step.getWorkflow().getId());
           if (scopedAssets != null && !scopedAssets.isEmpty()) {
             inject.setAssets(scopedAssets);

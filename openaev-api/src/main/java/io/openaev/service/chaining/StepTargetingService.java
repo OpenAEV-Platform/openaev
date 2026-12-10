@@ -1,5 +1,9 @@
 package io.openaev.service.chaining;
 
+import static io.openaev.utils.InjectContentUtils.MANUAL_TARGETS_CONTENT_KEY;
+import static io.openaev.utils.InjectContentUtils.MANUAL_TARGET_SELECTOR;
+import static io.openaev.utils.InjectContentUtils.TARGET_SELECTOR_CONTENT_KEY;
+
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -54,14 +58,6 @@ public class StepTargetingService {
           InjectorContract.CONTRACT_ELEMENT_CONTENT_TYPE_ASSET,
           InjectorContract.CONTRACT_ELEMENT_CONTENT_TYPE_ASSET_GROUP,
           "targeted-asset");
-
-  /** Contract field key that drives network (IP/manual) targeting on external injectors. */
-  private static final String TARGET_SELECTOR_FIELD_KEY = "target_selector";
-
-  private static final String MANUAL_TARGET_SELECTOR = "manual";
-
-  /** Contract field key of the manual targets, the one the per-target expansion writes. */
-  private static final String MANUAL_TARGETS_FIELD_KEY = "targets";
 
   /**
    * Inject content keys through which a MAPPER condition can feed technical execution targets
@@ -169,7 +165,7 @@ public class StepTargetingService {
     for (JsonNode field : fields) {
       String type = field.path(InjectorContract.CONTRACT_ELEMENT_CONTENT_TYPE).asText("");
       String key = field.path(InjectorContract.CONTRACT_ELEMENT_CONTENT_KEY).asText("");
-      if (ASSET_TARGET_FIELD_TYPES.contains(type) || TARGET_SELECTOR_FIELD_KEY.equals(key)) {
+      if (ASSET_TARGET_FIELD_TYPES.contains(type) || TARGET_SELECTOR_CONTENT_KEY.equals(key)) {
         return true;
       }
     }
@@ -234,7 +230,7 @@ public class StepTargetingService {
       return false;
     }
     JsonObject contentObject = content.getAsJsonObject();
-    JsonElement selector = contentObject.get(TARGET_SELECTOR_FIELD_KEY);
+    JsonElement selector = contentObject.get(TARGET_SELECTOR_CONTENT_KEY);
     JsonElement targets = contentObject.get("targets");
     return selector != null
         && selector.isJsonPrimitive()
@@ -291,25 +287,26 @@ public class StepTargetingService {
 
   /**
    * Returns {@code true} when the step is set to manual targets on a contract with no {@code
-   * targets} field, such as a domain discovery reading its seed from {@code hostname}. The
-   * per-target expansion only writes {@code targets} or switches the step to assets, so it can only
-   * repeat or replace the configured seed: such a step runs once, as configured.
+   * targets} field: it reads its target from a field of its own, such as a domain discovery reading
+   * its seed from {@code hostname}. The per-target expansion only writes {@code targets} or
+   * switches the step to assets, so it can only repeat or replace that target: such a step runs
+   * once, as configured.
    */
-  public boolean runsOnConfiguredSeed(Step step) {
+  public boolean readsTargetFromOwnField(Step step) {
     JsonObject data = parseStepData(step);
     JsonElement content = data != null ? data.get("inject_content") : null;
     if (content == null || !content.isJsonObject()) {
       return false;
     }
-    JsonElement selector = content.getAsJsonObject().get(TARGET_SELECTOR_FIELD_KEY);
+    JsonElement selector = content.getAsJsonObject().get(TARGET_SELECTOR_CONTENT_KEY);
     if (selector != null && selector.isJsonArray() && selector.getAsJsonArray().size() == 1) {
       selector = selector.getAsJsonArray().get(0);
     }
     return selector != null
         && selector.isJsonPrimitive()
         && MANUAL_TARGET_SELECTOR.equals(selector.getAsString())
-        && contractFieldTypeForKey(step, TARGET_SELECTOR_FIELD_KEY) != null
-        && contractFieldTypeForKey(step, MANUAL_TARGETS_FIELD_KEY) == null;
+        && contractFieldTypeForKey(step, TARGET_SELECTOR_CONTENT_KEY) != null
+        && contractFieldTypeForKey(step, MANUAL_TARGETS_CONTENT_KEY) == null;
   }
 
   /**

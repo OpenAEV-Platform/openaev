@@ -556,7 +556,7 @@ class StepTargetingServiceTest {
   }
 
   // ---------------------------------------------------------------------------
-  // runsOnConfiguredSeed
+  // readsTargetFromOwnField
   // ---------------------------------------------------------------------------
 
   /** Step data of a contract with these field keys, holding this inject content. */
@@ -625,9 +625,10 @@ class StepTargetingServiceTest {
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("seedSteps")
-  @DisplayName("runsOnConfiguredSeed - only a manual step on a contract without targets field")
-  void given_stepData_should_tellWhetherItRunsOnItsConfiguredSeed(
+  @DisplayName("readsTargetFromOwnField - only a manual step on a contract without targets field")
+  void given_stepData_should_tellWhetherItReadsItsTargetFromItsOwnField(
       String description, String data, boolean expected) {
-    assertThat(stepTargetingService.runsOnConfiguredSeed(stepWithData(data))).isEqualTo(expected);
+    assertThat(stepTargetingService.readsTargetFromOwnField(stepWithData(data)))
+        .isEqualTo(expected);
   }
 }
