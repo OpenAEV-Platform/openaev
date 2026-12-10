@@ -64,6 +64,14 @@ public class PayloadDraft implements TenantBase {
   @JsonIgnore
   private Payload rework;
 
+  /**
+   * The name people give the draft, so the drafts of an action do not clash: unique per payload,
+   * case ignored. A new action's draft is named after the action.
+   */
+  @Column(name = "payload_draft_name", nullable = false)
+  @NotBlank
+  private String name;
+
   /** What the editor shows, as the JSON of an action update (may be incomplete). */
   @Column(name = "payload_draft_content", columnDefinition = "text", nullable = false)
   @NotNull

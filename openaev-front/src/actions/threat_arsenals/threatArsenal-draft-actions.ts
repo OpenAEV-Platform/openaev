@@ -1,5 +1,5 @@
 import { simpleCall, simpleDelCall, simplePostCall, simplePutCall } from '../../utils/Action';
-import { type PayloadDraftInput, type ThreatArsenalActionCreateInput, type ThreatArsenalActionUpdateInput } from '../../utils/api-types';
+import { type PayloadDraftInput, type PayloadDraftRenameInput, type ThreatArsenalActionCreateInput, type ThreatArsenalActionUpdateInput } from '../../utils/api-types';
 
 // Payload drafts: versions not published yet, never usable. Any action of the payload reaches them.
 const draftsUri = (actionId: string) => `/api/threat_arsenals/${actionId}/drafts`;
@@ -9,6 +9,11 @@ export const fetchThreatArsenalDrafts = (actionId: string) => simpleCall(draftsU
 export const createThreatArsenalDraft = (actionId: string, input: PayloadDraftInput) => simplePostCall(draftsUri(actionId), input);
 
 export const saveThreatArsenalDraft = (actionId: string, draftId: string, input: PayloadDraftInput) => simplePutCall(`${draftsUri(actionId)}/${draftId}`, input);
+
+// The name dialog shows a refused name itself: no generic error notification.
+export const createNamedThreatArsenalDraft = (actionId: string, input: PayloadDraftInput) => simplePostCall(draftsUri(actionId), input, undefined, false);
+
+export const renameThreatArsenalDraft = (actionId: string, draftId: string, input: PayloadDraftRenameInput) => simplePutCall(`${draftsUri(actionId)}/${draftId}/name`, input, undefined, false, false);
 
 export const discardThreatArsenalDraft = (actionId: string, draftId: string) => simpleDelCall(`${draftsUri(actionId)}/${draftId}`);
 

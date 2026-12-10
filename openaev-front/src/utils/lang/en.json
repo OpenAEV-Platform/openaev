@@ -5178,5 +5178,12 @@
   "Source port": "Source port",
   "Destination port": "Destination port",
   "Last edited by {name}": "Last edited by {name}",
-  "Last edited": "Last edited"
+  "Last edited": "Last edited",
+  "fixes v{version}": "fixes v{version}",
+  "Rename draft": "Rename draft",
+  "Name the draft": "Name the draft",
+  "Create draft": "Create draft",
+  "Draft name": "Draft name",
+  "A draft needs a name.": "A draft needs a name.",
+  "Another draft of this action is already named {name}.": "Another draft of this action is already named {name}."
 }

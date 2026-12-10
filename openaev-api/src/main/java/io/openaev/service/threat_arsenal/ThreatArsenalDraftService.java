@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.api.threat_arsenal.dto.PayloadDraftOutput;
+import io.openaev.api.threat_arsenal.dto.PayloadDraftRenameInput;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalAction;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalActionCreateInput;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalActionUpdateInput;
@@ -62,7 +63,7 @@ public class ThreatArsenalDraftService {
    * Starts a draft from the action's version, with the editor's content. A rejected version is
    * fixed in place: at most one draft fixes it.
    */
-  public PayloadDraftOutput create(String actionId, JsonNode content) {
+  public PayloadDraftOutput create(String actionId, JsonNode content, String name) {
     Payload version = editableVersion(actionId);
     boolean rework = version.getApprovalStatus() == Payload.PAYLOAD_APPROVAL_STATUS.REJECTED;
     if (rework && payloadDraftService.isReworked(version)) {
@@ -75,18 +76,32 @@ public class ThreatArsenalDraftService {
     draft.setSource(version);
     draft.setSourceVersion(version.getVersion());
     draft.setRework(rework ? version : null);
+    draft.setName(
+        name == null || name.isBlank()
+            ? defaultName(version.getIdentity().getId(), version.getVersion())
+            : uniqueName(version.getIdentity().getId(), name, null));
     User user = userService.currentUserOrNull();
     draft.setCreatedBy(user);
     write(draft, content, user);
     PayloadDraft saved = payloadDraftService.save(draft);
-    contentHistoryService.payloadDraftCreated(version, rework);
+    contentHistoryService.payloadDraftCreated(version, rework, saved.getName());
     return output(saved);
   }
 
   /** Saves the editor's content in the draft: no version number changes. */
-  public PayloadDraftOutput save(String actionId, String draftId, JsonNode content) {
+  public PayloadDraftOutput save(String actionId, String draftId, JsonNode content, String name) {
     PayloadDraft draft = draftOf(actionId, draftId);
+    if (name != null && !name.isBlank()) {
+      draft.setName(uniqueName(draft.getIdentity().getId(), name, draft.getId()));
+    }
     write(draft, content, userService.currentUserOrNull());
+    return output(payloadDraftService.save(draft));
+  }
+
+  /** Renames the draft: the name stays unique among the drafts of the action, case ignored. */
+  public PayloadDraftOutput rename(String actionId, String draftId, String name) {
+    PayloadDraft draft = draftOf(actionId, draftId);
+    draft.setName(uniqueName(draft.getIdentity().getId(), name, draft.getId()));
     return output(payloadDraftService.save(draft));
   }
 
@@ -95,7 +110,8 @@ public class ThreatArsenalDraftService {
     PayloadDraft draft = draftOf(actionId, draftId);
     Payload from = draft.getRework() != null ? draft.getRework() : draft.getSource();
     if (from != null) {
-      contentHistoryService.payloadDraftDiscarded((Payload) Hibernate.unproxy(from));
+      contentHistoryService.payloadDraftDiscarded(
+          (Payload) Hibernate.unproxy(from), draft.getName());
     }
     payloadDraftService.delete(draft);
   }
@@ -134,6 +150,7 @@ public class ThreatArsenalDraftService {
     User user = userService.currentUserOrNull();
     draft.setCreatedBy(user);
     write(draft, content, user);
+    draft.setName(newActionName(content));
     return output(payloadDraftService.save(draft));
   }
 
@@ -141,6 +158,7 @@ public class ThreatArsenalDraftService {
   public PayloadDraftOutput saveNewActionDraft(String draftId, JsonNode content) {
     PayloadDraft draft = payloadDraftService.findNewActionDraft(draftId);
     write(draft, content, userService.currentUserOrNull());
+    draft.setName(newActionName(content));
     return output(payloadDraftService.save(draft));
   }
 
@@ -174,6 +192,45 @@ public class ThreatArsenalDraftService {
           "Action " + actionId + " is read-only here: duplicate or customize it to change it.");
     }
     return version;
+  }
+
+  // "Draft from v1.0.0", or "Draft 2 from v1.0.0" and so on when taken: the frontend suggests the
+  // same names.
+  private String defaultName(String identityId, String sourceVersion) {
+    String from = sourceVersion == null ? "" : " from v" + sourceVersion;
+    String name = "Draft" + from;
+    for (int n = 2; payloadDraftService.isNameTaken(identityId, name, null); n++) {
+      name = "Draft " + n + from;
+    }
+    return name;
+  }
+
+  private String uniqueName(String identityId, String name, String excludedDraftId) {
+    String trimmed = name.trim();
+    if (trimmed.isEmpty()) {
+      throw new BadRequestException("A draft needs a name.");
+    }
+    if (trimmed.length() > PayloadDraftRenameInput.MAX_NAME_LENGTH) {
+      throw new BadRequestException(
+          "A draft name has at most " + PayloadDraftRenameInput.MAX_NAME_LENGTH + " characters.");
+    }
+    if (payloadDraftService.isNameTaken(identityId, trimmed, excludedDraftId)) {
+      throw new BadRequestException(
+          "A draft of this action is already named \"" + trimmed + "\": choose another name.");
+    }
+    return trimmed;
+  }
+
+  // A new action's draft is named after the action it will create.
+  private static String newActionName(JsonNode content) {
+    String name = content == null ? null : content.path("action_name").asText(null);
+    if (name == null || name.isBlank()) {
+      return "Untitled draft";
+    }
+    String trimmed = name.trim();
+    return trimmed.length() > PayloadDraftRenameInput.MAX_NAME_LENGTH
+        ? trimmed.substring(0, PayloadDraftRenameInput.MAX_NAME_LENGTH)
+        : trimmed;
   }
 
   private PayloadDraft draftOf(String actionId, String draftId) {
@@ -215,6 +272,7 @@ public class ThreatArsenalDraftService {
                 .orElse(null);
     return new PayloadDraftOutput(
         draft.getId(),
+        draft.getName(),
         sourceActionId,
         draft.getSourceVersion(),
         rework != null,

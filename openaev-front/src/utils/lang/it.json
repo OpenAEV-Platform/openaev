@@ -5178,5 +5178,12 @@
   "Source port": "Porta di origine",
   "Destination port": "Porta di destinazione",
   "Last edited by {name}": "Ultima modifica di {name}",
-  "Last edited": "Ultima modifica"
+  "Last edited": "Ultima modifica",
+  "fixes v{version}": "corregge v{version}",
+  "Rename draft": "Rinomina bozza",
+  "Name the draft": "Assegna un nome alla bozza",
+  "Create draft": "Crea bozza",
+  "Draft name": "Nome della bozza",
+  "A draft needs a name.": "Una bozza deve avere un nome.",
+  "Another draft of this action is already named {name}.": "Un'altra bozza di questa azione si chiama già {name}."
 }

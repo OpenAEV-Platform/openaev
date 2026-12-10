@@ -31,6 +31,8 @@ interface HistoryDetails {
   // Payload drafts: an update published from a draft, a draft that fixes a rejected version.
   draft?: boolean;
   rework?: boolean;
+  // The name of the draft started or discarded (drafts named since they can be named).
+  draft_name?: string;
   // Payload approval: the comment of an approval or of a move back to pending.
   comment?: string;
 }
@@ -208,7 +210,9 @@ export const ContentHistoryTable: FunctionComponent<HistoryProps> = ({ history, 
   const versionLine = (entry: ContentHistoryOutput) => {
     // A draft has no number: it is named after the version it started from.
     if (entry.content_history_action === 'DRAFT_CREATE' || entry.content_history_action === 'DRAFT_DISCARD') {
-      return t('Draft from v{version}', { version: entry.content_history_from_version ?? entry.content_history_version ?? '-' });
+      const version = entry.content_history_from_version ?? entry.content_history_version ?? '-';
+      const name = historyDetails(entry)?.draft_name;
+      return name ? `${name} · ${t('from v{version}', { version })}` : t('Draft from v{version}', { version });
     }
     if (entry.content_history_from_version) {
       return `v${entry.content_history_from_version} → v${entry.content_history_version ?? '-'}`;

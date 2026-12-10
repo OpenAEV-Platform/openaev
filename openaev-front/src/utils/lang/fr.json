@@ -5178,5 +5178,12 @@
   "Source port": "Port source",
   "Destination port": "Port de destination",
   "Last edited by {name}": "Dernière modification par {name}",
-  "Last edited": "Dernière modification"
+  "Last edited": "Dernière modification",
+  "fixes v{version}": "corrige v{version}",
+  "Rename draft": "Renommer le brouillon",
+  "Name the draft": "Nommer le brouillon",
+  "Create draft": "Créer le brouillon",
+  "Draft name": "Nom du brouillon",
+  "A draft needs a name.": "Un brouillon doit avoir un nom.",
+  "Another draft of this action is already named {name}.": "Un autre brouillon de cette action s'appelle déjà {name}."
 }

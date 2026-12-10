@@ -5178,5 +5178,12 @@
   "Source port": "Quellport",
   "Destination port": "Zielport",
   "Last edited by {name}": "Zuletzt bearbeitet von {name}",
-  "Last edited": "Zuletzt bearbeitet"
+  "Last edited": "Zuletzt bearbeitet",
+  "fixes v{version}": "korrigiert v{version}",
+  "Rename draft": "Entwurf umbenennen",
+  "Name the draft": "Entwurf benennen",
+  "Create draft": "Entwurf erstellen",
+  "Draft name": "Name des Entwurfs",
+  "A draft needs a name.": "Ein Entwurf braucht einen Namen.",
+  "Another draft of this action is already named {name}.": "Ein anderer Entwurf dieser Aktion heißt bereits {name}."
 }

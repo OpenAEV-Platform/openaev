@@ -3,6 +3,7 @@ import { type FunctionComponent, useEffect, useRef, useState } from 'react';
 
 import { fetchThreatArsenalAction, updateThreatArsenalAction } from '../../../../actions/threat_arsenals/threatArsenal-actions';
 import {
+  createNamedThreatArsenalDraft,
   createThreatArsenalDraft,
   discardThreatArsenalDraft,
   fetchThreatArsenalDrafts,
@@ -21,7 +22,8 @@ import { buildInitialValues, type ThreatArsenalActionFormValues, toActionUpdateI
 import PayloadVersionComparison from '../approval/PayloadVersionComparison';
 import ThreatArsenalActionForm from '../ThreatArsenalActionForm';
 import SnapshotRemediationProvider from '../utils/SnapshotRemediationProvider';
-import { defaultSelection, draftOptionLabel, editOptions, parseSelection, rejectedOptionLabel } from './draftSelection';
+import DraftNameDialog from './DraftNameDialog';
+import { defaultSelection, draftOptionLabel, editOptions, parseSelection, rejectedOptionLabel, suggestDraftName } from './draftSelection';
 
 interface Props {
   /** The action on screen: its version is offered first when nothing else is being edited. */
@@ -57,6 +59,12 @@ const ThreatArsenalDraftEditor: FunctionComponent<Props> = ({ actionId, initialS
   const formValues = useRef<(() => ThreatArsenalActionCreateCustomInput) | null>(null);
   // What the selected draft changes in the version it started from, field by field.
   const [draftChanges, setDraftChanges] = useState<PayloadFieldChange[] | null>(null);
+  // A draft is named when it is started: the dialog creates it with the name and gives it back.
+  const [naming, setNaming] = useState<{
+    suggestion: string;
+    create: (name: string) => Promise<void>;
+    cancel: () => void;
+  } | null>(null);
 
   useEffect(() => {
     Promise.all([fetchThreatArsenalVersions(actionId), fetchThreatArsenalDrafts(actionId)])
@@ -138,12 +146,29 @@ const ThreatArsenalDraftEditor: FunctionComponent<Props> = ({ actionId, initialS
       MESSAGING$.notifySuccess(t('Draft saved'));
       return saved;
     }
-    const response = await createThreatArsenalDraft(current.id, content(formValues));
-    const created = response.data as PayloadDraftOutput;
-    setDrafts(list => [created, ...list]);
-    setSelection(`draft:${created.draft_id}`);
-    MESSAGING$.notifySuccess(t('Draft saved'));
-    return created;
+    // A new draft is named first; the dialog stays open while a name is refused.
+    const from = (versions ?? []).find(version => version.payload_action_id === current.id)?.payload_version;
+    return new Promise<PayloadDraftOutput | undefined>((resolve) => {
+      setNaming({
+        suggestion: suggestDraftName(drafts, from),
+        create: async (name) => {
+          const response = await createNamedThreatArsenalDraft(current.id, {
+            ...content(formValues),
+            draft_name: name,
+          });
+          const created = response.data as PayloadDraftOutput;
+          setNaming(null);
+          setDrafts(list => [created, ...list]);
+          setSelection(`draft:${created.draft_id}`);
+          MESSAGING$.notifySuccess(t('Draft saved'));
+          resolve(created);
+        },
+        cancel: () => {
+          setNaming(null);
+          resolve(undefined);
+        },
+      });
+    });
   };
 
   const publish = async (formValues: ThreatArsenalActionCreateCustomInput) => {
@@ -271,6 +296,15 @@ const ThreatArsenalDraftEditor: FunctionComponent<Props> = ({ actionId, initialS
           )
         : <Spinner size="md" />}
 
+      <DraftNameDialog
+        open={naming !== null}
+        title={t('Name the draft')}
+        initialName={naming?.suggestion ?? ''}
+        drafts={drafts}
+        submitLabel={t('Save draft')}
+        onClose={() => naming?.cancel()}
+        onSubmit={name => naming?.create(name) ?? Promise.resolve()}
+      />
       <Dialog open={switchTo !== null} onOpenChange={open => !open && setSwitchTo(null)}>
         <DialogContent size="sm">
           <DialogTitle>{t('Save your changes as a draft?')}</DialogTitle>
@@ -292,8 +326,9 @@ const ThreatArsenalDraftEditor: FunctionComponent<Props> = ({ actionId, initialS
               onClick={async () => {
                 const next = switchTo;
                 setSwitchTo(null);
-                if (formValues.current) await saveDraft(formValues.current());
-                if (next) setSelection(next);
+                // A draft not named (dialog closed) keeps the changes on screen: no switch.
+                const saved = formValues.current ? await saveDraft(formValues.current()) : undefined;
+                if (saved && next) setSelection(next);
               }}
             >
               {t('Save draft')}

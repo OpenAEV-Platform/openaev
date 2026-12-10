@@ -52,6 +52,12 @@ public class PayloadDraftService {
   }
 
   /** Whether a rejected version is already being fixed in a draft. */
+  /** Whether another draft of the payload already has this name, case ignored. */
+  public boolean isNameTaken(
+      @NotNull final String identityId, @NotNull final String name, final String exceptDraftId) {
+    return payloadDraftRepository.existsNameInIdentity(identityId, name, exceptDraftId);
+  }
+
   public boolean isReworked(@NotNull final Payload version) {
     return payloadDraftRepository.existsByReworkId(version.getId());
   }

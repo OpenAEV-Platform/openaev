@@ -5178,5 +5178,12 @@
   "Source port": "Порт источника",
   "Destination port": "Порт назначения",
   "Last edited by {name}": "Последнее изменение: {name}",
-  "Last edited": "Последнее изменение"
+  "Last edited": "Последнее изменение",
+  "fixes v{version}": "исправляет v{version}",
+  "Rename draft": "Переименовать черновик",
+  "Name the draft": "Назовите черновик",
+  "Create draft": "Создать черновик",
+  "Draft name": "Название черновика",
+  "A draft needs a name.": "У черновика должно быть название.",
+  "Another draft of this action is already named {name}.": "Другой черновик этого действия уже называется {name}."
 }

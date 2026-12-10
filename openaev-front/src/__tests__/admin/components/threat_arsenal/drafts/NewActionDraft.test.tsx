@@ -80,6 +80,7 @@ vi.mock('../../../../../admin/components/threat_arsenal/ThreatArsenalActionForm'
 const savedDraft: PayloadDraftOutput = {
   draft_id: 'draft-1',
   draft_new_action: true,
+  draft_name: 'Untitled draft',
   draft_content: { action_name: 'Saved new action' },
   draft_created_at: '2026-11-24T10:00:00Z',
   draft_updated_at: '2026-11-24T10:00:00Z',

@@ -6,6 +6,7 @@ import { type Filter, type PayloadDraftOutput, type SearchPaginationInput } from
 const draft = (id: string, name?: string): PayloadDraftOutput => ({
   draft_id: id,
   draft_new_action: true,
+  draft_name: 'Untitled draft',
   draft_content: name === undefined ? {} : { action_name: name },
   draft_created_at: '2026-11-27T10:00:00Z',
   draft_updated_at: '2026-11-27T11:00:00Z',

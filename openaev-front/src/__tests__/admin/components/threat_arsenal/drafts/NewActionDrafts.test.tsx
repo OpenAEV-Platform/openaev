@@ -40,6 +40,7 @@ vi.mock('../../../../../admin/components/threat_arsenal/CreateThreatArsenalActio
 const draft: PayloadDraftOutput = {
   draft_id: 'd1',
   draft_new_action: true,
+  draft_name: 'Untitled draft',
   draft_content: { action_name: 'Dump credentials' },
   draft_updated_by: 'Sam',
   draft_created_at: '2026-11-27T10:00:00Z',

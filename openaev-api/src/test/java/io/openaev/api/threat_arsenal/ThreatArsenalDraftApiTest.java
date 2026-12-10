@@ -17,6 +17,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.api.threat_arsenal.dto.PayloadDraftInput;
+import io.openaev.api.threat_arsenal.dto.PayloadDraftRenameInput;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalActionCreateInput;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalActionUpdateInput;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalRejectInput;
@@ -321,6 +322,187 @@ class ThreatArsenalDraftApiTest extends IntegrationTest {
       assertThat(versions(actionId)).containsExactly("1.0.0");
       assertThat((List<String>) JsonPath.read(history(actionId), "$[*].content_history_action"))
           .contains("DRAFT_CREATE", "DRAFT_DISCARD");
+    }
+  }
+
+  private ResultActions createNamedDraftAs(
+      Authentication as, String actionId, String command, String name) throws Exception {
+    return mvc.perform(
+        post(url("/" + actionId + "/drafts"))
+            .with(authentication(as))
+            .with(csrf())
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(
+                asJsonString(
+                    new PayloadDraftInput(
+                        mapper.createObjectNode().put("action_content", command), name))));
+  }
+
+  private ResultActions renameAs(Authentication as, String actionId, String draftId, String name)
+      throws Exception {
+    return mvc.perform(
+        put(url("/" + actionId + "/drafts/" + draftId + "/name"))
+            .with(authentication(as))
+            .with(csrf())
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(asJsonString(new PayloadDraftRenameInput(name))));
+  }
+
+  @Nested
+  @DisplayName("Naming a draft")
+  class Naming {
+
+    @Test
+    @DisplayName("a draft started with a name keeps it, trimmed")
+    void given_namedDraft_should_keepName() throws Exception {
+      // Arrange
+      String actionId = createAction(approver);
+
+      // Act
+      String created =
+          body(
+              createNamedDraftAs(author, actionId, "echo named", "  Fix the cleanup ")
+                  .andExpect(status().isOk()));
+
+      // Assert
+      assertThat((String) JsonPath.read(created, "$.draft_name")).isEqualTo("Fix the cleanup");
+      assertThat((List<String>) JsonPath.read(drafts(actionId), "$[*].draft_name"))
+          .containsExactly("Fix the cleanup");
+    }
+
+    @Test
+    @DisplayName("a draft started without a name gets the next free \"Draft N from vX\"")
+    void given_unnamedDrafts_should_getDistinctDefaultNames() throws Exception {
+      // Arrange
+      String actionId = createAction(approver);
+
+      // Act
+      createDraft(author, actionId, "echo one");
+      createDraft(author, actionId, "echo two");
+
+      // Assert
+      assertThat((List<String>) JsonPath.read(drafts(actionId), "$[*].draft_name"))
+          .containsExactlyInAnyOrder("Draft from v1.0.0", "Draft 2 from v1.0.0");
+    }
+
+    @Test
+    @DisplayName("a name another draft of the action has is refused, case ignored")
+    void given_takenName_should_beRefused() throws Exception {
+      // Arrange
+      String actionId = createAction(approver);
+      createNamedDraftAs(author, actionId, "echo one", "Fix the cleanup")
+          .andExpect(status().isOk());
+
+      // Act
+      String refused =
+          body(
+              createNamedDraftAs(author, actionId, "echo two", "FIX THE CLEANUP")
+                  .andExpect(status().isBadRequest()));
+
+      // Assert
+      assertThat(refused).contains("already named");
+      assertThat((List<String>) JsonPath.read(drafts(actionId), "$[*]")).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("the same name is free on another action")
+    void given_sameNameOnAnotherAction_should_beAccepted() throws Exception {
+      // Arrange
+      String first = createAction(approver);
+      String second = createAction(approver);
+      createNamedDraftAs(author, first, "echo one", "Fix the cleanup").andExpect(status().isOk());
+
+      // Act / Assert
+      createNamedDraftAs(author, second, "echo two", "Fix the cleanup").andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("a draft is renamed, and keeping its own name is not a clash")
+    void given_rename_should_changeName() throws Exception {
+      // Arrange
+      String actionId = createAction(approver);
+      String draftId = createDraft(author, actionId, "echo one");
+
+      // Act
+      String renamed =
+          body(renameAs(author, actionId, draftId, "Fix the cleanup").andExpect(status().isOk()));
+      renameAs(author, actionId, draftId, "fix the CLEANUP").andExpect(status().isOk());
+
+      // Assert
+      assertThat((String) JsonPath.read(renamed, "$.draft_name")).isEqualTo("Fix the cleanup");
+      assertThat((List<String>) JsonPath.read(drafts(actionId), "$[*].draft_name"))
+          .containsExactly("fix the CLEANUP");
+    }
+
+    @Test
+    @DisplayName("renaming to another draft's name, or to nothing, is refused")
+    void given_renameToTakenOrBlankName_should_beRefused() throws Exception {
+      // Arrange
+      String actionId = createAction(approver);
+      createNamedDraftAs(author, actionId, "echo one", "Fix the cleanup")
+          .andExpect(status().isOk());
+      String draftId = createDraft(author, actionId, "echo two");
+
+      // Act / Assert
+      renameAs(author, actionId, draftId, "Fix the cleanup").andExpect(status().isBadRequest());
+      renameAs(author, actionId, draftId, "  ").andExpect(status().isBadRequest());
+      assertThat((List<String>) JsonPath.read(drafts(actionId), "$[*].draft_name"))
+          .containsExactlyInAnyOrder("Fix the cleanup", "Draft from v1.0.0");
+    }
+
+    @Test
+    @DisplayName("a reader cannot rename a draft")
+    void given_reader_should_beForbiddenToRename() throws Exception {
+      // Arrange
+      String actionId = createAction(approver);
+      String draftId = createDraft(author, actionId, "echo one");
+
+      // Act / Assert
+      renameAs(reader, actionId, draftId, "Mine now").andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("the history names the draft started and the draft discarded")
+    void given_namedDraftDiscarded_should_nameItInHistory() throws Exception {
+      // Arrange
+      String actionId = createAction(approver);
+      String draftId =
+          JsonPath.read(
+              body(
+                  createNamedDraftAs(author, actionId, "echo one", "Fix the cleanup")
+                      .andExpect(status().isOk())),
+              "$.draft_id");
+
+      // Act
+      mvc.perform(
+              delete(url("/" + actionId + "/drafts/" + draftId))
+                  .with(authentication(author))
+                  .with(csrf()))
+          .andExpect(status().isOk());
+
+      // Assert
+      assertThat(
+              (List<String>)
+                  JsonPath.read(
+                      history(actionId),
+                      "$[?(@.content_history_action in ['DRAFT_CREATE','DRAFT_DISCARD'])]"
+                          + ".content_history_details.draft_name"))
+          .containsExactlyInAnyOrder("Fix the cleanup", "Fix the cleanup");
+    }
+
+    @Test
+    @DisplayName("a new action's draft is named after the action")
+    void given_newActionDraft_should_beNamedAfterAction() throws Exception {
+      // Act
+      createNewActionDraft(author, "Exfiltrate a file");
+
+      // Assert
+      assertThat(
+              (List<String>)
+                  JsonPath.read(
+                      newActionDrafts(author),
+                      "$[?(@.draft_content.action_name == 'Exfiltrate a file')].draft_name"))
+          .containsExactly("Exfiltrate a file");
     }
   }
 

@@ -6,6 +6,7 @@ import static io.openaev.api.threat_arsenal.ThreatArsenalApi.THREAT_ARSENAL_URL;
 import io.openaev.aop.AccessControl;
 import io.openaev.api.threat_arsenal.dto.PayloadDraftInput;
 import io.openaev.api.threat_arsenal.dto.PayloadDraftOutput;
+import io.openaev.api.threat_arsenal.dto.PayloadDraftRenameInput;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalAction;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalActionCreateInput;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalActionUpdateInput;
@@ -65,8 +66,8 @@ public class ThreatArsenalDraftApi {
     @ApiResponse(
         responseCode = "400",
         description =
-            "The action has no payload, is read-only here, or its rejected version already has a"
-                + " draft")
+            "The action has no payload, is read-only here, its rejected version already has a"
+                + " draft, or another draft of the action has this name")
   })
   @PostMapping({THREAT_ARSENAL_URL + DRAFTS, TENANT_THREAT_ARSENAL_URL + DRAFTS})
   @Transactional
@@ -79,7 +80,7 @@ public class ThreatArsenalDraftApi {
       @NotBlank @PathVariable final String actionId,
       @Valid @RequestBody PayloadDraftInput input) {
     writeScopeResolver.tenantForWrite(ctx, null);
-    return threatArsenalDraftService.create(actionId, input.content());
+    return threatArsenalDraftService.create(actionId, input.content(), input.name());
   }
 
   @Operation(summary = "Save a draft: no version number changes")
@@ -95,7 +96,31 @@ public class ThreatArsenalDraftApi {
       @NotBlank @PathVariable final String draftId,
       @Valid @RequestBody PayloadDraftInput input) {
     writeScopeResolver.tenantForWrite(ctx, null);
-    return threatArsenalDraftService.save(actionId, draftId, input.content());
+    return threatArsenalDraftService.save(actionId, draftId, input.content(), input.name());
+  }
+
+  @Operation(
+      summary = "Rename a draft",
+      description = "The name stays unique among the drafts of the action, case ignored.")
+  @ApiResponses({
+    @ApiResponse(responseCode = "200", description = "The renamed draft"),
+    @ApiResponse(
+        responseCode = "400",
+        description = "Empty or too long, or another draft of the action has this name")
+  })
+  @PutMapping({THREAT_ARSENAL_URL + DRAFT + "/name", TENANT_THREAT_ARSENAL_URL + DRAFT + "/name"})
+  @Transactional
+  @AccessControl(
+      resourceId = "#actionId",
+      actionPerformed = Action.WRITE,
+      resourceType = ResourceType.THREAT_ARSENAL)
+  public PayloadDraftOutput renameDraft(
+      @RequireTenantSelector TxCtx ctx,
+      @NotBlank @PathVariable final String actionId,
+      @NotBlank @PathVariable final String draftId,
+      @Valid @RequestBody PayloadDraftRenameInput input) {
+    writeScopeResolver.tenantForWrite(ctx, null);
+    return threatArsenalDraftService.rename(actionId, draftId, input.name());
   }
 
   @Operation(summary = "Discard a draft: no version changes")
