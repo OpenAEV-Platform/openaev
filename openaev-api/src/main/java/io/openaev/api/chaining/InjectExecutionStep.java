@@ -1052,7 +1052,16 @@ public class InjectExecutionStep implements ActionStep {
     // Deduplicate assets that may appear via several scope rules or manual values
     Map<String, Asset> uniqueAssets = new LinkedHashMap<>();
     scopeService.getValidAssets(workflowId).forEach(a -> uniqueAssets.put(a.getId(), a));
-    manualTargets.endpoints().forEach(e -> uniqueAssets.putIfAbsent(e.getId(), e));
+    // An endpoint only a manual or pool value stands for: it holds the marking of a discovered IP
+    Set<String> reachedThroughValues = new HashSet<>();
+    manualTargets
+        .endpoints()
+        .forEach(
+            e -> {
+              if (uniqueAssets.putIfAbsent(e.getId(), e) == null) {
+                reachedThroughValues.add(e.getId());
+              }
+            });
 
     if (uniqueAssets.isEmpty() && manualTargets.values().isEmpty()) {
       // No scope target: the inject runs on the assets and groups configured on the step, so the
@@ -1065,15 +1074,14 @@ public class InjectExecutionStep implements ActionStep {
     Set<String> overwrittenKeys = externalInjector ? CHAINING_TARGET_CONTENT_KEYS : Set.of();
 
     // A step targeting a restricted asset, or an IP a restricted step discovered, holds that
-    // marking too: the target is data the step only reaches through it. An endpoint a discovered
-    // IP stands for holds the marking of that IP. Computed only when the MARKING feature is on, and
-    // only the IPs of the global pool cost a read.
+    // marking too: the target is data the step only reaches through it. Computed only when the
+    // MARKING feature is on, and only the IPs of the global pool cost a read.
     boolean markingsOn = previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING);
     // The marking of an asset is the one frozen at launch: a change during the run never applies.
     Map<String, List<String>> launchMarkings =
         markingsOn ? scopeService.getLaunchMarkingsByAssetId(workflowId) : Map.of();
     WorkflowStateEntries discoveredIps =
-        markingsOn && !(manualTargets.values().isEmpty() && manualTargets.endpoints().isEmpty())
+        markingsOn && !(manualTargets.values().isEmpty() && reachedThroughValues.isEmpty())
             ? workflowStateService.loadGlobalEntries(
                 workflowRun, List.of(PrimitiveType.IPv4.name(), PrimitiveType.IPv6.name()), false)
             : WorkflowStateEntries.empty();
@@ -1096,7 +1104,10 @@ public class InjectExecutionStep implements ActionStep {
         List<String> assetMarkings =
             markingsOn
                 ? ChainingMarkings.union(
-                    markingsOf(asset, launchMarkings), discoveredIpMarkings(asset, discoveredIps))
+                    markingsOf(asset, launchMarkings),
+                    reachedThroughValues.contains(asset.getId())
+                        ? discoveredIpMarkings(asset, discoveredIps)
+                        : List.of())
                 : List.of();
         String hash = perTargetHash(keptInputs, asset.getId());
         expanded.putIfAbsent(

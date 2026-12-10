@@ -8,18 +8,26 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.ChainingMappedType;
+import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.PrimitiveType;
+import io.openaev.database.model.ScopeRuleSelectedMode;
 import io.openaev.database.model.ScopeRuleSnapshot;
+import io.openaev.database.model.ScopeRuleSource;
+import io.openaev.database.model.ScopeRuleValueType;
 import io.openaev.database.model.Step;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.model.Workflow;
+import io.openaev.database.model.WorkflowScopeRule;
 import io.openaev.service.attackpath.AttackPathDeltaService;
 import io.openaev.service.attackpath.dto.AttackPathCounters;
 import io.openaev.service.attackpath.dto.AttackPathDTO;
 import io.openaev.service.marking_definition.MarkingDefinitionService;
+import io.openaev.utils.fixtures.EndpointFixture;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -235,6 +243,70 @@ class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
         .hasSize(1);
     assertThat(inRequestOf(greenReader, () -> detailOf(rows.consumer()))).isNull();
     assertThat(inRequestOf(redReader, () -> detailOf(rows.consumer()))).isNotNull();
+  }
+
+  @Test
+  @DisplayName(
+      "an endpoint a RED scan's IP stands for holds RED; an asset of the scope keeps its own marking")
+  void given_ipDiscoveredByARedScanMatchingAnEndpointOfADomain_should_markThatEndpointRed() {
+    // Arrange: the discovered IP belongs to an unmarked endpoint under a DOMAIN rule of the scope
+    record Markings(List<String> scanned, List<String> inScope) {}
+    Markings markings =
+        inTenant(
+            () -> {
+              Workflow run = workflow();
+              Endpoint scanned = EndpointFixture.createEndpoint("scanned-" + UUID.randomUUID());
+              scanned.setHostname("scanned.example.org");
+              scanned.setIps(new String[] {DISCOVERED_IP});
+              scanned =
+                  endpointComposer
+                      .forEndpoint(scanned)
+                      .withTenant(new Tenant(tenantId))
+                      .persist()
+                      .get();
+              workflowScopeRuleRepository.save(
+                  WorkflowScopeRule.builder()
+                      .tenant(new Tenant(tenantId))
+                      .workflow(run)
+                      .selectedMode(ScopeRuleSelectedMode.ALLOWLIST)
+                      .ruleSource(ScopeRuleSource.MANUAL)
+                      .valueType(ScopeRuleValueType.DOMAIN)
+                      .ruleValue("example.org")
+                      .build());
+              Step discovery = ready(run, "discovery", red, List.of(noInput()));
+              JsonObject output = new JsonObject();
+              JsonArray ips = new JsonArray();
+              ips.add(DISCOVERED_IP);
+              output.add("IPv4", ips);
+              workflowStateService.syncState(
+                  output,
+                  Map.of("IPv4", ChainingMappedType.primitive(PrimitiveType.IPv4)),
+                  run,
+                  ChainingMarkings.fromJson(discovery.getData()));
+
+              // Act
+              Step template = template("external");
+              List<ConditionService.ExecutionBatch> batches =
+                  injectExecutionStep.expandTargetBatches(List.of(noInput()), run, template);
+              String scannedId = scanned.getId();
+              return new Markings(
+                  ChainingMarkings.fromJson(
+                      readyBatch(run, template, batchOn(batches, scannedId)).getData()),
+                  ChainingMarkings.fromJson(
+                      readyBatch(run, template, batchOn(batches, green.getId())).getData()));
+            });
+
+    // Assert
+    assertThat(markings.scanned()).as("reached through the RED scan's IP").containsExactly(tlpRed);
+    assertThat(markings.inScope()).as("in the scope on its own").containsExactly(tlpGreen);
+  }
+
+  private static ConditionService.ExecutionBatch batchOn(
+      List<ConditionService.ExecutionBatch> batches, String assetId) {
+    return batches.stream()
+        .filter(batch -> assetId.equals(assetTargetOf(batch)))
+        .findFirst()
+        .orElseThrow();
   }
 
   @Test
