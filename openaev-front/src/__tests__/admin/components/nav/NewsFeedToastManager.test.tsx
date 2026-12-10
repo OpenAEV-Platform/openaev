@@ -12,14 +12,8 @@ import { UserContext } from '../../../../utils/hooks/useAuth';
 import { expectLibraryIconButton, expectNoMuiControls } from '../../../utils/designSystemAssertions';
 
 const mocks = vi.hoisted(() => ({
-  enabled: true,
   searchMyNewsFeedItems: vi.fn(),
   streamHandlers: new Map<string, (event: MessageEvent) => void>(),
-}));
-
-vi.mock('../../../../utils/utils', async importOriginal => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  useIsFeatureEnabled: () => mocks.enabled,
 }));
 
 vi.mock('../../../../actions/news_feed/news-feed-actions', () => ({ searchMyNewsFeedItems: mocks.searchMyNewsFeedItems }));
@@ -148,7 +142,6 @@ const liveRegion = () => screen.getByRole('status');
 describe('NewsFeedToastManager', () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    mocks.enabled = true;
     searchAnswers(1);
   });
 
@@ -589,19 +582,6 @@ describe('NewsFeedToastManager', () => {
         expect(registrationChecks()).toHaveLength(0);
         expect(liveRegion()).toBeEmptyDOMElement();
       });
-    });
-
-    it('does not listen to the stream when the feature is disabled', () => {
-      // Arrange
-      mocks.enabled = false;
-
-      // Act
-      renderManager();
-
-      // Assert
-      expect(mocks.streamHandlers.size).toBe(0);
-      expect(mocks.searchMyNewsFeedItems).not.toHaveBeenCalled();
-      expect(screen.queryByRole('status')).not.toBeInTheDocument();
     });
   });
 

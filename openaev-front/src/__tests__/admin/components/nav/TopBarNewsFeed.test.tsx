@@ -10,15 +10,10 @@ import { DATA_DELETE_SUCCESS, DATA_FETCH_SUCCESS, DATA_UPDATE_SUCCESS } from '..
 import { expectNoMuiControls } from '../../../utils/designSystemAssertions';
 
 const mocks = vi.hoisted(() => ({
-  enabled: false,
   fetchMyUnreadNewsFeedCount: vi.fn(),
   streamHandlers: new Map<string, (event: MessageEvent) => void>(),
 }));
 
-vi.mock('../../../../utils/utils', async importOriginal => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  useIsFeatureEnabled: () => mocks.enabled,
-}));
 vi.mock('../../../../actions/news_feed/news-feed-actions', () => ({ fetchMyUnreadNewsFeedCount: mocks.fetchMyUnreadNewsFeedCount }));
 vi.mock('../../../../utils/hooks/useDataLoader', () => ({
   subscribeStreamEvent: (type: string, handler: (event: MessageEvent) => void) => {
@@ -69,7 +64,6 @@ const flushRefresh = async () => {
 describe('TopBarNewsFeed', () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    mocks.enabled = true;
     mocks.fetchMyUnreadNewsFeedCount.mockResolvedValue({ data: 0 });
   });
 
@@ -77,11 +71,10 @@ describe('TopBarNewsFeed', () => {
     cleanup();
     vi.useRealTimers();
     vi.clearAllMocks();
-    mocks.enabled = false;
     mocks.streamHandlers.clear();
   });
 
-  it('links to the news feed page when the feature is enabled', async () => {
+  it('links to the news feed page', async () => {
     const { container } = renderMegaphone();
     await flushRefresh();
     expect(megaphone()).toHaveAttribute('href', '/admin/profile/news-feed');
@@ -92,15 +85,6 @@ describe('TopBarNewsFeed', () => {
     renderMegaphone('/admin/profile/news-feed');
     await flushRefresh();
     expect(megaphone()).toHaveAttribute('aria-current', 'page');
-  });
-
-  it('renders nothing and loads nothing when the feature is disabled', async () => {
-    mocks.enabled = false;
-    const { container } = renderMegaphone();
-    await flushRefresh();
-    expect(container).toBeEmptyDOMElement();
-    expect(mocks.fetchMyUnreadNewsFeedCount).not.toHaveBeenCalled();
-    expect(mocks.streamHandlers.size).toBe(0);
   });
 
   describe('unread counter', () => {

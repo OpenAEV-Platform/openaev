@@ -29,7 +29,6 @@ const DISMISSED_KEY = 'news-feed-register-banner-dismissed-tenant-1';
 
 interface Scenario {
   ability?: AppAbility;
-  flagEnabled?: boolean;
   reachable?: boolean;
   backendReachable?: boolean;
   userTenants?: TenantOutput[] | undefined;
@@ -48,12 +47,9 @@ const Probe = () => {
 const LocationDisplay = () => <span data-testid="location">{useLocation().pathname}</span>;
 
 const Tree = ({ children }: { children?: ReactNode }) => {
-  const { ability = ADMIN_ABILITY, flagEnabled = true, reachable = true, backendReachable = true, registration = null } = scenario;
+  const { ability = ADMIN_ABILITY, reachable = true, backendReachable = true, registration = null } = scenario;
   const userTenants = 'userTenants' in scenario ? scenario.userTenants : TENANTS;
-  const settings = {
-    enabled_dev_features: flagEnabled ? ['XTM_HUB_NEWS_FEED'] : [],
-    xtm_hub_reachable: backendReachable,
-  } as PlatformSettings;
+  const settings = { xtm_hub_reachable: backendReachable } as PlatformSettings;
   const helper = {
     getPlatformSettings: () => settings,
     getXtmHubRegistration: () => registration,
@@ -110,7 +106,7 @@ describe('NewsFeedRegisterBanner', () => {
   });
 
   describe('for an admin on an unregistered tenant', () => {
-    it('given the feature flag is on should invite to connect the product', async () => {
+    it('should invite to connect the product', async () => {
       renderBanner();
 
       expect(await screen.findByText(BANNER_TEXT)).toBeInTheDocument();
@@ -223,17 +219,6 @@ describe('NewsFeedRegisterBanner', () => {
   describe('for a user who cannot connect the product', () => {
     it('given a non-admin user should not show it nor ask for the registration', async () => {
       renderBanner({ ability: NON_ADMIN_ABILITY });
-
-      await Promise.resolve();
-
-      expect(screen.queryByText(BANNER_TEXT)).not.toBeInTheDocument();
-      expect(mockDispatch).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('when XTM_HUB_NEWS_FEED is off', () => {
-    it('given the feature flag is off should not show it nor ask for the registration', async () => {
-      renderBanner({ flagEnabled: false });
 
       await Promise.resolve();
 

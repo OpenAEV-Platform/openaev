@@ -8,7 +8,6 @@ import { useAppDispatch } from '../../../utils/hooks';
 import useAuth from '../../../utils/hooks/useAuth';
 import { useAbility } from '../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../utils/permissions/types';
-import { useIsFeatureEnabled } from '../../../utils/utils';
 import {
   isRegistered,
   NewsFeedRegisterBannerContext,
@@ -36,9 +35,7 @@ const NewsFeedRegisterBannerProvider = ({ children }: Props) => {
   // registered: without this, a registered tenant would see the banner while the registration is unknown.
   const [loaded, setLoaded] = useState(false);
 
-  const flagEnabled = useIsFeatureEnabled('XTM_HUB_NEWS_FEED');
-  const canConnect = ability.can(ACTIONS.MANAGE, SUBJECTS.TENANT_SETTINGS);
-  const eligible = flagEnabled && canConnect;
+  const eligible = ability.can(ACTIONS.MANAGE, SUBJECTS.TENANT_SETTINGS);
   // Tenant initialization dispatches TENANT_SWITCH_SUCCESS, which clears the tenant-scoped store: a registration
   // fetched before it would be lost. An empty list still counts as initialized (platform admin without membership).
   const tenantInitialized = userTenants !== undefined;

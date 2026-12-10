@@ -4,7 +4,6 @@ import static io.openaev.api.news_feed.NewsFeedSettingsApi.TENANT_NEWS_FEED_SETT
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -16,8 +15,6 @@ import io.openaev.database.model.TenantXtmHubRegistration;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.TenantXtmHubRegistrationRepository;
 import io.openaev.database.repository.UserRepository;
-import io.openaev.rest.settings.PreviewFeature;
-import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.UserService;
 import io.openaev.utils.NewsFeedUtils;
 import io.openaev.utils.TenantIsolationTestHelper;
@@ -33,7 +30,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -55,14 +51,11 @@ class NewsFeedSettingsApiTest extends IntegrationTest {
   @Autowired private UserService userService;
   @Autowired private EntityManager entityManager;
 
-  @MockitoBean private PreviewFeatureService previewFeatureService;
-
   private String tenantId;
   private String userId;
 
   @BeforeEach
   void setUp() throws Exception {
-    when(previewFeatureService.isFeatureEnabled(PreviewFeature.XTM_HUB_NEWS_FEED)).thenReturn(true);
     tenantId = tenantHelper.createTenantWithCurrentUser("news-feed-settings-tenant").getId();
     // read before any request: the security context does not outlive a MockMvc call
     userId = userService.currentUser().getId();
@@ -165,17 +158,6 @@ class NewsFeedSettingsApiTest extends IntegrationTest {
       // Assert
       assertThatJson(response).node(HUB_REGISTERED_FIELD).isEqualTo(true);
       assertThatJson(response).node(HUB_CONNECTED_FIELD).isEqualTo(false);
-    }
-
-    @Test
-    @DisplayName("Given the feature disabled, should not find the endpoint")
-    void given_featureDisabled_should_returnNotFound() throws Exception {
-      // Arrange
-      when(previewFeatureService.isFeatureEnabled(PreviewFeature.XTM_HUB_NEWS_FEED))
-          .thenReturn(false);
-
-      // Act & Assert
-      mvc.perform(get(SETTINGS_URI, tenantId)).andExpect(status().isNotFound());
     }
   }
 
@@ -340,18 +322,6 @@ class NewsFeedSettingsApiTest extends IntegrationTest {
                   .content("{\"" + SUBSCRIBED_TYPES_FIELD + "\":[" + tooMany + "]}")
                   .with(csrf()))
           .andExpect(status().isBadRequest());
-    }
-
-    @Test
-    @DisplayName("Given the feature disabled, should not find the endpoint")
-    void given_featureDisabled_should_returnNotFound() throws Exception {
-      // Arrange
-      registerTenant(tenantId, XtmHubRegistrationStatus.REGISTERED);
-      when(previewFeatureService.isFeatureEnabled(PreviewFeature.XTM_HUB_NEWS_FEED))
-          .thenReturn(false);
-
-      // Act & Assert
-      putSettings().andExpect(status().isNotFound());
     }
   }
 }
