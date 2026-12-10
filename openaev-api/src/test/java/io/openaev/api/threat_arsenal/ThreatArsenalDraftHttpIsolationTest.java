@@ -473,13 +473,14 @@ class ThreatArsenalDraftHttpIsolationTest extends IntegrationTest {
     String draftId = UUID.randomUUID().toString();
     jdbcUpdate(
         "INSERT INTO payload_drafts (payload_draft_id, tenant_id, payload_identity_id,"
-            + " payload_draft_source, payload_draft_source_version, payload_draft_content)"
-            + " VALUES (?, ?, ?, ?, '1.0.0', ?)",
+            + " payload_draft_source, payload_draft_source_version, payload_draft_content,"
+            + " payload_draft_name) VALUES (?, ?, ?, ?, '1.0.0', ?, ?)",
         draftId,
         tenantId,
         action.identityId(),
         action.payloadId(),
-        "{\"action_content\":\"" + command + "\"}");
+        "{\"action_content\":\"" + command + "\"}",
+        "Seeded draft " + draftId);
     return draftId;
   }
 
@@ -488,11 +489,12 @@ class ThreatArsenalDraftHttpIsolationTest extends IntegrationTest {
     String draftId = UUID.randomUUID().toString();
     jdbcUpdate(
         "INSERT INTO payload_drafts (payload_draft_id, tenant_id, payload_draft_content,"
-            + " payload_draft_created_by) VALUES (?, ?, ?, ?)",
+            + " payload_draft_created_by, payload_draft_name) VALUES (?, ?, ?, ?, ?)",
         draftId,
         tenantId,
         "{\"action_name\":\"" + name + "\"}",
-        testUserHolder.get().getId());
+        testUserHolder.get().getId(),
+        name);
     return draftId;
   }
 

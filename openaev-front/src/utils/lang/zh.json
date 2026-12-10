@@ -5178,5 +5178,12 @@
   "Source port": "源端口",
   "Destination port": "目标端口",
   "Last edited by {name}": "最后编辑者：{name}",
-  "Last edited": "最后编辑"
+  "Last edited": "最后编辑",
+  "fixes v{version}": "修正 v{version}",
+  "Rename draft": "重命名草稿",
+  "Name the draft": "为草稿命名",
+  "Create draft": "创建草稿",
+  "Draft name": "草稿名称",
+  "A draft needs a name.": "草稿需要名称。",
+  "Another draft of this action is already named {name}.": "此操作的另一个草稿已命名为 {name}。"
 }

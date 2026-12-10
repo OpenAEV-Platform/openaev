@@ -6,7 +6,7 @@ import { type FunctionComponent, type ReactNode, useEffect, useRef, useState } f
 
 import { installCatalogPayload } from '../../../actions/catalog/payload-catalog-actions';
 import { fetchThreatArsenalAction } from '../../../actions/threat_arsenals/threatArsenal-actions';
-import { createThreatArsenalDraft, discardThreatArsenalDraft, fetchThreatArsenalDrafts } from '../../../actions/threat_arsenals/threatArsenal-draft-actions';
+import { createNamedThreatArsenalDraft, discardThreatArsenalDraft, fetchThreatArsenalDrafts, renameThreatArsenalDraft } from '../../../actions/threat_arsenals/threatArsenal-draft-actions';
 import {
   changeThreatArsenalVersion,
   fetchThreatArsenalHistory,
@@ -34,7 +34,8 @@ import { buildInitialValues } from './actionFormValues';
 import ApprovalStatusChip from './approval/ApprovalStatusChip';
 import RejectedVersionPanel from './approval/RejectedVersionPanel';
 import VersionApprovalPanel from './approval/VersionApprovalPanel';
-import { publishedFromDrafts } from './drafts/draftSelection';
+import DraftNameDialog from './drafts/DraftNameDialog';
+import { publishedFromDrafts, suggestDraftName } from './drafts/draftSelection';
 import PayloadDraftRows from './drafts/PayloadDraftRows';
 import ThreatArsenalDraftEditor from './drafts/ThreatArsenalDraftEditor';
 import { USAGE_TYPE_LABELS } from './payloadUsageLabels';
@@ -388,8 +389,14 @@ const PayloadVersionsTab: FunctionComponent<Props> = ({ actionId, onChanged, onD
     if (canManage) loadDrafts();
   }, [actionId]);
 
-  // A draft starts with the content of the version; a rejected version is fixed in it.
-  const duplicateToDraft = async (version: PayloadVersionOutput) => {
+  // Naming a draft: the version a new one starts from, or the draft being renamed.
+  const [naming, setNaming] = useState<{
+    version?: PayloadVersionOutput;
+    draft?: PayloadDraftOutput;
+  } | null>(null);
+  // A draft starts with the content of the version, under the name given; a rejected version is
+  // fixed in it.
+  const duplicateToDraft = async (version: PayloadVersionOutput, name: string) => {
     if (!version.payload_action_id) return;
     setDuplicating(version.payload_action_id);
     try {
@@ -398,7 +405,11 @@ const PayloadVersionsTab: FunctionComponent<Props> = ({ actionId, onChanged, onD
         ...buildInitialValues(full, tPick(full.action_labels)),
         payload_id: full.action_payload_id,
       };
-      const created = (await createThreatArsenalDraft(version.payload_action_id, { draft_content: values as unknown as Record<string, unknown> })).data as PayloadDraftOutput;
+      const created = (await createNamedThreatArsenalDraft(version.payload_action_id, {
+        draft_content: values as unknown as Record<string, unknown>,
+        draft_name: name,
+      })).data as PayloadDraftOutput;
+      setNaming(null);
       await loadDrafts();
       setEditing(`draft:${created.draft_id}`);
     } finally {
@@ -408,7 +419,7 @@ const PayloadVersionsTab: FunctionComponent<Props> = ({ actionId, onChanged, onD
   const fixedInDraft = (version: PayloadVersionOutput) => (drafts ?? [])
     .some(draft => draft.draft_rework && draft.draft_source_action_id === version.payload_action_id);
   const draftButton = (version: PayloadVersionOutput) => drafts !== null && !fixedInDraft(version) && (
-    <Button size="sm" priority="tertiary" disabled={duplicating !== null} onClick={() => duplicateToDraft(version)}>
+    <Button size="sm" priority="tertiary" disabled={duplicating !== null} onClick={() => setNaming({ version })}>
       {duplicating === version.payload_action_id
         ? <Spinner size="sm" />
         : t(version.payload_approval_status === 'REJECTED' ? 'Fix in a draft' : 'Duplicate to draft')}
@@ -471,10 +482,29 @@ const PayloadVersionsTab: FunctionComponent<Props> = ({ actionId, onChanged, onD
         drafts={drafts ?? []}
         canEdit={canManage}
         onEdit={draft => setEditing(`draft:${draft.draft_id}`)}
+        onRename={draft => setNaming({ draft })}
         onDiscard={draft => discardThreatArsenalDraft(actionId, draft.draft_id).then(() => {
           MESSAGING$.notifySuccess(t('Draft discarded'));
           return loadDrafts();
         })}
+      />
+      <DraftNameDialog
+        open={naming !== null}
+        title={t(naming?.draft ? 'Rename draft' : 'Name the draft')}
+        initialName={naming?.draft?.draft_name ?? suggestDraftName(drafts ?? [], naming?.version?.payload_version)}
+        drafts={drafts ?? []}
+        exceptDraftId={naming?.draft?.draft_id}
+        submitLabel={t(naming?.draft ? 'Rename' : 'Create draft')}
+        onClose={() => setNaming(null)}
+        onSubmit={async (name) => {
+          if (naming?.draft) {
+            await renameThreatArsenalDraft(actionId, naming.draft.draft_id, { draft_name: name });
+            setNaming(null);
+            await loadDrafts();
+          } else if (naming?.version) {
+            await duplicateToDraft(naming.version, name);
+          }
+        }}
       />
       {/* One DS table: each version a group row, its injects the rows under it. */}
       {pageVersions.length > 0 && (

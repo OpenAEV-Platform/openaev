@@ -64,8 +64,27 @@ export const publishedFromDrafts = (history: ContentHistoryOutput[]): Record<str
 
 type Translate = (key: string, values?: Record<string, string>) => string;
 
-/** A draft in the selector, named after the version it started from. A rejected version becomes a draft once edited. */
-export const draftOptionLabel = (t: Translate, draft: PayloadDraftOutput) => t('Draft from v{version}', { version: draft.draft_source_version ?? '' });
+/** A draft in the selector: its name (a rejected version becomes a draft once edited, named too). */
+export const draftOptionLabel = (t: Translate, draft: PayloadDraftOutput) => draft.draft_name || t('Draft from v{version}', { version: draft.draft_source_version ?? '' });
+
+/** Whether another draft of the action already has this name, case and surrounding spaces ignored. */
+export const isDraftNameTaken = (drafts: PayloadDraftOutput[], name: string, exceptDraftId?: string) => {
+  const wanted = name.trim().toLowerCase();
+  return drafts.some(draft => draft.draft_id !== exceptDraftId && (draft.draft_name ?? '').trim().toLowerCase() === wanted);
+};
+
+/**
+ * The name offered for a new draft: "Draft from v1.0.0", then "Draft 2 from v1.0.0" and so on when
+ * taken (the server names an unnamed draft the same way).
+ */
+export const suggestDraftName = (drafts: PayloadDraftOutput[], sourceVersion?: string) => {
+  const from = sourceVersion ? ` from v${sourceVersion}` : '';
+  let name = `Draft${from}`;
+  for (let n = 2; isDraftNameTaken(drafts, name); n += 1) {
+    name = `Draft ${n}${from}`;
+  }
+  return name;
+};
 
 /** A rejected version in the selector, with the reason it was rejected. */
 export const rejectedOptionLabel = (t: Translate, version: PayloadVersionOutput) => {

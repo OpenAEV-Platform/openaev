@@ -4,10 +4,12 @@ import {
   defaultSelection,
   draftOptionLabel,
   editOptions,
+  isDraftNameTaken,
   parseSelection,
   publishedFromDrafts,
   rejectedOptionLabel,
   shortReason,
+  suggestDraftName,
 } from '../../../../../admin/components/threat_arsenal/drafts/draftSelection';
 import { type ContentHistoryOutput, type PayloadDraftOutput, type PayloadVersionOutput } from '../../../../../utils/api-types';
 
@@ -20,6 +22,7 @@ const version = (actionId: string, number: string, status: PayloadVersionOutput[
 
 const draft = (id: string, sourceActionId: string, rework = false): PayloadDraftOutput => ({
   draft_id: id,
+  draft_name: '',
   draft_source_action_id: sourceActionId,
   draft_rework: rework,
   draft_content: {},
@@ -106,6 +109,42 @@ describe('draftSelection', () => {
         ...draft('d2', 'a1'),
         draft_source_version: '1.0.0',
       })).toBe('Draft from v1.0.0');
+    });
+
+    it('given a named draft should show its name', () => {
+      // Act / Assert
+      expect(draftOptionLabel(t, {
+        ...draft('d1', 'a1'),
+        draft_name: 'Fix the cleanup',
+        draft_source_version: '1.0.0',
+      })).toBe('Fix the cleanup');
+    });
+
+    it('given drafts already named after a version should suggest the next free name', () => {
+      // Arrange
+      const named = (id: string, name: string) => ({
+        ...draft(id, 'a1'),
+        draft_name: name,
+      });
+
+      // Act / Assert
+      expect(suggestDraftName([], '1.0.0')).toBe('Draft from v1.0.0');
+      expect(suggestDraftName([named('d1', 'draft FROM v1.0.0')], '1.0.0')).toBe('Draft 2 from v1.0.0');
+      expect(suggestDraftName([named('d1', 'Draft from v1.0.0'), named('d2', 'Draft 2 from v1.0.0')], '1.0.0')).toBe('Draft 3 from v1.0.0');
+      expect(suggestDraftName([named('d1', 'Draft from v1.0.0')], '1.1.0')).toBe('Draft from v1.1.0');
+    });
+
+    it('given a name used by another draft should say it is taken, case and spaces ignored', () => {
+      // Arrange
+      const drafts = [{
+        ...draft('d1', 'a1'),
+        draft_name: 'Fix the cleanup',
+      }];
+
+      // Act / Assert
+      expect(isDraftNameTaken(drafts, '  fix THE cleanup ')).toBe(true);
+      expect(isDraftNameTaken(drafts, 'Fix the cleanup', 'd1')).toBe(false);
+      expect(isDraftNameTaken(drafts, 'Another name')).toBe(false);
     });
 
     it('given a long or multi-line reason should keep its first line, shortened', () => {

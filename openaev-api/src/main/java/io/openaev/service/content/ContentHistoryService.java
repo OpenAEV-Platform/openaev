@@ -110,15 +110,18 @@ public class ContentHistoryService {
 
   /** A local payload saved by a user as a new version. */
   /** A draft started from a version (or reworking a rejected one): {@code from} is that version. */
-  public ContentHistory payloadDraftCreated(Payload from, boolean rework) {
+  public ContentHistory payloadDraftCreated(Payload from, boolean rework, String draftName) {
     ObjectNode details = mapper.createObjectNode();
     details.put("rework", rework);
+    details.put("draft_name", draftName);
     return save(from, ContentHistory.ACTION.DRAFT_CREATE, from.getVersion(), null, details);
   }
 
   /** A draft dropped without publishing: {@code from} is the version it started from. */
-  public ContentHistory payloadDraftDiscarded(Payload from) {
-    return save(from, ContentHistory.ACTION.DRAFT_DISCARD, from.getVersion());
+  public ContentHistory payloadDraftDiscarded(Payload from, String draftName) {
+    ObjectNode details = mapper.createObjectNode();
+    details.put("draft_name", draftName);
+    return save(from, ContentHistory.ACTION.DRAFT_DISCARD, from.getVersion(), null, details);
   }
 
   /** A draft published as a new version: an update, from the version the draft started from. */

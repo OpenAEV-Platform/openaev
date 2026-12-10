@@ -5178,5 +5178,12 @@
   "Source port": "送信元ポート",
   "Destination port": "宛先ポート",
   "Last edited by {name}": "最終編集者: {name}",
-  "Last edited": "最終編集"
+  "Last edited": "最終編集",
+  "fixes v{version}": "v{version} を修正",
+  "Rename draft": "下書きの名前を変更",
+  "Name the draft": "下書きに名前を付ける",
+  "Create draft": "下書きを作成",
+  "Draft name": "下書き名",
+  "A draft needs a name.": "下書きには名前が必要です。",
+  "Another draft of this action is already named {name}.": "このアクションの別の下書きがすでに {name} という名前です。"
 }

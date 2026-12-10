@@ -210,7 +210,7 @@ can update the Action sees its drafts and can change them.
 
 **Update** opens the edit drawer. The selector at its top chooses what you work on:
 
-- a **draft** of the Action, named after the version it started from (*Draft from v1.0.0*);
+- a **draft** of the Action, by its name;
 - a **rejected version**, to fix it, with the reason it was rejected: its first save makes it a draft, and it keeps its
   number;
 - **New draft from a version**: any published version, the latest one or an older one.
@@ -228,8 +228,14 @@ has no version and nothing can use it until you publish it, which creates versio
 tab lists the drafts of new Actions in a *Drafts of new actions* group above the Actions, for everyone who can read the
 Threat Arsenal, with who saved them last. Users who can create Actions open one to change, publish or discard it.
 
-The **Versions** tab lists the drafts above the versions, with who saved them last. Each version offers **Duplicate to
-draft** (**Fix in a draft** for a rejected version): the version stays as it is, and the draft starts with its content.
+Every draft has a **name**, given when it is started: **Duplicate to draft**, **Fix in a draft**, or the first **Save
+draft** from a version asks for it, offering the next free *Draft from v1.0.0*, *Draft 2 from v1.0.0*, and so on. Two
+drafts of the same Action cannot have the same name (case ignored); **Rename** changes it. A new Action's draft is named
+after the Action.
+
+The **Versions** tab folds the drafts into one **Drafts** row above the versions, with their count: open it to see each
+draft by its name, the version it started from, and who saved it last. Each version offers **Duplicate to draft**
+(**Fix in a draft** for a rejected version): the version stays as it is, and the draft starts with its content.
 The **History** tab records when a draft is started from a version, discarded, published as a new version (*v1.0.0 →
 v1.0.2*, *Published from a draft*), or when a rejected version is fixed and sent again; the Versions tab shows *from
 v1.0.0* on a version published from a draft. A card and a list row show a *Draft* chip while the Action has a draft.

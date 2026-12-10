@@ -5178,5 +5178,12 @@
   "Source port": "출발지 포트",
   "Destination port": "목적지 포트",
   "Last edited by {name}": "마지막 편집자: {name}",
-  "Last edited": "마지막 편집"
+  "Last edited": "마지막 편집",
+  "fixes v{version}": "v{version} 수정",
+  "Rename draft": "초안 이름 바꾸기",
+  "Name the draft": "초안 이름 지정",
+  "Create draft": "초안 만들기",
+  "Draft name": "초안 이름",
+  "A draft needs a name.": "초안에는 이름이 필요합니다.",
+  "Another draft of this action is already named {name}.": "이 작업의 다른 초안 이름이 이미 {name}입니다."
 }

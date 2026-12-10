@@ -5178,5 +5178,12 @@
   "Source port": "Puerto de origen",
   "Destination port": "Puerto de destino",
   "Last edited by {name}": "Última edición por {name}",
-  "Last edited": "Última edición"
+  "Last edited": "Última edición",
+  "fixes v{version}": "corrige v{version}",
+  "Rename draft": "Cambiar nombre del borrador",
+  "Name the draft": "Nombrar el borrador",
+  "Create draft": "Crear borrador",
+  "Draft name": "Nombre del borrador",
+  "A draft needs a name.": "Un borrador necesita un nombre.",
+  "Another draft of this action is already named {name}.": "Otro borrador de esta acción ya se llama {name}."
 }

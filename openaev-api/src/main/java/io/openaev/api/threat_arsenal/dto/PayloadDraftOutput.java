@@ -12,6 +12,8 @@ import java.time.Instant;
  */
 public record PayloadDraftOutput(
     @JsonProperty("draft_id") @NotBlank String id,
+    // Unique among the drafts of the action, case ignored; a new action's draft is named after it.
+    @JsonProperty("draft_name") @NotBlank String name,
     // The action of the version it started from; null once that version is deleted.
     @JsonProperty("draft_source_action_id") String sourceActionId,
     @JsonProperty("draft_source_version") String sourceVersion,

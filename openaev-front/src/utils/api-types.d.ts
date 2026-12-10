@@ -10062,6 +10062,19 @@ export type PayloadCreateInput = BasePayloadCreateInput &
 
 export interface PayloadDraftInput {
   draft_content: JsonNode;
+  /**
+   * @minLength 0
+   * @maxLength 100
+   */
+  draft_name?: string;
+}
+
+export interface PayloadDraftRenameInput {
+  /**
+   * @minLength 0
+   * @maxLength 100
+   */
+  draft_name: string;
 }
 
 export interface PayloadDraftOutput {
@@ -10071,6 +10084,8 @@ export interface PayloadDraftOutput {
   draft_created_at: string;
   /** @minLength 1 */
   draft_id: string;
+  /** @minLength 1 */
+  draft_name: string;
   draft_new_action?: boolean;
   draft_rework?: boolean;
   draft_rework_reason?: string;

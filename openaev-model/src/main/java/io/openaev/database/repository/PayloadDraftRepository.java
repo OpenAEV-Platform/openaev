@@ -17,6 +17,15 @@ public interface PayloadDraftRepository extends CrudRepository<PayloadDraft, Str
   /** The drafts of new actions (no version yet), last changed first. */
   List<PayloadDraft> findByIdentityIsNullOrderByUpdatedAtDesc();
 
+  /** Whether another draft of the payload already has this name, case ignored. */
+  @Query(
+      "SELECT COUNT(d) > 0 FROM PayloadDraft d WHERE d.identity.id = :identityId"
+          + " AND LOWER(d.name) = LOWER(:name) AND (:excludedId IS NULL OR d.id <> :excludedId)")
+  boolean existsNameInIdentity(
+      @Param("identityId") String identityId,
+      @Param("name") String name,
+      @Param("excludedId") String excludedId);
+
   /** Whether a rejected version is already being reworked in a draft. */
   boolean existsByReworkId(String payloadId);
 
