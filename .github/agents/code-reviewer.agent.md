@@ -78,6 +78,7 @@ Then:
 | `extends TenantBase`, `tenant_id`, `TxCtx`, `TenantScopedTransaction`, `RequireTenantSelector`, `can_access_tenant`, migration with tenant column | → **Multi-Tenancy Reviewer** |
 | Frontend files (`.tsx`, `.ts`, forms, components), `@mui/*` or `@filigran/design-system` imports, theme / token files | → **Frontend Reviewer** |
 | No tests, or coverage likely below threshold | → **Test Specialist** |
+| Changes a mechanism documented in `docs/` (see `docs/README.md`) | → **Docs Reviewer** |
 
 If delegation is needed, state it explicitly in your review.
 

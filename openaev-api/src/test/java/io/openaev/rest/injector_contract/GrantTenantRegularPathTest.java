@@ -52,7 +52,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Pins the rule in docs/docs/development/tenant-isolation.md: a grant counts in the tenant of the
+ * Pins the rule in docs/tenant-isolation.md: a grant counts in the tenant of the
  * group that holds it, and the check holds in each tenant of the request scope. On the regular
  * (non-prefixed) route that scope is the tenants the {@code X-Tenant-Ids} header names, or with no
  * header the caller's memberships, narrowed to the default tenant by an endpoint that needs a

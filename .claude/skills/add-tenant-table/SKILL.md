@@ -16,7 +16,7 @@ self-isolated tables of `TenantTables`. The gated set is read from the schema at
 has run. No property or list names it. Everything below is what the code has to do for a gated
 table to work.
 
-Read first: `docs/docs/development/tenant-isolation.md` and
+Read first: `docs/tenant-isolation.md` and
 `.github/instructions/multi-tenancy.instructions.md`.
 
 ## Hard rules
