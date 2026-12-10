@@ -17,7 +17,6 @@ import io.openaev.injector_contract.outputs.InjectorContractContentOutputElement
 import jakarta.validation.constraints.NotNull;
 import java.util.*;
 import java.util.function.Function;
-import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -57,19 +56,6 @@ public class InjectorContractContentUtils {
       InjectorContract injectorContract) {
     return this.getContractOutputs(injectorContract.getConvertedContent(), mapper).stream()
         .toList();
-  }
-
-  /** Whether the contract declares an output of one of {@code types}; false without a contract. */
-  public boolean declaresOutputOfType(
-      InjectorContract injectorContract, Set<ContractOutputType> types) {
-    JsonNode content = injectorContract == null ? null : readContent(injectorContract.getContent());
-    if (content == null || !content.path(OUTPUTS).isArray()) {
-      return false;
-    }
-    Set<String> labels =
-        types.stream().map(ContractOutputType::getLabel).collect(Collectors.toSet());
-    return StreamSupport.stream(content.get(OUTPUTS).spliterator(), false)
-        .anyMatch(output -> labels.contains(output.path("type").asText()));
   }
 
   /**
@@ -425,22 +411,20 @@ public class InjectorContractContentUtils {
   }
 
   /**
-   * The keys of the contract's text fields that can hold a host, in contract order: those with no
-   * {@code argumentType} (a plain hostname or domain field) or a host-like one. A text field typed
-   * as a CVE, a port or a username is not a host.
+   * The keys of the contract's text fields whose {@code argumentType} is a host (a domain, a host
+   * name, an IP or a subnet), in contract order.
    */
   public List<String> hostTextFieldKeys(InjectorContract injectorContract) {
     List<String> keys = new ArrayList<>();
     fields(injectorContract)
         .forEach(
             (key, field) -> {
-              String argumentType = field.path(CONTRACT_ELEMENT_CONTENT_ARGUMENT_TYPE).asText("");
               if (ContractFieldType.Text.label.equals(
                       field.path(CONTRACT_ELEMENT_CONTENT_TYPE).asText())
-                  && (argumentType.isBlank()
-                      || PrimitiveType.fromLabelOptional(argumentType)
-                          .filter(HOST_ARGUMENT_TYPES::contains)
-                          .isPresent())) {
+                  && PrimitiveType.fromLabelOptional(
+                          field.path(CONTRACT_ELEMENT_CONTENT_ARGUMENT_TYPE).asText(""))
+                      .filter(HOST_ARGUMENT_TYPES::contains)
+                      .isPresent()) {
                 keys.add(key);
               }
             });

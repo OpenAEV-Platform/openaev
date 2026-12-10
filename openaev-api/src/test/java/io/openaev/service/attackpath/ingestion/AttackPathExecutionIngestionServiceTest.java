@@ -859,7 +859,7 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
   private static final String SEED_DOMAIN_CONTRACT =
       """
       {"fields": [
-        {"key": "domain", "type": "text", "mandatory": true},
+        {"key": "domain", "type": "text", "mandatory": false, "argumentType": "domain"},
         {"key": "organization", "type": "text", "mandatory": false}
       ],
       "outputs": [{"type": "ipv4", "field": "ips", "isMultiple": true}]}""";
@@ -868,11 +868,16 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
       """
       {"fields": [
         {"key": "target_selector", "type": "select", "mandatory": true},
-        {"key": "hostname", "type": "text", "mandatory": false,
-         "mandatoryConditionFields": ["target_selector"],
-         "mandatoryConditionValues": {"target_selector": ["manual"]}}
+        {"key": "hostname", "type": "text", "mandatory": false, "argumentType": "domain"},
+        {"key": "targets", "type": "text", "mandatory": false}
       ],
       "outputs": [{"type": "portscan", "field": "ports_scan", "isMultiple": true}]}""";
+
+  /** A hostname field that does not say it holds a host: it is never read as a target. */
+  private static final String UNTYPED_HOSTNAME_CONTRACT =
+      """
+      {"fields": [{"key": "hostname", "type": "text", "mandatory": true}],
+       "outputs": [{"type": "ipv4", "field": "ips", "isMultiple": true}]}""";
 
   /** A CVE watchlist: a mandatory CVE id before the hostname, and host outputs. */
   private static final String CVE_WATCHLIST_CONTRACT =
@@ -886,7 +891,7 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
       ],
       "outputs": [{"type": "ipv4", "field": "ips", "isMultiple": true}]}""";
 
-  /** A contract that sends a request: a mandatory text field, but no host among its outputs. */
+  /** A contract that sends a request: a mandatory text field with no host type. */
   private static final String REQUEST_CONTRACT =
       """
       {"fields": [{"key": "uri", "type": "text", "mandatory": true}],
@@ -907,8 +912,15 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
             List.of("example.com", "example.org")),
         Arguments.of(
             MANUAL_HOSTNAME_CONTRACT,
-            "{\"target_selector\": \"manual\", \"hostname\": \"example.com\"}",
+            "{\"target_selector\": \"manual\", \"hostname\": \"example.com\","
+                + " \"targets\": \"example.org\"}",
             List.of("example.com")),
+        Arguments.of(
+            MANUAL_HOSTNAME_CONTRACT,
+            "{\"target_selector\": \"manual\", \"hostname\": \"\","
+                + " \"targets\": \"example.org\"}",
+            List.of("example.org")),
+        Arguments.of(UNTYPED_HOSTNAME_CONTRACT, "{\"hostname\": \"example.com\"}", List.of()),
         Arguments.of(
             CVE_WATCHLIST_CONTRACT,
             "{\"target_selector\": \"manual\", \"vulnerability\": \"CVE-2024-3400\","
@@ -922,13 +934,12 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
   @ParameterizedTest
   @MethodSource("discoveryInjects")
   @DisplayName(
-      "Injector inject given its targets as text: one discovered row per target, indexed on the"
-          + " first; a CVE field is not a target, a team or request contract with no target"
-          + " selector has none")
+      "Injector inject given its targets as text: one discovered row per value of a host-typed"
+          + " field, else per manual target, indexed on the first; an untyped, CVE, team or"
+          + " request field is not a target")
   void given_injectorGivenTargetsAsText_should_resolveOneDiscoveredRowPerTarget(
       String contractContent, String injectContent, List<String> expectedTargets) throws Exception {
-    // Arrange: a domain discovery takes a seed domain (no target_selector), a manual contract may
-    // name its field "hostname" instead of "targets"
+    // Arrange: the contract says which text field holds a host (argumentType)
     Tenant tenant = tenantRepository.save(TenantFixture.getTenant("ap-discovery-targets"));
     Inject inject =
         discoveryInject(

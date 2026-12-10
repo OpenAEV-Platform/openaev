@@ -66,8 +66,7 @@ public final class InjectContentUtils {
     return contentTargetSelector(content).filter(ASSET_TARGET_SELECTORS::contains).isPresent();
   }
 
-  /** The targeting mode of the content ({@code target_selector}), if it names one. */
-  public static Optional<String> contentTargetSelector(ObjectNode content) {
+  private static Optional<String> contentTargetSelector(ObjectNode content) {
     if (content == null) {
       return Optional.empty();
     }

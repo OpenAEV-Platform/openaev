@@ -1,7 +1,5 @@
 package io.openaev.service.attackpath.ingestion;
 
-import static io.openaev.utils.InjectContentUtils.MANUAL_TARGET_SELECTOR;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -18,7 +16,6 @@ import io.openaev.database.repository.attackpath.AttackPathExecutionRemediationR
 import io.openaev.database.repository.attackpath.AttackPathExecutionRepository;
 import io.openaev.database.repository.attackpath.AttackPathFindingRepository;
 import io.openaev.expectation.ExpectationType;
-import io.openaev.injector_contract.fields.ContractFieldType;
 import io.openaev.rest.inject.output.AgentsAndAssetsAgentless;
 import io.openaev.rest.inject.service.InjectService;
 import io.openaev.service.AssetGroupService;
@@ -69,14 +66,6 @@ public class AttackPathExecutionIngestionService {
   private final AttackPathMarkingLevels markingLevels;
   private final ObjectMapper objectMapper;
   private final InjectorContractContentUtils contractContent;
-
-  /** Output types naming the hosts a discovery finds. */
-  private static final Set<ContractOutputType> HOST_OUTPUT_TYPES =
-      Set.of(
-          ContractOutputType.IPv4,
-          ContractOutputType.IPv6,
-          ContractOutputType.PortsScan,
-          ContractOutputType.Asset);
 
   /**
    * Argument types that can name an endpoint, so a Command payload carrying exactly one of them
@@ -606,38 +595,22 @@ public class AttackPathExecutionIngestionService {
   }
 
   /**
-   * The targets an injector inject is given as text: its manual targets, or else the values of the
-   * host text fields its contract makes mandatory for it (the hostname of a manual domain
-   * discovery, the seed domain of a contract with no target selector; never a CVE id). A contract
-   * with no target selector that takes teams targets an audience and has none.
+   * The targets an injector inject is given as text: the values of the contract's text fields typed
+   * as a host (a seed domain, a hostname, an IP), which the injector reads first when one is set,
+   * or else its manual targets. A field with no host type (a message, a request, a CVE id) is never
+   * a target.
    */
   private List<String> discoveryTargets(Inject inject) {
-    List<String> manualTargets = InjectContentUtils.contentManualTargets(inject.getContent());
-    if (!manualTargets.isEmpty()) {
-      return manualTargets;
-    }
-    Optional<String> targetSelector = InjectContentUtils.contentTargetSelector(inject.getContent());
     InjectorContract contract = inject.getInjectorContract().orElse(null);
-    boolean selectsOtherTargets =
-        targetSelector.filter(selector -> !MANUAL_TARGET_SELECTOR.equals(selector)).isPresent();
-    boolean targetsAudience =
-        targetSelector.isEmpty()
-            && !contractContent.fieldKeysOfType(contract, ContractFieldType.Team).isEmpty();
-    // A contract that sends a message or a request (Slack, HTTP) has text fields too, but outputs
-    // no host: its fields are not discovery targets.
-    boolean discoversHosts = contractContent.declaresOutputOfType(contract, HOST_OUTPUT_TYPES);
-    if (selectsOtherTargets || targetsAudience || !discoversHosts) {
-      return List.of();
-    }
-    List<String> textFields = contractContent.hostTextFieldKeys(contract);
-    return contractContent.mandatoryFieldGroups(inject).stream()
-        .filter(group -> group.size() == 1)
-        .map(group -> group.iterator().next())
-        .filter(textFields::contains)
-        .map(field -> contentText(inject, field))
-        .flatMap(value -> InjectContentUtils.splitTargets(value).stream())
-        .distinct()
-        .toList();
+    List<String> hostFieldValues =
+        contractContent.hostTextFieldKeys(contract).stream()
+            .map(field -> contentText(inject, field))
+            .flatMap(value -> InjectContentUtils.splitTargets(value).stream())
+            .distinct()
+            .toList();
+    return hostFieldValues.isEmpty()
+        ? InjectContentUtils.contentManualTargets(inject.getContent())
+        : hostFieldValues;
   }
 
   /** The text of an inject content field, or null when the content or the field is absent. */

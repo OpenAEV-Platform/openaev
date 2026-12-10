@@ -93,18 +93,5 @@ class InjectContentUtilsTest {
       assertThat(InjectContentUtils.contentSelectsAssets(content)).isFalse();
       assertThat(InjectContentUtils.contentSelectsAssets(null)).isFalse();
     }
-
-    @Test
-    @DisplayName("given_selector_should_returnIt_and_noSelector_should_returnEmpty")
-    void given_selector_should_returnIt_and_noSelector_should_returnEmpty() {
-      // Act + Assert
-      assertThat(InjectContentUtils.contentTargetSelector(content(MANUAL_TARGET_SELECTOR, null)))
-          .contains(MANUAL_TARGET_SELECTOR);
-      assertThat(
-              InjectContentUtils.contentTargetSelector(
-                  MAPPER.createObjectNode().putNull(TARGET_SELECTOR_CONTENT_KEY)))
-          .isEmpty();
-      assertThat(InjectContentUtils.contentTargetSelector(null)).isEmpty();
-    }
   }
 }
