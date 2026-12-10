@@ -249,7 +249,7 @@ class ScopeServiceTest {
         .thenReturn(List.of(allowlistRule(ScopeRuleValueType.IP_SUBNET, "192.168.10.0/26")));
 
     List<String> result =
-        scopeService.getValidManualTargetsFromScopeAndGlobalState(WORKFLOW_ID, STEP_ID).values();
+        scopeService.getValidManualTargetsFromScopeAndLocalState(WORKFLOW_ID, STEP_ID).values();
 
     assertThat(result).hasSize(62);
     assertThat(result).contains("192.168.10.1", "192.168.10.62");
@@ -263,7 +263,7 @@ class ScopeServiceTest {
         .thenReturn(List.of(allowlistRule(ScopeRuleValueType.IP_SUBNET, "67.205.128.0/18")));
 
     List<String> result =
-        scopeService.getValidManualTargetsFromScopeAndGlobalState(WORKFLOW_ID, STEP_ID).values();
+        scopeService.getValidManualTargetsFromScopeAndLocalState(WORKFLOW_ID, STEP_ID).values();
 
     assertThat(result).isEmpty();
   }
@@ -278,7 +278,7 @@ class ScopeServiceTest {
                 denylistRule(ScopeRuleValueType.IP, "192.168.10.2")));
 
     List<String> result =
-        scopeService.getValidManualTargetsFromScopeAndGlobalState(WORKFLOW_ID, STEP_ID).values();
+        scopeService.getValidManualTargetsFromScopeAndLocalState(WORKFLOW_ID, STEP_ID).values();
 
     assertThat(result).containsExactly("192.168.10.1");
   }
@@ -293,7 +293,7 @@ class ScopeServiceTest {
                 denylistRule(ScopeRuleValueType.IP_SUBNET, "192.168.10.4/30")));
 
     List<String> result =
-        scopeService.getValidManualTargetsFromScopeAndGlobalState(WORKFLOW_ID, STEP_ID).values();
+        scopeService.getValidManualTargetsFromScopeAndLocalState(WORKFLOW_ID, STEP_ID).values();
 
     assertThat(result).containsExactly("192.168.10.1", "192.168.10.2", "192.168.10.3");
   }
@@ -330,45 +330,22 @@ class ScopeServiceTest {
       Endpoint byHostname = endpoint("by-hostname", "api.filigran.io");
       when(workflowScopeRuleRepository.findAllByWorkflowId(WORKFLOW_ID))
           .thenReturn(List.of(allowlistRule(ScopeRuleValueType.DOMAIN, "filigran.io")));
-      when(workflowStateService.getGlobalInputValues(WORKFLOW_ID, IP_KEYS))
+      when(workflowStateService.getLocalInputValues(STEP_ID, WORKFLOW_ID, IP_KEYS))
           .thenReturn(Set.of("1.2.3.4", "5.6.7.8"));
-      when(workflowStateService.getGlobalInputValues(WORKFLOW_ID, NAME_KEYS))
+      when(workflowStateService.getLocalInputValues(STEP_ID, WORKFLOW_ID, NAME_KEYS))
           .thenReturn(Set.of("API.filigran.io"));
       when(endpointService.findEndpointsByIpOrHostname(eq(Tenant.DEFAULT_TENANT_UUID), any()))
           .thenReturn(List.of(byIp, byHostname));
 
       // Act
       ScopeService.ManualTargets targets =
-          scopeService.getValidManualTargetsFromScopeAndGlobalState(WORKFLOW_ID, STEP_ID);
+          scopeService.getValidManualTargetsFromScopeAndLocalState(WORKFLOW_ID, STEP_ID);
 
       // Assert
       assertThat(targets.endpoints()).containsExactly(byIp, byHostname);
       assertThat(targets.values()).containsExactlyInAnyOrder("filigran.io", "5.6.7.8");
       assertThat(lookedUpValues())
           .containsExactlyInAnyOrder("filigran.io", "1.2.3.4", "5.6.7.8", "api.filigran.io");
-    }
-
-    @Test
-    @DisplayName("given pool values the step produced, should neither target nor resolve them")
-    void given_valuesProducedByTheStep_should_notExpandTheStepOnThem() {
-      // Arrange
-      when(workflowScopeRuleRepository.findAllByWorkflowId(WORKFLOW_ID))
-          .thenReturn(List.of(allowlistRule(ScopeRuleValueType.DOMAIN, "filigran.io")));
-      when(workflowStateService.getProducedTargets(STEP_ID, WORKFLOW_ID))
-          .thenReturn(Set.of("1.2.3.4", "api.filigran.io"));
-      when(workflowStateService.getGlobalInputValues(WORKFLOW_ID, IP_KEYS))
-          .thenReturn(Set.of("1.2.3.4"));
-      when(workflowStateService.getGlobalInputValues(WORKFLOW_ID, NAME_KEYS))
-          .thenReturn(Set.of("api.filigran.io"));
-
-      // Act
-      ScopeService.ManualTargets targets =
-          scopeService.getValidManualTargetsFromScopeAndGlobalState(WORKFLOW_ID, STEP_ID);
-
-      // Assert
-      assertThat(targets.endpoints()).isEmpty();
-      assertThat(targets.values()).containsExactly("filigran.io");
-      assertThat(lookedUpValues()).containsExactly("filigran.io");
     }
 
     @Test
@@ -382,9 +359,9 @@ class ScopeServiceTest {
                   allowlistRule(ScopeRuleValueType.DOMAIN, "filigran.io"),
                   denylistRule(ScopeRuleValueType.DOMAIN, "internal.filigran.io"),
                   denylistRule(ScopeRuleValueType.IP, "9.9.9.9")));
-      when(workflowStateService.getGlobalInputValues(WORKFLOW_ID, IP_KEYS))
+      when(workflowStateService.getLocalInputValues(STEP_ID, WORKFLOW_ID, IP_KEYS))
           .thenReturn(Set.of("1.1.1.1", "2.2.2.2", "3.3.3.3"));
-      when(workflowStateService.getGlobalInputValues(WORKFLOW_ID, NAME_KEYS))
+      when(workflowStateService.getLocalInputValues(STEP_ID, WORKFLOW_ID, NAME_KEYS))
           .thenReturn(Set.of("vpn.filigran.io"));
       when(endpointService.findEndpointsByIpOrHostname(eq(Tenant.DEFAULT_TENANT_UUID), any()))
           .thenReturn(
@@ -396,7 +373,7 @@ class ScopeServiceTest {
 
       // Act
       ScopeService.ManualTargets targets =
-          scopeService.getValidManualTargetsFromScopeAndGlobalState(WORKFLOW_ID, STEP_ID);
+          scopeService.getValidManualTargetsFromScopeAndLocalState(WORKFLOW_ID, STEP_ID);
 
       // Assert
       assertThat(targets.endpoints()).isEmpty();
@@ -416,7 +393,7 @@ class ScopeServiceTest {
 
       // Act
       ScopeService.ManualTargets targets =
-          scopeService.getValidManualTargetsFromScopeAndGlobalState(WORKFLOW_ID, STEP_ID);
+          scopeService.getValidManualTargetsFromScopeAndLocalState(WORKFLOW_ID, STEP_ID);
 
       // Assert
       assertThat(targets.endpoints()).containsExactly(apex);
@@ -435,7 +412,7 @@ class ScopeServiceTest {
 
       // Act
       ScopeService.ManualTargets targets =
-          scopeService.getValidManualTargetsFromScopeAndGlobalState(WORKFLOW_ID, STEP_ID);
+          scopeService.getValidManualTargetsFromScopeAndLocalState(WORKFLOW_ID, STEP_ID);
 
       // Assert
       assertThat(targets.endpoints()).isEmpty();
@@ -452,7 +429,7 @@ class ScopeServiceTest {
 
       // Act
       ScopeService.ManualTargets targets =
-          scopeService.getValidManualTargetsFromScopeAndGlobalState(WORKFLOW_ID, STEP_ID);
+          scopeService.getValidManualTargetsFromScopeAndLocalState(WORKFLOW_ID, STEP_ID);
 
       // Assert
       assertThat(targets.endpoints()).isEmpty();

@@ -18,11 +18,13 @@ import io.openaev.database.model.Step;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.Workflow;
 import io.openaev.database.model.WorkflowScopeRule;
+import io.openaev.database.model.WorkflowStateEntries;
 import io.openaev.service.attackpath.AttackPathDeltaService;
 import io.openaev.service.attackpath.dto.AttackPathCounters;
 import io.openaev.service.attackpath.dto.AttackPathDTO;
 import io.openaev.service.marking_definition.MarkingDefinitionService;
 import io.openaev.utils.fixtures.EndpointFixture;
+import io.openaev.utils.fixtures.StepFixture;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
 import java.util.Map;
@@ -58,6 +60,7 @@ class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
 
   @Autowired private MarkingDefinitionService markingDefinitionService;
   @Autowired private AttackPathDeltaService deltaService;
+  @Autowired private WorkflowStateStore workflowStateStore;
 
   /** The three steps of GREEN, RED, GREEN: each consumes what the previous one discovered. */
   private record Hops(Step first, Step second, Step third) {}
@@ -216,7 +219,7 @@ class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
                   run,
                   ChainingMarkings.fromJson(discovery.getData()));
 
-              Step template = template("external");
+              Step template = listeningToTheDiscoveredIp(run, discovery);
               ConditionService.ExecutionBatch toTheIp =
                   injectExecutionStep
                       .expandTargetBatches(List.of(noInput()), run, template)
@@ -285,7 +288,7 @@ class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
                   ChainingMarkings.fromJson(discovery.getData()));
 
               // Act
-              Step template = template("external");
+              Step template = listeningToTheDiscoveredIp(run, discovery);
               List<ConditionService.ExecutionBatch> batches =
                   injectExecutionStep.expandTargetBatches(List.of(noInput()), run, template);
               String scannedId = scanned.getId();
@@ -299,6 +302,23 @@ class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
     // Assert
     assertThat(markings.scanned()).as("reached through the RED scan's IP").containsExactly(tlpRed);
     assertThat(markings.inScope()).as("in the scope on its own").containsExactly(tlpGreen);
+  }
+
+  /**
+   * A persisted step template whose local state holds the discovered IP, as the event of a step
+   * listening to IPv4 values feeds it, with the marking of the step that discovered it.
+   */
+  private Step listeningToTheDiscoveredIp(Workflow run, Step discovery) {
+    Step template = StepFixture.getDefaultStepTemplate();
+    template.setWorkflow(run);
+    stepComposer.forStep(template).persist();
+    WorkflowStateEntries delta = WorkflowStateEntries.empty();
+    delta.getInputByKey(PrimitiveType.IPv4.name()).getValues().add(DISCOVERED_IP);
+    workflowStateStore.append(
+        workflowStateStore.getOrCreateLocalStateId(template, run),
+        delta,
+        ChainingMarkings.fromJson(discovery.getData()));
+    return template;
   }
 
   private static ConditionService.ExecutionBatch batchOn(

@@ -335,7 +335,7 @@ public class ScopeService {
   }
 
   /**
-   * Returns the manual targets of a step from the allowlist scope rules and the global pool.
+   * Returns the manual targets of a step from the allowlist scope rules and its local state.
    *
    * <p>IP_SUBNET rules are expanded to individual host IPs. For IPv4, network and broadcast
    * addresses are excluded when applicable (e.g. /26 -> .1.. .62). To keep execution bounded, IPv4
@@ -345,22 +345,23 @@ public class ScopeService {
    * <p>Denylist filtering is then applied on resulting targets: denied IPs and denied subnets
    * remove matching expanded hosts, and denied domains remove matching domain targets.
    *
-   * <p>In addition to the scope rules, this method includes every IPv4 and IPv6 value discovered in
-   * the workflow global pool (workflow states) of the current simulation, except the values the
-   * step itself produced: a step never expands on its own outputs. These global-pool IPs are
-   * filtered against the scope denylist only (a denied IP or an IP inside a denied subnet is
-   * excluded); the scope allowlist does not restrict them. Results are deduplicated while
-   * preserving insertion order (scope targets first, then global-state IPs).
+   * <p>In addition to the scope rules, this method includes every IPv4 and IPv6 value of the step's
+   * local state: the values the events it listens to, or the step it waits for ({@code DEPEND_ON}),
+   * delivered during the run; never its own outputs (see {@link
+   * WorkflowStateService#syncStepOutput}). These IPs are filtered against the scope denylist only
+   * (a denied IP or an IP inside a denied subnet is excluded); the scope allowlist does not
+   * restrict them. Results are deduplicated while preserving insertion order (scope targets first,
+   * then local-state IPs).
    *
-   * <p>A value, or a domain or host name of the pool, that matches an endpoint of the workflow
-   * tenant by IP or hostname stands for that endpoint when the hostname is a DOMAIN allowlist rule
-   * or one of its subdomains and no denylist rule excludes the endpoint: the step then targets the
-   * endpoint, not the raw value.
+   * <p>A value, or a domain or host name of the local state, that matches an endpoint of the
+   * workflow tenant by IP or hostname stands for that endpoint when the hostname is a DOMAIN
+   * allowlist rule or one of its subdomains and no denylist rule excludes the endpoint: the step
+   * then targets the endpoint, not the raw value.
    *
    * @param workflowId the workflow run
    * @param stepTemplateId the step template being expanded
    */
-  public ManualTargets getValidManualTargetsFromScopeAndGlobalState(
+  public ManualTargets getValidManualTargetsFromScopeAndLocalState(
       String workflowId, String stepTemplateId) {
     List<WorkflowScopeRule> allRules = workflowScopeRuleRepository.findAllByWorkflowId(workflowId);
 
@@ -416,19 +417,15 @@ public class ScopeService {
       }
     }
 
-    // 2. Add non-denied global state IPs (appended after rule targets)
-    Set<String> producedByStep =
-        workflowStateService.getProducedTargets(stepTemplateId, workflowId);
-    getPoolValues(workflowId, PrimitiveType.IPv4, PrimitiveType.IPv6).stream()
-        .filter(ip -> !producedByStep.contains(ip))
+    // 2. Add non-denied local state IPs (appended after rule targets)
+    getLocalValues(workflowId, stepTemplateId, PrimitiveType.IPv4, PrimitiveType.IPv6).stream()
         .filter(ip -> !PrimitiveValueValidator.isIpDeniedByScope(ip, context))
         .forEach(validTargets::add);
 
     // 3. Values matching an in-scope endpoint target that endpoint
     Set<String> candidates = new LinkedHashSet<>(validTargets);
-    getPoolValues(workflowId, PrimitiveType.Domain, PrimitiveType.Host).stream()
-        .filter(name -> !producedByStep.contains(name))
-        .forEach(candidates::add);
+    candidates.addAll(
+        getLocalValues(workflowId, stepTemplateId, PrimitiveType.Domain, PrimitiveType.Host));
     List<Endpoint> endpoints = getInScopeEndpoints(allRules, candidates);
     List<String> values =
         validTargets.stream()
@@ -437,9 +434,10 @@ public class ScopeService {
     return new ManualTargets(endpoints, values);
   }
 
-  private Set<String> getPoolValues(String workflowId, PrimitiveType... types) {
-    return workflowStateService.getGlobalInputValues(
-        workflowId, Arrays.stream(types).map(PrimitiveType::name).toList());
+  private Set<String> getLocalValues(
+      String workflowId, String stepTemplateId, PrimitiveType... types) {
+    return workflowStateService.getLocalInputValues(
+        stepTemplateId, workflowId, Arrays.stream(types).map(PrimitiveType::name).toList());
   }
 
   /**

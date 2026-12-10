@@ -676,10 +676,7 @@ public class InjectExecutionStep implements ActionStep {
       return;
     }
     workflowStateService.lowerMarkingOfState(
-        outputData,
-        buildTypeMappingsFromInject(injectService.inject(injectId)),
-        step.getWorkflow(),
-        markingIds);
+        outputData, buildTypeMappingsFromInject(injectService.inject(injectId)), step, markingIds);
   }
 
   /** Extracts structured "parsed" output entries into normalized arrays by key. */
@@ -1007,7 +1004,7 @@ public class InjectExecutionStep implements ActionStep {
    * <p>Each original batch is duplicated once per in-scope asset and, for external injectors, once
    * per in-scope manual target (raw IP or domain, including IPv4/IPv6 produced by upstream
    * actions). A manual value that matches an in-scope endpoint targets that endpoint as an asset
-   * (see {@link ScopeService#getValidManualTargetsFromScopeAndGlobalState}). The target is embedded
+   * (see {@link ScopeService#getValidManualTargetsFromScopeAndLocalState}). The target is embedded
    * in the batch {@code inputString} under {@code "_target"} so that {@link #ready} can bake it
    * into the step data for {@link #run} to consume.
    *
@@ -1045,7 +1042,7 @@ public class InjectExecutionStep implements ActionStep {
     boolean externalInjector = !stepTargetingService.hasPayload(stepTemplate);
     ScopeService.ManualTargets manualTargets =
         externalInjector
-            ? scopeService.getValidManualTargetsFromScopeAndGlobalState(
+            ? scopeService.getValidManualTargetsFromScopeAndLocalState(
                 workflowId, stepTemplate.getId())
             : ScopeService.ManualTargets.NONE;
 

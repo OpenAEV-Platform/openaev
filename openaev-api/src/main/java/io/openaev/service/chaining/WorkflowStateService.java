@@ -17,13 +17,6 @@ import org.springframework.stereotype.Service;
 @Service
 public class WorkflowStateService {
 
-  /** Pool types whose values can become execution targets of a step (see {@link ScopeService}). */
-  static final List<PrimitiveType> TARGET_VALUE_TYPES =
-      List.of(PrimitiveType.IPv4, PrimitiveType.IPv6, PrimitiveType.Domain, PrimitiveType.Host);
-
-  /** Local-state key of the target values a step template produced; never a mapper source key. */
-  static final String PRODUCED_TARGETS_KEY = "_produced_targets";
-
   private final ConditionUtils conditionUtils;
   private final PrimitiveValidationContextBuilder primitiveValidationContextBuilder;
   private final WorkflowStateStore workflowStateStore;
@@ -61,27 +54,33 @@ public class WorkflowStateService {
       Map<String, ChainingMappedType> typeMappings,
       Workflow workflowRun,
       List<String> markingIds) {
-    sync(dataToSync, typeMappings, workflowRun, markingIds, false);
+    sync(dataToSync, typeMappings, workflowRun, markingIds, false, null);
   }
 
   /**
-   * Gives the values of an output already synced the less restrictive marking {@code markingIds} of
-   * their producing step, in the global state and in the local states that already hold them.
-   * Nothing is inserted and no local state is created: the templates added or changed since the
-   * output was synced do not get it, so a lowering never makes a step run.
+   * Gives the values of an output of {@code stepRun} already synced the less restrictive marking
+   * {@code markingIds} of the step, in the global state and in the local states that already hold
+   * them. Nothing is inserted and no local state is created: the templates added or changed since
+   * the output was synced do not get it, so a lowering never makes a step run.
    */
   public void lowerMarkingOfState(
       JsonElement dataToSync,
       Map<String, ChainingMappedType> typeMappings,
-      Workflow workflowRun,
+      Step stepRun,
       List<String> markingIds) {
-    sync(dataToSync, typeMappings, workflowRun, Objects.requireNonNull(markingIds), true);
+    sync(
+        dataToSync,
+        typeMappings,
+        stepRun.getWorkflow(),
+        Objects.requireNonNull(markingIds),
+        true,
+        stepRun.getStepTemplate());
   }
 
   /**
-   * Syncs the output of a step run like {@link #syncState(JsonElement, Map, Workflow, List)}, then
-   * records in the local state of its template the target values the run produced, read back by
-   * {@link #getProducedTargets}: a step never expands on its own outputs.
+   * Syncs the output of a step run like {@link #syncState(JsonElement, Map, Workflow, List)}. The
+   * local states are fed as the events of the run's template set them: the template itself never
+   * gets its own outputs, and the steps that wait for it ({@code DEPEND_ON}) get all of them.
    *
    * @param markingIds the marking of the step run, as for {@link #syncState(JsonElement, Map,
    *     Workflow, List)}
@@ -91,31 +90,24 @@ public class WorkflowStateService {
       Map<String, ChainingMappedType> typeMappings,
       Step stepRun,
       List<String> markingIds) {
-    IngestionResult ingestion =
-        sync(dataToSync, typeMappings, stepRun.getWorkflow(), markingIds, false);
-    if (stepRun.getStepTemplate() == null) {
-      return;
-    }
-    WorkflowStateEntries localDelta = WorkflowStateEntries.empty();
-    Collection<String> produced = localDelta.getInputByKey(PRODUCED_TARGETS_KEY).getValues();
-    TARGET_VALUE_TYPES.forEach(
-        type -> produced.addAll(ingestion.parsedByType().getOrDefault(type.name(), List.of())));
-    if (!produced.isEmpty()) {
-      workflowStateStore.append(
-          workflowStateStore.getOrCreateLocalStateId(
-              stepRun.getStepTemplate(), stepRun.getWorkflow()),
-          localDelta);
-    }
+    sync(
+        dataToSync,
+        typeMappings,
+        stepRun.getWorkflow(),
+        markingIds,
+        false,
+        stepRun.getStepTemplate());
   }
 
-  private IngestionResult sync(
+  private void sync(
       JsonElement dataToSync,
       Map<String, ChainingMappedType> typeMappings,
       Workflow workflowRun,
       List<String> markingIds,
-      boolean lowerOnly) {
+      boolean lowerOnly,
+      Step producer) {
     if (!dataToSync.isJsonObject()) {
-      return new IngestionResult(Map.of(), List.of());
+      return;
     }
     Map<String, ChainingMappedType> safeTypeMappings =
         typeMappings != null ? typeMappings : Collections.emptyMap();
@@ -124,7 +116,7 @@ public class WorkflowStateService {
     IngestionResult ingestion =
         saveToEntries(globalDelta, dataToSync.getAsJsonObject(), safeTypeMappings, workflowRun);
     if (ingestion.isEmpty()) {
-      return ingestion;
+      return;
     }
 
     if (lowerOnly) {
@@ -134,8 +126,7 @@ public class WorkflowStateService {
     } else {
       append(workflowStateStore.getOrCreateGlobalStateId(workflowRun), globalDelta, markingIds);
     }
-    propagateToLocalStates(ingestion, workflowRun, markingIds, lowerOnly);
-    return ingestion;
+    propagateToLocalStates(ingestion, workflowRun, markingIds, lowerOnly, producer);
   }
 
   /** Appends a delta; an untracked one takes the plain append, as before markings existed. */
@@ -157,13 +148,21 @@ public class WorkflowStateService {
    * field of a tuple matches the step's event conditions, the full tuple is saved into the local
    * state so that downstream execution can use it as a correlated input set.
    *
+   * <p>With a {@code producer}, the step templates that wait for it ({@code DEPEND_ON}) get all its
+   * typed values and tuples, and the producer gets none: a step never runs on its own outputs.
+   *
    * @param ingestion the output of the ingestion phase for this sync call
    * @param workflowRun the running workflow execution
    * @param markingIds the marking of the producing step, stamped on every local delta
    * @param lowerOnly only lower the marking of the values the local states already hold
+   * @param producer the step template whose run produced the output, {@code null} when unknown
    */
   private void propagateToLocalStates(
-      IngestionResult ingestion, Workflow workflowRun, List<String> markingIds, boolean lowerOnly) {
+      IngestionResult ingestion,
+      Workflow workflowRun,
+      List<String> markingIds,
+      boolean lowerOnly,
+      Step producer) {
 
     if (ingestion.isEmpty() || workflowRun.getWorkflowTemplate() == null) {
       return;
@@ -176,27 +175,62 @@ public class WorkflowStateService {
     if (outputKeyTypes.isEmpty()) {
       return;
     }
+    String workflowTemplateId = workflowRun.getWorkflowTemplate().getId();
 
-    // Find steps that have event conditions matching the produced key types
-    Map<Step, List<Condition>> stepToConditions =
-        findStepsWithMatchingConditions(workflowRun.getWorkflowTemplate().getId(), outputKeyTypes);
-    if (stepToConditions.isEmpty()) {
-      return;
-    }
-
+    // Steps that have event conditions matching the produced key types
+    Map<String, List<Condition>> conditionsByStepId = new HashMap<>();
     // Deterministic order: concurrent syncs touching the same local states must lock them in the
     // same order, or they could deadlock when running inside a single transaction.
-    stepToConditions.entrySet().stream()
-        .sorted(Map.Entry.comparingByKey(Comparator.comparing(Step::getId)))
+    Map<String, Step> stepsById = new TreeMap<>();
+    findStepsWithMatchingConditions(workflowTemplateId, outputKeyTypes)
         .forEach(
-            stepEntry ->
-                propagateValuesToStep(
-                    stepEntry.getKey(),
-                    stepEntry.getValue(),
-                    ingestion,
-                    workflowRun,
-                    markingIds,
-                    lowerOnly));
+            (step, conditions) -> {
+              conditionsByStepId.put(step.getId(), conditions);
+              stepsById.put(step.getId(), step);
+            });
+    Set<String> dependentIds = new HashSet<>();
+    if (producer != null) {
+      conditionRepository
+          .findStepsByConditionTypeAndValue(
+              workflowTemplateId, ConditionType.DEPEND_ON, producer.getId())
+          .forEach(
+              step -> {
+                dependentIds.add(step.getId());
+                stepsById.put(step.getId(), step);
+              });
+      stepsById.remove(producer.getId());
+    }
+    Map<String, List<String>> typedValues = typedValues(ingestion.parsedByType(), outputKeyTypes);
+
+    for (Step step : stepsById.values()) {
+      if (dependentIds.contains(step.getId())) {
+        appendToLocalState(
+            step, typedValues, ingestion.newCorrelated(), workflowRun, markingIds, lowerOnly);
+      } else {
+        List<Condition> rootConditions = conditionsByStepId.get(step.getId());
+        appendToLocalState(
+            step,
+            filterValuesMatchingConditions(rootConditions, ingestion.parsedByType()),
+            filterCorrelatedMatchingConditions(rootConditions, ingestion.newCorrelated()),
+            workflowRun,
+            markingIds,
+            lowerOnly);
+      }
+    }
+  }
+
+  /** The values of the output keyed by a {@link PrimitiveType} name. */
+  private static Map<String, List<String>> typedValues(
+      Map<String, List<String>> parsedByType, Set<PrimitiveType> outputKeyTypes) {
+    Map<String, List<String>> typed = new HashMap<>();
+    outputKeyTypes.forEach(
+        type -> {
+          List<String> values = parsedByType.get(type.name());
+          if (values != null && !values.isEmpty()) {
+            typed.put(type.name(), values);
+          }
+        });
+    return typed;
   }
 
   /**
@@ -265,32 +299,18 @@ public class WorkflowStateService {
   }
 
   /**
-   * Propagates matching output values to the local state of a single step template, filtering only
-   * values that satisfy the step's filter conditions.
+   * Appends values and correlated tuples to the local state of a step template; nothing when both
+   * are empty.
    *
-   * <p>Beyond primitive values, any newly produced correlated tuples whose fields satisfy the
-   * step's event conditions are also propagated as full tuples into the local correlated pool,
-   * enabling downstream correlated-first input resolution.
-   *
-   * @param stepTemplate the target step template
-   * @param rootConditions the filter conditions linked to this step
-   * @param ingestion the ingestion result carrying primitive values and new correlated tuples
-   * @param workflowRun the running workflow execution
-   * @param markingIds the marking of the producing step, stamped on the local delta
    * @param lowerOnly only lower the marking of the values the local state already holds
    */
-  private void propagateValuesToStep(
+  private void appendToLocalState(
       Step stepTemplate,
-      List<Condition> rootConditions,
-      IngestionResult ingestion,
+      Map<String, List<String>> valuesToPropagate,
+      List<WorkflowStateEntries.Correlated> correlatedToPropagate,
       Workflow workflowRun,
       List<String> markingIds,
       boolean lowerOnly) {
-
-    Map<String, List<String>> valuesToPropagate =
-        filterValuesMatchingConditions(rootConditions, ingestion.parsedByType());
-    List<WorkflowStateEntries.Correlated> correlatedToPropagate =
-        filterCorrelatedMatchingConditions(rootConditions, ingestion.newCorrelated());
 
     if (valuesToPropagate.isEmpty() && correlatedToPropagate.isEmpty()) {
       return;
@@ -694,11 +714,12 @@ public class WorkflowStateService {
         .orElseGet(Set::of);
   }
 
-  /** Target values the runs of a step template produced in a run (see {@link #syncStepOutput}). */
-  public Set<String> getProducedTargets(String stepTemplateId, String workflowRunId) {
+  /** Input values of the local state of a step template in a run for the given keys. */
+  public Set<String> getLocalInputValues(
+      String stepTemplateId, String workflowRunId, Collection<String> keys) {
     return workflowStateStore
         .findLocalStateId(stepTemplateId, workflowRunId)
-        .map(stateId -> workflowStateStore.loadInputValues(stateId, Set.of(PRODUCED_TARGETS_KEY)))
+        .map(stateId -> workflowStateStore.loadInputValues(stateId, keys))
         .orElseGet(Set::of);
   }
 

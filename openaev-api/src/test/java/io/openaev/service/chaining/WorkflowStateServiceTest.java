@@ -3,7 +3,6 @@ package io.openaev.service.chaining;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import io.openaev.database.model.*;
@@ -425,117 +424,120 @@ class WorkflowStateServiceTest {
   // syncState — correlated tuple propagation to local step states
   // ========================================================================
   @Nested
-  @DisplayName("syncStepOutput - target values a step produced")
-  class ProducedTargetsTests {
+  @DisplayName("syncStepOutput - local states fed by the output of a step run")
+  class ProducerPropagationTests {
 
-    private final Step stepTemplate = Step.builder().id("step-template").build();
-    private final Workflow workflowRun = Workflow.builder().id("workflow-run").build();
+    private final Workflow workflowTemplate = Workflow.builder().id("wf-template").build();
+    private final Workflow workflowRun =
+        Workflow.builder().id("wf-run").workflowTemplate(workflowTemplate).build();
+    private final Step producer = Step.builder().id("producer").build();
+    private final Step eventStep = Step.builder().id("event-step").build();
+    private final Step dependent = Step.builder().id("dependent").build();
 
-    private Step stepRun(Step template) {
-      return Step.builder().id("step-run").workflow(workflowRun).stepTemplate(template).build();
+    private Step stepRun() {
+      return Step.builder().id("step-run").workflow(workflowRun).stepTemplate(producer).build();
     }
 
-    private JsonObject output(String key, String value) {
-      JsonObject output = new JsonObject();
-      JsonArray values = new JsonArray();
-      values.add(value);
-      output.add(key, values);
-      return output;
+    private JsonObject output() {
+      return JsonParser.parseString(
+              """
+              {"hosts": ["10.0.0.1"], "cves": ["CVE-2024-0001"]}
+              """)
+          .getAsJsonObject();
     }
 
-    @Test
-    @DisplayName("records the IPs a run produced in the local state of its template")
-    void given_runProducingAnIp_should_recordItAsProducedByItsTemplate() {
-      // Arrange
-      WorkflowStateEntries globalState = captureGlobalAppends(workflowRun);
-      WorkflowStateEntries localState = captureLocalAppends(stepTemplate, workflowRun);
-      when(primitiveValidationContextBuilder.build(anyMap(), eq(workflowRun)))
-          .thenReturn(emptyValidationContext());
+    private final Map<String, ChainingMappedType> mappings =
+        Map.of(
+            "hosts", ChainingMappedType.primitive(PrimitiveType.IPv4),
+            "cves", ChainingMappedType.primitive(PrimitiveType.CVE));
 
-      // Act
-      workflowStateService.syncStepOutput(
-          output("hosts", "10.0.0.1"),
-          Map.of("hosts", ChainingMappedType.primitive(PrimitiveType.IPv4)),
-          stepRun(stepTemplate),
-          null);
-
-      // Assert
-      assertEquals(Set.of("10.0.0.1"), globalState.getInputByKey("IPv4").getValues());
-      assertEquals(
-          Set.of("10.0.0.1"),
-          localState.getInputByKey(WorkflowStateService.PRODUCED_TARGETS_KEY).getValues());
+    /** Links an event on the IPv4 key type to each of {@code steps}. */
+    private void givenEventOnIpv4(Step... steps) {
+      Condition leafCondition =
+          Condition.builder()
+              .keyTypes(List.of(PrimitiveType.IPv4))
+              .value("10.0.0.1")
+              .type(ConditionType.EQ)
+              .build();
+      List<ConditionStep> conditionSteps = new ArrayList<>();
+      for (Step step : steps) {
+        ConditionStep conditionStep = new ConditionStep();
+        conditionStep.setStep(step);
+        conditionSteps.add(conditionStep);
+      }
+      Condition rootCondition =
+          Condition.builder()
+              .conditionChildren(List.of(leafCondition))
+              .conditionSteps(conditionSteps)
+              .build();
+      when(conditionRepository.findFilterConditionsByWorkflowId(eq("wf-template"), anySet()))
+          .thenReturn(List.of(rootCondition));
     }
 
-    @Test
-    @DisplayName("records nothing when the run produced no target value")
-    void given_runProducingNoTargetValue_should_recordNothing() {
-      // Arrange
-      captureGlobalAppends(workflowRun);
-      when(primitiveValidationContextBuilder.build(anyMap(), eq(workflowRun)))
-          .thenReturn(emptyValidationContext());
-
-      // Act
-      workflowStateService.syncStepOutput(
-          output("cves", "CVE-2024-0001"),
-          Map.of("cves", ChainingMappedType.primitive(PrimitiveType.CVE)),
-          stepRun(stepTemplate),
-          null);
-
-      // Assert
-      verify(workflowStateStore, never()).getOrCreateLocalStateId(any(), any());
+    private void givenDependents(Step... steps) {
+      when(conditionRepository.findStepsByConditionTypeAndValue(
+              "wf-template", ConditionType.DEPEND_ON, "producer"))
+          .thenReturn(List.of(steps));
     }
 
     @Test
-    @DisplayName("records nothing for an output that is not an object")
-    void given_outputNotAnObject_should_recordNothing() {
-      // Act
-      workflowStateService.syncStepOutput(
-          new JsonArray(),
-          Map.of("hosts", ChainingMappedType.primitive(PrimitiveType.IPv4)),
-          stepRun(stepTemplate),
-          null);
-
-      // Assert
-      verifyNoInteractions(workflowStateStore);
-    }
-
-    @Test
-    @DisplayName("records nothing for a run with no template")
-    void given_runWithoutTemplate_should_recordNothing() {
+    @DisplayName("an event step gets the matching value, the producer never gets its own output")
+    void given_producerAndEventStepMatching_should_feedOnlyTheEventStep() {
       // Arrange
       captureGlobalAppends(workflowRun);
+      WorkflowStateEntries eventLocal = captureLocalAppends(eventStep, workflowRun);
       when(primitiveValidationContextBuilder.build(anyMap(), eq(workflowRun)))
           .thenReturn(emptyValidationContext());
+      givenEventOnIpv4(producer, eventStep);
+      givenDependents();
+      when(conditionUtils.matchesAnyLeafCondition(eq("10.0.0.1"), any(), any())).thenReturn(true);
 
       // Act
-      workflowStateService.syncStepOutput(
-          output("hosts", "10.0.0.1"),
-          Map.of("hosts", ChainingMappedType.primitive(PrimitiveType.IPv4)),
-          stepRun(null),
-          null);
+      workflowStateService.syncStepOutput(output(), mappings, stepRun(), null);
 
       // Assert
-      verify(workflowStateStore, never()).getOrCreateLocalStateId(any(), any());
+      assertEquals(Set.of("10.0.0.1"), eventLocal.getInputByKey("IPv4").getValues());
+      verify(workflowStateStore, never()).getOrCreateLocalStateId(eq(producer), any());
     }
 
     @Test
-    @DisplayName("reads the produced values back, or none when the template has no local state")
-    void given_localState_should_readTheProducedTargets() {
+    @DisplayName("a step waiting for the producer gets all its typed values, without an event")
+    void given_dependentStep_should_getAllTypedValues() {
       // Arrange
-      when(workflowStateStore.findLocalStateId("step-template", "workflow-run"))
+      captureGlobalAppends(workflowRun);
+      WorkflowStateEntries dependentLocal = captureLocalAppends(dependent, workflowRun);
+      when(primitiveValidationContextBuilder.build(anyMap(), eq(workflowRun)))
+          .thenReturn(emptyValidationContext());
+      when(conditionRepository.findFilterConditionsByWorkflowId(eq("wf-template"), anySet()))
+          .thenReturn(List.of());
+      givenDependents(dependent);
+
+      // Act
+      workflowStateService.syncStepOutput(output(), mappings, stepRun(), null);
+
+      // Assert
+      assertEquals(Set.of("10.0.0.1"), dependentLocal.getInputByKey("IPv4").getValues());
+      assertEquals(Set.of("CVE-2024-0001"), dependentLocal.getInputByKey("CVE").getValues());
+    }
+
+    @Test
+    @DisplayName("reads the local values of the given keys, or none without a local state")
+    void given_localState_should_readItsInputValues() {
+      // Arrange
+      when(workflowStateStore.findLocalStateId("event-step", "wf-run"))
           .thenReturn(Optional.of("local"));
-      when(workflowStateStore.loadInputValues(
-              "local", Set.of(WorkflowStateService.PRODUCED_TARGETS_KEY)))
+      when(workflowStateStore.loadInputValues("local", List.of("IPv4")))
           .thenReturn(Set.of("10.0.0.1"));
-      when(workflowStateStore.findLocalStateId("other-template", "workflow-run"))
+      when(workflowStateStore.findLocalStateId("other-step", "wf-run"))
           .thenReturn(Optional.empty());
 
       // Act & Assert
       assertEquals(
           Set.of("10.0.0.1"),
-          workflowStateService.getProducedTargets("step-template", "workflow-run"));
+          workflowStateService.getLocalInputValues("event-step", "wf-run", List.of("IPv4")));
       assertEquals(
-          Set.of(), workflowStateService.getProducedTargets("other-template", "workflow-run"));
+          Set.of(),
+          workflowStateService.getLocalInputValues("other-step", "wf-run", List.of("IPv4")));
     }
   }
 
@@ -653,7 +655,10 @@ class WorkflowStateServiceTest {
 
       // Act
       workflowStateService.lowerMarkingOfState(
-          portScanOutput(), portScanMappings, workflowRun, List.of("green"));
+          portScanOutput(),
+          portScanMappings,
+          Step.builder().id("step-run").workflow(workflowRun).build(),
+          List.of("green"));
 
       // Assert
       verify(workflowStateStore, times(1)).lowerMarking(any(), any(), any());
