@@ -125,6 +125,7 @@ io.openaev.xtmone.XtmOneConnectivityService  # delegates-to-XtmOneService#autoRe
 
 # --- Network plumbing: DNS lookup hand-off, no entity ---------------------------------------------
 io.openaev.security.ssrf.TimeoutHostResolver  # touches-no-tenant-table: the daemon lookup threads of its bounded pool only run InetAddress.getAllByName (DNS resolution) for the report render egress guard and hand the addresses back to the caller, no entity, repository or tenant context is involved
+io.openaev.notification.engine.NotificationDispatchService  # touches-no-tenant-table: the daemon thread of its single-thread scheduler only calls cancel() on a webhook call that reached its deadline; no entity, repository or tenant context is involved, and the dispatch work itself runs on the caller thread
 
 # --- Inline executor hand-offs (no executor field): filesystem or transport plumbing, no entity ----
 io.openaev.config.MvcConfig  # touches-no-tenant-table: @Bean factory building the Spring MVC async-request executor (Executors.newFixedThreadPool(20)); the config bean itself does no DB access, and the async controller work that runs on the pool carries its own request-thread scope
