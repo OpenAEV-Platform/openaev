@@ -1,7 +1,6 @@
 package io.openaev.config;
 
 import static io.openaev.config.MarkedTable.linkedTo;
-import static io.openaev.config.MarkedTable.throughLinkRows;
 
 import java.util.List;
 import java.util.stream.Stream;
@@ -50,11 +49,12 @@ public final class MarkingDerivedTables {
    */
   public static final List<MarkedTable> FROM_ASSETS =
       List.of(
-          // A link between a finding and an asset is visible when the asset is, for the same
-          // reasons as LINKS_TO_ASSETS.
-          linkedTo("findings_assets", "asset_id", "assets", "asset_id"),
-          // A finding is visible when it has no asset, or at least one visible asset.
-          throughLinkRows("findings", "finding_id", "findings_assets", "finding_id"),
+          // A location is visible when its asset is; a user or unknown location has no asset.
+          linkedTo("finding_locations", "finding_location_asset_id", "assets", "asset_id"),
+          // A finding is visible when its location is, and an occurrence when its finding is.
+          linkedTo("findings", "finding_location_id", "finding_locations", "finding_location_id"),
+          linkedTo(
+              "finding_occurrences", "finding_occurrence_finding_id", "findings", "finding_id"),
           // Asset and agent expectations both carry the asset; team, player and asset group
           // expectations have no asset_id, so they stay visible.
           linkedTo("injects_expectations", "asset_id", "assets", "asset_id"),

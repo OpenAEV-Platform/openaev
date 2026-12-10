@@ -1,7 +1,4 @@
-import { Tooltip, TooltipContent, TooltipTrigger } from '@filigran/design-system';
-import { Box } from '@mui/material';
-import { useTheme } from '@mui/material/styles';
-import { type FunctionComponent, type MouseEvent, type ReactNode } from 'react';
+import { type FunctionComponent } from 'react';
 
 import { type CounterpartKindPath } from '../../actions/xtm/counterpart-actions';
 import octiMask from '../../static/images/xtm/xtm-mark-opencti.svg';
@@ -14,6 +11,7 @@ import { withSourceLink } from './sourcedCounterpart';
 import useCounterpart, { OPENCTI_PRODUCT } from './useCounterpart';
 import CounterpartEmblem, { EMBLEM_FOUND, EMBLEM_GLYPH_SIZE, EMBLEM_MUTED, MaskedEmblem } from './XtmEmblem';
 import { PivotPreview, PivotTeaser } from './XtmPivotPreview';
+import CounterpartRowMark from './XtmRowMark';
 
 // One visual language for every cross-platform pivot of OpenAEV (contract v3, Sam, 22 Nov 2026,
 // the same in OpenCTI and OpenCRQ): an icon-only emblem per counterpart product in every hero and
@@ -108,74 +106,28 @@ const OpenCtiPivotLookup: FunctionComponent<PivotProps> = ({ kind, objectKey, so
   return <OpenCtiPivotView answer={withSourceLink(answer, sourceUrl)} />;
 };
 
-// Width of the mark slot a row keeps when its siblings may carry a mark, so the controls after it
-// stay in one column whether this row matches or not.
-export const ROW_MARK_SLOT_WIDTH = 24;
-
 interface RowMarkProps extends PivotProps {
   label?: string;
   reserveSlot?: boolean;
 }
 
 /**
- * List-row mark (contract v3, rule 6): the 16 px product mark linking to the counterpart, only when
- * it is found; nothing on the row otherwise. The label names
- * the action ("Investigate in OpenCTI" on a collected alert), "Open in OpenCTI" by default.
- * With reserveSlot, a row keeps a slot of the mark's width while the answer loads or OpenCTI is
- * unavailable; a row without a counterpart, or of a tenant not connected, keeps nothing (Sam,
- * 22 Nov 2026: connected and not found shows nothing).
+ * List-row mark (contract v3, rule 6): the OpenCTI mark through the shared CounterpartRowMark. The
+ * label names the action ("Investigate in OpenCTI" on a collected alert), "Open in OpenCTI" by default.
  */
 const OpenCtiRowMarkLookup: FunctionComponent<RowMarkProps> = ({ kind, objectKey, sourceUrl, label = 'Open in OpenCTI', reserveSlot = false }) => {
   const { t } = useFormatter();
-  const theme = useTheme();
   const answer = withSourceLink(useCounterpart(kind, objectKey, OPENCTI_PRODUCT), sourceUrl);
-  const slot = (content: ReactNode) => (
-    <Box
-      component="span"
-      data-testid="xtm-row-mark-slot"
-      sx={{
-        display: 'inline-flex',
-        justifyContent: 'center',
-        alignItems: 'center',
-        width: ROW_MARK_SLOT_WIDTH,
-        flexShrink: 0,
-      }}
-    >
-      {content}
-    </Box>
+  return (
+    <CounterpartRowMark
+      answer={answer}
+      label={t(label)}
+      mark={<ProductMark size={16} />}
+      preview={<OpenCtiMatchPreview answer={answer} />}
+      testId="xtm-row-mark"
+      reserveSlot={reserveSlot}
+    />
   );
-  if (answer.state !== 'match') {
-    // Connected and not found, or not connected: nothing, not even an empty slot.
-    return reserveSlot && (answer.state === 'loading' || answer.state === 'unavailable') ? slot(null) : null;
-  }
-  const mark = (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Box
-          component="a"
-          href={answer.counterpart?.counterpart_url}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={t(label)}
-          onClick={(e: MouseEvent) => e.stopPropagation()}
-          data-testid="xtm-row-mark"
-          sx={{
-            'display': 'inline-flex',
-            'borderRadius': '2px',
-            // The OpenAEV global :focus reset removes the outline: a keyboard user still sees the mark.
-            '&:focus-visible': {
-              outline: `2px solid ${theme.palette.primary.main}`,
-              outlineOffset: '2px',
-            },
-          }}
-        >
-          <ProductMark size={16} />
-        </Box>
-      </TooltipTrigger>
-      <TooltipContent><OpenCtiMatchPreview answer={answer} /></TooltipContent>
-    </Tooltip>
-  );
-  return reserveSlot ? slot(mark) : mark;
 };
 
 // The pivots are not behind a feature flag (Sam, 23 Nov 2026).

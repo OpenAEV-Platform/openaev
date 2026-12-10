@@ -20,6 +20,7 @@ import io.openaev.context.TxCtx;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.*;
 import io.openaev.database.raw.RawNewsFeedRecipient;
+import io.openaev.database.raw.RawUserIdentity;
 import io.openaev.database.repository.*;
 import io.openaev.database.specification.GroupSpecification;
 import io.openaev.rest.exception.BadRequestException;
@@ -45,6 +46,7 @@ import java.util.*;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.collections4.ListUtils;
 import org.apache.commons.collections4.map.PassiveExpiringMap;
 import org.hibernate.Hibernate;
 import org.hibernate.Session;
@@ -86,6 +88,12 @@ import org.springframework.web.util.HtmlUtils;
 @RequiredArgsConstructor
 @Slf4j
 public class UserService {
+
+  /**
+   * A query that takes a list of user ids takes at most this many: one bind parameter per id, and
+   * the PostgreSQL driver accepts at most 65,535 parameters per statement.
+   */
+  public static final int USER_IDS_PER_QUERY = 10_000;
 
   private record EmailChangeRequest(String confirmationCode, String newEmail) {}
 
@@ -144,6 +152,27 @@ public class UserService {
    */
   public List<RawNewsFeedRecipient> newsFeedRecipients(Collection<String> tenantIds) {
     return userRepository.rawNewsFeedRecipients(tenantIds);
+  }
+
+  /**
+   * Returns the ids of the users who belong to at least one of the given tenants, none for an empty
+   * set of tenants. Unlike {@code TenantUserService#users}, which answers for the one tenant a
+   * request pins, it answers for a scope of any size.
+   */
+  @Transactional(readOnly = true)
+  public List<String> findUserIdsInTenants(Collection<String> tenantIds) {
+    return tenantIds.isEmpty() ? List.of() : userRepository.findUserIdsByTenantIdIn(tenantIds);
+  }
+
+  /**
+   * Returns the id, email and names of the given users, one query per list of {@link
+   * #USER_IDS_PER_QUERY} ids, none for an empty list.
+   */
+  @Transactional(readOnly = true)
+  public List<RawUserIdentity> findUserIdentities(List<String> userIds) {
+    return ListUtils.partition(userIds, USER_IDS_PER_QUERY).stream()
+        .flatMap(ids -> userRepository.rawIdentities(ids).stream())
+        .toList();
   }
 
   /**

@@ -211,9 +211,14 @@ public class TenantGroupService {
       @NotBlank final String groupId,
       TenantGroupCreateInput input) {
     Group group = this.findByIdAndTenantForWrite(groupId, tenantId);
-    if (input.isDefaultUserAssignation() && !group.isDefaultUserAssignation()) {
+    boolean turnsDefaultOn = input.isDefaultUserAssignation() && !group.isDefaultUserAssignation();
+    if (turnsDefaultOn) {
       assertCanAssignInTenant(tenantId, capabilitiesOfRolesOf(group));
       assertHoldsGroupMarkings(tenantId, group);
+    }
+    // Group mappings join a group by its name, so a new name hands the grants to new members too.
+    if (turnsDefaultOn || !Objects.equals(group.getName(), input.getName())) {
+      assertHoldsGroupGrants(tenantId, group);
     }
     group.setUpdateAttributes(input);
     return groupRepository.save(group);
@@ -230,7 +235,14 @@ public class TenantGroupService {
       throw new EntityNotFoundException("One or more Role not found in: " + uniqueRoleIds);
     }
     roles.forEach(role -> ReservedKeyValidator.validateRoleId(role.getId(), tenantId));
-    assertCanAssignInTenant(tenantId, capabilitiesOf(roles));
+    Set<String> currentIds = group.getRoles().stream().map(Role::getId).collect(Collectors.toSet());
+    // Refuses when a current role cannot be read, so the set of roles that leave is complete.
+    capabilitiesOfRolesOf(group);
+    Set<String> newIds = roles.stream().map(Role::getId).collect(Collectors.toSet());
+    List<Role> changed = new ArrayList<>();
+    group.getRoles().stream().filter(r -> !newIds.contains(r.getId())).forEach(changed::add);
+    roles.stream().filter(r -> !currentIds.contains(r.getId())).forEach(changed::add);
+    assertCanAssignInTenant(tenantId, tenantCapabilitiesOf(changed));
     group.setRoles(new ArrayList<>(roles));
     return groupRepository.save(group);
   }
@@ -254,6 +266,7 @@ public class TenantGroupService {
     Set<String> currentIds = group.getUsers().stream().map(User::getId).collect(Collectors.toSet());
     if (!currentIds.containsAll(uniqueUserIds)) {
       assertHoldsGroupMarkings(tenantId, group);
+      assertHoldsGroupGrants(tenantId, group);
     }
     List<User> users = userRepository.findAllByIdInAndTenantId(uniqueUserIds, tenantId);
     users.forEach(user -> ReservedKeyValidator.validateUserEmailPattern(user.getEmail()));
@@ -428,7 +441,18 @@ public class TenantGroupService {
   }
 
   private Set<Capability> capabilitiesOfRolesOf(Group group) {
-    return capabilitiesOfAllRoles(group, groupRepository.findRoleIdsByGroupId(group.getId()));
+    return Capability.filterForTenantRole(
+        capabilitiesOfAllRoles(group, groupRepository.findRoleIdsByGroupId(group.getId())));
+  }
+
+  private static Set<Capability> tenantCapabilitiesOf(Collection<Role> roles) {
+    return Capability.filterForTenantRole(capabilitiesOf(roles));
+  }
+
+  /** Every grant of the group must be one the caller may hand out with {@code addGrant}. */
+  private void assertHoldsGroupGrants(String tenantId, Group group) {
+    User caller = permissionService.rightsIn(userService.currentUser(), tenantId);
+    group.getGrants().forEach(g -> assertCanAssignGrant(caller, g.getName(), g.getResourceId()));
   }
 
   /** Reads the caller's rights in the group's tenant, not in the tenant of the route. */
@@ -462,6 +486,8 @@ public class TenantGroupService {
 
   public void delete(@NotBlank final String tenantId, @NotBlank final String groupId) {
     Group group = this.findByIdAndTenantForWrite(groupId, tenantId);
+    assertCanAssignInTenant(tenantId, capabilitiesOfRolesOf(group));
+    assertHoldsGroupGrants(tenantId, group);
     List<String> members = group.getUsers().stream().map(User::getId).toList();
     publishAccessRevoked(tenantId, group.getGrants(), new LinkedHashSet<>(members));
     // User.groups is EAGER, so loading group.getUsers() above already pulled each member's own

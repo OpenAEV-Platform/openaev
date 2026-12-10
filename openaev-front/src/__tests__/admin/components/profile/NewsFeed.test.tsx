@@ -25,7 +25,7 @@ const {
   mockNotifyErrorHandler: vi.fn(),
 }));
 
-vi.mock('../../../../utils/utils', () => ({ isFeatureEnabled: () => enabled }));
+vi.mock('../../../../utils/utils', () => ({ useIsFeatureEnabled: () => enabled }));
 vi.mock('../../../../utils/permissions/permissionsContext', () => ({ useAbility: () => ({ can: (action: string, subject: string) => canManageTenantSettings && action === 'MANAGE' && subject === 'TENANT_SETTINGS' }) }));
 vi.mock('../../../../utils/hooks/useAuth', () => ({ default: () => ({ settings: { xtm_hub_reachable: xtmHubReachable } }) }));
 vi.mock('../../../../actions/news_feed/news-feed-actions', () => ({
@@ -50,12 +50,11 @@ const { mockBlogPostsMounted, mockUnreadCount } = vi.hoisted(() => ({
 }));
 vi.mock('../../../../admin/components/profile/news_feed/NewsFeedBlogPosts', async () => {
   const { useEffect } = await import('react');
-  return {
-    default: () => {
-      useEffect(() => mockBlogPostsMounted(), []);
-      return <div data-testid="news-feed-blog-posts" />;
-    },
+  const NewsFeedBlogPosts = () => {
+    useEffect(() => mockBlogPostsMounted(), []);
+    return <div data-testid="news-feed-blog-posts" />;
   };
+  return { default: NewsFeedBlogPosts };
 });
 vi.mock('../../../../admin/components/profile/news_feed/NewsFeedGithubReleases', () => ({ default: () => <div data-testid="news-feed-github-releases" /> }));
 vi.mock('../../../../admin/components/nav/useNewsFeedUnreadCount', () => ({ default: mockUnreadCount }));

@@ -37,6 +37,7 @@ public class MdeExecutorContextService extends BatchExecutorContextService<MdeAc
 
   private static final Map<String, ActionState> STATES =
       Map.of(
+          "Pending", ActionState.PENDING,
           "Succeeded", ActionState.ENDED,
           "Failed", ActionState.NOT_RUN,
           "TimeOut", ActionState.NOT_RUN,
@@ -77,6 +78,11 @@ public class MdeExecutorContextService extends BatchExecutorContextService<MdeAc
   @Override
   protected ActionStatus actionStatus(String actionId) {
     return ActionStatus.of(client.getMachineActionStatus(actionId), STATES);
+  }
+
+  @Override
+  protected void cancel(String actionId) {
+    client.cancelAtThreshold(actionId);
   }
 
   @Override

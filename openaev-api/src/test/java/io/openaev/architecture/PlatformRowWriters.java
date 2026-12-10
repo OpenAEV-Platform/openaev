@@ -190,7 +190,7 @@ final class PlatformRowWriters {
               "updates the role looked up by (id, tenantId) through findByIdAndTenant: a tenant row"),
           new TenantRowWriter(
               io.openaev.service.TenantRoleService.class,
-              "delete",
+              "deleteInternal",
               List.of(String.class, String.class),
               "deletes the role looked up by id among the tenant it names: a tenant row"),
           new TenantRowWriter(

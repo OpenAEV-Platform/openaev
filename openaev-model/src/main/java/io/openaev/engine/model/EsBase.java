@@ -23,6 +23,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -69,6 +70,32 @@ import lombok.Setter;
           schema = EsVulnerabilityObservation.class),
     })
 public class EsBase {
+
+  /** Index name of the scenario entity, whose documents are scoped by the user's grants. */
+  public static final String SCENARIO_ENTITY = indexOf(EsScenario.class);
+
+  /** Index name of the simulation entity, whose documents are scoped by the user's grants. */
+  public static final String SIMULATION_ENTITY = indexOf(EsSimulation.class);
+
+  /**
+   * Index names of the entities that belong to a simulation or to a scenario: their sides name it.
+   */
+  public static final List<String> TIED_ENTITIES =
+      List.of(
+          indexOf(EsInject.class),
+          indexOf(EsInjectExpectation.class),
+          indexOf(EsFinding.class),
+          indexOf(EsAttackObservation.class),
+          indexOf(EsVulnerabilityObservation.class),
+          indexOf(EsVulnerableEndpoint.class));
+
+  /** Index names of every entity whose documents the global search scopes by the user's grants. */
+  public static final List<String> GRANT_SCOPED_ENTITIES =
+      Stream.concat(Stream.of(SCENARIO_ENTITY, SIMULATION_ENTITY), TIED_ENTITIES.stream()).toList();
+
+  private static String indexOf(Class<? extends EsBase> model) {
+    return model.getAnnotation(Indexable.class).index();
+  }
 
   @Queryable(label = "id", filterable = true, sortable = true)
   @EsQueryable(keyword = true)

@@ -21,6 +21,7 @@ import io.openaev.database.model.Capability;
 import io.openaev.database.model.DetectionInjectExpectation;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Finding;
+import io.openaev.database.model.FindingLocation;
 import io.openaev.database.model.IndexingStatus;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.Scenario;
@@ -34,6 +35,7 @@ import io.openaev.utils.fixtures.AgentFixture;
 import io.openaev.utils.fixtures.EndpointFixture;
 import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.FindingFixture;
+import io.openaev.utils.fixtures.FindingLocationFixture;
 import io.openaev.utils.fixtures.InjectExpectationFixture;
 import io.openaev.utils.fixtures.InjectFixture;
 import io.openaev.utils.fixtures.InjectorContractFixture;
@@ -484,8 +486,9 @@ class SnapshotObservationApiTest extends IntegrationTest {
       entityManager.persist(injectA);
       Finding findingA = FindingFixture.createDefaultCveFindingWithRandomTitle();
       findingA.setTenant(tenantA);
-      findingA.setInject(injectA);
-      findingA.setAssets(List.of(assetA));
+      FindingLocation locationA = FindingLocationFixture.createAssetLocation(assetA);
+      entityManager.persist(locationA);
+      findingA.setLocation(locationA);
       entityManager.persist(findingA);
 
       Asset assetB = EndpointFixture.createEndpoint("ep-tenant-b-" + UUID.randomUUID());
@@ -496,8 +499,9 @@ class SnapshotObservationApiTest extends IntegrationTest {
       entityManager.persist(injectB);
       Finding findingB = FindingFixture.createDefaultCveFindingWithRandomTitle();
       findingB.setTenant(tenantB);
-      findingB.setInject(injectB);
-      findingB.setAssets(List.of(assetB));
+      FindingLocation locationB = FindingLocationFixture.createAssetLocation(assetB);
+      entityManager.persist(locationB);
+      findingB.setLocation(locationB);
       entityManager.persist(findingB);
       entityManager.flush();
 

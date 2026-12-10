@@ -4,6 +4,7 @@ import static io.openaev.helper.StreamHelper.fromIterable;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
 
 import io.openaev.database.model.Finding;
+import io.openaev.database.model.FindingObservation;
 import io.openaev.database.model.FindingOccurrence;
 import io.openaev.database.model.Inject;
 import io.openaev.database.repository.FindingOccurrenceRepository;
@@ -26,6 +27,14 @@ import org.springframework.transaction.annotation.Transactional;
 public class FindingOccurrenceService {
 
   private final FindingOccurrenceRepository findingOccurrenceRepository;
+
+  /**
+   * How a finding was observed on an inject: the source's own time for a passive lookup (null for
+   * an active detection, whose time is the inject's date).
+   */
+  public record Observed(Instant observedAt, FindingObservation observation) {
+    public static final Observed ACTIVE = new Observed(null, FindingObservation.ACTIVE);
+  }
 
   /** When the inject was sent, now when it was not. */
   public static Instant occurrenceDate(Inject inject) {
@@ -54,6 +63,30 @@ public class FindingOccurrenceService {
   @Transactional(rollbackFor = Exception.class)
   public List<FindingOccurrence> recordOccurrences(
       Inject inject, Instant date, List<Finding> findings, Map<String, String> fieldByFindingId) {
+    return insertOccurrences(inject, date, findings, fieldByFindingId, Map.of());
+  }
+
+  /**
+   * Same, with how each finding was observed (active when a finding is not in {@code
+   * observedByFindingId}).
+   */
+  @Transactional(rollbackFor = Exception.class)
+  public List<FindingOccurrence> recordOccurrences(
+      Inject inject,
+      Instant date,
+      List<Finding> findings,
+      Map<String, String> fieldByFindingId,
+      Map<String, Observed> observedByFindingId) {
+    return insertOccurrences(inject, date, findings, fieldByFindingId, observedByFindingId);
+  }
+
+  // Body of both recordOccurrences: a direct call between them would bypass the Spring proxy.
+  private List<FindingOccurrence> insertOccurrences(
+      Inject inject,
+      Instant date,
+      List<Finding> findings,
+      Map<String, String> fieldByFindingId,
+      Map<String, Observed> observedByFindingId) {
     Set<String> findingIdsWithOccurrence =
         new HashSet<>(
             findingOccurrenceRepository.findFindingIdsWithOccurrenceOnInject(
@@ -62,7 +95,12 @@ public class FindingOccurrenceService {
     for (Finding finding : findings) {
       if (!findingIdsWithOccurrence.contains(finding.getId())) {
         occurrences.add(
-            newOccurrence(finding, inject, date, fieldByFindingId.get(finding.getId())));
+            newOccurrence(
+                finding,
+                inject,
+                date,
+                fieldByFindingId.get(finding.getId()),
+                observedByFindingId.getOrDefault(finding.getId(), Observed.ACTIVE)));
       }
     }
     return fromIterable(findingOccurrenceRepository.saveAll(occurrences));
@@ -113,12 +151,14 @@ public class FindingOccurrenceService {
   }
 
   private static FindingOccurrence newOccurrence(
-      Finding finding, Inject inject, Instant date, String field) {
+      Finding finding, Inject inject, Instant date, String field, Observed observed) {
     FindingOccurrence occurrence = new FindingOccurrence();
     occurrence.setFinding(finding);
     occurrence.setInject(inject);
     occurrence.setField(field);
     occurrence.setDate(date);
+    occurrence.setObservedAt(observed.observedAt());
+    occurrence.setObservation(observed.observation());
     // Kept in sync so readers in the same session see it without a reload
     finding.getOccurrences().add(occurrence);
     return occurrence;

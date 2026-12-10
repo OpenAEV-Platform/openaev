@@ -590,6 +590,25 @@ public class PermissionService {
     return user.isAdminOrBypass();
   }
 
+  /**
+   * Whether the user reads every scenario and simulation, not only the ones it holds a grant on: an
+   * admin, a holder of BYPASS (platform or tenant), or a holder of the assessment read right. A
+   * simulation read maps to the same capability as a scenario read.
+   */
+  public boolean readsEveryScenarioAndSimulation(@NotNull final User user) {
+    return user.isAdminOrBypass()
+        || hasCapabilityPermission(user, ResourceType.SCENARIO, Action.READ);
+  }
+
+  /**
+   * Whether the user is a platform administrator: the admin flag or the bypass of a platform group,
+   * not the bypass of a tenant group. The admin decision on a {@link #rightsIn} view also counts
+   * the tenant bypass of that tenant; this decision reads the platform rights only.
+   */
+  public boolean isPlatformAdministrator(@NotNull final User user) {
+    return platformRightsOf(user).isAdminOrBypass();
+  }
+
   private Target resolveTarget(
       @NotNull final TxCtx ctx,
       @NotNull final String resourceId,

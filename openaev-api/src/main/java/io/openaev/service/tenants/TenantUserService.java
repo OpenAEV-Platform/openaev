@@ -23,8 +23,10 @@ import io.openaev.database.repository.UserRepository;
 import io.openaev.database.specification.UserSpecification;
 import io.openaev.multitenancy.DependenciesManager;
 import io.openaev.rest.exception.ElementNotFoundException;
+import io.openaev.rest.exception.ForbiddenException;
 import io.openaev.rest.exception.TenantMembershipRequiredException;
 import io.openaev.rest.exception.TenantWriteScopeException;
+import io.openaev.service.PermissionService;
 import io.openaev.service.UserCreationScope;
 import io.openaev.service.UserService;
 import io.openaev.service.account.PrivilegeEscalationValidator;
@@ -41,6 +43,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.Page;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
@@ -58,6 +61,9 @@ public class TenantUserService implements DependenciesManager {
   private final TenantMembershipCacheManager tenantMembershipCacheManager;
   private final TenantWriteScopeResolver writeScopeResolver;
   private final OrganizationService organizationService;
+  // Resolved on use, to break the cycle PermissionService -> AutonomousRunService -> FindingService
+  // -> FindingRecordingService -> TenantUserService.
+  private final ObjectProvider<PermissionService> permissionServiceProvider;
   @PersistenceContext private EntityManager entityManager;
 
   // -- CREATE --
@@ -158,8 +164,10 @@ public class TenantUserService implements DependenciesManager {
   /**
    * Updates profile fields of a user within the tenant of the request's write scope. Does NOT
    * modify tenant memberships or admin status: those are platform-level operations.
+   *
+   * @param caller the user who asks for the update
    */
-  public UserOutput update(TxCtx ctx, @NotBlank String userId, UserInput input) {
+  public UserOutput update(TxCtx ctx, User caller, @NotBlank String userId, UserInput input) {
     ReservedKeyValidator.validateUserEmailPattern(input.email());
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     BaseEvent.attributeRequestEventsTo(tenantId, User.class);
@@ -169,6 +177,7 @@ public class TenantUserService implements DependenciesManager {
             .findOne(spec)
             .orElseThrow(() -> new ElementNotFoundException("User not found with id: " + userId));
     ReservedKeyValidator.validateUserEmailPattern(existing.getEmail());
+    assertCallerMayWrite(caller, existing);
     PrivilegeEscalationValidator.assertAdminFlagUnchanged(input.admin(), existing.isAdmin());
     userService.applyProfile(existing, input);
     applyOrganization(existing, input.organizationId(), tenantId);
@@ -191,6 +200,18 @@ public class TenantUserService implements DependenciesManager {
     userRepository.assignOrganization(user, tenantId, organization);
   }
 
+  /**
+   * Writing a platform administrator takes a platform administrator.
+   *
+   * @throws ForbiddenException when the target is a platform administrator and the caller is not
+   */
+  public void assertCallerMayWrite(User caller, User target) {
+    PermissionService permissionService = permissionServiceProvider.getObject();
+    PrivilegeEscalationValidator.assertCanWriteUser(
+        permissionService.isPlatformAdministrator(target),
+        () -> permissionService.isPlatformAdministrator(caller));
+  }
+
   // -- OUTPUT --
 
   // Only the request's tenant's organization is exposed: a user may belong to another tenant's.
@@ -206,11 +227,20 @@ public class TenantUserService implements DependenciesManager {
 
   // -- DELETE --
 
-  /** Detaches a user from the tenant of the request's write scope without deleting the user. */
-  public void detach(TxCtx ctx, String userId) {
+  /**
+   * Detaches a user from the tenant of the request's write scope without deleting the user.
+   *
+   * @param caller the user who asks for the detach
+   */
+  public void detach(TxCtx ctx, User caller, String userId) {
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     User user = userService.user(userId);
     ReservedKeyValidator.validateUserEmailPattern(user.getEmail());
+    // A user who is not a member of the write tenant has nothing to detach: the answer is the same
+    // for every target.
+    if (tenantRepository.existsByUserIdAndTenantId(userId, tenantId)) {
+      assertCallerMayWrite(caller, user);
+    }
     // Before the membership row goes away, so the groups it granted go with it.
     userService.revokeTenantGroups(userId, List.of(tenantId));
     tenantRepository.removeUserFromTenant(userId, tenantId);

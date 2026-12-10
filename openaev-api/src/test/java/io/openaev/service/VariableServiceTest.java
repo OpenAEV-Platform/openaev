@@ -76,7 +76,7 @@ public class VariableServiceTest extends IntegrationTest {
     Variable variable = this.variableService.variable(VARIABLE_ID);
     assertNotNull(variable);
 
-    List<Variable> variables = this.variableService.variablesFromExercise(EXERCISE.getId());
+    List<Variable> variables = this.variableService.variablesOfSimulation(EXERCISE);
     assertNotNull(variable);
     assertEquals(VARIABLE_ID, variables.get(0).getId());
   }

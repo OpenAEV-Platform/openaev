@@ -14,6 +14,7 @@ import io.openaev.database.model.Action;
 import io.openaev.database.model.ResourceType;
 import io.openaev.database.raw.RawUser;
 import io.openaev.rest.helper.RestBehavior;
+import io.openaev.service.UserService;
 import io.openaev.service.tenants.TenantUserService;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import io.swagger.v3.oas.annotations.ExternalDocumentation;
@@ -46,6 +47,7 @@ public class TenantUserApi extends RestBehavior {
   public static final String USER_URI = "/api/users";
   public static final String TENANT_USER_URI = TENANT_PREFIX + "/users";
   private final TenantUserService tenantUserService;
+  private final UserService userService;
 
   // -- CREATE --
 
@@ -114,7 +116,7 @@ public class TenantUserApi extends RestBehavior {
       @RequireTenantSelector TxCtx ctx,
       @PathVariable String userId,
       @Valid @RequestBody UserInput input) {
-    return tenantUserService.update(ctx, userId, input);
+    return tenantUserService.update(ctx, userService.currentUser(), userId, input);
   }
 
   // -- DELETE --
@@ -128,6 +130,6 @@ public class TenantUserApi extends RestBehavior {
   @ResponseStatus(HttpStatus.NO_CONTENT)
   @Transactional
   public void delete(@RequireTenantSelector TxCtx ctx, @PathVariable String userId) {
-    tenantUserService.detach(ctx, userId);
+    tenantUserService.detach(ctx, userService.currentUser(), userId);
   }
 }

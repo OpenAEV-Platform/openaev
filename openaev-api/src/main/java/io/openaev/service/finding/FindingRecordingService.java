@@ -8,6 +8,7 @@ import io.openaev.database.model.Finding;
 import io.openaev.database.model.FindingKey;
 import io.openaev.database.model.FindingLocation;
 import io.openaev.database.model.FindingLocationKeys;
+import io.openaev.database.model.FindingObservation;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.Tag;
 import io.openaev.database.model.Tenant;
@@ -91,12 +92,14 @@ public class FindingRecordingService {
     List<Finding> findings =
         upsertFindings(tenantId, inject.getId(), date, detectedFindings, findingLocations);
 
-    // 4 - record their occurrence on the inject, with the field of their first detection
+    // 4 - record their occurrence on the inject, with the field of their first detection and how
+    // it was observed
     findingOccurrenceService.recordOccurrences(
         inject,
         date,
         findings,
-        firstFieldByFindingId(detectedFindings, findings, findingLocations));
+        firstFieldByFindingId(detectedFindings, findings, findingLocations),
+        observationByFindingId(date, detectedFindings, findings, findingLocations));
     return findings;
   }
 
@@ -250,9 +253,11 @@ public class FindingRecordingService {
       Instant occurrenceDate) {
     for (Finding finding : existing) {
       List<DetectedFinding> detections = detectionsByKey.get(FindingKey.of(finding));
-      refreshFinding(finding, detections.getLast(), occurrenceDate);
+      refreshFinding(finding, detections.getLast(), seenDate(occurrenceDate, detections));
+      if (observationOf(detections) == FindingObservation.ACTIVE) {
+        finding.setObservation(FindingObservation.ACTIVE);
+      }
       addTags(finding, detections, tagById);
-      linkLegacyLocation(finding, detections.getLast().location());
       FindingRetestService.markDetected(finding, injectId);
       finding.setUpdateDate(Instant.now());
     }
@@ -276,10 +281,11 @@ public class FindingRecordingService {
       finding.setName(last.name());
       finding.setValueHash(last.valueHash());
       finding.setLocation(findingLocationByKey.get(findingLocationKeyOf(last.location())));
-      finding.setFirstSeen(occurrenceDate);
-      finding.setLastSeen(occurrenceDate);
+      Instant seen = seenDate(occurrenceDate, detections);
+      finding.setFirstSeen(seen);
+      finding.setLastSeen(seen);
+      finding.setObservation(observationOf(detections));
       addTags(finding, detections, tagById);
-      linkLegacyLocation(finding, last.location());
       FindingRetestService.markDetected(finding, injectId);
       newFindings.add(finding);
     }
@@ -307,6 +313,33 @@ public class FindingRecordingService {
         .createQuery(query)
         .setLockMode(LockModeType.PESSIMISTIC_WRITE)
         .getResultList();
+  }
+
+  // -- OBSERVATION --
+
+  /**
+   * When a detection was observed: the source's own time for a passive lookup, never later than the
+   * inject's date (a source clock ahead of ours, or a bogus timestamp, cannot move a finding into
+   * the future); the inject's date otherwise.
+   */
+  static Instant seenDate(Instant occurrenceDate, DetectedFinding detection) {
+    Instant observedAt = detection.observedAt();
+    return observedAt == null || observedAt.isAfter(occurrenceDate) ? occurrenceDate : observedAt;
+  }
+
+  // The detections of one finding in one batch: the most recent observation among them
+  private static Instant seenDate(Instant occurrenceDate, List<DetectedFinding> detections) {
+    return detections.stream()
+        .map(detection -> seenDate(occurrenceDate, detection))
+        .max(Instant::compareTo)
+        .orElse(occurrenceDate);
+  }
+
+  // Active as soon as one detection is
+  private static FindingObservation observationOf(List<DetectedFinding> detections) {
+    return detections.stream().anyMatch(d -> d.observation() == FindingObservation.ACTIVE)
+        ? FindingObservation.ACTIVE
+        : FindingObservation.PASSIVE;
   }
 
   // The latest detection gives the value and the name; the seen dates only widen
@@ -338,19 +371,6 @@ public class FindingRecordingService {
                 .toList());
   }
 
-  // Temporary: removed in chunk 7, once the readers go through finding_locations
-  private boolean linkLegacyLocation(Finding finding, LocationIdentity location) {
-    return switch (location) {
-      case AssetLocation(String assetId) ->
-          finding.getAssets().stream().noneMatch(asset -> asset.getId().equals(assetId))
-              && finding.getAssets().add(referenceResolver.resolve(assetId, Asset.class));
-      case UserLocation(String userId) ->
-          finding.getUsers().stream().noneMatch(user -> user.getId().equals(userId))
-              && finding.getUsers().add(referenceResolver.resolve(userId, User.class));
-      case UnknownLocation unknown -> false;
-    };
-  }
-
   // -- OCCURRENCES --
 
   // The occurrence keeps the field of the first detection of its finding
@@ -367,6 +387,38 @@ public class FindingRecordingService {
           findingIdByKey.get(findingKeyOf(detection, findingLocationByKey)), detection.field());
     }
     return firstFieldByFindingId;
+  }
+
+  // How each finding was observed in this batch, for its occurrence
+  private static Map<String, FindingOccurrenceService.Observed> observationByFindingId(
+      Instant occurrenceDate,
+      List<DetectedFinding> detectedFindings,
+      List<Finding> findings,
+      List<FindingLocation> findingLocations) {
+    Map<String, FindingLocation> findingLocationByKey = findingLocationByKey(findingLocations);
+    Map<FindingKey, String> findingIdByKey =
+        findings.stream().collect(Collectors.toMap(FindingKey::of, Finding::getId));
+    Map<String, List<DetectedFinding>> detectionsByFindingId = new HashMap<>();
+    for (DetectedFinding detection : detectedFindings) {
+      detectionsByFindingId
+          .computeIfAbsent(
+              findingIdByKey.get(findingKeyOf(detection, findingLocationByKey)),
+              id -> new ArrayList<>())
+          .add(detection);
+    }
+    Map<String, FindingOccurrenceService.Observed> observedByFindingId = new HashMap<>();
+    detectionsByFindingId.forEach(
+        (findingId, detections) -> {
+          FindingObservation observation = observationOf(detections);
+          observedByFindingId.put(
+              findingId,
+              new FindingOccurrenceService.Observed(
+                  observation == FindingObservation.PASSIVE
+                      ? seenDate(occurrenceDate, detections)
+                      : null,
+                  observation));
+        });
+    return observedByFindingId;
   }
 
   // -- KEYS --

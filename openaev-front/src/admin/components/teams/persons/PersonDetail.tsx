@@ -128,7 +128,7 @@ const PersonDetail = () => {
     [userId],
   ));
   const findingsTotal = useSearchTotal(useCallback(
-    (input: SearchPaginationInput) => searchFindings(withFilter(input, 'finding_users', [userId])),
+    (input: SearchPaginationInput) => searchFindings(withFilter(input, 'finding_user', [userId])),
     [userId],
   ));
 
@@ -257,7 +257,7 @@ const PersonDetail = () => {
           <SectionBlock title={t('Findings')}>
             <FindingList
               filterLocalStorageKey="person-findings"
-              searchFindings={(input: SearchPaginationInput) => searchFindings(withFilter(input, 'finding_users', [userId]))}
+              searchFindings={(input: SearchPaginationInput) => searchFindings(withFilter(input, 'finding_user', [userId]))}
               contextId={userId}
             />
           </SectionBlock>

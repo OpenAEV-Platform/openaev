@@ -223,7 +223,8 @@ public final class StreamVisibility {
 
   /**
    * The objects holding the last step of a dot-separated path, through nested objects and arrays:
-   * {@code finding_asset_groups.asset_group_assets} reaches each group of the finding.
+   * {@code payload_detection_remediations.detection_remediation_security_platform} reaches each
+   * remediation of the payload.
    */
   private static List<ObjectNode> holdersOf(JsonNode root, String path) {
     String[] steps = path.split("\\.");

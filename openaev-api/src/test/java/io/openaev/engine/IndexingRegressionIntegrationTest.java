@@ -670,9 +670,9 @@ class IndexingRegressionIntegrationTest extends IntegrationTest {
       setEndpointIndexingStatusToFrom();
 
       // Touch the finding_updated_at to NOW - this is the trigger for the new UNION branch:
-      //   SELECT fa.asset_id FROM findings_assets fa
-      //   JOIN findings f ON fa.finding_id = f.finding_id
-      //   JOIN assets a ON fa.asset_id = a.asset_id AND a.asset_type = 'Endpoint'
+      //   SELECT ... FROM findings f
+      //   JOIN finding_locations fl ON fl.finding_location_id = f.finding_location_id
+      //   JOIN assets a ON a.asset_id = fl.finding_location_asset_id
       //   WHERE f.finding_updated_at > :from
       entityManager
           .createNativeQuery(

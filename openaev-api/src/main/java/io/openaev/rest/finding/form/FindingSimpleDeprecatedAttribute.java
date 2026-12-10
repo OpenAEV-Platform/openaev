@@ -5,9 +5,9 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 
 /**
- * The deprecated components of {@link FindingSimple}, which a search fills only when its {@code
- * included_attribute_values} names them (all of them when it is absent). Naming a component never
- * filters on it: the filters and sorts of a search are independent of this list.
+ * The components of {@link FindingSimpleDeprecatedFields}, which a search fills only when its
+ * {@code included_attribute_values} names them (all of them when it is absent). Naming a component
+ * never filters on it: the filters and sorts of a search are independent of this list.
  */
 @Getter
 @RequiredArgsConstructor

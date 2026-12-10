@@ -12,6 +12,7 @@ import jakarta.validation.constraints.NotNull;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 
 /**
@@ -36,6 +37,23 @@ public final class PrivilegeEscalationValidator {
           List.of(Capability.BYPASS.name()),
           "The administrator flag cannot be set through the users API: grant a platform role"
               + " holding BYPASS instead");
+    }
+  }
+
+  // -- PLATFORM ADMINISTRATOR TARGET --
+
+  /**
+   * Only a platform administrator writes the profile or the tenant membership of a platform
+   * administrator. Platform administrators are equal among themselves. The caller is read only when
+   * the target is a platform administrator.
+   *
+   * @param targetIsPlatformAdmin whether the user the request writes is a platform administrator
+   * @param callerIsPlatformAdmin whether the caller is a platform administrator
+   */
+  public static void assertCanWriteUser(
+      final boolean targetIsPlatformAdmin, @NotNull final BooleanSupplier callerIsPlatformAdmin) {
+    if (targetIsPlatformAdmin && !callerIsPlatformAdmin.getAsBoolean()) {
+      throw new ForbiddenException("This user can only be written by a platform administrator");
     }
   }
 

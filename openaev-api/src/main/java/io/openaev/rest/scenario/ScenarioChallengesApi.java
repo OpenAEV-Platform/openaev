@@ -15,6 +15,7 @@ import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.helper.RestBehavior;
 import io.openaev.security.error.AuthenticationError;
 import io.openaev.service.ChallengeService;
+import io.openaev.service.PlayerAccessService;
 import io.openaev.service.scenario.ScenarioService;
 import java.util.List;
 import java.util.Optional;
@@ -34,6 +35,7 @@ public class ScenarioChallengesApi extends RestBehavior {
 
   private final DocumentService documentService;
   private final ChallengeService challengeService;
+  private final PlayerAccessService playerAccessService;
 
   public List<Document> getScenarioPlayerDocuments(Scenario scenario) {
     List<Article> articles = scenario.getArticles();
@@ -54,10 +56,7 @@ public class ScenarioChallengesApi extends RestBehavior {
     Optional<Scenario> scenarioOpt = scenarioService.findInScope(ctx, scenarioId);
     final User user = impersonateUser(userRepository, userId);
     if (scenarioOpt.isPresent()) {
-      if (!scenarioOpt.get().isUserHasAccess(user)
-          && !scenarioOpt.get().getUsers().contains(user)) {
-        throw new AuthenticationError("The given player is not in this exercise");
-      }
+      playerAccessService.requireAccess(ctx, scenarioOpt.get(), user);
       return getScenarioPlayerDocuments(scenarioOpt.get());
     } else {
       throw new IllegalArgumentException("Scenario ID not found");

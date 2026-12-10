@@ -1,6 +1,6 @@
 import { type SearchPaginationInput } from '../../../../utils/api-types';
 import useSearchTotal from '../../../../utils/hooks/useSearchTotal';
-import { isFeatureEnabled } from '../../../../utils/utils';
+import { useIsFeatureEnabled } from '../../../../utils/utils';
 import { type MarketplaceHeroStat } from './MarketplaceHero';
 
 // A hero tile counting what a catalogue search finds; none while the catalogue is off.
@@ -8,7 +8,7 @@ const useCatalogStat = (
   search: (input: SearchPaginationInput) => Promise<{ data: { totalElements?: number } }>,
   stat: Omit<MarketplaceHeroStat, 'value'>,
 ): MarketplaceHeroStat[] => {
-  const catalog = isFeatureEnabled('CATALOG');
+  const catalog = useIsFeatureEnabled('CATALOG');
   const total = useSearchTotal(search, catalog);
   if (!catalog) {
     return [];

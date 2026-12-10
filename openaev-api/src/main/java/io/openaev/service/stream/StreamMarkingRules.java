@@ -37,8 +37,8 @@ import java.util.concurrent.ConcurrentHashMap;
  *   <li><b>Row</b>: whether the entity is sent, by its own markings (an asset), the row it points
  *       to (an agent, a trace), or its link rows (a finding, hidden when all its assets are).
  *   <li><b>Listings</b>: the ids of marked or derived rows in the payload, alone or in a list, at
- *       any depth, keep only the visible ones (an inject's targets, a finding's groups' assets, an
- *       injector's security platform).
+ *       any depth, keep only the visible ones (an inject's targets, the security platforms of its
+ *       payload's detection remediations, an injector's security platform).
  *   <li><b>Embedded</b>: the objects of a marked or derived table in the payload, alone or in an
  *       array, keep only the visible ones (an inject's expectations and traces, a collector's
  *       security platform).
@@ -84,7 +84,7 @@ public class StreamMarkingRules {
    * Ids of a marked or derived table in a payload, alone or in a list.
    *
    * @param path the JSON path of the id or list, dot-separated, through nested objects and arrays
-   *     (e.g. {@code finding_asset_groups.asset_group_assets})
+   *     (e.g. {@code payload_detection_remediations.detection_remediation_security_platform})
    * @param table the table of the listed rows
    */
   public record ListingRule(String path, String table) {}
@@ -240,8 +240,8 @@ public class StreamMarkingRules {
 
   /**
    * The ids of marked or derived rows the payload lists, and the objects of a marked or derived
-   * table it embeds whole, at any depth: an object serialized whole (a finding's groups) is walked
-   * into.
+   * table it embeds whole, at any depth: an object serialized whole (an inject's contract) is
+   * walked into.
    */
   private void collectNested(
       Class<?> type,

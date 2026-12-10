@@ -4,6 +4,7 @@ import io.openaev.database.model.DetectionRemediation;
 import io.openaev.jsonapi.Relationship;
 import io.openaev.jsonapi.ResourceIdentifier;
 import io.openaev.jsonapi.ResourceObject;
+import io.openaev.rest.payload.form.DetectionRemediationInput;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -14,6 +15,15 @@ public class DetectionRemediationFixture {
     detectionRemediation.setValues("I have a rule");
     detectionRemediation.setAuthorRule(DetectionRemediation.AUTHOR_RULE.HUMAN);
     return detectionRemediation;
+  }
+
+  public static DetectionRemediationInput createDetectionRemediationInput(
+      String id, String securityPlatformId, String values) {
+    DetectionRemediationInput input = new DetectionRemediationInput();
+    input.setId(id);
+    input.setSecurityPlatformId(securityPlatformId);
+    input.setValues(values);
+    return input;
   }
 
   public static ResourceObject buildDetectionRemediationResource(
