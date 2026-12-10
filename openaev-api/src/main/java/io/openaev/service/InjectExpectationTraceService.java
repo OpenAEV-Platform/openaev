@@ -2,6 +2,8 @@ package io.openaev.service;
 
 import static io.openaev.service.InjectExpectationService.COLLECTOR;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.database.model.BaseInjectExpectation;
 import io.openaev.database.model.Collector;
 import io.openaev.database.model.ConnectorCompositeId;
@@ -35,6 +37,7 @@ public class InjectExpectationTraceService {
   private final InjectExpectationRepository injectExpectationRepository;
   private final InjectExpectationService injectExpectationService;
   private final ResultsMetricCollector resultsMetricCollector;
+  private final ObjectMapper objectMapper;
 
   public List<InjectExpectationTrace> getInjectExpectationTracesFromCollector(
       @NotNull String injectExpectationId, @NotNull String sourceId) {
@@ -199,8 +202,21 @@ public class InjectExpectationTraceService {
           trace.getAlertName(),
           trace.getAlertDate(),
           trace.getMatchType() != null ? trace.getMatchType().name() : null,
+          toJson(trace.getMetadata()),
           trace.getCreatedAt(),
           trace.getUpdatedAt());
+    }
+  }
+
+  /** The native insert takes the metadata as JSON text; null when the collector sent none. */
+  private String toJson(Map<String, Object> metadata) {
+    if (metadata == null || metadata.isEmpty()) {
+      return null;
+    }
+    try {
+      return objectMapper.writeValueAsString(metadata);
+    } catch (JsonProcessingException e) {
+      throw new IllegalArgumentException("Invalid inject expectation trace metadata", e);
     }
   }
 

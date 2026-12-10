@@ -50,6 +50,13 @@ const extractEventId = (link?: string): string | undefined => {
   }
 };
 
+// Reads a text value the collector put in the trace metadata. Traces from collectors that send
+// no metadata fall back to reading the link.
+const readMetadata = (trace: InjectExpectationTrace, key: string): string | undefined => {
+  const value = trace.inject_expectation_trace_metadata?.[key];
+  return typeof value === 'string' && value ? value : undefined;
+};
+
 const TargetResultAlertsDialog: FunctionComponent<Props> = ({
   injectExpectation,
   sourceId,
@@ -256,8 +263,8 @@ const TargetResultAlertsDialog: FunctionComponent<Props> = ({
             {sortedTraces.map((expectationTrace, traceIndex) => {
               const alertName = expectationTrace.inject_expectation_trace_alert_name?.trim() || t('Unknown');
               const alertLink = expectationTrace.inject_expectation_trace_alert_link;
-              const alertEventId = extractEventId(alertLink);
-              const alertHost = extractHost(alertLink);
+              const alertEventId = readMetadata(expectationTrace, 'event_id') ?? extractEventId(alertLink);
+              const alertHost = readMetadata(expectationTrace, 'host') ?? extractHost(alertLink);
               const alertDate = expectationTrace.inject_expectation_trace_date ?? expectationTrace.inject_expectation_trace_created_at;
               // What matched the inject in a log event (marker or IP), only written for Logging.
               const matchTypeKey = traceMatchTypeLabelKey(expectationTrace.inject_expectation_trace_match_type);
