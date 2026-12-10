@@ -179,7 +179,12 @@ const FindingListView = ({ loading, findings, queryableHelpers, hiddenFields = [
   const hasSelection = selectedIds.length > 0;
   const allLoadedSelected = findings.length > 0 && findings.every(finding => selectedIds.includes(finding.finding_id));
   // Design system Checkbox contract: a partial selection shows the header as indeterminate.
-  const headerChecked: boolean | 'indeterminate' = allLoadedSelected ? true : (hasSelection ? 'indeterminate' : false);
+  let headerChecked: boolean | 'indeterminate' = false;
+  if (allLoadedSelected) {
+    headerChecked = true;
+  } else if (hasSelection) {
+    headerChecked = 'indeterminate';
+  }
 
   return (
     <List disablePadding>

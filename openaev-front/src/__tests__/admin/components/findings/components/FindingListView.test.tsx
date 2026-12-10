@@ -179,7 +179,10 @@ describe('FindingListView', () => {
     it('should show the select-all header as indeterminate while only some findings are selected', () => {
       // Arrange
       const first = aFinding();
-      const second = aFinding({ finding_id: 'finding-2', finding_value: '10.0.0.2' });
+      const second = aFinding({
+        finding_id: 'finding-2',
+        finding_value: '10.0.0.2',
+      });
 
       // Act
       renderInApp(<FindingListView loading={false} findings={[first, second]} queryableHelpers={aQueryableHelpers()} selection={aSelection([first.finding_id])} />);
@@ -191,10 +194,14 @@ describe('FindingListView', () => {
     it('should show the select-all header as checked once every loaded finding is selected', () => {
       // Arrange
       const first = aFinding();
-      const second = aFinding({ finding_id: 'finding-2', finding_value: '10.0.0.2' });
+      const second = aFinding({
+        finding_id: 'finding-2',
+        finding_value: '10.0.0.2',
+      });
+      const selection = aSelection([first.finding_id, second.finding_id]);
 
       // Act
-      renderInApp(<FindingListView loading={false} findings={[first, second]} queryableHelpers={aQueryableHelpers()} selection={aSelection([first.finding_id, second.finding_id])} />);
+      renderInApp(<FindingListView loading={false} findings={[first, second]} queryableHelpers={aQueryableHelpers()} selection={selection} />);
 
       // Assert
       expect(screen.getByRole('checkbox', { name: 'Select all' })).toHaveAttribute('aria-checked', 'true');
