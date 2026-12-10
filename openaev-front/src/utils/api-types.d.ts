@@ -6646,6 +6646,15 @@ export interface FilterGroup {
   mode: "and" | "or";
 }
 
+export interface FindingDeleteInput {
+  /**
+   * Ids of the findings to delete
+   * @maxItems 1000
+   * @minItems 0
+   */
+  finding_ids: string[];
+}
+
 export interface FindingFacetCountsOutput {
   /** Number of findings per type label, the type filter left out */
   types: Record<string, number>;

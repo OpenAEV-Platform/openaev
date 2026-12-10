@@ -7,6 +7,7 @@ import java.util.Optional;
 import java.util.Set;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -65,4 +66,12 @@ public interface FindingOccurrenceRepository
   // The join on the finding is what scopes the read: finding_occurrences has no tenant of its own
   @Query("SELECT COUNT(o) FROM FindingOccurrence o JOIN o.finding f WHERE f.id = :findingId")
   long countByFindingId(@Param("findingId") String findingId);
+
+  /**
+   * Deletes the occurrences of the given findings. The caller passes only the ids of findings it
+   * already read in its tenant scope: finding_occurrences has no tenant of its own.
+   */
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query("DELETE FROM FindingOccurrence o WHERE o.finding.id IN :findingIds")
+  int deleteByFindingIdIn(@Param("findingIds") Collection<String> findingIds);
 }
