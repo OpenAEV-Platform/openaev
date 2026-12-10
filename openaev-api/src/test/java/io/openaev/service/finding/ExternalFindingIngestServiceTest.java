@@ -6,249 +6,299 @@ import io.openaev.IntegrationTest;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.ContractOutputType;
+import io.openaev.database.model.Endpoint;
+import io.openaev.database.model.Finding;
+import io.openaev.database.model.FindingObservation;
+import io.openaev.database.model.FindingOccurrence;
 import io.openaev.database.model.FindingStatus;
 import io.openaev.database.model.Inject;
-import io.openaev.database.model.InjectStatus;
+import io.openaev.database.model.Tenant;
+import io.openaev.database.repository.FindingOccurrenceRepository;
+import io.openaev.database.repository.FindingRepository;
 import io.openaev.finding.identity.DetectedFinding;
 import io.openaev.finding.identity.LocationIdentity.AssetLocation;
+import io.openaev.rest.finding.FindingService;
 import io.openaev.rest.finding.form.ExternalFindingCloseInput;
 import io.openaev.rest.finding.form.ExternalFindingIngestInput;
 import io.openaev.rest.finding.form.ExternalFindingInput;
 import io.openaev.rest.finding.form.ExternalFindingResult;
+import io.openaev.utils.TenantIsolationTestHelper;
+import io.openaev.utils.fixtures.EndpointFixture;
+import io.openaev.utils.fixtures.InjectFixture;
+import io.openaev.utils.fixtures.composers.EndpointComposer;
+import io.openaev.utils.fixtures.composers.InjectComposer;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
-import javax.sql.DataSource;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * Not {@code @Transactional}: the ingest commits its own transaction, as a request does. The rows
- * of the test tenant are removed after each test.
+ * Deliberately NOT {@code @Transactional}: the ingest opens its own {@code REQUIRES_NEW}
+ * transaction, so the fixtures are committed in their tenant through {@link
+ * TenantScopedTransaction}. Deleting the tenant removes every row seeded or written here.
  */
 @WithMockUser(isAdmin = true)
-@DisplayName("ExternalFindingIngestService (#10469)")
+@DisplayName("External findings recorded through FindingService")
 class ExternalFindingIngestServiceTest extends IntegrationTest {
 
   private static final String CVE = "CVE-2024-3094";
   private static final String TENABLE = "Tenable via XTM One";
   private static final String QUALYS = "Qualys via XTM One";
   private static final String XTM_ONE = "xtm_one";
+  private static final String HOST = "web-01.corp.example";
+  private static final String IP = "10.0.0.5";
 
-  @Autowired private ExternalFindingIngestService ingestService;
-  @Autowired private FindingRecordingService findingRecordingService;
+  @Autowired private FindingService findingService;
+  @Autowired private FindingRepository findingRepository;
+  @Autowired private FindingOccurrenceRepository findingOccurrenceRepository;
   @Autowired private TenantScopedTransaction tenantTx;
-  @Autowired private DataSource dataSource;
+  @Autowired private TenantIsolationTestHelper tenantHelper;
+  @Autowired private EndpointComposer endpointComposer;
+  @Autowired private InjectComposer injectComposer;
 
-  private JdbcTemplate jdbc;
   private String tenantId;
   private TxCtx ctx;
 
   @BeforeEach
-  void seed() {
-    jdbc = new JdbcTemplate(dataSource);
-    tenantId = UUID.randomUUID().toString();
-    jdbc.update(
-        "INSERT INTO tenants (tenant_id, tenant_name, tenant_created_at, tenant_updated_at)"
-            + " VALUES (?, ?, now(), now())",
-        tenantId,
-        "external-findings-" + tenantId);
+  void setUp() throws Exception {
+    endpointComposer.reset();
+    injectComposer.reset();
+    tenantId = tenantHelper.createTenant("external-findings").getId();
     ctx = TxCtx.forTenant(tenantId);
   }
 
   @AfterEach
-  void sweep() {
-    String ofTenant = " WHERE finding_id IN (SELECT finding_id FROM findings WHERE tenant_id = ?)";
-    jdbc.update("DELETE FROM findings_tags" + ofTenant, tenantId);
-    jdbc.update("DELETE FROM findings WHERE tenant_id = ?", tenantId);
-    jdbc.update("DELETE FROM assets WHERE tenant_id = ?", tenantId);
-    jdbc.update("DELETE FROM injects WHERE tenant_id = ?", tenantId);
-    jdbc.update("DELETE FROM tenants WHERE tenant_id = ?", tenantId);
+  void cleanup() {
+    tenantHelper.deleteCommittedTenants(tenantId);
   }
 
-  @Test
-  @DisplayName("records a PASSIVE occurrence named by its source, on an asset created once")
-  void ingestCreatesPassiveFindingAndAsset() {
-    List<ExternalFindingResult> results =
-        ingest(TENABLE, finding("t-1", CVE, "web-01.corp.example", "10.0.0.5"));
+  @Nested
+  @DisplayName("When a source reports a finding")
+  class WhenASourceReportsAFinding {
 
-    ExternalFindingResult result = results.getFirst();
-    assertThat(result.outcome()).isEqualTo(ExternalFindingIngestService.CREATED);
-    assertThat(result.status()).isEqualTo(FindingStatus.OPEN);
-    assertThat(count("SELECT count(*) FROM assets WHERE tenant_id = ?", tenantId)).isEqualTo(1);
-    Map<String, Object> finding =
-        jdbc.queryForMap(
-            "SELECT finding_observation, finding_origin, finding_value FROM findings"
-                + " WHERE finding_id = ?",
-            result.findingId());
-    assertThat(finding.get("finding_observation")).isEqualTo("PASSIVE");
-    assertThat(finding.get("finding_origin")).isEqualTo(XTM_ONE);
-    Map<String, Object> occurrence = occurrence(result.occurrenceId());
-    assertThat(occurrence.get("finding_occurrence_observation")).isEqualTo("PASSIVE");
-    assertThat(occurrence.get("finding_occurrence_source")).isEqualTo(TENABLE);
-    assertThat(occurrence.get("finding_occurrence_external_id")).isEqualTo("t-1");
-    assertThat(occurrence.get("finding_occurrence_origin")).isEqualTo(XTM_ONE);
-    assertThat(occurrence.get("finding_occurrence_inject_id")).isNull();
-    assertThat(occurrence.get("finding_occurrence_author_id")).isNotNull();
+    @Test
+    @DisplayName("Should record a passive occurrence named by its source, on an asset created")
+    void given_aNewFinding_should_recordAPassiveOccurrenceOnACreatedAsset() {
+      // Arrange
+      ExternalFindingInput reported = finding("t-1", CVE, HOST, IP);
+
+      // Act
+      ExternalFindingResult result = ingest(TENABLE, reported).getFirst();
+
+      // Assert
+      assertThat(result.outcome()).isEqualTo(ExternalFindingIngestService.CREATED);
+      assertThat(result.status()).isEqualTo(FindingStatus.OPEN);
+      assertThat(result.assetId()).isNotNull();
+      Finding finding =
+          inTenant(() -> findingRepository.findById(result.findingId()).orElseThrow());
+      assertThat(finding.getObservation()).isEqualTo(FindingObservation.PASSIVE);
+      assertThat(finding.getOrigin()).isEqualTo(XTM_ONE);
+      FindingOccurrence occurrence = occurrence(result.occurrenceId());
+      assertThat(occurrence.getObservation()).isEqualTo(FindingObservation.PASSIVE);
+      assertThat(occurrence.getSource()).isEqualTo(TENABLE);
+      assertThat(occurrence.getExternalId()).isEqualTo("t-1");
+      assertThat(occurrence.getOrigin()).isEqualTo(XTM_ONE);
+      assertThat(occurrence.getInject()).isNull();
+      assertThat(occurrence.getAuthorId()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("Should change nothing when the source reports the same key again")
+    void given_theSameKeyTwice_should_keepOneOccurrenceAndOneAsset() {
+      // Arrange
+      ExternalFindingResult first = ingest(TENABLE, finding("t-1", CVE, HOST, IP)).getFirst();
+
+      // Act
+      ExternalFindingResult second =
+          ingest(TENABLE, finding("t-1", CVE, HOST.toUpperCase(), IP)).getFirst();
+
+      // Assert
+      assertThat(second.outcome()).isEqualTo(ExternalFindingIngestService.UNCHANGED);
+      assertThat(second.findingId()).isEqualTo(first.findingId());
+      assertThat(second.occurrenceId()).isEqualTo(first.occurrenceId());
+      assertThat(second.assetId()).isEqualTo(first.assetId());
+      assertThat(countOccurrences(first.findingId())).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("Should keep one finding with two occurrences when two sources report it")
+    void given_twoSourcesOnOneAssetAndCve_should_keepOneFinding() {
+      // Arrange
+      ExternalFindingResult tenable = ingest(TENABLE, finding("t-1", CVE, HOST, IP)).getFirst();
+
+      // Act
+      ExternalFindingResult qualys =
+          ingest(QUALYS, finding("q-9", CVE.toLowerCase(), HOST, IP)).getFirst();
+
+      // Assert
+      assertThat(qualys.findingId()).isEqualTo(tenable.findingId());
+      assertThat(qualys.assetId()).isEqualTo(tenable.assetId());
+      assertThat(countOccurrences(tenable.findingId())).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("Should reject a finding that names no asset key and record the rest of the batch")
+    void given_aFindingWithoutAssetKey_should_rejectItAndRecordTheRest() {
+      // Arrange
+      ExternalFindingInput withoutKey =
+          new ExternalFindingInput("t-3", CVE, null, null, null, null, null, null, null, null);
+      ExternalFindingInput withKey = finding("t-4", CVE, "web-02", null);
+
+      // Act
+      List<ExternalFindingResult> results = ingest(TENABLE, withoutKey, withKey);
+
+      // Assert
+      assertThat(results)
+          .extracting(ExternalFindingResult::outcome)
+          .containsExactlyInAnyOrder(
+              ExternalFindingIngestService.REJECTED, ExternalFindingIngestService.CREATED);
+    }
   }
 
-  @Test
-  @DisplayName("is idempotent on the source and its key")
-  void ingestTwiceIsIdempotent() {
-    ExternalFindingResult first =
-        ingest(TENABLE, finding("t-1", CVE, "web-01.corp.example", "10.0.0.5")).getFirst();
-    ExternalFindingResult second =
-        ingest(TENABLE, finding("t-1", CVE, "WEB-01.corp.example", "10.0.0.5")).getFirst();
+  @Nested
+  @DisplayName("When the asset already exists")
+  class WhenTheAssetAlreadyExists {
 
-    assertThat(second.outcome()).isEqualTo(ExternalFindingIngestService.UNCHANGED);
-    assertThat(second.findingId()).isEqualTo(first.findingId());
-    assertThat(second.occurrenceId()).isEqualTo(first.occurrenceId());
-    assertThat(countOccurrences(first.findingId())).isEqualTo(1);
-    assertThat(count("SELECT count(*) FROM assets WHERE tenant_id = ?", tenantId)).isEqualTo(1);
+    @Test
+    @DisplayName("Should reuse the asset named by id or matched by its keys")
+    void given_anExistingEndpoint_should_reuseItByIdAndByKeys() {
+      // Arrange
+      String assetId = existingEndpoint("db-01", "10.0.0.9");
+
+      // Act
+      ExternalFindingResult byKeys =
+          ingest(TENABLE, finding("t-2", CVE, "db-01", "10.0.0.9")).getFirst();
+      ExternalFindingResult byId =
+          ingest(
+                  QUALYS,
+                  new ExternalFindingInput(
+                      "q-2", CVE, null, null, assetId, null, null, null, null, null))
+              .getFirst();
+
+      // Assert
+      assertThat(byKeys.assetId()).isEqualTo(assetId);
+      assertThat(byId.assetId()).isEqualTo(assetId);
+      assertThat(byId.findingId()).isEqualTo(byKeys.findingId());
+    }
+
+    @Test
+    @DisplayName("Should match one asset once for every finding of a batch that shares its keys")
+    void given_aBatchOnOneHost_should_resolveOneAsset() {
+      // Arrange
+      ExternalFindingInput first = finding("t-5", CVE, HOST, IP);
+      ExternalFindingInput second = finding("t-6", "CVE-2024-6387", HOST, IP);
+
+      // Act
+      List<ExternalFindingResult> results = ingest(TENABLE, first, second);
+
+      // Assert
+      assertThat(results).extracting(ExternalFindingResult::assetId).doesNotContainNull();
+      assertThat(results.get(0).assetId()).isEqualTo(results.get(1).assetId());
+      assertThat(results.get(0).findingId()).isNotEqualTo(results.get(1).findingId());
+    }
   }
 
-  @Test
-  @DisplayName("two sources on one asset and CVE make one finding with two occurrences")
-  void twoSourcesOneFinding() {
-    ExternalFindingResult tenable =
-        ingest(TENABLE, finding("t-1", CVE, "web-01.corp.example", "10.0.0.5")).getFirst();
-    ExternalFindingResult qualys =
-        ingest(QUALYS, finding("q-9", "cve-2024-3094", "web-01.corp.example", "10.0.0.5"))
-            .getFirst();
+  @Nested
+  @DisplayName("When a simulation detects the same finding")
+  class WhenASimulationDetectsTheSameFinding {
 
-    assertThat(qualys.findingId()).isEqualTo(tenable.findingId());
-    assertThat(countOccurrences(tenable.findingId())).isEqualTo(2);
-    assertThat(count("SELECT count(*) FROM findings WHERE tenant_id = ?", tenantId)).isEqualTo(1);
+    @Test
+    @DisplayName("Should join the external finding and make it active")
+    void given_aSimulationOnTheSameAssetAndCve_should_joinTheFindingAndMakeItActive() {
+      // Arrange
+      ExternalFindingResult external = ingest(TENABLE, finding("t-1", CVE, HOST, IP)).getFirst();
+      Inject inject = inTenant(() -> simulationInject());
+      DetectedFinding detection =
+          DetectedFinding.builder()
+              .type(ContractOutputType.CVE)
+              .value(CVE)
+              .field("cve")
+              .name(CVE)
+              .location(new AssetLocation(external.assetId()))
+              .tagIds(Set.of())
+              .build();
+
+      // Act
+      List<Finding> recorded =
+          findingService.recordFindingsByInject(ctx, inject, List.of(detection));
+
+      // Assert
+      assertThat(recorded).extracting(Finding::getId).containsExactly(external.findingId());
+      assertThat(countOccurrences(external.findingId())).isEqualTo(2);
+      Finding finding =
+          inTenant(() -> findingRepository.findById(external.findingId()).orElseThrow());
+      assertThat(finding.getObservation()).isEqualTo(FindingObservation.ACTIVE);
+    }
   }
 
-  @Test
-  @DisplayName("a simulation detecting the same CVE on the asset joins the finding, made ACTIVE")
-  void simulationJoinsExternalFinding() {
-    ExternalFindingResult external =
-        ingest(TENABLE, finding("t-1", CVE, "web-01.corp.example", "10.0.0.5")).getFirst();
-    Inject inject = seedInject();
+  @Nested
+  @DisplayName("When a source withdraws its findings")
+  class WhenASourceWithdrawsItsFindings {
 
-    tenantTx.execute(
-        ctx,
-        () ->
-            findingRecordingService.recordFindingsByInject(
-                ctx,
-                inject,
-                List.of(
-                    DetectedFinding.builder()
-                        .type(ContractOutputType.CVE)
-                        .value(CVE)
-                        .field("cve")
-                        .name(CVE)
-                        .location(new AssetLocation(external.assetId()))
-                        .tagIds(Set.of())
-                        .build())));
+    @Test
+    @DisplayName("Should resolve the finding once every occurrence is withdrawn")
+    void given_everyOccurrenceWithdrawn_should_resolveTheFinding() {
+      // Arrange
+      ExternalFindingResult tenable = ingest(TENABLE, finding("t-1", CVE, HOST, IP)).getFirst();
+      ingest(QUALYS, finding("q-1", CVE, HOST, IP));
 
-    assertThat(count("SELECT count(*) FROM findings WHERE tenant_id = ?", tenantId)).isEqualTo(1);
-    assertThat(countOccurrences(external.findingId())).isEqualTo(2);
-    assertThat(
-            jdbc.queryForObject(
-                "SELECT finding_observation FROM findings WHERE finding_id = ?",
-                String.class,
-                external.findingId()))
-        .isEqualTo("ACTIVE");
-  }
+      // Act
+      ExternalFindingResult firstClose = close(TENABLE, "t-1").getFirst();
+      FindingStatus afterFirst = statusOf(tenable.findingId());
+      ExternalFindingResult secondClose = close(QUALYS, "q-1").getFirst();
 
-  @Test
-  @DisplayName("an asset named by id or matched by its keys is reused, never duplicated")
-  void matchesExistingAsset() {
-    String assetId = UUID.randomUUID().toString();
-    jdbc.update(
-        "INSERT INTO assets (asset_id, asset_name, asset_type, asset_created_at, asset_updated_at,"
-            + " tenant_id, asset_hostname, asset_ips, endpoint_platform, endpoint_arch)"
-            + " VALUES (?, 'db-01', 'Endpoint', now(), now(), ?, 'db-01', ARRAY['10.0.0.9'],"
-            + " 'Linux', 'x86_64')",
-        assetId,
-        tenantId);
+      // Assert
+      assertThat(firstClose.outcome()).isEqualTo(ExternalFindingIngestService.CLOSED);
+      assertThat(afterFirst).isEqualTo(FindingStatus.OPEN);
+      assertThat(secondClose.outcome()).isEqualTo(ExternalFindingIngestService.CLOSED);
+      assertThat(statusOf(tenable.findingId())).isEqualTo(FindingStatus.RESOLVED);
+      assertThat(occurrence(tenable.occurrenceId()).getClosedAt()).isNotNull();
+    }
 
-    ExternalFindingResult byKeys =
-        ingest(TENABLE, finding("t-2", CVE, "db-01", "10.0.0.9")).getFirst();
-    ExternalFindingResult byId =
-        ingest(
-                QUALYS,
-                new ExternalFindingInput(
-                    "q-2", CVE, null, null, assetId, null, null, null, null, null))
-            .getFirst();
+    @Test
+    @DisplayName("Should reopen a resolved finding the source reports again")
+    void given_aResolvedFindingReportedAgain_should_reopenIt() {
+      // Arrange
+      ExternalFindingResult tenable = ingest(TENABLE, finding("t-1", CVE, HOST, IP)).getFirst();
+      close(TENABLE, "t-1");
 
-    assertThat(byKeys.assetId()).isEqualTo(assetId);
-    assertThat(byId.assetId()).isEqualTo(assetId);
-    assertThat(byId.findingId()).isEqualTo(byKeys.findingId());
-    assertThat(count("SELECT count(*) FROM assets WHERE tenant_id = ?", tenantId)).isEqualTo(1);
-  }
+      // Act
+      ExternalFindingResult again = ingest(TENABLE, finding("t-1", CVE, HOST, IP)).getFirst();
 
-  @Test
-  @DisplayName("a finding with no asset key is rejected, the rest of the batch recorded")
-  void rejectsFindingWithoutAssetKey() {
-    List<ExternalFindingResult> results =
-        ingest(
-            TENABLE,
-            new ExternalFindingInput("t-3", CVE, null, null, null, null, null, null, null, null),
-            finding("t-4", CVE, "web-02", null));
+      // Assert
+      assertThat(again.outcome()).isEqualTo(ExternalFindingIngestService.REOPENED);
+      assertThat(statusOf(tenable.findingId())).isEqualTo(FindingStatus.OPEN);
+      assertThat(occurrence(tenable.occurrenceId()).getClosedAt()).isNull();
+    }
 
-    assertThat(results)
-        .extracting(ExternalFindingResult::outcome)
-        .containsExactlyInAnyOrder(
-            ExternalFindingIngestService.REJECTED, ExternalFindingIngestService.CREATED);
-  }
+    @Test
+    @DisplayName("Should answer not found for a key the source never reported")
+    void given_anUnknownKey_should_answerNotFound() {
+      // Act
+      ExternalFindingResult result = close(TENABLE, "unknown-key").getFirst();
 
-  @Test
-  @DisplayName("withdrawing every occurrence resolves the finding; a new report reopens it")
-  void closeResolvesThenReportReopens() {
-    ExternalFindingResult tenable =
-        ingest(TENABLE, finding("t-1", CVE, "web-01.corp.example", "10.0.0.5")).getFirst();
-    ingest(QUALYS, finding("q-1", CVE, "web-01.corp.example", "10.0.0.5"));
-
-    ExternalFindingResult closedOne = close(TENABLE, "t-1", "unknown-key").getFirst();
-    assertThat(closedOne.outcome()).isEqualTo(ExternalFindingIngestService.CLOSED);
-    assertThat(statusOf(tenable.findingId())).isEqualTo("OPEN");
-
-    List<ExternalFindingResult> closedTwo = close(QUALYS, "q-1");
-    assertThat(closedTwo.getFirst().outcome()).isEqualTo(ExternalFindingIngestService.CLOSED);
-    assertThat(statusOf(tenable.findingId())).isEqualTo("RESOLVED");
-    assertThat(occurrence(tenable.occurrenceId()).get("finding_occurrence_closed_at")).isNotNull();
-
-    ExternalFindingResult again =
-        ingest(TENABLE, finding("t-1", CVE, "web-01.corp.example", "10.0.0.5")).getFirst();
-    assertThat(again.outcome()).isEqualTo(ExternalFindingIngestService.REOPENED);
-    assertThat(statusOf(tenable.findingId())).isEqualTo("OPEN");
-    assertThat(occurrence(tenable.occurrenceId()).get("finding_occurrence_closed_at")).isNull();
-  }
-
-  @Test
-  @DisplayName("an unknown key answers not_found")
-  void closeUnknownKey() {
-    assertThat(close(TENABLE, "nope").getFirst().outcome())
-        .isEqualTo(ExternalFindingIngestService.NOT_FOUND);
+      // Assert
+      assertThat(result.outcome()).isEqualTo(ExternalFindingIngestService.NOT_FOUND);
+    }
   }
 
   // -- HELPERS --
 
   private List<ExternalFindingResult> ingest(String source, ExternalFindingInput... findings) {
-    return tenantTx.execute(
-        ctx,
-        () ->
-            ingestService.ingest(
-                tenantId, new ExternalFindingIngestInput(source, XTM_ONE, List.of(findings))));
+    return findingService.recordExternalFindings(
+        ctx, tenantId, new ExternalFindingIngestInput(source, XTM_ONE, List.of(findings)));
   }
 
   private List<ExternalFindingResult> close(String source, String... externalIds) {
-    return tenantTx.execute(
-        ctx,
-        () ->
-            ingestService.close(
-                tenantId, new ExternalFindingCloseInput(source, List.of(externalIds))));
+    return findingService.closeExternalFindings(
+        ctx, tenantId, new ExternalFindingCloseInput(source, List.of(externalIds)));
   }
 
   private static ExternalFindingInput finding(
@@ -266,39 +316,45 @@ class ExternalFindingIngestServiceTest extends IntegrationTest {
         null);
   }
 
-  private Inject seedInject() {
-    String injectId = UUID.randomUUID().toString();
-    jdbc.update(
-        "INSERT INTO injects (inject_id, inject_title, inject_created_at, inject_updated_at,"
-            + " inject_depends_duration, inject_all_teams, inject_enabled, tenant_id)"
-            + " VALUES (?, 'external findings inject', now(), now(), 0, false, true, ?)",
-        injectId,
-        tenantId);
-    Inject inject = new Inject();
-    inject.setId(injectId);
-    InjectStatus status = new InjectStatus();
-    status.setTrackingSentDate(Instant.parse("2026-12-02T09:00:00Z"));
-    inject.setStatus(status);
-    return inject;
+  private String existingEndpoint(String hostname, String ip) {
+    Endpoint endpoint =
+        EndpointFixture.createEndpoint(
+            hostname,
+            Endpoint.PLATFORM_TYPE.Linux,
+            Endpoint.PLATFORM_ARCH.x86_64,
+            hostname,
+            new String[] {ip});
+    return inTenant(
+        () ->
+            endpointComposer
+                .forEndpoint(endpoint)
+                .withTenant(new Tenant(tenantId))
+                .persist()
+                .get()
+                .getId());
   }
 
-  private Map<String, Object> occurrence(String occurrenceId) {
-    return jdbc.queryForMap(
-        "SELECT * FROM finding_occurrences WHERE finding_occurrence_id = ?", occurrenceId);
+  private Inject simulationInject() {
+    return injectComposer
+        .forInject(InjectFixture.getDefaultInject())
+        .withTenant(new Tenant(tenantId))
+        .persist()
+        .get();
   }
 
-  private String statusOf(String findingId) {
-    return jdbc.queryForObject(
-        "SELECT finding_status FROM findings WHERE finding_id = ?", String.class, findingId);
+  private FindingOccurrence occurrence(String occurrenceId) {
+    return inTenant(() -> findingOccurrenceRepository.findById(occurrenceId).orElseThrow());
+  }
+
+  private FindingStatus statusOf(String findingId) {
+    return inTenant(() -> findingRepository.findById(findingId).orElseThrow().getStatus());
   }
 
   private long countOccurrences(String findingId) {
-    return count(
-        "SELECT count(*) FROM finding_occurrences WHERE finding_occurrence_finding_id = ?",
-        findingId);
+    return inTenant(() -> findingOccurrenceRepository.countByFindingId(findingId));
   }
 
-  private long count(String sql, Object... args) {
-    return jdbc.queryForObject(sql, Long.class, args);
+  private <T> T inTenant(Supplier<T> work) {
+    return tenantTx.execute(ctx, work);
   }
 }

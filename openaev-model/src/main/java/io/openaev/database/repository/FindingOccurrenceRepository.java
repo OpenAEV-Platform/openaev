@@ -4,6 +4,7 @@ import io.openaev.database.model.FindingOccurrence;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
@@ -50,11 +51,16 @@ public interface FindingOccurrenceRepository
       @Param("source") String source,
       @Param("externalIds") Collection<String> externalIds);
 
-  /** Whether the finding still has an occurrence standing: an inject's, or one not withdrawn. */
+  /**
+   * Among the given findings, those that still have an occurrence standing: an inject's, or one not
+   * withdrawn. One grouped query for the whole set.
+   */
+  // The join on the finding is what scopes the read: finding_occurrences has no tenant of its own
   @Query(
-      "SELECT COUNT(o) > 0 FROM FindingOccurrence o JOIN o.finding f"
-          + " WHERE f.id = :findingId AND o.closedAt IS NULL")
-  boolean hasStandingOccurrence(@Param("findingId") String findingId);
+      "SELECT DISTINCT f.id FROM FindingOccurrence o JOIN o.finding f"
+          + " WHERE f.id IN :findingIds AND o.closedAt IS NULL")
+  Set<String> findFindingIdsWithStandingOccurrence(
+      @Param("findingIds") Collection<String> findingIds);
 
   // The join on the finding is what scopes the read: finding_occurrences has no tenant of its own
   @Query("SELECT COUNT(o) FROM FindingOccurrence o JOIN o.finding f WHERE f.id = :findingId")

@@ -6457,7 +6457,7 @@ export interface ExportOptionsInput {
   with_variable_values?: boolean;
 }
 
-/** The occurrences an external source withdraws (#10469), by its own keys. */
+/** The occurrences an external source withdraws, by its own keys. */
 export interface ExternalFindingCloseInput {
   /**
    * @maxItems 1000
@@ -6471,7 +6471,7 @@ export interface ExternalFindingCloseInput {
   source: string;
 }
 
-/** A batch of findings one external source reports (#10469). */
+/** A batch of findings one external source reports. */
 export interface ExternalFindingIngestInput {
   /**
    * @maxItems 1000
@@ -6492,7 +6492,7 @@ export interface ExternalFindingIngestInput {
   source: string;
 }
 
-/** One finding an external source reports (#10469): a CVE on an asset, matched from the scanner's identity keys or created from them. */
+/** One finding an external source reports: a CVE on an asset, matched from the scanner's identity keys or created from them. */
 export interface ExternalFindingInput {
   /** OpenAEV asset id, when the source already knows it */
   asset_id?: string;
@@ -6525,7 +6525,7 @@ export interface ExternalFindingInput {
   observed_at?: string;
 }
 
-/** What the ingest or the withdrawal did with one external finding (#10469). */
+/** What the ingest or the withdrawal did with one external finding. */
 export interface ExternalFindingResult {
   asset_id?: string;
   external_id?: string;
@@ -11770,7 +11770,7 @@ export interface PlatformSettings {
   platform_commit?: string;
   /** Definition of the dark theme */
   platform_dark_theme?: ThemeInput;
-  /** True when the platform records the findings an external source reports (POST /api/findings/external, #10469); absent on an older version */
+  /** True when the platform records the findings an external source reports (POST /api/findings/external); absent on an older version */
   platform_external_findings_ingest?: boolean;
   /** id of the platform */
   platform_id?: string;

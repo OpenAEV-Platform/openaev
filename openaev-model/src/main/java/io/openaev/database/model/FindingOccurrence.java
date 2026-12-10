@@ -63,7 +63,7 @@ public class FindingOccurrence implements Base {
   @NotNull
   private FindingObservation observation = FindingObservation.ACTIVE;
 
-  // -- EXTERNAL SOURCE (#10469) --
+  // -- EXTERNAL SOURCE --
 
   // The external tool that reported it (e.g. "Tenable via XTM One"); null for an inject's detection
   @Queryable(filterable = true, label = "source")

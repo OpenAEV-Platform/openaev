@@ -7,8 +7,8 @@ import java.time.Instant;
 import java.util.List;
 
 /**
- * One finding an external source reports (#10469): a CVE on an asset, matched from the scanner's
- * identity keys or created from them.
+ * One finding an external source reports: a CVE on an asset, matched from the scanner's identity
+ * keys or created from them.
  */
 public record ExternalFindingInput(
     @Schema(description = "The source's own key of this finding, the ingest is idempotent on it")

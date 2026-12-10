@@ -15,6 +15,7 @@ import io.openaev.database.model.Tag;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.FindingLocationRepository;
+import io.openaev.database.repository.FindingOccurrenceRepository;
 import io.openaev.database.repository.FindingRepository;
 import io.openaev.finding.identity.DetectedFinding;
 import io.openaev.finding.identity.LocationIdentity;
@@ -34,6 +35,7 @@ import jakarta.persistence.criteria.Root;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -55,6 +57,7 @@ public class FindingRecordingService {
   private final FindingRepository findingRepository;
   private final FindingLocationRepository findingLocationRepository;
   private final FindingOccurrenceService findingOccurrenceService;
+  private final FindingOccurrenceRepository findingOccurrenceRepository;
   private final TagService tagService;
   private final AssetService assetService;
   private final TenantUserService tenantUserService;
@@ -105,12 +108,12 @@ public class FindingRecordingService {
   }
 
   /**
-   * Records the findings an external source pushed (#10469: XTM One distributing what a scanner
-   * reported), with no inject: one finding per type, value and location, so several sources and a
-   * simulation on one asset and CVE stay one finding. A new finding is open and carries {@code
-   * origin}; an existing one keeps its status (a re-test that disproved it is not undone by a
-   * scanner's push) unless it was resolved, and only a simulation makes it active. The occurrences
-   * are written by the caller, which knows each detection's external key.
+   * Records the findings an external source pushed (XTM One distributing what a scanner reported),
+   * with no inject: one finding per type, value and location, so several sources and a simulation
+   * on one asset and CVE stay one finding. A new finding is open and carries {@code origin}; an
+   * existing one keeps its status (a re-test that disproved it is not undone by a scanner's push)
+   * unless it was resolved, and only a simulation makes it active. The occurrences are written by
+   * the caller, which knows each detection's external key.
    *
    * @return per detection, in the order given, the finding it was recorded on
    */
@@ -144,6 +147,29 @@ public class FindingRecordingService {
 
   // An external push names no platform: the finding is still marked as external-born, empty
   private static final String EXTERNAL_WITHOUT_ORIGIN = "";
+
+  /**
+   * Resolves, among {@code findings}, those left with no standing occurrence (an inject's, or an
+   * external one not withdrawn), counted in one grouped query. Runs in the caller's transaction.
+   */
+  @Transactional(rollbackFor = Exception.class)
+  public void resolveFindingsWithoutStandingOccurrence(
+      @NotNull final Collection<Finding> findings, @NotNull final Instant date) {
+    if (findings.isEmpty()) {
+      return;
+    }
+    Set<String> standing =
+        findingOccurrenceRepository.findFindingIdsWithStandingOccurrence(
+            findings.stream().map(Finding::getId).toList());
+    List<Finding> resolved =
+        findings.stream().filter(finding -> !standing.contains(finding.getId())).toList();
+    resolved.forEach(
+        finding -> {
+          finding.setStatus(FindingStatus.RESOLVED);
+          finding.setUpdateDate(date);
+        });
+    findingRepository.saveAll(resolved);
+  }
 
   /**
    * An asset or a user that does not exist, or that belongs to another tenant, becomes the unknown

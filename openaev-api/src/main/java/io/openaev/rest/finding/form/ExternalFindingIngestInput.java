@@ -8,7 +8,7 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Size;
 import java.util.List;
 
-/** A batch of findings one external source reports (#10469). */
+/** A batch of findings one external source reports. */
 public record ExternalFindingIngestInput(
     @Schema(description = "The source, shown on the finding, e.g. \"Tenable via XTM One\"")
         @JsonProperty("source")

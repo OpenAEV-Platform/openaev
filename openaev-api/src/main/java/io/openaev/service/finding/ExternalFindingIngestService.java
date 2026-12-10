@@ -1,15 +1,14 @@
 package io.openaev.service.finding;
 
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.Asset;
 import io.openaev.database.model.ContractOutputType;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Finding;
 import io.openaev.database.model.FindingObservation;
 import io.openaev.database.model.FindingOccurrence;
-import io.openaev.database.model.FindingStatus;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.FindingOccurrenceRepository;
-import io.openaev.database.repository.FindingRepository;
 import io.openaev.finding.identity.DetectedFinding;
 import io.openaev.finding.identity.LocationIdentity.AssetLocation;
 import io.openaev.rest.asset.endpoint.form.EndpointInput;
@@ -23,26 +22,32 @@ import io.openaev.service.UserService;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Findings an external source reports with no inject (#10469): XTM One distributes the scanner and
+ * Findings an external source reports with no inject: XTM One distributes the scanner and
  * code-scanning findings it reads. Each is a PASSIVE occurrence named by its source and the
  * source's own key, on one finding per asset and CVE, so several sources and a simulation on one
  * asset and CVE stay one finding. The ingest is idempotent on the source and its key; the source
  * withdraws its occurrence, and the finding is resolved once no occurrence stands.
+ *
+ * <p>Reached through {@code FindingService}, which retries a batch that collided with a concurrent
+ * one. The findings themselves are written by {@link FindingRecordingService}.
  */
 @Service
 @RequiredArgsConstructor
@@ -60,7 +65,6 @@ public class ExternalFindingIngestService {
 
   private final FindingRecordingService findingRecordingService;
   private final FindingOccurrenceRepository findingOccurrenceRepository;
-  private final FindingRepository findingRepository;
   private final EndpointService endpointService;
   private final AssetService assetService;
   private final UserService userService;
@@ -68,14 +72,17 @@ public class ExternalFindingIngestService {
   // -- INGEST --
 
   /**
-   * Records the batch: per finding, the asset matched or created from the scanner's identity keys,
-   * the finding found or created, and the PASSIVE occurrence of the source added once.
+   * Records the batch, in a transaction of its own scoped to {@code ctx}: per finding, the asset
+   * matched or created from the scanner's identity keys, the finding found or created, and the
+   * PASSIVE occurrence of the source added once.
    *
    * @return one result per external id of the batch, in its order (the last of a repeated id wins)
    */
-  @Transactional(rollbackFor = Exception.class)
+  @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
   public List<ExternalFindingResult> ingest(
-      @NotNull final String tenantId, @NotNull final ExternalFindingIngestInput input) {
+      @NotNull final TxCtx ctx,
+      @NotNull final String tenantId,
+      @NotNull final ExternalFindingIngestInput input) {
     Instant now = Instant.now();
     String source = input.source().trim();
     String origin = StringUtils.trimToNull(input.origin());
@@ -88,21 +95,21 @@ public class ExternalFindingIngestService {
       byExternalId.remove(finding.externalId());
       byExternalId.put(finding.externalId(), finding);
     }
+    Map<String, String> assetIdByExternalId =
+        resolveAssets(tenantId, List.copyOf(byExternalId.values()));
 
     List<ExternalFindingResult> results = new ArrayList<>();
     List<ExternalFindingInput> accepted = new ArrayList<>();
     List<DetectedFinding> detections = new ArrayList<>();
-    Map<String, String> assetIdByExternalId = new HashMap<>();
     for (ExternalFindingInput finding : byExternalId.values()) {
-      Optional<String> assetId = resolveAsset(tenantId, finding);
-      if (assetId.isEmpty()) {
+      String assetId = assetIdByExternalId.get(finding.externalId());
+      if (assetId == null) {
         results.add(
             new ExternalFindingResult(finding.externalId(), null, null, null, REJECTED, null));
         continue;
       }
-      assetIdByExternalId.put(finding.externalId(), assetId.get());
       accepted.add(finding);
-      detections.add(detectionOf(finding, assetId.get(), now));
+      detections.add(detectionOf(finding, assetId, now));
     }
 
     List<Finding> findings =
@@ -129,25 +136,21 @@ public class ExternalFindingIngestService {
       Finding finding = findings.get(i);
       String key = occurrenceKey(finding.getId(), reported.externalId());
       FindingOccurrence occurrence = existingByKey.get(key);
-      occurrences.add(occurrence);
-      if (occurrence != null) {
-        if (occurrence.getClosedAt() != null) {
-          occurrence.setClosedAt(null);
-          toSave.add(occurrence);
-          outcomes.add(REOPENED);
-        } else {
-          outcomes.add(UNCHANGED);
-        }
-        continue;
+      if (occurrence == null) {
+        occurrence = newExternalOccurrence(finding, now, reported, source, origin, authorId);
+        existingByKey.put(key, occurrence);
+        toSave.add(occurrence);
+        outcomes.add(CREATED);
+      } else if (occurrence.getClosedAt() != null) {
+        occurrence.setClosedAt(null);
+        toSave.add(occurrence);
+        outcomes.add(REOPENED);
+      } else {
+        outcomes.add(UNCHANGED);
       }
-      occurrence = newExternalOccurrence(finding, now, reported, source, origin, authorId);
-      toSave.add(occurrence);
-      existingByKey.put(key, occurrence);
-      occurrences.set(i, occurrence);
-      outcomes.add(CREATED);
+      occurrences.add(occurrence);
     }
     findingOccurrenceRepository.saveAll(toSave);
-    reopenResolved(findings, now);
 
     for (int i = 0; i < accepted.size(); i++) {
       ExternalFindingInput finding = accepted.get(i);
@@ -166,12 +169,15 @@ public class ExternalFindingIngestService {
   // -- WITHDRAW --
 
   /**
-   * Withdraws the occurrences of the source: each is closed, and a finding left with no standing
-   * occurrence (an inject's, or another source's not withdrawn) is resolved.
+   * Withdraws the occurrences of the source, in a transaction of its own scoped to {@code ctx}:
+   * each is closed, and a finding left with no standing occurrence (an inject's, or another
+   * source's not withdrawn) is resolved.
    */
-  @Transactional(rollbackFor = Exception.class)
+  @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
   public List<ExternalFindingResult> close(
-      @NotNull final String tenantId, @NotNull final ExternalFindingCloseInput input) {
+      @NotNull final TxCtx ctx,
+      @NotNull final String tenantId,
+      @NotNull final ExternalFindingCloseInput input) {
     Instant now = Instant.now();
     Set<String> externalIds = new LinkedHashSet<>(input.externalIds());
     // A key the source moved between assets has an occurrence on each finding: all are withdrawn
@@ -193,15 +199,7 @@ public class ExternalFindingIngestService {
     closed.forEach(
         occurrence ->
             touched.putIfAbsent(occurrence.getFinding().getId(), occurrence.getFinding()));
-    List<Finding> resolved = new ArrayList<>();
-    for (Finding finding : touched.values()) {
-      if (!findingOccurrenceRepository.hasStandingOccurrence(finding.getId())) {
-        finding.setStatus(FindingStatus.RESOLVED);
-        finding.setUpdateDate(now);
-        resolved.add(finding);
-      }
-    }
-    findingRepository.saveAll(resolved);
+    findingRecordingService.resolveFindingsWithoutStandingOccurrence(touched.values(), now);
 
     List<ExternalFindingResult> results = new ArrayList<>();
     for (String externalId : externalIds) {
@@ -223,25 +221,58 @@ public class ExternalFindingIngestService {
   // -- ASSET --
 
   /**
-   * The asset of the finding: the one named when it is in the tenant, else the endpoint matched by
-   * the scanner's identity keys (external reference, hostname and an IP, hostname and a MAC), else
-   * one created from them. A finding that names no key at all is rejected.
+   * The asset of each finding, by external id: the one named when it is in the tenant, else the
+   * endpoint matched by the scanner's identity keys (external reference, hostname and an IP,
+   * hostname and a MAC), else one created from them. The named assets are read in one query; each
+   * distinct set of identity keys is matched once, under the creation locks of the whole batch
+   * taken up front in one order. A finding that names no key at all has no entry.
    */
-  Optional<String> resolveAsset(String tenantId, ExternalFindingInput finding) {
-    if (StringUtils.isNotBlank(finding.assetId())) {
-      List<Asset> named = assetService.assets(List.of(finding.assetId()), tenantId);
-      if (!named.isEmpty()) {
-        return Optional.of(named.getFirst().getId());
+  Map<String, String> resolveAssets(String tenantId, List<ExternalFindingInput> findings) {
+    List<String> namedIds =
+        findings.stream()
+            .map(ExternalFindingInput::assetId)
+            .filter(StringUtils::isNotBlank)
+            .distinct()
+            .toList();
+    Set<String> knownIds =
+        namedIds.isEmpty()
+            ? Set.of()
+            : assetService.assets(namedIds, tenantId).stream()
+                .map(Asset::getId)
+                .collect(Collectors.toSet());
+
+    Map<String, String> assetIdByExternalId = new HashMap<>();
+    Map<IdentityKeys, EndpointInput> toMatch = new LinkedHashMap<>();
+    Map<String, IdentityKeys> keysByExternalId = new HashMap<>();
+    for (ExternalFindingInput finding : findings) {
+      if (finding.assetId() != null && knownIds.contains(finding.assetId())) {
+        assetIdByExternalId.put(finding.externalId(), finding.assetId());
+        continue;
+      }
+      EndpointInput endpoint = endpointInputOf(finding);
+      if (endpoint != null) {
+        IdentityKeys keys = IdentityKeys.of(endpoint);
+        toMatch.putIfAbsent(keys, endpoint);
+        keysByExternalId.put(finding.externalId(), keys);
       }
     }
-    EndpointInput endpoint = endpointInputOf(finding);
-    if (endpoint == null) {
-      return Optional.empty();
+    if (toMatch.isEmpty()) {
+      return assetIdByExternalId;
     }
-    Optional<Endpoint> existing =
-        endpointService.findExistingEndpointForCreation(endpoint, tenantId);
-    return Optional.of(
-        existing.orElseGet(() -> endpointService.createEndpoint(endpoint, tenantId)).getId());
+
+    endpointService.lockEndpointCreations(toMatch.values(), tenantId);
+    Map<IdentityKeys, String> endpointIdByKeys = new HashMap<>();
+    toMatch.forEach(
+        (keys, endpoint) ->
+            endpointIdByKeys.put(
+                keys,
+                endpointService
+                    .findExistingEndpoint(endpoint, tenantId)
+                    .orElseGet(() -> endpointService.createEndpoint(endpoint, tenantId))
+                    .getId()));
+    keysByExternalId.forEach(
+        (externalId, keys) -> assetIdByExternalId.put(externalId, endpointIdByKeys.get(keys)));
+    return assetIdByExternalId;
   }
 
   /**
@@ -277,21 +308,25 @@ public class ExternalFindingIngestService {
 
   // -- PRIVATE --
 
-  private static String occurrenceKey(String findingId, String externalId) {
-    return findingId + "\u0000" + externalId;
+  /** The identity keys an endpoint is matched on: two findings with the same keys share a match. */
+  private record IdentityKeys(String externalReference, String hostname, Set<String> addresses) {
+    static IdentityKeys of(EndpointInput input) {
+      Set<String> addresses = new LinkedHashSet<>();
+      Arrays.stream(Objects.requireNonNullElse(input.getIps(), new String[0]))
+          .map(ip -> "ip:" + ip.trim().toLowerCase(Locale.ROOT))
+          .forEach(addresses::add);
+      Arrays.stream(Objects.requireNonNullElse(input.getMacAddresses(), new String[0]))
+          .map(mac -> "mac:" + mac.trim().toLowerCase(Locale.ROOT))
+          .forEach(addresses::add);
+      return new IdentityKeys(
+          input.getExternalReference(),
+          input.getHostname() == null ? null : input.getHostname().toLowerCase(Locale.ROOT),
+          Set.copyOf(addresses));
+    }
   }
 
-  // A finding a source reports again after it was resolved stands again
-  private void reopenResolved(List<Finding> findings, Instant now) {
-    List<Finding> reopened = new ArrayList<>();
-    for (Finding finding : new LinkedHashSet<>(findings)) {
-      if (finding.getStatus() == FindingStatus.RESOLVED) {
-        finding.setStatus(FindingStatus.OPEN);
-        finding.setUpdateDate(now);
-        reopened.add(finding);
-      }
-    }
-    findingRepository.saveAll(reopened);
+  private static String occurrenceKey(String findingId, String externalId) {
+    return findingId + "\u0000" + externalId;
   }
 
   private static DetectedFinding detectionOf(

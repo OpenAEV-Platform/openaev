@@ -21,7 +21,6 @@ import io.openaev.rest.finding.form.FindingSimple;
 import io.openaev.rest.finding.form.FindingSummaryOutput;
 import io.openaev.rest.helper.RestBehavior;
 import io.openaev.rest.inject.service.InjectService;
-import io.openaev.service.finding.ExternalFindingIngestService;
 import io.openaev.service.finding.FindingOccurrenceService;
 import io.openaev.service.finding.FindingRetestService;
 import io.openaev.utils.TxCtxScopeUtils;
@@ -56,7 +55,6 @@ public class FindingApi extends RestBehavior {
   private final FindingOccurrenceService findingOccurrenceService;
   private final InjectService injectService;
   private final FindingRetestService findingRetestService;
-  private final ExternalFindingIngestService externalFindingIngestService;
 
   // -- READ --
 
@@ -211,7 +209,7 @@ public class FindingApi extends RestBehavior {
         searchInput.getIncludedAttributeValues());
   }
 
-  // -- EXTERNAL SOURCES (#10469) --
+  // -- EXTERNAL SOURCES --
 
   /**
    * Records the findings an external source reports (XTM One distributing a scanner's findings): a
@@ -226,7 +224,7 @@ public class FindingApi extends RestBehavior {
   public ResponseEntity<List<ExternalFindingResult>> ingestExternalFindings(
       TxCtx ctx, @Valid @RequestBody final ExternalFindingIngestInput input) {
     String tenantId = TxCtxScopeUtils.requireOneTenantOfScope(ctx);
-    return ResponseEntity.ok(this.externalFindingIngestService.ingest(tenantId, input));
+    return ResponseEntity.ok(this.findingService.recordExternalFindings(ctx, tenantId, input));
   }
 
   /**
@@ -240,7 +238,7 @@ public class FindingApi extends RestBehavior {
   public ResponseEntity<List<ExternalFindingResult>> closeExternalFindings(
       TxCtx ctx, @Valid @RequestBody final ExternalFindingCloseInput input) {
     String tenantId = TxCtxScopeUtils.requireOneTenantOfScope(ctx);
-    return ResponseEntity.ok(this.externalFindingIngestService.close(tenantId, input));
+    return ResponseEntity.ok(this.findingService.closeExternalFindings(ctx, tenantId, input));
   }
 
   // -- LIFECYCLE --

@@ -7,7 +7,7 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Size;
 import java.util.List;
 
-/** The occurrences an external source withdraws (#10469), by its own keys. */
+/** The occurrences an external source withdraws, by its own keys. */
 public record ExternalFindingCloseInput(
     @Schema(description = "The source that reported them") @JsonProperty("source") @NotBlank
         String source,

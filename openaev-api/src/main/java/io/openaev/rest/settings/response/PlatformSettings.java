@@ -85,7 +85,7 @@ public class PlatformSettings extends PublicPlatformSettings {
   @Schema(
       description =
           "True when the platform records the findings an external source reports"
-              + " (POST /api/findings/external, #10469); absent on an older version")
+              + " (POST /api/findings/external); absent on an older version")
   private Boolean externalFindingsIngest;
 
   @JsonProperty("platform_xtm_one_configured")

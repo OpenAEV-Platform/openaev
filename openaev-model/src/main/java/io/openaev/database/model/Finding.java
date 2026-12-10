@@ -130,8 +130,8 @@ public class Finding implements TenantBase {
   private FindingObservation observation = FindingObservation.ACTIVE;
 
   /**
-   * The platform that created the finding through the external ingest (xtm_one, #10469), null when
-   * an inject detected it first: the creator skips the finding_created events it authored.
+   * The platform that created the finding through the external ingest (xtm_one), null when an
+   * inject detected it first: the creator skips the finding_created events it authored.
    */
   @Queryable(filterable = true, label = "origin")
   @Column(name = "finding_origin")

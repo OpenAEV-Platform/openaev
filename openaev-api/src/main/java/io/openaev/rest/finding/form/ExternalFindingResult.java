@@ -4,7 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import io.openaev.database.model.FindingStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
 
-/** What the ingest or the withdrawal did with one external finding (#10469). */
+/** What the ingest or the withdrawal did with one external finding. */
 public record ExternalFindingResult(
     @JsonProperty("external_id") String externalId,
     @Schema(description = "The finding it is recorded on, one per asset and CVE")
