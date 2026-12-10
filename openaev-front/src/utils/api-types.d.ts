@@ -6457,6 +6457,86 @@ export interface ExportOptionsInput {
   with_variable_values?: boolean;
 }
 
+/** The occurrences an external source withdraws (#10469), by its own keys. */
+export interface ExternalFindingCloseInput {
+  /**
+   * @maxItems 1000
+   * @minItems 1
+   */
+  external_ids: string[];
+  /**
+   * The source that reported them
+   * @minLength 1
+   */
+  source: string;
+}
+
+/** A batch of findings one external source reports (#10469). */
+export interface ExternalFindingIngestInput {
+  /**
+   * @maxItems 1000
+   * @minItems 1
+   */
+  findings: ExternalFindingInput[];
+  /**
+   * The platform that pushes the batch, e.g. xtm_one: its loop guard key
+   * @maxLength 64
+   * @minLength 0
+   */
+  origin?: string;
+  /**
+   * The source, shown on the finding, e.g. "Tenable via XTM One"
+   * @maxLength 255
+   * @minLength 0
+   */
+  source: string;
+}
+
+/** One finding an external source reports (#10469): a CVE on an asset, matched from the scanner's identity keys or created from them. */
+export interface ExternalFindingInput {
+  /** OpenAEV asset id, when the source already knows it */
+  asset_id?: string;
+  /** Asset name, used when the asset is created */
+  asset_name?: string;
+  /** Cloud or scanner id of the asset, matched as its external reference */
+  cloud_id?: string;
+  /**
+   * The CVE identifier, e.g. CVE-2024-3094
+   * @minLength 1
+   */
+  cve: string;
+  /**
+   * The source's own key of this finding, the ingest is idempotent on it
+   * @minLength 1
+   */
+  external_id: string;
+  /** Hostname or FQDN of the asset */
+  hostname?: string;
+  /** IP addresses of the asset */
+  ips?: string[];
+  /** MAC addresses of the asset */
+  mac_addresses?: string[];
+  /** Display name; the CVE when absent */
+  name?: string;
+  /**
+   * When the source observed it; the ingest time when absent or later
+   * @format date-time
+   */
+  observed_at?: string;
+}
+
+/** What the ingest or the withdrawal did with one external finding (#10469). */
+export interface ExternalFindingResult {
+  asset_id?: string;
+  external_id?: string;
+  /** The finding it is recorded on, one per asset and CVE */
+  finding_id?: string;
+  finding_occurrence_id?: string;
+  finding_status?: "OPEN" | "NOT_REPRODUCED" | "RESOLVED";
+  /** created, unchanged, reopened, rejected, closed or not_found */
+  outcome?: string;
+}
+
 export interface FactOutput {
   fact_key?: string;
   fact_value?: string;
@@ -6577,15 +6657,33 @@ export interface FindingOccurrenceContext {
 }
 
 export interface FindingOccurrenceOutput {
+  /**
+   * When the source withdrew it; null while it stands
+   * @format date-time
+   */
+  finding_occurrence_closed_at?: string;
   /** @format date-time */
   finding_occurrence_date: string;
+  /** The source's own key of the occurrence, for a consumer's merge */
+  finding_occurrence_external_id?: string;
   finding_occurrence_field?: string;
   /** @minLength 1 */
   finding_occurrence_id: string;
   /** Null once the inject is deleted or its simulation reset */
   finding_occurrence_inject?: InjectSimple;
+  /** ACTIVE when an inject observed it, PASSIVE when a source reported it */
+  finding_occurrence_observation?: "ACTIVE" | "PASSIVE";
+  /**
+   * When the source observed it; null for an inject's detection
+   * @format date-time
+   */
+  finding_occurrence_observed_at?: string;
+  /** The platform that pushed it (xtm_one), null for an inject's detection */
+  finding_occurrence_origin?: string;
   finding_occurrence_scenario?: FindingOccurrenceContext;
   finding_occurrence_simulation?: FindingOccurrenceContext;
+  /** The external source that reported it, e.g. Tenable via XTM One */
+  finding_occurrence_source?: string;
 }
 
 export interface FindingOutput {
@@ -6641,6 +6739,10 @@ export interface FindingOutput {
    * @format int64
    */
   finding_occurrences_count?: number;
+  /** ACTIVE once a simulation observed it; PASSIVE while only external sources reported it */
+  finding_observation?: "ACTIVE" | "PASSIVE";
+  /** The platform that created it through the external ingest (xtm_one) */
+  finding_origin?: string;
   /** Re-test inject queued and not finished yet */
   finding_retest_inject_id?: string;
   /**
@@ -6803,6 +6905,10 @@ export interface FindingSimple {
   finding_inject?: InjectSimple;
   /** @format date-time */
   finding_last_seen: string;
+  /** ACTIVE once a simulation observed it; PASSIVE while only external sources reported it: shown with its source, never read as proven */
+  finding_observation?: "ACTIVE" | "PASSIVE";
+  /** The platform that created it through the external ingest (xtm_one) */
+  finding_origin?: string;
   /**
    * Deprecated: scenario of the latest occurrence's simulation.
    * @deprecated
@@ -11664,6 +11770,8 @@ export interface PlatformSettings {
   platform_commit?: string;
   /** Definition of the dark theme */
   platform_dark_theme?: ThemeInput;
+  /** True when the platform records the findings an external source reports (POST /api/findings/external, #10469); absent on an older version */
+  platform_external_findings_ingest?: boolean;
   /** id of the platform */
   platform_id?: string;
   /**

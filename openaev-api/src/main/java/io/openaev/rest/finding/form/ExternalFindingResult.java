@@ -12,6 +12,7 @@ public record ExternalFindingResult(
         String findingId,
     @JsonProperty("finding_occurrence_id") String occurrenceId,
     @JsonProperty("asset_id") String assetId,
-    @Schema(description = "created, unchanged, closed or not_found") @JsonProperty("outcome")
+    @Schema(description = "created, unchanged, reopened, rejected, closed or not_found")
+        @JsonProperty("outcome")
         String outcome,
     @JsonProperty("finding_status") FindingStatus status) {}
