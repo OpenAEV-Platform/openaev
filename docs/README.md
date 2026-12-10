@@ -16,3 +16,9 @@ GitHub or in your IDE. Nothing here is built or published.
 | [Bulk snapshot export](docs/reference/apis/bulk-snapshot.md) | The endpoints that export a Tenant inventory page by page |
 
 The pages keep their paths because ADRs, skills and agent instructions link to them.
+
+## Executor scripts
+
+[`docs/integrations/executors/assets/`](docs/integrations/executors/assets/) holds the subprocessor scripts that users
+upload to their EDR for the Microsoft Defender, Palo Alto Cortex and SentinelOne executors. They are not documentation,
+but the user documentation links to them on GitHub: keep their path.
