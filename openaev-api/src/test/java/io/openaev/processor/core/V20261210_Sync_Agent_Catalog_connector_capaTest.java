@@ -12,6 +12,7 @@ import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Role;
 import io.openaev.database.model.Tenant;
+import io.openaev.multitenancy.DependenciesManagerException;
 import io.openaev.service.TenantRoleService;
 import io.openaev.service.account.AgentServiceAccountPrivilegeService;
 import io.openaev.service.account.CatalogConnectorPrivilegeService;
@@ -121,7 +122,7 @@ class V20261210_Sync_Agent_Catalog_connector_capaTest extends IntegrationTest {
 
   @Test
   @DisplayName("Creates no catalog connectors role in a tenant without connector deployed")
-  void given_tenantWithoutConnector_should_notCreateCatalogConnectorsRole() {
+  void given_tenantWithoutConnector_should_notCreateCatalogConnectorsRole() throws DependenciesManagerException {
     // Arrange
     Tenant tenantWithoutConnector = tenantIsolationHelper.createTenant("Without connectors");
 
