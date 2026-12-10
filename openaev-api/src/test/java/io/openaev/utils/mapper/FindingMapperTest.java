@@ -1,15 +1,12 @@
 package io.openaev.utils.mapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.when;
 
 import io.openaev.api.injector.dto.InjectorSimple;
 import io.openaev.database.model.Finding;
 import io.openaev.database.raw.RawFindingSource;
 import io.openaev.rest.finding.form.FindingSimple;
 import io.openaev.service.AssetGroupService;
-import io.openaev.service.finding.FindingOccurrenceService;
 import io.openaev.utils.fixtures.FindingFixture;
 import java.util.List;
 import java.util.Map;
@@ -29,16 +26,10 @@ class FindingMapperTest {
   @Mock private ExerciseMapper exerciseMapper;
   @Mock private InjectMapper injectMapper;
   @Mock private AssetGroupService assetGroupService;
-  @Mock private FindingOccurrenceService findingOccurrenceService;
 
   private FindingMapper buildMapper() {
     return new FindingMapper(
-        endpointMapper,
-        assetGroupMapper,
-        exerciseMapper,
-        injectMapper,
-        assetGroupService,
-        findingOccurrenceService);
+        endpointMapper, assetGroupMapper, exerciseMapper, injectMapper, assetGroupService);
   }
 
   private static RawFindingSource source(String findingId, String id, String name, String type) {
@@ -75,16 +66,15 @@ class FindingMapperTest {
       // Arrange
       Finding finding = FindingFixture.createDefaultTextFinding();
       finding.setId("finding-id");
-      when(findingOccurrenceService.sourcesByFindingId(any()))
-          .thenReturn(
-              Map.of(
-                  finding.getId(),
-                  List.of(
-                      source(finding.getId(), "email-id", "Email", "openaev_email"),
-                      source(finding.getId(), "nuclei-id", "Nuclei", "openaev_nuclei"))));
+      Map<String, List<RawFindingSource>> sourcesMap =
+          Map.of(
+              finding.getId(),
+              List.of(
+                  source(finding.getId(), "email-id", "Email", "openaev_email"),
+                  source(finding.getId(), "nuclei-id", "Nuclei", "openaev_nuclei")));
 
       // Act
-      FindingSimple output = buildMapper().toFindingSimple(finding);
+      FindingSimple output = buildMapper().toFindingSimple(finding, sourcesMap);
 
       // Assert
       assertThat(output.sources())
@@ -102,10 +92,9 @@ class FindingMapperTest {
     void given_aFindingWithoutSource_should_returnNoSource() {
       // Arrange
       Finding finding = FindingFixture.createDefaultTextFinding();
-      when(findingOccurrenceService.sourcesByFindingId(any())).thenReturn(Map.of());
 
       // Act
-      FindingSimple output = buildMapper().toFindingSimple(finding);
+      FindingSimple output = buildMapper().toFindingSimple(finding, Map.of());
 
       // Assert
       assertThat(output.sources()).isNotNull().isEmpty();

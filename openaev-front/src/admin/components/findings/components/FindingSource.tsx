@@ -1,5 +1,6 @@
 import { Chip, Tooltip, TooltipContent, TooltipTrigger } from '@filigran/design-system';
 import { Box } from '@mui/material';
+import { useTheme } from '@mui/material/styles';
 import { makeStyles } from 'tss-react/mui';
 
 import { useFormatter } from '../../../../components/i18n';
@@ -23,11 +24,6 @@ const useStyles = makeStyles()(() => ({
       verticalAlign: 'middle',
     },
   },
-  tooltipName: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-  },
 }));
 
 interface Props { sources: InjectorSimple[] | undefined }
@@ -35,6 +31,7 @@ interface Props { sources: InjectorSimple[] | undefined }
 const FindingSource = ({ sources }: Props) => {
   const { t } = useFormatter();
   const { classes } = useStyles();
+  const theme = useTheme();
   const maxDisplayedSources = 3;
 
   const displayedSources = sources?.length ? sources.slice(0, maxDisplayedSources) : null;
@@ -47,7 +44,7 @@ const FindingSource = ({ sources }: Props) => {
       gap: 1,
     }}
     >
-      {!displayedSources?.length && !remainingSources?.length && '-'}
+      {!sources?.length && '-'}
       {displayedSources?.map(source => (
         <Tooltip key={source.injector_id}>
           <TooltipTrigger asChild>
@@ -67,7 +64,7 @@ const FindingSource = ({ sources }: Props) => {
               />
             </Box>
           </TooltipTrigger>
-          <TooltipContent>{source.injector_type ? t(source.injector_type) : t('Unknown')}</TooltipContent>
+          <TooltipContent>{source.injector_name ? source.injector_name : t('Unknown')}</TooltipContent>
         </Tooltip>
       ),
       )}
@@ -82,7 +79,12 @@ const FindingSource = ({ sources }: Props) => {
                 {remainingSources.map(source => (
                   <tr key={source.injector_id}>
                     <td>
-                      <span className={classes.tooltipName}>
+                      <span style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: theme.spacing(1),
+                      }}
+                      >
                         <InjectorIcon
                           type={source.injector_type}
                           style={{
@@ -93,7 +95,7 @@ const FindingSource = ({ sources }: Props) => {
                         />
                       </span>
                     </td>
-                    <td>{source.injector_type ? t(source.injector_type) : t('Unknown')}</td>
+                    <td>{source.injector_name ? source.injector_name : t('Unknown')}</td>
                   </tr>
                 ))}
               </tbody>

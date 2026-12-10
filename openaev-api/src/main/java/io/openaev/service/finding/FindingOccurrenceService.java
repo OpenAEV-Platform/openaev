@@ -11,13 +11,7 @@ import io.openaev.database.repository.FindingOccurrenceRepository;
 import io.openaev.database.specification.FindingOccurrenceSpecification;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -108,7 +102,7 @@ public class FindingOccurrenceService {
    * no injector is left out of the map.
    */
   @Transactional(readOnly = true)
-  public Map<String, List<RawFindingSource>> sourcesByFindingId(Collection<String> findingIds) {
+  public Map<String, List<RawFindingSource>> sourcesByFindingIds(Collection<String> findingIds) {
     if (findingIds.isEmpty()) {
       return Map.of();
     }

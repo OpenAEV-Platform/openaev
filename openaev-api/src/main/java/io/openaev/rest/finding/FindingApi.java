@@ -8,14 +8,9 @@ import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.Finding;
 import io.openaev.database.model.ResourceType;
+import io.openaev.database.raw.RawFindingSource;
 import io.openaev.database.specification.FindingSpecification;
-import io.openaev.rest.finding.form.FindingOutput;
-import io.openaev.rest.finding.form.FindingOutputDeprecatedAttribute;
-import io.openaev.rest.finding.form.FindingRetestInput;
-import io.openaev.rest.finding.form.FindingRetestOutput;
-import io.openaev.rest.finding.form.FindingSearchInput;
-import io.openaev.rest.finding.form.FindingSimple;
-import io.openaev.rest.finding.form.FindingSummaryOutput;
+import io.openaev.rest.finding.form.*;
 import io.openaev.rest.helper.RestBehavior;
 import io.openaev.rest.inject.service.InjectService;
 import io.openaev.service.finding.FindingOccurrenceService;
@@ -29,6 +24,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -201,9 +197,12 @@ public class FindingApi extends RestBehavior {
   }
 
   private Page<FindingSimple> search(Specification<Finding> scope, FindingSearchInput searchInput) {
+    Page<Finding> page = this.findingService.searchFindings(scope, searchInput);
+    Map<String, List<RawFindingSource>> sourcesMap =
+        findingOccurrenceService.sourcesByFindingIds(
+            page.getContent().stream().map(Finding::getId).toList());
     return this.findingMapper.toFindingSimplePage(
-        this.findingService.searchFindings(scope, searchInput),
-        searchInput.getIncludedAttributeValues());
+        page, searchInput.getIncludedAttributeValues(), sourcesMap);
   }
 
   // -- LIFECYCLE --
