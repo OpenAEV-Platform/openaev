@@ -135,14 +135,16 @@ const ConfigureActionDetail: FunctionComponent<ConfigureActionDetailProps> = ({
   const isPayload = !!action?.action_payload;
 
   // Scope rules feed the domain / IP targets of the "Initial Target" section (valid-assets only
-  // resolves asset and asset-group rules).
+  // resolves asset and asset-group rules). The Logic tab does not load them: fetch them once, the
+  // Scope tab refreshes the store on each change.
   const dispatch = useAppDispatch();
   const { workflowConfiguration } = useHelper((helper: WorkflowConfigurationHelper) => ({ workflowConfiguration: helper.getWorkflowConfiguration(workflowId ?? '') }));
+  const configurationLoaded = !!workflowConfiguration;
   useEffect(() => {
-    if (workflowId) {
+    if (workflowId && !configurationLoaded) {
       dispatch(fetchWorkflowConfiguration(workflowId));
     }
-  }, [dispatch, workflowId]);
+  }, [dispatch, workflowId, configurationLoaded]);
   const validManualTargets = useMemo(
     () => getValidManualTargets(workflowConfiguration?.workflow_scope_rules),
     [workflowConfiguration],
