@@ -959,7 +959,10 @@ public class UserService {
    * @return true if it exists
    */
   public boolean getResetToken(String token) {
-    return resetTokenMap.get(token) != null;
+    // The map is keyed by user id: the token is a value
+    synchronized (resetTokenMap) {
+      return resetTokenMap.containsValue(token);
+    }
   }
 
   /**

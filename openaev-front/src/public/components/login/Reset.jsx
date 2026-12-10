@@ -2,7 +2,7 @@ import { Button, Paper } from '@filigran/design-system';
 import { useEffect, useState } from 'react';
 import { Form } from 'react-final-form';
 import { useDispatch } from 'react-redux';
-import { useNavigate, useSearchParams } from 'react-router';
+import { useSearchParams } from 'react-router';
 import { makeStyles } from 'tss-react/mui';
 
 import { askReset, resetPassword, validateResetToken } from '../../../actions/Application';
@@ -34,7 +34,6 @@ const Reset = ({ onCancel }) => {
   const { classes } = useStyles();
   const { t, locale } = useFormatter();
   const dispatch = useDispatch();
-  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const codeFromLink = searchParams.get('code');
   const [step, setStep] = useState(STEP_ASK_RESET);
@@ -76,9 +75,6 @@ const Reset = ({ onCancel }) => {
   };
   const onSubmitValidatePassword = data => dispatch(resetPassword(token, data));
   const onGoToValidateToken = () => setStep(STEP_VALIDATE_TOKEN);
-  // Rendered both inside the login screen, which hands over an onCancel, and on its own /reset
-  // route, reached from the emailed link, where going back means leaving the page.
-  const backToLogin = () => (onCancel ? onCancel() : navigate('/'));
   return (
     <div className={classes.container}>
       <Paper padding={0}>
@@ -170,7 +166,7 @@ const Reset = ({ onCancel }) => {
             cursor: 'pointer',
           }}
           >
-            <a onClick={backToLogin}>{t('Back to login')}</a>
+            <a onClick={() => onCancel()}>{t('Back to login')}</a>
           </div>
         </div>
       </Paper>

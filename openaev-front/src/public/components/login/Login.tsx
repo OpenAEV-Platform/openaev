@@ -2,6 +2,7 @@ import { Checkbox, Paper } from '@filigran/design-system';
 import { Box, Stack, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
 import Markdown from 'react-markdown';
+import { useNavigate, useSearchParams } from 'react-router';
 
 import { askToken, checkKerberos } from '../../../actions/Application';
 import { type LoggedHelper } from '../../../actions/helper';
@@ -36,7 +37,14 @@ const Login = () => {
     platform_openid_providers: openidProviders,
     platform_saml2_providers: saml2Providers,
   } = settings;
-  const [reset, setReset] = useState(false);
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  // Emailed password setup links carry their code: open straight on the reset form
+  const [reset, setReset] = useState(searchParams.has('code'));
+  const closeReset = () => {
+    setReset(false);
+    navigate('/');
+  };
 
   useEffect(() => {
     dispatch(checkKerberos());
@@ -137,7 +145,7 @@ const Login = () => {
                 </div>
               </Paper>
             )}
-            {isLocal && reset && <Reset onCancel={() => setReset(false)} />}
+            {isLocal && reset && <Reset onCancel={closeReset} />}
             {(isOpenId || isSaml2) && ssoProviders.length > 0 && (
               <Stack
                 direction="row"
