@@ -9,15 +9,18 @@ import static org.springframework.util.StringUtils.hasText;
 import com.fasterxml.jackson.databind.JsonNode;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
-import io.openaev.database.repository.FindingOccurrenceRepository;
 import io.openaev.database.repository.FindingRepository;
 import io.openaev.database.repository.FindingRepository.FindingCountRow;
 import io.openaev.database.specification.FindingSpecification;
 import io.openaev.finding.identity.DetectedFinding;
 import io.openaev.finding.identity.LocationIdentity;
 import io.openaev.finding.identity.LocationIdentity.AssetLocation;
+import io.openaev.rest.finding.form.ExternalFindingCloseInput;
+import io.openaev.rest.finding.form.ExternalFindingIngestInput;
+import io.openaev.rest.finding.form.ExternalFindingResult;
 import io.openaev.rest.inject.service.ContractOutputContext;
 import io.openaev.rest.inject.service.ExecutionProcessingContext;
+import io.openaev.service.finding.ExternalFindingIngestService;
 import io.openaev.service.finding.FindingRecordingService;
 import io.openaev.utils.FilterUtilsJpa;
 import io.openaev.utils.SensitiveValueMaskingUtils;
@@ -76,8 +79,8 @@ public class FindingService {
       Map.of("finding_assets", "finding_asset", "finding_users", "finding_user");
 
   private final FindingRepository findingRepository;
-  private final FindingOccurrenceRepository findingOccurrenceRepository;
   private final FindingRecordingService findingRecordingService;
+  private final ExternalFindingIngestService externalFindingIngestService;
   private final FindingAssetGroupFilterResolver assetGroupFilterResolver;
   private final FindingTeamFilterResolver teamFilterResolver;
 
@@ -97,41 +100,6 @@ public class FindingService {
     return this.findingRepository
         .findByIdAndTenantIdIn(id, TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx))
         .orElseThrow(() -> new EntityNotFoundException("Finding not found with id: " + id));
-  }
-
-  /**
-   * Deletes the findings of the request's tenant scope among {@code ids}, with their occurrences,
-   * and returns the ids deleted. An id outside the scope, or unknown, is skipped. The injects,
-   * simulations, scenarios and assets the findings were linked to are never deleted: an occurrence
-   * only references its inject, and the location of a finding is shared by the other findings of
-   * that asset or user. Each deleted finding leaves the search index through the delete event of
-   * the entity listener, in the same transaction.
-   */
-  public List<String> deleteFindings(
-      @NotNull final TxCtx ctx, @NotNull final Collection<String> ids) {
-    if (ids.isEmpty()) {
-      return List.of();
-    }
-    Collection<String> tenantIds = TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
-    List<Finding> findings =
-        this.findingRepository.findAllByIdInAndTenantIdIn(new HashSet<>(ids), tenantIds);
-    if (findings.isEmpty()) {
-      return List.of();
-    }
-    List<String> deletedIds = findings.stream().map(Finding::getId).toList();
-    this.findingOccurrenceRepository.deleteByFindingIdIn(deletedIds);
-    // The occurrence delete cleared the persistence context: load the findings again to remove them
-    // through the entity listener, which takes them out of the search index.
-    this.findingRepository.deleteAll(
-        this.findingRepository.findAllByIdInAndTenantIdIn(deletedIds, tenantIds));
-    return deletedIds;
-  }
-
-  /** Deletes one finding of the request's tenant scope. Throws if not found there. */
-  public void deleteFinding(@NotNull final TxCtx ctx, @NotNull final String id) {
-    if (deleteFindings(ctx, List.of(id)).isEmpty()) {
-      throw new EntityNotFoundException("Finding not found with id: " + id);
-    }
   }
 
   /**
@@ -166,6 +134,35 @@ public class FindingService {
       @NotNull final Inject inject,
       @NotNull final List<DetectedFinding> detections) {
     return recordWithRetry(ctx, inject, detections);
+  }
+
+  /**
+   * Records the findings an external source reports, retried once like an inject's: two batches
+   * creating the same finding or asset at once collide on its unique key, and the retry finds what
+   * the other one created.
+   */
+  @Transactional(propagation = Propagation.NOT_SUPPORTED)
+  public List<ExternalFindingResult> recordExternalFindings(
+      @NotNull final TxCtx ctx,
+      @NotNull final String tenantId,
+      @NotNull final ExternalFindingIngestInput input) {
+    try {
+      return externalFindingIngestService.ingest(ctx, tenantId, input);
+    } catch (DataIntegrityViolationException concurrentBatch) {
+      return externalFindingIngestService.ingest(ctx, tenantId, input);
+    }
+  }
+
+  /**
+   * Withdraws the occurrences an external source reported; a finding left with no standing
+   * occurrence is resolved.
+   */
+  @Transactional(propagation = Propagation.NOT_SUPPORTED)
+  public List<ExternalFindingResult> closeExternalFindings(
+      @NotNull final TxCtx ctx,
+      @NotNull final String tenantId,
+      @NotNull final ExternalFindingCloseInput input) {
+    return externalFindingIngestService.close(ctx, tenantId, input);
   }
 
   /**
