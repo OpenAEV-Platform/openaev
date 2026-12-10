@@ -26,7 +26,8 @@ public record ExternalFindingInput(
         String assetId,
     @Schema(description = "Asset name, used when the asset is created") @JsonProperty("asset_name")
         String assetName,
-    @Schema(description = "Hostname or FQDN of the asset") @JsonProperty("hostname") String hostname,
+    @Schema(description = "Hostname or FQDN of the asset") @JsonProperty("hostname")
+        String hostname,
     @Schema(description = "IP addresses of the asset") @JsonProperty("ips") List<String> ips,
     @Schema(description = "MAC addresses of the asset") @JsonProperty("mac_addresses")
         List<String> macAddresses,

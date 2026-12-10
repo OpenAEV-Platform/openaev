@@ -4,7 +4,6 @@ import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.LogExecutionTime;
-import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.Finding;
@@ -58,7 +57,6 @@ public class FindingApi extends RestBehavior {
   private final InjectService injectService;
   private final FindingRetestService findingRetestService;
   private final ExternalFindingIngestService externalFindingIngestService;
-  private final TenantScopedTransaction tenantTx;
 
   // -- READ --
 
@@ -222,13 +220,13 @@ public class FindingApi extends RestBehavior {
    * source and the key; the caller is the author.
    */
   @PostMapping({FINDING_URI + "/external", TENANT_FINDING_URI + "/external"})
+  @Transactional
   @AccessControl(actionPerformed = Action.WRITE, resourceType = ResourceType.FINDING)
   @Operation(summary = "Record findings an external source reports, as passive occurrences")
   public ResponseEntity<List<ExternalFindingResult>> ingestExternalFindings(
       TxCtx ctx, @Valid @RequestBody final ExternalFindingIngestInput input) {
     String tenantId = TxCtxScopeUtils.requireOneTenantOfScope(ctx);
-    return ResponseEntity.ok(
-        tenantTx.execute(ctx, () -> this.externalFindingIngestService.ingest(tenantId, input)));
+    return ResponseEntity.ok(this.externalFindingIngestService.ingest(tenantId, input));
   }
 
   /**
@@ -236,13 +234,13 @@ public class FindingApi extends RestBehavior {
    * is resolved.
    */
   @PostMapping({FINDING_URI + "/external/close", TENANT_FINDING_URI + "/external/close"})
+  @Transactional
   @AccessControl(actionPerformed = Action.WRITE, resourceType = ResourceType.FINDING)
   @Operation(summary = "Withdraw occurrences an external source reported")
   public ResponseEntity<List<ExternalFindingResult>> closeExternalFindings(
       TxCtx ctx, @Valid @RequestBody final ExternalFindingCloseInput input) {
     String tenantId = TxCtxScopeUtils.requireOneTenantOfScope(ctx);
-    return ResponseEntity.ok(
-        tenantTx.execute(ctx, () -> this.externalFindingIngestService.close(tenantId, input)));
+    return ResponseEntity.ok(this.externalFindingIngestService.close(tenantId, input));
   }
 
   // -- LIFECYCLE --
