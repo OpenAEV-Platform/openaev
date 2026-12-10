@@ -444,9 +444,13 @@ class UserApiTest extends IntegrationTest {
               () -> verify(mailingService).sendEmail(anyString(), anyString(), anyList()));
 
       // Act & Assert
-      mvc.perform(get("/api/reset/" + code))
-          .andExpect(status().isOk())
-          .andExpect(content().string(String.valueOf(expected)));
+      Awaitility.await()
+          .atMost(10, TimeUnit.SECONDS)
+          .untilAsserted(
+              () ->
+                  mvc.perform(get("/api/reset/" + code))
+                      .andExpect(status().isOk())
+                      .andExpect(content().string(String.valueOf(expected))));
     }
 
     @DisplayName("With a unknown email should return 200 OK")
