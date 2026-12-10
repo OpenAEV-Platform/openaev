@@ -3,7 +3,6 @@ package io.openaev.search;
 import static io.openaev.search.SearchableClass.DESCRIPTION;
 import static io.openaev.search.SearchableClass.EMAIL;
 import static io.openaev.search.SearchableClass.NAME;
-import static io.openaev.utils.FilterUtilsJpa.computeFilterGroupJpa;
 import static io.openaev.utils.TxCtxScopeUtils.tenantIdsFromHTTPCtx;
 import static io.openaev.utils.pagination.PaginationUtils.buildPageable;
 import static io.openaev.utils.pagination.SortUtilsRuntime.toSortRuntime;
@@ -15,7 +14,6 @@ import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.*;
 import io.openaev.database.specification.SpecificationUtils;
-import io.openaev.database.specification.TenantSpecification;
 import io.openaev.service.PermissionService;
 import io.openaev.service.UserService;
 import io.openaev.utils.pagination.SearchPaginationInput;
@@ -71,7 +69,13 @@ public class FullTextSearchService {
                     NAME,
                     DESCRIPTION),
                 new SearchableClass<>(
-                    User.class, userRepository, searchCapability(ResourceType.USER), EMAIL, null),
+                    User.class,
+                    userRepository,
+                    searchCapability(ResourceType.USER),
+                    EMAIL,
+                    null,
+                    Set.of(),
+                    new UserSearchScope()),
                 new SearchableClass<>(
                     Team.class,
                     teamRepository,
@@ -135,9 +139,10 @@ public class FullTextSearchService {
 
   private <T extends Base> Page<FullTextSearchResult> search(
       TxCtx ctx, SearchableClass<T> searchable, SearchPaginationInput searchPaginationInput) {
-    Specification<T> readable =
-        readableInScope(
+    Map<String, User> rights =
+        filterAllowedTenants(
             rightsInEachTenant(ctx, userService.currentUser()), searchable, this::canSearch);
+    Specification<T> readable = readableInScope(rights, searchable);
     if (readable == null) {
       return generateEmptyResult(searchPaginationInput);
     }
@@ -146,7 +151,11 @@ public class FullTextSearchService {
     Specification<T> specs =
         SpecificationUtils.<T>fullTextSearch(finalSearchTerm, searchable.searchAttributes())
             .and(readable)
-            .and(computeFilterGroupJpa(searchPaginationInput.getFilterGroup()));
+            .and(
+                searchable
+                    .scope()
+                    .computeFilterGroup(
+                        searchPaginationInput.getFilterGroup(), List.copyOf(rights.keySet())));
 
     return fullTextSearchQuery.findResults(
         searchable, specs, buildPageable(searchPaginationInput, searchable.clazz()));
@@ -185,7 +194,8 @@ public class FullTextSearchService {
   /** The count of {@code searchable}, or null when the caller can count it in no tenant. */
   private <T extends Base> FullTextSearchCountResult count(
       Map<String, User> rights, SearchableClass<T> searchable, String finalSearchTerm) {
-    Specification<T> readable = readableInScope(rights, searchable, this::canCount);
+    Specification<T> readable =
+        readableInScope(filterAllowedTenants(rights, searchable, this::canCount), searchable);
     if (readable == null) {
       return null;
     }
@@ -208,21 +218,38 @@ public class FullTextSearchService {
   }
 
   /**
-   * The rows of {@code searchable} the caller reads, in each tenant of the request scope where
-   * {@code allowed} holds for its rights there: the rows of that tenant, filtered by those rights.
-   * Null when it holds in no tenant of the scope, or when the scope names no tenant.
+   * The caller's rights in the tenants of {@code rightsByTenant} where {@code allowed} holds for
+   * {@code searchable}, in the same order.
    */
-  private <T extends Base> Specification<T> readableInScope(
+  private static <T extends Base> Map<String, User> filterAllowedTenants(
       Map<String, User> rightsByTenant,
       SearchableClass<T> searchable,
       BiPredicate<User, SearchableClass<T>> allowed) {
+    Map<String, User> allowedRights = new LinkedHashMap<>();
+    rightsByTenant.forEach(
+        (tenantId, rights) -> {
+          if (allowed.test(rights, searchable)) {
+            allowedRights.put(tenantId, rights);
+          }
+        });
+    return allowedRights;
+  }
+
+  /**
+   * The rows of {@code searchable} the caller reads, in each tenant of {@code rightsByTenant}: the
+   * rows of that tenant, filtered by the caller's rights there. Null when the map names no tenant,
+   * or when the class has no scope.
+   */
+  private <T extends Base> Specification<T> readableInScope(
+      Map<String, User> rightsByTenant, SearchableClass<T> searchable) {
+    SearchScope<T> scope = searchable.scope();
+    if (scope == null) {
+      return null;
+    }
     Specification<T> readable = null;
     for (Map.Entry<String, User> tenantRights : rightsByTenant.entrySet()) {
       String tenantId = tenantRights.getKey();
       User rights = tenantRights.getValue();
-      if (!allowed.test(rights, searchable)) {
-        continue;
-      }
       Specification<T> inTenant =
           SpecificationUtils.<T>hasGrantAccess(
                   rights.getId(),
@@ -230,7 +257,7 @@ public class FullTextSearchService {
                   rights.getCapabilities().contains(searchable.capability()),
                   Grant.GRANT_TYPE.OBSERVER,
                   tenantId)
-              .and(TenantSpecification.fromTenant(tenantId));
+              .and(scope.filterByTenant(tenantId));
       readable = readable == null ? inTenant : readable.or(inTenant);
     }
     return readable;
