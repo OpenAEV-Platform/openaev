@@ -7,7 +7,7 @@ import org.springframework.stereotype.Component;
 
 /** Asset owners (a person or a team per row) and the source of every asset link. */
 @Component
-public class V6_20261208203000000__Add_assets_owners_and_link_sources extends BaseJavaMigration {
+public class V6_20261210230000000__Add_assets_owners_and_link_sources extends BaseJavaMigration {
 
   @Override
   public void migrate(Context context) throws Exception {
