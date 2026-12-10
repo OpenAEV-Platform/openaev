@@ -225,9 +225,12 @@ class FindingDeleteApiTest extends IntegrationTest {
               delete("/api/tenants/" + tenantY.getId() + "/findings/" + ids.findingId())
                   .with(csrf()))
           .andExpect(status().is4xxClientError());
-      entityManager.flush();
-      entityManager.clear();
-      assertThat(entityManager.find(Finding.class, ids.findingId())).isNotNull();
+      // The test session is still scoped to tenant Y here, so it cannot read tenant X's row: the
+      // finding is proven intact by deleting it under its own tenant.
+      mvc.perform(
+              delete("/api/tenants/" + tenantX.getId() + "/findings/" + ids.findingId())
+                  .with(csrf()))
+          .andExpect(status().is2xxSuccessful());
     }
   }
 

@@ -112,9 +112,9 @@ public class FindingService {
     if (ids.isEmpty()) {
       return List.of();
     }
+    Collection<String> tenantIds = TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
     List<Finding> findings =
-        this.findingRepository.findAllByIdInAndTenantIdIn(
-            new HashSet<>(ids), TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx));
+        this.findingRepository.findAllByIdInAndTenantIdIn(new HashSet<>(ids), tenantIds);
     if (findings.isEmpty()) {
       return List.of();
     }
@@ -122,7 +122,8 @@ public class FindingService {
     this.findingOccurrenceRepository.deleteByFindingIdIn(deletedIds);
     // The occurrence delete cleared the persistence context: load the findings again to remove them
     // through the entity listener, which takes them out of the search index.
-    this.findingRepository.deleteAll(this.findingRepository.findAllById(deletedIds));
+    this.findingRepository.deleteAll(
+        this.findingRepository.findAllByIdInAndTenantIdIn(deletedIds, tenantIds));
     return deletedIds;
   }
 
