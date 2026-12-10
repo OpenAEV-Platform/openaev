@@ -285,9 +285,9 @@ class InjectVisibleStatusTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "given an inject closed by the platform after a hidden success, should show the platform's"
-            + " ERROR, not the stored PARTIAL")
-    void given_closedByPlatformAfterHiddenSuccess_should_showThePlatformError() throws Exception {
+        "given an inject closed by the platform after a hidden success, should show NOT_VISIBLE:"
+            + " the platform's global trace may cover the hidden target")
+    void given_closedByPlatformAfterHiddenSuccess_should_showNotVisible() throws Exception {
       // Arrange: the RED agent succeeded, then the platform closed the inject with an error trace
       // of
       // its own: the stored verdict counts both
@@ -303,12 +303,14 @@ class InjectVisibleStatusTest extends IntegrationTest {
       String page = search();
 
       // Assert
-      assertThat(statusInPage(page, inject)).isEqualTo("ERROR");
+      assertThat(statusInPage(page, inject)).isEqualTo("NOT_VISIBLE");
     }
 
     @Test
-    @DisplayName("given closed injects in the page, should recompute them in one query")
-    void given_closedInjects_should_recomputeInOneQuery() throws Exception {
+    @DisplayName(
+        "given closed injects in the page, should recompute them in two queries, START and"
+            + " COMPLETE")
+    void given_closedInjects_should_recomputeInTwoQueries() throws Exception {
       // Arrange: the same page, only the stored statuses change between the reads, so the
       // difference is the recompute alone
       List<Inject> injects =
@@ -327,7 +329,9 @@ class InjectVisibleStatusTest extends IntegrationTest {
       long threeClosed = statementsOf(() -> searchUnchecked());
 
       // Assert
-      assertThat(oneClosed).as("one query for the closed injects").isEqualTo(noneClosed + 1);
+      assertThat(oneClosed)
+          .as("one START and one COMPLETE query for the closed injects")
+          .isEqualTo(noneClosed + 2);
       assertThat(threeClosed)
           .as("the recompute must not scale with the closed rows")
           .isEqualTo(oneClosed);
@@ -609,7 +613,7 @@ class InjectVisibleStatusTest extends IntegrationTest {
               List.of(redExecuted),
               List.of(ExecutionTraceStatus.ERROR),
               false,
-              "ERROR",
+              "NOT_VISIBLE",
               "PARTIAL"));
     }
 

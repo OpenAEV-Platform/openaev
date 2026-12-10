@@ -87,8 +87,9 @@ public class InjectVisibleStatusService {
 
   /**
    * Runs in the caller's transaction, whose marking scope hides the traces of the agents and assets
-   * above the reader's clearance: one query for the closed injects dispatched to targets, none when
-   * there is no such inject or when markings filter nothing.
+   * above the reader's clearance: one query for the START traces and one for the COMPLETE traces of
+   * the closed injects dispatched to targets, none when there is no such inject or when markings
+   * filter nothing.
    *
    * @param storedByInjectId the stored status of each inject
    * @return the status each inject shows the reader, by inject id
