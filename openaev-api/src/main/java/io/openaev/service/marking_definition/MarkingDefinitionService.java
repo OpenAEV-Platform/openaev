@@ -1,6 +1,7 @@
 package io.openaev.service.marking_definition;
 
 import static io.openaev.api.marking_definition.MarkingDefinitionMapper.toEntity;
+import static io.openaev.database.specification.MarkingDefinitionSpecification.labelContains;
 import static io.openaev.database.specification.MarkingDefinitionSpecification.tenantAndClearanceSpecification;
 import static io.openaev.database.specification.MarkingDefinitionSpecification.tenantSpecification;
 import static io.openaev.database.specification.MarkingDefinitionSpecification.typeSpecification;
@@ -96,6 +97,24 @@ public class MarkingDefinitionService {
         MarkingDefinition.class);
   }
 
+  /**
+   * The ids of the definitions {@link #listAssignable} returns whose {@code TYPE:DEFINITION} label
+   * contains the text, ignoring case. None while the MARKING preview feature is off: the UI then
+   * shows no marking to search for.
+   */
+  @Transactional(readOnly = true)
+  public List<String> findAssignableIdsByLabel(@NotNull TxCtx ctx, @NotBlank String text) {
+    if (!previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)) {
+      return List.of();
+    }
+    return assignableSpecification(ctx)
+        .map(specification -> repository.findAll(specification.and(labelContains(text))))
+        .orElseGet(List::of)
+        .stream()
+        .map(MarkingDefinition::getId)
+        .toList();
+  }
+
   // -- READ --
 
   /**
@@ -117,10 +136,7 @@ public class MarkingDefinitionService {
    */
   @Transactional(readOnly = true)
   public List<MarkingDefinition> listAssignable(@NotNull TxCtx ctx) {
-    Set<String> tenantIds = TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
-    Optional<Specification<MarkingDefinition>> specificationOpt =
-        tenantAndClearanceSpecification(tenantIds, markingScopeSupplier.clearanceFor(ctx));
-    return specificationOpt
+    return assignableSpecification(ctx)
         .map(
             markingDefinitionSpecification ->
                 repository.findAll(markingDefinitionSpecification, Sort.by("order").ascending()))
@@ -530,6 +546,11 @@ public class MarkingDefinitionService {
       throw new BadRequestException(
           "A marking definition with the same type and definition already exists");
     }
+  }
+
+  private Optional<Specification<MarkingDefinition>> assignableSpecification(TxCtx ctx) {
+    return tenantAndClearanceSpecification(
+        TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx), markingScopeSupplier.clearanceFor(ctx));
   }
 
   // The one restriction every list of marking definitions goes through, so what narrows `search`
