@@ -4,6 +4,7 @@ import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.LogExecutionTime;
+import io.openaev.config.RequireTenantSelector;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.Finding;
@@ -222,7 +223,8 @@ public class FindingApi extends RestBehavior {
   @AccessControl(actionPerformed = Action.WRITE, resourceType = ResourceType.FINDING)
   @Operation(summary = "Record findings an external source reports, as passive occurrences")
   public ResponseEntity<List<ExternalFindingResult>> ingestExternalFindings(
-      TxCtx ctx, @Valid @RequestBody final ExternalFindingIngestInput input) {
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @Valid @RequestBody final ExternalFindingIngestInput input) {
     String tenantId = TxCtxScopeUtils.requireOneTenantOfScope(ctx);
     return ResponseEntity.ok(this.findingService.recordExternalFindings(ctx, tenantId, input));
   }
@@ -236,7 +238,8 @@ public class FindingApi extends RestBehavior {
   @AccessControl(actionPerformed = Action.WRITE, resourceType = ResourceType.FINDING)
   @Operation(summary = "Withdraw occurrences an external source reported")
   public ResponseEntity<List<ExternalFindingResult>> closeExternalFindings(
-      TxCtx ctx, @Valid @RequestBody final ExternalFindingCloseInput input) {
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @Valid @RequestBody final ExternalFindingCloseInput input) {
     String tenantId = TxCtxScopeUtils.requireOneTenantOfScope(ctx);
     return ResponseEntity.ok(this.findingService.closeExternalFindings(ctx, tenantId, input));
   }

@@ -6457,11 +6457,10 @@ export interface ExportOptionsInput {
   with_variable_values?: boolean;
 }
 
-/** The occurrences an external source withdraws, by its own keys. */
 export interface ExternalFindingCloseInput {
   /**
    * @maxItems 1000
-   * @minItems 1
+   * @minItems 0
    */
   external_ids: string[];
   /**
@@ -6471,28 +6470,26 @@ export interface ExternalFindingCloseInput {
   source: string;
 }
 
-/** A batch of findings one external source reports. */
 export interface ExternalFindingIngestInput {
   /**
    * @maxItems 1000
-   * @minItems 1
+   * @minItems 0
    */
   findings: ExternalFindingInput[];
   /**
    * The platform that pushes the batch, e.g. xtm_one: its loop guard key
-   * @maxLength 64
    * @minLength 0
+   * @maxLength 64
    */
   origin?: string;
   /**
    * The source, shown on the finding, e.g. "Tenable via XTM One"
-   * @maxLength 255
    * @minLength 0
+   * @maxLength 255
    */
   source: string;
 }
 
-/** One finding an external source reports: a CVE on an asset, matched from the scanner's identity keys or created from them. */
 export interface ExternalFindingInput {
   /** OpenAEV asset id, when the source already knows it */
   asset_id?: string;
@@ -6525,7 +6522,6 @@ export interface ExternalFindingInput {
   observed_at?: string;
 }
 
-/** What the ingest or the withdrawal did with one external finding. */
 export interface ExternalFindingResult {
   asset_id?: string;
   external_id?: string;
@@ -6734,13 +6730,13 @@ export interface FindingOutput {
   finding_location?: TargetSimple;
   /** Finding name */
   finding_name?: string;
+  /** ACTIVE once a simulation observed it; PASSIVE while only external sources reported it */
+  finding_observation?: "ACTIVE" | "PASSIVE";
   /**
    * Number of occurrences, one per inject that detected the finding
    * @format int64
    */
   finding_occurrences_count?: number;
-  /** ACTIVE once a simulation observed it; PASSIVE while only external sources reported it */
-  finding_observation?: "ACTIVE" | "PASSIVE";
   /** The platform that created it through the external ingest (xtm_one) */
   finding_origin?: string;
   /** Re-test inject queued and not finished yet */
