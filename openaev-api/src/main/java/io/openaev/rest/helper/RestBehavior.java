@@ -394,10 +394,12 @@ public class RestBehavior {
   @ResponseStatus(code = HttpStatus.TOO_MANY_REQUESTS)
   @ExceptionHandler(RateLimitedException.class)
   public ResponseEntity<Object> handleRateLimitingException(RateLimitedException ex) {
+    String reset = String.valueOf(ex.getReset());
     return ResponseEntity.of(ProblemDetail.forStatus(HttpStatus.TOO_MANY_REQUESTS))
         .header("RateLimit-Limit", String.valueOf(ex.getQuota()))
         .header("RateLimit-Remaining", String.valueOf(ex.getRemaining()))
-        .header("RateLimit-Reset", String.valueOf(ex.getReset()))
+        .header("RateLimit-Reset", reset)
+        .header(HttpHeaders.RETRY_AFTER, reset)
         .build();
   }
 

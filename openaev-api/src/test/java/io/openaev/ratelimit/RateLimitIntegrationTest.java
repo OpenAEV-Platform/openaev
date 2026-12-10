@@ -2,6 +2,7 @@ package io.openaev.ratelimit;
 
 import static io.openaev.ratelimit.config.Limits.REFILL_PERIOD_1000MS;
 import static io.openaev.ratelimit.support.ThrottledEndpoint.*;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -25,6 +26,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.transaction.annotation.Transactional;
 
 @Transactional
@@ -39,6 +41,16 @@ public class RateLimitIntegrationTest extends IntegrationTest {
   @FunctionalInterface
   interface VoidFunction {
     void execute(int i) throws Exception;
+  }
+
+  // A 429 carries Retry-After with the same value as RateLimit-Reset.
+  private static ResultMatcher isThrottled() {
+    return ResultMatcher.matchAll(
+        status().isTooManyRequests(),
+        result ->
+            assertThat(result.getResponse().getHeader(HttpHeaders.RETRY_AFTER))
+                .isNotNull()
+                .isEqualTo(result.getResponse().getHeader("RateLimit-Reset")));
   }
 
   private void loopCalls(Long iterations, VoidFunction func) throws Exception {
@@ -65,7 +77,7 @@ public class RateLimitIntegrationTest extends IntegrationTest {
             mvc.perform(get(AUTHED_SIMPLE_GET).contentType(MediaType.APPLICATION_JSON).with(csrf()))
                 .andExpect(
                     boundary.equals((long) i)
-                        ? status().isTooManyRequests()
+                        ? isThrottled()
                         : status().isUnauthorized());
 
     loopCalls(boundary + 1, v);
@@ -85,7 +97,7 @@ public class RateLimitIntegrationTest extends IntegrationTest {
               mvc.perform(get(OPEN_SIMPLE_GET).contentType(MediaType.APPLICATION_JSON).with(csrf()))
                   .andExpect(
                       rateLimitConfig.getDefaultRps().equals((long) i)
-                          ? status().isTooManyRequests()
+                          ? isThrottled()
                           : status().isOk()));
     }
 
@@ -99,7 +111,7 @@ public class RateLimitIntegrationTest extends IntegrationTest {
                       get(AUTHED_SIMPLE_GET).contentType(MediaType.APPLICATION_JSON).with(csrf()))
                   .andExpect(
                       rateLimitConfig.getDefaultRps().equals((long) i)
-                          ? status().isTooManyRequests()
+                          ? isThrottled()
                           : status().isUnauthorized()));
     }
 
@@ -116,7 +128,7 @@ public class RateLimitIntegrationTest extends IntegrationTest {
                           .with(csrf()))
                   .andExpect(
                       rateLimitConfig.getDefaultRps().equals((long) i)
-                          ? status().isTooManyRequests()
+                          ? isThrottled()
                           : status().isUnauthorized()));
     }
   }
@@ -134,7 +146,7 @@ public class RateLimitIntegrationTest extends IntegrationTest {
               mvc.perform(get(OPEN_SIMPLE_GET).contentType(MediaType.APPLICATION_JSON).with(csrf()))
                   .andExpect(
                       i == THROTTLED_ENDPOINT_AUTHED_RPS
-                          ? status().isTooManyRequests()
+                          ? isThrottled()
                           : status().isOk()));
     }
 
@@ -151,7 +163,7 @@ public class RateLimitIntegrationTest extends IntegrationTest {
                       get(AUTHED_SIMPLE_GET).contentType(MediaType.APPLICATION_JSON).with(csrf()))
                   .andExpect(
                       i == THROTTLED_ENDPOINT_AUTHED_RPS
-                          ? status().isTooManyRequests()
+                          ? isThrottled()
                           : status().isOk()));
     }
   }
