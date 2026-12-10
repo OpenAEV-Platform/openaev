@@ -36,7 +36,7 @@ vi.mock('../../../../../components/i18n', () => ({
 
 vi.mock('../../../../../utils/utils', async importOriginal => ({
   ...(await importOriginal<object>()),
-  isFeatureEnabled: () => flags.marking,
+  useIsFeatureEnabled: () => flags.marking,
 }));
 
 vi.mock('../../../../../utils/permissions/permissionsContext', () => ({ useAbility: () => ({ can: () => true }) }));

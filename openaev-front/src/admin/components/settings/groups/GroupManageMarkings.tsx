@@ -1,6 +1,6 @@
-import { Switch } from '@filigran/design-system';
+import { Switch, Text } from '@filigran/design-system';
 import { LensOutlined } from '@mui/icons-material';
-import { Box, DialogContentText, Typography } from '@mui/material';
+import { Box, DialogContentText } from '@mui/material';
 import { type FunctionComponent, useEffect, useMemo, useState } from 'react';
 
 import { type MarkingDefinitionHelper } from '../../../../actions/marking_definitions/marking-definition-helper';
@@ -151,9 +151,9 @@ const GroupManageMarkings: FunctionComponent<Props> = ({
         submitColor="error"
         richContent={(
           <>
-            <Typography variant="h6" gutterBottom>
+            <Text variant="title-xs" className="mb-2">
               {t('Remove {markingName}?', { markingName: markingToRemove?.marking_definition_definition ?? '' })}
-            </Typography>
+            </Text>
             <DialogContentText>
               {t('Members of {groupName} will lose access to the assets with this marking.', { groupName })}
             </DialogContentText>
