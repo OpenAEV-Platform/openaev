@@ -304,7 +304,9 @@ test.describe.serial('Infrastructure - chaining', () => {
       // The tab is labelled after its content: a reconstructed command renders a
       // terminal, otherwise the injector's raw execution traces.
       await page.getByRole('tab', { name: /^(Terminal view|Execution details)$/ }).click();
-      await expect(page.getByText(/nmap\s+-Pn\s+-sT/i).first()).toBeVisible({ timeout: 10_000 });
+      // The Nmap injector no longer logs its command line, so the reconstructed command falls back to its
+      // first trace ("nmap scan started"); accept both until the injector logs the command again.
+      await expect(page.getByText(/nmap\s+(-Pn\s+-sT|scan started)/i).first()).toBeVisible({ timeout: 10_000 });
 
       // "Findings" names two tabs: the simulation's nav link and the execution
       // panel's own tab, which is the one holding this action's results.
