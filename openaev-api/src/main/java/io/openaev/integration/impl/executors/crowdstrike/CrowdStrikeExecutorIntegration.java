@@ -40,7 +40,7 @@ public class CrowdStrikeExecutorIntegration extends Integration {
   public static final String CROWDSTRIKE_EXECUTOR_TYPE = "openaev_crowdstrike_executor";
   public static final String CROWDSTRIKE_EXECUTOR_NAME = "CrowdStrike";
   private static final String CROWDSTRIKE_EXECUTOR_DOCUMENTATION_LINK =
-      "https://docs.openaev.io/latest/deployment/ecosystem/executors/#crowdstrike-falcon-agent";
+      "https://filigran.io/docs/openaev/use/executors/crowdstrike/";
 
   private static final String CROWDSTRIKE_EXECUTOR_BACKGROUND_COLOR = "#E12E37";
 
