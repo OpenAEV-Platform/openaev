@@ -7,12 +7,16 @@ import io.openaev.database.model.attackpath.projection.AttackPathEndpointGroupRo
 import io.openaev.database.model.attackpath.projection.AttackPathExecutionRow;
 import io.openaev.database.model.attackpath.projection.AttackPathInjectorMetaRow;
 import io.openaev.database.model.attackpath.projection.AttackPathSimSummaryRow;
+import jakarta.persistence.QueryHint;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
+import org.hibernate.jpa.HibernateHints;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.QueryHints;
 import org.springframework.data.repository.CrudRepository;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
@@ -81,6 +85,28 @@ public interface AttackPathExecutionRepository extends CrudRepository<AttackPath
    * inspector.
    */
   Optional<AttackPathExecution> findByIdAndSimulationId(String id, String simulationId);
+
+  /**
+   * The command and the first {@code outputLength} characters of the output of every execution of a
+   * simulation, in the order they ran. A stream: the caller reads it inside its transaction and
+   * closes it. The tenant and marking filters are added by the statement inspector.
+   */
+  @QueryHints(@QueryHint(name = HibernateHints.HINT_FETCH_SIZE, value = "100"))
+  @Query(
+      "SELECT e.id AS id, e.command AS command,"
+          + " SUBSTRING(e.terminalOutput, 1, :outputLength) AS terminalOutput"
+          + " FROM AttackPathExecution e WHERE e.simulationId = :simulationId"
+          + " ORDER BY e.executedAt, e.id")
+  Stream<ExecutionText> streamTextsBySimulationId(
+      @Param("simulationId") String simulationId, @Param("outputLength") int outputLength);
+
+  interface ExecutionText {
+    String getId();
+
+    String getCommand();
+
+    String getTerminalOutput();
+  }
 
   /**
    * Read A of the rebuild: the edges plus injector/endpoint/execution nodes of a simulation, as a

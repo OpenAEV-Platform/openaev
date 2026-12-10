@@ -13,13 +13,17 @@ import io.openaev.database.model.ScopeRuleSnapshot;
 import io.openaev.database.model.Step;
 import io.openaev.database.model.Workflow;
 import io.openaev.service.attackpath.AttackPathDeltaService;
+import io.openaev.service.attackpath.AttackPathResultsExportService;
 import io.openaev.service.attackpath.dto.AttackPathCounters;
 import io.openaev.service.attackpath.dto.AttackPathDTO;
+import io.openaev.service.attackpath.dto.AttackPathResultRow;
+import io.openaev.service.attackpath.dto.AttackPathResultsExport;
 import io.openaev.service.marking_definition.MarkingDefinitionService;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -50,6 +54,7 @@ class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
 
   @Autowired private MarkingDefinitionService markingDefinitionService;
   @Autowired private AttackPathDeltaService deltaService;
+  @Autowired private AttackPathResultsExportService resultsExportService;
 
   /** The three steps of GREEN, RED, GREEN: each consumes what the previous one discovered. */
   private record Hops(Step first, Step second, Step third) {}
@@ -79,6 +84,42 @@ class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
     assertThat(inRequestOf(greenReader, () -> detailOf(rows.control())))
         .as("the step on the GREEN asset with no RED input")
         .isNotNull();
+  }
+
+  @Test
+  @DisplayName(
+      "given a GREEN reader, should export only the rows it sees, in a file named after GREEN")
+  void given_greenReader_should_exportOnlyItsRowsUnderAGreenFileName() {
+    // Arrange
+    Chain chain = runTheChain();
+    inTenant(() -> record(chain));
+    String greenDefinition =
+        jdbc.queryForObject(
+            "SELECT marking_definition_definition FROM marking_definitions"
+                + " WHERE marking_definition_id = ?",
+            String.class,
+            tlpGreen);
+
+    // Act
+    AttackPathResultsExport export =
+        inRequestOf(
+            greenReader,
+            () -> {
+              AttackPathResultsExport read =
+                  resultsExportService.export(TxCtx.forTenant(tenantId), simulationId);
+              try (Stream<AttackPathResultRow> rows = read.rows()) {
+                return new AttackPathResultsExport(read.fileName(), rows.toList().stream());
+              }
+            });
+
+    // Assert
+    assertThat(export.rows().toList())
+        .as("only the control step, which consumed nothing from the RED asset, is exported")
+        .hasSize(1);
+    assertThat(export.fileName())
+        .as("the clearance of the reader, not every marking of the tenant")
+        .contains(greenDefinition.substring(greenDefinition.indexOf(':') + 1))
+        .endsWith(".csv");
   }
 
   @Test

@@ -37,7 +37,9 @@ import jakarta.annotation.Nullable;
 import jakarta.persistence.EntityManager;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -99,6 +101,41 @@ public class InjectStatusService {
       throw new IllegalArgumentException("InjectId should not be null");
     }
     return this.injectStatusRepository.findByInjectId(injectId);
+  }
+
+  /** An inject still running is absent. */
+  @Transactional(readOnly = true)
+  public Map<String, Instant> findEndDatesByInjectIds(Collection<String> injectIds) {
+    if (injectIds.isEmpty()) {
+      return Map.of();
+    }
+    Map<String, Instant> endDates = new HashMap<>();
+    injectStatusRepository
+        .findEndDatesByInjectIds(injectIds)
+        .forEach(row -> endDates.put(row.getInjectId(), row.getEndDate()));
+    return endDates;
+  }
+
+  /** When each agent of many injects completed; an agent still running is absent. */
+  @Transactional(readOnly = true)
+  public List<InjectStatusRepository.AgentEndDate> findAgentEndDatesByInjectIds(
+      Collection<String> injectIds) {
+    if (injectIds.isEmpty()) {
+      return List.of();
+    }
+    return injectStatusRepository.findAgentEndDatesByInjectIds(
+        injectIds, ExecutionTraceAction.COMPLETE);
+  }
+
+  /** The error traces of many injects, oldest first. */
+  @Transactional(readOnly = true)
+  public List<InjectStatusRepository.InjectTraceMessage> findErrorTracesByInjectIds(
+      Collection<String> injectIds) {
+    if (injectIds.isEmpty()) {
+      return List.of();
+    }
+    return injectStatusRepository.findTraceMessagesByInjectIds(
+        injectIds, ExecutionTraceStatus.ERROR_STATUSES);
   }
 
   /**
