@@ -18,6 +18,7 @@ import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.*;
 import io.openaev.utils.fixtures.composers.*;
 import io.openaev.utils.mockUser.WithMockUser;
+import io.openaev.utilstest.DefaultTenantScopeTestListener;
 import jakarta.persistence.EntityManager;
 import java.util.List;
 import java.util.Set;
@@ -225,12 +226,11 @@ class FindingDeleteApiTest extends IntegrationTest {
               delete("/api/tenants/" + tenantY.getId() + "/findings/" + ids.findingId())
                   .with(csrf()))
           .andExpect(status().is4xxClientError());
-      // The test session is still scoped to tenant Y here, so it cannot read tenant X's row: the
-      // finding is proven intact by deleting it under its own tenant.
-      mvc.perform(
-              delete("/api/tenants/" + tenantX.getId() + "/findings/" + ids.findingId())
-                  .with(csrf()))
-          .andExpect(status().is2xxSuccessful());
+      // The request left the test transaction scoped to tenant Y: read the row back in tenant X.
+      entityManager.flush();
+      entityManager.clear();
+      DefaultTenantScopeTestListener.setAmbientScope(entityManager, tenantX.getId());
+      assertThat(entityManager.find(Finding.class, ids.findingId())).isNotNull();
     }
   }
 
