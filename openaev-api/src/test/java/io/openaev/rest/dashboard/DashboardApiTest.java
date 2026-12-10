@@ -39,6 +39,8 @@ import java.io.IOException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
+import java.util.concurrent.TimeUnit;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
@@ -307,24 +309,28 @@ class DashboardApiTest extends IntegrationTest {
       entityManager.flush();
       entityManager.clear();
       indexEveryTenant();
-      // elastic needs to process the data; it does so async, so the method above
-      // completes before the data is available in the system
-      Thread.sleep(1000);
 
       EntitiesPaginationInput input = new EntitiesPaginationInput();
       Map<String, String> params = new HashMap<>();
       params.put(paramWrapper.get().getId(), exerciseWrapper1.get().getId());
       input.setParameters(params);
+      // Indexing is asynchronous and signals no end: poll the endpoint until both findings of the
+      // simulation are searchable, or the read can run on an index still empty (total 0).
       String response =
-          mvc.perform(
-                  post(DASHBOARD_URI + "/entities/" + widget.getId())
-                      .contentType(MediaType.APPLICATION_JSON)
-                      .content(asJsonString(input))
-                      .with(csrf()))
-              .andExpect(status().isOk())
-              .andReturn()
-              .getResponse()
-              .getContentAsString();
+          Awaitility.await()
+              .atMost(30, TimeUnit.SECONDS)
+              .until(
+                  () ->
+                      mvc.perform(
+                              post(DASHBOARD_URI + "/entities/" + widget.getId())
+                                  .contentType(MediaType.APPLICATION_JSON)
+                                  .content(asJsonString(input))
+                                  .with(csrf()))
+                          .andExpect(status().isOk())
+                          .andReturn()
+                          .getResponse()
+                          .getContentAsString(),
+                  body -> body.contains("\"total\":2"));
 
       assertThatJson(response)
           .node("es_datas[0].vulnerable_endpoint_id")
