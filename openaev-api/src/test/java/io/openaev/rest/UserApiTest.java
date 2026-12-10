@@ -12,7 +12,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -36,6 +38,8 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -420,6 +424,29 @@ class UserApiTest extends IntegrationTest {
           // see RestBehavior.java
           // expecting vague 4xx code in case we fix this some day
           .andExpect(status().is4xxClientError());
+    }
+
+    @DisplayName("Checking a code answers whether it is valid")
+    @ParameterizedTest(name = "{0} -> {1}")
+    @CsvSource({"reset_token, true", "wrong_code, false"})
+    void given_code_should_answerWhetherItIsValid(String code, boolean expected) throws Exception {
+      // Arrange
+      mvc.perform(
+              post("/api/reset")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(asJsonString(UserFixture.getResetUserInput(EMAIL)))
+                  .with(csrf()))
+          .andExpect(status().isOk());
+      // the token is stored in a background thread
+      Awaitility.await()
+          .atMost(10, TimeUnit.SECONDS)
+          .untilAsserted(
+              () -> verify(mailingService).sendEmail(anyString(), anyString(), anyList()));
+
+      // Act & Assert
+      mvc.perform(get("/api/reset/" + code))
+          .andExpect(status().isOk())
+          .andExpect(content().string(String.valueOf(expected)));
     }
 
     @DisplayName("With a unknown email should return 200 OK")
