@@ -4706,6 +4706,7 @@
   "This is the default tenant. It can be renamed but cannot be deleted.": "这是默认租户。可以重命名，但不能删除。",
   "This item does not exist or you are not allowed to view it.": "此项目不存在，或者您无权查看它。",
   "This landing page is published as the phishing action \"{name}\". Pick it when adding an inject to a scenario or simulation.": "此着陆页已作为钓鱼行动“{name}”发布。在将注入添加到场景或模拟时，请选择它。",
+  "This link is no longer valid. Enter your email address to receive a new code.": "此链接已失效。请输入您的电子邮件地址以接收新代码。",
   "This marking definition is currently assigned. Deleting it will remove it from every entity that carries it.": "该标记定义目前已被分配。删除它将使其从所有包含该定义的实体中移除。",
   "This marking definition is protected. It cannot be updated or deleted.": "此标记定义受保护。无法对其进行更新或删除。",
   "this month": "本月",

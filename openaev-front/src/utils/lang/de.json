@@ -4706,6 +4706,7 @@
   "This is the default tenant. It can be renamed but cannot be deleted.": "Dies ist der Standard-Tenant. Er kann umbenannt, aber nicht gelöscht werden.",
   "This item does not exist or you are not allowed to view it.": "Dieses Element existiert nicht oder Sie sind nicht berechtigt, es anzuzeigen.",
   "This landing page is published as the phishing action \"{name}\". Pick it when adding an inject to a scenario or simulation.": "Diese Landingpage ist als Phishing-Aktion „{name}“ veröffentlicht. Wählen Sie sie aus, wenn Sie einem Szenario oder einer Simulation einen Inject hinzufügen.",
+  "This link is no longer valid. Enter your email address to receive a new code.": "Dieser Link ist nicht mehr gültig. Geben Sie Ihre E-Mail-Adresse ein, um einen neuen Code zu erhalten.",
   "This marking definition is currently assigned. Deleting it will remove it from every entity that carries it.": "Diese Kennzeichnungsdefinition ist derzeit zugewiesen. Durch das Löschen wird sie aus allen Entitäten entfernt, die sie enthalten.",
   "This marking definition is protected. It cannot be updated or deleted.": "Diese Kennzeichnungsdefinition ist geschützt. Sie kann weder aktualisiert noch gelöscht werden.",
   "this month": "diesen Monat",
