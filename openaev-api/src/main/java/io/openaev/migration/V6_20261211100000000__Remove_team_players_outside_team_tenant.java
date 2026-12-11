@@ -39,7 +39,7 @@ import org.springframework.stereotype.Component;
  */
 @Slf4j
 @Component
-public class V6_20261204100000000__Remove_team_players_outside_team_tenant
+public class V6_20261211100000000__Remove_team_players_outside_team_tenant
     extends BaseJavaMigration {
 
   /** In cleanup order: the audiences before the team memberships they come from. */
@@ -74,11 +74,11 @@ public class V6_20261204100000000__Remove_team_players_outside_team_tenant
   private final String lockTimeout;
   private final int lockRetryMillis;
 
-  public V6_20261204100000000__Remove_team_players_outside_team_tenant() {
+  public V6_20261211100000000__Remove_team_players_outside_team_tenant() {
     this(null, PAUSE_MILLIS, LOCK_TIMEOUT, LOCK_RETRY_MILLIS);
   }
 
-  V6_20261204100000000__Remove_team_players_outside_team_tenant(
+  V6_20261211100000000__Remove_team_players_outside_team_tenant(
       Long pagesPerBatchOverride, int pauseMillis, String lockTimeout, int lockRetryMillis) {
     this.pagesPerBatchOverride = pagesPerBatchOverride;
     this.pauseMillis = pauseMillis;

@@ -46,10 +46,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 class RemoveTeamPlayersOutsideTeamTenantMigrationTest extends IntegrationTest {
 
   /** One page a batch, no pause, a short lock timeout: deterministic and fast for tests. */
-  private final V6_20261204100000000__Remove_team_players_outside_team_tenant small =
-      new V6_20261204100000000__Remove_team_players_outside_team_tenant(1L, 0, "200ms", 50);
+  private final V6_20261211100000000__Remove_team_players_outside_team_tenant small =
+      new V6_20261211100000000__Remove_team_players_outside_team_tenant(1L, 0, "200ms", 50);
 
-  @Autowired private V6_20261204100000000__Remove_team_players_outside_team_tenant migration;
+  @Autowired private V6_20261211100000000__Remove_team_players_outside_team_tenant migration;
   @Autowired private DataSource dataSource;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private TenantIsolationTestHelper tenantHelper;
