@@ -95,7 +95,7 @@ public class ResultUtils {
    * PreviewFeature#MARKING}, for a caller that already holds the candidate children (no extra
    * repository round trip).
    */
-  public List<BaseInjectExpectation> recomputeGroupScoresFromChildrenIfMarkingEnabled(
+  public List<BaseInjectExpectation> recomputeGroupScoresFromChildren(
       List<BaseInjectExpectation> expectationsForScoring,
       List<? extends BaseInjectExpectation> candidateChildren) {
     if (!previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)) {
@@ -195,6 +195,6 @@ public class ResultUtils {
     List<BaseInjectExpectation> primary = injectUtils.getPrimaryExpectations(inject);
     List<BaseInjectExpectation> expectations =
         primary.isEmpty() ? new ArrayList<>(inject.getExpectations()) : primary;
-    return recomputeGroupScoresFromChildrenIfMarkingEnabled(expectations, inject.getExpectations());
+    return recomputeGroupScoresFromChildren(expectations, inject.getExpectations());
   }
 }

@@ -950,7 +950,7 @@ public class InjectExpectationService {
         injectExpectationRepository.findAllChildExpectationsByInjectAndAssetGroup(
             injectId, assetGroupId);
     List<BaseInjectExpectation> parentExpectations =
-        resultUtils.recomputeGroupScoresFromChildrenIfMarkingEnabled(
+        resultUtils.recomputeGroupScoresFromChildren(
             assetGroupExpectations, childExpectations);
     if (childExpectations.isEmpty()) {
       return parentExpectations;
