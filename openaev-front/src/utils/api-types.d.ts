@@ -7819,6 +7819,7 @@ export interface InjectExpectationTrace {
   /** @minLength 1 */
   inject_expectation_trace_id: string;
   inject_expectation_trace_match_type?: "MARKER" | "SOURCE_IP" | "TARGET_IP";
+  inject_expectation_trace_metadata?: Record<string, any>;
   inject_expectation_trace_source_id?: string;
   /** @format date-time */
   inject_expectation_trace_updated_at: string;
@@ -7839,6 +7840,7 @@ export interface InjectExpectationTraceInput {
   /** @minLength 1 */
   inject_expectation_trace_expectation: string;
   inject_expectation_trace_match_type?: "marker" | "source_ip" | "target_ip";
+  inject_expectation_trace_metadata?: Record<string, any>;
   /** @minLength 1 */
   inject_expectation_trace_source_id: string;
 }

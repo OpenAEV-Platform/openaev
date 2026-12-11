@@ -35,6 +35,13 @@ const extractHost = (link?: string): string | undefined => {
   }
 };
 
+// Reads a text value the collector put in the trace metadata, such as the event id that tells
+// traces with the same name apart.
+const readMetadata = (trace: InjectExpectationTrace, key: string): string | undefined => {
+  const value = trace.inject_expectation_trace_metadata?.[key];
+  return typeof value === 'string' && value ? value : undefined;
+};
+
 const TargetResultAlertsDialog: FunctionComponent<Props> = ({
   injectExpectation,
   sourceId,
@@ -241,7 +248,9 @@ const TargetResultAlertsDialog: FunctionComponent<Props> = ({
             {sortedTraces.map((expectationTrace, traceIndex) => {
               const alertName = expectationTrace.inject_expectation_trace_alert_name?.trim() || t('Unknown');
               const alertLink = expectationTrace.inject_expectation_trace_alert_link;
-              const alertHost = extractHost(alertLink);
+              const alertEventId = readMetadata(expectationTrace, 'event_id');
+              // Collectors that send no metadata (Detection, Prevention) still show the link's host.
+              const alertHost = readMetadata(expectationTrace, 'host') ?? extractHost(alertLink);
               const alertDate = expectationTrace.inject_expectation_trace_date ?? expectationTrace.inject_expectation_trace_created_at;
               // What matched the inject in a log event (marker or IP), only written for Logging.
               const matchTypeKey = traceMatchTypeLabelKey(expectationTrace.inject_expectation_trace_match_type);
@@ -296,7 +305,7 @@ const TargetResultAlertsDialog: FunctionComponent<Props> = ({
                       fontVariantNumeric: 'tabular-nums',
                     }}
                     >
-                      {[alertHost, matchTypeKey ? t(matchTypeKey) : undefined, alertDate ? fldt(alertDate) : undefined].filter(Boolean).join(' · ')}
+                      {[alertEventId, alertHost, matchTypeKey ? t(matchTypeKey) : undefined, alertDate ? fldt(alertDate) : undefined].filter(Boolean).join(' · ')}
                     </Typography>
                   </div>
                   {alertLink && (

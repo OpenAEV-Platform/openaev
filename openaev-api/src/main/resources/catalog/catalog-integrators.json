@@ -2669,7 +2669,14 @@
                         "description": "Longest time between two Logging searches of the same expectation (ISO 8601, at most PT1H).",
                         "format": "duration",
                         "type": "string"
-                    }
+                    },
+                  "SENTINELONE_LOGGING_MAX_TRACES": {
+                    "default": 50,
+                    "description": "Most traces sent for one Logging expectation (1 to 1000). Every matching event becomes a trace, the strongest first (marker, then source IP, then target IP); the events beyond this number are not sent.",
+                    "maximum": 1000,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
                 },
                 "required": [
                     "OPENAEV_URL",
@@ -2803,7 +2810,7 @@
                         "type": "string"
                     },
                     "SPLUNKES_LOGGING_QUERY_TEMPLATE": {
-                        "description": "SPL template of the Logging search, to adapt it to your data (sourcetypes, data models, field names). Placeholders: {indexes}, {earliest}, {latest}, {terms}, {source_ips}, {target_ips}. Must include '| table _time, index, _raw'. Leave empty to use the built-in search.",
+                        "description": "SPL template of the Logging search, to adapt it to your data (sourcetypes, data models, field names). Placeholders: {indexes}, {earliest}, {latest}, {terms}, {source_ips}, {target_ips}. Must include '| table _time, index, _raw' (add _cd to link each trace to its event). Leave empty to use the built-in search.",
                         "type": "string"
                     },
                     "SPLUNKES_LOGGING_MAX_INTERVAL": {
@@ -2811,6 +2818,13 @@
                         "description": "Longest time between two Logging searches of the same expectation (ISO 8601, at most PT1H).",
                         "format": "duration",
                         "type": "string"
+                    },
+                    "SPLUNKES_LOGGING_MAX_TRACES": {
+                        "default": 50,
+                        "description": "Most traces sent for one Logging expectation (1 to 1000). Every matching event becomes a trace, the strongest first (marker, then source IP, then target IP); the events beyond this number are not sent.",
+                        "maximum": 1000,
+                        "minimum": 1,
+                        "type": "integer"
                     }
                 },
                 "required": [
