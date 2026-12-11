@@ -115,7 +115,9 @@ detail panel to keep the working area clear.
 8. Use the **Export as PNG** button (next to the fullscreen toggle, in the graph view) to download the map as an
    image. The export always contains the **whole** graph — every node, whatever the current zoom or pan — so it can
    be dropped into a report or a debrief as-is.
-9. Use the **Explore in graph** button to open the Simulation in the
+9. Use the **Export results as CSV** button (next to **Export as PNG**) to download every execution of the run as a
+   spreadsheet. See [Export the results as CSV](#export-the-results-as-csv).
+10. Use the **Explore in graph** button to open the Simulation in the
    [exploration graph](../run-and-evaluate/exploration-graph.md), where you can pivot to the identities, Asset groups
    and Findings of each Asset on the chain.
 
@@ -141,6 +143,67 @@ It starts collapsed, showing only the verdict-color dots; click it to expand the
 collapses again whenever you open a detail panel to keep the working area clear.
 
 ![Attack path graph showing a full multi-stage chain across two hosts, with the legend visible in the bottom-left corner](assets/attack-path-map-full-graph-legend.png)
+
+## Export the results as CSV
+
+The **Export results as CSV** button downloads the results of the Simulation: one row per execution, in the order
+they ran. Use it to share a run outside OpenAEV, to keep a record of it, or to rework it in a spreadsheet.
+
+!!! note
+
+    The results export is an **Enterprise Edition** feature. Without a validated license, the button opens the
+    Enterprise Edition dialog instead. See [Enterprise edition](../../administration/enterprise.md).
+
+1. Open the **Attack path** tab of the Simulation.
+2. Click the download icon next to **Export as PNG**, in the graph or the table view. The button is disabled until
+   the Simulation has its first execution; it turns on by itself while the run goes on.
+3. Open the downloaded file in a spreadsheet application.
+
+### What each column holds
+
+| Column | Content |
+|--------|---------|
+| Step Order | The position of the execution in the run: 1 for the first one that ran. |
+| Targeted Asset | The name of the targeted Asset, or the hostname, IP address or value the execution recorded for a target that is not an Asset. |
+| Asset Criticality | The criticality of the targeted Asset. |
+| Chokepoint | The chokepoint score of the targeted endpoint, as in the **Top chokepoints** card: its Findings × the weight of its criticality. |
+| Action ID | The ID of the Payload, or of the Injector contract for an Injector without a Payload. |
+| Action Name | The name of the Payload or of the Injector contract. |
+| Command/Payload | The command that ran. For a network Injector (Nmap, NetExec…), the command line rebuilt from its traces. |
+| Result | **Error** when the Inject failed; otherwise the verdict of the map: **Prevented**, **Detected, not prevented**{% if feature_visible("LOGGING_EXPECTATION") %}, **Logged only** or **Not prevented, detected or logged**{% else %} or **Neither prevented nor detected**{% endif %}. |
+| Findings Produced | The number of Findings the execution produced. |
+| Terminal Output | The output of the execution, cut after 20,000 characters (the cell then ends with `[Output truncated after 20,000 characters]`). |
+| Error Message | The error messages of the Inject that concern this execution: those of its agent, those an Injector reported on its Asset, and those about the whole Inject. |
+| Agent/Executor | The agent that ran the execution, with its privilege, or the Injector. |
+| Remediation Note | The remediation note of the Action. |
+| Start Time | When the execution started, in UTC (ISO 8601). |
+| End Time | When it ended, in UTC (ISO 8601). |
+| Duration (ms) | Its duration in milliseconds. |
+
+### How the file protects sensitive values
+
+- **Credentials are masked.** Every credential found on an Asset is masked in the command, the terminal output and
+  the error messages of that Asset's rows, as on the map. A secret that crosses the 20,000-character limit is cut
+  before it, never written in part.
+- **Formulas are neutralized.** A cell whose value starts like a formula (`=`, `+`, `-`, `@`, a tab or a line break)
+  gets a leading `'`, so a spreadsheet shows it as text instead of running it. Outputs come from the targets, so
+  their content is not trusted.
+
+### File name
+
+The file is named `<Simulation>_results_<date and time in UTC>_<clearance>.csv`.
+{% if feature_visible("MARKING") %}
+The file holds what you can see on the map: the executions hidden from you by their markings are not in it. Its
+last part names your clearance when you exported it (the highest marking of each type you can read, or
+`unrestricted` / `none`), so whoever receives the file knows which data it can contain. For example,
+`Quarterly_pentest_results_202612110700_TLP_AMBER.csv` was exported by a user who can read up to TLP:AMBER.
+{% endif %}
+
+### How it differs from the table view export
+
+The **Export CSV** button of the table view downloads another file, `attack-path-chokepoints.csv`: one row per
+exposed endpoint, with its rank, criticality, Findings by type and chokepoint score. Use it to prioritize
+remediation by endpoint; use the results export to review each execution of the run.
 
 ## Example: tracing a credential discovery chain
 
