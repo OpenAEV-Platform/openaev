@@ -5,6 +5,7 @@ import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 
 import io.openaev.IntegrationTest;
 import io.openaev.database.model.Capability;
+import io.openaev.database.repository.InjectRepository;
 import io.openaev.rest.dashboard.DashboardSearchTestHelper.Seed;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.Set;
@@ -18,11 +19,11 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Rule: the dashboard search returns what the scenario and simulation listings show to the same
- * caller. In each tenant of the request scope, a caller holding the assessment access right (or the
- * full access capability), and an administrator, read every document of that tenant; any other
- * caller reads the scenarios and simulations it holds a grant on through a group of that tenant,
- * the documents tied to them, and the documents no grant scopes.
+ * Rule: the dashboard search returns what the scenario, simulation and atomic testing listings show
+ * to the same caller. In each tenant of the request scope, a caller holding the assessment access
+ * right (or the full access capability), and an administrator, read every document of that tenant;
+ * any other caller reads the scenarios, simulations and atomic testings it holds a grant on through
+ * a group of that tenant, the documents tied to them, and the documents no grant scopes.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Transactional
@@ -34,6 +35,7 @@ class DashboardSearchListingParityApiTest extends IntegrationTest {
 
   @Autowired private MockMvc mvc;
   @Autowired private DashboardSearchTestHelper helper;
+  @Autowired private InjectRepository injectRepository;
 
   @BeforeEach
   void resetIndex() throws Exception {
@@ -90,8 +92,9 @@ class DashboardSearchListingParityApiTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("given an inject of no scenario and no simulation, should return it")
-    void given_injectOfNoScenarioAndNoSimulation_should_returnIt() throws Exception {
+    @DisplayName(
+        "given no grant on an inject of no scenario and no simulation, should not return it")
+    void given_noGrantOnAnInjectOfNoScenarioAndNoSimulation_should_notReturnIt() throws Exception {
       // Arrange
       String tenant = helper.tenantWith(DASHBOARDS_ONLY);
       Seed seed = helper.seedAndIndex(tenant);
@@ -100,7 +103,12 @@ class DashboardSearchListingParityApiTest extends IntegrationTest {
       String body = helper.search(mvc, tenant);
 
       // Assert
-      assertThatJson(body).inPath(IDS).isArray().contains(seed.injectWithoutParent());
+      helper.assertRowExists(tenant, injectRepository, seed.injectWithoutParent());
+      assertThatJson(body)
+          .inPath(IDS)
+          .isArray()
+          .contains(seed.injectOfGrantedScenario())
+          .doesNotContain(seed.injectWithoutParent());
     }
 
     @Test
@@ -233,6 +241,7 @@ class DashboardSearchListingParityApiTest extends IntegrationTest {
             seed.injectOfUngrantedSimulation(),
             seed.findingOfUngrantedSimulation(),
             seed.injectOfUngrantedScenario(),
+            seed.injectWithoutParent(),
             seed.vulnerableEndpointOfUngrantedSimulation());
   }
 }

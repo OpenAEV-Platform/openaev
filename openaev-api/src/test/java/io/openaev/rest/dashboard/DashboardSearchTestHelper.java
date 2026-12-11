@@ -1,53 +1,76 @@
 package io.openaev.rest.dashboard;
 
+import static io.openaev.api.attack_pattern.AttackPatternCoverageApi.ATTACK_PATTERN_URI;
+import static io.openaev.api.attack_pattern.AttackPatternCoverageApi.COVERAGE_URI;
+import static io.openaev.api.attack_pattern.AttackPatternCoverageApi.TENANT_URI;
+import static io.openaev.rest.dashboard.DashboardApi.AD_HOC_URI;
 import static io.openaev.rest.dashboard.DashboardApi.DASHBOARD_URI;
+import static io.openaev.rest.dashboard.DashboardApi.ENTITIES_URI;
 import static io.openaev.rest.dashboard.DashboardApi.TENANT_DASHBOARD_URI;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
+import io.openaev.database.model.BaseInjectExpectation;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Exercise;
+import io.openaev.database.model.ExerciseStatus;
 import io.openaev.database.model.Finding;
 import io.openaev.database.model.Grant;
 import io.openaev.database.model.Group;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.Tenant;
+import io.openaev.database.repository.ExerciseRepository;
 import io.openaev.database.repository.GrantRepository;
 import io.openaev.database.repository.GroupRepository;
 import io.openaev.engine.EngineContext;
 import io.openaev.engine.EsModel;
+import io.openaev.engine.api.ListConfiguration;
 import io.openaev.engine.facade.EngineService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.EndpointFixture;
 import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.FindingFixture;
+import io.openaev.utils.fixtures.InjectExpectationFixture;
 import io.openaev.utils.fixtures.InjectFixture;
+import io.openaev.utils.fixtures.InjectorContractFixture;
+import io.openaev.utils.fixtures.InjectorFixture;
 import io.openaev.utils.fixtures.ScenarioFixture;
 import io.openaev.utils.fixtures.TenantGroupFixture;
+import io.openaev.utils.fixtures.composers.AttackPatternComposer;
 import io.openaev.utils.fixtures.composers.EndpointComposer;
 import io.openaev.utils.fixtures.composers.ExerciseComposer;
 import io.openaev.utils.fixtures.composers.FindingComposer;
 import io.openaev.utils.fixtures.composers.InjectComposer;
+import io.openaev.utils.fixtures.composers.InjectExpectationComposer;
+import io.openaev.utils.fixtures.composers.InjectorContractComposer;
 import io.openaev.utils.fixtures.composers.ScenarioComposer;
+import io.openaev.utils.fixtures.files.AttackPatternFixture;
 import io.openaev.utils.mockUser.TestUserHolder;
 import jakarta.persistence.EntityManager;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.awaitility.Awaitility;
 import org.springframework.data.repository.CrudRepository;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.RequestBuilder;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /**
  * Seeds the documents of the dashboard search tests in a tenant, indexes them, runs the search on
@@ -65,7 +88,7 @@ public class DashboardSearchTestHelper {
 
   private static final String SEARCH_URI = TENANT_DASHBOARD_URI + "/search/{search}";
   private static final String UNPREFIXED_SEARCH_URI = DASHBOARD_URI + "/search/{search}";
-  private static final String TENANT_HEADER = "X-Tenant-Ids";
+  static final String TENANT_HEADER = "X-Tenant-Ids";
 
   private final TenantIsolationTestHelper tenantHelper;
   private final TestUserHolder testUserHolder;
@@ -80,6 +103,12 @@ public class DashboardSearchTestHelper {
   private final EndpointComposer endpointComposer;
   private final GroupRepository groupRepository;
   private final GrantRepository grantRepository;
+  private final ExerciseRepository exerciseRepository;
+  private final AttackPatternComposer attackPatternComposer;
+  private final InjectorContractComposer injectorContractComposer;
+  private final InjectExpectationComposer injectExpectationComposer;
+  private final InjectorFixture injectorFixture;
+  private final ObjectMapper mapper;
 
   /** The documents seeded in one tenant, by what the caller holds on them. */
   public record Seed(
@@ -124,6 +153,21 @@ public class DashboardSearchTestHelper {
     }
   }
 
+  /** One attack pattern, with a met prevention expectation in each of two simulations. */
+  public record Coverage(
+      String attackPattern, String expectationOfGrantedSimulation, String expectationOfOther) {}
+
+  /**
+   * Two atomic testings of one tenant, each with a met prevention expectation that the coverage
+   * matrix counts; the caller holds a grant on the first one only.
+   */
+  public record AtomicTestings(
+      String attackPattern,
+      String grantedInject,
+      String otherInject,
+      String expectationOfGranted,
+      String expectationOfOther) {}
+
   private record GrantSpec(String resourceId, Grant.GRANT_RESOURCE_TYPE resourceType) {}
 
   private record ScenarioDocuments(Scenario scenario, Inject inject) {}
@@ -138,6 +182,9 @@ public class DashboardSearchTestHelper {
     injectComposer.reset();
     findingComposer.reset();
     endpointComposer.reset();
+    attackPatternComposer.reset();
+    injectorContractComposer.reset();
+    injectExpectationComposer.reset();
     for (EsModel<?> model : engineContext.getModels()) {
       engineService.cleanUpIndex(model.getName());
     }
@@ -160,6 +207,58 @@ public class DashboardSearchTestHelper {
     Seed seed = seedIn(tenantId, true);
     index(seed);
     return seed;
+  }
+
+  /**
+   * The body of an ad-hoc list widget, once its status is OK: on the route of the tenant {@code
+   * tenants} when {@code prefixed}, else on the route without prefix scoped by the header.
+   */
+  public String adHocList(MockMvc mvc, String tenants, boolean prefixed, ListConfiguration config)
+      throws Exception {
+    MockHttpServletRequestBuilder request =
+        prefixed
+            ? post(TENANT_DASHBOARD_URI + AD_HOC_URI + ENTITIES_URI, tenants)
+            : post(DASHBOARD_URI + AD_HOC_URI + ENTITIES_URI).header(TENANT_HEADER, tenants);
+    return bodyOf(
+        mvc,
+        request
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(mapper.writeValueAsString(Map.of("widget_config", config)))
+            .with(csrf()));
+  }
+
+  /** The body of the coverage matrix, once its status is OK, as {@link #adHocList} reads. */
+  public String coverage(MockMvc mvc, String tenants, boolean prefixed) throws Exception {
+    return bodyOf(mvc, coverageRequest(tenants, prefixed));
+  }
+
+  /** The body of the coverage matrix of the {@code latest} last finished simulations. */
+  public String coverage(MockMvc mvc, String tenants, boolean prefixed, int latest)
+      throws Exception {
+    return bodyOf(mvc, coverageRequest(tenants, prefixed).param("latest", String.valueOf(latest)));
+  }
+
+  private static MockHttpServletRequestBuilder coverageRequest(String tenants, boolean prefixed) {
+    return prefixed
+        ? get(TENANT_URI + COVERAGE_URI, tenants)
+        : get(ATTACK_PATTERN_URI + COVERAGE_URI).header(TENANT_HEADER, tenants);
+  }
+
+  /**
+   * Marks the simulation of the tenant finished, ended at {@code end}, then clears the persistence
+   * context: the next request loads the caller in its own scope, as {@link #indexAndWaitFor} does.
+   */
+  public void finish(String tenantId, String simulationId, Instant end) {
+    tenantTx.executeOnCurrentTransaction(
+        TxCtx.forTenant(tenantId),
+        () -> {
+          Exercise simulation = exerciseRepository.findById(simulationId).orElseThrow();
+          simulation.setStatus(ExerciseStatus.FINISHED);
+          simulation.setEnd(end);
+          return exerciseRepository.save(simulation);
+        });
+    entityManager.flush();
+    entityManager.clear();
   }
 
   /** The body of the search on the route of the tenant, once its status is OK. */
@@ -193,10 +292,109 @@ public class DashboardSearchTestHelper {
 
   /** Indexes everything, then waits until every document of the seeds is searchable by its id. */
   public void index(Seed... seeds) throws Exception {
+    indexAndWaitFor(Stream.of(seeds).flatMap(seed -> seed.indexedIds().stream()).toList());
+  }
+
+  /**
+   * Gives the granted and the ungranted simulation of the seed an inject whose contract carries one
+   * attack pattern, with a met prevention expectation, then indexes them with the seed.
+   */
+  public Coverage seedCoverageAndIndex(String tenantId, Seed seed) throws Exception {
+    AttackPatternComposer.Composer pattern = attackPattern(tenantId, "T9301.001");
+    InjectorContractComposer.Composer contract = contractWith(tenantId, pattern);
+    String ofGranted = metPreventionIn(tenantId, seed.grantedSimulation(), contract);
+    String ofOther = metPreventionIn(tenantId, seed.ungrantedSimulation(), contract);
+    List<String> expected = new ArrayList<>(seed.indexedIds());
+    expected.addAll(List.of(ofGranted, ofOther));
+    indexAndWaitFor(expected);
+    return new Coverage(pattern.get().getId(), ofGranted, ofOther);
+  }
+
+  /**
+   * Seeds two atomic testings in the tenant, gives the caller (through a group of that tenant) a
+   * grant on the first one, then indexes them.
+   */
+  public AtomicTestings seedAtomicTestingsAndIndex(String tenantId) throws Exception {
+    AttackPatternComposer.Composer pattern = attackPattern(tenantId, "T9302.001");
+    InjectorContractComposer.Composer contract = contractWith(tenantId, pattern);
+    Inject granted = atomicTesting(tenantId, "granted atomic testing", contract);
+    Inject other = atomicTesting(tenantId, "ungranted atomic testing", contract);
+    grantThroughGroupOf(
+        tenantId,
+        List.of(new GrantSpec(granted.getId(), Grant.GRANT_RESOURCE_TYPE.ATOMIC_TESTING)));
+    AtomicTestings seeded =
+        new AtomicTestings(
+            pattern.get().getId(),
+            granted.getId(),
+            other.getId(),
+            granted.getExpectations().getFirst().getId(),
+            other.getExpectations().getFirst().getId());
+    indexAndWaitFor(
+        List.of(
+            seeded.grantedInject(),
+            seeded.otherInject(),
+            seeded.expectationOfGranted(),
+            seeded.expectationOfOther()));
+    return seeded;
+  }
+
+  private AttackPatternComposer.Composer attackPattern(String tenantId, String externalId) {
+    return attackPatternComposer.forAttackPattern(
+        AttackPatternFixture.createAttackPatternsWithExternalId(externalId, tenantId));
+  }
+
+  private InjectorContractComposer.Composer contractWith(
+      String tenantId, AttackPatternComposer.Composer pattern) {
+    return injectorContractComposer
+        .forInjectorContract(InjectorContractFixture.createDefaultInjectorContract())
+        .withTenant(new Tenant(tenantId))
+        .withInjector(injectorFixture.getWellKnownOaevImplantInjector(tenantId))
+        .withAttackPattern(pattern);
+  }
+
+  /** An inject of no scenario and no simulation, with a met prevention expectation. */
+  private Inject atomicTesting(
+      String tenantId, String label, InjectorContractComposer.Composer contract) {
+    Inject inject = InjectFixture.getDefaultInject();
+    inject.setTitle(TERM + " " + label);
+    return injectComposer
+        .forInject(inject)
+        .withTenant(new Tenant(tenantId))
+        .withInjectorContract(contract)
+        .withExpectation(injectExpectationComposer.forExpectation(metPrevention()))
+        .persist()
+        .get();
+  }
+
+  private static BaseInjectExpectation metPrevention() {
+    return InjectExpectationFixture.createExpectationWithTypeAndStatus(
+        BaseInjectExpectation.EXPECTATION_TYPE.PREVENTION,
+        BaseInjectExpectation.EXPECTATION_STATUS.SUCCESS);
+  }
+
+  private String metPreventionIn(
+      String tenantId, String simulationId, InjectorContractComposer.Composer contract) {
+    Exercise simulation =
+        tenantTx.executeOnCurrentTransaction(
+            TxCtx.forTenant(tenantId),
+            () -> exerciseRepository.findById(simulationId).orElseThrow());
+    BaseInjectExpectation expectation = metPrevention();
+    expectation.setExercise(simulation);
+    Inject inject = InjectFixture.getDefaultInject();
+    inject.setTitle(TERM + " inject with an expectation");
+    inject.setExercise(simulation);
+    injectComposer
+        .forInject(inject)
+        .withInjectorContract(contract)
+        .withExpectation(injectExpectationComposer.forExpectation(expectation))
+        .persist();
+    return expectation.getId();
+  }
+
+  private void indexAndWaitFor(List<String> expected) throws Exception {
     entityManager.flush();
     entityManager.clear();
     engineService.bulkProcessing(engineContext.getModels().stream());
-    List<String> expected = Stream.of(seeds).flatMap(seed -> seed.indexedIds().stream()).toList();
     // The engine indexes asynchronously
     Awaitility.await()
         .atMost(Duration.ofSeconds(30))

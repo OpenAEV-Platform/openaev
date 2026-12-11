@@ -78,11 +78,17 @@ public class EsBase {
   public static final String SIMULATION_ENTITY = indexOf(EsSimulation.class);
 
   /**
+   * Index name of the inject entity: an inject of no scenario and no simulation is an atomic
+   * testing.
+   */
+  public static final String INJECT_ENTITY = indexOf(EsInject.class);
+
+  /**
    * Index names of the entities that belong to a simulation or to a scenario: their sides name it.
    */
   public static final List<String> TIED_ENTITIES =
       List.of(
-          indexOf(EsInject.class),
+          INJECT_ENTITY,
           indexOf(EsInjectExpectation.class),
           indexOf(EsFinding.class),
           indexOf(EsAttackObservation.class),

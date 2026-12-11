@@ -1,14 +1,11 @@
 package io.openaev.rest.dashboard;
 
-import static io.openaev.config.SessionHelper.currentUser;
 import static io.openaev.utils.TxCtxScopeUtils.tenantIdsFromHTTPCtx;
 
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.raw.RawGrant;
 import io.openaev.database.raw.RawUserAuth;
-import io.openaev.database.raw.RawUserAuthFlat;
-import io.openaev.database.repository.UserRepository;
 import io.openaev.engine.api.*;
 import io.openaev.engine.facade.EngineService;
 import io.openaev.engine.model.EsSearch;
@@ -19,7 +16,6 @@ import io.openaev.service.EsSecurityDomainService;
 import io.openaev.service.PermissionService;
 import io.openaev.utils.es.WidgetToEntitiesInput;
 import io.openaev.utils.es.WidgetToEntitiesOutput;
-import io.openaev.utils.mapper.RawUserAuthMapper;
 import io.openaev.utils.pagination.Pagination;
 import jakarta.annotation.Nullable;
 import java.util.ArrayList;
@@ -48,11 +44,9 @@ public class DashboardService {
 
   private final EsAttackPathService esAttackPathService;
   private final EngineService engineService;
-  private final UserRepository userRepository;
   private final WidgetService widgetService;
   private final EsSecurityDomainService esSecurityDomainService;
 
-  private final RawUserAuthMapper rawUserAuthMapper;
   private final BaseEntityValidator baseEntityValidator;
   // Lazy: PermissionService reaches services that read this one.
   private final ObjectProvider<PermissionService> permissionServiceProvider;
@@ -83,21 +77,31 @@ public class DashboardService {
   /**
    * Retrieves count data from Elasticsearch for a specific widget based on its configuration.
    *
+   * @param caller the user the widget is read for
    * @param widgetId the id from the {@link Widget} defining the type and configuration
    * @param parameters parameters passed at runtime (e.g. filters, date ranges)
    * @return EsCountInterval a count object, including the current and previous interval count and
    *     the difference between the two
    */
-  public EsCountInterval count(TxCtx ctx, String widgetId, Map<String, String> parameters) {
-    WidgetContext widgetContext = getWidgetContext(widgetId, parameters);
+  public EsCountInterval count(
+      TxCtx ctx, User caller, String widgetId, Map<String, String> parameters) {
+    WidgetContext widgetContext = getWidgetContext(ctx, caller, widgetId, parameters);
     FlatConfiguration config = (FlatConfiguration) widgetContext.widget().getWidgetConfiguration();
     CountRuntime runtime =
         new CountRuntime(config, widgetContext.parameters(), widgetContext.definitionParameters());
-    return engineService.count(ctx, widgetContext.user(), runtime);
+    return engineService.count(ctx, widgetContext.scopes(), runtime);
   }
 
-  public EsAvgs average(TxCtx ctx, String widgetId, Map<String, String> parameters) {
-    WidgetContext widgetContext = getWidgetContext(widgetId, parameters);
+  /**
+   * Retrieves the security-domain averages of a stored average widget.
+   *
+   * @param caller the user the widget is read for
+   * @param widgetId the id of the {@link Widget}
+   * @param parameters parameters passed at runtime
+   * @return the security domain averages
+   */
+  public EsAvgs average(TxCtx ctx, User caller, String widgetId, Map<String, String> parameters) {
+    WidgetContext widgetContext = getWidgetContext(ctx, caller, widgetId, parameters);
     AverageConfiguration config =
         (AverageConfiguration) widgetContext.widget().getWidgetConfiguration();
     AverageRuntime runtime =
@@ -105,20 +109,22 @@ public class DashboardService {
             esSecurityDomainService.setFieldsForQuery(config),
             widgetContext.parameters(),
             widgetContext.definitionParameters());
-    return engineService.average(ctx, widgetContext.user(), runtime);
+    return engineService.average(ctx, widgetContext.scopes(), runtime);
   }
 
   /**
    * Retrieves time series or structural histogram data from Elasticsearch for a specific widget
    * based on its configuration.
    *
+   * @param caller the user the widget is read for
    * @param widgetId the id from the {@link Widget} defining the type and configuration
    * @param parameters parameters passed at runtime (e.g. filters, date ranges)
    * @return list of {@link EsSeries} representing series data suitable for charting
    * @throws RuntimeException if the widget type is unsupported
    */
-  public List<EsSeries> series(TxCtx ctx, String widgetId, Map<String, String> parameters) {
-    WidgetContext widgetContext = getWidgetContext(widgetId, parameters);
+  public List<EsSeries> series(
+      TxCtx ctx, User caller, String widgetId, Map<String, String> parameters) {
+    WidgetContext widgetContext = getWidgetContext(ctx, caller, widgetId, parameters);
     if (WidgetConfigurationType.TEMPORAL_HISTOGRAM.equals(
         widgetContext.widget().getWidgetConfiguration().getConfigurationType())) {
       DateHistogramWidget config =
@@ -126,7 +132,7 @@ public class DashboardService {
       DateHistogramRuntime runtime =
           new DateHistogramRuntime(
               config, widgetContext.parameters(), widgetContext.definitionParameters());
-      return engineService.multiDateHistogram(ctx, widgetContext.user(), runtime);
+      return engineService.multiDateHistogram(ctx, widgetContext.scopes(), runtime);
     } else if (WidgetConfigurationType.STRUCTURAL_HISTOGRAM.equals(
         widgetContext.widget().getWidgetConfiguration().getConfigurationType())) {
       StructuralHistogramWidget config =
@@ -139,7 +145,7 @@ public class DashboardService {
       StructuralHistogramRuntime runtime =
           new StructuralHistogramRuntime(
               config, widgetContext.parameters(), widgetContext.definitionParameters());
-      return engineService.multiTermHistogram(ctx, widgetContext.user(), runtime);
+      return engineService.multiTermHistogram(ctx, widgetContext.scopes(), runtime);
     }
     throw new UnsupportedOperationException("Unsupported widget: " + widgetContext.widget());
   }
@@ -160,20 +166,25 @@ public class DashboardService {
     ListRuntime runtime =
         new ListRuntime(
             config, widgetContext.parameters(), widgetContext.definitionParameters(), pagination);
-    return engineService.entities(ctx, widgetContext.user(), runtime);
+    return engineService.entities(ctx, widgetContext.scopes(), runtime);
   }
 
   /**
    * Retrieves a list of entities from Elasticsearch for a widget configured as a list.
    *
+   * @param caller the user the widget is read for
    * @param widgetId the id from the {@link Widget} with a list configuration
    * @param parameters parameters passed at runtime (e.g. filters)
    * @param pagination pagination passed at runtime
    * @return list of entities matching the list widget query
    */
   public EsEntities entities(
-      TxCtx ctx, String widgetId, Map<String, String> parameters, @Nullable Pagination pagination) {
-    WidgetContext widgetContext = getWidgetContext(widgetId, parameters);
+      TxCtx ctx,
+      User caller,
+      String widgetId,
+      Map<String, String> parameters,
+      @Nullable Pagination pagination) {
+    WidgetContext widgetContext = getWidgetContext(ctx, caller, widgetId, parameters);
     ListConfiguration config = (ListConfiguration) widgetContext.widget().getWidgetConfiguration();
     return executeListQuery(ctx, widgetContext, config, pagination);
   }
@@ -192,13 +203,14 @@ public class DashboardService {
    * Converts a widget to a list configuration and retrieves corresponding entities. Handles special
    * case for Security Coverage widgets which require a two-step process.
    *
+   * @param caller the user the widget is read for
    * @param widgetId the unique identifier of the widget
    * @param input contains parameters, series index, and filter value for the conversion
    * @return output containing both the generated list configuration and retrieved entities
    */
   public WidgetToEntitiesOutput widgetToEntitiesRuntime(
-      TxCtx ctx, String widgetId, WidgetToEntitiesInput input) {
-    WidgetContext widgetContext = getWidgetContext(widgetId, input.getParameters());
+      TxCtx ctx, User caller, String widgetId, WidgetToEntitiesInput input) {
+    WidgetContext widgetContext = getWidgetContext(ctx, caller, widgetId, input.getParameters());
     ListConfiguration listConfig;
     EsEntities datas;
 
@@ -219,15 +231,17 @@ public class DashboardService {
   /**
    * Retrieves a list of EsAttackPath data from Elasticsearch for an attack path widget.
    *
+   * @param caller the user the widget is read for
    * @param widgetId the unique identifier of the widget
    * @param parameters parameters passed at runtime (e.g. filters, date ranges)
    * @return list of {@link EsAttackPath} representing data suitable for charting the AttachPath
    *     widget
    * @throws RuntimeException if the widget type is unsupported
    */
-  public List<EsAttackPath> attackPaths(TxCtx ctx, String widgetId, Map<String, String> parameters)
+  public List<EsAttackPath> attackPaths(
+      TxCtx ctx, User caller, String widgetId, Map<String, String> parameters)
       throws ExecutionException, InterruptedException {
-    WidgetContext widgetContext = getWidgetContext(widgetId, parameters);
+    WidgetContext widgetContext = getWidgetContext(ctx, caller, widgetId, parameters);
     StructuralHistogramWidget config =
         (StructuralHistogramWidget) widgetContext.widget().getWidgetConfiguration();
     StructuralHistogramRuntime runtime =
@@ -235,7 +249,7 @@ public class DashboardService {
             config, widgetContext.parameters(), widgetContext.definitionParameters());
     return esAttackPathService.attackPaths(
         ctx,
-        widgetContext.user(),
+        widgetContext.scopes(),
         runtime,
         widgetContext.parameters(),
         widgetContext.definitionParameters());
@@ -248,22 +262,23 @@ public class DashboardService {
   /**
    * Retrieves series data for an ad-hoc widget configuration (histograms).
    *
+   * @param caller the user the widget is read for
    * @param configuration the widget configuration (temporal or structural histogram)
    * @param parameters parameters passed at runtime
    * @return list of {@link EsSeries} suitable for charting
    */
   public List<EsSeries> adHocSeries(
-      TxCtx ctx, WidgetConfiguration configuration, Map<String, String> parameters) {
+      TxCtx ctx, User caller, WidgetConfiguration configuration, Map<String, String> parameters) {
     baseEntityValidator.validate(configuration);
-    RawUserAuth user = currentUserAuth();
+    List<EngineService.SearchScope> scopes = widgetScopes(ctx, caller);
     Map<String, String> params = parameters == null ? Map.of() : parameters;
     Map<String, CustomDashboardParameters> defParams = adHocDefinitionParameters();
     if (configuration instanceof DateHistogramWidget config) {
       return engineService.multiDateHistogram(
-          ctx, user, new DateHistogramRuntime(config, params, defParams));
+          ctx, scopes, new DateHistogramRuntime(config, params, defParams));
     } else if (configuration instanceof StructuralHistogramWidget config) {
       return engineService.multiTermHistogram(
-          ctx, user, new StructuralHistogramRuntime(config, params, defParams));
+          ctx, scopes, new StructuralHistogramRuntime(config, params, defParams));
     }
     throw new UnsupportedOperationException(
         "Unsupported ad-hoc widget configuration: " + configuration.getConfigurationType());
@@ -272,22 +287,23 @@ public class DashboardService {
   /**
    * Retrieves security-domain averages for an ad-hoc average widget configuration.
    *
+   * @param caller the user the widget is read for
    * @param configuration the average widget configuration
    * @param parameters parameters passed at runtime
    * @return the security domain averages
    */
   public EsAvgs adHocAverage(
-      TxCtx ctx, WidgetConfiguration configuration, Map<String, String> parameters) {
+      TxCtx ctx, User caller, WidgetConfiguration configuration, Map<String, String> parameters) {
     if (!(configuration instanceof AverageConfiguration config)) {
       throw new UnsupportedOperationException(
           "Unsupported ad-hoc widget configuration: " + configuration.getConfigurationType());
     }
     baseEntityValidator.validate(config);
-    RawUserAuth user = currentUserAuth();
+    List<EngineService.SearchScope> scopes = widgetScopes(ctx, caller);
     Map<String, String> params = parameters == null ? Map.of() : parameters;
     return engineService.average(
         ctx,
-        user,
+        scopes,
         new AverageRuntime(
             esSecurityDomainService.setFieldsForQuery(config),
             params,
@@ -297,26 +313,28 @@ public class DashboardService {
   /**
    * Retrieves count data for an ad-hoc flat widget configuration.
    *
+   * @param caller the user the widget is read for
    * @param configuration the flat widget configuration
    * @param parameters parameters passed at runtime
    * @return the count with previous interval comparison
    */
   public EsCountInterval adHocCount(
-      TxCtx ctx, WidgetConfiguration configuration, Map<String, String> parameters) {
+      TxCtx ctx, User caller, WidgetConfiguration configuration, Map<String, String> parameters) {
     if (!(configuration instanceof FlatConfiguration config)) {
       throw new UnsupportedOperationException(
           "Unsupported ad-hoc widget configuration: " + configuration.getConfigurationType());
     }
     baseEntityValidator.validate(config);
-    RawUserAuth user = currentUserAuth();
+    List<EngineService.SearchScope> scopes = widgetScopes(ctx, caller);
     Map<String, String> params = parameters == null ? Map.of() : parameters;
     return engineService.count(
-        ctx, user, new CountRuntime(config, params, adHocDefinitionParameters()));
+        ctx, scopes, new CountRuntime(config, params, adHocDefinitionParameters()));
   }
 
   /**
    * Retrieves entities for an ad-hoc list widget configuration.
    *
+   * @param caller the user the widget is read for
    * @param configuration the list widget configuration
    * @param parameters parameters passed at runtime
    * @param pagination pagination passed at runtime
@@ -324,6 +342,7 @@ public class DashboardService {
    */
   public EsEntities adHocEntities(
       TxCtx ctx,
+      User caller,
       WidgetConfiguration configuration,
       Map<String, String> parameters,
       @Nullable Pagination pagination) {
@@ -332,10 +351,10 @@ public class DashboardService {
           "Unsupported ad-hoc widget configuration: " + configuration.getConfigurationType());
     }
     baseEntityValidator.validate(config);
-    RawUserAuth user = currentUserAuth();
+    List<EngineService.SearchScope> scopes = widgetScopes(ctx, caller);
     Map<String, String> params = parameters == null ? Map.of() : parameters;
     return engineService.entities(
-        ctx, user, new ListRuntime(config, params, adHocDefinitionParameters(), pagination));
+        ctx, scopes, new ListRuntime(config, params, adHocDefinitionParameters(), pagination));
   }
 
   /**
@@ -344,6 +363,7 @@ public class DashboardService {
    * configuration instead of loading a stored one, so the built-in default dashboard drill-downs
    * behave exactly like custom dashboard ones.
    *
+   * @param caller the user the widget is read for
    * @param widgetType the widget type (drives the security-coverage special case)
    * @param configuration the full widget configuration
    * @param input clicked filter values, series index, parameters and pagination
@@ -351,6 +371,7 @@ public class DashboardService {
    */
   public WidgetToEntitiesOutput adHocEntitiesRuntime(
       TxCtx ctx,
+      User caller,
       WidgetType widgetType,
       WidgetConfiguration configuration,
       WidgetToEntitiesInput input) {
@@ -374,15 +395,10 @@ public class DashboardService {
     EsEntities datas =
         engineService.entities(
             ctx,
-            currentUserAuth(),
+            widgetScopes(ctx, caller),
             new ListRuntime(
                 listConfig, params, adHocDefinitionParameters(), input.getPagination()));
     return WidgetToEntitiesOutput.builder().listConfiguration(listConfig).esEntities(datas).build();
-  }
-
-  private RawUserAuth currentUserAuth() {
-    List<RawUserAuthFlat> usersWithAuthFlat = userRepository.getUserWithAuth(currentUser().getId());
-    return rawUserAuthMapper.toRawUserAuth(usersWithAuthFlat);
   }
 
   /**
@@ -424,10 +440,10 @@ public class DashboardService {
   }
 
   /**
-   * Executes a global search query in Elasticsearch for {@code caller}. The scenarios and
-   * simulations it returns, and the documents tied to them, are the ones the scenario and
-   * simulation listings show to the same user: every one in a tenant of the scope where the user
-   * holds the access right, the ones it holds a grant on elsewhere.
+   * Executes a global search query in Elasticsearch for {@code caller}. The scenarios, simulations
+   * and atomic testings it returns, and the documents tied to them, are the ones the scenario,
+   * simulation and atomic testing listings show to the same user: every one in a tenant of the
+   * scope where the user holds the access right, the ones it holds a grant on elsewhere.
    *
    * @param ctx the tenant scope of the request
    * @param caller the user the search is run for, as the caller loaded it
@@ -435,13 +451,39 @@ public class DashboardService {
    * @return list of {@link EsSearch} search results
    */
   public List<EsSearch> search(TxCtx ctx, User caller, final String search) {
-    PermissionService permissionService = permissionServiceProvider.getObject();
-    PermissionService.TenantDecision readsEverything =
-        permissionService.decideInEachTenant(
-            ctx, caller, permissionService::readsEveryScenarioAndSimulation);
+    PermissionService.TenantDecision readsEverything = readsEverything(ctx, caller);
     if (readsEverything.everywhere()) {
       return engineService.searchUnscoped(ctx, search, null);
     }
+    return engineService.searchInScopes(
+        ctx, grantScopes(ctx, caller, readsEverything), search, null);
+  }
+
+  /**
+   * The scopes a widget query of {@code caller} reads, the ones of {@link #search}: every document
+   * where the caller reads every scenario and simulation, the documents its grants reach elsewhere.
+   *
+   * @param ctx the tenant scope of the request
+   * @param caller the user the widget is read for, as the caller loaded it
+   * @return the scopes, never empty
+   */
+  public List<EngineService.SearchScope> widgetScopes(TxCtx ctx, User caller) {
+    PermissionService.TenantDecision readsEverything = readsEverything(ctx, caller);
+    if (readsEverything.everywhere()) {
+      return List.of(EngineService.SearchScope.everything(ctx));
+    }
+    return grantScopes(ctx, caller, readsEverything);
+  }
+
+  private PermissionService.TenantDecision readsEverything(TxCtx ctx, User caller) {
+    PermissionService permissionService = permissionServiceProvider.getObject();
+    return permissionService.decideInEachTenant(
+        ctx, caller, permissionService::readsEveryScenarioAndSimulation);
+  }
+
+  private List<EngineService.SearchScope> grantScopes(
+      TxCtx ctx, User caller, PermissionService.TenantDecision readsEverything) {
+    PermissionService permissionService = permissionServiceProvider.getObject();
     // Where the access right is not held, a grant counts in the tenant of the group that holds it
     // (or for a platform group): each such tenant takes part with the grants it gives.
     Set<String> scoped = tenantIdsFromHTTPCtx(ctx);
@@ -462,7 +504,7 @@ public class DashboardService {
                 grantsOf(caller, permissionService.rightsIn(caller, tenantId))));
       }
     }
-    return engineService.searchInScopes(ctx, scopes, search, null);
+    return scopes;
   }
 
   /** The grants the caller holds in the tenant of {@code view}, as the engine reads them. */
@@ -525,7 +567,8 @@ public class DashboardService {
     }
   }
 
-  private WidgetContext getWidgetContext(String widgetId, Map<String, String> parameters) {
+  private WidgetContext getWidgetContext(
+      TxCtx ctx, User caller, String widgetId, Map<String, String> parameters) {
     if (parameters == null) {
       parameters = Map.of();
     }
@@ -535,14 +578,12 @@ public class DashboardService {
     baseEntityValidator.validate(widget.getWidgetConfiguration());
     CustomDashboard dashboard = widget.getCustomDashboard();
     Map<String, CustomDashboardParameters> defParams = dashboard.toParametersMap();
-    List<RawUserAuthFlat> usersWithAuthFlat = userRepository.getUserWithAuth(currentUser().getId());
-    RawUserAuth userWithAuth = rawUserAuthMapper.toRawUserAuth(usersWithAuthFlat);
-    return new WidgetContext(widget, parameters, defParams, userWithAuth);
+    return new WidgetContext(widget, parameters, defParams, widgetScopes(ctx, caller));
   }
 
   private record WidgetContext(
       Widget widget,
       Map<String, String> parameters,
       Map<String, CustomDashboardParameters> definitionParameters,
-      RawUserAuth user) {}
+      List<EngineService.SearchScope> scopes) {}
 }

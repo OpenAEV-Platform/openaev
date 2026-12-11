@@ -704,6 +704,18 @@ public class ExerciseService {
                     currentUser.getId(), false, accessRight, Grant.GRANT_TYPE.OBSERVER));
   }
 
+  /**
+   * The ids of the {@code limit} last finished simulations the caller reads, latest end first, as
+   * {@link #readableInEachTenant(TxCtx, User)} decides in each tenant. Simulations with no end date
+   * are left out.
+   */
+  @Transactional(readOnly = true)
+  public List<String> findLatestFinishedIds(
+      @NotNull final TxCtx ctx, @NotNull final User caller, final int limit) {
+    return exerciseRepository.findIdsWithLatestEnd(
+        finished().and(hasEndDate()).and(readableInEachTenant(ctx, caller)), limit);
+  }
+
   public Page<ExerciseSimple> exercises(
       Specification<Exercise> specification,
       Specification<Exercise> specificationCount,

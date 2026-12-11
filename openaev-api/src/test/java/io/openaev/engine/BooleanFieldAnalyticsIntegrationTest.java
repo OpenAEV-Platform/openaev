@@ -8,8 +8,6 @@ import io.openaev.annotation.EsQueryable;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Filters;
-import io.openaev.database.raw.RawGrant;
-import io.openaev.database.raw.RawUserAuth;
 import io.openaev.engine.api.CountRuntime;
 import io.openaev.engine.api.FlatConfiguration;
 import io.openaev.engine.api.StructuralHistogramWidget;
@@ -30,7 +28,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.*;
@@ -59,25 +56,8 @@ class BooleanFieldAnalyticsIntegrationTest extends IntegrationTest {
   @Autowired private EngineContext engineContext;
   @Autowired private EndpointComposer endpointComposer;
 
-  private static final String ADMIN_USER_ID = "test-admin-" + UUID.randomUUID();
-
-  private static final RawUserAuth ADMIN_USER =
-      new RawUserAuth() {
-        @Override
-        public String getUser_id() {
-          return ADMIN_USER_ID;
-        }
-
-        @Override
-        public boolean getUser_admin() {
-          return true;
-        }
-
-        @Override
-        public Set<RawGrant> getUser_grants() {
-          return Set.of();
-        }
-      };
+  private static final List<EngineService.SearchScope> EVERY_DOCUMENT =
+      List.of(EngineService.SearchScope.everything(TxCtx.allTenants()));
 
   @BeforeEach
   void resetIndexAndComposers() throws IOException {
@@ -141,7 +121,7 @@ class BooleanFieldAnalyticsIntegrationTest extends IntegrationTest {
     config.setTimeRange(CustomDashboardTimeRange.ALL_TIME);
     config.setSeries(List.of(assetSeries(extraFilters)));
     return engineService
-        .count(TxCtx.allTenants(), ADMIN_USER, new CountRuntime(config, Map.of(), Map.of()))
+        .count(TxCtx.allTenants(), EVERY_DOCUMENT, new CountRuntime(config, Map.of(), Map.of()))
         .getIntervalCount();
   }
 
@@ -154,7 +134,7 @@ class BooleanFieldAnalyticsIntegrationTest extends IntegrationTest {
     widget.setSeries(List.of(series));
     EsSeries result =
         engineService.termHistogram(
-            TxCtx.allTenants(), ADMIN_USER, widget, series, Map.of(), Map.of());
+            TxCtx.allTenants(), EVERY_DOCUMENT, widget, series, Map.of(), Map.of());
     return result.getData().stream()
         .collect(Collectors.toMap(EsSeriesData::getKey, EsSeriesData::getValue));
   }

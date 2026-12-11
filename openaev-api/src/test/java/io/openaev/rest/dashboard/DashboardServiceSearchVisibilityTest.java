@@ -6,20 +6,18 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.User;
-import io.openaev.database.repository.UserRepository;
 import io.openaev.engine.facade.EngineService;
 import io.openaev.engine.facade.EngineService.SearchScope;
 import io.openaev.engine.model.EsSearch;
 import io.openaev.service.PermissionService;
 import io.openaev.service.PermissionService.TenantDecision;
-import io.openaev.utils.mapper.RawUserAuthMapper;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -46,8 +44,6 @@ import org.springframework.beans.factory.ObjectProvider;
 class DashboardServiceSearchVisibilityTest {
 
   @Mock private EngineService engineService;
-  @Mock private UserRepository userRepository;
-  @Mock private RawUserAuthMapper rawUserAuthMapper;
   @Mock private ObjectProvider<PermissionService> permissionServiceProvider;
   @Mock private PermissionService permissionService;
   @Mock private User caller;
@@ -76,7 +72,7 @@ class DashboardServiceSearchVisibilityTest {
 
       // Assert
       assertThat(result).isEqualTo(expected);
-      verifyNoInteractions(userRepository);
+      verify(engineService, never()).searchInScopes(any(), anyList(), any(), any());
     }
 
     @Test

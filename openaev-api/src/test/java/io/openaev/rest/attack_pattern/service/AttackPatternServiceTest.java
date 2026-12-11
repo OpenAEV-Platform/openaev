@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -20,17 +21,17 @@ import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.AttackPattern;
 import io.openaev.database.model.Tenant;
+import io.openaev.database.model.User;
 import io.openaev.database.repository.AttackPatternRepository;
-import io.openaev.database.repository.UserRepository;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.engine.facade.EngineService;
 import io.openaev.engine.query.EsSeries;
 import io.openaev.engine.query.EsSeriesData;
 import io.openaev.rest.attack_pattern.form.AttackPatternCreateInput;
+import io.openaev.rest.dashboard.DashboardService;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.telemetry.metric_collectors.AiMetricCollector;
 import io.openaev.utils.SecurityCoverageUtils;
-import io.openaev.utils.mapper.RawUserAuthMapper;
 import io.openaev.xtmone.XtmOneClient;
 import io.openaev.xtmone.XtmOneConfig;
 import io.openaev.xtmone.XtmOneService;
@@ -63,9 +64,8 @@ class AttackPatternServiceTest {
   @Mock private XtmOneClient xtmOneClient;
   @Mock private XtmOneService xtmOneService;
   @Mock private AiMetricCollector aiMetricCollector;
-  @Mock private UserRepository userRepository;
   @Mock private EngineService engineService;
-  @Mock private RawUserAuthMapper rawUserAuthMapper;
+  @Mock private DashboardService dashboardService;
 
   @InjectMocks private AttackPatternService attackPatternService;
 
@@ -368,6 +368,10 @@ class AttackPatternServiceTest {
     AttackPattern attackPattern = new AttackPattern();
     attackPattern.setId("attack-pattern-id");
     attackPattern.setExternalId("T1059");
+    TxCtx ctx = TxCtx.allTenants();
+    User caller = new User();
+    List<EngineService.SearchScope> scopes = List.of(EngineService.SearchScope.everything(ctx));
+    when(dashboardService.widgetScopes(ctx, caller)).thenReturn(scopes);
     when(engineService.multiTermHistogram(any(), any(), any()))
         .thenReturn(
             List.of(
@@ -382,7 +386,7 @@ class AttackPatternServiceTest {
 
     // Act
     List<AttackPatternCoverageOutput> coverage =
-        attackPatternService.getGlobalCoverage(TxCtx.allTenants(), null);
+        attackPatternService.getGlobalCoverage(ctx, caller, null);
 
     // Assert
     assertEquals(
@@ -390,5 +394,6 @@ class AttackPatternServiceTest {
             new AttackPatternCoverageOutput(
                 "attack-pattern-id", "T1059", null, List.of(), 0, 0, 0, 0, 3, 4)),
         coverage);
+    verify(engineService).multiTermHistogram(eq(ctx), same(scopes), any());
   }
 }

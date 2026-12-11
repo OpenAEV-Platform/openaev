@@ -37,10 +37,19 @@ public class DashboardApi extends RestBehavior {
   public static final String DASHBOARD_URI = "/api/dashboards";
   public static final String TENANT_DASHBOARD_URI = TENANT_PREFIX + "/dashboards";
 
+  // The widget reads, shared by every dashboard a widget is shown on
+  public static final String COUNT_URI = "/count";
+  public static final String AVERAGE_URI = "/average";
+  public static final String SERIES_URI = "/series";
+  public static final String ENTITIES_URI = "/entities";
+  public static final String ENTITIES_RUNTIME_URI = "/entities-runtime";
+  public static final String ATTACK_PATHS_URI = "/attack-paths";
+  public static final String AD_HOC_URI = "/adhoc";
+
   private final DashboardService dashboardService;
   private final UserService userService;
 
-  @PostMapping("/count/{widgetId}")
+  @PostMapping(COUNT_URI + "/{widgetId}")
   @Transactional
   @AccessControl(
       resourceId = "#widgetId",
@@ -50,10 +59,10 @@ public class DashboardApi extends RestBehavior {
       TxCtx ctx,
       @PathVariable final String widgetId,
       @RequestBody(required = false) Map<String, String> parameters) {
-    return this.dashboardService.count(ctx, widgetId, parameters);
+    return this.dashboardService.count(ctx, userService.currentUser(), widgetId, parameters);
   }
 
-  @PostMapping("/average/{widgetId}")
+  @PostMapping(AVERAGE_URI + "/{widgetId}")
   @Transactional
   @AccessControl(
       resourceId = "#widgetId",
@@ -63,10 +72,10 @@ public class DashboardApi extends RestBehavior {
       TxCtx ctx,
       @PathVariable final String widgetId,
       @RequestBody(required = false) Map<String, String> parameters) {
-    return this.dashboardService.average(ctx, widgetId, parameters);
+    return this.dashboardService.average(ctx, userService.currentUser(), widgetId, parameters);
   }
 
-  @PostMapping("/series/{widgetId}")
+  @PostMapping(SERIES_URI + "/{widgetId}")
   @Transactional
   @AccessControl(
       resourceId = "#widgetId",
@@ -76,10 +85,10 @@ public class DashboardApi extends RestBehavior {
       TxCtx ctx,
       @PathVariable final String widgetId,
       @RequestBody(required = false) Map<String, String> parameters) {
-    return this.dashboardService.series(ctx, widgetId, parameters);
+    return this.dashboardService.series(ctx, userService.currentUser(), widgetId, parameters);
   }
 
-  @PostMapping("/entities/{widgetId}")
+  @PostMapping(ENTITIES_URI + "/{widgetId}")
   @Transactional
   @AccessControl(
       resourceId = "#widgetId",
@@ -91,12 +100,13 @@ public class DashboardApi extends RestBehavior {
       @RequestBody(required = false) EntitiesPaginationInput input) {
     return this.dashboardService.entities(
         ctx,
+        userService.currentUser(),
         widgetId,
         input == null ? new HashMap<>() : input.getParameters(),
         input == null ? null : input.getPagination());
   }
 
-  @PostMapping("/entities-runtime/{widgetId}")
+  @PostMapping(ENTITIES_RUNTIME_URI + "/{widgetId}")
   @Transactional
   @AccessControl(
       resourceId = "#widgetId",
@@ -106,10 +116,11 @@ public class DashboardApi extends RestBehavior {
       TxCtx ctx,
       @PathVariable final String widgetId,
       @Valid @RequestBody WidgetToEntitiesInput input) {
-    return this.dashboardService.widgetToEntitiesRuntime(ctx, widgetId, input);
+    return this.dashboardService.widgetToEntitiesRuntime(
+        ctx, userService.currentUser(), widgetId, input);
   }
 
-  @PostMapping("/attack-paths/{widgetId}")
+  @PostMapping(ATTACK_PATHS_URI + "/{widgetId}")
   @Transactional
   @AccessControl(
       resourceId = "#widgetId",
@@ -120,7 +131,7 @@ public class DashboardApi extends RestBehavior {
       @PathVariable final String widgetId,
       @RequestBody(required = false) Map<String, String> parameters)
       throws ExecutionException, InterruptedException {
-    return this.dashboardService.attackPaths(ctx, widgetId, parameters);
+    return this.dashboardService.attackPaths(ctx, userService.currentUser(), widgetId, parameters);
   }
 
   @GetMapping("/base-entities")
@@ -172,44 +183,52 @@ public class DashboardApi extends RestBehavior {
   // Same access level as the tenant home-dashboard widget endpoints; the data
   // itself is scoped by the current user grants inside the engine.
 
-  @PostMapping("/adhoc/series")
+  @PostMapping(AD_HOC_URI + SERIES_URI)
   @Transactional
   @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.DASHBOARD)
   public List<EsSeries> adHocSeries(TxCtx ctx, @Valid @RequestBody AdHocWidgetInput input) {
     return this.dashboardService.adHocSeries(
-        ctx, input.getWidgetConfiguration(), input.getParameters());
+        ctx, userService.currentUser(), input.getWidgetConfiguration(), input.getParameters());
   }
 
-  @PostMapping("/adhoc/count")
+  @PostMapping(AD_HOC_URI + COUNT_URI)
   @Transactional
   @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.DASHBOARD)
   public EsCountInterval adHocCount(TxCtx ctx, @Valid @RequestBody AdHocWidgetInput input) {
     return this.dashboardService.adHocCount(
-        ctx, input.getWidgetConfiguration(), input.getParameters());
+        ctx, userService.currentUser(), input.getWidgetConfiguration(), input.getParameters());
   }
 
-  @PostMapping("/adhoc/average")
+  @PostMapping(AD_HOC_URI + AVERAGE_URI)
   @Transactional
   @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.DASHBOARD)
   public EsAvgs adHocAverage(TxCtx ctx, @Valid @RequestBody AdHocWidgetInput input) {
     return this.dashboardService.adHocAverage(
-        ctx, input.getWidgetConfiguration(), input.getParameters());
+        ctx, userService.currentUser(), input.getWidgetConfiguration(), input.getParameters());
   }
 
-  @PostMapping("/adhoc/entities")
+  @PostMapping(AD_HOC_URI + ENTITIES_URI)
   @Transactional
   @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.DASHBOARD)
   public EsEntities adHocEntities(TxCtx ctx, @Valid @RequestBody AdHocWidgetInput input) {
     return this.dashboardService.adHocEntities(
-        ctx, input.getWidgetConfiguration(), input.getParameters(), input.getPagination());
+        ctx,
+        userService.currentUser(),
+        input.getWidgetConfiguration(),
+        input.getParameters(),
+        input.getPagination());
   }
 
-  @PostMapping("/adhoc/entities-runtime")
+  @PostMapping(AD_HOC_URI + ENTITIES_RUNTIME_URI)
   @Transactional
   @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.DASHBOARD)
   public WidgetToEntitiesOutput adHocEntitiesRuntime(
       TxCtx ctx, @Valid @RequestBody AdHocWidgetToEntitiesInput input) {
     return this.dashboardService.adHocEntitiesRuntime(
-        ctx, input.getWidgetType(), input.getWidgetConfiguration(), input);
+        ctx,
+        userService.currentUser(),
+        input.getWidgetType(),
+        input.getWidgetConfiguration(),
+        input);
   }
 }
