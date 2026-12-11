@@ -7,9 +7,7 @@ import static io.openaev.utils.injector_contract.InjectorContractContentUtils.ma
 import static java.time.Instant.now;
 import static java.util.Optional.ofNullable;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.database.model.*;
@@ -38,8 +36,6 @@ import org.springframework.stereotype.Component;
 public class HealthCheckUtils {
   // Caps how long health checks and expectations drift may hold a pooled DB connection.
   public static final int READINESS_CHECK_TIMEOUT_SECONDS = 30;
-
-  private static final ObjectMapper mapper = new ObjectMapper();
 
   /** Scope allowlist entry types consumed by asset/IP-centric (technical) steps. */
   private static final Set<ScopeRuleValueType> TECHNICAL_SCOPE_TYPES =
@@ -430,18 +426,6 @@ public class HealthCheckUtils {
       return result;
     }
 
-    ArrayNode injectContractFields;
-
-    try {
-      injectContractFields =
-          (ArrayNode)
-              mapper
-                  .readValue(injectorContract.getContent(), ObjectNode.class)
-                  .get(CONTRACT_CONTENT_FIELDS);
-    } catch (JsonProcessingException e) {
-      throw new RuntimeException("Error parsing injector contract content", e);
-    }
-
     if (injectorContract.getConvertedContent() == null) {
       result.add(
           new HealthCheck(
@@ -451,6 +435,8 @@ public class HealthCheckUtils {
               now()));
       return result;
     }
+    ArrayNode injectContractFields =
+        (ArrayNode) injectorContract.getConvertedContent().get(CONTRACT_CONTENT_FIELDS);
     Map<String, JsonNode> contractFields = injectorContractContentUtils.fields(injectorContract);
     contractFields.values().removeIf(field -> !isContractCredentialFieldEnabled(field));
 

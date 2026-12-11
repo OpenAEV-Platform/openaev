@@ -1,8 +1,6 @@
 package io.openaev.service.chaining;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -13,6 +11,7 @@ import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Step;
 import io.openaev.rest.injector_contract.InjectorContractService;
 import io.openaev.utils.TargetType;
+import io.openaev.utils.injector_contract.InjectorContractContentUtils;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -82,7 +81,7 @@ public class StepTargetingService {
 
   private final InjectorContractService injectorContractService;
   private final ConditionService conditionService;
-  private final ObjectMapper mapper;
+  private final InjectorContractContentUtils contentUtils;
 
   /**
    * Returns {@code true} if the step data contains a non-null payload inside its injector contract
@@ -153,22 +152,18 @@ public class StepTargetingService {
    * field, i.e. the inject targets assets or raw IPs rather than an audience of teams.
    */
   public boolean supportsAssetTargeting(InjectorContract injectorContract) {
-    if (injectorContract == null || injectorContract.getConvertedContent() == null) {
+    if (injectorContract == null) {
       return false;
     }
-    JsonNode fields =
-        injectorContract.getConvertedContent().get(InjectorContract.CONTRACT_CONTENT_FIELDS);
-    if (fields == null || !fields.isArray()) {
-      return false;
-    }
-    for (JsonNode field : fields) {
-      String type = field.path(InjectorContract.CONTRACT_ELEMENT_CONTENT_TYPE).asText("");
-      String key = field.path(InjectorContract.CONTRACT_ELEMENT_CONTENT_KEY).asText("");
-      if (ASSET_TARGET_FIELD_TYPES.contains(type) || TARGET_SELECTOR_FIELD_KEY.equals(key)) {
-        return true;
-      }
-    }
-    return false;
+    return contentUtils.fields(injectorContract.getConvertedContent()).entrySet().stream()
+        .anyMatch(
+            entry ->
+                TARGET_SELECTOR_FIELD_KEY.equals(entry.getKey())
+                    || ASSET_TARGET_FIELD_TYPES.contains(
+                        entry
+                            .getValue()
+                            .path(InjectorContract.CONTRACT_ELEMENT_CONTENT_TYPE)
+                            .asText("")));
   }
 
   /**
@@ -322,12 +317,10 @@ public class StepTargetingService {
     if (content == null) {
       return null;
     }
-    for (JsonNode field : content.path(InjectorContract.CONTRACT_CONTENT_FIELDS)) {
-      if (key.equals(field.path(InjectorContract.CONTRACT_ELEMENT_CONTENT_KEY).asText(""))) {
-        return field.path(InjectorContract.CONTRACT_ELEMENT_CONTENT_TYPE).asText("");
-      }
-    }
-    return null;
+    JsonNode field = contentUtils.fields(content).get(key);
+    return field == null
+        ? null
+        : field.path(InjectorContract.CONTRACT_ELEMENT_CONTENT_TYPE).asText("");
   }
 
   /**
@@ -368,14 +361,9 @@ public class StepTargetingService {
     if (content == null || !content.isJsonPrimitive()) {
       return null;
     }
-    try {
-      return mapper.readTree(content.getAsString()) instanceof ObjectNode objectNode
-          ? objectNode
-          : null;
-    } catch (JsonProcessingException e) {
-      log.warn("Failed to parse contract content snapshot for step {}", step.getId());
-      return null;
-    }
+    return contentUtils.readContent(content.getAsString()) instanceof ObjectNode objectNode
+        ? objectNode
+        : null;
   }
 
   /** Reads {@code inject_injector_contract.injector_contract_id} from serialized step data. */
