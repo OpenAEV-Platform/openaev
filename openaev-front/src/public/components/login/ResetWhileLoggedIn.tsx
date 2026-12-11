@@ -1,7 +1,7 @@
 import { Button } from '@filigran/design-system';
 import { Alert, AlertTitle } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
-import { Link, useLocation } from 'react-router';
+import { Link, Navigate, useLocation } from 'react-router';
 
 import { logout } from '../../../actions/Application';
 import { useFormatter } from '../../../components/i18n';
@@ -21,6 +21,11 @@ const ResetWhileLoggedIn = () => {
     await dispatch(logout());
     window.location.href = `${APP_BASE_PATH}/reset${search}`;
   };
+
+  // No code left (spent by a reset, then logged in from this URL): nothing to set, go to the app
+  if (!new URLSearchParams(search).has('code')) {
+    return <Navigate to="/" replace />;
+  }
 
   return (
     <div style={{
