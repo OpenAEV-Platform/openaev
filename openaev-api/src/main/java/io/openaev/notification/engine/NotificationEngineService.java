@@ -289,22 +289,23 @@ public class NotificationEngineService {
   private record Dispatch(List<String> users, List<NotificationContent.Group> groups) {}
 
   /**
-   * Runs {@code prepare} and dispatches what it returns in the trigger's scope, the only place the
-   * live stage opens one: a transaction scoped to the trigger's tenant ({@code TxCtx}) scopes the
-   * reads, every row written names that tenant, and every dispatch is made in the work of that
-   * scope. The permission checks run in the trigger's tenant through {@link
-   * NotificationRecipientFilter}.
+   * Runs {@code prepare} in the trigger's scope: a transaction scoped to the trigger's tenant
+   * ({@code TxCtx}) scopes the reads and every row written names that tenant. The permission checks
+   * run in the trigger's tenant through {@link NotificationRecipientFilter}. What it returns is
+   * dispatched after the scope commits, each dispatch on its own: one that fails is logged and the
+   * next ones still go out.
    */
   private void inTriggerScope(
       ResolvedNotificationTrigger trigger, Supplier<List<Dispatch>> prepare) {
-    tenantTx.execute(
-        TxCtx.forTenant(trigger.tenantId()),
-        () -> {
-          for (Dispatch dispatch : prepare.get()) {
-            dispatchService.dispatch(
-                trigger, NotificationTriggerType.LIVE, dispatch.users(), dispatch.groups());
-          }
-        });
+    List<Dispatch> dispatches = tenantTx.execute(TxCtx.forTenant(trigger.tenantId()), prepare);
+    for (Dispatch dispatch : dispatches) {
+      try {
+        dispatchService.dispatch(
+            trigger, NotificationTriggerType.LIVE, dispatch.users(), dispatch.groups());
+      } catch (Exception e) {
+        log.error("Notification trigger {} dispatch failed", trigger.id(), e);
+      }
+    }
   }
 
   /**

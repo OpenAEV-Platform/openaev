@@ -29,6 +29,7 @@ import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
@@ -179,11 +180,12 @@ public class NotifierApi {
   @Operation(
       summary = "Test notifier",
       description = "Send a sample notification through the notifier to the current user")
-  @Transactional
+  @Transactional(propagation = Propagation.NEVER)
   @ApiResponses(value = {@ApiResponse(responseCode = "200", description = "Test dispatched")})
   public void testNotifier(
       TxCtx ctx,
       @PathVariable @NotBlank @Schema(description = "ID of the notifier") final String notifierId) {
-    notifierService.test(ctx, notifierId);
+    // The read commits first; delivery then runs off the request thread.
+    notifierService.test(notifierService.prepareTest(ctx, notifierId));
   }
 }

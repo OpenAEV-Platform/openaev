@@ -2,8 +2,11 @@ package io.openaev.notification.engine;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.config.OpenAEVConfig;
+import io.openaev.context.TenantScopedTransaction;
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.Notification;
 import io.openaev.database.model.NotificationTriggerType;
+import io.openaev.database.model.NotifierType;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.NotificationRepository;
@@ -18,6 +21,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -49,6 +53,7 @@ public class NotificationDispatchService {
   private final ObjectMapper mapper;
   private final OpenAEVConfig openAEVConfig;
   private final WebhookTargetValidator webhookTargetValidator;
+  private final TenantScopedTransaction tenantTx;
 
   private final HttpClient httpClient =
       HttpClient.newBuilder().connectTimeout(WEBHOOK_TIMEOUT).build();
@@ -58,6 +63,11 @@ public class NotificationDispatchService {
   /**
    * Delivers the given content groups to every recipient of the trigger through each of its
    * notifiers. Falls back to no-op when the trigger has no notifiers.
+   *
+   * <p>Must be called outside any transaction. Recipients are read and UI notifications written in
+   * a short transaction scoped to the trigger's tenant. Templates are rendered and webhooks sent
+   * after it commits, with no database connection held. The email send itself reads the tenant's
+   * email integration, so it opens its own short scope once the email is rendered.
    */
   public void dispatch(
       ResolvedNotificationTrigger trigger,
@@ -67,31 +77,68 @@ public class NotificationDispatchService {
     if (groups.isEmpty() || trigger.notifiers().isEmpty()) {
       return;
     }
+    List<Delivery> deliveries =
+        tenantTx.execute(
+            TxCtx.forTenant(trigger.tenantId()),
+            () -> notifyInPlatform(trigger, notificationType, recipientUserIds, groups));
+    for (Delivery delivery : deliveries) {
+      try {
+        switch (delivery.notifier().type()) {
+          case EMAIL ->
+              handleEmailNotification(
+                  trigger, notificationType, delivery.user(), delivery.notifier(), groups);
+          case WEBHOOK ->
+              handleWebhookNotification(
+                  trigger, notificationType, delivery.user(), delivery.notifier(), groups);
+          case UI -> {
+            // Written in the platform before any outbound delivery
+          }
+        }
+      } catch (Exception | StackOverflowError e) {
+        // A recursive template can exhaust the stack while it renders: only this delivery is
+        // lost, not the next ones
+        logDeliveryFailure(trigger, delivery.notifier(), delivery.user().getId(), e);
+      }
+    }
+  }
+
+  /** An outbound (email or webhook) delivery to one recipient. */
+  private record Delivery(User user, ResolvedNotifier notifier) {}
+
+  // Runs in the trigger's scope: writes the UI notifications and returns the outbound deliveries
+  private List<Delivery> notifyInPlatform(
+      ResolvedNotificationTrigger trigger,
+      NotificationTriggerType notificationType,
+      List<String> recipientUserIds,
+      List<NotificationContent.Group> groups) {
+    List<Delivery> deliveries = new ArrayList<>();
     for (String userId : recipientUserIds) {
       Optional<User> user = userRepository.findById(userId);
       if (user.isEmpty()) {
         continue;
       }
       for (ResolvedNotifier notifier : trigger.notifiers()) {
-        try {
-          switch (notifier.type()) {
-            case UI -> handleUiNotification(trigger, notificationType, user.get(), groups);
-            case EMAIL ->
-                handleEmailNotification(trigger, notificationType, user.get(), notifier, groups);
-            case WEBHOOK ->
-                handleWebhookNotification(trigger, notificationType, user.get(), notifier, groups);
-          }
-        } catch (Exception e) {
-          log.error(
-              "Notification dispatch failed (trigger {}, notifier {} [{}], user {})",
-              trigger.id(),
-              notifier.id(),
-              notifier.type(),
-              userId,
-              e);
+        if (notifier.type() != NotifierType.UI) {
+          deliveries.add(new Delivery(user.get(), notifier));
+          continue;
         }
+        // Not caught here: a failed write marks this transaction rollback-only, so the whole
+        // scope fails and the caller logs it
+        handleUiNotification(trigger, notificationType, user.get(), groups);
       }
     }
+    return deliveries;
+  }
+
+  private void logDeliveryFailure(
+      ResolvedNotificationTrigger trigger, ResolvedNotifier notifier, String userId, Throwable e) {
+    log.error(
+        "Notification dispatch failed (trigger {}, notifier {} [{}], user {})",
+        trigger.id(),
+        notifier.id(),
+        notifier.type(),
+        userId,
+        e);
   }
 
   // -- UI --
@@ -127,7 +174,11 @@ public class NotificationDispatchService {
     String bodyTemplate = stringConfig(notifier, "template").orElseGet(this::defaultEmailTemplate);
     String subject = TemplateHelper.buildContentWithDataMap(subjectTemplate, data);
     String body = TemplateHelper.buildContentWithDataMap(bodyTemplate, data);
-    mailingService.sendEmail(subject, body, List.of(user), trigger.tenantId());
+    // Rendered above, outside any scope. The send reads the tenant's email integration, so it
+    // runs in its own short scope.
+    tenantTx.execute(
+        TxCtx.forTenant(trigger.tenantId()),
+        () -> mailingService.sendEmail(subject, body, List.of(user), trigger.tenantId()));
   }
 
   // The classpath template is static: read it once (racing threads would just read it twice)
