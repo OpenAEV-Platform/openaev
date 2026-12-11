@@ -20,7 +20,6 @@ import io.openaev.database.repository.*;
 import io.openaev.rest.atomic_testing.form.InjectResultOutput;
 import io.openaev.rest.exception.AlreadyExistingException;
 import io.openaev.rest.exception.BadRequestException;
-import io.openaev.rest.exception.ResourceInUseException;
 import io.openaev.rest.helper.RestBehavior;
 import io.openaev.rest.helper.TeamHelper;
 import io.openaev.rest.team.form.TeamBulkProcessingInput;
@@ -52,8 +51,6 @@ import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
-import org.hibernate.TransientObjectException;
-import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.transaction.annotation.Propagation;
@@ -264,16 +261,8 @@ public class TeamApi extends RestBehavior {
   @Operation(description = "Delete an existing team", summary = "Delete team")
   @Transactional
   public void deleteTeam(
-      TxCtx ctx, @PathVariable @Schema(description = "ID of the team") String teamId)
-      throws ResourceInUseException {
-    Team team = teamService.teamInScope(ctx, teamId);
-    try {
-      teamService.deleteAllDetachingInjects(List.of(team));
-    } catch (InvalidDataAccessApiUsageException | TransientObjectException ex) {
-      throw new ResourceInUseException(
-          "Cannot delete this team because it is still in use. Please remove its dependencies first.",
-          ex);
-    }
+      TxCtx ctx, @PathVariable @Schema(description = "ID of the team") String teamId) {
+    teamService.deleteAll(List.of(teamService.teamInScope(ctx, teamId)));
   }
 
   @LogExecutionTime
@@ -286,8 +275,7 @@ public class TeamApi extends RestBehavior {
   // deadlock retry; a request-wide transaction would force everything back into one transaction.
   @Transactional(propagation = Propagation.SUPPORTS)
   public List<String> bulkDeleteTeams(
-      TxCtx ctx, @RequestBody @Valid final TeamBulkProcessingInput input)
-      throws ResourceInUseException {
+      TxCtx ctx, @RequestBody @Valid final TeamBulkProcessingInput input) {
     return this.teamService.bulkDelete(ctx, input);
   }
 
