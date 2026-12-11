@@ -587,7 +587,7 @@ class InjectVisibleStatusTest extends IntegrationTest {
               List.of(new Target(false, null), new Target(true, null)),
               List.of(ExecutionTraceStatus.ERROR),
               false,
-              "ERROR",
+              "NOT_VISIBLE",
               "ERROR"),
           new Row(
               "11. still pending",
