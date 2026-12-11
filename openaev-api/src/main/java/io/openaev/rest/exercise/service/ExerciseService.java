@@ -1346,9 +1346,29 @@ public class ExerciseService {
   }
 
   public ExercisesGlobalScoresOutput getExercisesGlobalScores(ExercisesGlobalScoresInput input) {
+    Set<String> exerciseIds = new HashSet<>(input.exerciseIds());
+    if (exerciseIds.isEmpty()) {
+      return new ExercisesGlobalScoresOutput(Map.of());
+    }
+    // One query for all exercises, like the simulation list view
+    Map<String, List<RawInjectExpectationIndexing>> expectationsByExerciseId =
+        getExpectationsByExerciseId(exerciseIds);
     Map<String, List<ExpectationResultsByType>> globalScoresByExerciseIds =
-        input.exerciseIds().stream()
-            .collect(Collectors.toMap(Function.identity(), this::getGlobalResults));
+        exerciseIds.stream()
+            .collect(
+                Collectors.toMap(
+                    Function.identity(),
+                    exerciseId -> {
+                      List<RawInjectExpectationIndexing> expectations =
+                          expectationsByExerciseId.getOrDefault(exerciseId, emptyList());
+                      // The inject ids only feed the fallback used when there is no expectation
+                      Set<String> injectIds =
+                          expectations.isEmpty()
+                              ? exerciseRepository.findInjectsByExercise(exerciseId)
+                              : Set.of();
+                      return injectExpectationMapper.extractExpectationResultByTypesFromRaw(
+                          injectIds, expectations);
+                    }));
     return new ExercisesGlobalScoresOutput(globalScoresByExerciseIds);
   }
 

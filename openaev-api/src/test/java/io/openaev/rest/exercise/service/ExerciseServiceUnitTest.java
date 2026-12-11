@@ -12,6 +12,7 @@ import io.openaev.config.SessionHelper;
 import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
+import io.openaev.database.raw.RawInjectExpectationIndexing;
 import io.openaev.database.repository.*;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.expectation.ExpectationType;
@@ -208,20 +209,24 @@ class ExerciseServiceUnitTest {
     String exerciseId1 = "3e95b1ea-8957-4452-b0f7-edf4003eaa98";
     String exerciseId2 = "c740797e-e34c-4066-a16c-a8baad9058f9";
 
-    String injectId1 = "103da74a-055b-40e2-a934-9605cd3e4191";
-    String injectId2 = "1838c23d-3bbe-4d8e-ba40-aa8b5fd1614d";
-    String injectId3 = "0f728b68-ec1f-4a5d-a2e5-53d897c7a7fd";
-    String injectId4 = "bf05a17a-af6b-4238-9c3e-296db7f07d00";
+    Set<String> exercise2InjectIds = Set.of("bf05a17a-af6b-4238-9c3e-296db7f07d00");
 
-    Set<String> exercise1InjectIds = Set.of(injectId1, injectId2, injectId3);
-    Set<String> exercise2InjectIds = Set.of(injectId4);
-
-    when(exerciseRepository.findInjectsByExercise(exerciseId1)).thenReturn(exercise1InjectIds);
+    // Exercise 1 has expectations, exercise 2 has none: its inject ids feed the fallback
+    RawInjectExpectationIndexing exercise1Expectation = mock(RawInjectExpectationIndexing.class);
+    when(exercise1Expectation.getExercise_id()).thenReturn(exerciseId1);
+    List<RawInjectExpectationIndexing> exercise1Expectations = List.of(exercise1Expectation);
+    when(injectExpectationRepository.rawForComputeGlobalByExerciseIds(
+            Set.of(exerciseId1, exerciseId2)))
+        .thenReturn(exercise1Expectations);
+    when(resultUtils.recomputeRawGroupScoresByExercise(exercise1Expectations))
+        .thenReturn(exercise1Expectations);
     when(exerciseRepository.findInjectsByExercise(exerciseId2)).thenReturn(exercise2InjectIds);
 
-    when(resultUtils.computeGlobalExpectationResults(exercise1InjectIds))
+    when(injectExpectationMapper.extractExpectationResultByTypesFromRaw(
+            Set.of(), exercise1Expectations))
         .thenReturn(ExpectationResultsByTypeFixture.exercise1GlobalScores);
-    when(resultUtils.computeGlobalExpectationResults(exercise2InjectIds))
+    when(injectExpectationMapper.extractExpectationResultByTypesFromRaw(
+            exercise2InjectIds, List.of()))
         .thenReturn(ExpectationResultsByTypeFixture.exercise2GlobalScores);
 
     var results =
