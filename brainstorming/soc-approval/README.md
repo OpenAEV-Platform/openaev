@@ -52,10 +52,11 @@ stateDiagram-v2
 ## Rules every contributor must respect
 
 1. The waiting state is the column `scenario_awaiting_approval` of `scenarios`. It is written only by the
-   OpenCTI import (set at creation) and by the Launch (cleared). It is never part of an input DTO and never
-   changed by a scenario update endpoint.
-2. Anything that starts a scenario on its own (scheduler, jobs) must ignore a scenario that is awaiting
-   approval.
+   OpenCTI import (set at creation) and by the Launch (cleared, in the transaction of the Launch, so a failed
+   Launch keeps the scenario waiting). It is never part of an input DTO and never changed by a scenario update
+   endpoint.
+2. Anything that starts a scenario on its own (scheduler, jobs) or clears its recurrence (cleanup of outdated
+   recurrences) must ignore a scenario that is awaiting approval.
 3. Effective value of the rule = feature flag `OCTI_APPROVAL_SCENARIO_PROCESS` AND active Enterprise Edition
    license AND stored value. Always read it through `TenantSettingsService`, never from the `Setting` row
    directly.
@@ -73,7 +74,10 @@ stateDiagram-v2
 8. The Launch of a waiting scenario that keeps a schedule moves it to start from the Launch: `recurrenceStart`
    is set to the Launch and `recurrenceEnd`, when present, is shifted by the same amount. Waiting does not
    consume the duration of the schedule.
-9. MVP 1 items are out of scope until their own issue is taken.
+9. The waiting behaviour (scheduler filters, release by Launch) never reads the rule, the license or the
+   feature flag: a waiting scenario stays waiting after the rule is turned OFF or the license expires.
+10. An OpenCTI update never changes the waiting state nor the schedule of a waiting scenario.
+11. MVP 1 items are out of scope until their own issue is taken.
 
 ## Code map
 
