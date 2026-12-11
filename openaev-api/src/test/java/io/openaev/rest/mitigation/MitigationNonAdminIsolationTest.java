@@ -1,6 +1,7 @@
 package io.openaev.rest.mitigation;
 
 import static io.openaev.utils.JsonTestUtils.asJsonString;
+import static io.openaev.utils.fixtures.MitigationInputFixture.createMitigationInput;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -8,11 +9,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
+import io.openaev.database.model.Mitigation;
+import io.openaev.database.model.Tenant;
+import io.openaev.database.repository.MitigationRepository;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.PaginationFixture;
 import io.openaev.utils.mockUser.WithMockUser;
+import io.openaev.utilstest.RowTenantScope;
 import java.util.Set;
-import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -24,8 +28,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * The data isolation must not depend on the caller being an administrator. The other isolation
  * tests run as admin (RBAC bypassed); this one runs as a non-admin that is a member of two tenants.
- * The mitigation API uses {@code skipRBAC = true}, so isolation is the only gate that matters, and
- * this test proves the rewriter still returns one tenant's mitigations under its path for a
+ * The mitigation reads use {@code skipRBAC = true}, so isolation is the only gate that matters for
+ * them, and this test proves the rewriter returns one tenant's mitigations under its path for a
  * non-admin.
  */
 @Transactional
@@ -35,6 +39,8 @@ class MitigationNonAdminIsolationTest extends IntegrationTest {
 
   @Autowired private MockMvc mvc;
   @Autowired private TenantIsolationTestHelper tenantHelper;
+  @Autowired private MitigationRepository mitigationRepository;
+  @Autowired private RowTenantScope rowTenantScope;
 
   private String tenantA;
   private String mitigationA;
@@ -68,19 +74,10 @@ class MitigationNonAdminIsolationTest extends IntegrationTest {
   }
 
   private String seedMitigation(String tenantId, String name, String externalId) {
-    String id = UUID.randomUUID().toString();
-    entityManager
-        .createNativeQuery(
-            "INSERT INTO mitigations"
-                + " (mitigation_id, mitigation_name, mitigation_external_id,"
-                + "  mitigation_stix_id, tenant_id)"
-                + " VALUES (?1, ?2, ?3, ?4, ?5)")
-        .setParameter(1, id)
-        .setParameter(2, name)
-        .setParameter(3, externalId)
-        .setParameter(4, "course-of-action--" + UUID.randomUUID())
-        .setParameter(5, tenantId)
-        .executeUpdate();
-    return id;
+    Mitigation mitigation = new Mitigation();
+    mitigation.setUpdateAttributes(createMitigationInput(name, externalId));
+    mitigation.setTenant(new Tenant(tenantId));
+    rowTenantScope.write(tenantId, () -> mitigationRepository.save(mitigation));
+    return mitigation.getId();
   }
 }
