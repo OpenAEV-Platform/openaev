@@ -6,14 +6,17 @@ import { type FunctionComponent, useEffect, useMemo, useState } from 'react';
 import { FormProvider, useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 
-import { directFetchWorkflowInjectorContract } from '../../../../../actions/chaining/workflow-actions';
+import { directFetchWorkflowInjectorContract, fetchWorkflowConfiguration } from '../../../../../actions/chaining/workflow-actions';
+import type { WorkflowConfigurationHelper } from '../../../../../actions/chaining/workflow-helper';
 import { directFetchInjectorContract } from '../../../../../actions/InjectorContracts';
 import { findTeams } from '../../../../../actions/teams/team-actions';
 import SwitchFieldController from '../../../../../components/fields/SwitchFieldController';
 import TextFieldController from '../../../../../components/fields/TextFieldController';
 import { useFormatter } from '../../../../../components/i18n';
+import { useHelper } from '../../../../../store';
 import type { ScopeAssetOutput, ScopeTeamOutput, TeamOutput, ThreatArsenalAction } from '../../../../../utils/api-types';
 import type { ContractElement, ContractType, EnhancedContractElement } from '../../../../../utils/api-types-custom';
+import { useAppDispatch } from '../../../../../utils/hooks';
 import { useIsFeatureEnabled } from '../../../../../utils/utils';
 import { zodImplement } from '../../../../../utils/Zod';
 import InjectExpectations from '../../../common/injects/expectations/InjectExpectations';
@@ -25,6 +28,7 @@ import { isInjectContentType, isRequiredField, isVisibleField } from '../../../c
 import { type ActionDetailData, type InjectDocumentInput } from '../types';
 import ActionFormButtons from './ActionFormButtons';
 import ActionScopeChips from './ActionScopeChips';
+import { getValidManualTargets } from './ActionScopeChips.utils';
 import {
   applyAutoLinks,
   applyPredefinedExpectations,
@@ -129,6 +133,22 @@ const ConfigureActionDetail: FunctionComponent<ConfigureActionDetailProps> = ({
   const isLoggingEnabled = useIsFeatureEnabled('LOGGING_EXPECTATION');
 
   const isPayload = !!action?.action_payload;
+
+  // Scope rules feed the domain / IP targets of the "Initial Target" section (valid-assets only
+  // resolves asset and asset-group rules). The Logic tab does not load them: fetch them once, the
+  // Scope tab refreshes the store on each change.
+  const dispatch = useAppDispatch();
+  const { workflowConfiguration } = useHelper((helper: WorkflowConfigurationHelper) => ({ workflowConfiguration: helper.getWorkflowConfiguration(workflowId ?? '') }));
+  const configurationLoaded = !!workflowConfiguration;
+  useEffect(() => {
+    if (workflowId && !configurationLoaded) {
+      dispatch(fetchWorkflowConfiguration(workflowId));
+    }
+  }, [dispatch, workflowId, configurationLoaded]);
+  const validManualTargets = useMemo(
+    () => getValidManualTargets(workflowConfiguration?.workflow_scope_rules),
+    [workflowConfiguration],
+  );
 
   const schema = useMemo(
     () => zodImplement<FormValues>().with({
@@ -416,6 +436,7 @@ const ConfigureActionDetail: FunctionComponent<ConfigureActionDetailProps> = ({
           <ActionScopeChips
             isPayload={isPayload}
             assets={targetsAssets ? validAssets : []}
+            manualTargets={targetsAssets ? validManualTargets : []}
             teams={targetsTeams ? selectedTeamOptions : []}
             allTeams={targetsTeams && allTeamsSelected}
           />
