@@ -3,6 +3,7 @@ package io.openaev.rest.finding.form;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import io.openaev.database.model.ContractOutputType;
+import io.openaev.database.model.FindingObservation;
 import io.openaev.rest.asset.endpoint.form.EndpointSimple;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
@@ -36,4 +37,13 @@ public record FindingSimple(
         EndpointSimple asset,
     @JsonProperty("finding_first_seen") @NotNull Instant firstSeen,
     @JsonProperty("finding_last_seen") @NotNull Instant lastSeen,
+    @Schema(
+            description =
+                "ACTIVE once a simulation observed it; PASSIVE while only external sources"
+                    + " reported it: shown with its source, never read as proven")
+        @JsonProperty("finding_observation")
+        FindingObservation observation,
+    @Schema(description = "The platform that created it through the external ingest (xtm_one)")
+        @JsonProperty("finding_origin")
+        String origin,
     @JsonUnwrapped FindingSimpleDeprecatedFields deprecated) {}

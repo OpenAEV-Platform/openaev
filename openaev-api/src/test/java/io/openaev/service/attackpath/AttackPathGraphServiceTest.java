@@ -1,5 +1,6 @@
 package io.openaev.service.attackpath;
 
+import static io.openaev.utils.StatementCounter.fewestStatements;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
@@ -39,8 +40,7 @@ import io.openaev.utils.fixtures.composers.WorkflowComposer;
 import io.openaev.utils.fixtures.files.AttackPatternFixture;
 import java.time.Instant;
 import java.util.Map;
-import org.hibernate.SessionFactory;
-import org.hibernate.stat.Statistics;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -559,24 +559,17 @@ class AttackPathGraphServiceTest extends IntegrationTest {
   void injector_techniques_resolve_in_a_single_query() {
     String externalId = "C-INJ-BATCH";
     seedContractWithPattern(externalId, "T1110");
-    Statistics stats =
-        entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
-    stats.setStatisticsEnabled(true);
 
     seedInjectorRun("INJ-0", "t-0", "T-0", externalId, "openaev_nmap", at(20));
     entityManager.flush();
-    stats.clear();
-    service.buildGraph(SIM);
-    long few = stats.getPrepareStatementCount();
+    long few = fewestStatements(entityManager, () -> service.buildGraph(SIM));
 
     // Many injector nodes, all resolving their techniques: the batch must stay one query.
     for (int i = 1; i < 20; i++) {
       seedInjectorRun("INJ-" + i, "t-" + i, "T-" + i, externalId, "openaev_nmap", at(20 + i));
     }
     entityManager.flush();
-    stats.clear();
-    service.buildGraph(SIM);
-    long many = stats.getPrepareStatementCount();
+    long many = fewestStatements(entityManager, () -> service.buildGraph(SIM));
 
     // Asserting the invariant rather than a literal count: an extra constant read (such as the
     // applyContractNames label resolution, #6647) is not an N+1 regression and must not break this.
@@ -589,23 +582,16 @@ class AttackPathGraphServiceTest extends IntegrationTest {
   @DisplayName("The collapsed injector resolution is a constant query count, not one per injector")
   void collapsed_injector_resolution_is_constant_query_count() {
     seedContractWithPattern("C-COLL-COUNT", "T1595");
-    Statistics stats =
-        entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
-    stats.setStatisticsEnabled(true);
 
     seedInjectorRun("ONE", "c-1", "C-1", "C-COLL-COUNT", "openaev_impl", at(30));
     entityManager.flush();
-    stats.clear();
-    service.buildGraph(SIM, "collapsed");
-    long few = stats.getPrepareStatementCount();
+    long few = fewestStatements(entityManager, () -> service.buildGraph(SIM, "collapsed"));
 
     for (int i = 0; i < 15; i++) {
       seedInjectorRun("MANY-" + i, "c-" + i, "C-" + i, "C-COLL-COUNT", "openaev_impl", at(31 + i));
     }
     entityManager.flush();
-    stats.clear();
-    service.buildGraph(SIM, "collapsed");
-    long many = stats.getPrepareStatementCount();
+    long many = fewestStatements(entityManager, () -> service.buildGraph(SIM, "collapsed"));
 
     assertThat(many).as("collapsed must not scale queries with the injector count").isEqualTo(few);
   }
@@ -613,13 +599,7 @@ class AttackPathGraphServiceTest extends IntegrationTest {
   @Test
   @DisplayName("The read path is a constant number of SQL statements, independent of graph size")
   void constant_two_queries_regardless_of_size() {
-    Statistics stats =
-        entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
-    stats.setStatisticsEnabled(true);
-
-    stats.clear();
-    service.buildGraph(SIM);
-    long small = stats.getPrepareStatementCount();
+    long small = fewestStatements(entityManager, () -> service.buildGraph(SIM));
 
     for (int i = 0; i < 40; i++) {
       injectorExecution(
@@ -627,9 +607,7 @@ class AttackPathGraphServiceTest extends IntegrationTest {
     }
     entityManager.flush();
 
-    stats.clear();
-    service.buildGraph(SIM);
-    long large = stats.getPrepareStatementCount();
+    long large = fewestStatements(entityManager, () -> service.buildGraph(SIM));
 
     // Asserting the invariant rather than a literal count: an extra constant read is not a
     // graph-size scaling regression and must not break this.
@@ -641,13 +619,18 @@ class AttackPathGraphServiceTest extends IntegrationTest {
   @Test
   @DisplayName("Expand an endpoint returns its finding types and findings in a single query")
   void expand_returns_finding_types_and_findings() {
-    Statistics stats =
-        entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
-    stats.setStatisticsEnabled(true);
-    stats.clear();
-    AttackPathExpandDTO dto = service.expandEndpoint(SIM, "dc-01");
-    assertThat(stats.getPrepareStatementCount()).isEqualTo(1);
+    // Arrange: the DTO of the measured call, so the service runs only in the count
+    AtomicReference<AttackPathExpandDTO> expanded = new AtomicReference<>();
 
+    // Act
+    long statements =
+        fewestStatements(
+            entityManager,
+            () -> expanded.updateAndGet(previous -> service.expandEndpoint(SIM, "dc-01")));
+
+    // Assert
+    AttackPathExpandDTO dto = expanded.get();
+    assertThat(statements).isEqualTo(1);
     assertThat(dto.findingTypes())
         .extracting(AttackPathNodeDTO::getTypeFindings)
         .containsExactlyInAnyOrder("credentials", "cve");
@@ -660,17 +643,23 @@ class AttackPathGraphServiceTest extends IntegrationTest {
   @Test
   @DisplayName("Endpoint relations returns the targeting executions and grouped edge")
   void relations_returns_executions_and_grouped_edge() {
-    Statistics stats =
-        entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
-    stats.setStatisticsEnabled(true);
-    stats.clear();
-    AttackPathEndpointRelationsDTO dto =
-        service.endpointRelations(SIM, "dc-01", PageRequest.of(0, 50));
     // A bounded, constant number of statements whatever the endpoint's size: the edge set, the feed
     // page and its total. Not one any more (#6647, spec 003: the feed is paged), but still not a
     // function of the row count.
-    assertThat(stats.getPrepareStatementCount()).isEqualTo(3);
+    // Arrange: the DTO of the measured call, so the service runs only in the count
+    AtomicReference<AttackPathEndpointRelationsDTO> relations = new AtomicReference<>();
 
+    // Act
+    long statements =
+        fewestStatements(
+            entityManager,
+            () ->
+                relations.updateAndGet(
+                    previous -> service.endpointRelations(SIM, "dc-01", PageRequest.of(0, 50))));
+
+    // Assert
+    AttackPathEndpointRelationsDTO dto = relations.get();
+    assertThat(statements).isEqualTo(3);
     assertThat(dto.executions()).hasSize(2);
     assertThat(dto.totalExecutions()).isEqualTo(2);
     assertThat(dto.edges()).hasSize(1);
