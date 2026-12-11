@@ -165,7 +165,7 @@ OpenAEV is one of the five products of the [XTM Platform](https://filigran.io), 
 
 ## Quick start
 
-Requirements: Docker with Docker Compose, and the [prerequisites](https://github.com/FiligranHQ/xtm-docker#quick-start) of the XTM stack.
+Requirements: Docker with Docker Compose (Podman with `podman compose` also works), and the [prerequisites](https://github.com/FiligranHQ/xtm-docker#quick-start) of the XTM stack.
 
 ```bash
 git clone https://github.com/FiligranHQ/xtm-docker.git && cd xtm-docker
