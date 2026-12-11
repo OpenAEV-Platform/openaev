@@ -2,6 +2,7 @@ package io.openaev.service.attackpath;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.openaev.database.model.AssetCriticality;
 import io.openaev.database.model.ExecutionStatus;
 import io.openaev.database.model.ExecutionTrace;
 import io.openaev.database.model.Inject;
@@ -1030,6 +1031,7 @@ public class AttackPathGraphService {
 
     enrichCollapsedInjectors(simulationId, nodes);
     applyEndpointCriticality(nodes);
+    nodes.values().forEach(AttackPathGraphService::applyChokepointScore);
 
     return new AttackPathDTO(
         List.of(),
@@ -1646,7 +1648,7 @@ public class AttackPathGraphService {
   /**
    * Sets each endpoint (ASSET) node's business criticality from its backing asset, in one batched
    * read over the asset ids (endpoint node refs). Discovered endpoints (raw values, not asset ids)
-   * simply match nothing and stay null. Feeds the front's chokepoint score (findings weighted by
+   * simply match nothing and stay null. Feeds the chokepoint score (findings weighted by
    * criticality).
    */
   private void applyEndpointCriticality(Map<String, AttackPathNodeDTO> nodes) {
@@ -1684,6 +1686,20 @@ public class AttackPathGraphService {
         node.setSeenIp(seenIp);
       }
     }
+  }
+
+  /**
+   * Sets an endpoint node's chokepoint score from its finding counts and its criticality: the
+   * findings on it times the weight of its criticality. A node with no finding counts gets none.
+   */
+  static void applyChokepointScore(AttackPathNodeDTO node) {
+    if (!TYPE_ASSET.equals(node.getType()) || node.getFindingCounts() == null) {
+      return;
+    }
+    long findings = node.getFindingCounts().values().stream().mapToLong(Long::longValue).sum();
+    int weight = AssetCriticality.chokepointWeightOf(node.getCriticality());
+    node.setChokepointWeight(weight);
+    node.setChokepointScore(findings * weight);
   }
 
   /** The contract's display name from its locale labels: English if present, else any label. */

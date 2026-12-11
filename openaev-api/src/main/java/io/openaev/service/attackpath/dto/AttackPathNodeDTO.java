@@ -50,8 +50,13 @@ public class AttackPathNodeDTO {
   // The raw endpoint key (asset id or discovered raw value); the ref the front passes to the
   // expand/relations reads to load an endpoint's detail on click.
   private String ref;
-  // Collapsed mode only: distinct finding values per type on this endpoint (finding_type -> count).
+  // Collapsed snapshot and delta: distinct finding values per type on this endpoint
+  // (finding_type -> count).
   private Map<String, Long> findingCounts;
+  // Set with findingCounts: the chokepoint score, findings on this endpoint x the weight of its
+  // criticality, and that weight.
+  private Long chokepointScore;
+  private Integer chokepointWeight;
 
   // EXECUTION (left feed)
   private String payloadName;
