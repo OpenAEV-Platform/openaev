@@ -324,7 +324,7 @@ class TenantUserServiceTest extends IntegrationTest {
       entityManager.clear();
 
       // -- ACT --
-      tenantUserService.detach(ctx(), user.getId());
+      tenantUserService.detach(ctx(), userService.currentUser(), user.getId());
 
       // -- ASSERT --
       entityManager.flush();
