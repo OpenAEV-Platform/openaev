@@ -1,7 +1,7 @@
-import { Tooltip, TooltipContent, TooltipTrigger } from '@filigran/design-system';
+import { Checkbox, Tooltip, TooltipContent, TooltipTrigger } from '@filigran/design-system';
 import { Box, List, ListItem, ListItemButton, ListItemIcon, ListItemText } from '@mui/material';
 import { Binoculars } from 'mdi-material-ui';
-import { type CSSProperties } from 'react';
+import { type CSSProperties, type ReactNode, type SyntheticEvent } from 'react';
 import { Link } from 'react-router';
 
 import markingsColumn from '../../../../components/common/list/markingsColumn';
@@ -20,11 +20,24 @@ import { type FindingSimple, type TargetSimple } from '../../../../utils/api-typ
 import { useIsFeatureEnabled } from '../../../../utils/utils';
 import ContractOutputElementType from '../ContractOutputElementType';
 
+/**
+ * Row selection, for the bulk actions of the list. Absent, the list has no checkboxes. The header
+ * checkbox selects or clears the findings loaded so far; the toolbar replaces the column headers
+ * while something is selected.
+ */
+export interface FindingSelection {
+  selectedIds: string[];
+  onToggleFinding: (finding: FindingSimple, event: SyntheticEvent) => void;
+  onToggleAll: () => void;
+  toolbar: ReactNode;
+}
+
 interface Props {
   loading: boolean;
   findings: FindingSimple[];
   queryableHelpers: QueryableHelpers;
   hiddenFields?: string[];
+  selection?: FindingSelection;
 }
 
 const inlineStyles: Record<string, CSSProperties> = ({
@@ -36,7 +49,7 @@ const inlineStyles: Record<string, CSSProperties> = ({
   finding_last_seen: { width: '10%' },
 });
 
-const FindingListView = ({ loading, findings, queryableHelpers, hiddenFields = [] }: Props) => {
+const FindingListView = ({ loading, findings, queryableHelpers, hiddenFields = [], selection }: Props) => {
   const { t, nsdt } = useFormatter();
   const bodyItemsStyles = useBodyItemsStyles();
   const markingEnabled = useIsFeatureEnabled('MARKING');
@@ -162,27 +175,59 @@ const FindingListView = ({ loading, findings, queryableHelpers, hiddenFields = [
     }),
   );
 
+  const selectedIds = selection?.selectedIds ?? [];
+  const hasSelection = selectedIds.length > 0;
+  const allLoadedSelected = findings.length > 0 && findings.every(finding => selectedIds.includes(finding.finding_id));
+  // Design system Checkbox contract: a partial selection shows the header as indeterminate.
+  let headerChecked: boolean | 'indeterminate' = false;
+  if (allLoadedSelected) {
+    headerChecked = true;
+  } else if (hasSelection) {
+    headerChecked = 'indeterminate';
+  }
+
   return (
     <List disablePadding>
       <ListItem
-        sx={{
-          textTransform: 'uppercase',
-          paddingTop: 0,
-        }}
+        sx={hasSelection
+          ? {
+              // Bulk actions bar: the same symmetric padding and accent as the other lists.
+              backgroundColor: 'background.accent',
+              paddingBlock: 0.5,
+            }
+          : {
+              textTransform: 'uppercase',
+              paddingTop: 0,
+            }}
       >
-        <ListItemIcon />
-        <ListItemText
-          primary={(
-            <SortHeadersComponentV2
-              headers={visibleHeaders}
-              inlineStylesHeaders={visibleStyles}
-              sortHelpers={queryableHelpers.sortHelpers}
+        {selection && (
+          <ListItemIcon style={{ minWidth: 40 }}>
+            <Checkbox
+              aria-label={t('Select all')}
+              checked={headerChecked}
+              onCheckedChange={selection.onToggleAll}
             />
-          )}
-        />
+          </ListItemIcon>
+        )}
+        {hasSelection && selection ? (
+          <ListItemText primary={selection.toolbar} />
+        ) : (
+          <>
+            <ListItemIcon />
+            <ListItemText
+              primary={(
+                <SortHeadersComponentV2
+                  headers={visibleHeaders}
+                  inlineStylesHeaders={visibleStyles}
+                  sortHelpers={queryableHelpers.sortHelpers}
+                />
+              )}
+            />
+          </>
+        )}
       </ListItem>
       {loading
-        ? <PaginatedListLoader Icon={Binoculars} headers={visibleHeaders} headerStyles={visibleStyles} />
+        ? <PaginatedListLoader Icon={Binoculars} headers={visibleHeaders} headerStyles={visibleStyles} withCheckbox={Boolean(selection)} />
         : findings.map(finding => (
             <ListItem
               key={finding.finding_id}
@@ -196,6 +241,17 @@ const FindingListView = ({ loading, findings, queryableHelpers, hiddenFields = [
                 component={Link}
                 to={`/admin/findings/${finding.finding_id}`}
               >
+                {selection && (
+                  <ListItemIcon
+                    style={{ minWidth: 40 }}
+                    onClick={event => selection.onToggleFinding(finding, event)}
+                  >
+                    <Checkbox
+                      aria-label={finding.finding_value}
+                      checked={selectedIds.includes(finding.finding_id)}
+                    />
+                  </ListItemIcon>
+                )}
                 <ListItemIcon>
                   <FindingIcon findingType={finding.finding_type} />
                 </ListItemIcon>
