@@ -138,7 +138,7 @@ class PlayerDeleteConcurrencyTest extends IntegrationTest {
               return null;
             })
         .when(tenantUserService)
-        .detach(any(TxCtx.class), any(User.class), anyString());
+        .detach(any(TxCtx.class), any(User.class), anyString(), any());
   }
 
   /** One request: a transaction of the tenant's scope, as the handler of the endpoint opens. */

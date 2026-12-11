@@ -106,6 +106,9 @@ public class PlayerService {
     }
     User caller = userService.currentUser();
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
+    boolean selectAll = input.getSearchPaginationInput() != null;
+    // The capabilities of a group and the rights of the caller are read once for the request.
+    TenantUserService.DetachScope detachScope = new TenantUserService.DetachScope();
     List<String> userIdsToDelete =
         bulkDeleteExecutor.resolveInTransaction(
             ctx,
@@ -130,20 +133,36 @@ public class PlayerService {
                 specification =
                     specification.and((root, query, cb) -> cb.not(root.get("id").in(idsToIgnore)));
               }
-              return userRepository.findAll(specification).stream()
-                  // A bulk players deletion skips the current user, platform administrators and
-                  // reserved service accounts; the single delete applies the same rule.
-                  .filter(user -> !user.getId().equals(caller.getId()))
-                  .filter(user -> !permissionService.isPlatformAdministrator(user))
-                  .filter(user -> !ReservedKeyValidator.isReservedUserEmail(user.getEmail()))
-                  .map(User::getId)
-                  .toList();
+              List<String> userIds =
+                  userRepository.findAll(specification).stream()
+                      // A bulk players deletion skips the current user, platform administrators and
+                      // reserved service accounts; the single delete applies the same rule.
+                      .filter(user -> !user.getId().equals(caller.getId()))
+                      .filter(user -> !permissionService.isPlatformAdministrator(user))
+                      .filter(user -> !ReservedKeyValidator.isReservedUserEmail(user.getEmail()))
+                      .map(User::getId)
+                      .toList();
+              // A select-all skips the users the caller may not detach, as it skips the
+              // administrators. A list of ids naming one fails before the first deletion, and each
+              // deletion checks the memberships of the user again. The query selects members of the
+              // tenant and the filters drop the platform administrators, so the capabilities of
+              // their groups are the one rule left to check here.
+              if (selectAll) {
+                return userIds.stream()
+                    .filter(id -> tenantUserService.isDetachAllowed(ctx, caller, id, detachScope))
+                    .toList();
+              }
+              userIds.forEach(
+                  id ->
+                      tenantUserService.assertHoldsCapabilitiesOfGroups(
+                          ctx, caller, id, detachScope));
+              return userIds;
             });
     return bulkDeleteExecutor.deleteInChunks(
         ctx,
         "players",
         userIdsToDelete,
-        chunk -> chunk.forEach(id -> deletePlayerOfTenant(ctx, caller, id)));
+        chunk -> chunk.forEach(id -> deletePlayerOfTenant(ctx, caller, id, detachScope)));
   }
 
   public Page<PlayerOutput> playerPagination(
@@ -334,6 +353,11 @@ public class PlayerService {
    * for the account that is gone from every tenant.
    */
   public void deletePlayerOfTenant(TxCtx ctx, User caller, String userId) {
+    deletePlayerOfTenant(ctx, caller, userId, new TenantUserService.DetachScope());
+  }
+
+  private void deletePlayerOfTenant(
+      TxCtx ctx, User caller, String userId, TenantUserService.DetachScope detachScope) {
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     BaseEvent.attributeRequestEventsTo(tenantId, User.class);
     // The deletes of one player from its tenants queue on its row, so the check on the memberships
@@ -344,9 +368,11 @@ public class PlayerService {
     // groups as the last committed delete holds them, so revoking the groups of this tenant
     // rewrites the list from the committed groups.
     entityManager.refresh(userService.user(userId));
+    // Before the first remove: a refused request has written nothing.
+    tenantUserService.assertCanDetach(ctx, caller, userId, detachScope);
     userRepository.removeTagsOfTenant(userId, tenantId);
     userRepository.removeOrganizationsOfTenant(userId, tenantId);
-    tenantUserService.detach(ctx, caller, userId);
+    tenantUserService.detach(ctx, caller, userId, detachScope);
     if (userRepository.findTenantIdsByUserId(userId).isEmpty()) {
       BaseEvent removal =
           new BaseEvent(ModelBaseListener.DATA_DELETE, userService.user(userId), mapper);

@@ -82,12 +82,32 @@ public final class PrivilegeEscalationValidator {
       @NotNull final User currentUser,
       @NotNull final Set<Capability> capabilities,
       @NotNull final CapabilityScope scope) {
+    assertNoneUnheld(getUnheldCapabilities(currentUser, capabilities, scope), scope);
+  }
+
+  /**
+   * The capabilities of {@code capabilities} the user does not hold in {@code scope}: none for an
+   * administrator or a holder of BYPASS in that scope.
+   */
+  public static Set<Capability> getUnheldCapabilities(
+      @NotNull final User currentUser,
+      @NotNull final Set<Capability> capabilities,
+      @NotNull final CapabilityScope scope) {
     // The BYPASS check is what keeps the seeded Administrators role able to hand out BYPASS itself.
     if (currentUser.isAdmin() || currentUser.hasBypassIn(scope)) {
-      return;
+      return Set.of();
     }
     Set<Capability> missing = new TreeSet<>(capabilities);
     missing.removeAll(currentUser.getCapabilities(scope));
+    return missing;
+  }
+
+  /**
+   * Refuses the capabilities {@link #getUnheldCapabilities} found, with the error of {@link
+   * #assertCanAssignCapabilities}.
+   */
+  public static void assertNoneUnheld(
+      @NotNull final Set<Capability> missing, @NotNull final CapabilityScope scope) {
     if (!missing.isEmpty()) {
       throw new PrivilegeGrantException(
           PrivilegeGrantException.UNHELD_CAPABILITIES,
