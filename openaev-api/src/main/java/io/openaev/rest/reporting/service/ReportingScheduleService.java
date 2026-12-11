@@ -241,7 +241,11 @@ public class ReportingScheduleService {
             fileBytes,
             document.getType());
     String subject = "[" + platformName() + "] Scheduled report: " + reporting.getName();
-    sendEmail(recipients, subject, buildReportBody(reporting, generation), List.of(attachment));
+    sendEmail(
+        recipients,
+        subject,
+        buildReportBody(schedule.getTenant().getId(), reporting, generation),
+        List.of(attachment));
     log.info(
         "Reporting schedule {} delivered generation {} to {} recipient(s)",
         schedule.getId(),
@@ -264,7 +268,7 @@ public class ReportingScheduleService {
       sendEmail(
           List.of(new ExecutionContext(owner, List.of())),
           subject,
-          buildFailureBody(schedule.getReporting(), error),
+          buildFailureBody(schedule.getTenant().getId(), schedule.getReporting(), error),
           List.of());
     } catch (Exception e) {
       log.warn("Could not notify owner of reporting schedule {} failure", schedule.getId(), e);
@@ -324,10 +328,12 @@ public class ReportingScheduleService {
 
   // -- EMAIL BODIES --
 
-  private String buildReportBody(Reporting reporting, ReportingGeneration generation) {
+  private String buildReportBody(
+      String tenantId, Reporting reporting, ReportingGeneration generation) {
     Instant generatedAt =
         generation.getCompletedAt() != null ? generation.getCompletedAt() : Instant.now();
     return emailShell(
+        tenantId,
         reporting.getName(),
         "<p>Your scheduled report <strong>"
             + escapeHtml(reporting.getName())
@@ -339,8 +345,9 @@ public class ReportingScheduleService {
             + "<p>The report is attached to this email.</p>");
   }
 
-  private String buildFailureBody(Reporting reporting, String error) {
+  private String buildFailureBody(String tenantId, Reporting reporting, String error) {
     return emailShell(
+        tenantId,
         "Report generation failed",
         "<p>The scheduled generation of report <strong>"
             + escapeHtml(reporting.getName())
@@ -352,11 +359,13 @@ public class ReportingScheduleService {
             + "</p>");
   }
 
-  private String emailShell(String title, String contentHtml) {
+  /** In the schedule's theme, read in a transaction scoped to its tenant. */
+  private String emailShell(String tenantId, String title, String contentHtml) {
     String baseUrl = openAEVConfig.getBaseUrl();
     String linkHtml =
         hasText(baseUrl) ? PlatformEmailLayout.button(escapeHtml(baseUrl), "Access platform") : "";
-    return platformEmailLayout.render(title, contentHtml + linkHtml);
+    return tenantScopedJobRunner.supplyInTenant(
+        tenantId, () -> platformEmailLayout.render(tenantId, title, contentHtml + linkHtml));
   }
 
   private String describeContext(Reporting reporting) {

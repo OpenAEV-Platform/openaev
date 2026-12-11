@@ -5,6 +5,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import io.openaev.database.model.Setting;
+import io.openaev.service.settings.TenantSettingsService;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -14,27 +15,28 @@ import org.springframework.core.io.DefaultResourceLoader;
 @DisplayName("Platform email layout")
 class PlatformEmailLayoutTest {
 
+  private static final String TENANT_ID = "tenant-id";
   private static final String LOGO_SETTING = "light.logo_url";
 
-  private PlatformSettingsService platformSettingsService;
+  private TenantSettingsService tenantSettingsService;
   private PlatformEmailLayout layout;
 
   @BeforeEach
   void setUp() {
-    platformSettingsService = mock(PlatformSettingsService.class);
-    layout = new PlatformEmailLayout(new DefaultResourceLoader(), platformSettingsService);
+    tenantSettingsService = mock(TenantSettingsService.class);
+    layout = new PlatformEmailLayout(new DefaultResourceLoader(), tenantSettingsService);
   }
 
   @Test
-  @DisplayName("given_aCustomLightLogo_should_showItsUrlEscaped")
-  void given_aCustomLightLogo_should_showItsUrlEscaped() {
+  @DisplayName("given_aCustomLightLogoOnTheTenant_should_showItsUrlEscaped")
+  void given_aCustomLightLogoOnTheTenant_should_showItsUrlEscaped() {
     // Arrange
     Setting logo = new Setting();
     logo.setValue("https://cdn.example.com/logo.png?a=1&b=\"2\"");
-    when(platformSettingsService.setting(LOGO_SETTING)).thenReturn(Optional.of(logo));
+    when(tenantSettingsService.findSetting(TENANT_ID, LOGO_SETTING)).thenReturn(Optional.of(logo));
 
     // Act
-    String html = layout.render("Title", "<p>Body</p>");
+    String html = layout.render(TENANT_ID, "Title", "<p>Body</p>");
 
     // Assert
     assertThat(html)
@@ -43,13 +45,13 @@ class PlatformEmailLayoutTest {
   }
 
   @Test
-  @DisplayName("given_noCustomLogo_should_keepTheBuiltInLogo")
-  void given_noCustomLogo_should_keepTheBuiltInLogo() {
+  @DisplayName("given_noCustomLogoOnTheTenant_should_keepTheBuiltInLogo")
+  void given_noCustomLogoOnTheTenant_should_keepTheBuiltInLogo() {
     // Arrange
-    when(platformSettingsService.setting(LOGO_SETTING)).thenReturn(Optional.empty());
+    when(tenantSettingsService.findSetting(TENANT_ID, LOGO_SETTING)).thenReturn(Optional.empty());
 
     // Act
-    String html = layout.render("Title", "<p>Body</p>");
+    String html = layout.render(TENANT_ID, "Title", "<p>Body</p>");
 
     // Assert
     assertThat(html).contains("<img src=\"data:image/png;base64,");

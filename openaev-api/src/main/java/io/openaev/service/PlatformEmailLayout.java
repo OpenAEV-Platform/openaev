@@ -4,6 +4,7 @@ import freemarker.template.TemplateException;
 import io.openaev.database.model.Setting;
 import io.openaev.database.model.Theme;
 import io.openaev.helper.TemplateHelper;
+import io.openaev.service.settings.TenantSettingsService;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -41,24 +42,26 @@ public class PlatformEmailLayout {
 
   // The custom logo of the light theme: the layout's header is white
   private static final String LOGO_URL_SETTING =
-      PlatformSettingsService.THEME_TYPE_LIGHT + "." + Theme.THEME_KEYS.LOGO_URL.key();
+      TenantSettingsService.THEME_TYPE_LIGHT + "." + Theme.THEME_KEYS.LOGO_URL.key();
 
   private final String template;
-  private final PlatformSettingsService platformSettingsService;
+  private final TenantSettingsService tenantSettingsService;
 
   public PlatformEmailLayout(
-      ResourceLoader resourceLoader, PlatformSettingsService platformSettingsService) {
+      ResourceLoader resourceLoader, TenantSettingsService tenantSettingsService) {
     this.template = readTemplate(resourceLoader);
-    this.platformSettingsService = platformSettingsService;
+    this.tenantSettingsService = tenantSettingsService;
   }
 
   /**
-   * Wraps a body in the layout, under a heading.
+   * Wraps a body in the layout, under a heading, with the logo of the tenant's theme. Reads the
+   * tenant's settings: call it in a transaction scoped to that tenant.
    *
+   * @param tenantId the tenant whose theme the email follows
    * @param title plain text, escaped here
    * @param body HTML, inserted as is
    */
-  public String render(String title, String body) {
+  public String render(String tenantId, String title, String body) {
     Map<String, Object> data =
         Map.of(
             "platformTitle",
@@ -68,7 +71,7 @@ public class PlatformEmailLayout {
             "year",
             String.valueOf(Year.now().getValue()),
             "logoUrl",
-            customLogoUrl());
+            customLogoUrl(tenantId));
     try {
       return TemplateHelper.buildContentWithDataMap(template, data);
     } catch (IOException | TemplateException e) {
@@ -91,9 +94,9 @@ public class PlatformEmailLayout {
   }
 
   /** The logo set in the light theme, escaped for an attribute, or empty for the built-in one. */
-  private String customLogoUrl() {
-    return platformSettingsService
-        .setting(LOGO_URL_SETTING)
+  private String customLogoUrl(String tenantId) {
+    return tenantSettingsService
+        .findSetting(tenantId, LOGO_URL_SETTING)
         .map(Setting::getValue)
         .filter(StringUtils::hasText)
         .map(url -> HtmlUtils.htmlEscape(url, StandardCharsets.UTF_8.name()))
