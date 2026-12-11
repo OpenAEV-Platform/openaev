@@ -702,6 +702,19 @@ public class InjectService {
     return resolveAssetsToExecuteByClearance(inject).cleared();
   }
 
+  /** Drops the AI targets when the inject's injector does not declare an AI target field. */
+  public List<AssetToExecute> targetsSentToInjector(
+      @NotNull final Inject inject, @NotNull final List<AssetToExecute> targets) {
+    boolean handlesAiTargets =
+        !injectorContractContentUtils
+            .fieldKeysOfType(inject.getInjectorContract().orElse(null), ContractFieldType.AiTarget)
+            .isEmpty();
+    return targets.stream()
+        .filter(
+            target -> handlesAiTargets || target.asset().getCategory() != AssetCategory.AI_TARGET)
+        .toList();
+  }
+
   /**
    * Resolves the targets once and splits them by {@link #resolveLaunchedByClearance}'s
    * <b>current</b> result for this inject - partial/scoped execution. A null/zero clearance means
@@ -2294,17 +2307,23 @@ public class InjectService {
   }
 
   /**
-   * Creates and stores a fresh authorisation code when the inject carries secret references.
+   * Creates and stores a fresh authorisation code when the injector may resolve credentials.
    *
-   * @param executableInject the executable inject to check for secret references
-   * @return the raw authorisation code, or {@code null} when the inject has no secret references
+   * @param executableInject the executable inject to check for credentials
+   * @return the raw authorisation code, or {@code null} when there is no credential to resolve
    */
   public String getAuthorisationCodeIfNeeded(ExecutableInject executableInject) {
-    if (executableInject.getSecretReferenceIds() == null
-        || executableInject.getSecretReferenceIds().isEmpty()) {
-      return null;
+    if (executableInject.getAssetsToExecute() == null) {
+      executableInject.cacheAssetsToExecute(
+          resolveAssetsToExecuteByClearance(executableInject.getInjection().getInject()));
     }
     Inject inject = executableInject.getInjection().getInject();
+    if (executableInject
+        .credentialReferenceIds(
+            targetsSentToInjector(inject, executableInject.getAssetsToExecute()))
+        .isEmpty()) {
+      return null;
+    }
     String rawCode = UUID.randomUUID().toString();
     String hashedCode = hashWithSHA256(rawCode);
 
@@ -2346,7 +2365,10 @@ public class InjectService {
   private SecretReference getResolvableInjectSecretReferenceOrThrow(
       Inject inject, String attachmentId) {
     SecretReference secretReference =
-        inject.getSecretReferences().stream()
+        Stream.concat(
+                inject.getSecretReferences().stream(),
+                AssetToExecute.aiTargetCredentials(
+                    targetsSentToInjector(inject, resolveAllAssetsToExecute(inject))))
             .filter(ref -> ref.getId().equals(attachmentId))
             .findFirst()
             .orElseThrow(() -> new CredentialResolutionException(CREDENTIAL_NOT_FOUND));
