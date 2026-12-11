@@ -82,10 +82,6 @@ environment variables (containers). All defaults live in the
 
 #### Rate limiting
 
-!!! note "Preview feature"
-
-    Rate limiting only applies when `RATE_LIMITING` is listed in `openaev.enabled-dev-features`.
-
 | Parameter                           | Environment variable                | Default value | Description                                                                                               |
 |:------------------------------------|:------------------------------------|:--------------|:----------------------------------------------------------------------------------------------------------|
 | openaev.ratelimit.enabled           | OPENAEV_RATELIMIT_ENABLED           | `true`        | Turn on to enable global rate limiting on the REST API                                                    |

@@ -3,7 +3,6 @@ package io.openaev.ratelimit;
 import static io.openaev.ratelimit.config.Limits.REFILL_PERIOD_1000MS;
 import static io.openaev.ratelimit.support.ThrottledEndpoint.*;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -12,8 +11,6 @@ import io.openaev.IntegrationTest;
 import io.openaev.database.model.Capability;
 import io.openaev.ratelimit.config.RateLimitConfig;
 import io.openaev.ratelimit.support.ManualTimeMeter;
-import io.openaev.rest.settings.PreviewFeature;
-import io.openaev.service.PreviewFeatureService;
 import io.openaev.utils.mockConfig.WithMockRateLimitConfig;
 import io.openaev.utils.mockUser.WithMockUser;
 import org.jspecify.annotations.NonNull;
@@ -25,7 +22,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultMatcher;
@@ -38,7 +34,6 @@ public class RateLimitIntegrationTest extends IntegrationTest {
   @Autowired private MockMvc mvc;
   @Autowired private RateLimitConfig rateLimitConfig;
   @Autowired private ManualTimeMeter clock;
-  @MockitoBean private PreviewFeatureService previewFeatureService;
 
   @FunctionalInterface
   interface VoidFunction {
@@ -70,7 +65,6 @@ public class RateLimitIntegrationTest extends IntegrationTest {
     // The clock only moves here and where a test says so, so the calls of a test
     // always land in one refill window however long they take on the runner.
     clock.advanceMillis(REFILL_PERIOD_1000MS);
-    when(previewFeatureService.isFeatureEnabled(PreviewFeature.RATE_LIMITING)).thenReturn(true);
   }
 
   @Test
