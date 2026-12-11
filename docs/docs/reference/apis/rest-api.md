@@ -130,7 +130,7 @@ Ids named in a request body resolve in the Tenant of the object written. On an i
 
 ## Rate limiting
 
-Rate limiting is a preview feature, off by default. It runs only when `RATE_LIMITING` is listed in `openaev.enabled-dev-features`. When enabled, the default limits are:
+Rate limiting is on by default. Turn it off with `openaev.ratelimit.enabled=false`. The default limits are:
 
 | Requests | Default limit | Counted per |
 |---|---|---|
