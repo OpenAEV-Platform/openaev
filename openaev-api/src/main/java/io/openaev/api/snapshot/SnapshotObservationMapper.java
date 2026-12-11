@@ -58,7 +58,8 @@ public class SnapshotObservationMapper {
         es.getVulnerability_observation_external_id(),
         es.getVulnerability_observation_scenario_name(),
         es.getVulnerability_observation_simulation_name(),
-        es.getVulnerability_observation_last_verified_at());
+        es.getVulnerability_observation_last_verified_at(),
+        es.getVulnerability_observation_injector_type());
   }
 
   /**
