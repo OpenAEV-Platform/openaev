@@ -1,5 +1,6 @@
 package io.openaev.executors;
 
+import static io.openaev.executors.BatchExecutorContextService.BUSY_WARNING;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
@@ -10,6 +11,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -405,6 +407,195 @@ class BatchExecutorContextServiceTest {
     assertThat(executor.cancelled).contains("device-1#a");
   }
 
+  @Test
+  @DisplayName("Tells once on the inject why its agent waits on a busy device")
+  void given_busyDevice_should_traceWaitingOnce() {
+    // Arrange
+    executor.busyWarning = Duration.ofMillis(50);
+    executor.busyTimes("device-1", Integer.MAX_VALUE);
+    executor.busySession = busySession(true);
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1")));
+
+    // Assert
+    ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
+    verify(executor.executorService, timeout(5000))
+        .saveWaitingTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1"), message.capture());
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.attempts("device-1") > 10);
+    verify(executor.executorService, times(1)).saveWaitingTrace(any(), any(), any(), any());
+    assertThat(message.getValue()).contains("stuck-1");
+    verify(executor.executorService, never()).saveErrorTrace(any(), any(), any(), any());
+  }
+
+  @Test
+  @DisplayName("Cancels a session OpenAEV requested that holds the device past the limit")
+  void given_openAevSessionPastBusyLimit_should_cancelItThenSend() {
+    // Arrange
+    executor.busyLimit = Duration.ofMillis(100);
+    executor.busyTimes("device-1", Integer.MAX_VALUE);
+    executor.busySession = busySession(true);
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1")));
+
+    // Assert
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1"));
+    assertThat(executor.cancelledBusy).containsExactly("stuck-1");
+    verify(executor.executorService, never()).saveErrorTrace(any(), any(), any(), any());
+  }
+
+  @Test
+  @DisplayName("Ends the waiting agents in error naming a session OpenAEV did not request")
+  void given_foreignSessionPastBusyLimit_should_failFastNamingIt() {
+    // Arrange
+    executor.busyLimit = Duration.ofMillis(100);
+    executor.busyTimes("device-1#a", Integer.MAX_VALUE);
+    executor.busySession = busySession(false);
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1#a"), agentAction("device-1#b")));
+
+    // Assert
+    ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
+    verify(executor.executorService, timeout(5000))
+        .saveErrorTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1#b"), anyString());
+    verify(executor.executorService, timeout(5000))
+        .saveErrorTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1#a"), message.capture());
+    assertThat(message.getValue()).contains("stuck-1");
+    assertThat(executor.cancelledBusy).isEmpty();
+    assertThat(executor.sent).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Ends the agent in error when the device stays busy after the cancel")
+  void given_deviceStillBusyAfterCancel_should_giveUp() {
+    // Arrange
+    executor.busyLimit = Duration.ofMillis(100);
+    executor.busyTimes("device-1", Integer.MAX_VALUE);
+    executor.busySession = busySession(true);
+    executor.cancelFreesDevice = false;
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1")));
+
+    // Assert
+    verify(executor.executorService, timeout(5000))
+        .saveErrorTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1"), anyString());
+    assertThat(executor.cancelledBusy).containsExactly("stuck-1");
+  }
+
+  @Test
+  @DisplayName("Gives up the device after one more limit when the cancel itself fails")
+  void given_cancelOfBusySessionFails_should_giveUpAfterTheNextLimit() {
+    // Arrange
+    executor.busyLimit = Duration.ofMillis(100);
+    executor.busyTimes("device-1", Integer.MAX_VALUE);
+    executor.busySession = busySession(true);
+    executor.cancelBusyFails = true;
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1")));
+
+    // Assert
+    verify(executor.executorService, timeout(5000))
+        .saveErrorTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1"), anyString());
+    assertThat(executor.cancelledBusy).containsExactly("stuck-1");
+    assertThat(executor.sent).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Gives up the device past the limit when the EDR cannot tell what keeps it busy")
+  void given_unreadableBusySession_should_giveUpWithoutCancel() {
+    // Arrange
+    executor.busyLimit = Duration.ofMillis(100);
+    executor.busyTimes("device-1", Integer.MAX_VALUE);
+    executor.busyActionFails = true;
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1")));
+
+    // Assert
+    verify(executor.executorService, timeout(5000))
+        .saveErrorTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1"), anyString());
+    assertThat(executor.cancelledBusy).isEmpty();
+    assertThat(executor.sent).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Names the busy session without a start time when the EDR gives none")
+  void given_busySessionWithoutStart_should_traceWithoutItsStart() {
+    // Arrange
+    executor.busyWarning = Duration.ofMillis(50);
+    executor.busyTimes("device-1", Integer.MAX_VALUE);
+    executor.busySession =
+        new BatchExecutorContextService.BusyAction("stuck-1", "InProgress", null, false);
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1")));
+
+    // Assert
+    ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
+    verify(executor.executorService, timeout(5000))
+        .saveWaitingTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1"), message.capture());
+    assertThat(message.getValue()).contains("stuck-1");
+  }
+
+  @Test
+  @DisplayName("Without an EDR override, nothing keeps a device busy and the wait is unbounded")
+  void given_edrWithoutBusyOverrides_should_useTheDefaults() {
+    // Arrange
+    BatchExecutorContextService<String> plain =
+        new BatchExecutorContextService<>() {
+          @Override
+          protected String executorName() {
+            return "plain";
+          }
+
+          @Override
+          protected ExecutorService executorService() {
+            return executor.executorService;
+          }
+
+          @Override
+          protected String newAction(Injector injector, Inject inject, Agent agent, String token) {
+            return agent.getExternalReference();
+          }
+
+          @Override
+          protected Optional<String> send(String action) {
+            return Optional.empty();
+          }
+
+          @Override
+          protected String deviceId(String action) {
+            return action;
+          }
+
+          @Override
+          protected Integer batchSize() {
+            return null;
+          }
+        };
+
+    try {
+      // Act
+      plain.cancelBusyAction("stuck-1");
+
+      // Assert
+      assertThat(plain.busyAction("device-1")).isEmpty();
+      assertThat(plain.busyLimit()).isEmpty();
+      assertThat(plain.busyWarning()).isEqualTo(BUSY_WARNING);
+    } finally {
+      plain.shutdown();
+    }
+  }
+
+  private static BatchExecutorContextService.BusyAction busySession(boolean openAev) {
+    return new BatchExecutorContextService.BusyAction(
+        "stuck-1", "InProgress", "2026-12-11T08:00:00Z", openAev);
+  }
+
   static Stream<Arguments> reportFailures() {
     return Stream.of(
         Arguments.of("database down", new DataAccessResourceFailureException("x"), 2),
@@ -529,6 +720,14 @@ class BatchExecutorContextServiceTest {
     private volatile boolean defaultCancel;
     private final AtomicInteger cancelBusyTimes = new AtomicInteger();
     private final AtomicInteger cancelCalls = new AtomicInteger();
+    // What keeps the devices busy, the busy sessions cancelled, the limits.
+    private volatile BusyAction busySession;
+    private volatile boolean cancelFreesDevice = true;
+    private volatile boolean cancelBusyFails;
+    private volatile boolean busyActionFails;
+    private final Queue<String> cancelledBusy = new ConcurrentLinkedQueue<>();
+    private volatile Duration busyLimit;
+    private volatile Duration busyWarning = Duration.ofMinutes(1);
 
     private final Map<String, Integer> busyLeft = new ConcurrentHashMap<>();
     private final Map<String, AtomicInteger> attempts = new ConcurrentHashMap<>();
@@ -612,6 +811,35 @@ class BatchExecutorContextServiceTest {
       if (cancelFails) {
         throw new IllegalStateException("cancel refused");
       }
+    }
+
+    @Override
+    protected Optional<BusyAction> busyAction(String action) {
+      if (busyActionFails) {
+        throw new IllegalStateException("EDR unreachable");
+      }
+      return Optional.ofNullable(busySession);
+    }
+
+    @Override
+    protected void cancelBusyAction(String actionId) {
+      cancelledBusy.add(actionId);
+      if (cancelBusyFails) {
+        throw new IllegalStateException("cancel refused");
+      }
+      if (cancelFreesDevice) {
+        busyLeft.replaceAll((device, left) -> 0);
+      }
+    }
+
+    @Override
+    protected Optional<Duration> busyLimit() {
+      return Optional.ofNullable(busyLimit);
+    }
+
+    @Override
+    Duration busyWarning() {
+      return busyWarning;
     }
 
     // "device-1#a" is the action "a" on the device "device-1".

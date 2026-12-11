@@ -25,6 +25,7 @@ public class MdeExecutorConfig extends BaseIntegrationConfiguration {
 
   public static final int DEFAULT_API_REGISTER_INTERVAL = 1200;
   public static final int DEFAULT_STALE_PENDING_THRESHOLD_MINUTES = 30;
+  public static final int DEFAULT_BUSY_LIMIT_MINUTES = 15;
 
   @IntegrationConfigKey(
       key = "EXECUTOR_ID",
@@ -136,4 +137,14 @@ public class MdeExecutorConfig extends BaseIntegrationConfiguration {
   @NotNull
   @Min(1)
   private Integer stalePendingThresholdMinutes = DEFAULT_STALE_PENDING_THRESHOLD_MINUTES;
+
+  @IntegrationConfigKey(
+      key = "EXECUTOR_MDE_BUSY_LIMIT_MINUTES",
+      jsonType = CONNECTOR_CONFIGURATION_TYPE.INTEGER,
+      description =
+          "Minutes a payload waits on a machine MDE reports busy with another Live Response session. Past it, OpenAEV cancels that session once if OpenAEV requested it, else the payloads waiting for the machine end in error naming the active session.")
+  @Getter
+  @NotNull
+  @Min(1)
+  private Integer busyLimitMinutes = DEFAULT_BUSY_LIMIT_MINUTES;
 }

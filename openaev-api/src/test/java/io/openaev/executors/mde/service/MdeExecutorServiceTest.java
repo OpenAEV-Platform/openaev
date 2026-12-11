@@ -1,5 +1,6 @@
 package io.openaev.executors.mde.service;
 
+import static io.openaev.executors.mde.client.MdeExecutorClient.PAYLOAD_COMMENT;
 import static io.openaev.integration.impl.executors.mde.MdeExecutorIntegration.MDE_EXECUTOR_NAME;
 import static io.openaev.integration.impl.executors.mde.MdeExecutorIntegration.MDE_EXECUTOR_TYPE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -14,16 +15,20 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import io.openaev.config.OpenAEVConfig;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.database.model.*;
+import io.openaev.executors.BatchExecutorContextService.BusyAction;
 import io.openaev.executors.ExecutorService;
 import io.openaev.executors.edr.EdrAssetSync;
 import io.openaev.executors.mde.client.MdeExecutorClient;
 import io.openaev.executors.mde.config.MdeExecutorConfig;
+import io.openaev.executors.mde.model.MdeAction;
 import io.openaev.executors.mde.model.MdeDevice;
+import io.openaev.executors.mde.model.MdeMachineAction;
 import io.openaev.executors.model.AgentRegisterInput;
 import io.openaev.service.AgentService;
 import io.openaev.service.AssetGroupService;
 import io.openaev.service.EndpointService;
 import io.openaev.utils.fixtures.*;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
@@ -427,6 +432,48 @@ public class MdeExecutorServiceTest {
 
     // Assert
     verify(client).cancelAtThreshold("action-1");
+  }
+
+  @Test
+  @DisplayName("given a session keeping the device busy, should name it and who requested it")
+  void given_busySession_should_describeIt() {
+    // Arrange
+    MdeAction action = new MdeAction();
+    action.setAgent(AgentFixture.createAgent(null, "device-1"));
+    MdeMachineAction session =
+        MdeMachineActionFixture.createInProgressSession(
+            "stuck-1", "2026-12-11T08:00:00Z", PAYLOAD_COMMENT);
+    when(client.activeLiveResponse("device-1")).thenReturn(Optional.of(session));
+
+    // Act
+    Optional<BusyAction> busy = mdeExecutorContextService.busyAction(action);
+
+    // Assert
+    assertEquals(
+        Optional.of(new BusyAction("stuck-1", "InProgress", "2026-12-11T08:00:00Z", true)), busy);
+  }
+
+  @Test
+  @DisplayName("given a busy session past the limit, should cancel it on MDE")
+  void given_busySessionToCancel_should_cancelItOnMde() {
+    // Act
+    mdeExecutorContextService.cancelBusyAction("stuck-1");
+
+    // Assert
+    verify(client).cancelBusySession("stuck-1");
+  }
+
+  @Test
+  @DisplayName("given a busy limit set in the connector, should use it, else the default")
+  void given_busyLimitSetting_should_useItOrTheDefault() {
+    // Arrange
+    when(config.getBusyLimitMinutes()).thenReturn(5, null, 0);
+
+    // Act & Assert
+    assertEquals(Optional.of(Duration.ofMinutes(5)), mdeExecutorContextService.busyLimit());
+    Duration fallback = Duration.ofMinutes(MdeExecutorConfig.DEFAULT_BUSY_LIMIT_MINUTES);
+    assertEquals(Optional.of(fallback), mdeExecutorContextService.busyLimit());
+    assertEquals(Optional.of(fallback), mdeExecutorContextService.busyLimit());
   }
 
   @Test

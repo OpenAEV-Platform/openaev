@@ -357,6 +357,23 @@ public class ExecutorService extends AbstractConnectorService<Executor, Executor
     input.setStatus(ExecutionTraceStatus.ERROR.name());
     input.setAction(InjectExecutionAction.complete);
     input.setMessage(message);
+    saveTrace(tenantId, injectId, agentId, input);
+  }
+
+  /**
+   * Tells on the inject why the agent is still waiting, without ending it: an INFO trace is not
+   * counted in the agent's result. Throws when it cannot be saved: try again later.
+   */
+  public void saveWaitingTrace(String tenantId, String injectId, String agentId, String message) {
+    InjectExecutionInput input = new InjectExecutionInput();
+    input.setStatus(ExecutionTraceStatus.INFO.name());
+    input.setAction(InjectExecutionAction.data);
+    input.setMessage(message);
+    saveTrace(tenantId, injectId, agentId, input);
+  }
+
+  private void saveTrace(
+      String tenantId, String injectId, String agentId, InjectExecutionInput input) {
     try {
       injectExecutionCallbackService
           .getObject()

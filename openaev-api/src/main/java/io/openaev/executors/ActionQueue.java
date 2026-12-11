@@ -45,6 +45,15 @@ class ActionQueue<A> {
   private static final String STILL_RUNNING =
       " was still running at the inject execution threshold, OpenAEV asked to cancel it";
   private static final String NOT_RUN = " ended the action without running the payload";
+  private static final String BUSY_GIVE_UP =
+      "The payload could not be sent: the device stayed busy with another session for ";
+
+  // When each task was first refused as busy, and the tasks already traced as waiting.
+  // Only used from the scheduler thread.
+  private final Map<Task<A>, Instant> busySince = new IdentityHashMap<>();
+  private final Set<Task<A>> warnedBusy = Collections.newSetFromMap(new IdentityHashMap<>());
+  // When OpenAEV cancelled the session that kept the device of a task busy.
+  private final Map<Task<A>, Instant> cancelledBusy = new IdentityHashMap<>();
 
   private final BatchExecutorContextService<A> edr;
   private final ErrorTraceWriter errorTraces;
@@ -137,20 +146,130 @@ class ActionQueue<A> {
       edr.send(action)
           .ifPresentOrElse(actionId -> waitUntilDone(task, actionId), () -> sendNext(task));
     } catch (ExecutorBusyException e) {
-      notSent.add(task);
-      log.warn(
-          "{} on device {}, retry in {}s",
-          e.getMessage(),
-          edr.deviceId(action),
-          edr.retryDelay().toSeconds());
-      schedule(() -> trySend(task), edr.retryDelay());
+      onBusy(task, e);
+      return Optional.empty();
     } catch (RuntimeException e) {
+      forgetBusy(task);
       log.error("Sending to device {} failed: {}", edr.deviceId(action), e.getMessage(), e);
       errorTraceMessage(e).ifPresent(message -> writeErrorTrace(task, message));
       sendNext(task);
       return apiDownMessage(e);
     }
     return Optional.empty();
+  }
+
+  // -- BUSY DEVICE --
+
+  // Tried again; the inject says once why it waits, and the wait is bounded by the EDR's limit.
+  private void onBusy(Task<A> task, ExecutorBusyException e) {
+    String deviceId = edr.deviceId(task.action());
+    Instant now = Instant.now();
+    Instant since = busySince.computeIfAbsent(task, t -> now);
+    Duration busyFor = Duration.between(since, now);
+    Optional<Duration> limit = edr.busyLimit();
+    // After a cancel, the device gets one more limit to free itself.
+    Instant limitFrom = cancelledBusy.getOrDefault(task, since);
+    boolean overLimit =
+        limit.isPresent() && Duration.between(limitFrom, now).compareTo(limit.get()) >= 0;
+    boolean warn = !warnedBusy.contains(task) && busyFor.compareTo(edr.busyWarning()) >= 0;
+    Optional<BatchExecutorContextService.BusyAction> busyAction =
+        warn || overLimit ? readBusyAction(task) : Optional.empty();
+    if (warn) {
+      warnedBusy.add(task);
+      writeWaitingTrace(task, waitingMessage(since, busyAction));
+    }
+    if (overLimit && !giveUpOrCancel(task, since, busyAction)) {
+      return;
+    }
+    notSent.add(task);
+    log.warn(
+        "{} on device {}, busy for {}s, retry in {}s",
+        e.getMessage(),
+        deviceId,
+        busyFor.toSeconds(),
+        edr.retryDelay().toSeconds());
+    schedule(() -> trySend(task), edr.retryDelay());
+  }
+
+  // Over the limit: cancels a session OpenAEV requested once and tries again, else gives up the
+  // device. Returns true when the task is tried again.
+  private boolean giveUpOrCancel(
+      Task<A> task, Instant since, Optional<BatchExecutorContextService.BusyAction> busyAction) {
+    String deviceId = edr.deviceId(task.action());
+    if (busyAction.isPresent()
+        && busyAction.get().openAev()
+        && cancelledBusy.putIfAbsent(task, Instant.now()) == null) {
+      String actionId = busyAction.get().id();
+      log.warn(
+          "Device {} busy since {} with EDR action {} ({}): cancelling it",
+          deviceId,
+          since,
+          actionId,
+          busyAction.get().edrStatus());
+      try {
+        edr.cancelBusyAction(actionId);
+      } catch (RuntimeException e) {
+        log.warn(
+            "Could not cancel EDR action {} on device {}: {}", actionId, deviceId, e.getMessage());
+      }
+      return true;
+    }
+    String message =
+        BUSY_GIVE_UP
+            + Duration.between(since, Instant.now()).toMinutes()
+            + " minutes"
+            + busyAction.map(ActionQueue::describe).orElse("");
+    log.error("Gave up on device {}: {}", deviceId, message);
+    giveUpDevice(task, message);
+    return false;
+  }
+
+  // The device stays held: the tasks waiting behind this one would wait as long, so they end now.
+  private void giveUpDevice(Task<A> task, String message) {
+    forgetBusy(task);
+    writeErrorTrace(task, message);
+    Deque<Task<A>> waitList = waitLists.remove(edr.deviceId(task.action()));
+    if (waitList != null) {
+      waitList.stream().filter(notSent::remove).forEach(next -> writeErrorTrace(next, message));
+    }
+  }
+
+  private Optional<BatchExecutorContextService.BusyAction> readBusyAction(Task<A> task) {
+    try {
+      return edr.busyAction(task.action());
+    } catch (RuntimeException e) {
+      log.warn(
+          "Could not read what keeps device {} busy: {}",
+          edr.deviceId(task.action()),
+          e.getMessage());
+      return Optional.empty();
+    }
+  }
+
+  private String waitingMessage(
+      Instant since, Optional<BatchExecutorContextService.BusyAction> busyAction) {
+    return "Waiting: the device is busy with another "
+        + edr.executorName()
+        + " session since "
+        + since
+        + busyAction.map(ActionQueue::describe).orElse("")
+        + ". The payload is sent once the device is free.";
+  }
+
+  private static String describe(BatchExecutorContextService.BusyAction action) {
+    return " (active action "
+        + action.id()
+        + ", "
+        + action.edrStatus()
+        + (action.since() != null ? " since " + action.since() : "")
+        + (action.openAev() ? ", requested by OpenAEV" : ", not requested by OpenAEV")
+        + ")";
+  }
+
+  private void forgetBusy(Task<A> task) {
+    busySince.remove(task);
+    warnedBusy.remove(task);
+    cancelledBusy.remove(task);
   }
 
   private void waitUntilDone(Task<A> task, String actionId) {
@@ -232,6 +351,7 @@ class ActionQueue<A> {
 
   // Sends the next task of the device, or frees the device when none is waiting.
   private void sendNext(Task<A> done) {
+    forgetBusy(done);
     String deviceId = edr.deviceId(done.action());
     Task<A> next = waitLists.get(deviceId).pollFirst();
     if (next == null) {
@@ -247,6 +367,10 @@ class ActionQueue<A> {
 
   private void writeErrorTrace(Task<A> task, String message) {
     task.injectAgent().ifPresent(injectAgent -> errorTraces.write(injectAgent, message));
+  }
+
+  private void writeWaitingTrace(Task<A> task, String message) {
+    task.injectAgent().ifPresent(injectAgent -> errorTraces.writeWaiting(injectAgent, message));
   }
 
   // -- SCHEDULER --

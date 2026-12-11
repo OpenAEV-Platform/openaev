@@ -268,6 +268,22 @@ class ExecutorServiceTest {
     }
 
     @Test
+    @DisplayName("Given a busy device, the inject says why the agent waits without ending it")
+    void given_busyDevice_should_saveAnInfoTraceThatKeepsTheAgentRunning() throws Exception {
+      // Act
+      executorService.saveWaitingTrace("tenant-001", "inject-1", "agent-1", "Waiting: busy");
+
+      // Assert
+      ArgumentCaptor<InjectExecutionInput> input =
+          ArgumentCaptor.forClass(InjectExecutionInput.class);
+      verify(injectExecutionCallbackService)
+          .recordPlatformCallback(eq("tenant-001"), eq("inject-1"), eq("agent-1"), input.capture());
+      assertThat(input.getValue().getStatus()).isEqualTo("INFO");
+      assertThat(input.getValue().getAction()).isEqualTo(InjectExecutionAction.data);
+      assertThat(input.getValue().getMessage()).isEqualTo("Waiting: busy");
+    }
+
+    @Test
     @DisplayName("Given the report itself fails, the failure is thrown so the caller tries again")
     void given_reportFails_should_throw() throws Exception {
       // Arrange

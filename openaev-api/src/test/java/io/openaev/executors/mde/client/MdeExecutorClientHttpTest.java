@@ -5,6 +5,8 @@ import static io.openaev.executors.EdrClientTestHelper.assertRefused;
 import static io.openaev.executors.EdrClientTestHelper.givenEdrHttpClient;
 import static io.openaev.executors.EdrClientTestHelper.givenReplies;
 import static io.openaev.executors.EdrClientTestHelper.reply;
+import static io.openaev.executors.mde.client.MdeExecutorClient.BUSY_COMMENT;
+import static io.openaev.executors.mde.client.MdeExecutorClient.PAYLOAD_COMMENT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -17,6 +19,7 @@ import static org.mockito.Mockito.when;
 import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.executors.exception.ExecutorBusyException;
 import io.openaev.executors.mde.config.MdeExecutorConfig;
+import io.openaev.executors.mde.model.MdeMachineAction;
 import java.io.IOException;
 import java.util.List;
 import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
@@ -166,6 +169,106 @@ class MdeExecutorClientHttpTest {
 
     // Act & Assert
     assertNotRefused(() -> client.cancelAtThreshold("action-1"));
+  }
+
+  @Test
+  @DisplayName("Finds the oldest session that keeps the device busy, and who requested it")
+  void given_activeSessions_should_returnTheOldest() throws Exception {
+    // Arrange
+    givenReplies(
+        httpClient,
+        AUTHENTICATED,
+        reply(
+            200,
+            "{\"value\":[{\"id\":\"pending-1\",\"status\":\"Pending\","
+                + "\"creationDateTimeUtc\":\"2026-12-11T09:00:00Z\"}]}"),
+        reply(
+            200,
+            "{\"value\":[{\"id\":\"stuck-1\",\"status\":\"InProgress\","
+                + "\"creationDateTimeUtc\":\"2026-12-11T08:00:00Z\","
+                + "\"requestorComment\":\""
+                + PAYLOAD_COMMENT
+                + "\"}]}"));
+
+    // Act
+    MdeMachineAction active = client.activeLiveResponse("device-1").orElseThrow();
+
+    // Assert
+    assertThat(active.getId()).isEqualTo("stuck-1");
+    assertThat(MdeExecutorClient.isOpenAevAction(active)).isTrue();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(strings = {"", "{}", "{\"value\":[{\"status\":\"InProgress\"}]}"})
+  @DisplayName("Finds no busy session when MDE lists nothing usable")
+  void given_noUsableSession_should_returnEmpty(String body) throws Exception {
+    // Arrange
+    givenReplies(httpClient, AUTHENTICATED, reply(200, body));
+
+    // Act & Assert
+    assertThat(client.activeLiveResponse("device-1")).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Reports a session list MDE cannot be reached for as an executor error")
+  void given_sessionListNetworkError_should_notRefuse() throws Exception {
+    // Arrange
+    givenReplies(
+        httpClient,
+        AUTHENTICATED,
+        invocation -> {
+          throw new IOException("MDE unreachable");
+        });
+
+    // Act & Assert
+    assertNotRefused(() -> client.activeLiveResponse("device-1"));
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  @DisplayName("Cancels a busy session and tells MDE why")
+  void given_busySession_should_cancelItWithTheBusyComment() throws Exception {
+    // Arrange
+    givenReplies(httpClient, AUTHENTICATED, reply(201, "{}"));
+
+    // Act
+    client.cancelBusySession("stuck-1");
+
+    // Assert
+    ArgumentCaptor<HttpUriRequestBase> requests = ArgumentCaptor.forClass(HttpUriRequestBase.class);
+    verify(httpClient, atLeastOnce())
+        .execute(requests.capture(), (HttpClientResponseHandler<Object>) any());
+    List<HttpUriRequestBase> calls = requests.getAllValues();
+    HttpUriRequestBase cancel = calls.get(calls.size() - 1);
+    assertThat(cancel.getRequestUri()).isEqualTo("/api/machineactions/stuck-1/cancel");
+    assertThat(EntityUtils.toString(cancel.getEntity())).contains(BUSY_COMMENT);
+  }
+
+  @Test
+  @DisplayName("Reports a busy session cancel MDE cannot be reached for as an executor error")
+  void given_busySessionCancelNetworkError_should_notRefuse() throws Exception {
+    // Arrange
+    givenReplies(
+        httpClient,
+        AUTHENTICATED,
+        invocation -> {
+          throw new IOException("MDE unreachable");
+        });
+
+    // Act & Assert
+    assertNotRefused(() -> client.cancelBusySession("stuck-1"));
+  }
+
+  @Test
+  @DisplayName("Never takes a session a person opened for one OpenAEV requested")
+  void given_sessionWithoutOpenAevComment_should_notBeOpenAev() {
+    // Arrange
+    MdeMachineAction action = new MdeMachineAction();
+    action.setRequestorComment("OpenAEV test");
+
+    // Act & Assert
+    assertThat(MdeExecutorClient.isOpenAevAction(action)).isFalse();
+    assertThat(MdeExecutorClient.isOpenAevAction(new MdeMachineAction())).isFalse();
   }
 
   @Test

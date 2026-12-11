@@ -14,4 +14,6 @@ public class MdeMachineAction {
   private String type;
   private String status;
   private String creationDateTimeUtc;
+  // The comment of the request: OpenAEV sends its own exact comment with each session.
+  private String requestorComment;
 }

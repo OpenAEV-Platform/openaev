@@ -31,6 +31,7 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
 
   private static final Duration DEFAULT_BATCH_INTERVAL = Duration.ofSeconds(5);
   private static final Duration RETRY_DELAY = Duration.ofSeconds(30);
+  static final Duration BUSY_WARNING = Duration.ofMinutes(2);
   private static final int DEFAULT_BATCH_SIZE = 100;
   private static final Set<Endpoint.PLATFORM_TYPE> SUPPORTED_PLATFORMS =
       Set.of(
@@ -142,6 +143,31 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
   // Called for an inject action not finished at the deadline; nothing to do by default.
   protected void cancel(String actionId) {}
 
+  /**
+   * An EDR action that keeps a device busy. {@code openAev} is true when OpenAEV requested it: only
+   * such an action may be cancelled, never a session a person opened.
+   */
+  public record BusyAction(String id, String edrStatus, String since, boolean openAev) {}
+
+  /**
+   * The action that keeps the device of this action busy, when the EDR can tell it: often one
+   * OpenAEV no longer follows (left by an earlier run or a restart). Empty by default.
+   */
+  protected Optional<BusyAction> busyAction(A action) {
+    return Optional.empty();
+  }
+
+  /** Cancels an action found by {@link #busyAction}; nothing to do by default. */
+  protected void cancelBusyAction(String actionId) {}
+
+  /**
+   * How long a send refused as busy is tried again before OpenAEV cancels what keeps the device
+   * busy, then gives up. Empty by default: tried again until the inject execution threshold.
+   */
+  protected Optional<Duration> busyLimit() {
+    return Optional.empty();
+  }
+
   protected abstract String deviceId(A action);
 
   // -- PACE: batch size, time between batches and between tries --
@@ -167,6 +193,11 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
 
   Duration retryDelay() {
     return RETRY_DELAY;
+  }
+
+  // After this long busy, the inject says why its agent waits.
+  Duration busyWarning() {
+    return BUSY_WARNING;
   }
 
   // -- LIFECYCLE --
