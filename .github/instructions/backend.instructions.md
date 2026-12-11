@@ -19,7 +19,8 @@ description: "Backend Java/Spring conventions: entities, services, controllers, 
   later step needs comes with that step. No commented-out block, no unreachable branch.
 - **Search before writing**: reuse the existing method, helper, constant, enum or composer before adding one;
   when two places need the same code, extract one shared version.
-- **No repetition**: a copied block, a key or a check written by hand twice is blocking in review.
+- **No repetition**: in production code, the same logic written twice that would change for the same reason is
+  blocking in review. Tests and look-alike code that changes for different reasons are fine.
 - **Injector contract JSON in one place**: reading a contract's content, fields or target types, and the
   contract copy stored in a step, goes through one shared class with constants for the keys; never parse
   it in a service (#10377).

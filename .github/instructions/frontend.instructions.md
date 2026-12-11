@@ -8,7 +8,7 @@ description: "Frontend React/TypeScript conventions: components, Filigran Design
 ## Scope of a Pull Request
 
 - **Search before writing**: reuse the existing component, hook, helper or constant before adding one; when two
-  places need the same code, extract one shared version. A copied block is blocking in review.
+  places need the same code, extract one shared version. The same logic written twice that would change for the same reason is blocking in review.
 
 ## File Structure
 
