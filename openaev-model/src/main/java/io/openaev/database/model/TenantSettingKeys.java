@@ -23,7 +23,10 @@ public enum TenantSettingKeys {
   ASSET_STALE_AFTER_DAYS("asset_stale_after_days", "0", false),
   // Asset discovery: tag the assets a run creates (autonomous promotion, inject output) with
   // "discovered". false (the default) keeps the behaviour as before.
-  ASSET_DISCOVERY_TAG("asset_discovery_tag", "false", false);
+  ASSET_DISCOVERY_TAG("asset_discovery_tag", "false", false),
+  // Security Coverage: scenarios created from an automated OpenCTI Security Coverage wait for a
+  // Launch instead of starting on their own. false (the default) keeps the behaviour as before.
+  SECURITY_COVERAGE_REQUIRE_SOC_APPROVAL("security_coverage_require_soc_approval", "false", false);
 
   private final String key;
   private final String defaultValue;
