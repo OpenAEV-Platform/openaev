@@ -8,7 +8,7 @@
 | #8470 | Tenant setting, and imported scenarios created as Awaiting approval |
 | #8471 | Awaiting approval chip, and approval by Launch |
 | #10107 | Later: how approvers are notified |
-| #10108 | Later: Overdue after 3 days, status filter, approval audit |
+| #10108 | Later: Overdue after 3 days, status filter |
 
 ## What and why
 
@@ -25,10 +25,11 @@ Edition license and the right to edit the tenant settings, and every change is a
 | Per-tenant rule in **Settings › Customization › Security Coverage**, OFF by default | Notification of approvers (#10107) |
 | Imported scenario created Awaiting approval when the rule is ON, schedule kept but inactive | Overdue state and status filter (#10108) |
 | Scheduler and jobs ignore a waiting scenario | Reject |
-| OpenCTI updates refresh the content, never the waiting state | Approval audit (#10108) |
+| OpenCTI updates refresh the content, never the waiting state | Approvers group chosen on the settings page |
 | Awaiting approval chip in the scenario header and list | Check that an inject can run before Launch |
 | Launch is the approval and the only way out | Statuses sent to OpenCTI |
-| Audit of every change of the rule | Approvers group chosen on the settings page |
+| Audit of the approval and of the launch of a waiting scenario | |
+| Audit of every change of the rule | |
 | | Renaming Not planned to On Demand |
 | | Bulk Launch |
 
@@ -64,7 +65,11 @@ stateDiagram-v2
    used.
 6. In new code, do not derive the scenario status from `scenario_recurrence` alone: awaiting approval takes
    precedence over Scheduled and Not planned.
-7. MVP 1 items are out of scope until their own issue is taken.
+7. The Launch of a waiting scenario is audited twice: the usual launch event (who launched which scenario,
+   logged by the `@AccessControl` aspect) and an approval event (who approved it, `scenario_awaiting_approval`
+   true to false). A launch that approves nothing (the scenario was not waiting, or the launch is refused)
+   records no approval event.
+8. MVP 1 items are out of scope until their own issue is taken.
 
 ## Code map
 
@@ -79,7 +84,9 @@ Items marked *new* do not exist yet: the chunk named next to them adds them.
 | Column and entity field | `scenarios.scenario_awaiting_approval`, `Scenario.awaitingApproval` (*new*, chunk 3) |
 | Scheduler filter | `ScenarioSpecification.notAwaitingApproval` (*new*, chunk 3), used by `ScenarioService.recurringScenarios` |
 | Creation hook | `SecurityCoverageService.createAndInitializeScenario` |
-| Release | `ScenarioLaunchService.launch` |
+| Release | `ScenarioLaunchService.launch`, which calls `ScenarioService.releaseFromApproval` (*new*, chunk 4) |
+| Launch audit | `AccessControlAuditLogAspect` (`LAUNCH` logged as `STATUS_CHANGE`), unchanged |
+| Approval audit | `AuditLogger.logEvent` from `ScenarioService.releaseFromApproval` (*new*, chunk 4) |
 | Settings page | `openaev-front/src/admin/components/settings/security_coverage/SecurityCoverage.tsx` (*new*, chunk 2) |
 | Settings menu | `openaev-front/src/admin/components/settings/CustomizationMenu.tsx` |
 | Status chip | `openaev-front/src/admin/components/scenarios/scenario/ScenarioStatus.tsx` |
