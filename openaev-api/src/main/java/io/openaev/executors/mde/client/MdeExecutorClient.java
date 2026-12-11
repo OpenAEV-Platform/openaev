@@ -63,7 +63,7 @@ public class MdeExecutorClient implements Closeable {
   private static final String STALE_PENDING_COMMENT = "OpenAEV: cancel stale pending Live Response";
   private static final String THRESHOLD_COMMENT = "OpenAEV: inject execution threshold reached";
   private static final String BUSY_COMMENT = "OpenAEV: session held the device past the busy limit";
-  private static final String OPENAEV_COMMENT_PREFIX = "OpenAEV";
+  private static final String PAYLOAD_COMMENT = "OpenAEV payload execution";
   private static final List<String> ACTIVE_STATUSES = List.of("Pending", "InProgress");
   private static final String ADVANCED_QUERIES_URI = "/advancedqueries/run";
   private static final String ACTIVE_REQUEST_ALREADY_EXISTS = "ActiveRequestAlreadyExists";
@@ -207,7 +207,7 @@ public class MdeExecutorClient implements Closeable {
 
       Map<String, Object> body = new HashMap<>();
       body.put("Commands", List.of(command));
-      body.put("Comment", "OpenAEV payload execution");
+      body.put("Comment", PAYLOAD_COMMENT);
 
       log.debug(
           "Dispatching MDE Live Response RunScript: deviceId={}, scriptName='{}'",
@@ -252,14 +252,8 @@ public class MdeExecutorClient implements Closeable {
    */
   private void cancelStalePendingLiveResponse(@NotBlank final String deviceId) {
     try {
-      String filter =
-          URLEncoder.encode(
-              "machineId eq '" + deviceId + "' and type eq 'LiveResponse' and status eq 'Pending'",
-              StandardCharsets.UTF_8);
-      String json = get(MACHINE_ACTIONS_URI + "?$filter=" + filter + "&$top=50", EDR_SEND_TIMEOUT);
-      MdeMachineActionListResponse response =
-          objectMapper.readValue(json, new TypeReference<>() {});
-      if (response.getValue() == null || response.getValue().isEmpty()) {
+      List<MdeMachineAction> pending = liveResponses(deviceId, "Pending");
+      if (pending.isEmpty()) {
         return;
       }
       Integer thresholdMinutes = config.getStalePendingThresholdMinutes();
@@ -269,7 +263,7 @@ public class MdeExecutorClient implements Closeable {
                   : MdeExecutorConfig.DEFAULT_STALE_PENDING_THRESHOLD_MINUTES)
               * 60L;
       Instant staleBefore = Instant.now().minusSeconds(thresholdSeconds);
-      for (MdeMachineAction action : response.getValue()) {
+      for (MdeMachineAction action : pending) {
         if (isStalePendingAction(action, staleBefore)) {
           cancelMachineAction(action.getId(), STALE_PENDING_COMMENT);
         }
@@ -321,10 +315,12 @@ public class MdeExecutorClient implements Closeable {
     }
   }
 
-  /** Whether OpenAEV requested this action: only those may be cancelled by OpenAEV. */
+  /**
+   * Whether OpenAEV requested this session: its comment is the exact one OpenAEV sends. Only those
+   * may be cancelled by OpenAEV; a person's "OpenAEV test" session is not one of them.
+   */
   public static boolean isOpenAevAction(MdeMachineAction action) {
-    return action.getRequestorComment() != null
-        && action.getRequestorComment().startsWith(OPENAEV_COMMENT_PREFIX);
+    return PAYLOAD_COMMENT.equals(action.getRequestorComment());
   }
 
   /** Cancels a session OpenAEV requested that held the device past the busy limit. */

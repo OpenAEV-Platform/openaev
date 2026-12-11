@@ -147,7 +147,7 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
    * An EDR action that keeps a device busy. {@code openAev} is true when OpenAEV requested it: only
    * such an action may be cancelled, never a session a person opened.
    */
-  protected record BusyAction(String id, String edrStatus, String since, boolean openAev) {}
+  public record BusyAction(String id, String edrStatus, String since, boolean openAev) {}
 
   /**
    * The action that keeps the device of this action busy, when the EDR can tell it: often one

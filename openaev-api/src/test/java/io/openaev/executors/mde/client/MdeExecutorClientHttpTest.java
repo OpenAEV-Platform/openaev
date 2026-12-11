@@ -199,7 +199,7 @@ class MdeExecutorClientHttpTest {
   void given_sessionWithoutOpenAevComment_should_notBeOpenAev() {
     // Arrange
     MdeMachineAction action = new MdeMachineAction();
-    action.setRequestorComment("Investigation by the SOC");
+    action.setRequestorComment("OpenAEV test");
 
     // Act & Assert
     assertThat(MdeExecutorClient.isOpenAevAction(action)).isFalse();
