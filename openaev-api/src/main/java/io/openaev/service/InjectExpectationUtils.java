@@ -19,7 +19,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiFunction;
-import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -207,61 +206,37 @@ public class InjectExpectationUtils {
   public static List<BaseInjectExpectation> recomputeGroupScoresFromVisibleChildren(
       @NotNull final List<? extends BaseInjectExpectation> groupExpectations,
       @NotNull final List<? extends BaseInjectExpectation> childExpectations) {
-    return recomputeEachGroup(
-        groupExpectations,
+    Map<GroupChildKey, List<TechnicalInjectExpectation>> childrenByGroup =
         childExpectations.stream()
             .filter(TechnicalInjectExpectation.class::isInstance)
             .map(TechnicalInjectExpectation.class::cast)
             .filter(ExpectationUtils::isAssetExpectation)
-            .filter(child -> child.getAssetGroup() != null),
-        GroupChildKey::buildFromChild,
-        GroupChildKey::buildFromGroup,
-        InjectExpectationUtils::recomputeGroupScoreFromVisibleChildren);
-  }
-
-  /** Buckets {@code children} by group key once, then recomputes each group from its bucket. */
-  private static <G, C, R> List<R> recomputeEachGroup(
-      final List<? extends G> groups,
-      final Stream<C> children,
-      final Function<C, GroupChildKey> childKey,
-      final Function<G, GroupChildKey> groupKey,
-      final BiFunction<G, List<C>, R> recomputeGroup) {
-    Map<GroupChildKey, List<C>> childrenByGroup = children.collect(Collectors.groupingBy(childKey));
-    return groups.stream()
+            .filter(child -> child.getAssetGroup() != null)
+            .collect(Collectors.groupingBy(GroupChildKey::of));
+    return groupExpectations.stream()
         .map(
             group ->
-                recomputeGroup.apply(
-                    group, childrenByGroup.getOrDefault(groupKey.apply(group), List.of())))
+                recomputeGroupScoreFromVisibleChildren(
+                    group, childrenByGroup.getOrDefault(GroupChildKey.of(group), List.of())))
         .toList();
   }
 
   private record GroupChildKey(
       String injectId, String assetGroupId, BaseInjectExpectation.EXPECTATION_TYPE type) {
-    static GroupChildKey buildFromChild(TechnicalInjectExpectation child) {
-      return new GroupChildKey(
-          child.getInject().getId(), child.getAssetGroup().getId(), child.getType());
-    }
-
-    static GroupChildKey buildFromGroup(BaseInjectExpectation group) {
+    static GroupChildKey of(BaseInjectExpectation expectation) {
       String assetGroupId =
-          group instanceof TechnicalInjectExpectation tech && tech.getAssetGroup() != null
+          expectation instanceof TechnicalInjectExpectation tech && tech.getAssetGroup() != null
               ? tech.getAssetGroup().getId()
               : null;
-      return new GroupChildKey(group.getInject().getId(), assetGroupId, group.getType());
+      return new GroupChildKey(
+          expectation.getInject().getId(), assetGroupId, expectation.getType());
     }
 
-    static GroupChildKey buildFromRawChild(RawInjectExpectationIndexing child) {
+    static GroupChildKey ofRaw(RawInjectExpectationIndexing expectation) {
       return new GroupChildKey(
-          child.getInject_id(),
-          child.getAsset_group_id(),
-          BaseInjectExpectation.EXPECTATION_TYPE.valueOf(child.getInject_expectation_type()));
-    }
-
-    static GroupChildKey buildFromRawGroup(RawInjectExpectationIndexing group) {
-      return new GroupChildKey(
-          group.getInject_id(),
-          group.getAsset_group_id(),
-          BaseInjectExpectation.EXPECTATION_TYPE.valueOf(group.getInject_expectation_type()));
+          expectation.getInject_id(),
+          expectation.getAsset_group_id(),
+          BaseInjectExpectation.EXPECTATION_TYPE.valueOf(expectation.getInject_expectation_type()));
     }
   }
 
@@ -297,15 +272,17 @@ public class InjectExpectationUtils {
   public static List<RawInjectExpectationIndexing> recomputeRawGroupScoresFromVisibleChildren(
       @NotNull final List<? extends RawInjectExpectationIndexing> groupExpectations,
       @NotNull final List<? extends RawInjectExpectationIndexing> childExpectations) {
-    return recomputeEachGroup(
-        groupExpectations,
+    Map<GroupChildKey, List<RawInjectExpectationIndexing>> childrenByGroup =
         childExpectations.stream()
-            .map(child -> (RawInjectExpectationIndexing) child)
             .filter(child -> child.getAsset_id() != null && child.getAgent_id() == null)
-            .filter(child -> child.getAsset_group_id() != null),
-        GroupChildKey::buildFromRawChild,
-        GroupChildKey::buildFromRawGroup,
-        InjectExpectationUtils::recomputeRawGroupScoreFromVisibleChildren);
+            .filter(child -> child.getAsset_group_id() != null)
+            .collect(Collectors.groupingBy(GroupChildKey::ofRaw));
+    return groupExpectations.stream()
+        .map(
+            group ->
+                recomputeRawGroupScoreFromVisibleChildren(
+                    group, childrenByGroup.getOrDefault(GroupChildKey.ofRaw(group), List.of())))
+        .toList();
   }
 
   private static RawInjectExpectationIndexing withOverriddenScore(

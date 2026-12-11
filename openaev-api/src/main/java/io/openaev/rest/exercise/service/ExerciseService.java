@@ -1358,18 +1358,19 @@ public class ExerciseService {
             .collect(
                 Collectors.toMap(
                     Function.identity(),
-                    exerciseId -> {
-                      List<RawInjectExpectationIndexing> expectations =
-                          expectationsByExerciseId.getOrDefault(exerciseId, emptyList());
-                      // The inject ids only feed the fallback used when there is no expectation
-                      Set<String> injectIds =
-                          expectations.isEmpty()
-                              ? exerciseRepository.findInjectsByExercise(exerciseId)
-                              : Set.of();
-                      return injectExpectationMapper.extractExpectationResultByTypesFromRaw(
-                          injectIds, expectations);
-                    }));
+                    exerciseId ->
+                        globalResults(
+                            exerciseId,
+                            expectationsByExerciseId.getOrDefault(exerciseId, emptyList()))));
     return new ExercisesGlobalScoresOutput(globalScoresByExerciseIds);
+  }
+
+  private List<ExpectationResultsByType> globalResults(
+      String exerciseId, List<RawInjectExpectationIndexing> expectations) {
+    // The inject ids only feed the fallback used when there is no expectation
+    Set<String> injectIds =
+        expectations.isEmpty() ? exerciseRepository.findInjectsByExercise(exerciseId) : Set.of();
+    return injectExpectationMapper.extractExpectationResultByTypesFromRaw(injectIds, expectations);
   }
 
   // -- TEAMS --
