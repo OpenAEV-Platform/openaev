@@ -799,7 +799,7 @@ class MarkingDefinitionServiceTest {
       RowImportResult result =
           importAs(
               USER_ID,
-              row(1, "TLP", "TLP:CUSTOM3", "#ffffff", "3"),
+              row(1, "TLP", "TLP:CUSTOM0", "#ffffff", "0"),
               row(2, "TLP", "TLP:CUSTOM4", "#ffffff", "4"));
 
       // Assert
@@ -840,7 +840,7 @@ class MarkingDefinitionServiceTest {
       RowImportResult result =
           importAs(
               USER_ID,
-              row(1, "TLP", "TLP:CUSTOM4", "#ffffff", "4"),
+              row(1, "TLP", "TLP:CUSTOM0", "#ffffff", "0"),
               row(2, "TLP", "TLP:CUSTOM5", "#ffffff", "5"));
 
       // Assert

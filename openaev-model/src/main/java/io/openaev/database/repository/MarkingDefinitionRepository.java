@@ -54,4 +54,19 @@ public interface MarkingDefinitionRepository
       @Param("definition") String definition,
       @Param("tenantId") String tenantId,
       @Param("ignoredId") String ignoredId);
+
+  @Query(
+      """
+      SELECT (count(md) > 0)
+      FROM MarkingDefinition md
+      WHERE lower(md.type) = lower(:type)
+        AND md.order = :order
+        AND md.tenant.id = :tenantId
+        AND (:ignoredId IS NULL OR md.id <> :ignoredId)
+      """)
+  boolean existsByTypeAndOrderAndTenantIdExcludingId(
+      @Param("type") String type,
+      @Param("order") int order,
+      @Param("tenantId") String tenantId,
+      @Param("ignoredId") String ignoredId);
 }
