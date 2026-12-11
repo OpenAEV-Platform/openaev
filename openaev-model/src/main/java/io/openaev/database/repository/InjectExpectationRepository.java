@@ -2,6 +2,7 @@ package io.openaev.database.repository;
 
 import io.openaev.database.model.BaseInjectExpectation;
 import io.openaev.database.model.ChallengeInjectExpectation;
+import io.openaev.database.model.InjectExpectationResult;
 import io.openaev.database.model.TechnicalInjectExpectation;
 import io.openaev.database.raw.RawInjectExpectationIndexing;
 import jakarta.validation.constraints.NotBlank;
@@ -539,15 +540,16 @@ public interface InjectExpectationRepository
   // the expiration manager's writes and "Expired" closures. Null outside VULNERABILITY
   // expectations.
   String DIRECT_VULNERABLE_SCORE =
-      """
-      CASE WHEN i.inject_expectation_type = 'VULNERABILITY' AND i.inject_expectation_expected_score IS NOT NULL
-        THEN (SELECT MIN(r.inject_expectation_result_score) FROM inject_expectation_results r
-              WHERE r.inject_expectation_result_inject_expectation_id = i.inject_expectation_id
-                AND r.inject_expectation_result_source_id IS DISTINCT FROM '96e476e0-b9c4-4660-869c-98585adf754d'
-                AND r.inject_expectation_result_result IS DISTINCT FROM 'Expired'
-                AND r.inject_expectation_result_score < i.inject_expectation_expected_score)
-        ELSE NULL END
-      """;
+      "CASE WHEN i.inject_expectation_type = 'VULNERABILITY' "
+          + "AND i.inject_expectation_expected_score IS NOT NULL "
+          + "THEN (SELECT MIN(r.inject_expectation_result_score) FROM inject_expectation_results r "
+          + "WHERE r.inject_expectation_result_inject_expectation_id = i.inject_expectation_id "
+          + "AND r.inject_expectation_result_source_id IS DISTINCT FROM '"
+          + InjectExpectationResult.EXPIRATION_MANAGER_SOURCE_ID
+          + "' "
+          + "AND r.inject_expectation_result_result IS DISTINCT FROM 'Expired' "
+          + "AND r.inject_expectation_result_score < i.inject_expectation_expected_score) "
+          + "ELSE NULL END";
 
   @Query(
       value =
