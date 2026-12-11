@@ -11,6 +11,7 @@ import io.openaev.database.model.CustomDashboard;
 import io.openaev.database.model.Setting;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.TenantSettingKeys;
+import io.openaev.database.model.User;
 import io.openaev.database.model.Widget;
 import io.openaev.database.raw.RawCustomDashboard;
 import io.openaev.database.repository.CustomDashboardRepository;
@@ -472,6 +473,7 @@ public class CustomDashboardService {
 
   public EsCountInterval dashboardCountOnResourceId(
       TxCtx ctx,
+      User caller,
       @NotBlank final String resourceId,
       @NotBlank final String widgetId,
       final Map<String, String> parameters) {
@@ -479,11 +481,12 @@ public class CustomDashboardService {
     if (!isWidgetInResourceDashboard(ctx, resourceId, widgetId)) {
       throw new AccessDeniedException("Access denied");
     }
-    return this.dashboardService.count(ctx, widgetId, parameters);
+    return this.dashboardService.count(ctx, caller, widgetId, parameters);
   }
 
   public EsAvgs dashboardAverageOnResourceId(
       TxCtx ctx,
+      User caller,
       @NotBlank final String resourceId,
       @NotBlank final String widgetId,
       final Map<String, String> parameters) {
@@ -491,11 +494,12 @@ public class CustomDashboardService {
     if (!isWidgetInResourceDashboard(ctx, resourceId, widgetId)) {
       throw new AccessDeniedException("Access denied");
     }
-    return this.dashboardService.average(ctx, widgetId, parameters);
+    return this.dashboardService.average(ctx, caller, widgetId, parameters);
   }
 
   public List<EsSeries> dashboardSeriesOnResourceId(
       TxCtx ctx,
+      User caller,
       @NotBlank final String resourceId,
       @NotBlank final String widgetId,
       final Map<String, String> parameters) {
@@ -503,11 +507,12 @@ public class CustomDashboardService {
     if (!isWidgetInResourceDashboard(ctx, resourceId, widgetId)) {
       throw new AccessDeniedException("Access denied");
     }
-    return this.dashboardService.series(ctx, widgetId, parameters);
+    return this.dashboardService.series(ctx, caller, widgetId, parameters);
   }
 
   public EsEntities dashboardEntitiesOnResourceId(
       TxCtx ctx,
+      User caller,
       @NotBlank final String resourceId,
       @NotBlank final String widgetId,
       @Nullable final EntitiesPaginationInput input) {
@@ -517,6 +522,7 @@ public class CustomDashboardService {
     }
     return this.dashboardService.entities(
         ctx,
+        caller,
         widgetId,
         input == null ? new HashMap<>() : input.getParameters(),
         input == null ? null : input.getPagination());
@@ -524,6 +530,7 @@ public class CustomDashboardService {
 
   public WidgetToEntitiesOutput widgetToEntitiesRuntimeOnResourceId(
       TxCtx ctx,
+      User caller,
       @NotBlank final String resourceId,
       @NotBlank final String widgetId,
       @NotBlank WidgetToEntitiesInput input) {
@@ -531,11 +538,12 @@ public class CustomDashboardService {
     if (!isWidgetInResourceDashboard(ctx, resourceId, widgetId)) {
       throw new AccessDeniedException("Access denied");
     }
-    return this.dashboardService.widgetToEntitiesRuntime(ctx, widgetId, input);
+    return this.dashboardService.widgetToEntitiesRuntime(ctx, caller, widgetId, input);
   }
 
   public List<EsAttackPath> dashboardAttackPathsOnResourceId(
       TxCtx ctx,
+      User caller,
       @NotBlank final String resourceId,
       @NotBlank final String widgetId,
       final Map<String, String> parameters)
@@ -544,7 +552,7 @@ public class CustomDashboardService {
     if (!isWidgetInResourceDashboard(ctx, resourceId, widgetId)) {
       throw new AccessDeniedException("Access denied");
     }
-    return this.dashboardService.attackPaths(ctx, widgetId, parameters);
+    return this.dashboardService.attackPaths(ctx, caller, widgetId, parameters);
   }
 
   private CustomDashboard withWidgetsInitialized(@NotNull CustomDashboard customDashboard) {

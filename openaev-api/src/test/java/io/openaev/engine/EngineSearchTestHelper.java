@@ -25,6 +25,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import org.mockito.stubbing.Answer;
 
 /**
  * Builds the global search query of each engine family without an engine, and reads its clauses:
@@ -34,7 +35,7 @@ final class EngineSearchTestHelper {
 
   static final String SCENARIO_GRANT = "scenario-granted";
   static final String SIMULATION_GRANT = "simulation-granted";
-  static final String OTHER_GRANT = "other-granted";
+  static final String ATOMIC_TESTING_GRANT = "atomic-testing-granted";
 
   /** The request scope of a search in several scopes. */
   static final TxCtx OUTER = TxCtx.forTenants(List.of("t1", "t2"));
@@ -67,6 +68,12 @@ final class EngineSearchTestHelper {
     OS3
   }
 
+  /** The client call that carries the query. */
+  enum Request {
+    SEARCH,
+    COUNT
+  }
+
   private EngineSearchTestHelper() {}
 
   // -- Users --
@@ -76,14 +83,20 @@ final class EngineSearchTestHelper {
     return user(admin, SCENARIO_GRANT, SIMULATION_GRANT);
   }
 
-  /** A user granted the scenario, the simulation, and an atomic testing the search ignores. */
+  /** A user granted the scenario, the simulation, and {@link #ATOMIC_TESTING_GRANT}. */
   static RawUserAuth user(boolean admin, String scenarioId, String simulationId) {
+    return user(admin, scenarioId, simulationId, ATOMIC_TESTING_GRANT);
+  }
+
+  /** A user granted the scenario, the simulation and the atomic testing. */
+  static RawUserAuth user(
+      boolean admin, String scenarioId, String simulationId, String atomicTestingId) {
     return user(
         admin,
         Set.of(
             grant(scenarioId, Grant.GRANT_RESOURCE_TYPE.SCENARIO),
             grant(simulationId, Grant.GRANT_RESOURCE_TYPE.SIMULATION),
-            grant(OTHER_GRANT, Grant.GRANT_RESOURCE_TYPE.ATOMIC_TESTING)));
+            grant(atomicTestingId, Grant.GRANT_RESOURCE_TYPE.ATOMIC_TESTING)));
   }
 
   static RawUserAuth user(boolean admin, Set<RawGrant> grants) {
@@ -121,9 +134,15 @@ final class EngineSearchTestHelper {
 
   // -- Queries --
 
-  /** The query an engine sends for {@code call}, or null when it sends none. */
-  @SuppressWarnings("unchecked")
+  /** The query an engine sends through a search for {@code call}, or null when it sends none. */
   static String sentBy(Engine engine, Consumer<EngineService> call) throws Exception {
+    return sentBy(engine, Request.SEARCH, call);
+  }
+
+  /** The query an engine sends through {@code request} for {@code call}, or null when none. */
+  @SuppressWarnings("unchecked")
+  static String sentBy(Engine engine, Request request, Consumer<EngineService> call)
+      throws Exception {
     AtomicReference<String> sent = new AtomicReference<>();
     EngineService service;
     switch (engine) {
@@ -131,23 +150,25 @@ final class EngineSearchTestHelper {
         var client = mock(es9.co.elastic.clients.elasticsearch.ElasticsearchClient.class);
         var driver = mock(io.openaev.engine.impl.elasticsearch.es9.ElasticDriver.class);
         when(driver.elasticClient()).thenReturn(client);
-        when(client.search(any(Function.class), eq(EsSearch.class)))
-            .thenAnswer(
-                inv -> {
-                  Function<
-                          es9.co.elastic.clients.elasticsearch.core.SearchRequest.Builder,
-                          es9.co.elastic.clients.util.ObjectBuilder<
-                              es9.co.elastic.clients.elasticsearch.core.SearchRequest>>
-                      fn = inv.getArgument(0);
-                  sent.set(
-                      es9.co.elastic.clients.json.JsonpUtils.toJsonString(
-                          fn.apply(
-                                  new es9.co.elastic.clients.elasticsearch.core.SearchRequest
-                                      .Builder())
-                              .build(),
-                          new es9.co.elastic.clients.json.jackson.JacksonJsonpMapper()));
-                  throw new IOException("stop");
-                });
+        Answer<Object> capture =
+            inv -> {
+              Function<Object, es9.co.elastic.clients.util.ObjectBuilder<?>> fn =
+                  inv.getArgument(0);
+              Object builder =
+                  request == Request.SEARCH
+                      ? new es9.co.elastic.clients.elasticsearch.core.SearchRequest.Builder()
+                      : new es9.co.elastic.clients.elasticsearch.core.CountRequest.Builder();
+              sent.set(
+                  es9.co.elastic.clients.json.JsonpUtils.toJsonString(
+                      (es9.co.elastic.clients.json.JsonpSerializable) fn.apply(builder).build(),
+                      new es9.co.elastic.clients.json.jackson.JacksonJsonpMapper()));
+              throw new IOException("stop");
+            };
+        if (request == Request.SEARCH) {
+          when(client.search(any(Function.class), eq(EsSearch.class))).thenAnswer(capture);
+        } else {
+          when(client.count(any(Function.class))).thenAnswer(capture);
+        }
         service =
             new io.openaev.engine.impl.elasticsearch.es9.ElasticService(
                 mock(EngineContext.class), driver, null, config(), mock(CommonSearchService.class));
@@ -156,23 +177,25 @@ final class EngineSearchTestHelper {
         var client = mock(es8.co.elastic.clients.elasticsearch.ElasticsearchClient.class);
         var driver = mock(io.openaev.engine.impl.elasticsearch.es8.ElasticDriver.class);
         when(driver.elasticClient()).thenReturn(client);
-        when(client.search(any(Function.class), eq(EsSearch.class)))
-            .thenAnswer(
-                inv -> {
-                  Function<
-                          es8.co.elastic.clients.elasticsearch.core.SearchRequest.Builder,
-                          es8.co.elastic.clients.util.ObjectBuilder<
-                              es8.co.elastic.clients.elasticsearch.core.SearchRequest>>
-                      fn = inv.getArgument(0);
-                  sent.set(
-                      es8.co.elastic.clients.json.JsonpUtils.toJsonString(
-                          fn.apply(
-                                  new es8.co.elastic.clients.elasticsearch.core.SearchRequest
-                                      .Builder())
-                              .build(),
-                          new es8.co.elastic.clients.json.jackson.JacksonJsonpMapper()));
-                  throw new IOException("stop");
-                });
+        Answer<Object> capture =
+            inv -> {
+              Function<Object, es8.co.elastic.clients.util.ObjectBuilder<?>> fn =
+                  inv.getArgument(0);
+              Object builder =
+                  request == Request.SEARCH
+                      ? new es8.co.elastic.clients.elasticsearch.core.SearchRequest.Builder()
+                      : new es8.co.elastic.clients.elasticsearch.core.CountRequest.Builder();
+              sent.set(
+                  es8.co.elastic.clients.json.JsonpUtils.toJsonString(
+                      (es8.co.elastic.clients.json.JsonpSerializable) fn.apply(builder).build(),
+                      new es8.co.elastic.clients.json.jackson.JacksonJsonpMapper()));
+              throw new IOException("stop");
+            };
+        if (request == Request.SEARCH) {
+          when(client.search(any(Function.class), eq(EsSearch.class))).thenAnswer(capture);
+        } else {
+          when(client.count(any(Function.class))).thenAnswer(capture);
+        }
         service =
             new io.openaev.engine.impl.elasticsearch.es8.ElasticService(
                 mock(EngineContext.class), driver, null, config(), mock(CommonSearchService.class));
@@ -181,22 +204,31 @@ final class EngineSearchTestHelper {
         var client = mock(os3.org.opensearch.client.opensearch.OpenSearchClient.class);
         var driver = mock(io.openaev.engine.impl.opensearch.os3.OpenSearchDriver.class);
         when(driver.opensearchClient()).thenReturn(client);
-        when(client.search(any(Function.class), eq(EsSearch.class)))
-            .thenAnswer(
-                inv -> {
-                  Function<
-                          os3.org.opensearch.client.opensearch.core.SearchRequest.Builder,
-                          os3.org.opensearch.client.util.ObjectBuilder<
-                              os3.org.opensearch.client.opensearch.core.SearchRequest>>
-                      fn = inv.getArgument(0);
-                  sent.set(
-                      fn.apply(
-                              new os3.org.opensearch.client.opensearch.core.SearchRequest.Builder())
-                          .build()
-                          .query()
-                          .toJsonString());
-                  throw new IOException("stop");
-                });
+        Answer<Object> capture =
+            inv -> {
+              Function<Object, os3.org.opensearch.client.util.ObjectBuilder<?>> fn =
+                  inv.getArgument(0);
+              Object built =
+                  fn.apply(
+                          request == Request.SEARCH
+                              ? new os3.org.opensearch.client.opensearch.core.SearchRequest
+                                  .Builder()
+                              : new os3.org.opensearch.client.opensearch.core.CountRequest
+                                  .Builder())
+                      .build();
+              sent.set(
+                  (built instanceof os3.org.opensearch.client.opensearch.core.SearchRequest search
+                          ? search.query()
+                          : ((os3.org.opensearch.client.opensearch.core.CountRequest) built)
+                              .query())
+                      .toJsonString());
+              throw new IOException("stop");
+            };
+        if (request == Request.SEARCH) {
+          when(client.search(any(Function.class), eq(EsSearch.class))).thenAnswer(capture);
+        } else {
+          when(client.count(any(Function.class))).thenAnswer(capture);
+        }
         service =
             new io.openaev.engine.impl.opensearch.os3.OpenSearchService(
                 mock(EngineContext.class), driver, null, config(), mock(CommonSearchService.class));
@@ -328,9 +360,24 @@ final class EngineSearchTestHelper {
     assertThat(inScenarioOrNone.get("bool").get("minimum_should_match").asText()).isEqualTo("1");
     List<JsonNode> inScenario = clauses(inScenarioOrNone, "should");
     assertThat(inScenario).hasSize(2);
-    assertThat(inScenario.get(0).get("bool").get("must_not").toString())
+    List<JsonNode> atomicTesting = clauses(inScenario.get(0), "filter");
+    assertThat(atomicTesting).hasSize(2);
+    assertThat(atomicTesting.get(0).get("bool").get("must_not").toString())
         .contains("base_scenario_side.keyword");
+    assertAtomicTestingShape(atomicTesting.get(1));
     assertThat(termsValues(inScenario.get(1), "base_scenario_side.keyword"))
         .containsExactly(SCENARIO_GRANT);
+  }
+
+  /** A document of no scenario and no simulation: its inject is the granted atomic testing. */
+  private static void assertAtomicTestingShape(JsonNode granted) {
+    assertThat(granted.get("bool").get("minimum_should_match").asText()).isEqualTo("1");
+    List<JsonNode> should = clauses(granted, "should");
+    assertThat(should).hasSize(2);
+    List<JsonNode> inject = clauses(should.get(0), "filter");
+    assertThat(termsValues(inject.get(0), "base_entity.keyword")).containsExactly("inject");
+    assertThat(termsValues(inject.get(1), "base_id.keyword")).containsExactly(ATOMIC_TESTING_GRANT);
+    assertThat(termsValues(should.get(1), "base_inject_side.keyword"))
+        .containsExactly(ATOMIC_TESTING_GRANT);
   }
 }
