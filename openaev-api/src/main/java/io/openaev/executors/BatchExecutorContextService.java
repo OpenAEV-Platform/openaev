@@ -31,6 +31,7 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
 
   private static final Duration DEFAULT_BATCH_INTERVAL = Duration.ofSeconds(5);
   private static final Duration RETRY_DELAY = Duration.ofSeconds(30);
+  private static final Duration ACTION_BUDGET = Duration.ofMinutes(15);
   private static final int DEFAULT_BATCH_SIZE = 100;
   private static final Set<Endpoint.PLATFORM_TYPE> SUPPORTED_PLATFORMS =
       Set.of(
@@ -139,7 +140,7 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
     return ActionStatus.ENDED;
   }
 
-  // Called for a PENDING action at the deadline; nothing to do by default.
+  // Called for a PENDING action at the deadline, or an action over its budget; nothing by default.
   protected void cancel(String actionId) {}
 
   protected abstract String deviceId(A action);
@@ -167,6 +168,11 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
 
   Duration retryDelay() {
     return RETRY_DELAY;
+  }
+
+  // How long one inject action may hold its device before it is cancelled.
+  Duration actionBudget() {
+    return ACTION_BUDGET;
   }
 
   // -- LIFECYCLE --

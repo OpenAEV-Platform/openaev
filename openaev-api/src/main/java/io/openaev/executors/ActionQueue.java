@@ -43,6 +43,8 @@ class ActionQueue<A> {
   private static final String NOT_STARTED =
       " did not start the action before the inject execution threshold, OpenAEV asked to cancel it";
   private static final String NOT_RUN = " ended the action without running the payload";
+  private static final String OVER_BUDGET =
+      " kept the device busy for too long, OpenAEV asked to cancel the action";
 
   private final BatchExecutorContextService<A> edr;
   private final ErrorTraceWriter errorTraces;
@@ -133,7 +135,9 @@ class ActionQueue<A> {
     }
     try {
       edr.send(action)
-          .ifPresentOrElse(actionId -> waitUntilDone(task, actionId), () -> sendNext(task));
+          .ifPresentOrElse(
+              actionId -> waitUntilDone(task, actionId, Instant.now().plus(edr.actionBudget())),
+              () -> sendNext(task));
     } catch (ExecutorBusyException e) {
       notSent.add(task);
       log.warn(
@@ -151,20 +155,22 @@ class ActionQueue<A> {
     return Optional.empty();
   }
 
-  private void waitUntilDone(Task<A> task, String actionId) {
+  private void waitUntilDone(Task<A> task, String actionId, Instant budgetEnd) {
     schedule(
         () -> {
-          if (isDone(task, actionId)) {
+          if (isDone(task, actionId, budgetEnd)) {
             sendNext(task);
           } else {
-            waitUntilDone(task, actionId);
+            waitUntilDone(task, actionId, budgetEnd);
           }
         },
         edr.retryDelay());
   }
 
   // After the time limit, we stop waiting: the implant report or the inject timeout decides.
-  private boolean isDone(Task<A> task, String actionId) {
+  // An inject action that holds its device past its budget is cancelled, so it cannot block the
+  // rest.
+  private boolean isDone(Task<A> task, String actionId, Instant budgetEnd) {
     String deviceId = edr.deviceId(task.action());
     BatchExecutorContextService.ActionStatus status = null;
     try {
@@ -203,6 +209,12 @@ class ActionQueue<A> {
       } else {
         log.warn("EDR action {} on device {} still running at the deadline", actionId, deviceId);
       }
+      return true;
+    }
+    if (task.injectAgent().isPresent() && !Instant.now().isBefore(budgetEnd)) {
+      log.warn("EDR action {} on device {} over its budget, cancelling it", actionId, deviceId);
+      writeErrorTrace(task, edr.executorName() + OVER_BUDGET);
+      cancel(actionId, deviceId, true);
       return true;
     }
     return false;
