@@ -93,6 +93,13 @@ environment variables (containers). All defaults live in the
 | openaev.ratelimit.default-rps       | OPENAEV_RATELIMIT_DEFAULT-RPS       | 10            | Maximum requests per second for unauthenticated requests, segmented per originating IP address.           |
 | openaev.ratelimit.authenticated-rps | OPENAEV_RATELIMIT_AUTHENTICATED-RPS | 300           | Maximum requests per second for authenticated requests, segmented per user account.                       |
 
+#### Live update streams
+
+| Parameter                         | Environment variable              | Default value | Description                                                                                                                                       |
+|:----------------------------------|:----------------------------------|:--------------|:--------------------------------------------------------------------------------------------------------------------------------------------------|
+| openaev.stream.max-per-principal  | OPENAEV_STREAM_MAX-PER-PRINCIPAL  | 50            | Maximum live update streams one account holds at once on each API node, across tenants (minimum 1). A new stream beyond the limit answers `429`; open streams are not closed. |
+| openaev.stream.buffer-size        | OPENAEV_STREAM_BUFFER-SIZE        | 1000          | About this many events queued for one stream whose client reads slowly (minimum 1). Beyond it the stream is closed and the client reconnects and reloads its data. |
+
 #### Logging
 
 | Parameter                                   | Environment variable                        | Default value      | Description                                   |

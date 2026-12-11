@@ -1,3 +1,5 @@
+import { onStreamRefusal, streamRefusalWait } from './streamRefusalDeadline';
+
 type Listener = (event: MessageEvent) => void;
 
 type ChannelMessage
@@ -28,7 +30,8 @@ type ChannelMessage
 
 // Connection lifecycle types: each tab derives them locally, they are never relayed as stream events.
 // 'connecting' tells the tab a connection attempt started, so its ping watchdog gives it time to open.
-const LOCAL_ONLY_TYPES = new Set(['open', 'error', 'connecting']);
+// 'refused' tells the tab the platform refused the stream of the account, so it loads without one.
+const LOCAL_ONLY_TYPES = new Set(['open', 'error', 'connecting', 'refused']);
 
 const CONNECTING_SIGNAL_MS = 1000;
 
@@ -59,6 +62,8 @@ export interface StreamConnection {
   onerror: ((event: Event) => void) | null;
   addEventListener(type: string, listener: Listener): void;
   close(): void;
+  /** False for a tab that follows the stream of another tab. A plain EventSource has no such method. */
+  isLeader?(): boolean;
 }
 
 /** Leadership of one stream among the tabs of a browser: at most one tab leads at a time. */
@@ -318,6 +323,10 @@ export class SharedEventSource implements StreamConnection {
 
   private waitTimer: ReturnType<typeof setTimeout> | undefined;
 
+  // While the tab waits for the refusal deadline: tells the data loader's watchdog, as PlainStream does,
+  // that a connection attempt is pending.
+  private cooldownTicker: ReturnType<typeof setInterval> | undefined;
+
   private rejoinTimer: ReturnType<typeof setInterval> | undefined;
 
   // Leader: signals the followers while its EventSource connects.
@@ -325,8 +334,16 @@ export class SharedEventSource implements StreamConnection {
 
   private closed = false;
 
+  private readonly scope: string;
+
+  // The tab leads but waits for the refusal deadline of the account before it opens the stream.
+  private deferTimer: ReturnType<typeof setTimeout> | undefined;
+
+  private readonly stopListeningToRefusals: () => void;
+
   constructor(url: string, scope: string) {
     this.url = url;
+    this.scope = scope;
     const name = `openaev-stream:${scope}:${url}`;
     this.channel = new BroadcastChannel(name);
     this.channel.onmessage = (event: MessageEvent<ChannelMessage>) => this.onChannelMessage(event.data);
@@ -336,7 +353,11 @@ export class SharedEventSource implements StreamConnection {
       kind: 'hello',
       types: [],
     });
-    this.waitTimer = setTimeout(() => this.streamAlone(), FOLLOWER_WAIT_MS);
+    this.waitForLeader();
+    // A refusal shared by any tab of the account (or one that runs) tells this tab to load what it
+    // can without a stream: it will not open one before the deadline.
+    this.stopListeningToRefusals = onStreamRefusal(scope, () => this.onRefusal());
+    if (streamRefusalWait(scope) > 0) queueMicrotask(() => this.dispatchRefused());
     this.election.start(lost => this.lead(lost)).catch(() => {
       // AbortError when this tab closes its stream while still queued. Any other failure (document
       // no longer active) is reported like a broken connection, so the data loader retries.
@@ -359,11 +380,18 @@ export class SharedEventSource implements StreamConnection {
     }
   }
 
+  isLeader(): boolean {
+    return this.source !== undefined || this.ownSource !== undefined;
+  }
+
   close(): void {
     if (this.closed) return;
     this.closed = true;
     this.stopWaiting();
     this.stopConnectingSignal();
+    clearTimeout(this.deferTimer);
+    this.deferTimer = undefined;
+    this.stopListeningToRefusals();
     this.dropOwnSource();
     this.election.cancel();
     this.source?.close();
@@ -383,7 +411,35 @@ export class SharedEventSource implements StreamConnection {
     });
   }
 
+  private dispatchRefused(): void {
+    if (!this.closed) this.dispatchLocal('refused');
+  }
+
+  // A later deadline moves the wait of a tab waiting for a leader: the leader gets FOLLOWER_WAIT_MS
+  // from the new deadline.
+  private onRefusal(): void {
+    if (this.waitTimer !== undefined) this.waitForLeader();
+    this.dispatchRefused();
+  }
+
+  // Milliseconds this account waits after a refusal, shared by every tab.
+  private refusalWait(): number {
+    return streamRefusalWait(this.scope);
+  }
+
   private connect(): boolean {
+    const wait = this.refusalWait();
+    if (wait > 0) {
+      // Leading, but no stream before the deadline every tab of the account shares.
+      this.stopWaiting();
+      clearTimeout(this.deferTimer);
+      this.deferTimer = setTimeout(() => {
+        this.deferTimer = undefined;
+        if (!this.closed && this.releaseLeadership !== undefined) this.connect();
+      }, wait);
+      this.signalCooldown();
+      return true;
+    }
     // Leading now: the stream this tab may have opened on its own makes way for the shared one.
     this.stopWaiting();
     this.dropOwnSource();
@@ -426,6 +482,7 @@ export class SharedEventSource implements StreamConnection {
 
   // Lease taken over by another tab: stop streaming and follow the new leader.
   private stepDown(): void {
+    this.stopWaiting();
     this.stopConnectingSignal();
     this.source?.close();
     this.source = undefined;
@@ -457,9 +514,29 @@ export class SharedEventSource implements StreamConnection {
     this.connectingTimer = undefined;
   }
 
+  private signalCooldown(): void {
+    clearInterval(this.cooldownTicker);
+    this.cooldownTicker = setInterval(() => this.dispatchLocal('connecting'), CONNECTING_SIGNAL_MS);
+  }
+
+  /**
+   * Waits for a leader to confirm its stream before this tab opens its own. The leader opens at the
+   * refusal deadline of the account, or now when there is none, and gets FOLLOWER_WAIT_MS from that
+   * moment to announce it. Until the deadline the tab tells the data loader's watchdog that a
+   * connection attempt is pending.
+   */
+  private waitForLeader(): void {
+    this.stopWaiting();
+    const wait = this.refusalWait();
+    this.waitTimer = setTimeout(() => this.streamAlone(), wait + FOLLOWER_WAIT_MS);
+    if (wait > 0) this.signalCooldown();
+  }
+
   private stopWaiting(): void {
     clearTimeout(this.waitTimer);
     this.waitTimer = undefined;
+    clearInterval(this.cooldownTicker);
+    this.cooldownTicker = undefined;
   }
 
   /**
@@ -468,8 +545,12 @@ export class SharedEventSource implements StreamConnection {
    * following as soon as a leader announces its stream.
    */
   private streamAlone(): void {
-    this.waitTimer = undefined;
+    this.stopWaiting();
     if (this.closed || this.source !== undefined || this.live || this.ownSource !== undefined) return;
+    if (this.refusalWait() > 0) {
+      this.waitForLeader();
+      return;
+    }
     let source: EventSource;
     try {
       source = new EventSource(this.url, { withCredentials: true });
@@ -582,10 +663,7 @@ export class SharedEventSource implements StreamConnection {
       case 'connecting':
         if (leading || this.ownSource !== undefined) break;
         // The leader is alive and its stream is coming: keep waiting for it, and keep the watchdog quiet.
-        if (!this.live) {
-          this.stopWaiting();
-          this.waitTimer = setTimeout(() => this.streamAlone(), FOLLOWER_WAIT_MS);
-        }
+        if (!this.live) this.waitForLeader();
         this.dispatchLocal('connecting');
         break;
       case 'error':
@@ -638,13 +716,99 @@ export class SharedEventSource implements StreamConnection {
 }
 
 /**
+ * A per-tab EventSource for a browser that cannot share one. It reads the same refusal deadline as the
+ * shared stream: it opens none before it, and it tells the data loader ('refused') that the platform
+ * refuses the stream, so the screens load without one.
+ */
+class PlainStream implements StreamConnection {
+  onerror: ((event: Event) => void) | null = null;
+
+  private readonly listeners = new Map<string, Set<Listener>>();
+
+  private source: EventSource | undefined;
+
+  private timer: ReturnType<typeof setTimeout> | undefined;
+
+  // Tells the data loader's watchdog that a connection attempt is pending while the tab waits.
+  private ticker: ReturnType<typeof setInterval> | undefined;
+
+  private closed = false;
+
+  private readonly stopListeningToRefusals: () => void;
+
+  constructor(private readonly url: string, private readonly scope: string) {
+    this.stopListeningToRefusals = onStreamRefusal(scope, () => this.dispatchRefused());
+    const wait = streamRefusalWait(scope);
+    if (wait > 0) {
+      queueMicrotask(() => this.dispatchRefused());
+      this.openAfter(wait);
+      this.ticker = setInterval(() => this.dispatch('connecting'), CONNECTING_SIGNAL_MS);
+    } else {
+      this.open();
+    }
+  }
+
+  addEventListener(type: string, listener: Listener): void {
+    const set = this.listeners.get(type) ?? new Set<Listener>();
+    set.add(listener);
+    this.listeners.set(type, set);
+    if (!LOCAL_ONLY_TYPES.has(type) || type === 'open' || type === 'error') this.source?.addEventListener(type, listener);
+  }
+
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    clearTimeout(this.timer);
+    clearInterval(this.ticker);
+    this.stopListeningToRefusals();
+    this.source?.close();
+    this.source = undefined;
+  }
+
+  // Another tab can move the deadline while this one waits: it is read again when the wait ends.
+  private openAfter(wait: number): void {
+    this.timer = setTimeout(() => {
+      const left = streamRefusalWait(this.scope);
+      if (left > 0) {
+        this.openAfter(left);
+      } else {
+        this.open();
+      }
+    }, wait);
+  }
+
+  private open(): void {
+    clearInterval(this.ticker);
+    if (this.closed) return;
+    const source = new EventSource(this.url, { withCredentials: true });
+    this.source = source;
+    source.onerror = event => this.onerror?.(event);
+    this.listeners.forEach((set, type) => {
+      if (!LOCAL_ONLY_TYPES.has(type) || type === 'open' || type === 'error') set.forEach(listener => source.addEventListener(type, listener));
+    });
+  }
+
+  private dispatch(type: string): void {
+    if (this.closed) return;
+    this.listeners.get(type)?.forEach(listener => listener(new MessageEvent(type)));
+  }
+
+  private dispatchRefused(): void {
+    this.dispatch('refused');
+  }
+}
+
+/**
  * Opens the platform stream, shared across the tabs of a browser where it supports it
  * (BroadcastChannel, and Web Locks or localStorage), or as a plain per-tab EventSource otherwise.
  * `scope` identifies the user: tabs of different users never share a stream.
  */
 export const openSharedStream = (url: string, scope: string): StreamConnection => {
   if (typeof BroadcastChannel === 'undefined' || (!hasWebLocks() && !isLocalStorageUsable())) {
-    return new EventSource(url, { withCredentials: true });
+    // No deadline: a native EventSource, as before. During a cooldown, one that waits for it.
+    return streamRefusalWait(scope) > 0
+      ? new PlainStream(url, scope)
+      : new EventSource(url, { withCredentials: true });
   }
   return new SharedEventSource(url, scope);
 };

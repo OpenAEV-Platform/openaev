@@ -779,7 +779,9 @@ class EventConsumerTenantAttributionTest extends IntegrationTest {
               attackPathAccessControl,
               mock(StreamClearanceService.class),
               markings,
-              mapper);
+              mapper,
+              mock(StreamPermits.class),
+              StreamService.DEFAULT_BUFFER_SIZE);
       Disposable consumerOfA = subscribe(stream, tenantA, receivedInA);
       Disposable consumerOfB = subscribe(stream, tenantB, receivedInB);
       Disposable consumerOfDefault = subscribe(stream, DEFAULT_TENANT_UUID, receivedInDefault);

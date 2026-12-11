@@ -4791,6 +4791,7 @@
   "Token key": "Ключ токена",
   "Token must not be null or empty.": "Токен не должен быть нулевым или пустым.",
   "Tone": "Тоновый",
+  "Too many live update connections are open for this account. Live updates will resume automatically.": "Для этой учетной записи открыто слишком много подключений для оперативных обновлений. Оперативные обновления возобновятся автоматически.",
   "Tool definitions": "Определения инструментов",
   "Tool results": "Результаты инструментов",
   "Tools": "Инструменты",

@@ -19,6 +19,7 @@ import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.*;
 import io.openaev.service.attackpath.AttackPathAccessControl;
 import io.openaev.service.attackpath.ingestion.AttackPathVersionEvent;
+import io.openaev.service.exception.TooManyStreamsException;
 import io.openaev.service.stream.StreamClearanceService;
 import io.openaev.service.stream.StreamVisibility;
 import io.openaev.service.stream.StreamVisibilityService;
@@ -35,17 +36,21 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.hibernate.Hibernate;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.event.EventListener;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionalEventListener;
+import reactor.core.publisher.BufferOverflowStrategy;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.FluxSink;
+import reactor.core.publisher.Sinks;
 
 @Service
 @Slf4j
@@ -55,6 +60,7 @@ public class StreamService {
   public static final String EVENT_TYPE_PING = "ping";
   public static final String EVENT_TYPE_BULK_OPERATION = "bulk-operation";
   public static final String EVENT_TYPE_ATTACK_PATH_VERSION = "attack-path-version";
+  public static final int DEFAULT_BUFFER_SIZE = 1000;
   public static final String X_ACCEL_BUFFERING = "X-Accel-Buffering";
 
   /**
@@ -101,6 +107,13 @@ public class StreamService {
 
   // Built on the first user event: the stream's own mapper is untouched, REST keeps its output.
   private volatile ObjectMapper userStreamMapper;
+
+  private final StreamPermits streamPermits;
+
+  // About this many events queued for one stream before it is closed (the reactive operators in
+  // front of the queue hold a few hundred more): the front reloads from scratch beyond as many
+  // pending events, so a client that far behind reconnects anyway.
+  private final int bufferSize;
 
   private Instant lastUpdate = Instant.now();
 
@@ -267,19 +280,28 @@ public class StreamService {
     return user;
   }
 
+  /** Refuses to start with a buffer size below 1, which no stream can open with. */
   public StreamService(
       PermissionService permissionService,
       UserService userService,
       AttackPathAccessControl attackPathAccessControl,
       StreamClearanceService streamClearanceService,
       StreamVisibilityService streamVisibilityService,
-      ObjectMapper mapper) {
+      ObjectMapper mapper,
+      StreamPermits streamPermits,
+      @Value("${openaev.stream.buffer-size:" + DEFAULT_BUFFER_SIZE + "}") int bufferSize) {
+    if (bufferSize < 1) {
+      throw new IllegalStateException(
+          "openaev.stream.buffer-size must be at least 1, got " + bufferSize);
+    }
     this.permissionService = permissionService;
     this.userService = userService;
     this.attackPathAccessControl = attackPathAccessControl;
     this.streamClearanceService = streamClearanceService;
     this.streamVisibilityService = streamVisibilityService;
     this.mapper = mapper;
+    this.streamPermits = streamPermits;
+    this.bufferSize = bufferSize;
   }
 
   private void sendStreamEvent(FluxSink<Object> flux, BaseEvent event) {
@@ -732,10 +754,46 @@ public class StreamService {
    * @param tenantId the tenant whose events the consumer receives, and in which its rights are read
    */
   public Flux<Object> makeDataFlux(String sessionId, String tenantId) {
+    // The state of an overflow belongs to one subscription.
+    return Flux.defer(
+        () -> {
+          Sinks.One<Boolean> closeNow = Sinks.one();
+          // A subscriber that requests nothing receives no queued event, so the end is signalled
+          // here at once, not after the queue drains.
+          return boundedDataFlux(sessionId, tenantId, closeNow).takeUntilOther(closeNow.asMono());
+        });
+  }
+
+  // The queue of a subscriber that requests nothing is bounded. Beyond the bound the data ends
+  // normally and signals closeNow: the source is cancelled and frees its registry entry, and the
+  // client reconnects and reloads, as it does when the per-session cap closes a stream. Below the
+  // bound every event is delivered. The caller ends its own response on closeNow.
+  private Flux<Object> boundedDataFlux(
+      String sessionId, String tenantId, Sinks.One<Boolean> closeNow) {
+    OpenAEVPrincipal principal = currentUser();
+    AtomicBoolean overflowed = new AtomicBoolean();
+    return createDataFlux(sessionId, tenantId, principal)
+        .onBackpressureBuffer(
+            bufferSize,
+            dropped -> {
+              overflowed.set(true);
+              closeNow.tryEmitValue(Boolean.TRUE);
+              log.warn(
+                  "Stream closed: more than {} events queued for user {} on tenant {}",
+                  bufferSize,
+                  principal.getId(),
+                  tenantId);
+            },
+            BufferOverflowStrategy.ERROR)
+        .onErrorResume(error -> overflowed.get(), error -> Flux.empty());
+  }
+
+  private Flux<Object> createDataFlux(
+      String sessionId, String tenantId, OpenAEVPrincipal principal) {
     Objects.requireNonNull(tenantId, "tenantId must not be null");
     return Flux.create(
         fluxSinkConsumer -> {
-          StreamConsumer consumer = new StreamConsumer(currentUser(), tenantId, fluxSinkConsumer);
+          StreamConsumer consumer = new StreamConsumer(principal, tenantId, fluxSinkConsumer);
           // One key per stream, not per session: the tabs of a browser share one session cookie,
           // and a stream keyed by session alone would replace the one another tab still reads.
           String key = sessionId + "/" + streamSequence.incrementAndGet();
@@ -797,11 +855,60 @@ public class StreamService {
    * response and the client reconnects, instead of a stream kept alive by pings alone.
    */
   public Flux<Object> makeStream(String sessionId, String tenantId) {
-    return makeDataFlux(sessionId, tenantId)
-        .publish(
-            data ->
-                Flux.merge(
-                    data, makePingFlux().takeUntilOther(data.then().thenReturn(Boolean.TRUE))));
+    return Flux.defer(
+        () -> {
+          Sinks.One<Boolean> closeNow = Sinks.one();
+          // The operators in front of the response can hold a completion while the client requests
+          // nothing, so the bound ends the final flux itself: the cancel reaches the source and
+          // whatever the response registered is released at once.
+          return boundedDataFlux(sessionId, tenantId, closeNow)
+              .publish(
+                  data ->
+                      Flux.merge(
+                          data,
+                          makePingFlux().takeUntilOther(data.then().thenReturn(Boolean.TRUE))))
+              .takeUntilOther(closeNow.asMono());
+        });
+  }
+
+  /**
+   * The stream of a route: the events of the route's tenant, plus the ping (see {@link
+   * #makeStream}). The route without a tenant streams the default tenant, whatever {@code
+   * X-Tenant-Ids} names. A caller who is not a member of that tenant (a caller of no tenant, or a
+   * member of other tenants only) gets the ping the front waits for, and no event of any tenant.
+   *
+   * <p>The caller's permit is taken here, before the flux is handed to the framework, which commits
+   * the response at that point. Every open stream counts, the ping-only ones included, and the
+   * permit is given back when the stream ends or when building it fails.
+   *
+   * @param principalId the caller
+   * @param sessionId the key the caller's streams are counted under, see {@link #makeDataFlux}
+   * @param routeTenantId the tenant of the route, {@code null} on the route without a tenant
+   * @throws TooManyStreamsException when the caller holds the most streams it may open
+   */
+  public Flux<Object> makeStreamOfRoute(
+      String principalId, String sessionId, String routeTenantId) {
+    StreamPermits.Permit permit = streamPermits.acquire(principalId);
+    try {
+      return permit.releasedWhenDone(makeStreamOfTenant(principalId, sessionId, routeTenantId));
+    } catch (RuntimeException e) {
+      permit.release();
+      throw e;
+    }
+  }
+
+  private Flux<Object> makeStreamOfTenant(
+      String principalId, String sessionId, String routeTenantId) {
+    String tenantId = routeTenantId != null ? routeTenantId : Tenant.DEFAULT_TENANT_UUID;
+    if (!permissionService.isMemberOfTenant(principalId, tenantId)) {
+      return makePingFlux();
+    }
+    return makeStream(sessionId, tenantId);
+  }
+
+  /** The streams the event fan-out reaches; a stream that ended is not among them. */
+  int countRegisteredStreams() {
+    return consumers.size();
   }
 
   /**

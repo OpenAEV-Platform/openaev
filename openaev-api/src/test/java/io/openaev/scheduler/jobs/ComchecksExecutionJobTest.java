@@ -23,6 +23,7 @@ import io.openaev.integration.ManagerFactory;
 import io.openaev.integration.impl.injectors.email.EmailInjectorIntegrationFactory;
 import io.openaev.scheduler.TenantScopedJobRunner;
 import io.openaev.service.PermissionService;
+import io.openaev.service.StreamPermits;
 import io.openaev.service.StreamService;
 import io.openaev.service.UserService;
 import io.openaev.service.attackpath.AttackPathAccessControl;
@@ -277,7 +278,9 @@ class ComchecksExecutionJobTest extends IntegrationTest {
             attackPathAccessControl,
             mock(StreamClearanceService.class),
             markings,
-            mapper);
+            mapper,
+            mock(StreamPermits.class),
+            StreamService.DEFAULT_BUFFER_SIZE);
     List<String> receivedInTenant = new CopyOnWriteArrayList<>();
     List<String> receivedInDefault = new CopyOnWriteArrayList<>();
     Disposable consumerOfTenant =

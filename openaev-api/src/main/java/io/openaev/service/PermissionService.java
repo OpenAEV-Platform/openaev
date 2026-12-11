@@ -267,6 +267,15 @@ public class PermissionService {
   }
 
   /**
+   * Whether the user is a member of the tenant; a deleted tenant counts for none. Read through the
+   * membership cache, which opens no Hibernate session: safe on a request that lasts, such as a
+   * stream.
+   */
+  public boolean isMemberOfTenant(@NotNull final String userId, @NotNull final String tenantId) {
+    return tenantMembershipCacheManager.findTenantIdsByUserId(userId).contains(tenantId);
+  }
+
+  /**
    * The user, as a response describes it in the default tenant, for an endpoint whose transaction
    * has no tenant scope: a view built by {@link CallerRightsInTenant#describeIn}. Its groups are
    * only read again when the default tenant is one of the user's memberships and the user is not an
