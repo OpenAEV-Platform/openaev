@@ -2,6 +2,7 @@ package io.openaev.executors.mde.service;
 
 import static io.openaev.executors.ExecutorHelper.UNIX_CLEAN_PAYLOADS_COMMAND;
 import static io.openaev.executors.ExecutorHelper.WINDOWS_CLEAN_PAYLOADS_COMMAND;
+import static io.openaev.executors.mde.config.MdeExecutorConfig.DEFAULT_BUSY_LIMIT_MINUTES;
 import static io.openaev.integration.impl.executors.mde.MdeExecutorIntegration.MDE_EXECUTOR_NAME;
 
 import io.openaev.config.OpenAEVConfig;
@@ -83,6 +84,31 @@ public class MdeExecutorContextService extends BatchExecutorContextService<MdeAc
   @Override
   protected void cancel(String actionId) {
     client.cancelAtThreshold(actionId);
+  }
+
+  @Override
+  protected Optional<BusyAction> busyAction(MdeAction action) {
+    return client
+        .activeLiveResponse(deviceId(action))
+        .map(
+            session ->
+                new BusyAction(
+                    session.getId(),
+                    session.getStatus(),
+                    session.getCreationDateTimeUtc(),
+                    MdeExecutorClient.isOpenAevAction(session)));
+  }
+
+  @Override
+  protected void cancelBusyAction(String actionId) {
+    client.cancelBusySession(actionId);
+  }
+
+  @Override
+  protected Optional<Duration> busyLimit() {
+    Integer configured = config.getBusyLimitMinutes();
+    int minutes = configured != null && configured > 0 ? configured : DEFAULT_BUSY_LIMIT_MINUTES;
+    return Optional.of(Duration.ofMinutes(minutes));
   }
 
   @Override

@@ -17,6 +17,7 @@ import static org.mockito.Mockito.when;
 import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.executors.exception.ExecutorBusyException;
 import io.openaev.executors.mde.config.MdeExecutorConfig;
+import io.openaev.executors.mde.model.MdeMachineAction;
 import java.io.IOException;
 import java.util.List;
 import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
@@ -166,6 +167,43 @@ class MdeExecutorClientHttpTest {
 
     // Act & Assert
     assertNotRefused(() -> client.cancelAtThreshold("action-1"));
+  }
+
+  @Test
+  @DisplayName("Finds the oldest session that keeps the device busy, and who requested it")
+  void given_activeSessions_should_returnTheOldest() throws Exception {
+    // Arrange
+    givenReplies(
+        httpClient,
+        AUTHENTICATED,
+        reply(
+            200,
+            "{\"value\":[{\"id\":\"pending-1\",\"status\":\"Pending\","
+                + "\"creationDateTimeUtc\":\"2026-12-11T09:00:00Z\"}]}"),
+        reply(
+            200,
+            "{\"value\":[{\"id\":\"stuck-1\",\"status\":\"InProgress\","
+                + "\"creationDateTimeUtc\":\"2026-12-11T08:00:00Z\","
+                + "\"requestorComment\":\"OpenAEV payload execution\"}]}"));
+
+    // Act
+    MdeMachineAction active = client.activeLiveResponse("device-1").orElseThrow();
+
+    // Assert
+    assertThat(active.getId()).isEqualTo("stuck-1");
+    assertThat(MdeExecutorClient.isOpenAevAction(active)).isTrue();
+  }
+
+  @Test
+  @DisplayName("Never takes a session a person opened for one OpenAEV requested")
+  void given_sessionWithoutOpenAevComment_should_notBeOpenAev() {
+    // Arrange
+    MdeMachineAction action = new MdeMachineAction();
+    action.setRequestorComment("Investigation by the SOC");
+
+    // Act & Assert
+    assertThat(MdeExecutorClient.isOpenAevAction(action)).isFalse();
+    assertThat(MdeExecutorClient.isOpenAevAction(new MdeMachineAction())).isFalse();
   }
 
   @Test

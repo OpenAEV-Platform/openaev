@@ -38,9 +38,11 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
@@ -60,6 +62,9 @@ public class MdeExecutorClient implements Closeable {
   private static final String MACHINE_ACTIONS_URI = "/machineactions";
   private static final String STALE_PENDING_COMMENT = "OpenAEV: cancel stale pending Live Response";
   private static final String THRESHOLD_COMMENT = "OpenAEV: inject execution threshold reached";
+  private static final String BUSY_COMMENT = "OpenAEV: session held the device past the busy limit";
+  private static final String OPENAEV_COMMENT_PREFIX = "OpenAEV";
+  private static final List<String> ACTIVE_STATUSES = List.of("Pending", "InProgress");
   private static final String ADVANCED_QUERIES_URI = "/advancedqueries/run";
   private static final String ACTIVE_REQUEST_ALREADY_EXISTS = "ActiveRequestAlreadyExists";
   private static final Pattern ERROR_CODE_FORMAT = Pattern.compile("[A-Za-z0-9_.-]{1,64}");
@@ -273,6 +278,61 @@ public class MdeExecutorClient implements Closeable {
       // Best-effort cleanup: never let a failure here block the actual dispatch below.
       log.warn(
           "Could not clear stale pending Live Response on device {}: {}", deviceId, e.getMessage());
+    }
+  }
+
+  /**
+   * The Live Response session that keeps the device busy (Pending or InProgress), the oldest first.
+   *
+   * @return empty when MDE lists none
+   */
+  public Optional<MdeMachineAction> activeLiveResponse(@NotBlank String deviceId) {
+    List<MdeMachineAction> active = new ArrayList<>();
+    for (String status : ACTIVE_STATUSES) {
+      active.addAll(liveResponses(deviceId, status));
+    }
+    return active.stream()
+        .filter(action -> action.getId() != null)
+        .min(
+            Comparator.comparing(
+                MdeMachineAction::getCreationDateTimeUtc,
+                Comparator.nullsLast(Comparator.naturalOrder())));
+  }
+
+  private List<MdeMachineAction> liveResponses(String deviceId, String status) {
+    try {
+      String filter =
+          URLEncoder.encode(
+              "machineId eq '"
+                  + deviceId
+                  + "' and type eq 'LiveResponse' and status eq '"
+                  + status
+                  + "'",
+              StandardCharsets.UTF_8);
+      String json = get(MACHINE_ACTIONS_URI + "?$filter=" + filter + "&$top=50", EDR_SEND_TIMEOUT);
+      if (json == null || json.isBlank()) {
+        return List.of();
+      }
+      MdeMachineActionListResponse response =
+          objectMapper.readValue(json, new TypeReference<>() {});
+      return response.getValue() == null ? List.of() : response.getValue();
+    } catch (IOException e) {
+      throw new ExecutorException(e, e.getMessage(), MDE_EXECUTOR_NAME);
+    }
+  }
+
+  /** Whether OpenAEV requested this action: only those may be cancelled by OpenAEV. */
+  public static boolean isOpenAevAction(MdeMachineAction action) {
+    return action.getRequestorComment() != null
+        && action.getRequestorComment().startsWith(OPENAEV_COMMENT_PREFIX);
+  }
+
+  /** Cancels a session OpenAEV requested that held the device past the busy limit. */
+  public void cancelBusySession(@NotBlank String actionId) {
+    try {
+      cancelMachineAction(actionId, BUSY_COMMENT);
+    } catch (IOException e) {
+      throw new ExecutorException(e, e.getMessage(), MDE_EXECUTOR_NAME);
     }
   }
 
