@@ -12,10 +12,12 @@ import io.openaev.service.PreviewFeatureService;
 import io.openaev.utils.InjectExpectationResultUtils.ExpectationResultsByType;
 import io.openaev.utils.mapper.InjectExpectationMapper;
 import jakarta.validation.constraints.NotNull;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
@@ -38,6 +40,7 @@ public class ResultUtils {
   private final InjectExpectationRepository injectExpectationRepository;
   private final InjectExpectationMapper injectExpectationMapper;
   private final PreviewFeatureService previewFeatureService;
+  private final InjectUtils injectUtils;
 
   /**
    * Computes global expectation results across all specified injects.
@@ -55,30 +58,51 @@ public class ResultUtils {
     List<BaseInjectExpectation> expectations =
         injectExpectationRepository.forComputeGlobalByInjectIds(injectIds);
     return injectExpectationMapper.extractExpectationResultByTypes(
-        injectIds, recomputeGroupScoresIfMarkingEnabled(injectIds, expectations));
+        injectIds, recomputeGroupScoresIfMarkingEnabled(expectations));
   }
 
   private List<BaseInjectExpectation> recomputeGroupScoresIfMarkingEnabled(
-      Set<String> injectIds, List<BaseInjectExpectation> expectations) {
+      List<BaseInjectExpectation> expectations) {
     if (!previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)
         || expectations.stream().noneMatch(InjectExpectationUtils::isAssetGroupExpectation)) {
       return expectations;
     }
     List<BaseInjectExpectation> groupChildren =
-        injectExpectationRepository.findAllAssetGroupChildrenByInjectIds(injectIds);
+        injectExpectationRepository.findAllAssetGroupChildrenByInjectIds(
+            injectIdsOf(expectations, expectation -> expectation.getInject().getId()));
     return InjectExpectationUtils.recomputeGroupScoresFromChildren(expectations, groupChildren);
   }
 
   /** Raw-projection counterpart of {@link #recomputeGroupScoresIfMarkingEnabled}. */
   public List<RawInjectExpectationIndexing> recomputeRawGroupScoresIfMarkingEnabled(
-      Set<String> injectIds, List<RawInjectExpectationIndexing> expectations) {
+      List<RawInjectExpectationIndexing> expectations) {
     if (!previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)
         || expectations.stream().noneMatch(InjectExpectationUtils::isRawAssetGroupExpectation)) {
       return expectations;
     }
     List<RawInjectExpectationIndexing> groupChildren =
-        injectExpectationRepository.findAllRawAssetGroupChildrenByInjectIds(injectIds);
+        injectExpectationRepository.findAllRawAssetGroupChildrenByInjectIds(
+            injectIdsOf(expectations, RawInjectExpectationIndexing::getInject_id));
     return InjectExpectationUtils.recomputeRawGroupScoresFromChildren(expectations, groupChildren);
+  }
+
+  private static <T> Set<String> injectIdsOf(List<T> expectations, Function<T, String> injectId) {
+    return expectations.stream().map(injectId).collect(Collectors.toSet());
+  }
+
+  /**
+   * Gates {@link InjectExpectationUtils#recomputeGroupScoresFromChildren} behind {@link
+   * PreviewFeature#MARKING}, for a caller that already holds the candidate children (no extra
+   * repository round trip).
+   */
+  public List<BaseInjectExpectation> recomputeGroupScoresFromChildrenIfMarkingEnabled(
+      List<BaseInjectExpectation> expectationsForScoring,
+      List<? extends BaseInjectExpectation> candidateChildren) {
+    if (!previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)) {
+      return expectationsForScoring;
+    }
+    return InjectExpectationUtils.recomputeGroupScoresFromChildren(
+        expectationsForScoring, candidateChildren);
   }
 
   /**
@@ -133,6 +157,12 @@ public class ResultUtils {
   public List<InjectExpectationResultsByAttackPattern> computeInjectExpectationResults(
       @NotNull final List<Inject> injects) {
 
+    Map<String, List<BaseInjectExpectation>> scoringExpectationsByInjectId =
+        injects.stream()
+            .collect(
+                Collectors.toMap(
+                    Inject::getId, this::scoringExpectationsFor, (first, second) -> first));
+
     Map<AttackPattern, List<Inject>> groupedByAttackPattern =
         injects.stream()
             .flatMap(
@@ -153,7 +183,18 @@ public class ResultUtils {
         .map(
             entry ->
                 injectExpectationMapper.toInjectExpectationResultsByAttackPattern(
-                    entry.getKey(), entry.getValue()))
+                    entry.getKey(), entry.getValue(), scoringExpectationsByInjectId))
         .toList();
+  }
+
+  /**
+   * Primary (top-level) expectations of {@code inject}, falling back to all of them when none match
+   * (e.g. only agent-level expectations exist), marking-recomputed if their group rows need it.
+   */
+  private List<BaseInjectExpectation> scoringExpectationsFor(Inject inject) {
+    List<BaseInjectExpectation> primary = injectUtils.getPrimaryExpectations(inject);
+    List<BaseInjectExpectation> expectations =
+        primary.isEmpty() ? new ArrayList<>(inject.getExpectations()) : primary;
+    return recomputeGroupScoresFromChildrenIfMarkingEnabled(expectations, inject.getExpectations());
   }
 }

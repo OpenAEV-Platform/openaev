@@ -1287,11 +1287,7 @@ public class ExerciseService {
             .stream()
             .filter(Objects::nonNull)
             .toList();
-    Set<String> injectIds =
-        expectations.stream()
-            .map(RawInjectExpectationIndexing::getInject_id)
-            .collect(Collectors.toSet());
-    return resultUtils.recomputeRawGroupScoresIfMarkingEnabled(injectIds, expectations).stream()
+    return resultUtils.recomputeRawGroupScoresIfMarkingEnabled(expectations).stream()
         .collect(Collectors.groupingBy(RawInjectExpectationIndexing::getExercise_id));
   }
 

@@ -614,7 +614,7 @@ public class InjectSearchService {
             .filter(Objects::nonNull)
             .toList();
 
-    return resultUtils.recomputeRawGroupScoresIfMarkingEnabled(injectIds, expectations).stream()
+    return resultUtils.recomputeRawGroupScoresIfMarkingEnabled(expectations).stream()
         .collect(Collectors.groupingBy(RawInjectExpectationIndexing::getInject_id));
   }
 

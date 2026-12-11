@@ -14,6 +14,7 @@ import io.openaev.rest.inject.service.ExecutionProcessingContext;
 import io.openaev.rest.inject.service.InjectService;
 import io.openaev.service.*;
 import io.openaev.service.expectation.ExpectationBehaviorResolver;
+import io.openaev.utils.ResultUtils;
 import io.openaev.utils.injector_contract.InjectorContractContentUtils;
 import java.util.List;
 import java.util.Optional;
@@ -41,6 +42,7 @@ class SignatureOutputProcessorTest {
       new InjectExpectationLockService(injectExpectationRepository);
 
   private final PreviewFeatureService previewFeatureService = mock(PreviewFeatureService.class);
+  private final ResultUtils resultUtils = mock(ResultUtils.class);
 
   private final InjectExpectationService injectExpectationService =
       new InjectExpectationService(
@@ -53,7 +55,8 @@ class SignatureOutputProcessorTest {
           injectorContractContentUtils,
           Optional.empty(),
           expectationBehaviorResolver,
-          previewFeatureService);
+          previewFeatureService,
+          resultUtils);
   private final SignatureOutputProcessor processor =
       new SignatureOutputProcessor(injectExpectationService);
   private final ObjectMapper objectMapper = new ObjectMapper();

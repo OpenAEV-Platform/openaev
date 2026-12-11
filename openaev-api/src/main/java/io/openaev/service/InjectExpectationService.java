@@ -37,6 +37,7 @@ import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.expectation.ExpectationBehavior;
 import io.openaev.service.expectation.ExpectationBehaviorResolver;
 import io.openaev.service.expectation.ExpectationVerdict;
+import io.openaev.utils.ResultUtils;
 import io.openaev.utils.TargetType;
 import io.openaev.utils.injector_contract.InjectorContractContentUtils;
 import jakarta.annotation.Nullable;
@@ -85,6 +86,7 @@ public class InjectExpectationService {
 
   private final ExpectationBehaviorResolver expectationBehaviorResolver;
   private final PreviewFeatureService previewFeatureService;
+  private final ResultUtils resultUtils;
 
   // -- BEHAVIOR-BASED EXPECTATION CREATION/UPDATE --
 
@@ -948,8 +950,8 @@ public class InjectExpectationService {
         injectExpectationRepository.findAllChildExpectationsByInjectAndAssetGroup(
             injectId, assetGroupId);
     List<BaseInjectExpectation> parentExpectations =
-        InjectExpectationUtils.recomputeGroupScoresFromChildrenIfMarkingEnabled(
-            previewFeatureService, assetGroupExpectations, childExpectations);
+        resultUtils.recomputeGroupScoresFromChildrenIfMarkingEnabled(
+            assetGroupExpectations, childExpectations);
     if (childExpectations.isEmpty()) {
       return parentExpectations;
     }

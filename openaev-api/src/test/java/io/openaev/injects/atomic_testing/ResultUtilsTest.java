@@ -42,12 +42,13 @@ class ResultUtilsTest extends IntegrationTest {
 
   @BeforeEach
   void before() {
-    injectExpectationMapper =
-        new InjectExpectationMapper(
-            injectRepository, objectMapper, injectUtils, previewFeatureService);
+    injectExpectationMapper = new InjectExpectationMapper(injectRepository, objectMapper);
     resultUtils =
         new ResultUtils(
-            injectExpectationRepository, injectExpectationMapper, previewFeatureService);
+            injectExpectationRepository,
+            injectExpectationMapper,
+            previewFeatureService,
+            injectUtils);
   }
 
   @Test

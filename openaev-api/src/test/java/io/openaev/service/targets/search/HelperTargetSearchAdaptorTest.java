@@ -12,8 +12,6 @@ import io.openaev.database.model.InjectTarget;
 import io.openaev.database.repository.ExecutionTraceRepository;
 import io.openaev.database.repository.InjectRepository;
 import io.openaev.service.InjectExpectationService;
-import io.openaev.service.PreviewFeatureService;
-import io.openaev.utils.InjectUtils;
 import io.openaev.utils.fixtures.InjectExpectationFixture;
 import io.openaev.utils.mapper.InjectExpectationMapper;
 import java.util.List;
@@ -30,8 +28,6 @@ class HelperTargetSearchAdaptorTest {
   @Mock private InjectExpectationService injectExpectationService;
   @Mock private ExecutionTraceRepository executionTraceRepository;
   @Mock private InjectRepository injectRepository;
-  @Mock private InjectUtils injectUtils;
-  @Mock private PreviewFeatureService previewFeatureService;
 
   @Test
   @DisplayName("given a logged target should report a logging status apart from detection")
@@ -40,8 +36,7 @@ class HelperTargetSearchAdaptorTest {
     HelperTargetSearchAdaptor adaptor =
         new HelperTargetSearchAdaptor(
             injectExpectationService,
-            new InjectExpectationMapper(
-                injectRepository, new ObjectMapper(), injectUtils, previewFeatureService),
+            new InjectExpectationMapper(injectRepository, new ObjectMapper()),
             executionTraceRepository);
     Inject inject = new Inject();
     inject.setId("inject-id");
