@@ -98,6 +98,11 @@ public class UserService {
   private record EmailChangeRequest(String confirmationCode, String newEmail) {}
 
   private static final long tenMinutes = 1000L * 60L * 10L;
+  private static final long TOKEN_VALIDITY_MINUTES = Math.ceilDivExact(tenMinutes, 60000);
+
+  /** Front route of the password setup form, which reads the code from the query string. */
+  private static final String PASSWORD_SETUP_URI = "/reset?code=";
+
   private final Map<String, String> resetTokenMap = new PassiveExpiringMap<>(tenMinutes);
   private final Map<String, EmailChangeRequest> emailChangeConfirmationTokenMap =
       new PassiveExpiringMap<>(tenMinutes);
@@ -126,6 +131,7 @@ public class UserService {
   private final ApplicationEventPublisher eventPublisher;
   private final ObjectProvider<AuditLogger> auditLoggerProvider;
   private final OpenAEVConfig openAEVConfig;
+  private final PlatformEmailLayout platformEmailLayout;
 
   /** Cache for admin users to improve lookup performance. */
   private Cache adminCache;
@@ -244,7 +250,7 @@ public class UserService {
       tenantMembershipCacheManager.evictForUser(createdUser.getId(), tenantIds);
     }
     if (!StringUtils.hasText(password)) {
-      requestPasswordSetup(createdUser.getEmail(), createdUser.getLang());
+      requestAccountActivation(createdUser.getEmail(), createdUser.getLang());
     }
     return createdUser;
   }
@@ -561,9 +567,17 @@ public class UserService {
 
   // -- AUTH --
 
-  /** Publishes a password setup/reset request so the email is sent asynchronously after commit. */
+  /** Publishes a password reset request so the email is sent asynchronously after commit. */
   public void requestPasswordSetup(String login, String lang) {
-    eventPublisher.publishEvent(new UserPasswordSetupRequestedEvent(login, lang));
+    eventPublisher.publishEvent(new UserPasswordSetupRequestedEvent(login, lang, false));
+  }
+
+  /**
+   * Publishes the activation request of an account created without a password, so its owner is
+   * invited to choose one after commit.
+   */
+  public void requestAccountActivation(String email, String lang) {
+    eventPublisher.publishEvent(new UserPasswordSetupRequestedEvent(email, lang, true));
   }
 
   /**
@@ -575,10 +589,10 @@ public class UserService {
   @Async
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
   public void onUserPasswordSetupRequested(UserPasswordSetupRequestedEvent event) {
-    sendPasswordResetEmail(event.email(), event.lang());
+    sendPasswordSetupEmail(event.email(), event.lang(), event.newAccount());
   }
 
-  private void sendPasswordResetEmail(String login, String lang) {
+  private void sendPasswordSetupEmail(String login, String lang, boolean newAccount) {
     Optional<User> optionalUser = userRepository.findByEmailIgnoreCase(login);
     // always compute a random value to reduce gap in time
     // spent between user found and user not found branches
@@ -588,40 +602,97 @@ public class UserService {
     if (optionalUser.isPresent()) {
       User user = optionalUser.get();
       String username = user.getName() != null ? user.getName() : user.getEmail();
+      SetupEmailWording wording = setupEmailWording(newAccount, "fr".equals(lang));
+      String subject = wording.subject();
+      String escapedUsername = escapeForEmailBody(username);
       // Background @Async path (no ambient transaction, no v2 scope): sendEmail resolves the
       // tenant-scoped injectors table for the email notifier, and this reset flow is anonymous/
       // global (login only, no tenant selector), so it always uses the platform default tenant's
-      // email integration, matching MailingService's own 3-arg overload default.
-      if ("fr".equals(lang)) {
-        String subject = "Code de récupération OpenAEV: " + resetToken;
-        String body =
-            "Bonjour "
-                + username
-                + ",</br>"
-                + "Nous avons reçu une demande de réinitialisation de votre mot de passe OpenAEV.</br>"
-                + "Entrez le code de réinitialisation du mot de passe suivant : "
-                + resetToken;
-        tenantTx.execute(
-            TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
-            () -> mailingService.sendEmail(subject, body, List.of(user)));
-      } else {
-        String subject = "OpenAEV account recovery code: " + resetToken;
-        String body =
-            "Hi "
-                + username
-                + ",</br>"
-                + "A request has been made to reset your OpenAEV password.</br>"
-                + "Enter the following password recovery code: "
-                + resetToken;
-        tenantTx.execute(
-            TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
-            () -> mailingService.sendEmail(subject, body, List.of(user)));
-      }
+      // email integration, matching MailingService's own 3-arg overload default, and its theme.
+      tenantTx.execute(
+          TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+          () ->
+              mailingService.sendEmail(
+                  subject, setupEmailBody(escapedUsername, resetToken, wording), List.of(user)));
       // Store in memory reset token
       synchronized (resetTokenMap) {
         resetTokenMap.put(user.getId(), resetToken);
       }
     }
+  }
+
+  private record SetupEmailWording(
+      String subject,
+      String greeting,
+      String intro,
+      String action,
+      String linkHint,
+      String codeOnlyHint,
+      String validity,
+      String closing) {}
+
+  private static SetupEmailWording setupEmailWording(boolean newAccount, boolean french) {
+    if (french) {
+      return new SetupEmailWording(
+          newAccount
+              ? "Bienvenue sur OpenAEV : activez votre compte"
+              : "Réinitialisation de votre mot de passe OpenAEV",
+          "Bonjour %s,",
+          newAccount
+              ? "Un compte OpenAEV vient d'être créé pour vous. Choisissez votre mot de passe pour l'activer."
+              : "Nous avons reçu une demande de réinitialisation de votre mot de passe OpenAEV.",
+          newAccount ? "Activer mon compte" : "Choisir un nouveau mot de passe",
+          "Si le bouton ne fonctionne pas, ouvrez la page « Mot de passe oublié » d'OpenAEV et saisissez ce code :",
+          "Ouvrez la page « Mot de passe oublié » d'OpenAEV et saisissez ce code :",
+          "Ce code est valable %s minutes. Passé ce délai, demandez-en un nouveau depuis la page « Mot de passe oublié ».",
+          newAccount
+              ? "Si vous ne vous attendiez pas à ce message, vous pouvez l'ignorer."
+              : "Si vous n'êtes pas à l'origine de cette demande, ignorez ce message : votre mot de passe reste inchangé.");
+    }
+    return new SetupEmailWording(
+        newAccount ? "Welcome to OpenAEV: activate your account" : "Reset your OpenAEV password",
+        "Hi %s,",
+        newAccount
+            ? "An OpenAEV account has just been created for you. Choose your password to activate it."
+            : "A request has been made to reset your OpenAEV password.",
+        newAccount ? "Activate my account" : "Choose a new password",
+        "If the button does not work, open the OpenAEV \"Forgot password\" page and enter this code:",
+        "Open the OpenAEV \"Forgot password\" page and enter this code:",
+        "This code is valid for %s minutes. After that, request a new one from the \"Forgot password\" page.",
+        newAccount
+            ? "If you were not expecting this message, you can ignore it."
+            : "If you did not ask for this, you can ignore this message: your password stays unchanged.");
+  }
+
+  /**
+   * The code stays in the body even when the link is there: a client that strips links, or a
+   * recipient reading on another device, still has what the login page asks for. It never goes in
+   * the subject, which mail logs, archives and notification previews keep in clear.
+   */
+  private String setupEmailBody(
+      String escapedUsername, String resetToken, SetupEmailWording wording) {
+    String link = passwordSetupLink(resetToken);
+    StringBuilder content = new StringBuilder();
+    content.append(PlatformEmailLayout.paragraph(wording.greeting().formatted(escapedUsername)));
+    content.append(PlatformEmailLayout.paragraph(wording.intro()));
+    if (link == null) {
+      content.append(PlatformEmailLayout.paragraph(wording.codeOnlyHint()));
+    } else {
+      content.append(PlatformEmailLayout.button(link, wording.action()));
+      content.append(PlatformEmailLayout.paragraph(wording.linkHint()));
+    }
+    content.append(PlatformEmailLayout.code(resetToken));
+    content.append(
+        PlatformEmailLayout.paragraph(wording.validity().formatted(TOKEN_VALIDITY_MINUTES)));
+    content.append(PlatformEmailLayout.paragraph(wording.closing()));
+    return platformEmailLayout.render(
+        Tenant.DEFAULT_TENANT_UUID, wording.subject(), content.toString());
+  }
+
+  /** Null when the platform has no base URL configured: the email then carries the code alone. */
+  private String passwordSetupLink(String resetToken) {
+    String baseUrl = openAEVConfig.getBaseUrl();
+    return StringUtils.hasText(baseUrl) ? baseUrl + PASSWORD_SETUP_URI + resetToken : null;
   }
 
   public void requestEmailChange(User user, String newEmail) {
@@ -641,7 +712,6 @@ public class UserService {
 
     String confirmLink =
         openAEVConfig.getBaseUrl() + "/api/me/confirm-email-change/" + confirmationCode;
-    String validityMinutes = String.valueOf(Math.ceilDivExact(tenMinutes, 60000));
 
     // Send the confirmation link to the NEW address, so the change only takes effect once its
     // holder
@@ -653,38 +723,15 @@ public class UserService {
     newAddressRecipient.setId(UUID.randomUUID().toString());
     newAddressRecipient.setEmail(newEmail);
     String confirmSubject = "OpenAEV email change to " + newEmail + " requested";
-    String confirmBody =
-        """
-            Hi,<br/>
-            <br/>
-            This address was submitted as the new email address for an OpenAEV account. The change
-            will only take effect after you confirm it from this address.<br/>
-            <br/>
-            If you did not expect this, you can ignore this message.<br/>
-            <br/>
-            Follow this link to confirm and apply the email address change: <a href="%s">confirm email change</a>.<br/>
-            <br/>
-            The link is valid for %s minutes.
-            """
-            .formatted(confirmLink, validityMinutes);
-
-    // Notify the current address that a change was requested, without the confirmation link, so the
+    // The current address learns a change was requested, without the confirmation link, so the
     // account owner can react if they did not start it.
     String noticeSubject = "OpenAEV email change requested";
-    String noticeBody =
-        """
-            Hi %s,<br/>
-            <br/>
-            A request to change your account's email address on OpenAEV was submitted. The change
-            will only take effect after it is confirmed from the new address.<br/>
-            <br/>
-            If you have not requested this change yourself, please take steps to secure your account.<br/>
-            """
-            .formatted(user.getName());
 
     tenantTx.executeNew(
         TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
         () -> {
+          String confirmBody = emailChangeConfirmationBody(confirmLink);
+          String noticeBody = emailChangeNoticeBody(user);
           // The two deliveries are independent: sendEmail throws on a failed delivery, so a failure
           // of one must not suppress the other. The current-address notice is attempted even when
           // the confirmation delivery fails (the owner is still warned), and a notice-only failure
@@ -705,6 +752,36 @@ public class UserService {
             throw confirmFailure;
           }
         });
+  }
+
+  private String emailChangeConfirmationBody(String confirmLink) {
+    return platformEmailLayout.render(
+        Tenant.DEFAULT_TENANT_UUID,
+        "Confirm your new email address",
+        PlatformEmailLayout.paragraph("Hi,")
+            + PlatformEmailLayout.paragraph(
+                "This address was submitted as the new email address for an OpenAEV account."
+                    + " The change will only take effect after you confirm it from this"
+                    + " address.")
+            + PlatformEmailLayout.button(confirmLink, "Confirm the email change")
+            + PlatformEmailLayout.paragraph(
+                "The link is valid for %s minutes.".formatted(TOKEN_VALIDITY_MINUTES))
+            + PlatformEmailLayout.paragraph(
+                "If you did not expect this, you can ignore this message."));
+  }
+
+  private String emailChangeNoticeBody(User user) {
+    return platformEmailLayout.render(
+        Tenant.DEFAULT_TENANT_UUID,
+        "Email change requested",
+        PlatformEmailLayout.paragraph("Hi %s,".formatted(escapeForEmailBody(user.getName())))
+            + PlatformEmailLayout.paragraph(
+                "A request to change your account's email address on OpenAEV was submitted."
+                    + " The change will only take effect after it is confirmed from the new"
+                    + " address.")
+            + PlatformEmailLayout.paragraph(
+                "If you have not requested this change yourself, please take steps to secure"
+                    + " your account."));
   }
 
   public User confirmEmailChange(String confirmationCode) {
@@ -765,18 +842,22 @@ public class UserService {
       previousAddressRecipient.setId(UUID.randomUUID().toString());
       previousAddressRecipient.setEmail(previousEmail);
       String subject = "OpenAEV account email changed";
-      String body =
-          """
-              Hi,<br/>
-              <br/>
-              Your OpenAEV account's email address was changed to %s.<br/>
-              <br/>
-              If you did not make this change, please take steps to secure your account.<br/>
-              """
-              .formatted(escapeForEmailBody(newEmail));
       tenantTx.executeNew(
           TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
-          () -> mailingService.sendEmail(subject, body, List.of(previousAddressRecipient)));
+          () -> {
+            String body =
+                platformEmailLayout.render(
+                    Tenant.DEFAULT_TENANT_UUID,
+                    "Your email address was changed",
+                    PlatformEmailLayout.paragraph("Hi,")
+                        + PlatformEmailLayout.paragraph(
+                            "Your OpenAEV account's email address was changed to %s."
+                                .formatted(escapeForEmailBody(newEmail)))
+                        + PlatformEmailLayout.paragraph(
+                            "If you did not make this change, please take steps to secure your"
+                                + " account."));
+            mailingService.sendEmail(subject, body, List.of(previousAddressRecipient));
+          });
     } catch (RuntimeException e) {
       log.warn("Email-change completion notice to the previous address could not be delivered", e);
     }
@@ -784,16 +865,20 @@ public class UserService {
 
   public void sendEmailChangeConfirmationEmail(User user) {
     String subject = "OpenAEV email was changed to " + user.getEmail();
-    String body =
-        """
-            Hi %s,<br/>
-            <br/>
-            Your OpenAEV account's email address was successfully changed to this present address.<br/>
-            """
-            .formatted(user.getName());
     tenantTx.executeNew(
         TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
-        () -> mailingService.sendEmail(subject, body, List.of(user)));
+        () -> {
+          String body =
+              platformEmailLayout.render(
+                  Tenant.DEFAULT_TENANT_UUID,
+                  "Your email address was changed",
+                  PlatformEmailLayout.paragraph(
+                          "Hi %s,".formatted(escapeForEmailBody(user.getName())))
+                      + PlatformEmailLayout.paragraph(
+                          "Your OpenAEV account's email address was successfully changed to this"
+                              + " address."));
+          mailingService.sendEmail(subject, body, List.of(user));
+        });
   }
 
   /**
@@ -891,7 +976,10 @@ public class UserService {
    * @return true if it exists
    */
   public boolean getResetToken(String token) {
-    return resetTokenMap.get(token) != null;
+    // The map is keyed by user id: the token is a value
+    synchronized (resetTokenMap) {
+      return resetTokenMap.containsValue(token);
+    }
   }
 
   /**

@@ -20,6 +20,7 @@ import io.openaev.rest.document.DocumentService;
 import io.openaev.rest.reporting.ReportingService;
 import io.openaev.scheduler.TenantScopedJobRunner;
 import io.openaev.service.FileService;
+import io.openaev.service.PlatformEmailLayout;
 import io.openaev.service.UserService;
 import io.openaev.service.tenants.TenantUserService;
 import java.io.InputStream;
@@ -70,6 +71,7 @@ public class ReportingScheduleService {
   private final PlatformMailSender platformMailSender;
   private final FileService fileService;
   private final OpenAEVConfig openAEVConfig;
+  private final PlatformEmailLayout platformEmailLayout;
   private final TenantScopedJobRunner tenantScopedJobRunner;
   private final TenantUserService tenantUserService;
 
@@ -244,7 +246,11 @@ public class ReportingScheduleService {
             fileBytes,
             document.getType());
     String subject = "[" + platformName() + "] Scheduled report: " + reporting.getName();
-    sendEmail(recipients, subject, buildReportBody(reporting, generation), List.of(attachment));
+    sendEmail(
+        recipients,
+        subject,
+        buildReportBody(schedule.getTenant().getId(), reporting, generation),
+        List.of(attachment));
     log.info(
         "Reporting schedule {} delivered generation {} to {} recipient(s)",
         schedule.getId(),
@@ -267,7 +273,7 @@ public class ReportingScheduleService {
       sendEmail(
           List.of(new ExecutionContext(owner, List.of())),
           subject,
-          buildFailureBody(schedule.getReporting(), error),
+          buildFailureBody(schedule.getTenant().getId(), schedule.getReporting(), error),
           List.of());
     } catch (Exception e) {
       log.warn("Could not notify owner of reporting schedule {} failure", schedule.getId(), e);
@@ -337,66 +343,44 @@ public class ReportingScheduleService {
 
   // -- EMAIL BODIES --
 
-  private String buildReportBody(Reporting reporting, ReportingGeneration generation) {
+  private String buildReportBody(
+      String tenantId, Reporting reporting, ReportingGeneration generation) {
     Instant generatedAt =
         generation.getCompletedAt() != null ? generation.getCompletedAt() : Instant.now();
     return emailShell(
-        escapeHtml(reporting.getName()),
-        "<p style=\"margin: 0 0 8px\">Your scheduled report <strong>"
+        tenantId,
+        reporting.getName(),
+        "<p>Your scheduled report <strong>"
             + escapeHtml(reporting.getName())
             + "</strong> ("
             + escapeHtml(describeContext(reporting))
             + ") was generated on "
             + GENERATION_DATE_FORMAT.format(generatedAt)
             + ".</p>"
-            + "<p style=\"margin: 0\">The report is attached to this email.</p>");
+            + "<p>The report is attached to this email.</p>");
   }
 
-  private String buildFailureBody(Reporting reporting, String error) {
+  private String buildFailureBody(String tenantId, Reporting reporting, String error) {
     return emailShell(
+        tenantId,
         "Report generation failed",
-        "<p style=\"margin: 0 0 8px\">The scheduled generation of report <strong>"
+        "<p>The scheduled generation of report <strong>"
             + escapeHtml(reporting.getName())
             + "</strong> ("
             + escapeHtml(describeContext(reporting))
             + ") failed.</p>"
-            + "<p style=\"margin: 0\">Reason: "
+            + "<p>Reason: "
             + escapeHtml(error)
             + "</p>");
   }
 
-  /** Minimal branded HTML shell, modeled on the platform notification email template. */
-  private String emailShell(String title, String contentHtml) {
-    String platformName = escapeHtml(platformName());
+  /** In the schedule's theme, read in a transaction scoped to its tenant. */
+  private String emailShell(String tenantId, String title, String contentHtml) {
     String baseUrl = openAEVConfig.getBaseUrl();
     String linkHtml =
-        hasText(baseUrl)
-            ? "<div style=\"padding-top: 24px; text-align: center\">"
-                + "<a href=\""
-                + escapeHtml(baseUrl)
-                + "\" style=\"display: inline-block; border-radius: 4px; padding: 12px 20px;"
-                + " font-size: 14px; font-weight: 600; text-decoration: none; color: #F4F4F6;"
-                + " background-color: #001BDB\">Access platform</a></div>"
-            : "";
-    return "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"></head>"
-        + "<body style=\"margin: 0; background-color: #F1F5F9; padding: 24px;"
-        + " font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif\">"
-        + "<div style=\"max-width: 552px; margin: 0 auto\">"
-        + "<h2 style=\"margin: 0 0 16px; text-align: center; font-size: 20px; color: #00020c\">"
-        + platformName
-        + "</h2>"
-        + "<div style=\"border-radius: 4px; background-color: #ffffff; padding: 32px;"
-        + " font-size: 14px; color: #00020c\">"
-        + "<h3 style=\"margin: 0 0 16px; font-size: 18px\">"
-        + title
-        + "</h3>"
-        + contentHtml
-        + linkHtml
-        + "</div>"
-        + "<p style=\"padding: 16px; text-align: center; font-size: 12px; color: #00020c\">"
-        + platformName
-        + " - Open Adversarial Exposure Validation Platform</p>"
-        + "</div></body></html>";
+        hasText(baseUrl) ? PlatformEmailLayout.button(escapeHtml(baseUrl), "Access platform") : "";
+    return tenantScopedJobRunner.supplyInTenant(
+        tenantId, () -> platformEmailLayout.render(tenantId, title, contentHtml + linkHtml));
   }
 
   private String describeContext(Reporting reporting) {

@@ -10,8 +10,10 @@ import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
@@ -21,8 +23,10 @@ import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Group;
+import io.openaev.database.model.Setting;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
+import io.openaev.database.repository.SettingRepository;
 import io.openaev.database.repository.TenantRepository;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.service.MailingService;
@@ -34,8 +38,11 @@ import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utilstest.GroupFixtureWriter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -54,6 +61,7 @@ import org.springframework.transaction.annotation.Transactional;
 class PlatformUserApiTest extends IntegrationTest {
 
   private static final String PLATFORM_USERS_URI = "/api/platform-users";
+  private static final String LIGHT_LOGO_URL = "light.logo_url";
 
   @Autowired private MockMvc mvc;
   @Autowired private TenantComposer tenantComposer;
@@ -62,6 +70,7 @@ class PlatformUserApiTest extends IntegrationTest {
   @Autowired private TenantScopedTransaction tenantScopedTransaction;
   @Autowired private UserComposer userComposer;
   @Autowired private TenantRepository tenantRepository;
+  @Autowired private SettingRepository settingRepository;
 
   @MockitoBean private EnterpriseEditionService enterpriseEditionService;
   @MockitoBean private MailingService mailingService;
@@ -69,6 +78,96 @@ class PlatformUserApiTest extends IntegrationTest {
   @BeforeEach
   void setup() {
     when(enterpriseEditionService.isEnterpriseLicenseInactive(any())).thenReturn(false);
+  }
+
+  @Test
+  @WithMockUser(withCapabilities = {Capability.MANAGE_PLATFORM_USERS_GROUPS_AND_ROLES})
+  @DisplayName(
+      "given_creationWithoutPassword_should_mailAnActivationLinkAndKeepTheCodeOutOfTheSubject")
+  @Transactional(propagation = Propagation.NEVER)
+  void given_creationWithoutPassword_should_mailAnActivationLink() throws Exception {
+    // -- ARRANGE --
+    UserInput input =
+        new UserInput(
+            "api-activation-" + UUID.randomUUID() + "@filigran.io",
+            "Ada",
+            "Lovelace",
+            null,
+            null,
+            null,
+            null,
+            null,
+            List.of(),
+            false,
+            List.of());
+    String logoUrl = "https://cdn.example.com/" + UUID.randomUUID() + "/logo.png";
+    String previousLogoUrl = setDefaultTenantSetting(LIGHT_LOGO_URL, logoUrl);
+
+    // -- ACT --
+    ArgumentCaptor<String> subject = ArgumentCaptor.forClass(String.class);
+    ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+    ArgumentCaptor<List<User>> recipients = ArgumentCaptor.forClass(List.class);
+    try {
+      mvc.perform(
+              post(PLATFORM_USERS_URI)
+                  .content(asJsonString(input))
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .accept(MediaType.APPLICATION_JSON)
+                  .with(csrf()))
+          .andExpect(status().is2xxSuccessful());
+      Awaitility.await()
+          .atMost(10, TimeUnit.SECONDS)
+          .untilAsserted(
+              () ->
+                  verify(mailingService, atLeastOnce())
+                      .sendEmail(subject.capture(), body.capture(), recipients.capture()));
+    } finally {
+      setDefaultTenantSetting(LIGHT_LOGO_URL, previousLogoUrl);
+    }
+
+    // -- ASSERT --
+    // The account was created, so the email says so instead of announcing a reset nobody asked for
+    assertThat(subject.getValue()).isEqualTo("Welcome to OpenAEV: activate your account");
+    assertThat(recipients.getValue()).extracting(User::getEmail).containsExactly(input.email());
+    // The recipient follows a link to the password form instead of retyping the code
+    assertThat(body.getValue()).contains("/reset?code=");
+    assertThat(body.getValue()).contains("valid for 10 minutes");
+    assertThat(subject.getValue()).doesNotContain("code=");
+    assertThat(body.getValue().strip()).endsWith("</html>");
+    // The account emails follow the theme of the default tenant, whose integration sends them
+    assertThat(body.getValue()).contains("<img src=\"" + logoUrl + "\"");
+    // The code of the link is accepted by the page it opens
+    Matcher code = Pattern.compile("/reset\\?code=([A-Za-z0-9]+)").matcher(body.getValue());
+    assertThat(code.find()).isTrue();
+    mvc.perform(get("/api/reset/" + code.group(1)))
+        .andExpect(status().isOk())
+        .andExpect(content().string("true"));
+  }
+
+  /** Sets, or removes when {@code value} is null, a setting of the default tenant. */
+  private String setDefaultTenantSetting(String key, String value) {
+    return tenantScopedTransaction.execute(
+        TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+        () -> {
+          Optional<Setting> current =
+              settingRepository.findByKeyAndTenantId(key, Tenant.DEFAULT_TENANT_UUID);
+          String previous = current.map(Setting::getValue).orElse(null);
+          if (value == null) {
+            current.ifPresent(settingRepository::delete);
+          } else {
+            Setting setting =
+                current.orElseGet(
+                    () -> {
+                      Setting created = new Setting(key, value);
+                      created.setTenant(
+                          tenantRepository.findById(Tenant.DEFAULT_TENANT_UUID).orElseThrow());
+                      return created;
+                    });
+            setting.setValue(value);
+            settingRepository.save(setting);
+          }
+          return previous;
+        });
   }
 
   @Test

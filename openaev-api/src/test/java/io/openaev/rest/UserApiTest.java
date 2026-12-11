@@ -292,7 +292,7 @@ class UserApiTest extends IntegrationTest {
                   return false;
                 }
               });
-      assertEquals("Code de récupération OpenAEV: reset_token", subjectCaptor.getValue());
+      assertEquals("Réinitialisation de votre mot de passe OpenAEV", subjectCaptor.getValue());
       assertEquals(EMAIL, userCaptor.getValue().get(0).getEmail());
     }
 

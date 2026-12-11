@@ -156,7 +156,7 @@ io.openaev.service.platform.roles.PlatformRoleService.delete tables=roles
 # - replaceTags: the reload after the tag replacement is read again under the scope of the user's
 #   tenants (UserService.applyUpdate), and the groups it leaves are checked by
 #   UserLoadUnscopedGroupsTest (WhatTheCallersWrite) and UserTenantGroupScopeTest.
-# - resetPassword and sendPasswordResetEmail: pre-auth, the load saves the user without touching its
+# - resetPassword and sendPasswordSetupEmail: pre-auth, the load saves the user without touching its
 #   groups (the link rows are unchanged, UserLoadUnscopedGroupsTest), and the mail reads a name and
 #   an address.
 # - PlatformGroupService.search: the platform group search lists the groups with no tenant by
@@ -169,7 +169,7 @@ io.openaev.service.platform.roles.PlatformRoleService.delete tables=roles
 io.openaev.service.UserService.findWithRoles tables=groups
 io.openaev.service.UserService.replaceTags tables=groups
 io.openaev.service.UserService.resetPassword tables=groups
-io.openaev.service.UserService.sendPasswordResetEmail tables=groups
+io.openaev.service.UserService.sendPasswordSetupEmail tables=groups
 io.openaev.service.platform.groups.PlatformGroupService.lambda$search$1 tables=groups
 io.openaev.service.platform.groups.PlatformGroupService.lambda$search$1 tables=groups,marking_definitions
 io.openaev.service.scenario.ScenarioService.lambda$scenarios$4 tables=groups,scenarios
@@ -188,7 +188,7 @@ io.openaev.rest.exercise.service.ExerciseService.lambda$exercises$5 tables=asset
 # (TenantRoleRightsAtEntryPointsTest). Waived for roles only.
 io.openaev.rest.user.UserApi.login tables=roles
 io.openaev.service.UserService.resetPassword tables=roles
-io.openaev.service.UserService.sendPasswordResetEmail tables=roles
+io.openaev.service.UserService.sendPasswordSetupEmail tables=roles
 io.openaev.service.UserService.user tables=roles
 
 # BENIGN - marking_definitions activation. The same unscoped loads of a user as the roles block
@@ -207,7 +207,7 @@ io.openaev.service.UserService.user tables=roles
 io.openaev.rest.user.UserApi.login tables=marking_definitions
 io.openaev.service.UserService.findByToken tables=marking_definitions
 io.openaev.service.UserService.resetPassword tables=marking_definitions
-io.openaev.service.UserService.sendPasswordResetEmail tables=marking_definitions
+io.openaev.service.UserService.sendPasswordSetupEmail tables=marking_definitions
 io.openaev.service.UserService.user tables=marking_definitions
 
 # BENIGN - the threat arsenal bulk delete is the one THREAT_ARSENAL endpoint with
