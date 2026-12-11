@@ -1,8 +1,7 @@
 package io.openaev.api.attackpath;
 
-import static io.openaev.utils.CsvExportUtils.neutralizeFormula;
-
 import io.openaev.service.attackpath.dto.AttackPathResultRow;
+import io.openaev.utils.CsvInjectionUtils;
 
 public final class AttackPathResultsMapper {
 
@@ -49,6 +48,6 @@ public final class AttackPathResultsMapper {
   }
 
   private static String text(String value) {
-    return value == null ? "" : neutralizeFormula(value);
+    return value == null ? "" : CsvInjectionUtils.neutralise(value);
   }
 }

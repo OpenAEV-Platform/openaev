@@ -77,25 +77,6 @@ public final class CsvExportUtils {
     }
   }
 
-  /**
-   * A text cell a spreadsheet would run as a formula, made inert with a leading quote. Commands and
-   * outputs come from the targets, so their first character is not trusted.
-   */
-  public static String neutralizeFormula(String value) {
-    if (value == null || value.isEmpty()) {
-      return value;
-    }
-    char first = value.charAt(0);
-    boolean formula =
-        first == '='
-            || first == '+'
-            || first == '-'
-            || first == '@'
-            || first == '\t'
-            || first == '\r';
-    return formula ? "'" + value : value;
-  }
-
   private static void startAttachment(HttpServletResponse response, String fileName) {
     response.setContentType("text/csv");
     // Before getWriter(): the default ISO-8859-1 garbles accents and turns other scripts into '?'

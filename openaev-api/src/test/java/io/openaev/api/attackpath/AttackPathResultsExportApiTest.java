@@ -348,6 +348,21 @@ class AttackPathResultsExportApiTest extends IntegrationTest {
 
     @Test
     @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+    @DisplayName("Given an output starting with a line feed and a formula, should neutralize it")
+    void given_output_starting_with_line_feed_formula_should_neutralize_it() throws Exception {
+      // Arrange
+      discoveredRun("\n=1+1");
+      entityManager.flush();
+
+      // Act
+      String[] row = lines(export()).get(1);
+
+      // Assert
+      assertThat(row[9]).isEqualTo("'\n=1+1");
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     @DisplayName(
         "Given a secret across the output limit, should cut the output before it, none in clear")
     void given_secret_across_output_limit_should_cut_before_it() throws Exception {
