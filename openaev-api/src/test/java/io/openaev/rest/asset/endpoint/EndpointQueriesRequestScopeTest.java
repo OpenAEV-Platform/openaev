@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
+import io.openaev.database.model.FindingLocationKeys;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.Tenant;
 import io.openaev.utils.TenantIsolationTestHelper;
@@ -116,22 +117,23 @@ class EndpointQueriesRequestScopeTest extends IntegrationTest {
     @ParameterizedTest
     @EnumSource(Route.class)
     @DisplayName(
-        "given two endpoints of tenant A sharing a finding, should list the other one from the"
-            + " first")
-    void given_twoEndpointsSharingAFinding_should_listTheOtherEndpointFromTheFirst(Route route)
+        "given an inject of tenant A with findings on two endpoints, should list both from the"
+            + " inject")
+    void given_injectWithFindingsOnTwoEndpoints_should_listBothFromTheInject(Route route)
         throws Exception {
       // Arrange
-      String source = seedEndpoint(tenantA);
-      String sibling = seedEndpoint(tenantA);
-      String findingId = linkToFinding(tenantA, source);
-      linkAsset(findingId, sibling);
+      String injectId = seedInject(tenantA);
+      String first = seedEndpoint(tenantA);
+      String second = seedEndpoint(tenantA);
+      linkToFinding(tenantA, first, injectId);
+      linkToFinding(tenantA, second, injectId);
 
       // Act
       String response =
-          perform(route, get(uri(route, "/findings/options")).param("sourceId", source));
+          perform(route, get(uri(route, "/findings/options")).param("sourceId", injectId));
 
       // Assert
-      assertThat(response).contains(sibling).doesNotContain(source);
+      assertThat(response).contains(first).contains(second);
     }
   }
 
@@ -240,16 +242,28 @@ class EndpointQueriesRequestScopeTest extends IntegrationTest {
 
   /** A finding of {@code tenantId} on {@code assetId}, with an occurrence on an inject. */
   private String linkToFinding(String tenantId, String assetId) {
-    String injectId = seedInject(tenantId);
+    return linkToFinding(tenantId, assetId, seedInject(tenantId));
+  }
+
+  private String linkToFinding(String tenantId, String assetId, String injectId) {
+    String locationId = UUID.randomUUID().toString();
+    entityManager
+        .createNativeQuery(
+            "INSERT INTO finding_locations (finding_location_id, finding_location_asset_id,"
+                + " finding_location_key) VALUES (:id, :assetId, :key)")
+        .setParameter("id", locationId)
+        .setParameter("assetId", assetId)
+        .setParameter("key", FindingLocationKeys.keyOf(assetId, null))
+        .executeUpdate();
     String findingId = UUID.randomUUID().toString();
     entityManager
         .createNativeQuery(
-            "INSERT INTO findings (finding_id, finding_field, finding_type, finding_value,"
-                + " finding_inject_id, finding_created_at, finding_updated_at, tenant_id)"
-                + " VALUES (:id, 'cve', 'CVE', :value, :injectId, now(), now(), :tenantId)")
+            "INSERT INTO findings (finding_id, finding_type, finding_value, finding_location_id,"
+                + " finding_created_at, finding_updated_at, tenant_id)"
+                + " VALUES (:id, 'CVE', :value, :locationId, now(), now(), :tenantId)")
         .setParameter("id", findingId)
         .setParameter("value", "CVE-" + UUID.randomUUID())
-        .setParameter("injectId", injectId)
+        .setParameter("locationId", locationId)
         .setParameter("tenantId", tenantId)
         .executeUpdate();
     entityManager
@@ -261,17 +275,7 @@ class EndpointQueriesRequestScopeTest extends IntegrationTest {
         .setParameter("findingId", findingId)
         .setParameter("injectId", injectId)
         .executeUpdate();
-    linkAsset(findingId, assetId);
     return findingId;
-  }
-
-  private void linkAsset(String findingId, String assetId) {
-    entityManager
-        .createNativeQuery(
-            "INSERT INTO findings_assets (finding_id, asset_id) VALUES (:findingId, :assetId)")
-        .setParameter("findingId", findingId)
-        .setParameter("assetId", assetId)
-        .executeUpdate();
   }
 
   /**

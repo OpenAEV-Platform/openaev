@@ -1,8 +1,6 @@
 package io.openaev.rest.session.response;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import io.openaev.config.SessionManager;
-import io.openaev.database.raw.RawUserIdentity;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 import lombok.Builder;
@@ -12,9 +10,9 @@ import lombok.Getter;
 @Builder
 public class SessionOutput {
 
-  @JsonProperty("session_id")
-  @Schema(description = "Identifier of the session")
-  private String sessionId;
+  @JsonProperty("session_reference")
+  @Schema(description = "Reference of the session, accepted by the kill routes")
+  private String sessionReference;
 
   @JsonProperty("session_user_id")
   @Schema(description = "Identifier of the user owning the session")
@@ -35,15 +33,4 @@ public class SessionOutput {
   @JsonProperty("session_expires_at")
   @Schema(description = "Time at which the session expires if it stays idle")
   private Instant expiresAt;
-
-  public static SessionOutput from(SessionManager.SessionInfo info, RawUserIdentity owner) {
-    return SessionOutput.builder()
-        .sessionId(info.sessionId())
-        .userId(info.userId())
-        .userName(owner == null ? null : owner.getUser_name())
-        .createdAt(info.createdAt())
-        .lastAccessAt(info.lastAccessAt())
-        .expiresAt(info.expiresAt())
-        .build();
-  }
 }

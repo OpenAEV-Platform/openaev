@@ -10,57 +10,78 @@ import lombok.Data;
 @Data
 public class EndpointExportImport {
 
-  @CsvBindByName(column = "asset_name", required = true)
+  public static final String COLUMN_NAME = "asset_name";
+  public static final String COLUMN_DESCRIPTION = "asset_description";
+  public static final String COLUMN_HOSTNAME = "asset_hostname";
+  public static final String COLUMN_IPS = "asset_ips";
+  public static final String COLUMN_PLATFORM = "endpoint_platform";
+  public static final String COLUMN_ARCH = "endpoint_arch";
+  public static final String COLUMN_MAC_ADDRESSES = "asset_mac_addresses";
+  public static final String COLUMN_TAGS = "asset_tags";
+  public static final String COLUMN_IS_EOL = "endpoint_is_eol";
+  public static final String COLUMN_CATEGORY = "asset_category";
+  public static final String COLUMN_SUBCATEGORY = "asset_subcategory";
+  public static final String COLUMN_URL = "asset_url";
+  public static final String COLUMN_INTERNET_FACING = "asset_internet_facing";
+  public static final String COLUMN_MARKING_DEFINITIONS = "asset_marking_definitions";
+  // Java field of the markings column, for opencsv ignore rules.
+  public static final String FIELD_MARKING_DEFINITIONS = "markingDefinitions";
+
+  @CsvBindByName(column = COLUMN_NAME, required = true)
   @CsvBindByPosition(position = 0)
   private String name;
 
-  @CsvBindByName(column = "asset_description", required = true)
+  @CsvBindByName(column = COLUMN_DESCRIPTION, required = true)
   @CsvBindByPosition(position = 1)
   private String description;
 
-  @CsvBindByName(column = "asset_hostname", required = true)
+  @CsvBindByName(column = COLUMN_HOSTNAME, required = true)
   @CsvBindByPosition(position = 2)
   private String hostname;
 
-  @CsvBindByName(column = "asset_ips", required = true)
+  @CsvBindByName(column = COLUMN_IPS, required = true)
   @CsvBindByPosition(position = 3)
   private String ips;
 
-  @CsvBindByName(column = "endpoint_platform", required = true)
+  @CsvBindByName(column = COLUMN_PLATFORM, required = true)
   @CsvBindByPosition(position = 4)
   private Endpoint.PLATFORM_TYPE platform;
 
-  @CsvBindByName(column = "endpoint_arch", required = true)
+  @CsvBindByName(column = COLUMN_ARCH, required = true)
   @CsvBindByPosition(position = 5)
   private Endpoint.PLATFORM_ARCH arch;
 
-  @CsvBindByName(column = "asset_mac_addresses", required = true)
+  @CsvBindByName(column = COLUMN_MAC_ADDRESSES, required = true)
   @CsvBindByPosition(position = 6)
   private String macAddresses;
 
-  @CsvBindByName(column = "asset_tags", required = true)
+  @CsvBindByName(column = COLUMN_TAGS, required = true)
   @CsvBindByPosition(position = 7)
   private String tags;
 
-  @CsvBindByName(column = "endpoint_is_eol", required = true)
+  @CsvBindByName(column = COLUMN_IS_EOL, required = true)
   @CsvBindByPosition(position = 8)
   private boolean isEol;
 
   // Classification columns, appended after the original nine and optional, so a file exported
   // before they existed still imports (its assets keep the default category).
-  @CsvBindByName(column = "asset_category")
+  @CsvBindByName(column = COLUMN_CATEGORY)
   @CsvBindByPosition(position = 9)
   private AssetCategory category;
 
-  @CsvBindByName(column = "asset_subcategory")
+  @CsvBindByName(column = COLUMN_SUBCATEGORY)
   @CsvBindByPosition(position = 10)
   private AssetSubCategory subcategory;
 
-  @CsvBindByName(column = "asset_url")
+  @CsvBindByName(column = COLUMN_URL)
   @CsvBindByPosition(position = 11)
   private String url;
 
-  @CsvBindByName(column = "asset_internet_facing")
+  @CsvBindByName(column = COLUMN_INTERNET_FACING)
   @CsvBindByPosition(position = 12)
   private Boolean internetFacing;
+
+  @CsvBindByName(column = COLUMN_MARKING_DEFINITIONS)
+  @CsvBindByPosition(position = 13)
+  private String markingDefinitions;
 }

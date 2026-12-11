@@ -3,23 +3,16 @@ import { CampaignOutlined } from '@mui/icons-material';
 import { useLocation } from 'react-router';
 
 import { useFormatter } from '../../../components/i18n';
-import { isFeatureEnabled } from '../../../utils/utils';
 import TopBarIconLink from './TopBarIconLink';
 import useNewsFeedUnreadCount from './useNewsFeedUnreadCount';
 
 /**
  * Top bar megaphone: entry point of the XTM Hub news feed, with its unread counter.
- * Only shown when the feature is enabled.
  */
 const TopBarNewsFeed = () => {
   const { t } = useFormatter();
   const location = useLocation();
-  const enabled = isFeatureEnabled('XTM_HUB_NEWS_FEED');
   const unreadCount = useNewsFeedUnreadCount();
-
-  if (!enabled) {
-    return null;
-  }
 
   return (
     <Tooltip>

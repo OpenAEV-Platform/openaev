@@ -109,26 +109,26 @@ class PlayerLessonsScopeTest extends IntegrationTest {
     @Test
     @DisplayName("the answers are refused")
     void answersAreRefused() throws Exception {
-      mvc.perform(get(ANSWERS, simulationA)).andExpect(status().isUnauthorized());
+      mvc.perform(get(ANSWERS, simulationA)).andExpect(status().isForbidden());
     }
 
     @Test
     @DisplayName("the categories are refused")
     void categoriesAreRefused() throws Exception {
-      mvc.perform(get(CATEGORIES, simulationA)).andExpect(status().isUnauthorized());
+      mvc.perform(get(CATEGORIES, simulationA)).andExpect(status().isForbidden());
     }
 
     @Test
     @DisplayName("the questions are refused")
     void questionsAreRefused() throws Exception {
-      mvc.perform(get(QUESTIONS, simulationA)).andExpect(status().isUnauthorized());
+      mvc.perform(get(QUESTIONS, simulationA)).andExpect(status().isForbidden());
     }
 
     @Test
     @DisplayName("a userId naming a player does not widen the answers")
     void userIdDoesNotWidenTheAnswers() throws Exception {
       mvc.perform(get(ANSWERS, simulationA).param("userId", playerOne))
-          .andExpect(status().isUnauthorized());
+          .andExpect(status().isForbidden());
     }
 
     @Test
@@ -142,7 +142,7 @@ class PlayerLessonsScopeTest extends IntegrationTest {
     void answerIsRefusedAndNothingIsWritten() throws Exception {
       long before = countAnswers();
 
-      postAnswer(simulationA, categoryA, questionA).andExpect(status().isUnauthorized());
+      postAnswer(simulationA, categoryA, questionA).andExpect(status().isForbidden());
 
       assertEquals(before, countAnswers());
       assertEquals(0, countAnswersOf(caller));
@@ -372,7 +372,7 @@ class PlayerLessonsScopeTest extends IntegrationTest {
     void given_launchGrantInTenantB_should_notServeASimulationOfTheDefaultTenant()
         throws Exception {
       // Act + Assert: the grant names the simulation of B only.
-      mvc.perform(get(QUESTIONS, simulationA)).andExpect(status().isUnauthorized());
+      mvc.perform(get(QUESTIONS, simulationA)).andExpect(status().isForbidden());
     }
   }
 

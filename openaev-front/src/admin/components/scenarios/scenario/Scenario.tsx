@@ -31,6 +31,7 @@ import ItemSeverity from '../../../../components/ItemSeverity';
 import ItemTags from '../../../../components/ItemTags';
 import ItemTypeAffinity from '../../../../components/ItemTypeAffinity';
 import PlatformIconGroup from '../../../../components/PlatformIconGroup';
+import useXtmCounterparts from '../../../../components/xtm/useXtmCounterparts';
 import OpenCtiPivot from '../../../../components/xtm/XtmPivot';
 import octiDark from '../../../../static/images/xtm/octi_dark.png';
 import octiLight from '../../../../static/images/xtm/octi_light.png';
@@ -50,7 +51,7 @@ import useEnterpriseEdition from '../../../../utils/hooks/useEnterpriseEdition';
 import { useAbility } from '../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../utils/permissions/types';
 import { ascendBy } from '../../../../utils/Sorting';
-import { isEmptyField, isFeatureEnabled } from '../../../../utils/utils';
+import { isEmptyField, useIsFeatureEnabled } from '../../../../utils/utils';
 import isXtmOneAvailable from '../../ariane/xtmOneAvailability';
 import AutonomousOutcome from '../../autonomous/AutonomousOutcome';
 import { isAutonomousRunActive } from '../../autonomous/autonomousStatus';
@@ -82,12 +83,10 @@ const Scenario = ({ setOpenInstantiateSimulationAndStart, autonomousRun = null, 
 }) => {
   const theme = useTheme();
   const { t } = useFormatter();
-  const isLoggingEnabled = isFeatureEnabled('LOGGING_EXPECTATION');
-  // The live OpenCTI threat card belongs to the exploration graph preview feature (off by default);
-  // off, the threat link is the external-URL button shipped before it.
-  const isExplorationGraphEnabled = isFeatureEnabled('EXPLORATION_GRAPH');
+  const isLoggingEnabled = useIsFeatureEnabled('LOGGING_EXPECTATION');
   const { scenarioId } = useParams() as { scenarioId: ScenarioType['scenario_id'] };
   const ability = useAbility();
+  const xtmCounterparts = useXtmCounterparts();
   const dispatch = useAppDispatch();
 
   // Fetching data
@@ -272,6 +271,9 @@ const Scenario = ({ setOpenInstantiateSimulationAndStart, autonomousRun = null, 
 
   const killChainPhases = sortByOrder(scenario.scenario_kill_chain_phases ?? []) as KillChainPhase[];
   const hasExternalUrl = !isEmptyField(scenario.scenario_external_url);
+  // The OpenCTI emblem needs the XTM counterparts (off by default); every other instance keeps the
+  // plain "Open in OpenCTI" button on the scenario's source link.
+  const showOpenCtiPivot = xtmCounterparts && !isEmptyField(scenario.scenario_external_reference);
 
   // Posture / MITRE drill-downs: the overview surfaces the LATEST run's
   // results, so clicks land on the results explorer scoped to that simulation
@@ -547,14 +549,14 @@ const Scenario = ({ setOpenInstantiateSimulationAndStart, autonomousRun = null, 
               {/* Threat intelligence: a scenario generated from OpenCTI keeps the source object's id
                   in its external reference; the OpenCTI emblem (contract v3) opens it, its preview
                   names it, greyed with its tooltip when not found or not connected. */}
-              {isExplorationGraphEnabled && !isScenarioChaining && !isEmptyField(scenario.scenario_external_reference) && (
+              {!isScenarioChaining && showOpenCtiPivot && (
                 <Box sx={{ gridColumn: '1 / -1' }}>
                   <Field label={t('Threat intelligence')}>
-                    <OpenCtiPivot kind="threats" objectKey={scenario.scenario_external_reference} />
+                    <OpenCtiPivot kind="threats" objectKey={scenario.scenario_external_reference} sourceUrl={scenario.scenario_external_url} />
                   </Field>
                 </Box>
               )}
-              {!isScenarioChaining && (!isExplorationGraphEnabled || isEmptyField(scenario.scenario_external_reference)) && hasExternalUrl && (
+              {!isScenarioChaining && !showOpenCtiPivot && hasExternalUrl && (
                 <Box sx={{ gridColumn: '1 / -1' }}>
                   <Field label={t('Threat intelligence')}>
                     <Button asChild priority="secondary" size="sm">

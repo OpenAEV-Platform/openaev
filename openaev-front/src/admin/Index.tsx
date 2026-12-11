@@ -22,7 +22,7 @@ import useAuth from '../utils/hooks/useAuth';
 import useDataLoader from '../utils/hooks/useDataLoader';
 import ProtectedRoute from '../utils/permissions/ProtectedRoute';
 import { ACTIONS, SUBJECTS } from '../utils/permissions/types';
-import { isFeatureEnabled } from '../utils/utils';
+import { useIsFeatureEnabled } from '../utils/utils';
 import ChatbotProvider from './components/ariane/ChatbotProvider';
 import { useChatbotContentMargin, useChatbotContentTransition } from './components/ariane/useChatbotHooks';
 import { GETTING_STARTED_LOCAL_STORAGE_KEY } from './components/getting_started/GettingStartedPage';
@@ -120,10 +120,9 @@ const Index = () => {
 
   const chatbotMargin = useChatbotContentMargin();
   const chatbotTransition = useChatbotContentTransition(theme);
-  const isCredentialAssetEnabled = isFeatureEnabled('CREDENTIAL_ASSET');
-  const isCatalogEnabled = isFeatureEnabled('CATALOG');
-  const isExplorationGraphEnabled = isFeatureEnabled('EXPLORATION_GRAPH');
-  const isMarkingEnabled = isFeatureEnabled('MARKING');
+  const isCredentialAssetEnabled = useIsFeatureEnabled('CREDENTIAL_ASSET');
+  const isCatalogEnabled = useIsFeatureEnabled('CATALOG');
+  const isMarkingEnabled = useIsFeatureEnabled('MARKING');
 
   const { currentUserTenant } = useAuth();
 
@@ -197,21 +196,18 @@ const Index = () => {
             <Route path="" element={errorWrapper(Home)()} />
             <Route path="results" element={errorWrapper(DashboardResults)()} />
             <Route path="fulltextsearch" element={errorWrapper(FullTextSearch)()} />
-            {/* The Graph page exists only with the exploration graph preview feature on. */}
-            {isExplorationGraphEnabled && (
-              <Route
-                path="graph"
-                element={(
-                  <ProtectedRoute
-                    checks={[{
-                      action: ACTIONS.ACCESS,
-                      subject: SUBJECTS.ASSETS,
-                    }]}
-                    Component={errorWrapper(Graph)()}
-                  />
-                )}
-              />
-            )}
+            <Route
+              path="graph"
+              element={(
+                <ProtectedRoute
+                  checks={[{
+                    action: ACTIONS.ACCESS,
+                    subject: SUBJECTS.ASSETS,
+                  }]}
+                  Component={errorWrapper(Graph)()}
+                />
+              )}
+            />
             <Route
               path="findings"
               element={(

@@ -24,6 +24,7 @@ import ItemCriticality from '../../../../components/ItemCriticality';
 import ItemMarkings from '../../../../components/ItemMarkings';
 import ItemTags from '../../../../components/ItemTags';
 import PaginatedListLoader from '../../../../components/PaginatedListLoader';
+import { XtmOneRowMark } from '../../../../components/xtm/XtmOnePivot';
 import { OpenCrqRowMark } from '../../../../components/xtm/XtmOpenCrq';
 import { OpenCtiRowMark } from '../../../../components/xtm/XtmPivot';
 import { ASSET_BASE_URL } from '../../../../constants/BaseUrls';
@@ -34,7 +35,7 @@ import useDataLoader from '../../../../utils/hooks/useDataLoader';
 import useEntityToggle from '../../../../utils/hooks/useEntityToggle';
 import { Can, useAbility } from '../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../utils/permissions/types';
-import { isFeatureEnabled } from '../../../../utils/utils';
+import { useIsFeatureEnabled } from '../../../../utils/utils';
 import EndpointListItemFragments from '../../common/endpoints/EndpointListItemFragments';
 import EndpointAgentsExecutorsFragment from '../../common/endpoints/fragments/EndpointAgentsExecutorsFragment';
 import ToolBar from '../../common/ToolBar';
@@ -75,7 +76,7 @@ const Endpoints = () => {
   const { t } = useFormatter();
   const dispatch = useAppDispatch();
   const ability = useAbility();
-  const markingEnabled = isFeatureEnabled('MARKING');
+  const markingEnabled = useIsFeatureEnabled('MARKING');
   const canAccessMarkingDefinitions = markingEnabled && ability.can(ACTIONS.ACCESS, SUBJECTS.MARKING_DEFINITION);
   const canManage = ability.can(ACTIONS.MANAGE, SUBJECTS.ASSETS);
   const canManageMarkingAssignment = ability.can(ACTIONS.MANAGE, SUBJECTS.MARKING_ASSIGNMENT);
@@ -222,7 +223,8 @@ const Endpoints = () => {
           {endpoint.asset_name}
           {endpoint.asset_category !== 'AI_TARGET' && (
             <>
-              {/* Contract v3: a 16 px mark only when found (source link first), nothing otherwise. */}
+              {/* Contract v3: a 16 px mark only when found (source link first), nothing otherwise; XTM One first. */}
+              <XtmOneRowMark kind="assets" objectKey={endpoint.asset_hostname} sourceUrl={endpoint.asset_external_reference} />
               <OpenCtiRowMark kind="assets" objectKey={endpoint.asset_hostname} sourceUrl={endpoint.asset_external_reference} />
               <OpenCrqRowMark kind="assets" objectKey={endpoint.asset_hostname} sourceUrl={endpoint.asset_external_reference} />
             </>

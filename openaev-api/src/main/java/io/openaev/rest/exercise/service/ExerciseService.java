@@ -246,10 +246,13 @@ public class ExerciseService {
         .orElseThrow(() -> new ElementNotFoundException("Exercise not found"));
   }
 
-  /** Validates that the exercise exists inside the request's tenant scope. Throws if not. */
+  /**
+   * Validates that the exercise exists inside the request's tenant scope, without loading it. An
+   * empty scope refuses without a query. Throws if not found there.
+   */
   public void existsInScope(@NotNull final TxCtx ctx, @NotBlank final String exerciseId) {
-    if (!this.exerciseRepository.existsByIdAndTenantIdIn(
-        exerciseId, TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx))) {
+    Set<String> scope = TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
+    if (scope.isEmpty() || !this.exerciseRepository.existsByIdAndTenantIdIn(exerciseId, scope)) {
       throw new ElementNotFoundException("Exercise not found");
     }
   }
@@ -558,7 +561,7 @@ public class ExerciseService {
   }
 
   private void getListOfVariables(Exercise exercise, Exercise exerciseOrigin) {
-    List<Variable> variables = variableService.variablesFromExercise(exerciseOrigin.getId());
+    List<Variable> variables = variableService.variablesOfSimulation(exerciseOrigin);
     List<Variable> variableList =
         variables.stream()
             .map(
@@ -1434,8 +1437,19 @@ public class ExerciseService {
       @NotNull final Exercise exercise,
       @NotNull final Team team,
       @NotNull final List<String> playerIds) {
+    if (playerIds.isEmpty()) {
+      return exercise;
+    }
+    // Only members of the team's tenant can be enabled as players of that team.
+    Map<String, User> teamTenantMembers =
+        this.userRepository.findAllByIdInAndTenantId(playerIds, team.getTenant().getId()).stream()
+            .collect(Collectors.toMap(User::getId, Function.identity(), (first, second) -> first));
     playerIds.forEach(
         playerId -> {
+          User player = teamTenantMembers.get(playerId);
+          if (player == null) {
+            return;
+          }
           boolean alreadyLinked =
               this.exerciseTeamUserRepository.existsByExerciseIdAndTeamIdAndUserId(
                   exercise.getId(), team.getId(), playerId);
@@ -1445,7 +1459,7 @@ public class ExerciseService {
           ExerciseTeamUser exerciseTeamUser = new ExerciseTeamUser();
           exerciseTeamUser.setExercise(exercise);
           exerciseTeamUser.setTeam(team);
-          exerciseTeamUser.setUser(this.userRepository.findById(playerId).orElseThrow());
+          exerciseTeamUser.setUser(player);
           this.exerciseTeamUserRepository.save(exerciseTeamUser);
         });
     return exercise;

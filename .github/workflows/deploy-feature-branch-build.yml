@@ -3,7 +3,7 @@ name: "[Core] Deploy Feature Branch Build"
 # Unprivileged build workflow dispatched by deploy-feature-branch.yml.
 # SECURITY: The build job has read-only contents/actions access — no secrets
 # and no write-capable token. Only report-failure, which never runs PR code,
-# can write deployment statuses.
+# can write deployment statuses and dispatch workflows.
 # It builds untrusted PR code. The run is on main's ref, so every job can write
 # main's Actions cache: PR code may only run inside containers, never directly on
 # the runner. Actions and scripts come from main's checkout at the workspace root;
@@ -121,6 +121,7 @@ jobs:
     needs: docker-build
     if: always() && needs.docker-build.result != 'success'
     permissions:
+      actions: write # to refresh the env status line of the PR
       deployments: write # to update the deployment status
     runs-on: ubuntu-24.04
     steps:
@@ -130,9 +131,10 @@ jobs:
           DEPLOYMENT_ID: ${{ inputs.deployment_id }}
           HEAD_SHA: ${{ inputs.head_sha }}
           BUILD_RESULT: ${{ needs.docker-build.result }}
+          PR_NUMBER: ${{ inputs.pr_number }}
         with:
           script: |
-            const { DEPLOYMENT_ID, HEAD_SHA, BUILD_RESULT } = process.env;
+            const { DEPLOYMENT_ID, HEAD_SHA, BUILD_RESULT, PR_NUMBER } = process.env;
             const shortSha = HEAD_SHA.slice(0, 7);
             // Cancelled: superseded by a newer commit or /deploy
             const cancelled = BUILD_RESULT === 'cancelled';
@@ -145,4 +147,12 @@ jobs:
                 ? `${shortSha} superseded by a newer deployment`
                 : `Image build failed for ${shortSha}`,
               auto_inactive: false
+            });
+            // A status posted with GITHUB_TOKEN starts no deployment_status run, so the
+            // dispatcher's env-status job is started explicitly
+            await github.rest.actions.createWorkflowDispatch({
+              ...context.repo,
+              workflow_id: 'deploy-feature-branch.yml',
+              ref: 'main',
+              inputs: { pr_number: PR_NUMBER }
             });

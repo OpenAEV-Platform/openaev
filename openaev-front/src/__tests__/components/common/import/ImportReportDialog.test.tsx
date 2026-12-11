@@ -145,6 +145,21 @@ describe('ImportReportDialog', () => {
     expect(screen.queryByRole('button', { name: 'Download skipped rows' })).toBeNull();
   });
 
+  it('shows the summary of the caller under the counts, and nothing without one', () => {
+    // Arrange
+    const summaryText = 'Markings created: TLP:AMBER';
+
+    // Act
+    const { rerender } = renderDialog(dialog({ summary: <p>{summaryText}</p> }));
+
+    // Assert
+    const counts = screen.getByText('1 imported');
+    const summary = screen.getByText(summaryText);
+    expect(counts.compareDocumentPosition(summary)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    rerender(<ThemeProvider theme={createTheme()}>{dialog()}</ThemeProvider>);
+    expect(screen.queryByText(summaryText)).toBeNull();
+  });
+
   it('shows the message of a file-level failure and no table', () => {
     // Act
     renderDialog(dialog({

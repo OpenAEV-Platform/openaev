@@ -10,6 +10,7 @@ import io.openaev.context.TxCtx;
 import io.openaev.database.model.Asset;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Finding;
+import io.openaev.database.model.FindingLocation;
 import io.openaev.database.model.Grant;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.Scenario;
@@ -25,6 +26,7 @@ import io.openaev.engine.model.snapshotobservation.EsVulnerabilityObservation;
 import io.openaev.utils.fixtures.EndpointFixture;
 import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.FindingFixture;
+import io.openaev.utils.fixtures.FindingLocationFixture;
 import io.openaev.utils.fixtures.InjectFixture;
 import io.openaev.utils.fixtures.ScenarioFixture;
 import io.openaev.utils.fixtures.composers.EndpointComposer;
@@ -644,8 +646,9 @@ class CursorPagedSearchTest extends IntegrationTest {
       entityManager.persist(inject);
       Finding finding = FindingFixture.createDefaultCveFindingWithRandomTitle();
       finding.setTenant(tenant);
-      finding.setInject(inject);
-      finding.setAssets(List.of(asset));
+      FindingLocation location = FindingLocationFixture.createAssetLocation(asset);
+      entityManager.persist(location);
+      finding.setLocation(location);
       entityManager.persist(finding);
       return asset.getId();
     }

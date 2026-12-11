@@ -9,7 +9,9 @@ import lombok.Getter;
  * Adding any of these flags to the `enabled_dev_features` configuration
  * key will enable the corresponding feature.
  * Over time, features that are hidden by these flags will be enabled globally
- * and their corresponding flag will be removed from this enum.
+ * and their corresponding flag will be removed from this enum. A removed flag still
+ * listed in the configuration is ignored (PlatformSettingsService), so an instance
+ * keeps starting after the upgrade.
  */
 @Getter
 public enum PreviewFeature {
@@ -22,14 +24,11 @@ public enum PreviewFeature {
   OPENAEV_TRIALS_XTMHUB("OPENAEV_TRIALS_XTMHUB"),
   CREDENTIAL_ASSET("CREDENTIAL_ASSET"),
   MARKING("MARKING"),
-  RATE_LIMITING("RATE_LIMITING"),
   BULK_SNAPSHOT_EXPORT("BULK_SNAPSHOT_EXPORT"),
-  XTM_HUB_NEWS_FEED("XTM_HUB_NEWS_FEED"),
   LOGGING_EXPECTATION("LOGGING_EXPECTATION"),
   CATALOG("CATALOG"),
-  EXPLORATION_GRAPH("EXPLORATION_GRAPH"),
   // The cross-product counterparts (the XTM One emblem and its surface): the /xtm routes and every
-  // outbound counterpart call. Separate from EXPLORATION_GRAPH (Sam, 23 Nov 2026).
+  // outbound counterpart call. Off by default.
   XTM_COUNTERPARTS("XTM_COUNTERPARTS");
 
   private final String value;

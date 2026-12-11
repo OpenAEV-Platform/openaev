@@ -65,10 +65,7 @@ public class VariableApi extends RestBehavior {
       resourceType = ResourceType.SIMULATION)
   public Iterable<Variable> variablesFromExercise(
       TxCtx ctx, @PathVariable @NotBlank final String exerciseId) {
-    this.exerciseService
-        .findByIdInScope(ctx, exerciseId)
-        .orElseThrow(ElementNotFoundException::new);
-    return this.variableService.variablesFromExercise(exerciseId);
+    return this.variableService.variablesFromExercise(ctx, exerciseId);
   }
 
   @PutMapping({
@@ -146,7 +143,7 @@ public class VariableApi extends RestBehavior {
       resourceType = ResourceType.SCENARIO)
   public Iterable<Variable> variablesFromScenario(
       TxCtx ctx, @PathVariable @NotBlank final String scenarioId) {
-    return this.variableService.variablesFromScenario(scenarioId);
+    return this.variableService.variablesFromScenario(ctx, scenarioId);
   }
 
   @PutMapping({

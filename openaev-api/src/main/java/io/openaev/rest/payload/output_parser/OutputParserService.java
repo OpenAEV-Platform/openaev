@@ -2,8 +2,9 @@ package io.openaev.rest.payload.output_parser;
 
 import io.openaev.database.model.OutputParser;
 import io.openaev.database.model.Payload;
-import io.openaev.database.repository.OutputParserRepository;
 import io.openaev.rest.payload.contract_output_element.ContractOutputElementService;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -16,7 +17,6 @@ import org.springframework.stereotype.Service;
 @Slf4j
 public class OutputParserService {
 
-  private final OutputParserRepository outputParserRepository;
   private final ContractOutputElementService contractOutputElementService;
 
   // -- ENTITY --
@@ -61,8 +61,9 @@ public class OutputParserService {
    * <p>For each input:
    *
    * <ul>
-   *   <li>If {@code id} is null, a new parser is created.
-   *   <li>If {@code id} is set, the parser is retrieved from the repository and updated.
+   *   <li>If {@code id} names a current parser of the payload, that parser is updated in place.
+   *   <li>Any other {@code id}, or none, creates a new parser: the id of a row of another payload
+   *       is ignored.
    * </ul>
    */
   public void copyOutputParsersFromInput(Set<OutputParserInput> source, Payload targetElement) {
@@ -76,10 +77,15 @@ public class OutputParserService {
                 targetElement.getTenant(),
                 "Set the payload tenant before copying its output parsers")
             .getId();
+    // Read before the payload's set is replaced: only these rows may be updated by id.
+    Map<String, OutputParser> currentParsers = new HashMap<>();
+    targetElement.getOutputParsers().stream()
+        .filter(parser -> parser.getId() != null)
+        .forEach(parser -> currentParsers.put(parser.getId(), parser));
     Set<OutputParser> outputParsers =
         source.stream()
             .filter(Objects::nonNull)
-            .map(input -> mapFromInput(input, tenantId))
+            .map(input -> mapFromInput(input, tenantId, currentParsers))
             .peek(parser -> parser.setPayload(targetElement))
             .collect(Collectors.toSet());
 
@@ -89,32 +95,16 @@ public class OutputParserService {
   /**
    * Converts a single {@link OutputParserInput} into an {@link OutputParser} entity.
    *
-   * <p>If the input has an ID, the corresponding entity is retrieved and updated. Otherwise, a new
-   * instance is created. Contract output elements are copied accordingly.
+   * <p>If the input names one of the payload's current parsers, that entity is updated, once.
+   * Otherwise a new instance is created. Contract output elements are copied accordingly.
    */
-  private OutputParser mapFromInput(OutputParserInput input, String tenantId) {
-    if (input.getId() == null) {
-      OutputParser newParser = OutputParserUtils.copyFromInput(input, new OutputParser());
-      contractOutputElementService.copyContractOutputElementsFromInput(
-          input.getContractOutputElements(), newParser, tenantId);
-      return newParser;
-    }
-
-    return outputParserRepository
-        .findById(input.getId())
-        .map(
-            source -> {
-              OutputParser copy = OutputParserUtils.copyFromInput(input, source);
-              contractOutputElementService.copyContractOutputElementsFromInput(
-                  input.getContractOutputElements(), copy, tenantId);
-              return copy;
-            })
-        .orElseGet(
-            () -> {
-              OutputParser copy = OutputParserUtils.copyFromInput(input, new OutputParser());
-              contractOutputElementService.copyContractOutputElementsFromInput(
-                  input.getContractOutputElements(), copy, tenantId);
-              return copy;
-            });
+  private OutputParser mapFromInput(
+      OutputParserInput input, String tenantId, Map<String, OutputParser> currentParsers) {
+    OutputParser current = input.getId() == null ? null : currentParsers.remove(input.getId());
+    OutputParser parser =
+        OutputParserUtils.copyFromInput(input, current == null ? new OutputParser() : current);
+    contractOutputElementService.copyContractOutputElementsFromInput(
+        input.getContractOutputElements(), parser, tenantId);
+    return parser;
   }
 }

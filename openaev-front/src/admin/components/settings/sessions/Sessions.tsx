@@ -62,8 +62,8 @@ const Sessions = () => {
       userLabel(sessionsA[0], keyA).localeCompare(userLabel(sessionsB[0], keyB)));
   }, [sessions]);
 
-  const onKillSession = (sessionId: string) => {
-    (isPlatform ? killPlatformSession(sessionId) : killSession(sessionId)).then(() => loadSessions());
+  const onKillSession = (sessionReference: string) => {
+    (isPlatform ? killPlatformSession(sessionReference) : killSession(sessionReference)).then(() => loadSessions());
   };
   const onKillUserSessions = (userId: string) => {
     (isPlatform ? killPlatformUserSessions(userId) : killUserSessions(userId)).then(() => loadSessions());

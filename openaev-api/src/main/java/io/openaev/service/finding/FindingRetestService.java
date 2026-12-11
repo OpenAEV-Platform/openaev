@@ -132,25 +132,21 @@ public class FindingRetestService {
         .map(FindingOccurrence::getInject);
   }
 
-  /** Every asset of the findings must still be a target of the inject, directly or by a group. */
+  /** The asset of each finding must still be a target of the inject, directly or by a group. */
   private void throwIfAssetLeftScope(Inject origin, List<Finding> findings) {
     Set<String> targeted =
         injectService.resolveAllAssetsToExecute(origin).stream()
             .map(target -> target.asset().getId())
             .collect(Collectors.toSet());
     for (Finding finding : findings) {
-      List<String> outside =
-          finding.getAssets().stream()
-              .map(Asset::getId)
-              .filter(assetId -> !targeted.contains(assetId))
-              .toList();
-      if (!outside.isEmpty()) {
+      Asset asset = finding.getAsset();
+      if (asset != null && !targeted.contains(asset.getId())) {
         throw new BadRequestException(
             "Finding "
                 + finding.getId()
-                + " cannot be re-tested: asset(s) "
-                + String.join(", ", outside)
-                + " are no longer targeted by inject "
+                + " cannot be re-tested: asset "
+                + asset.getId()
+                + " is no longer targeted by inject "
                 + origin.getId());
       }
     }

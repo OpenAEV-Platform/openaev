@@ -1,6 +1,8 @@
 package io.openaev.finding.identity;
 
 import io.openaev.database.model.ContractOutputType;
+import io.openaev.database.model.FindingObservation;
+import java.time.Instant;
 import java.util.Objects;
 import java.util.Set;
 import lombok.Builder;
@@ -16,6 +18,10 @@ import lombok.Builder;
  * @param location where it was detected
  * @param tagIds the tags to put on the finding
  * @param valueHash computed from the type, the value and the location: the one passed is ignored
+ * @param observedAt when the source itself observed it (a passive lookup), null when the inject's
+ *     run is the observation
+ * @param observation active (the inject observed it) or passive (a third-party source reported it);
+ *     active when null
  */
 @Builder(toBuilder = true)
 public record DetectedFinding(
@@ -25,7 +31,9 @@ public record DetectedFinding(
     String name,
     LocationIdentity location,
     Set<String> tagIds,
-    String valueHash) {
+    String valueHash,
+    Instant observedAt,
+    FindingObservation observation) {
 
   public DetectedFinding {
     Objects.requireNonNull(type, "type");
@@ -36,6 +44,7 @@ public record DetectedFinding(
     Objects.requireNonNull(location, "location");
     tagIds = tagIds == null ? Set.of() : Set.copyOf(tagIds);
     valueHash = FindingValueNormalizer.hash(type, value, location);
+    observation = observation == null ? FindingObservation.ACTIVE : observation;
   }
 
   public DetectedFinding(
@@ -45,7 +54,7 @@ public record DetectedFinding(
       String name,
       LocationIdentity location,
       Set<String> tagIds) {
-    this(type, value, field, name, location, tagIds, null);
+    this(type, value, field, name, location, tagIds, null, null, null);
   }
 
   @Override
@@ -60,6 +69,10 @@ public record DetectedFinding(
         + location
         + ", tagIds="
         + tagIds
+        + ", observedAt="
+        + observedAt
+        + ", observation="
+        + observation
         + "]";
   }
 }

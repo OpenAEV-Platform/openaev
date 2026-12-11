@@ -16,6 +16,9 @@ import io.openaev.database.repository.WorkflowRepository;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ChainingException;
 import io.openaev.rest.exception.WorkflowNotEditableException;
+import io.openaev.rest.settings.PreviewFeature;
+import io.openaev.service.PreviewFeatureService;
+import io.openaev.service.marking_definition.MarkingDefinitionService;
 import io.openaev.utils.ConditionUtils;
 import jakarta.persistence.EntityNotFoundException;
 import java.util.ArrayList;
@@ -49,6 +52,8 @@ public class ConditionServiceTest {
   @Mock private StepRepository stepRepository;
   @Mock private WorkflowRepository workflowRepository;
   @Mock private WorkflowStateService workflowStateService;
+  @Mock private MarkingDefinitionService markingDefinitionService;
+  @Mock private PreviewFeatureService previewFeatureService;
   @Spy private ConditionUtils conditionUtils;
 
   /**
@@ -61,6 +66,8 @@ public class ConditionServiceTest {
     Workflow workflow = new Workflow();
     workflow.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     lenient().when(workflowRepository.findById(anyString())).thenReturn(Optional.of(workflow));
+    // The suite runs with the MARKING feature on.
+    lenient().when(previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)).thenReturn(true);
   }
 
   /* ============================================================
@@ -360,6 +367,242 @@ public class ConditionServiceTest {
     }
 
     @Test
+    void given_markedGlobalEntry_should_carryItsMarkingInTheBatchInput() {
+      // -------- Arrange --------
+      Step stepTemplate = mock(Step.class);
+      Workflow workflowRun = mock(Workflow.class);
+      List<Condition> mappers =
+          List.of(
+              mapper(MappingType.GLOBAL, PrimitiveType.IPv4, null),
+              mapper(MappingType.GLOBAL, PrimitiveType.Port, null));
+      WorkflowStateEntries globalEntries =
+          entries(List.of(input("IPv4", "10.0.0.1"), input("Port", "80")), List.of());
+      globalEntries.putMarking("IPv4", "10.0.0.1", List.of("red"));
+      when(workflowStateService.loadGlobalEntries(eq(workflowRun), anyCollection(), anyBoolean()))
+          .thenReturn(globalEntries);
+      when(workflowStateService.loadLocalEntries(
+              eq(stepTemplate), eq(workflowRun), anyCollection(), anyBoolean(), anyBoolean()))
+          .thenReturn(entries(List.of(), List.of()));
+
+      // -------- Act --------
+      List<ConditionService.ExecutionBatch> batches =
+          conditionService.prepareInputsForStepExecution(stepTemplate, workflowRun, mappers);
+
+      // -------- Assert --------
+      assertEquals(1, batches.size());
+      assertEquals(List.of("red"), ChainingMarkings.fromJson(batches.get(0).inputString()));
+      assertEquals("80", inputJson(batches.get(0)).get("Port").getAsString());
+    }
+
+    @Test
+    void given_markedLocalAndGlobalEntries_should_unionTheirMarkings() {
+      // -------- Arrange --------
+      Step stepTemplate = mock(Step.class);
+      Workflow workflowRun = mock(Workflow.class);
+      List<Condition> mappers =
+          List.of(
+              mapper(MappingType.GLOBAL, PrimitiveType.IPv4, null),
+              mapper(MappingType.LOCAL, PrimitiveType.Port, null));
+      WorkflowStateEntries globalEntries = entries(List.of(input("IPv4", "10.0.0.1")), List.of());
+      globalEntries.putMarking("IPv4", "10.0.0.1", List.of("red"));
+      WorkflowStateEntries localEntries = entries(List.of(input("Port", "80")), List.of());
+      localEntries.putMarking("Port", "80", List.of("amber"));
+      when(workflowStateService.loadGlobalEntries(eq(workflowRun), anyCollection(), anyBoolean()))
+          .thenReturn(globalEntries);
+      when(workflowStateService.loadLocalEntries(
+              eq(stepTemplate), eq(workflowRun), anyCollection(), anyBoolean(), anyBoolean()))
+          .thenReturn(localEntries);
+
+      // -------- Act --------
+      List<ConditionService.ExecutionBatch> batches =
+          conditionService.prepareInputsForStepExecution(stepTemplate, workflowRun, mappers);
+
+      // -------- Assert --------
+      assertEquals(1, batches.size());
+      assertEquals(
+          List.of("amber", "red"), ChainingMarkings.fromJson(batches.get(0).inputString()));
+    }
+
+    @Test
+    void given_oneMarkedValueOfTwo_should_markOnlyTheBatchThatConsumesIt() {
+      // -------- Arrange --------
+      Step stepTemplate = mock(Step.class);
+      Workflow workflowRun = mock(Workflow.class);
+      List<Condition> mappers = List.of(mapper(MappingType.GLOBAL, PrimitiveType.IPv4, null));
+      WorkflowStateEntries globalEntries =
+          entries(List.of(input("IPv4", "10.0.0.1", "10.0.0.2")), List.of());
+      globalEntries.putMarking("IPv4", "10.0.0.1", List.of("red"));
+      when(workflowStateService.loadGlobalEntries(eq(workflowRun), anyCollection(), anyBoolean()))
+          .thenReturn(globalEntries);
+      when(workflowStateService.loadLocalEntries(
+              eq(stepTemplate), eq(workflowRun), anyCollection(), anyBoolean(), anyBoolean()))
+          .thenReturn(entries(List.of(), List.of()));
+
+      // -------- Act --------
+      List<ConditionService.ExecutionBatch> batches =
+          conditionService.prepareInputsForStepExecution(stepTemplate, workflowRun, mappers);
+
+      // -------- Assert --------
+      assertEquals(2, batches.size());
+      for (ConditionService.ExecutionBatch batch : batches) {
+        boolean marked = inputJson(batch).get("IPv4").getAsString().equals("10.0.0.1");
+        assertEquals(
+            marked ? List.of("red") : List.of(), ChainingMarkings.fromJson(batch.inputString()));
+        // The marking stays out of the anti-replay hash: an executed combination never runs again.
+        Map<String, String> combo = Map.of("mapper#0", inputJson(batch).get("IPv4").getAsString());
+        assertEquals(hashCombo(combo), batch.hash());
+      }
+    }
+
+    @Test
+    void given_valueMarkedInTheOtherPool_should_takeTheMarkingOfThePoolTheMapperReads() {
+      // -------- Arrange --------
+      // A LOCAL IP and a GLOBAL port: the local pool also holds port 445, RED, which no mapper
+      // reads; the global 445 the port mapper takes is GREEN.
+      Step stepTemplate = mock(Step.class);
+      Workflow workflowRun = mock(Workflow.class);
+      List<Condition> mappers =
+          List.of(
+              mapper(MappingType.LOCAL, PrimitiveType.IPv4, null),
+              mapper(MappingType.GLOBAL, PrimitiveType.Port, null));
+      WorkflowStateEntries localEntries =
+          entries(List.of(input("IPv4", "10.0.0.1"), input("Port", "445")), List.of());
+      localEntries.putMarking("IPv4", "10.0.0.1", List.of("green"));
+      localEntries.putMarking("Port", "445", List.of("red"));
+      WorkflowStateEntries globalEntries = entries(List.of(input("Port", "445")), List.of());
+      globalEntries.putMarking("Port", "445", List.of("green"));
+      when(workflowStateService.loadGlobalEntries(eq(workflowRun), anyCollection(), anyBoolean()))
+          .thenReturn(globalEntries);
+      when(workflowStateService.loadLocalEntries(
+              eq(stepTemplate), eq(workflowRun), anyCollection(), anyBoolean(), anyBoolean()))
+          .thenReturn(localEntries);
+
+      // -------- Act --------
+      List<ConditionService.ExecutionBatch> batches =
+          conditionService.prepareInputsForStepExecution(stepTemplate, workflowRun, mappers);
+
+      // -------- Assert --------
+      assertEquals(1, batches.size());
+      assertEquals(List.of("green"), ChainingMarkings.fromJson(batches.get(0).inputString()));
+    }
+
+    @Test
+    void given_valueLoweredButStillInARedTuple_should_markOnlyTheBatchesTakingTheTuple() {
+      // -------- Arrange --------
+      // Port 445 was found in a RED tuple, then again by a GREEN producer: its input entry is
+      // GREEN, the tuple stays RED.
+      Step stepTemplate = mock(Step.class);
+      Workflow workflowRun = mock(Workflow.class);
+      List<Condition> portOnly = List.of(mapper(MappingType.GLOBAL, PrimitiveType.Port, null));
+      WorkflowStateEntries.Correlated redTuple =
+          correlated(
+              "PortsScan",
+              new WorkflowStateEntries.Pair("Host", "10.0.0.9"),
+              new WorkflowStateEntries.Pair("Port", "445"));
+      redTuple.getMarkingIds().add("red");
+      WorkflowStateEntries globalEntries =
+          entries(List.of(input("Port", "445"), input("Host", "10.0.0.9")), List.of(redTuple));
+      globalEntries.putMarking("Port", "445", List.of("green"));
+      when(workflowStateService.loadGlobalEntries(eq(workflowRun), anyCollection(), anyBoolean()))
+          .thenReturn(globalEntries);
+      lenient()
+          .when(
+              workflowStateService.loadLocalEntries(
+                  eq(stepTemplate), eq(workflowRun), anyCollection(), anyBoolean(), anyBoolean()))
+          .thenReturn(entries(List.of(), List.of()));
+
+      // -------- Act --------
+      List<ConditionService.ExecutionBatch> portBatches =
+          conditionService.prepareInputsForStepExecution(stepTemplate, workflowRun, portOnly);
+      List<ConditionService.ExecutionBatch> tupleBatches =
+          conditionService.prepareInputsForStepExecution(
+              stepTemplate,
+              workflowRun,
+              List.of(
+                  mapper(MappingType.GLOBAL, PrimitiveType.Host, null),
+                  mapper(MappingType.GLOBAL, PrimitiveType.Port, null)));
+
+      // -------- Assert --------
+      assertEquals(1, portBatches.size());
+      assertEquals(
+          List.of("green"),
+          ChainingMarkings.fromJson(portBatches.get(0).inputString()),
+          "a port-only consumer reads the lowered input entry");
+      assertEquals(1, tupleBatches.size());
+      assertEquals(
+          List.of("red"),
+          ChainingMarkings.fromJson(tupleBatches.get(0).inputString()),
+          "a consumer of the tuple reads the tuple's marking");
+    }
+
+    @Test
+    void given_executedCombinationWhileMarkingsAreTracked_should_keepItForTheMarkingComparison() {
+      // -------- Arrange --------
+      Step stepTemplate = mock(Step.class);
+      Workflow workflowRun = mock(Workflow.class);
+      List<Condition> mappers = List.of(mapper(MappingType.LOCAL, PrimitiveType.IPv4, null));
+      String executedHash = hashCombo(Map.of("mapper#0", "10.0.0.1"));
+      WorkflowStateEntries localEntries =
+          entries(List.of(input("IPv4", "10.0.0.1")), List.of(), Set.of(executedHash));
+      when(workflowStateService.loadLocalEntries(
+              eq(stepTemplate), eq(workflowRun), anyCollection(), anyBoolean(), anyBoolean()))
+          .thenReturn(localEntries);
+
+      // -------- Act --------
+      List<ConditionService.ExecutionBatch> batches =
+          conditionService.prepareInputsForStepExecution(stepTemplate, workflowRun, mappers);
+
+      // -------- Assert --------
+      assertEquals(1, batches.size(), "StepService drops it after comparing the markings");
+      assertEquals(executedHash, batches.get(0).hash());
+    }
+
+    @Test
+    void given_markedEntriesWithMarkingsOff_should_carryNoMarking() {
+      // -------- Arrange --------
+      when(previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)).thenReturn(false);
+      Step stepTemplate = mock(Step.class);
+      Workflow workflowRun = mock(Workflow.class);
+      List<Condition> mappers = List.of(mapper(MappingType.GLOBAL, PrimitiveType.IPv4, null));
+      WorkflowStateEntries globalEntries = entries(List.of(input("IPv4", "10.0.0.1")), List.of());
+      globalEntries.putMarking("IPv4", "10.0.0.1", List.of("red"));
+      when(workflowStateService.loadGlobalEntries(eq(workflowRun), anyCollection(), anyBoolean()))
+          .thenReturn(globalEntries);
+      when(workflowStateService.loadLocalEntries(
+              eq(stepTemplate), eq(workflowRun), anyCollection(), anyBoolean(), anyBoolean()))
+          .thenReturn(entries(List.of(), List.of()));
+
+      // -------- Act --------
+      List<ConditionService.ExecutionBatch> batches =
+          conditionService.prepareInputsForStepExecution(stepTemplate, workflowRun, mappers);
+
+      // -------- Assert --------
+      assertEquals(1, batches.size());
+      assertFalse(inputJson(batches.get(0)).has(ChainingMarkings.KEY));
+    }
+
+    @Test
+    void given_unmarkedEntries_should_leaveTheBatchInputWithoutMarkingKey() {
+      // -------- Arrange --------
+      Step stepTemplate = mock(Step.class);
+      Workflow workflowRun = mock(Workflow.class);
+      List<Condition> mappers = List.of(mapper(MappingType.GLOBAL, PrimitiveType.IPv4, null));
+      when(workflowStateService.loadGlobalEntries(eq(workflowRun), anyCollection(), anyBoolean()))
+          .thenReturn(entries(List.of(input("IPv4", "10.0.0.1")), List.of()));
+      when(workflowStateService.loadLocalEntries(
+              eq(stepTemplate), eq(workflowRun), anyCollection(), anyBoolean(), anyBoolean()))
+          .thenReturn(entries(List.of(), List.of()));
+
+      // -------- Act --------
+      List<ConditionService.ExecutionBatch> batches =
+          conditionService.prepareInputsForStepExecution(stepTemplate, workflowRun, mappers);
+
+      // -------- Assert --------
+      assertEquals(1, batches.size());
+      assertFalse(inputJson(batches.get(0)).has(ChainingMarkings.KEY));
+    }
+
+    @Test
     void given_mapperWithMultipleKeyTypes_should_generateOneBatchPerMatchedPrimitiveValue() {
       // -------- Arrange --------
       Step stepTemplate = mock(Step.class);
@@ -569,6 +812,8 @@ public class ConditionServiceTest {
     @Test
     void given_fullCorrelatedCoverageButAlreadyExecuted_shouldKeepBestEffortCombinations() {
       // -------- Arrange --------
+      // Markings off: the executed combination is dropped here (on, StepService drops it)
+      when(previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)).thenReturn(false);
       Step stepTemplate = mock(Step.class);
       Workflow workflowRun = mock(Workflow.class);
 
@@ -791,6 +1036,8 @@ public class ConditionServiceTest {
       value2Mapper.setKey("value2");
       List<Condition> mappers = List.of(valueMapper, value2Mapper);
 
+      // Markings off: the executed combination is dropped here (on, StepService drops it)
+      when(previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)).thenReturn(false);
       // Mark "value=key / value2=pass" (mapper#0="key", mapper#1="pass") as already executed.
       Map<String, String> executedCombo = new java.util.TreeMap<>();
       executedCombo.put("mapper#0", "key");
@@ -1420,6 +1667,175 @@ public class ConditionServiceTest {
       // -------- Assert --------
       assertNotNull(result);
       assertEquals(1, result.size());
+    }
+
+    private MarkingDefinition markingDefinition(String id, String type, int order) {
+      MarkingDefinition definition = new MarkingDefinition();
+      definition.setId(id);
+      definition.setType(type);
+      definition.setOrder(order);
+      return definition;
+    }
+
+    private Condition ipv4Equals(String value) {
+      Condition condition = new Condition();
+      condition.setType(ConditionType.EQ);
+      condition.setKeyTypes(List.of(PrimitiveType.IPv4));
+      condition.setValue(value);
+      return condition;
+    }
+
+    /** One pool holding the given IPv4 values, each under the marking ids given for it. */
+    private WorkflowStateEntries ipv4Pool(Map<String, List<String>> markingsByValue) {
+      WorkflowStateEntries pool = buildStateEntriesJson("IPv4", markingsByValue.keySet());
+      markingsByValue.forEach((value, markings) -> pool.putMarking("IPv4", value, markings));
+      return pool;
+    }
+
+    /** Runs the step gated by {@code filter} over the two pools and returns its marking. */
+    private List<String> markingOfStepOpenedBy(
+        Condition filter,
+        WorkflowStateEntries localState,
+        WorkflowStateEntries globalState,
+        List<MarkingDefinition> definitions)
+        throws ChainingException {
+      Step stepTemplate = mock(Step.class);
+      Workflow workflowRun = mock(Workflow.class);
+      String stepId = UUID.randomUUID().toString();
+      when(stepTemplate.getId()).thenReturn(stepId);
+      when(workflowRun.getTenant()).thenReturn(new Tenant(Tenant.DEFAULT_TENANT_UUID));
+      doReturn(List.of(filter)).when(conditionService).findAllConditionsByStepId(stepId);
+      when(workflowStateService.loadGlobalEntries(eq(workflowRun), anyCollection(), anyBoolean()))
+          .thenReturn(globalState);
+      when(workflowStateService.loadLocalEntries(
+              eq(stepTemplate), eq(workflowRun), anyCollection(), anyBoolean(), anyBoolean()))
+          .thenReturn(localState);
+      when(markingDefinitionService.findAllByIds(anyCollection(), eq(Tenant.DEFAULT_TENANT_UUID)))
+          .thenReturn(definitions);
+
+      List<ConditionService.ExecutionBatch> result =
+          conditionService.checkCondition(stepTemplate, workflowRun, "{\"in\":1}");
+
+      assertEquals(1, result.size());
+      assertTrue(result.get(0).inputString().contains("\"in\":1"));
+      return ChainingMarkings.fromJson(result.get(0).inputString());
+    }
+
+    @Test
+    void given_eqFilterOpenedByOneMarkedValue_should_carryOnlyItsMarking()
+        throws ChainingException {
+      // -------- Arrange --------
+      WorkflowStateEntries localState = ipv4Pool(Map.of("10.0.0.1", List.of("red")));
+      // Read by the filter but never matching: it opens nothing, so its marking stays out.
+      WorkflowStateEntries globalState = ipv4Pool(Map.of("10.0.0.2", List.of("amber")));
+
+      // -------- Act --------
+      List<String> markings =
+          markingOfStepOpenedBy(ipv4Equals("10.0.0.1"), localState, globalState, List.of());
+
+      // -------- Assert --------
+      assertEquals(List.of("red"), markings);
+    }
+
+    @Test
+    void given_redAndGreenValuesThatBothOpenTheFilter_should_takeGreen() throws ChainingException {
+      // -------- Arrange --------
+      WorkflowStateEntries localState = ipv4Pool(Map.of("10.0.0.1", List.of("tlp-red")));
+      WorkflowStateEntries globalState = ipv4Pool(Map.of("10.0.0.1", List.of("tlp-green")));
+      List<MarkingDefinition> definitions =
+          List.of(markingDefinition("tlp-green", "TLP", 1), markingDefinition("tlp-red", "TLP", 4));
+
+      // -------- Act --------
+      List<String> markings =
+          markingOfStepOpenedBy(ipv4Equals("10.0.0.1"), localState, globalState, definitions);
+
+      // -------- Assert --------
+      // The GREEN value opens the step on its own: a GREEN reader sees what follows.
+      assertEquals(List.of("tlp-green"), markings);
+    }
+
+    @Test
+    void given_onlyTheRedValueOpensTheFilter_should_keepRed() throws ChainingException {
+      // -------- Arrange --------
+      WorkflowStateEntries localState = ipv4Pool(Map.of("10.0.0.1", List.of("tlp-red")));
+      WorkflowStateEntries globalState = ipv4Pool(Map.of("10.0.0.2", List.of("tlp-green")));
+      List<MarkingDefinition> definitions =
+          List.of(markingDefinition("tlp-green", "TLP", 1), markingDefinition("tlp-red", "TLP", 4));
+
+      // -------- Act --------
+      List<String> markings =
+          markingOfStepOpenedBy(ipv4Equals("10.0.0.1"), localState, globalState, definitions);
+
+      // -------- Assert --------
+      // A GREEN value is there but opens nothing: lowering would hide that a RED scan gated it.
+      assertEquals(List.of("tlp-red"), markings);
+    }
+
+    @Test
+    void given_valuesOfUnrelatedMarkingsThatEachOpenTheFilter_should_takeOneOfThem()
+        throws ChainingException {
+      // -------- Arrange --------
+      WorkflowStateEntries localState = ipv4Pool(Map.of("10.0.0.1", List.of("tlp-green")));
+      WorkflowStateEntries globalState = ipv4Pool(Map.of("10.0.0.1", List.of("pap-green")));
+      List<MarkingDefinition> definitions =
+          List.of(
+              markingDefinition("tlp-green", "TLP", 1), markingDefinition("pap-green", "PAP", 1));
+
+      // -------- Act --------
+      List<String> markings =
+          markingOfStepOpenedBy(ipv4Equals("10.0.0.1"), localState, globalState, definitions);
+
+      // -------- Assert --------
+      // Neither is below the other: one of them is enough, the first by ids keeps it stable.
+      assertEquals(List.of("pap-green"), markings);
+    }
+
+    @Test
+    void given_filterThatNeedsValuesOfUnrelatedMarkingsTogether_should_takeThemAll()
+        throws ChainingException {
+      // -------- Arrange --------
+      Condition both = new Condition();
+      both.setType(ConditionType.AND);
+      both.setConditionChildren(List.of(ipv4Equals("10.0.0.1"), ipv4Equals("10.0.0.2")));
+      WorkflowStateEntries localState = ipv4Pool(Map.of("10.0.0.1", List.of("tlp-green")));
+      WorkflowStateEntries globalState = ipv4Pool(Map.of("10.0.0.2", List.of("pap-green")));
+      List<MarkingDefinition> definitions =
+          List.of(
+              markingDefinition("tlp-green", "TLP", 1), markingDefinition("pap-green", "PAP", 1));
+
+      // -------- Act --------
+      List<String> markings = markingOfStepOpenedBy(both, localState, globalState, definitions);
+
+      // -------- Assert --------
+      assertEquals(List.of("pap-green", "tlp-green"), markings);
+    }
+
+    @Test
+    void given_eqFilterReadingUnmarkedValues_should_leaveTheInputAsIs() throws ChainingException {
+      // -------- Arrange --------
+      Step stepTemplate = mock(Step.class);
+      Workflow workflowRun = mock(Workflow.class);
+      String stepId = UUID.randomUUID().toString();
+      when(stepTemplate.getId()).thenReturn(stepId);
+
+      Condition eqCondition = new Condition();
+      eqCondition.setType(ConditionType.EQ);
+      eqCondition.setKeyTypes(List.of(PrimitiveType.IPv4));
+      eqCondition.setValue("10.0.0.1");
+      doReturn(List.of(eqCondition)).when(conditionService).findAllConditionsByStepId(stepId);
+      when(workflowStateService.loadGlobalEntries(eq(workflowRun), anyCollection(), anyBoolean()))
+          .thenReturn(WorkflowStateEntries.empty());
+      when(workflowStateService.loadLocalEntries(
+              eq(stepTemplate), eq(workflowRun), anyCollection(), anyBoolean(), anyBoolean()))
+          .thenReturn(buildWorkflowState(buildStateEntriesJson("IPv4", Set.of("10.0.0.1"))));
+
+      // -------- Act --------
+      List<ConditionService.ExecutionBatch> result =
+          conditionService.checkCondition(stepTemplate, workflowRun, "{\"in\":1}");
+
+      // -------- Assert --------
+      assertEquals(1, result.size());
+      assertEquals("{\"in\":1}", result.get(0).inputString());
     }
 
     @Test
@@ -2449,13 +2865,18 @@ public class ConditionServiceTest {
       // Access private method via reflection
       java.lang.reflect.Method method =
           ConditionService.class.getDeclaredMethod(
-              "isFilterTreeSatisfied", Condition.class, java.util.function.Supplier.class);
+              "isFilterTreeSatisfied",
+              Condition.class,
+              java.util.function.Supplier.class,
+              java.util.function.Predicate.class);
       method.setAccessible(true);
 
       java.util.function.Supplier<?> dummySupplier = () -> null;
 
+      java.util.function.Predicate<java.util.Set<String>> admitAll = marking -> true;
+
       // Act
-      boolean result = (boolean) method.invoke(conditionService, andNode, dummySupplier);
+      boolean result = (boolean) method.invoke(conditionService, andNode, dummySupplier, admitAll);
 
       // Assert — an empty AND must NOT be satisfied (gate must stay closed)
       assertFalse(result);
@@ -2469,13 +2890,18 @@ public class ConditionServiceTest {
 
       java.lang.reflect.Method method =
           ConditionService.class.getDeclaredMethod(
-              "isFilterTreeSatisfied", Condition.class, java.util.function.Supplier.class);
+              "isFilterTreeSatisfied",
+              Condition.class,
+              java.util.function.Supplier.class,
+              java.util.function.Predicate.class);
       method.setAccessible(true);
 
       java.util.function.Supplier<?> dummySupplier = () -> null;
 
+      java.util.function.Predicate<java.util.Set<String>> admitAll = marking -> true;
+
       // Act
-      boolean result = (boolean) method.invoke(conditionService, andNode, dummySupplier);
+      boolean result = (boolean) method.invoke(conditionService, andNode, dummySupplier, admitAll);
 
       // Assert
       assertFalse(result);
