@@ -582,12 +582,12 @@ class InjectVisibleStatusTest extends IntegrationTest {
               "EXECUTED",
               "EXECUTED"),
           new Row(
-              "10. dispatch fails before any agent reports",
+              "10. dispatch to the executor fails",
               ExecutionStatus.ERROR,
-              List.of(new Target(false, null), new Target(true, null)),
+              List.of(greenError, redError),
               List.of(ExecutionTraceStatus.ERROR),
               false,
-              "NOT_VISIBLE",
+              "ERROR",
               "ERROR"),
           new Row(
               "11. still pending",
