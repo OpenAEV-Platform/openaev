@@ -281,7 +281,7 @@ public class ScopeService {
   }
 
   private Set<String> getDeniedAssetIds(
-      Set<Asset> candidates, List<WorkflowScopeRule> denylistRules) {
+      Collection<? extends Asset> candidates, List<WorkflowScopeRule> denylistRules) {
     Set<String> deniedAssetIds = new HashSet<>();
     for (WorkflowScopeRule rule : denylistRules) {
       switch (rule.getValueType()) {
@@ -325,7 +325,17 @@ public class ScopeService {
   }
 
   /**
-   * Returns manual targets from allowlist scope rules after denylist filtering.
+   * The manual targets of a step: the endpoints a manual value stands for, and the values left.
+   *
+   * @param endpoints in-scope endpoints that some manual value or pool host value matches
+   * @param values the manual values no in-scope endpoint matches
+   */
+  public record ManualTargets(List<Endpoint> endpoints, List<String> values) {
+    public static final ManualTargets NONE = new ManualTargets(List.of(), List.of());
+  }
+
+  /**
+   * Returns the manual targets of a step from the allowlist scope rules and its local state.
    *
    * <p>IP_SUBNET rules are expanded to individual host IPs. For IPv4, network and broadcast
    * addresses are excluded when applicable (e.g. /26 -> .1.. .62). To keep execution bounded, IPv4
@@ -335,13 +345,24 @@ public class ScopeService {
    * <p>Denylist filtering is then applied on resulting targets: denied IPs and denied subnets
    * remove matching expanded hosts, and denied domains remove matching domain targets.
    *
-   * <p>In addition to the scope rules, this method includes every IPv4 and IPv6 value discovered in
-   * the workflow global pool (workflow states) of the current simulation. These global-pool IPs are
-   * filtered against the scope denylist only (a denied IP or an IP inside a denied subnet is
-   * excluded); the scope allowlist does not restrict them. Results are deduplicated while
-   * preserving insertion order (scope targets first, then global-state IPs).
+   * <p>In addition to the scope rules, this method includes every IPv4 and IPv6 value of the step's
+   * local state: the values the events it listens to, or the steps it runs after ({@code
+   * DEPEND_ON}, directly or through other steps), delivered during the run; never its own outputs
+   * (see {@link WorkflowStateService#syncStepOutput}). These IPs are filtered against the scope
+   * denylist only (a denied IP or an IP inside a denied subnet is excluded); the scope allowlist
+   * does not restrict them. Results are deduplicated while preserving insertion order (scope
+   * targets first, then local-state IPs).
+   *
+   * <p>A value, or a domain or host name of the local state, that matches an endpoint of the
+   * workflow tenant by IP or hostname stands for that endpoint when the hostname is a DOMAIN
+   * allowlist rule or one of its subdomains and no denylist rule excludes the endpoint: the step
+   * then targets the endpoint, not the raw value.
+   *
+   * @param workflowId the workflow run
+   * @param stepTemplateId the step template being expanded
    */
-  public List<String> getValidManualTargetsFromScopeAndGlobalState(String workflowId) {
+  public ManualTargets getValidManualTargetsFromScopeAndLocalState(
+      String workflowId, String stepTemplateId) {
     List<WorkflowScopeRule> allRules = workflowScopeRuleRepository.findAllByWorkflowId(workflowId);
 
     PrimitiveValidationContext context =
@@ -396,25 +417,77 @@ public class ScopeService {
       }
     }
 
-    // 2. Add non-denied global state IPs (appended after rule targets)
-    getIpsFromGlobalState(workflowId).stream()
+    // 2. Add non-denied local state IPs (appended after rule targets)
+    getLocalValues(workflowId, stepTemplateId, PrimitiveType.IPv4, PrimitiveType.IPv6).stream()
         .filter(ip -> !PrimitiveValueValidator.isIpDeniedByScope(ip, context))
         .forEach(validTargets::add);
 
-    return List.copyOf(validTargets);
+    // 3. Values matching an in-scope endpoint target that endpoint
+    Set<String> candidates = new LinkedHashSet<>(validTargets);
+    candidates.addAll(
+        getLocalValues(workflowId, stepTemplateId, PrimitiveType.Domain, PrimitiveType.Host));
+    List<Endpoint> endpoints = getInScopeEndpoints(allRules, candidates);
+    List<String> values =
+        validTargets.stream()
+            .filter(value -> endpoints.stream().noneMatch(e -> endpointMatchesValue(e, value)))
+            .toList();
+    return new ManualTargets(endpoints, values);
+  }
+
+  private Set<String> getLocalValues(
+      String workflowId, String stepTemplateId, PrimitiveType... types) {
+    return workflowStateService.getLocalInputValues(
+        stepTemplateId, workflowId, Arrays.stream(types).map(PrimitiveType::name).toList());
   }
 
   /**
-   * Collects every IPv4 and IPv6 value stored in the workflow global state (global {@link
-   * WorkflowState}) for the given workflow run.
-   *
-   * @param workflowId the workflow execution ID
-   * @return the set of IPv4/IPv6 values found in the global state, or an empty set when the global
-   *     state is missing or holds no IP entries
+   * Endpoints of the workflow tenant matching one of the values by IP or hostname, whose hostname
+   * is a DOMAIN allowlist rule or one of its subdomains and that no denylist rule excludes.
    */
-  private Set<String> getIpsFromGlobalState(String workflowId) {
-    return workflowStateService.getGlobalInputValues(
-        workflowId, List.of(PrimitiveType.IPv4.name(), PrimitiveType.IPv6.name()));
+  private List<Endpoint> getInScopeEndpoints(List<WorkflowScopeRule> allRules, Set<String> values) {
+    Set<String> allowedDomains =
+        collectRuleValues(allRules, ScopeRuleSelectedMode.ALLOWLIST, ScopeRuleValueType.DOMAIN);
+    if (allowedDomains.isEmpty() || values.isEmpty()) {
+      return List.of();
+    }
+    Set<String> deniedDomains =
+        collectRuleValues(allRules, ScopeRuleSelectedMode.DENYLIST, ScopeRuleValueType.DOMAIN);
+    // Every rule carries the tenant of its workflow: an endpoint of another tenant never matches.
+    String workflowTenantId = allRules.getFirst().getTenant().getId();
+    List<Endpoint> inScope =
+        endpointService
+            .findEndpointsByIpOrHostname(
+                workflowTenantId,
+                values.stream().map(v -> v.toLowerCase(Locale.ROOT)).toArray(String[]::new))
+            .stream()
+            .filter(e -> isHostnameUnderAnyDomain(e.getHostname(), allowedDomains))
+            .filter(e -> !isHostnameUnderAnyDomain(e.getHostname(), deniedDomains))
+            .toList();
+    List<WorkflowScopeRule> denylistRules =
+        allRules.stream()
+            .filter(rule -> ScopeRuleSelectedMode.DENYLIST.equals(rule.getSelectedMode()))
+            .toList();
+    Set<String> deniedAssetIds = getDeniedAssetIds(inScope, denylistRules);
+    return inScope.stream().filter(e -> !deniedAssetIds.contains(e.getId())).toList();
+  }
+
+  /**
+   * An endpoint hostname belongs to a domain rule when it is that domain or one of its subdomains:
+   * a discovery lists the hosts under the domain. A domain rule value as a target ({@link
+   * PrimitiveValueValidator#isDomainAllowedByScope}) only matches the rules exactly.
+   */
+  private static boolean isHostnameUnderAnyDomain(String hostname, Set<String> domains) {
+    if (hostname == null) {
+      return false;
+    }
+    String host = hostname.toLowerCase(Locale.ROOT);
+    return domains.stream()
+        .map(domain -> domain.toLowerCase(Locale.ROOT))
+        .anyMatch(domain -> host.equals(domain) || host.endsWith("." + domain));
+  }
+
+  private boolean endpointMatchesValue(Endpoint endpoint, String value) {
+    return endpointMatchesIp(endpoint, value) || value.equalsIgnoreCase(endpoint.getHostname());
   }
 
   private Set<String> collectRuleValues(

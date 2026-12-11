@@ -71,6 +71,20 @@ public interface EndpointRepository
       @NotNull final @Param("ips") String[] ips,
       @NotNull final @Param("tenantId") String tenantId);
 
+  // Native: array overlap and ANY on text[] columns have no JPQL form. Read-only, no side effect.
+  @Query(
+      value =
+          "select e.*"
+              + ACTIVITY_STATUS_SELECT
+              + " from assets e where e.asset_type = '"
+              + AssetType.Values.ENDPOINT_TYPE
+              + "' and e.tenant_id = :tenantId and (e.asset_ips && cast(:values as text[])"
+              + " or e.asset_seen_ip = any(cast(:values as text[]))"
+              + " or lower(e.asset_hostname) = any(cast(:values as text[]))) order by e.asset_id",
+      nativeQuery = true)
+  List<Endpoint> findAllByTenantIdAndIpOrHostnameIn(
+      @NotNull @Param("tenantId") String tenantId, @NotNull @Param("values") String[] values);
+
   /**
    * The stored / requested MAC overlap is expressed with the array operator {@code &&} rather than
    * with {@code unnest(...)} in a FROM clause. {@code assets} is a scope-filtered table, so every

@@ -424,6 +424,154 @@ class WorkflowStateServiceTest {
   // syncState — correlated tuple propagation to local step states
   // ========================================================================
   @Nested
+  @DisplayName("syncStepOutput - local states fed by the output of a step run")
+  class ProducerPropagationTests {
+
+    private final Workflow workflowTemplate = Workflow.builder().id("wf-template").build();
+    private final Workflow workflowRun =
+        Workflow.builder().id("wf-run").workflowTemplate(workflowTemplate).build();
+    private final Step producer = Step.builder().id("producer").build();
+    private final Step eventStep = Step.builder().id("event-step").build();
+    private final Step dependent = Step.builder().id("dependent").build();
+
+    private Step stepRun() {
+      return Step.builder().id("step-run").workflow(workflowRun).stepTemplate(producer).build();
+    }
+
+    private JsonObject output() {
+      return JsonParser.parseString(
+              """
+              {"hosts": ["10.0.0.1"], "cves": ["CVE-2024-0001"]}
+              """)
+          .getAsJsonObject();
+    }
+
+    private final Map<String, ChainingMappedType> mappings =
+        Map.of(
+            "hosts", ChainingMappedType.primitive(PrimitiveType.IPv4),
+            "cves", ChainingMappedType.primitive(PrimitiveType.CVE));
+
+    /** Links an event on the IPv4 key type to each of {@code steps}. */
+    private void givenEventOnIpv4(Step... steps) {
+      Condition leafCondition =
+          Condition.builder()
+              .keyTypes(List.of(PrimitiveType.IPv4))
+              .value("10.0.0.1")
+              .type(ConditionType.EQ)
+              .build();
+      List<ConditionStep> conditionSteps = new ArrayList<>();
+      for (Step step : steps) {
+        ConditionStep conditionStep = new ConditionStep();
+        conditionStep.setStep(step);
+        conditionSteps.add(conditionStep);
+      }
+      Condition rootCondition =
+          Condition.builder()
+              .conditionChildren(List.of(leafCondition))
+              .conditionSteps(conditionSteps)
+              .build();
+      when(conditionRepository.findFilterConditionsByWorkflowId(eq("wf-template"), anySet()))
+          .thenReturn(List.of(rootCondition));
+    }
+
+    private void givenDependents(Step... steps) {
+      givenStepsRunningAfter("producer", steps);
+    }
+
+    private void givenStepsRunningAfter(String parentId, Step... steps) {
+      when(conditionRepository.findStepsByConditionTypeAndValueIn(
+              "wf-template", ConditionType.DEPEND_ON, Set.of(parentId)))
+          .thenReturn(List.of(steps));
+    }
+
+    @Test
+    @DisplayName("an event step gets the matching value, the producer never gets its own output")
+    void given_producerAndEventStepMatching_should_feedOnlyTheEventStep() {
+      // Arrange
+      captureGlobalAppends(workflowRun);
+      WorkflowStateEntries eventLocal = captureLocalAppends(eventStep, workflowRun);
+      when(primitiveValidationContextBuilder.build(anyMap(), eq(workflowRun)))
+          .thenReturn(emptyValidationContext());
+      givenEventOnIpv4(producer, eventStep);
+      givenDependents();
+      when(conditionUtils.matchesAnyLeafCondition(eq("10.0.0.1"), any(), any())).thenReturn(true);
+
+      // Act
+      workflowStateService.syncStepOutput(output(), mappings, stepRun(), null);
+
+      // Assert
+      assertEquals(Set.of("10.0.0.1"), eventLocal.getInputByKey("IPv4").getValues());
+      verify(workflowStateStore, never()).getOrCreateLocalStateId(eq(producer), any());
+    }
+
+    @Test
+    @DisplayName("a step waiting for the producer gets all its typed values, without an event")
+    void given_dependentStep_should_getAllTypedValues() {
+      // Arrange
+      captureGlobalAppends(workflowRun);
+      WorkflowStateEntries dependentLocal = captureLocalAppends(dependent, workflowRun);
+      when(primitiveValidationContextBuilder.build(anyMap(), eq(workflowRun)))
+          .thenReturn(emptyValidationContext());
+      when(conditionRepository.findFilterConditionsByWorkflowId(eq("wf-template"), anySet()))
+          .thenReturn(List.of());
+      givenDependents(dependent);
+
+      // Act
+      workflowStateService.syncStepOutput(output(), mappings, stepRun(), null);
+
+      // Assert
+      assertEquals(Set.of("10.0.0.1"), dependentLocal.getInputByKey("IPv4").getValues());
+      assertEquals(Set.of("CVE-2024-0001"), dependentLocal.getInputByKey("CVE").getValues());
+    }
+
+    @Test
+    @DisplayName("a step running after the producer through another step gets its values too")
+    void given_dependOnChain_should_feedEveryStepAfterTheProducer() {
+      // Arrange
+      Step grandChild = Step.builder().id("grand-child").build();
+      captureGlobalAppends(workflowRun);
+      WorkflowStateEntries dependentLocal = captureLocalAppends(dependent, workflowRun);
+      WorkflowStateEntries grandChildLocal = captureLocalAppends(grandChild, workflowRun);
+      when(primitiveValidationContextBuilder.build(anyMap(), eq(workflowRun)))
+          .thenReturn(emptyValidationContext());
+      when(conditionRepository.findFilterConditionsByWorkflowId(eq("wf-template"), anySet()))
+          .thenReturn(List.of());
+      givenDependents(dependent);
+      // grand-child waits for dependent; a DEPEND_ON cycle back to the producer is not followed
+      givenStepsRunningAfter("dependent", grandChild, producer);
+      givenStepsRunningAfter("grand-child");
+
+      // Act
+      workflowStateService.syncStepOutput(output(), mappings, stepRun(), null);
+
+      // Assert
+      assertEquals(Set.of("10.0.0.1"), dependentLocal.getInputByKey("IPv4").getValues());
+      assertEquals(Set.of("10.0.0.1"), grandChildLocal.getInputByKey("IPv4").getValues());
+      verify(workflowStateStore, never()).getOrCreateLocalStateId(eq(producer), any());
+    }
+
+    @Test
+    @DisplayName("reads the local values of the given keys, or none without a local state")
+    void given_localState_should_readItsInputValues() {
+      // Arrange
+      when(workflowStateStore.findLocalStateId("event-step", "wf-run"))
+          .thenReturn(Optional.of("local"));
+      when(workflowStateStore.loadInputValues("local", List.of("IPv4")))
+          .thenReturn(Set.of("10.0.0.1"));
+      when(workflowStateStore.findLocalStateId("other-step", "wf-run"))
+          .thenReturn(Optional.empty());
+
+      // Act & Assert
+      assertEquals(
+          Set.of("10.0.0.1"),
+          workflowStateService.getLocalInputValues("event-step", "wf-run", List.of("IPv4")));
+      assertEquals(
+          Set.of(),
+          workflowStateService.getLocalInputValues("other-step", "wf-run", List.of("IPv4")));
+    }
+  }
+
+  @Nested
   @DisplayName("syncState - correlated tuple propagation")
   class CorrelatedTuplePropagationTests {
 
@@ -537,7 +685,10 @@ class WorkflowStateServiceTest {
 
       // Act
       workflowStateService.lowerMarkingOfState(
-          portScanOutput(), portScanMappings, workflowRun, List.of("green"));
+          portScanOutput(),
+          portScanMappings,
+          Step.builder().id("step-run").workflow(workflowRun).build(),
+          List.of("green"));
 
       // Assert
       verify(workflowStateStore, times(1)).lowerMarking(any(), any(), any());
