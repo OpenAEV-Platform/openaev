@@ -34,7 +34,7 @@ const Reset = ({ onCancel }) => {
   const { classes } = useStyles();
   const { t, locale } = useFormatter();
   const dispatch = useDispatch();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const codeFromLink = searchParams.get('code');
   const [step, setStep] = useState(STEP_ASK_RESET);
   const [token, setToken] = useState();
@@ -51,12 +51,18 @@ const Reset = ({ onCancel }) => {
         if (response?.data === true) {
           setToken(code);
           setStep(STEP_RESET_PASSWORD);
+          // Drop the code from the URL: the reload that follows a successful reset keeps the URL,
+          // and the code is spent by then
+          setSearchParams((params) => {
+            params.delete('code');
+            return params;
+          }, { replace: true });
         } else {
           onUnusableCode();
         }
       })
       .catch(onUnusableCode);
-  }, [dispatch]);
+  }, [dispatch, setSearchParams]);
   // The account activation and password reset emails link here with the code in the query string,
   // so their recipient lands on the password form instead of retyping a 64-character code.
   useEffect(() => {
