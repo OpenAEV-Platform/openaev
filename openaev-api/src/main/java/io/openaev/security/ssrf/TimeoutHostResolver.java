@@ -67,17 +67,17 @@ public final class TimeoutHostResolver implements HostResolver {
           thread.setDaemon(true);
           return thread;
         };
+    // No core thread: a lookup goes to an idle thread when there is one, and idle threads go away
+    // on their own, so there is no pool to close.
     this.lookups =
         new ThreadPoolExecutor(
-            maxConcurrentLookups,
+            0,
             maxConcurrentLookups,
             10,
             TimeUnit.SECONDS,
             new SynchronousQueue<>(),
             threadFactory,
             new ThreadPoolExecutor.AbortPolicy());
-    // Idle lookup threads go away on their own: no pool to close.
-    this.lookups.allowCoreThreadTimeOut(true);
   }
 
   @Override

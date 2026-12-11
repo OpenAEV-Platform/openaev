@@ -1,9 +1,11 @@
 package io.openaev.database.model;
 
+import io.hypersistence.utils.hibernate.type.array.StringArrayType;
 import jakarta.persistence.*;
 import java.time.Instant;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.Type;
 
 /**
  * Normalized WorkflowState entry (ADR-011). Maps 1:1 the {@code workflow_state_entries} table added
@@ -58,6 +60,17 @@ public class WorkflowStateEntry {
    */
   @Column(name = "correlation_type")
   private String correlationType;
+
+  /**
+   * The marking ids the producing step inherited. When a value is produced again under a strictly
+   * less restrictive marking, it takes that one: a row only ever becomes more visible. Engine-only:
+   * the column is not named {@code marking_ids}, so the marking design never filters the table nor
+   * scrubs a deleted definition from it, and the engine reads every entry whatever the caller's
+   * clearance.
+   */
+  @Type(StringArrayType.class)
+  @Column(name = "chaining_marking_ids", columnDefinition = "text[]")
+  private String[] markingIds;
 
   @Column(name = "created_at", nullable = false, updatable = false)
   @CreationTimestamp

@@ -385,7 +385,8 @@
     "~{count} injects",
     "Local",
     "Variable {key}",
-    "Argument {key}"
+    "Argument {key}",
+    "Sources"
   ],
   "it": [
     "1 inject",

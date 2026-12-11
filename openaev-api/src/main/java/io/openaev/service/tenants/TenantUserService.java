@@ -23,8 +23,10 @@ import io.openaev.database.repository.UserRepository;
 import io.openaev.database.specification.UserSpecification;
 import io.openaev.multitenancy.DependenciesManager;
 import io.openaev.rest.exception.ElementNotFoundException;
+import io.openaev.rest.exception.ForbiddenException;
 import io.openaev.rest.exception.TenantMembershipRequiredException;
 import io.openaev.rest.exception.TenantWriteScopeException;
+import io.openaev.service.PermissionService;
 import io.openaev.service.UserCreationScope;
 import io.openaev.service.UserService;
 import io.openaev.service.account.PrivilegeEscalationValidator;
@@ -33,6 +35,7 @@ import io.openaev.service.organization.OrganizationService;
 import io.openaev.utils.TxCtxScopeUtils;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import io.openaev.utils.users.UserQueryHelper;
+import jakarta.annotation.Nullable;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import jakarta.validation.constraints.NotBlank;
@@ -41,6 +44,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.Page;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
@@ -58,6 +62,9 @@ public class TenantUserService implements DependenciesManager {
   private final TenantMembershipCacheManager tenantMembershipCacheManager;
   private final TenantWriteScopeResolver writeScopeResolver;
   private final OrganizationService organizationService;
+  // Resolved on use, to break the cycle PermissionService -> AutonomousRunService -> FindingService
+  // -> FindingRecordingService -> TenantUserService.
+  private final ObjectProvider<PermissionService> permissionServiceProvider;
   @PersistenceContext private EntityManager entityManager;
 
   // -- CREATE --
@@ -114,13 +121,29 @@ public class TenantUserService implements DependenciesManager {
     return toOutputs(userRepository.findAll(inTenant(tenantId).and(fromIds(userIds))), tenantId);
   }
 
-  /** The users among these ids that are members of the tenant. */
+  /**
+   * The users among these ids that are members of the tenant: an id that is not a member is
+   * dropped. Blank ids are ignored and a repeated id counts once.
+   */
   @Transactional(readOnly = true)
   public List<User> findMembers(@NotBlank String tenantId, @NotNull List<String> userIds) {
-    if (userIds.isEmpty()) {
-      return List.of();
+    return findMembersAmong(tenantId, userIds);
+  }
+
+  /**
+   * Same as {@link #findMembers}, for a caller that needs at least one of the ids it names. A null
+   * list names no id.
+   *
+   * @throws ElementNotFoundException when ids are named and none of them is a member of the tenant
+   */
+  @Transactional(readOnly = true)
+  public List<User> findMembersOrThrow(@NotBlank String tenantId, @Nullable List<String> userIds) {
+    List<String> namedIds = userIds == null ? List.of() : userIds;
+    List<User> members = findMembersAmong(tenantId, namedIds);
+    if (members.isEmpty() && namedIds.stream().anyMatch(StringUtils::hasText)) {
+      throw new ElementNotFoundException("No member of this tenant among the user ids");
     }
-    return userRepository.findAllByIdInAndTenantId(userIds, tenantId);
+    return members;
   }
 
   /** Returns all users belonging to the tenant of the request. */
@@ -158,8 +181,10 @@ public class TenantUserService implements DependenciesManager {
   /**
    * Updates profile fields of a user within the tenant of the request's write scope. Does NOT
    * modify tenant memberships or admin status: those are platform-level operations.
+   *
+   * @param caller the user who asks for the update
    */
-  public UserOutput update(TxCtx ctx, @NotBlank String userId, UserInput input) {
+  public UserOutput update(TxCtx ctx, User caller, @NotBlank String userId, UserInput input) {
     ReservedKeyValidator.validateUserEmailPattern(input.email());
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     BaseEvent.attributeRequestEventsTo(tenantId, User.class);
@@ -169,6 +194,7 @@ public class TenantUserService implements DependenciesManager {
             .findOne(spec)
             .orElseThrow(() -> new ElementNotFoundException("User not found with id: " + userId));
     ReservedKeyValidator.validateUserEmailPattern(existing.getEmail());
+    assertCallerMayWrite(caller, existing);
     PrivilegeEscalationValidator.assertAdminFlagUnchanged(input.admin(), existing.isAdmin());
     userService.applyProfile(existing, input);
     applyOrganization(existing, input.organizationId(), tenantId);
@@ -191,6 +217,18 @@ public class TenantUserService implements DependenciesManager {
     userRepository.assignOrganization(user, tenantId, organization);
   }
 
+  /**
+   * Writing a platform administrator takes a platform administrator.
+   *
+   * @throws ForbiddenException when the target is a platform administrator and the caller is not
+   */
+  public void assertCallerMayWrite(User caller, User target) {
+    PermissionService permissionService = permissionServiceProvider.getObject();
+    PrivilegeEscalationValidator.assertCanWriteUser(
+        permissionService.isPlatformAdministrator(target),
+        () -> permissionService.isPlatformAdministrator(caller));
+  }
+
   // -- OUTPUT --
 
   // Only the request's tenant's organization is exposed: a user may belong to another tenant's.
@@ -206,13 +244,23 @@ public class TenantUserService implements DependenciesManager {
 
   // -- DELETE --
 
-  /** Detaches a user from the tenant of the request's write scope without deleting the user. */
-  public void detach(TxCtx ctx, String userId) {
+  /**
+   * Detaches a user from the tenant of the request's write scope without deleting the user.
+   *
+   * @param caller the user who asks for the detach
+   */
+  public void detach(TxCtx ctx, User caller, String userId) {
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     User user = userService.user(userId);
     ReservedKeyValidator.validateUserEmailPattern(user.getEmail());
+    // A user who is not a member of the write tenant has nothing to detach: the answer is the same
+    // for every target.
+    if (tenantRepository.existsByUserIdAndTenantId(userId, tenantId)) {
+      assertCallerMayWrite(caller, user);
+    }
     // Before the membership row goes away, so the groups it granted go with it.
     userService.revokeTenantGroups(userId, List.of(tenantId));
+    userService.removeTenantPlayerLinks(userId, List.of(tenantId));
     tenantRepository.removeUserFromTenant(userId, tenantId);
     tenantMembershipCacheManager.evict(userId, tenantId);
   }
@@ -233,6 +281,15 @@ public class TenantUserService implements DependenciesManager {
   }
 
   // -- INTERNAL --
+
+  // Shared by the two @Transactional entry points: an intra-class call skips the Spring proxy.
+  private List<User> findMembersAmong(String tenantId, List<String> userIds) {
+    List<String> distinctIds = userIds.stream().filter(StringUtils::hasText).distinct().toList();
+    if (distinctIds.isEmpty()) {
+      return List.of();
+    }
+    return userRepository.findAllByIdInAndTenantId(distinctIds, tenantId);
+  }
 
   /**
    * The tenant a read answers for: the one the request's scope pins. A scope of several tenants has

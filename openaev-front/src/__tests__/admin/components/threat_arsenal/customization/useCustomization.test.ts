@@ -7,7 +7,7 @@ import { anAction } from '../threatArsenalTestUtils';
 const { fetchCustomization } = vi.hoisted(() => ({ fetchCustomization: vi.fn() }));
 
 vi.mock('../../../../../actions/threat_arsenals/threatArsenal-actions', () => ({ fetchThreatArsenalCustomization: fetchCustomization }));
-vi.mock('../../../../../utils/utils', () => ({ isFeatureEnabled: () => true }));
+vi.mock('../../../../../utils/utils', () => ({ useIsFeatureEnabled: () => true }));
 
 describe('useCustomization', () => {
   afterEach(() => {

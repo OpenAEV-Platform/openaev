@@ -21,17 +21,17 @@ import useDataLoader from '../../../../utils/hooks/useDataLoader';
 import { useAbility } from '../../../../utils/permissions/permissionsContext';
 import { ACTIONS, INHERITED_CONTEXT, SUBJECTS } from '../../../../utils/permissions/types';
 import useScenarioPermissions from '../../../../utils/permissions/useScenarioPermissions';
-import { isFeatureEnabled } from '../../../../utils/utils';
+import { useIsFeatureEnabled } from '../../../../utils/utils';
 import AutonomousReasoningPanel from '../../autonomous/AutonomousReasoningPanel';
 import { isAutonomousRunActive } from '../../autonomous/autonomousStatus';
 import useAutonomousPanelWidth from '../../autonomous/useAutonomousPanelWidth';
 import { useAutonomousRunForScenario } from '../../autonomous/useAutonomousRunForSimulation';
 import { DocumentContext, type DocumentContextType, InjectContext, PermissionsContext, type PermissionsContextType } from '../../common/Context';
 import EntityGraph from '../../graph/EntityGraph';
-import injectContextForScenario from './ScenarioContext';
 import ScenarioHeader from './ScenarioHeader';
 import ScenarioHealthchecks from './ScenarioHealthchecks';
 import buildScenarioTabs from './scenarioTabs';
+import useInjectContextForScenario from './useInjectContextForScenario';
 
 const ScenarioComponent = lazy(() => import('./Scenario'));
 const Injects = lazy(() => import('./injects/ScenarioInjects'));
@@ -65,7 +65,7 @@ const IndexScenarioComponent: FunctionComponent<{
   // for time-based ones.
   const isChained = !!scenario.scenario_workflow_id;
   // Only a time-based scenario installed from the catalogue takes its newer versions.
-  const installedVersion = isFeatureEnabled('CATALOG') && !isChained ? scenario.scenario_version : undefined;
+  const installedVersion = useIsFeatureEnabled('CATALOG') && !isChained ? scenario.scenario_version : undefined;
   // The AI cockpit (right-hand reasoning panel + read-only Scope/Logic) is live only while a run
   // is ACTIVE. A settled run unlocks Scope/Logic again; the overview itself always stays the
   // normal scenario page with the AI outcome layered on top (see overviewElement).
@@ -311,7 +311,7 @@ const Index = () => {
     });
   }, [scenarioId]);
 
-  const scenarioInjectContext = injectContextForScenario(scenario);
+  const scenarioInjectContext = useInjectContextForScenario(scenario);
 
   // Loader until the CURRENT scenario's fetch has completed
   if (loadedScenarioId !== scenarioId || !autonomousResolved) {

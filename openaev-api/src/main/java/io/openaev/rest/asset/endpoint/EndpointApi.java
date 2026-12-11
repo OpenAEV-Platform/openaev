@@ -238,12 +238,12 @@ public class EndpointApi extends RestBehavior {
   @PostMapping({ASSET_URI + "/search", TENANT_ASSET_URI + "/search"})
   @Transactional
   @AccessControl(actionPerformed = Action.SEARCH, resourceType = ResourceType.ASSET)
-  // ctx is unused directly: the aspect reads it to scope this transaction against the v2-active
-  // executors table (endpoint-type assets' agents eager-load their executor - without this, the
-  // executors LEFT JOIN's can_access_tenant() always denies, so every agent shows "Unknown").
+  // The aspect also reads ctx to scope this transaction against the v2-active executors table
+  // (endpoint-type assets' agents eager-load their executor - without this, the executors LEFT
+  // JOIN's can_access_tenant() always denies, so every agent shows "Unknown").
   public Page<EndpointOutput> assets(
       TxCtx ctx, @RequestBody @Valid SearchPaginationInput searchPaginationInput) {
-    Page<Asset> assetPage = assetService.searchAssets(searchPaginationInput);
+    Page<Asset> assetPage = assetService.searchAssets(ctx, searchPaginationInput);
     List<EndpointOutput> assetOutputs =
         assetPage.getContent().stream().map(endpointMapper::toAssetOutput).toList();
     return new PageImpl<>(assetOutputs, assetPage.getPageable(), assetPage.getTotalElements());

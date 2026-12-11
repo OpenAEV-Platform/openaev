@@ -2,12 +2,15 @@ package io.openaev.rest.finding.form;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import io.openaev.api.injector.dto.InjectorSimple;
 import io.openaev.database.model.ContractOutputType;
+import io.openaev.database.model.FindingObservation;
 import io.openaev.rest.asset.endpoint.form.EndpointSimple;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
+import java.util.List;
 import lombok.Builder;
 
 /**
@@ -34,6 +37,21 @@ public record FindingSimple(
     @Schema(description = "Asset the finding was detected on, null when it is not on an asset")
         @JsonProperty("finding_asset")
         EndpointSimple asset,
+    @Schema(
+            description =
+                "Injectors that detected the finding, across every occurrence of the finding, in"
+                    + " the order of their first detection")
+        @JsonProperty("finding_sources")
+        List<InjectorSimple> sources,
     @JsonProperty("finding_first_seen") @NotNull Instant firstSeen,
     @JsonProperty("finding_last_seen") @NotNull Instant lastSeen,
+    @Schema(
+            description =
+                "ACTIVE once a simulation observed it; PASSIVE while only external sources"
+                    + " reported it: shown with its source, never read as proven")
+        @JsonProperty("finding_observation")
+        FindingObservation observation,
+    @Schema(description = "The platform that created it through the external ingest (xtm_one)")
+        @JsonProperty("finding_origin")
+        String origin,
     @JsonUnwrapped FindingSimpleDeprecatedFields deprecated) {}

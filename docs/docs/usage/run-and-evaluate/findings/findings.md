@@ -17,6 +17,11 @@ Findings are created automatically during Inject execution. When an Inject produ
 
 Each Finding is deduplicated by its combination of value, type, and field. If the same Finding is detected again in a later execution, the existing record is updated with a new "last seen" timestamp rather than creating a duplicate.
 
+!!! note
+
+    The value of a Finding, as the platform displays it, is limited to 2,048 bytes. OpenAEV skips a longer value and
+    writes a warning in the platform logs. It still records the other Findings of the execution.
+
 ## Finding types
 
 | Type | Description |
@@ -116,18 +121,24 @@ Navigate to **Findings** in the left menu to see all Findings in an aggregated v
 
 Each row displays:
 
-| Column | Description |
-|---|---|
-| Type | The Finding category (CVE, Port, Credentials, etc.) |
-| Value | The technical value (monospace display), masked for sensitive Findings |
-| Assets | Endpoints where the Finding was detected |
-| Asset groups | Asset groups containing affected endpoints |
-| First seen | When the Finding was first detected |
-| Last seen | When the Finding was most recently detected (default sort) |
+| Column     | Description                                                                                                                     |
+|------------|---------------------------------------------------------------------------------------------------------------------------------|
+| Type       | The Finding category (CVE, Port, Credentials, etc.)                                                                             |
+| Value      | The technical value (monospace display), masked for sensitive Findings                                                          |
+| Assets     | Endpoints where the Finding was detected                                                                                        |
+| Markings   | The confidentiality markings (e.g. TLP:RED) of the asset the finding was detected on; the finding inherits them from that asset |
+| Sources    | The injectors (e.g. OpenAEV Implant, Phishing) whose injects produced the finding's occurrences                                 |
+| First seen | When the Finding was first detected                                                                                             |
+| Last seen  | When the Finding was most recently detected (default sort)                                                                      |
 
-Use the search bar and filters to narrow results by type, value, date range, Assets, or Asset groups. On sensitive Findings, they match the displayed characters only.
+Use the search bar and filters to narrow results by type, sources, assets, last seen or first seen. On sensitive Findings, they match the displayed characters only.
+Use the Filters panel on the left to quickly filter on specific findings types.
 
 ![Findings list](assets/findings-list.png)
+
+The finding page can now display the findings as cards, by selecting it on the top right corner of the list.
+
+![Findings card](assets/findings-card.png)
 
 ## Finding detail
 

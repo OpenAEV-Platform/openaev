@@ -7,7 +7,7 @@ import TextFieldFds from '../../../../components/fields/TextFieldFds';
 import TimeField from '../../../../components/fields/TimeField';
 import { useFormatter } from '../../../../components/i18n';
 import { type FilterGroup, type NotificationTriggerInput, type NotificationTriggerOutput } from '../../../../utils/api-types';
-import { isFeatureEnabled } from '../../../../utils/utils';
+import { useIsFeatureEnabled } from '../../../../utils/utils';
 import NotifierField from './NotifierField';
 import TriggerFilterField from './TriggerFilterField';
 import { buildTriggerTime, DIGEST_PERIODS, eventTypeLabel, eventTypesOf, parseTriggerTime, resourceTypeEntityPrefix, triggerResourceTypes, WEEK_DAYS } from './triggerUtils';
@@ -48,7 +48,7 @@ const TriggerForm: FunctionComponent<Props> = ({
     initialValues?.notification_trigger_resource_type ?? 'SCENARIO',
   );
   const [eventTypes, setEventTypes] = useState<string[]>(initialValues?.notification_trigger_event_types ?? ['CREATE']);
-  const catalogEnabled = isFeatureEnabled('CATALOG');
+  const catalogEnabled = useIsFeatureEnabled('CATALOG');
   const [filters, setFilters] = useState<FilterGroup | undefined>(initialValues?.notification_trigger_filters);
   const [notifierIds, setNotifierIds] = useState<string[]>(initialValues?.notification_trigger_notifiers ?? []);
   const [period, setPeriod] = useState(initialValues?.notification_trigger_period ?? 'DAY');

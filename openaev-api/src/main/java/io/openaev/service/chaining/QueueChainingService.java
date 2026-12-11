@@ -85,19 +85,29 @@ public class QueueChainingService {
   }
 
   /**
-   * Send a ready event in the ready queue for a given step execution
+   * Builds the ready event of a step, stamped with its run's tenant, to publish after commit.
    *
    * @param stepExecution the step execution to set to ready
    * @param workflowRun the workflow associated with the run of the step
-   * @throws IOException in case there is an error while sending the event
+   * @return the event, stamped with the run's tenant read in the current scope
    */
-  public void readyStep(Step stepExecution, Workflow workflowRun) throws IOException {
-    log.info("[Chaining] PUBLISH STEP READY : {}", stepExecution.getId());
+  public StepEvent newReadyEvent(Step stepExecution, Workflow workflowRun) {
     StepEvent event = new StepEvent();
     event.setStepId(stepExecution.getId());
     event.setWorkflowId(workflowRun.getId());
     event.setTenantId(tenantIdOfWorkflow(workflowRun));
     event.setEmissionDate(Instant.now().toEpochMilli());
+    return event;
+  }
+
+  /**
+   * Publishes a ready event built by {@link #newReadyEvent}.
+   *
+   * @param event the event to publish
+   * @throws IOException in case there is an error while sending the event
+   */
+  public void publishReadyEvent(StepEvent event) throws IOException {
+    log.info("[Chaining] PUBLISH STEP READY : {}", event.getStepId());
     readyQueueService.publish(event);
   }
 

@@ -11,7 +11,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.openaev.IntegrationTest;
-import io.openaev.config.OpenAEVConfig;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.audit.BaseEvent;
@@ -24,7 +23,6 @@ import io.openaev.database.model.User;
 import io.openaev.database.repository.NewsFeedItemRepository;
 import io.openaev.database.repository.TenantXtmHubRegistrationRepository;
 import io.openaev.database.repository.UserRepository;
-import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.NewsFeedItemService;
 import io.openaev.utils.NewsFeedUtils;
 import io.openaev.utils.fixtures.TenantGroupFixture;
@@ -49,8 +47,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.cache.Cache;
-import org.springframework.cache.CacheManager;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.event.ApplicationEvents;
@@ -78,8 +74,6 @@ class XtmHubNewsFeedSyncIntegrationTest extends IntegrationTest {
   @Autowired private TenantXtmHubRegistrationRepository registrationRepository;
   @Autowired private TenantComposer tenantComposer;
   @Autowired private ApplicationEvents applicationEvents;
-  @Autowired private OpenAEVConfig openAEVConfig;
-  @Autowired private CacheManager cacheManager;
   @Autowired private JdbcTemplate jdbcTemplate;
 
   @MockitoBean private XtmHubClient xtmHubClient;
@@ -89,19 +83,15 @@ class XtmHubNewsFeedSyncIntegrationTest extends IntegrationTest {
   private final List<String> createdTenantIds = new ArrayList<>();
   private Tenant firstTenant;
   private Tenant secondTenant;
-  private String originalDevFeatures;
 
   @BeforeEach
   void setUp() {
-    originalDevFeatures = openAEVConfig.getEnabledDevFeatures();
-    setDevFeatures(originalDevFeatures + "," + PreviewFeature.XTM_HUB_NEWS_FEED.name());
     firstTenant = createTenant("News-Feed-A");
     secondTenant = createTenant("News-Feed-B");
   }
 
   @AfterEach
   void cleanup() {
-    setDevFeatures(originalDevFeatures);
     newsFeedItemRepository.deleteAll();
     // Groups first, each in the scope it was written in: deleting a group drops its memberships.
     createdGroups.forEach(groupFixtureWriter::delete);
@@ -605,29 +595,6 @@ class XtmHubNewsFeedSyncIntegrationTest extends IntegrationTest {
           .filteredOn(item -> userIds.contains(item.getOwnerUserId()))
           .isEmpty();
     }
-
-    @Test
-    @DisplayName("Given the feature flag is off, should neither delete nor update the items")
-    void given_featureFlagOff_should_neitherDeleteNorUpdate() {
-      // Arrange
-      saveRegistration(FIRST_TOKEN, firstTenant, LocalDateTime.now().minusDays(2));
-      User user = createUser(firstTenant);
-      givenHubReturns(FIRST_TOKEN, scenario("hub-1"), scenario("hub-2"));
-      xtmHubService.syncNewsFeed();
-      givenHubReturns(FIRST_TOKEN, deleted("hub-1"), renamed("hub-2"));
-      setDevFeatures(originalDevFeatures);
-      applicationEvents.clear();
-
-      // Act
-      xtmHubService.syncNewsFeed();
-
-      // Assert
-      assertThat(itemsOf(user))
-          .extracting(NewsFeedItem::getHubItemId, NewsFeedItem::getTitle)
-          .containsExactlyInAnyOrder(
-              tuple("hub-1", "Scenario hub-1"), tuple("hub-2", "Scenario hub-2"));
-      assertThat(newsFeedEvents()).isEmpty();
-    }
   }
 
   @Nested
@@ -848,22 +815,6 @@ class XtmHubNewsFeedSyncIntegrationTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("Given the feature flag is off, should not call the Hub")
-    void given_featureFlagOff_should_notCallHub() {
-      // Arrange
-      setDevFeatures(originalDevFeatures);
-      saveRegistration(FIRST_TOKEN, firstTenant, LocalDateTime.now().minusDays(2));
-      User user = createUser(firstTenant);
-
-      // Act
-      xtmHubService.syncNewsFeed();
-
-      // Assert
-      verify(xtmHubClient, never()).consumeProvisionedNewsFeedItems(any(), any());
-      assertThat(itemsOf(user)).isEmpty();
-    }
-
-    @Test
     @DisplayName("Given a rejected first token, should use the next tenant's token")
     void given_rejectedFirstToken_should_useNextTenantToken() {
       // Arrange
@@ -954,15 +905,6 @@ class XtmHubNewsFeedSyncIntegrationTest extends IntegrationTest {
   }
 
   // -- Helpers --
-
-  // A mocked flag service would also answer the stream threads, which can steal its stubbing.
-  private void setDevFeatures(String value) {
-    openAEVConfig.setEnabledDevFeatures(value);
-    Cache cache = cacheManager.getCache("global");
-    if (cache != null) {
-      cache.clear();
-    }
-  }
 
   private Tenant createTenant(String name) {
     Tenant tenant = TenantFixture.getTenant(name);

@@ -54,6 +54,7 @@ import io.openaev.service.chaining.WorkflowOwnerScope;
 import io.openaev.service.chaining.WorkflowService;
 import io.openaev.service.scenario.ScenarioService;
 import io.openaev.service.settings.TenantSettingsService;
+import io.openaev.service.tenants.TenantUserService;
 import io.openaev.utils.FilterUtilsJpa;
 import io.openaev.utils.InjectExpectationResultUtils.ExpectationResultsByType;
 import io.openaev.utils.TxCtxScopeUtils;
@@ -105,7 +106,6 @@ public class ExerciseApi extends RestBehavior {
   private final ExerciseTeamUserRepository exerciseTeamUserRepository;
   private final LogRepository exerciseLogRepository;
   private final ComcheckRepository comcheckRepository;
-  private final InjectRepository injectRepository;
   private final ObjectiveRepository objectiveRepository;
   private final EvaluationRepository evaluationRepository;
   private final KillChainPhaseRepository killChainPhaseRepository;
@@ -130,6 +130,7 @@ public class ExerciseApi extends RestBehavior {
   private final ScenarioService scenarioService;
   private final UserService userService;
   private final TenantSettingsService tenantSettingsService;
+  private final TenantUserService tenantUserService;
   private final WorkflowService workflowService;
   private final WorkflowOwnerScope workflowOwnerScope;
   private final ExpectationsDriftService expectationsDriftService;
@@ -495,7 +496,9 @@ public class ExerciseApi extends RestBehavior {
       @PathVariable String teamId,
       @Valid @RequestBody ExerciseTeamPlayersEnableInput input) {
     Team team = teamService.teamInScope(ctx, teamId);
-    Iterable<User> teamUsers = userRepository.findAllById(input.getPlayersIds());
+    // Players of a team are members of the team's tenant: other ids are ignored.
+    List<User> teamUsers =
+        tenantUserService.findMembers(team.getTenant().getId(), input.getPlayersIds());
     // Reserved service/connector accounts are system users, never players: silently drop them so
     // team membership stays consistent with the player lists that hide them.
     List<User> playersToAdd = ReservedKeyValidator.excludeReservedUsers(teamUsers);
@@ -1213,7 +1216,7 @@ public class ExerciseApi extends RestBehavior {
       description = "Get all channels used by articles for a given simulation")
   @Transactional
   public Iterable<Channel> channels(TxCtx ctx, @PathVariable String exerciseId) {
-    return this.channelService.channelsForSimulation(exerciseId);
+    return this.channelService.channelsForSimulation(ctx, exerciseId);
   }
 
   @GetMapping({

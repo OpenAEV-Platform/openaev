@@ -63,6 +63,7 @@ import io.openaev.service.account.ReservedKeyValidator;
 import io.openaev.service.asset.AssetDiscoveryMarker;
 import io.openaev.service.chaining.WorkflowService;
 import io.openaev.service.scenario.ScenarioService;
+import io.openaev.service.tenants.TenantUserService;
 import io.openaev.utils.TxCtxScopeUtils;
 import io.openaev.validator.IpAddressUtils;
 import io.openaev.xtmone.XtmOneClient;
@@ -198,6 +199,7 @@ public class AutonomousRunService {
   private final FaithfulCopyTransaction faithfulCopy;
   private final WorkflowService workflowService;
   private final ExerciseService exerciseService;
+  private final TenantUserService tenantUserService;
   private final XtmOneClient xtmOneClient;
   private final OpenAEVConfig openAEVConfig;
   private final ObjectMapper objectMapper;
@@ -3651,12 +3653,14 @@ public class AutonomousRunService {
     }
     // Reserved service/connector accounts are system users, never players: drop them so an
     // autonomous agent can never wrap a system account into a targetable team (they are hidden
-    // from every player list, so their membership would be invisible yet counted).
+    // from every player list, so their membership would be invisible yet counted). Only members of
+    // the run's tenant can be wrapped into its team.
     List<User> players =
-        ReservedKeyValidator.excludeReservedUsers(userRepository.findAllById(requestedPlayerIds));
+        ReservedKeyValidator.excludeReservedUsers(
+            tenantUserService.findMembers(runTenantId(run), requestedPlayerIds));
     if (players.isEmpty()) {
       throw new ResponseStatusException(
-          HttpStatus.NOT_FOUND, "None of the provided player ids resolved to a person");
+          HttpStatus.NOT_FOUND, "No member of this tenant among the provided player ids");
     }
     // Wrapping people the run was not authorized to touch would silently expand the human
     // perimeter. EXISTING_ONLY and SCOPED both require every recipient to already sit inside the
@@ -3688,7 +3692,7 @@ public class AutonomousRunService {
       // Idempotent reuse: augment an existing wrapper with any newly requested members.
       Team existing =
           teamRepository
-              .findById(teamId)
+              .findByIdAndTenantId(teamId, runTenantId(run))
               .orElseThrow(
                   () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Team not found"));
       LinkedHashMap<String, User> members = new LinkedHashMap<>();

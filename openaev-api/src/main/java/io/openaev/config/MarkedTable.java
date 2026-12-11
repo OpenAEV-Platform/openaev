@@ -36,6 +36,14 @@ public record MarkedTable(
   public static final String MARKING_COLUMN = "marking_ids";
 
   /**
+   * The column holding the marking of a marked row as frozen {@code TYPE:ORDER} levels rather than
+   * ids: a simulation result, which deleting a definition must neither rewrite nor hide. Never
+   * scrubbed, filtered by {@code is_marking_level_set_allowed}, and always filtered while the
+   * MARKING feature is on (never listed in {@code openaev.marking.active-tables}).
+   */
+  public static final String LEVEL_COLUMN = "marking_levels";
+
+  /**
    * Identifiers end up verbatim in generated SQL, so they are restricted to plain names. They come
    * from code, not from users, but a typo must fail at startup rather than at query time.
    */
@@ -117,6 +125,11 @@ public record MarkedTable(
       String table, String keyColumn, String linkTable, String linkForeignKeyColumn) {
     return new MarkedTable(
         identifier(table), null, null, new LinkRows(keyColumn, linkTable, linkForeignKeyColumn));
+  }
+
+  /** Whether the table's own column holds frozen levels ({@link #LEVEL_COLUMN}) rather than ids. */
+  public boolean hasLevels() {
+    return LEVEL_COLUMN.equals(markingColumn);
   }
 
   /** Whether the table is marked through another table rather than by a column of its own. */

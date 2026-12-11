@@ -195,8 +195,8 @@ export const buildContractDefaults = (fields: ContractElement[]): Record<string,
 
 /**
  * Populates the content with predefined expectations from the contract
- * if no expectations are currently set. Returns content unchanged if
- * expectations are already present or no expectation field exists.
+ * when it has no expectations key, like the backend does at launch.
+ * An empty list means the user removed every expectation: it stays empty.
  */
 export const applyPredefinedExpectations = (
   content: Record<string, unknown>,
@@ -216,7 +216,7 @@ export const applyPredefinedExpectations = (
   }
 
   const currentExpectations = content[EXPECTATIONS_CONTENT_KEY];
-  if (Array.isArray(currentExpectations) && currentExpectations.length > 0) {
+  if (currentExpectations !== undefined && currentExpectations !== null) {
     return content;
   }
 

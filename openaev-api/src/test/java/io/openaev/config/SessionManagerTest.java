@@ -3,12 +3,13 @@ package io.openaev.config;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 import io.openaev.database.model.SettingKeys;
+import io.openaev.database.repository.SpringSessionRepository.ExpiredSession;
 import io.openaev.service.LogService;
+import io.openaev.service.SessionService;
 import io.openaev.service.settings.SettingService;
 import java.io.ByteArrayOutputStream;
 import java.io.ObjectOutputStream;
@@ -22,8 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.RowMapper;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.session.FindByIndexNameSessionRepository;
 import org.springframework.session.MapSession;
 import org.springframework.session.Session;
@@ -34,7 +34,8 @@ class SessionManagerTest {
 
   @Mock private LogService logService;
   @Mock private SettingService settingService;
-  @Mock private JdbcTemplate jdbcTemplate;
+  @Mock private SessionService sessionService;
+  @Mock private ObjectProvider<SessionService> sessionServiceProvider;
 
   @Mock private FindByIndexNameSessionRepository<Session> sessionRepository;
 
@@ -43,8 +44,17 @@ class SessionManagerTest {
   @BeforeEach
   void setUp() {
     sessionManager =
-        new SessionManager(sessionRepository, logService, settingService, jdbcTemplate);
+        new SessionManager(sessionRepository, logService, settingService, sessionServiceProvider);
   }
+
+  /** An expired row, as the repository projects it; the record components are the getters. */
+  private record ExpiredSessionStub(
+      String getSessionId,
+      String getPrincipalName,
+      long getCreationTime,
+      long getLastAccessTime,
+      byte[] getAuthContextBytes)
+      implements ExpiredSession {}
 
   private MapSession session(String id, Instant createdAt) {
     MapSession session = new MapSession(id);
@@ -65,18 +75,25 @@ class SessionManagerTest {
   @DisplayName("cleanUpExpiredSessions")
   class CleanUpExpiredSessions {
 
+    @BeforeEach
+    void provideSessionService() {
+      when(sessionServiceProvider.getObject()).thenReturn(sessionService);
+    }
+
     @Test
     @DisplayName("given_expiredAuthenticatedSession_should_emitAuditEventAndDelete")
     void given_expiredAuthenticatedSession_should_emitAuditEventAndDelete() throws Exception {
+      // Arrange
       byte[] authContext = serialize(new SessionManager.AuthSessionContext("10.0.0.1", "ua/1.0"));
-      SessionManager.ExpiredSessionRow row =
-          new SessionManager.ExpiredSessionRow(
-              "session-abc", "user-456", 1_000L, 61_000L, authContext);
-      when(jdbcTemplate.query(anyString(), any(RowMapper.class), any(), any()))
+      ExpiredSession row =
+          new ExpiredSessionStub("session-abc", "user-456", 1_000L, 61_000L, authContext);
+      when(sessionService.findExpiredSessions(eq(SessionManager.AUTH_SESSION_CONTEXT), anyLong()))
           .thenReturn(List.of(row));
 
+      // Act
       sessionManager.cleanUpExpiredSessions();
 
+      // Assert
       verify(logService)
           .logSessionExpiredEvent(
               eq("user-456"),
@@ -85,36 +102,39 @@ class SessionManagerTest {
               eq("inactivity_timeout"),
               eq("10.0.0.1"),
               eq("ua/1.0"));
-      verify(jdbcTemplate).update(startsWith("DELETE FROM spring_session"), anyLong());
+      verify(sessionService).deleteExpiredSessions(anyLong());
     }
 
     @Test
     @DisplayName("given_expiredAnonymousOrUnauthenticatedSessions_should_notEmitEvent")
     void given_expiredAnonymousOrUnauthenticatedSessions_should_notEmitEvent() {
-      SessionManager.ExpiredSessionRow anonymous =
-          new SessionManager.ExpiredSessionRow("s1", "anonymous", 1_000L, 61_000L, null);
-      SessionManager.ExpiredSessionRow unauthenticated =
-          new SessionManager.ExpiredSessionRow("s2", null, 1_000L, 61_000L, null);
-      when(jdbcTemplate.query(anyString(), any(RowMapper.class), any(), any()))
+      // Arrange
+      ExpiredSession anonymous = new ExpiredSessionStub("s1", "anonymous", 1_000L, 61_000L, null);
+      ExpiredSession unauthenticated = new ExpiredSessionStub("s2", null, 1_000L, 61_000L, null);
+      when(sessionService.findExpiredSessions(eq(SessionManager.AUTH_SESSION_CONTEXT), anyLong()))
           .thenReturn(List.of(anonymous, unauthenticated));
 
+      // Act
       sessionManager.cleanUpExpiredSessions();
 
+      // Assert
       verify(logService, never())
           .logSessionExpiredEvent(any(), any(), anyLong(), any(), any(), any());
-      verify(jdbcTemplate).update(startsWith("DELETE FROM spring_session"), anyLong());
+      verify(sessionService).deleteExpiredSessions(anyLong());
     }
 
     @Test
     @DisplayName("given_missingAuthContextAttribute_should_emitEventWithoutClientMetadata")
     void given_missingAuthContextAttribute_should_emitEventWithoutClientMetadata() {
-      SessionManager.ExpiredSessionRow row =
-          new SessionManager.ExpiredSessionRow("session-abc", "user-456", 1_000L, 61_000L, null);
-      when(jdbcTemplate.query(anyString(), any(RowMapper.class), any(), any()))
+      // Arrange
+      ExpiredSession row = new ExpiredSessionStub("session-abc", "user-456", 1_000L, 61_000L, null);
+      when(sessionService.findExpiredSessions(eq(SessionManager.AUTH_SESSION_CONTEXT), anyLong()))
           .thenReturn(List.of(row));
 
+      // Act
       sessionManager.cleanUpExpiredSessions();
 
+      // Assert
       verify(logService)
           .logSessionExpiredEvent(
               eq("user-456"),
