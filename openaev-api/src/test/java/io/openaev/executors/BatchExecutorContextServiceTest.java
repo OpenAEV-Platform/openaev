@@ -384,8 +384,8 @@ class BatchExecutorContextServiceTest {
   }
 
   @Test
-  @DisplayName("Leaves an action already running at the deadline, then sends next")
-  void given_runningActionAtDeadline_should_notCancelItAndSendNext() {
+  @DisplayName("Cancels an action still running at the deadline, then sends next")
+  void given_runningActionAtDeadline_should_cancelItReportAndSendNext() {
     // Arrange
     executor.timeLimit = Duration.ofMillis(200);
     executor.followActions = true;
@@ -397,27 +397,10 @@ class BatchExecutorContextServiceTest {
 
     // Assert
     await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#b"));
-    assertThat(executor.cancelled).isEmpty();
-    verify(executor.executorService, never())
-        .saveErrorTrace(any(), any(), eq("agent-device-1#a"), any());
-  }
-
-  @Test
-  @DisplayName("Cancels an action that holds its device past its budget, then sends next")
-  void given_runningActionOverBudget_should_cancelItReportAndSendNext() {
-    // Arrange
-    executor.actionBudget = Duration.ofMillis(100);
-    executor.followActions = true;
-    executor.dispatch(inject(), List.of(agentAction("device-1#a"), agentAction("device-1#b")));
-
-    // Act
-    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#b"));
-
-    // Assert
     ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
     verify(executor.executorService, timeout(5000))
         .saveErrorTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1#a"), message.capture());
-    assertThat(message.getValue()).contains("kept the device busy for too long");
+    assertThat(message.getValue()).contains("still running at the inject execution threshold");
     assertThat(executor.cancelled).contains("device-1#a");
   }
 
@@ -532,7 +515,6 @@ class BatchExecutorContextServiceTest {
     // When true, the EDR runs each action until the test marks it finished or failed.
     private boolean followActions;
     private Duration timeLimit = Duration.ofMinutes(1);
-    private Duration actionBudget = Duration.ofMinutes(15);
     // The send to this device waits until the test releases it.
     private volatile String heldDevice;
     private final CountDownLatch release = new CountDownLatch(1);
@@ -655,11 +637,6 @@ class BatchExecutorContextServiceTest {
     @Override
     protected Duration retryDelay() {
       return Duration.ofMillis(10);
-    }
-
-    @Override
-    protected Duration actionBudget() {
-      return actionBudget;
     }
 
     @Override
