@@ -348,6 +348,25 @@ class AttackPathResultsExportApiTest extends IntegrationTest {
 
     @Test
     @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+    @DisplayName(
+        "Given a secret across the output limit, should cut the output before it, none in clear")
+    void given_secret_across_output_limit_should_cut_before_it() throws Exception {
+      // Arrange
+      String beforeSecret = "x".repeat(TERMINAL_OUTPUT_MAX_LENGTH - 3);
+      AttackPathExecution run = assetRun();
+      run.setTerminalOutput(beforeSecret + SECRET + "y".repeat(100));
+      linkCredential(executionRepository.save(run));
+      entityManager.flush();
+
+      // Act
+      String[] row = lines(export()).get(1);
+
+      // Assert
+      assertThat(row[9]).isEqualTo(beforeSecret + TRUNCATION_MARKER);
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     @DisplayName("Given an agent that completed, should end its row when that agent completed")
     void given_agent_completed_should_end_row_at_agent_completion() throws Exception {
       // Arrange

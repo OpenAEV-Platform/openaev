@@ -116,9 +116,11 @@ public class AttackPathResultsExportService {
     }
     Lookups lookups = lookups(simulationId, executions.values());
     AtomicInteger stepOrder = new AtomicInteger();
+    // Past the limit, read as far as the longest secret: one crossing the cut is then seen whole.
+    int outputLength = TERMINAL_OUTPUT_MAX_LENGTH + 1 + longestSecret(lookups.secretsByEndpoint());
     // A run written between the two reads is left out: it has no lookups.
     return executionRepository
-        .streamTextsBySimulationId(simulationId, TERMINAL_OUTPUT_MAX_LENGTH + 1)
+        .streamTextsBySimulationId(simulationId, outputLength)
         .filter(text -> executions.containsKey(text.getId()))
         .map(text -> row(stepOrder.incrementAndGet(), executions.get(text.getId()), text, lookups));
   }
@@ -180,7 +182,7 @@ public class AttackPathResultsExportService {
             e,
             lookups.showsLogging()),
         lookups.findingCountByExecution().getOrDefault(e.id(), 0L).intValue(),
-        truncate(AttackPathGraphService.maskSecrets(text.getTerminalOutput(), secrets)),
+        terminalOutput(text.getTerminalOutput(), secrets),
         AttackPathGraphService.maskSecrets(
             injectId == null
                 ? null
@@ -323,11 +325,37 @@ public class AttackPathResultsExportService {
         : e.agentName() + " (" + e.agentPrivilege() + ")";
   }
 
-  private static String truncate(String output) {
+  private static int longestSecret(Map<String, Set<String>> secretsByEndpoint) {
+    return secretsByEndpoint.values().stream()
+        .flatMap(Set::stream)
+        .mapToInt(String::length)
+        .max()
+        .orElse(0);
+  }
+
+  /**
+   * The output masked, cut at the limit before masking: a mask shorter than its secret would
+   * otherwise pull text from past the limit into the file. The cut moves back before any secret it
+   * would split, so no part of a secret is written in clear.
+   */
+  private static String terminalOutput(String output, Set<String> secrets) {
     if (output == null || output.length() <= TERMINAL_OUTPUT_MAX_LENGTH) {
-      return output;
+      return AttackPathGraphService.maskSecrets(output, secrets);
     }
-    return output.substring(0, TERMINAL_OUTPUT_MAX_LENGTH) + TRUNCATION_MARKER;
+    int cut = TERMINAL_OUTPUT_MAX_LENGTH;
+    boolean moved = true;
+    while (moved) {
+      moved = false;
+      for (String secret : secrets) {
+        int start = output.indexOf(secret, Math.max(0, cut - secret.length() + 1));
+        if (start >= 0 && start < cut) {
+          cut = start;
+          moved = true;
+        }
+      }
+    }
+    return AttackPathGraphService.maskSecrets(output.substring(0, cut), secrets)
+        + TRUNCATION_MARKER;
   }
 
   private static Long durationMs(Instant start, Instant end) {
