@@ -59,7 +59,7 @@ class InjectSearchServiceTest {
   void injectEntityManager() {
     ReflectionTestUtils.setField(injectSearchService, "entityManager", entityManager);
     lenient()
-        .when(resultUtils.recomputeRawGroupScoresIfMarkingEnabled(any()))
+        .when(resultUtils.recomputeRawGroupScores(any()))
         .thenAnswer(invocation -> invocation.getArgument(0));
   }
 

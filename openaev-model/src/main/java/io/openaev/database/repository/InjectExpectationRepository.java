@@ -681,6 +681,31 @@ public interface InjectExpectationRepository
   List<RawInjectExpectationIndexing> findAllRawAssetGroupChildrenByInjectIds(
       @Param("injectIds") Set<String> injectIds);
 
+  // Same as above, keyed by exercise like rawForComputeGlobalByExerciseIds: a page of simulations
+  // can hold more injects than a bind-parameter list allows.
+  @Query(
+      value =
+          "SELECT "
+              + "i.inject_expectation_id AS inject_expectation_id, "
+              + "i.inject_id AS inject_id, "
+              + "i.asset_id AS asset_id, "
+              + "i.asset_group_id AS asset_group_id, "
+              + "i.agent_id AS agent_id, "
+              + "i.inject_expectation_type AS inject_expectation_type, "
+              + "i.inject_expectation_score AS inject_expectation_score, "
+              + "i.inject_expectation_expected_score AS inject_expectation_expected_score, "
+              + "i.inject_expectation_group AS inject_expectation_group, "
+              + EXPECTATION_UNTESTED
+              + " AS inject_expectation_untested "
+              + "FROM injects_expectations i "
+              + "WHERE i.exercise_id IN (:exerciseIds) "
+              + "AND i.asset_group_id IS NOT NULL "
+              + "AND i.asset_id IS NOT NULL "
+              + "AND i.agent_id IS NULL ;",
+      nativeQuery = true)
+  List<RawInjectExpectationIndexing> findAllRawAssetGroupChildrenByExerciseIds(
+      @Param("exerciseIds") Set<String> exerciseIds);
+
   // -- INDEXING --
 
   @Query(

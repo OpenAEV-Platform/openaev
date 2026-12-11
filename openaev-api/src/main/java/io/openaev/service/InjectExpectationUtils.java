@@ -14,15 +14,17 @@ import io.openaev.utils.ExpectationUtils;
 import io.openaev.utils.StringUtils;
 import jakarta.annotation.Nullable;
 import jakarta.validation.constraints.NotNull;
-import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
+import lombok.experimental.Delegate;
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
@@ -205,19 +207,31 @@ public class InjectExpectationUtils {
   public static List<BaseInjectExpectation> recomputeGroupScoresFromVisibleChildren(
       @NotNull final List<? extends BaseInjectExpectation> groupExpectations,
       @NotNull final List<? extends BaseInjectExpectation> childExpectations) {
-    Map<GroupChildKey, List<TechnicalInjectExpectation>> childrenByGroup =
+    return recomputeEachGroup(
+        groupExpectations,
         childExpectations.stream()
             .filter(TechnicalInjectExpectation.class::isInstance)
             .map(TechnicalInjectExpectation.class::cast)
             .filter(ExpectationUtils::isAssetExpectation)
-            .filter(child -> child.getAssetGroup() != null)
-            .collect(Collectors.groupingBy(GroupChildKey::buildFromChild));
-    return groupExpectations.stream()
+            .filter(child -> child.getAssetGroup() != null),
+        GroupChildKey::buildFromChild,
+        GroupChildKey::buildFromGroup,
+        InjectExpectationUtils::recomputeGroupScoreFromVisibleChildren);
+  }
+
+  /** Buckets {@code children} by group key once, then recomputes each group from its bucket. */
+  private static <G, C, R> List<R> recomputeEachGroup(
+      final List<? extends G> groups,
+      final Stream<C> children,
+      final Function<C, GroupChildKey> childKey,
+      final Function<G, GroupChildKey> groupKey,
+      final BiFunction<G, List<C>, R> recomputeGroup) {
+    Map<GroupChildKey, List<C>> childrenByGroup = children.collect(Collectors.groupingBy(childKey));
+    return groups.stream()
         .map(
             group ->
-                recomputeGroupScoreFromVisibleChildren(
-                    group,
-                    childrenByGroup.getOrDefault(GroupChildKey.buildFromGroup(group), List.of())))
+                recomputeGroup.apply(
+                    group, childrenByGroup.getOrDefault(groupKey.apply(group), List.of())))
         .toList();
   }
 
@@ -283,37 +297,41 @@ public class InjectExpectationUtils {
   public static List<RawInjectExpectationIndexing> recomputeRawGroupScoresFromVisibleChildren(
       @NotNull final List<? extends RawInjectExpectationIndexing> groupExpectations,
       @NotNull final List<? extends RawInjectExpectationIndexing> childExpectations) {
-    Map<GroupChildKey, List<RawInjectExpectationIndexing>> childrenByGroup =
+    return recomputeEachGroup(
+        groupExpectations,
         childExpectations.stream()
+            .map(child -> (RawInjectExpectationIndexing) child)
             .filter(child -> child.getAsset_id() != null && child.getAgent_id() == null)
-            .filter(child -> child.getAsset_group_id() != null)
-            .collect(Collectors.groupingBy(GroupChildKey::buildFromRawChild));
-    return groupExpectations.stream()
-        .map(
-            group ->
-                recomputeRawGroupScoreFromVisibleChildren(
-                    group,
-                    childrenByGroup.getOrDefault(
-                        GroupChildKey.buildFromRawGroup(group), List.of())))
-        .toList();
+            .filter(child -> child.getAsset_group_id() != null),
+        GroupChildKey::buildFromRawChild,
+        GroupChildKey::buildFromRawGroup,
+        InjectExpectationUtils::recomputeRawGroupScoreFromVisibleChildren);
+  }
+
+  private static RawInjectExpectationIndexing withOverriddenScore(
+      final RawInjectExpectationIndexing row, final Double overrideScore) {
+    return new ScoreOverriddenRow(row, overrideScore);
+  }
+
+  private interface ScoreGetter {
+    Double getInject_expectation_score();
   }
 
   /**
-   * {@code RawInjectExpectationIndexing} is a read-only Spring Data projection interface with no
-   * setter: a dynamic proxy overrides the one property this recompute changes and delegates every
-   * other getter to {@code row} unchanged, instead of hand-writing a pass-through for each of its
-   * declared methods.
+   * The projection is read-only, so a recomputed score cannot be set on it: this view returns the
+   * recomputed score and delegates every other getter to the original row.
    */
-  private static RawInjectExpectationIndexing withOverriddenScore(
-      final RawInjectExpectationIndexing row, final Double overrideScore) {
-    return (RawInjectExpectationIndexing)
-        Proxy.newProxyInstance(
-            RawInjectExpectationIndexing.class.getClassLoader(),
-            new Class<?>[] {RawInjectExpectationIndexing.class},
-            (proxy, method, args) ->
-                "getInject_expectation_score".equals(method.getName())
-                    ? overrideScore
-                    : method.invoke(row, args));
+  @RequiredArgsConstructor
+  private static final class ScoreOverriddenRow implements RawInjectExpectationIndexing {
+    @Delegate(excludes = ScoreGetter.class)
+    private final RawInjectExpectationIndexing row;
+
+    private final Double score;
+
+    @Override
+    public Double getInject_expectation_score() {
+      return score;
+    }
   }
 
   /**

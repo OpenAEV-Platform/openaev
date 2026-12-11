@@ -1287,7 +1287,7 @@ public class ExerciseService {
             .stream()
             .filter(Objects::nonNull)
             .toList();
-    return resultUtils.recomputeRawGroupScoresIfMarkingEnabled(expectations).stream()
+    return resultUtils.recomputeRawGroupScoresByExercise(expectations).stream()
         .collect(Collectors.groupingBy(RawInjectExpectationIndexing::getExercise_id));
   }
 

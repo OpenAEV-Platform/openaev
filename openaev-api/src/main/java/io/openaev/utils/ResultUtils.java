@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
@@ -58,10 +59,10 @@ public class ResultUtils {
     List<BaseInjectExpectation> expectations =
         injectExpectationRepository.forComputeGlobalByInjectIds(injectIds);
     return injectExpectationMapper.extractExpectationResultByTypes(
-        injectIds, recomputeGroupScoresIfMarkingEnabled(expectations));
+        injectIds, recomputeGroupScores(expectations));
   }
 
-  private List<BaseInjectExpectation> recomputeGroupScoresIfMarkingEnabled(
+  private List<BaseInjectExpectation> recomputeGroupScores(
       List<BaseInjectExpectation> expectations) {
     if (!previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)
         || expectations.stream().noneMatch(InjectExpectationUtils::isAssetGroupExpectation)) {
@@ -69,24 +70,45 @@ public class ResultUtils {
     }
     List<BaseInjectExpectation> groupChildren =
         injectExpectationRepository.findAllAssetGroupChildrenByInjectIds(
-            injectIdsOf(expectations, expectation -> expectation.getInject().getId()));
+            idsOf(expectations, expectation -> expectation.getInject().getId()));
     return InjectExpectationUtils.recomputeGroupScoresFromChildren(expectations, groupChildren);
   }
 
-  /** Raw-projection counterpart of {@link #recomputeGroupScoresIfMarkingEnabled}. */
-  public List<RawInjectExpectationIndexing> recomputeRawGroupScoresIfMarkingEnabled(
+  /**
+   * Same as {@link #recomputeGroupScores}, on the lightweight native-query projection ("raw")
+   * instead of entities.
+   */
+  public List<RawInjectExpectationIndexing> recomputeRawGroupScores(
       List<RawInjectExpectationIndexing> expectations) {
+    return recomputeRawGroupScores(
+        expectations,
+        () ->
+            injectExpectationRepository.findAllRawAssetGroupChildrenByInjectIds(
+                idsOf(expectations, RawInjectExpectationIndexing::getInject_id)));
+  }
+
+  /** Same as {@link #recomputeRawGroupScores(List)}, loading the children by exercise. */
+  public List<RawInjectExpectationIndexing> recomputeRawGroupScoresByExercise(
+      List<RawInjectExpectationIndexing> expectations) {
+    return recomputeRawGroupScores(
+        expectations,
+        () ->
+            injectExpectationRepository.findAllRawAssetGroupChildrenByExerciseIds(
+                idsOf(expectations, RawInjectExpectationIndexing::getExercise_id)));
+  }
+
+  private List<RawInjectExpectationIndexing> recomputeRawGroupScores(
+      List<RawInjectExpectationIndexing> expectations,
+      Supplier<List<RawInjectExpectationIndexing>> groupChildrenLoader) {
     if (!previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)
         || expectations.stream().noneMatch(InjectExpectationUtils::isRawAssetGroupExpectation)) {
       return expectations;
     }
-    List<RawInjectExpectationIndexing> groupChildren =
-        injectExpectationRepository.findAllRawAssetGroupChildrenByInjectIds(
-            injectIdsOf(expectations, RawInjectExpectationIndexing::getInject_id));
-    return InjectExpectationUtils.recomputeRawGroupScoresFromChildren(expectations, groupChildren);
+    return InjectExpectationUtils.recomputeRawGroupScoresFromChildren(
+        expectations, groupChildrenLoader.get());
   }
 
-  private static <T> Set<String> injectIdsOf(List<T> expectations, Function<T, String> injectId) {
+  private static <T> Set<String> idsOf(List<T> expectations, Function<T, String> injectId) {
     return expectations.stream().map(injectId).collect(Collectors.toSet());
   }
 
@@ -157,11 +179,14 @@ public class ResultUtils {
   public List<InjectExpectationResultsByAttackPattern> computeInjectExpectationResults(
       @NotNull final List<Inject> injects) {
 
+    boolean markingEnabled = previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING);
     Map<String, List<BaseInjectExpectation>> scoringExpectationsByInjectId =
         injects.stream()
             .collect(
                 Collectors.toMap(
-                    Inject::getId, this::scoringExpectationsFor, (first, second) -> first));
+                    Inject::getId,
+                    inject -> scoringExpectationsFor(inject, markingEnabled),
+                    (first, second) -> first));
 
     Map<AttackPattern, List<Inject>> groupedByAttackPattern =
         injects.stream()
@@ -191,10 +216,17 @@ public class ResultUtils {
    * Primary (top-level) expectations of {@code inject}, falling back to all of them when none match
    * (e.g. only agent-level expectations exist), marking-recomputed if their group rows need it.
    */
-  private List<BaseInjectExpectation> scoringExpectationsFor(Inject inject) {
+  private List<BaseInjectExpectation> scoringExpectationsFor(
+      Inject inject, boolean markingEnabled) {
     List<BaseInjectExpectation> primary = injectUtils.getPrimaryExpectations(inject);
     List<BaseInjectExpectation> expectations =
         primary.isEmpty() ? new ArrayList<>(inject.getExpectations()) : primary;
-    return recomputeGroupScoresFromChildren(expectations, inject.getExpectations());
+    // inject.getExpectations() is lazy: only read it when a group row needs its children
+    if (!markingEnabled
+        || expectations.stream().noneMatch(InjectExpectationUtils::isAssetGroupExpectation)) {
+      return expectations;
+    }
+    return InjectExpectationUtils.recomputeGroupScoresFromChildren(
+        expectations, inject.getExpectations());
   }
 }
