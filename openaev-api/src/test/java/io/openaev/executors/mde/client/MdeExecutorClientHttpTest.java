@@ -195,6 +195,80 @@ class MdeExecutorClientHttpTest {
   }
 
   @Test
+  @DisplayName("Finds no busy session when MDE answers nothing or sessions without an id")
+  void given_noUsableSession_should_returnEmpty() throws Exception {
+    // Arrange
+    givenReplies(
+        httpClient,
+        AUTHENTICATED,
+        reply(200, ""),
+        reply(200, "{\"value\":[{\"status\":\"InProgress\"}]}"));
+
+    // Act & Assert
+    assertThat(client.activeLiveResponse("device-1")).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Finds no busy session when MDE lists no value")
+  void given_sessionListWithoutValue_should_returnEmpty() throws Exception {
+    // Arrange
+    givenReplies(httpClient, AUTHENTICATED, reply(200, "{}"));
+
+    // Act & Assert
+    assertThat(client.activeLiveResponse("device-1")).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Reports a session list MDE cannot be reached for as an executor error")
+  void given_sessionListNetworkError_should_notRefuse() throws Exception {
+    // Arrange
+    givenReplies(
+        httpClient,
+        AUTHENTICATED,
+        invocation -> {
+          throw new IOException("MDE unreachable");
+        });
+
+    // Act & Assert
+    assertNotRefused(() -> client.activeLiveResponse("device-1"));
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  @DisplayName("Cancels a busy session and tells MDE why")
+  void given_busySession_should_cancelItWithTheBusyComment() throws Exception {
+    // Arrange
+    givenReplies(httpClient, AUTHENTICATED, reply(201, "{}"));
+
+    // Act
+    client.cancelBusySession("stuck-1");
+
+    // Assert
+    ArgumentCaptor<HttpUriRequestBase> requests = ArgumentCaptor.forClass(HttpUriRequestBase.class);
+    verify(httpClient, atLeastOnce())
+        .execute(requests.capture(), (HttpClientResponseHandler<Object>) any());
+    List<HttpUriRequestBase> calls = requests.getAllValues();
+    HttpUriRequestBase cancel = calls.get(calls.size() - 1);
+    assertThat(cancel.getRequestUri()).isEqualTo("/api/machineactions/stuck-1/cancel");
+    assertThat(EntityUtils.toString(cancel.getEntity())).contains("past the busy limit");
+  }
+
+  @Test
+  @DisplayName("Reports a busy session cancel MDE cannot be reached for as an executor error")
+  void given_busySessionCancelNetworkError_should_notRefuse() throws Exception {
+    // Arrange
+    givenReplies(
+        httpClient,
+        AUTHENTICATED,
+        invocation -> {
+          throw new IOException("MDE unreachable");
+        });
+
+    // Act & Assert
+    assertNotRefused(() -> client.cancelBusySession("stuck-1"));
+  }
+
+  @Test
   @DisplayName("Never takes a session a person opened for one OpenAEV requested")
   void given_sessionWithoutOpenAevComment_should_notBeOpenAev() {
     // Arrange
