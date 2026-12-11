@@ -146,8 +146,13 @@ public class MarkingDefinitionStixService {
     if (sameName.isPresent()) {
       return new ImportLine(stixId, type, definition, Outcome.CONFLICT);
     }
+    int order = orderOf(object);
+    // Reported rather than thrown by create, which would roll the whole bundle back.
+    if (markingDefinitionService.isOrderTaken(type, order, tenantId, null)) {
+      return new ImportLine(stixId, type, definition, Outcome.CONFLICT);
+    }
     MarkingDefinitionInput input =
-        new MarkingDefinitionInput(type, definition, colorOf(object), orderOf(object));
+        new MarkingDefinitionInput(type, definition, colorOf(object), order);
     MarkingDefinition created = markingDefinitionService.create(input, tenantId, userId, stixId);
     return new ImportLine(created.getStixId(), type, definition, Outcome.CREATED);
   }

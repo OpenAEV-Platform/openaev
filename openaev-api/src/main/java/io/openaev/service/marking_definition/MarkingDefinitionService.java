@@ -68,6 +68,8 @@ public class MarkingDefinitionService {
 
   private static final long MAX_IMPORT_FILE_SIZE = 1024 * 1024;
   private static final List<String> IMPORT_FILE_EXTENSIONS = List.of("csv");
+  public static final String DUPLICATE_ORDER_MESSAGE =
+      "A marking definition with the same type and order already exists";
 
   private final MarkingDefinitionRepository repository;
   private final ActionMetricCollector actionMetricCollector;
@@ -291,6 +293,7 @@ public class MarkingDefinitionService {
       assertWithinOwnClearance(tenantId, type, input.order(), userId);
     }
     validateUniqueOrThrow(type, definition, tenantId, null);
+    validateUniqueOrderOrThrow(type, input.order(), tenantId, null);
     String freeStixId =
         freeStixIdOrNull(
             stixId != null ? stixId : MarkingDefinitionStixIds.generate(type, definition),
@@ -370,7 +373,8 @@ public class MarkingDefinitionService {
   private MarkingImportBatch.Outcome runBatch(
       String tenantId, String userId, List<MarkingRow> rows) {
     List<MarkingDefinition> existing = repository.findAllByTenantId(tenantId);
-    return new MarkingImportBatch(tenantId, existing, clearanceOf(tenantId, userId), validator)
+    return new MarkingImportBatch(
+            tenantId, existing, clearanceOf(tenantId, userId), validator, isUniqueOrderEnforced())
         .importRows(rows);
   }
 
@@ -448,6 +452,11 @@ public class MarkingDefinitionService {
       assertWithinOwnClearance(tenantId, type, input.order(), userId);
     }
     validateUniqueOrThrow(type, definition, tenantId, existing.getId());
+    // Only when the order changes: two definitions that shared an order before #10541 stay
+    // editable.
+    if (orderChanged) {
+      validateUniqueOrderOrThrow(type, input.order(), tenantId, existing.getId());
+    }
     // A derived STIX id follows a rename; one kept from an import is never rewritten.
     if (!Objects.equals(existing.getDefinition(), definition)
         && (existing.getStixId() == null
@@ -579,6 +588,28 @@ public class MarkingDefinitionService {
     if (duplicateExists) {
       throw new BadRequestException(
           "A marking definition with the same type and definition already exists");
+    }
+  }
+
+  /**
+   * Whether another definition of the type already holds the order in the tenant: two of them would
+   * be the same clearance level under two names. Always false while the MARKING preview feature is
+   * off.
+   */
+  @Transactional(readOnly = true)
+  public boolean isOrderTaken(String type, int order, String tenantId, String ignoredId) {
+    return isUniqueOrderEnforced()
+        && repository.existsByTypeAndOrderAndTenantIdExcludingId(type, order, tenantId, ignoredId);
+  }
+
+  private boolean isUniqueOrderEnforced() {
+    return previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING);
+  }
+
+  private void validateUniqueOrderOrThrow(
+      String type, int order, String tenantId, String ignoredId) {
+    if (isOrderTaken(type, order, tenantId, ignoredId)) {
+      throw new BadRequestException(DUPLICATE_ORDER_MESSAGE);
     }
   }
 

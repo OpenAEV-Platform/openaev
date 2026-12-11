@@ -159,6 +159,41 @@ class MarkingDefinitionStixServiceTest {
   }
 
   @Test
+  @DisplayName(
+      "Given a marking at an order its type already holds should report a conflict, the rest created")
+  void given_orderHeldByTheType_should_reportConflictAndCreateTheOthers() throws Exception {
+    // Arrange
+    JsonNode bundle =
+        mapper.readTree(
+            """
+            [{"type":"marking-definition","id":"%s","definition_type":"TLP","name":"TLP:ORANGE",
+              "x_opencti_order":3},
+             {"type":"marking-definition","id":"%s","definition_type":"PAP","name":"PAP:CUSTOM",
+              "x_opencti_order":3}]
+            """
+                .formatted(AMBER_ID, CUSTOM_ID));
+    when(repository.findByStixIdAndTenantId(anyString(), eq(TENANT_ID)))
+        .thenReturn(Optional.empty());
+    when(repository.findByTypeAndDefinitionAndTenantId(anyString(), anyString(), eq(TENANT_ID)))
+        .thenReturn(Optional.empty());
+    when(markingDefinitionService.isOrderTaken("TLP", 3, TENANT_ID, null)).thenReturn(true);
+    when(markingDefinitionService.create(
+            any(MarkingDefinitionInput.class), eq(TENANT_ID), eq(USER_ID), eq(CUSTOM_ID)))
+        .thenReturn(definition("PAP", "PAP:CUSTOM", CUSTOM_ID, 3, "#123456"));
+
+    // Act
+    List<ImportLine> report = service().importStix(bundle, TENANT_ID, USER_ID);
+
+    // Assert
+    assertEquals(
+        List.of(
+            new ImportLine(AMBER_ID, "TLP", "TLP:ORANGE", Outcome.CONFLICT),
+            new ImportLine(CUSTOM_ID, "PAP", "PAP:CUSTOM", Outcome.CREATED)),
+        report);
+    verify(markingDefinitionService, never()).create(any(), anyString(), anyString(), eq(AMBER_ID));
+  }
+
+  @Test
   @DisplayName("Given a STIX 2.0 tlp definition object should read its name")
   void given_stix20Definition_should_readName() throws Exception {
     // Arrange
