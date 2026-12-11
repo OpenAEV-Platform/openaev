@@ -8,7 +8,10 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.IntegrationTest;
 import io.openaev.database.model.DetectionRemediation;
+import io.openaev.database.model.ExecutionStatus;
 import io.openaev.database.model.ExecutionTrace;
+import io.openaev.database.model.ExecutionTraceAction;
+import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Payload;
 import io.openaev.database.model.Step;
@@ -22,10 +25,14 @@ import io.openaev.database.model.attackpath.AttackPathFinding;
 import io.openaev.database.repository.attackpath.AttackPathExecutionRepository;
 import io.openaev.database.repository.attackpath.AttackPathFindingRepository;
 import io.openaev.ee.EnterpriseEditionService;
+import io.openaev.service.InjectVisibleStatusService;
+import io.openaev.service.InjectVisibleStatusService.VisibleStatus;
 import io.openaev.service.attackpath.AttackPathGraphService;
 import io.openaev.service.attackpath.dto.AttackPathExecutionDetailDTO;
 import io.openaev.utils.fixtures.DetectionRemediationFixture;
 import io.openaev.utils.fixtures.ExerciseFixture;
+import io.openaev.utils.fixtures.InjectFixture;
+import io.openaev.utils.fixtures.InjectStatusFixture;
 import io.openaev.utils.fixtures.InjectorContractFixture;
 import io.openaev.utils.fixtures.InjectorFixture;
 import io.openaev.utils.fixtures.PayloadFixture;
@@ -34,7 +41,10 @@ import io.openaev.utils.fixtures.StepFixture;
 import io.openaev.utils.fixtures.WorkflowFixture;
 import io.openaev.utils.fixtures.composers.AttackPatternComposer;
 import io.openaev.utils.fixtures.composers.DetectionRemediationComposer;
+import io.openaev.utils.fixtures.composers.ExecutionTraceComposer;
 import io.openaev.utils.fixtures.composers.ExerciseComposer;
+import io.openaev.utils.fixtures.composers.InjectComposer;
+import io.openaev.utils.fixtures.composers.InjectStatusComposer;
 import io.openaev.utils.fixtures.composers.InjectorContractComposer;
 import io.openaev.utils.fixtures.composers.PayloadComposer;
 import io.openaev.utils.fixtures.composers.SecurityPlatformComposer;
@@ -48,6 +58,8 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -83,6 +95,14 @@ class AttackPathExecutionDetailTest extends IntegrationTest {
   // gate is driven explicitly here: that is the only way to exercise the resolution itself rather
   // than the degraded empty-list path.
   @MockitoBean private EnterpriseEditionService enterpriseEditionService;
+
+  // Whether the reader gets an inject's global traces is InjectStatusUtils' rule, tested with
+  // markings in InjectVisibleStatusTest; here only its use by the command line reconstruction.
+  @MockitoBean private InjectVisibleStatusService injectVisibleStatusService;
+
+  @Autowired private InjectComposer injectComposer;
+  @Autowired private InjectStatusComposer injectStatusComposer;
+  @Autowired private ExecutionTraceComposer executionTraceComposer;
 
   private Tenant tenant;
   private String executionId;
@@ -266,6 +286,57 @@ class AttackPathExecutionDetailTest extends IntegrationTest {
 
     assertThat(graphService.executionDetail(SIM, linkedExecutionId).injectId())
         .isEqualTo("inj-detail-1");
+  }
+
+  @ParameterizedTest(name = "global traces shown: {0}")
+  @ValueSource(booleans = {true, false})
+  @DisplayName(
+      "reconstructs a network injector's command line only for a reader who gets its global traces")
+  void given_injectorRun_should_showItsCommandLineOnlyWithItsGlobalTraces(
+      boolean showsGlobalTraces) {
+    // Arrange: a Nmap run, whose global trace holds the command line naming every target
+    String commandLine = "nmap -Pn -sS host-green host-red";
+    Inject inject =
+        injectComposer
+            .forInject(InjectFixture.getDefaultInject())
+            .withInjectStatus(
+                injectStatusComposer
+                    .forInjectStatus(InjectStatusFixture.createSuccessStatus())
+                    .withExecutionTrace(
+                        executionTraceComposer.forExecutionTrace(
+                            ExecutionTrace.getNewInfoTrace(
+                                commandLine, ExecutionTraceAction.EXECUTION))))
+            .persist()
+            .get();
+    Step step = StepFixture.getDefaultStepExecution(StepStatus.READY);
+    step.setData("{\"inject_id\": \"" + inject.getId() + "\"}");
+    workflowComposer
+        .forWorkflow(WorkflowFixture.getDefaultWorkflowExecution(WorkflowStatus.RUN))
+        .withSimulation(
+            exerciseComposer
+                .forExercise(ExerciseFixture.createDefaultExercise())
+                .withTenant(tenant))
+        .withStep(stepComposer.forStep(step))
+        .persist();
+    AttackPathExecution run = new AttackPathExecution();
+    run.setTenant(tenant);
+    run.setSimulationId(SIM);
+    run.setStepId(step.getId());
+    run.setSourceKind("INJECTOR");
+    run.setTargetKind("ASSET");
+    run.setTargetKey("dc-01");
+    run.setExecutedAt(Instant.parse("2026-06-18T08:00:00Z"));
+    String runId = executionRepository.save(run).getId();
+    entityManager.flush();
+    when(injectVisibleStatusService.visibleStatus(any()))
+        .thenReturn(new VisibleStatus(ExecutionStatus.EXECUTED, showsGlobalTraces));
+
+    // Act
+    AttackPathExecutionDetailDTO detail = graphService.executionDetail(SIM, runId);
+
+    // Assert
+    assertThat(detail.executionStatus()).isEqualTo("EXECUTED");
+    assertThat(detail.injectorCommandLine()).isEqualTo(showsGlobalTraces ? commandLine : null);
   }
 
   @Test

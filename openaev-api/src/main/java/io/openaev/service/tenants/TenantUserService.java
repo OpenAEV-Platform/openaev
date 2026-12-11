@@ -35,6 +35,7 @@ import io.openaev.service.organization.OrganizationService;
 import io.openaev.utils.TxCtxScopeUtils;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import io.openaev.utils.users.UserQueryHelper;
+import jakarta.annotation.Nullable;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import jakarta.validation.constraints.NotBlank;
@@ -120,13 +121,29 @@ public class TenantUserService implements DependenciesManager {
     return toOutputs(userRepository.findAll(inTenant(tenantId).and(fromIds(userIds))), tenantId);
   }
 
-  /** The users among these ids that are members of the tenant. */
+  /**
+   * The users among these ids that are members of the tenant: an id that is not a member is
+   * dropped. Blank ids are ignored and a repeated id counts once.
+   */
   @Transactional(readOnly = true)
   public List<User> findMembers(@NotBlank String tenantId, @NotNull List<String> userIds) {
-    if (userIds.isEmpty()) {
-      return List.of();
+    return findMembersAmong(tenantId, userIds);
+  }
+
+  /**
+   * Same as {@link #findMembers}, for a caller that needs at least one of the ids it names. A null
+   * list names no id.
+   *
+   * @throws ElementNotFoundException when ids are named and none of them is a member of the tenant
+   */
+  @Transactional(readOnly = true)
+  public List<User> findMembersOrThrow(@NotBlank String tenantId, @Nullable List<String> userIds) {
+    List<String> namedIds = userIds == null ? List.of() : userIds;
+    List<User> members = findMembersAmong(tenantId, namedIds);
+    if (members.isEmpty() && namedIds.stream().anyMatch(StringUtils::hasText)) {
+      throw new ElementNotFoundException("No member of this tenant among the user ids");
     }
-    return userRepository.findAllByIdInAndTenantId(userIds, tenantId);
+    return members;
   }
 
   /** Returns all users belonging to the tenant of the request. */
@@ -264,6 +281,15 @@ public class TenantUserService implements DependenciesManager {
   }
 
   // -- INTERNAL --
+
+  // Shared by the two @Transactional entry points: an intra-class call skips the Spring proxy.
+  private List<User> findMembersAmong(String tenantId, List<String> userIds) {
+    List<String> distinctIds = userIds.stream().filter(StringUtils::hasText).distinct().toList();
+    if (distinctIds.isEmpty()) {
+      return List.of();
+    }
+    return userRepository.findAllByIdInAndTenantId(distinctIds, tenantId);
+  }
 
   /**
    * The tenant a read answers for: the one the request's scope pins. A scope of several tenants has

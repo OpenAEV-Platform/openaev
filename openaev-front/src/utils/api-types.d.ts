@@ -6929,6 +6929,8 @@ export interface FindingSimple {
    * @deprecated
    */
   finding_simulation?: ExerciseSimple;
+  /** Injectors that detected the finding, across every occurrence of the finding, in the order of their first detection */
+  finding_sources?: InjectorSimple[];
   /**
    * Deprecated: teams of the player the finding is located on.
    * @deprecated
@@ -8675,6 +8677,27 @@ export interface InjectorRegistration {
   listen?: string;
 }
 
+export interface InjectorSimple {
+  /**
+   * Injector id
+   * @minLength 1
+   * @example "49229430-b5b5-431f-ba5b-f36f599b0233"
+   */
+  injector_id: string;
+  /**
+   * Injector name
+   * @minLength 1
+   * @example "Nuclei"
+   */
+  injector_name: string;
+  /**
+   * Injector type
+   * @minLength 1
+   * @example "openaev_nuclei"
+   */
+  injector_type: string;
+}
+
 export interface InjectorUpdateInput {
   injector_category?: string;
   injector_contracts?: InjectorContractInput[];
@@ -9716,6 +9739,7 @@ export interface NotificationTriggerInput {
     | "USER_GROUP"
     | "INJECTOR"
     | "INJECT_SECRET"
+    | "INJECT_DOCUMENT"
     | "INJECTOR_CONTRACT"
     | "MAPPER"
     | "GROUP_ROLE"
@@ -9839,6 +9863,7 @@ export interface NotificationTriggerOutput {
     | "USER_GROUP"
     | "INJECTOR"
     | "INJECT_SECRET"
+    | "INJECT_DOCUMENT"
     | "INJECTOR_CONTRACT"
     | "MAPPER"
     | "GROUP_ROLE"
@@ -12529,6 +12554,7 @@ export interface RoleInput {
     | "ACCESS_DOCUMENTS"
     | "MANAGE_DOCUMENTS"
     | "DELETE_DOCUMENTS"
+    | "RESOLVE_INJECT_DOCUMENT"
     | "ACCESS_CHANNELS"
     | "MANAGE_CHANNELS"
     | "DELETE_CHANNELS"
@@ -12616,6 +12642,7 @@ export interface RoleOutput {
     | "ACCESS_DOCUMENTS"
     | "MANAGE_DOCUMENTS"
     | "DELETE_DOCUMENTS"
+    | "RESOLVE_INJECT_DOCUMENT"
     | "ACCESS_CHANNELS"
     | "MANAGE_CHANNELS"
     | "DELETE_CHANNELS"
@@ -15174,6 +15201,7 @@ export interface User {
     | "ACCESS_DOCUMENTS"
     | "MANAGE_DOCUMENTS"
     | "DELETE_DOCUMENTS"
+    | "RESOLVE_INJECT_DOCUMENT"
     | "ACCESS_CHANNELS"
     | "MANAGE_CHANNELS"
     | "DELETE_CHANNELS"

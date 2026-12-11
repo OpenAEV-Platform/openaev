@@ -259,12 +259,26 @@ public class InjectsFinalizationJob implements Job {
 
   private void finalizePendingInject(Inject inject, int thresholdMinutes) {
     InjectStatus status = inject.getStatus().orElseThrow(ElementNotFoundException::new);
-    // Find agents that already have a COMPLETE trace
+    Set<String> sentAssetIds = ExecutionTraceUtils.getSentAssetIds(status.getTraces());
+    if (sentAssetIds.isEmpty()) {
+      addAgentTimeoutTraces(inject, status, thresholdMinutes);
+    } else {
+      Set<String> completedIds = ExecutionTraceUtils.getCompletedTargetIds(status.getTraces());
+      sentAssetIds.stream()
+          .filter(assetId -> !completedIds.contains(assetId))
+          .forEach(
+              assetId ->
+                  ExecutionTraceUtils.addAssetTimeoutTrace(status, assetId, thresholdMinutes));
+    }
+    injectStatusService.updateFinalInjectStatus(status, null);
+    // Save + stream one by one: the timeout finalization must reach the execution screens in
+    // real time (an inject stuck PENDING would otherwise stay "in flight" until a reload).
+    injectStatusService.saveAndStreamInject(status);
+  }
+
+  private void addAgentTimeoutTraces(Inject inject, InjectStatus status, int thresholdMinutes) {
     Set<String> completedAgentIds = ExecutionTraceUtils.getCompletedAgentIds(status.getTraces());
-
-    // Get all agents expected to execute this inject
     List<Agent> allAgents = injectAgentResolverService.getAgentsByInject(inject);
-
     if (allAgents.isEmpty()) {
       // Agentless inject: network scanners (e.g. Nuclei) target assets that have no agent, so the
       // per-agent timeout loop below can never record anything. Without an explicit trace,
@@ -287,9 +301,5 @@ public class InjectsFinalizationJob implements Job {
         }
       }
     }
-    injectStatusService.updateFinalInjectStatus(status, null);
-    // Save + stream one by one: the timeout finalization must reach the execution screens in
-    // real time (an inject stuck PENDING would otherwise stay "in flight" until a reload).
-    injectStatusService.saveAndStreamInject(status);
   }
 }

@@ -1,23 +1,26 @@
 package io.openaev.service;
 
-import static io.openaev.utils.ExecutionTraceUtils.completeTraces;
 import static java.util.stream.Collectors.groupingBy;
 import static java.util.stream.Collectors.mapping;
 import static java.util.stream.Collectors.toList;
 
 import io.openaev.database.model.ExecutionStatus;
+import io.openaev.database.model.ExecutionTraceAction;
 import io.openaev.database.model.ExecutionTraceStatus;
+import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectStatus;
 import io.openaev.database.repository.ExecutionTraceRepository;
 import io.openaev.service.stream.StreamClearanceService;
+import io.openaev.utils.ExecutionTraceUtils;
 import io.openaev.utils.InjectStatusUtils;
-import io.openaev.utils.InjectStatusUtils.CompleteTrace;
+import io.openaev.utils.InjectStatusUtils.TargetTrace;
 import jakarta.annotation.Nullable;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -34,6 +37,15 @@ public class InjectVisibleStatusService {
   /** What the status row of an inject stores. */
   public record StoredStatus(ExecutionStatus name, @Nullable Integer expectedAgentCount) {}
 
+  private static final Set<ExecutionTraceAction> TARGET_ACTIONS =
+      Set.of(ExecutionTraceAction.START, ExecutionTraceAction.COMPLETE);
+
+  /**
+   * The status of one inject as its reader sees it, and whether they get its global traces ({@link
+   * InjectStatusUtils#showsGlobalTraces}).
+   */
+  public record VisibleStatus(ExecutionStatus status, boolean showsGlobalTraces) {}
+
   private final ExecutionTraceRepository executionTraceRepository;
   private final StreamClearanceService streamClearanceService;
 
@@ -41,26 +53,43 @@ public class InjectVisibleStatusService {
    * The status of one inject, from the traces loaded in the reader's transaction, whose marking
    * scope hides the traces of the agents above the reader's clearance.
    */
-  public ExecutionStatus visibleStatus(InjectStatus status) {
+  public VisibleStatus visibleStatus(InjectStatus status) {
     if (!streamClearanceService.isFiltering()) {
-      return status.getName();
+      return new VisibleStatus(status.getName(), true);
     }
-    return InjectStatusUtils.visibleStatus(
-        status.getName(),
-        status.getExpectedAgentCount(),
-        completeTraces(status.getTraces())
+    List<TargetTrace> visibleTraces =
+        status.getTraces().stream()
+            .filter(trace -> TARGET_ACTIONS.contains(trace.getAction()))
             .map(
                 trace ->
-                    new CompleteTrace(
-                        trace.getStatus(),
-                        trace.getAgent() == null ? null : trace.getAgent().getId()))
-            .toList());
+                    new TargetTrace(
+                        trace.getAction(), trace.getStatus(), ExecutionTraceUtils.targetId(trace)))
+            .toList();
+    ExecutionStatus visible =
+        InjectStatusUtils.visibleStatus(
+            status.getName(), status.getExpectedAgentCount(), visibleTraces);
+    return new VisibleStatus(
+        visible,
+        InjectStatusUtils.showsGlobalTraces(
+            visible,
+            status.getExpectedAgentCount(),
+            throughAgents(status.getInject()),
+            visibleTraces));
+  }
+
+  /** Whether the inject is dispatched to agents ({@code injector_contract_needs_executor}). */
+  public static boolean throughAgents(Inject inject) {
+    return inject
+        .getInjectorContract()
+        .map(contract -> Boolean.TRUE.equals(contract.getNeedsExecutor()))
+        .orElse(false);
   }
 
   /**
-   * Runs in the caller's transaction, whose marking scope hides the traces of the agents above the
-   * reader's clearance: one query for the closed injects dispatched to agents, none when there is
-   * no such inject or when markings filter nothing.
+   * Runs in the caller's transaction, whose marking scope hides the traces of the agents and assets
+   * above the reader's clearance: one query for the START traces and one for the COMPLETE traces of
+   * the closed injects dispatched to targets, none when there is no such inject or when markings
+   * filter nothing.
    *
    * @param storedByInjectId the stored status of each inject
    * @return the status each inject shows the reader, by inject id
@@ -83,15 +112,22 @@ public class InjectVisibleStatusService {
     if (dependOnTheReader.isEmpty()) {
       return visible;
     }
-    Map<String, List<CompleteTrace>> completeTracesByInjectId =
-        executionTraceRepository
-            .findCompleteStatusesAndAgentsByInjectIds(dependOnTheReader)
-            .stream()
+    Map<String, List<TargetTrace>> tracesByInjectId =
+        Stream.concat(
+                executionTraceRepository.findCompleteTracesByInjectIds(dependOnTheReader).stream(),
+                executionTraceRepository.findStartTracesByInjectIds(dependOnTheReader).stream())
             .collect(
                 groupingBy(
                     row -> (String) row[0],
                     mapping(
-                        row -> new CompleteTrace((ExecutionTraceStatus) row[1], (String) row[2]),
+                        row ->
+                            new TargetTrace(
+                                (ExecutionTraceAction) row[1],
+                                (ExecutionTraceStatus) row[2],
+                                ExecutionTraceUtils.targetId(
+                                    (String) row[3],
+                                    (ExecutionTraceStatus) row[2],
+                                    row[4] == null ? List.of() : List.of((String[]) row[4]))),
                         toList())));
     dependOnTheReader.forEach(
         injectId -> {
@@ -101,7 +137,7 @@ public class InjectVisibleStatusService {
               InjectStatusUtils.visibleStatus(
                   stored.name(),
                   stored.expectedAgentCount(),
-                  completeTracesByInjectId.getOrDefault(injectId, List.of())));
+                  tracesByInjectId.getOrDefault(injectId, List.of())));
         });
     return visible;
   }

@@ -4,6 +4,7 @@ import { type Exercise, type InjectOutput } from '../../../src/utils/api-types';
 import EndpointsApiHelpers from '../../api-helpers/EndpointsApiHelpers';
 import FakeAgentApiHelpers, { type FakeAgent } from '../../api-helpers/FakeAgentApiHelpers';
 import InjectApiHelpers from '../../api-helpers/InjectApiHelpers';
+import InjectorContractApiHelpers from '../../api-helpers/InjectorContractApiHelpers';
 import PayloadApiHelpers from '../../api-helpers/PayloadApiHelpers';
 import SimulationApiHelpers from '../../api-helpers/SimulationApiHelpers';
 import { test } from '../../fixtures';
@@ -23,16 +24,21 @@ type Reader = typeof READERS[number];
 type AgentResult = 'EXECUTED' | 'ERROR';
 
 // One inject per outcome, all in the same simulation: a single scheduler tick runs them.
-// `results` are the COMPLETE traces the agents the launcher is cleared for send. `expectedStatus` is the status each
-// persona reads: recomputed from the agents its clearance covers, NOT_VISIBLE when it covers none of them.
+// `through` is how the inject runs: on the agents of its targets, or agentless on the built-in manual injector, which
+// closes it at dispatch. `results` are the COMPLETE traces the agents the launcher is cleared for send. `expectedStatus`
+// is the status each persona reads: through agents, recomputed from the agents its clearance covers, NOT_VISIBLE when
+// it covers none of them; agentless, the stored status, NOT_VISIBLE when it misses one of the assets sent to the
+// injector.
 const OUTCOMES: {
   name: string;
+  through: 'agents' | 'injector';
   targets: MarkedAssetKey[];
   results: Partial<Record<MarkedAssetKey, AgentResult>>;
   expectedStatus: Record<Reader, string>;
 }[] = [
   {
     name: 'all agents succeed',
+    through: 'agents',
     targets: ['green', 'amber', 'red'],
     results: {
       green: 'EXECUTED',
@@ -46,6 +52,7 @@ const OUTCOMES: {
   },
   {
     name: 'the amber agent fails',
+    through: 'agents',
     targets: ['green', 'amber', 'red'],
     results: {
       green: 'EXECUTED',
@@ -59,6 +66,7 @@ const OUTCOMES: {
   },
   {
     name: 'all agents fail',
+    through: 'agents',
     targets: ['green', 'amber', 'red'],
     results: {
       green: 'ERROR',
@@ -72,12 +80,35 @@ const OUTCOMES: {
   },
   {
     name: 'no agent in the observer clearance',
+    through: 'agents',
     targets: ['amber', 'red'],
     results: { amber: 'EXECUTED' },
     expectedStatus: {
       admin: 'EXECUTED',
       manager: 'EXECUTED',
       observer: 'NOT_VISIBLE',
+    },
+  },
+  {
+    name: 'agentless, the amber asset outside the observer clearance',
+    through: 'injector',
+    targets: ['green', 'amber', 'red'],
+    results: {},
+    expectedStatus: {
+      admin: 'EXECUTED',
+      manager: 'EXECUTED',
+      observer: 'NOT_VISIBLE',
+    },
+  },
+  {
+    name: 'agentless, on the green asset only',
+    through: 'injector',
+    targets: ['green'],
+    results: {},
+    expectedStatus: {
+      admin: 'EXECUTED',
+      manager: 'EXECUTED',
+      observer: 'EXECUTED',
     },
   },
 ];
@@ -88,6 +119,7 @@ test.describe('Simulation - Execution status with asset marked', () => {
   let adminRequest: APIRequestContext;
   let agents: Record<MarkedAssetKey, FakeAgent>;
   let payloadId: string;
+  let contractId: string;
   let simulation: Exercise;
   let injects: InjectOutput[];
 
@@ -114,10 +146,18 @@ test.describe('Simulation - Execution status with asset marked', () => {
 
     const payload = await new PayloadApiHelpers(adminRequest).createCommandPayload(`E2E payload ${suffix}`);
     payloadId = payload.payloadId;
+    // Custom contract on the built-in manual injector, declaring an asset field so the inject lists the targets.
+    const contract = await new InjectorContractApiHelpers(adminRequest).createContract(`E2E contract ${suffix}`, undefined, true);
+    contractId = contract.contractId;
     simulation = await simulationApiHelpers.createSimulation(`Simulation marking execution ${suffix}`);
     injects = await Promise.all(OUTCOMES.map(outcome => simulationApiHelpers.createInject(simulation.exercise_id, {
       inject_title: `Inject ${outcome.name} ${suffix}`,
-      inject_injector_contract: payload.contractId,
+      ...(outcome.through === 'agents'
+        ? { inject_injector_contract: payload.contractId }
+        : {
+            inject_injector_contract: contract.contractId,
+            inject_injector: contract.injectorId,
+          }),
       inject_content: {
         expectations: [{
           expectation_type: 'DETECTION',
@@ -143,12 +183,12 @@ test.describe('Simulation - Execution status with asset marked', () => {
       (await injectApiHelpers.getStatus(inject.inject_id)).status_name));
 
     // InjectsExecutionJob fires once a minute, on the minute: the injects are dispatched within the next tick.
-    // An agent's COMPLETE is refused (409) until its inject is PENDING.
+    // An agent's COMPLETE is refused (409) until its inject is PENDING; the manual injector closes its injects at once.
     await expect.poll(statusesOf, {
-      message: 'the injects should be dispatched to the agents',
+      message: 'the injects should be dispatched to the agents and to the manual injector',
       intervals: [2_000],
       timeout: 90_000,
-    }).toEqual(OUTCOMES.map(() => 'PENDING'));
+    }).toEqual(OUTCOMES.map(outcome => (outcome.through === 'agents' ? 'PENDING' : 'EXECUTED')));
 
     await Promise.all(OUTCOMES.map(async (outcome, index) => {
       for (const [key, result] of Object.entries(outcome.results) as [MarkedAssetKey, AgentResult][]) {
@@ -169,12 +209,15 @@ test.describe('Simulation - Execution status with asset marked', () => {
     if (!adminRequest) {
       return;
     }
-    // Deleting the simulation deletes its injects, which releases the payload and the agents' endpoints.
+    // Deleting the simulation deletes its injects, which releases the payload, the contract and the agents' endpoints.
     if (simulation) {
       await new SimulationApiHelpers(adminRequest).deleteSimulation(simulation.exercise_id);
     }
     if (payloadId) {
       await new PayloadApiHelpers(adminRequest).deletePayload(payloadId);
+    }
+    if (contractId) {
+      await new InjectorContractApiHelpers(adminRequest).deleteContract(contractId);
     }
     if (agents) {
       const endpointApiHelpers = new EndpointsApiHelpers(adminRequest);

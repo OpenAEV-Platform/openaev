@@ -64,9 +64,8 @@ public interface ExecutionTraceRepository
       @Param("injectId") String injectId, @Param("targetId") String targetId);
 
   /**
-   * The status and agent of every COMPLETE trace of the given injects, one row per trace the reader
-   * may see: {@code [injectId, ExecutionTraceStatus, agentId or null]}. The marking filter on
-   * {@code execution_traces} drops the traces of agents above the reader's clearance.
+   * The COMPLETE traces of the given injects the reader may see: {@code [injectId,
+   * ExecutionTraceAction, ExecutionTraceStatus, agentId or null, String[] identifiers or null]}.
    *
    * <p>The action is a literal, not a parameter, so the planner can always use the partial index
    * {@code idx_execution_traces_complete_inject_status}: a cached generic plan does not know the
@@ -74,11 +73,19 @@ public interface ExecutionTraceRepository
    * 'COMPLETE'}.
    */
   @Query(
-      "SELECT s.inject.id, t.status, t.agent.id FROM ExecutionTrace t JOIN t.injectStatus s"
+      "SELECT s.inject.id, t.action, t.status, t.agent.id, t.identifiers FROM ExecutionTrace t"
+          + " JOIN t.injectStatus s"
           + " WHERE s.inject.id IN :injectIds"
           + " AND t.action = io.openaev.database.model.ExecutionTraceAction.COMPLETE")
-  List<Object[]> findCompleteStatusesAndAgentsByInjectIds(
-      @Param("injectIds") Collection<String> injectIds);
+  List<Object[]> findCompleteTracesByInjectIds(@Param("injectIds") Collection<String> injectIds);
+
+  /** The START traces of the given injects the reader may see, in the same shape. */
+  @Query(
+      "SELECT s.inject.id, t.action, t.status, t.agent.id, t.identifiers FROM ExecutionTrace t"
+          + " JOIN t.injectStatus s"
+          + " WHERE s.inject.id IN :injectIds"
+          + " AND t.action = io.openaev.database.model.ExecutionTraceAction.START")
+  List<Object[]> findStartTracesByInjectIds(@Param("injectIds") Collection<String> injectIds);
 
   /**
    * Deletes one bounded batch of execution traces older than the given threshold. Batched so the
