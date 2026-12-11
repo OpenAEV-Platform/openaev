@@ -278,6 +278,40 @@ class MarkingDefinitionServiceTest {
       assertEquals("NEWTYPE", created.getType());
       verify(markingClearanceCacheManager, never()).findClearance(any(), any());
     }
+
+    @Test
+    @DisplayName("given_theMarkingFlagOnAndATakenOrder_should_throwAndSaveNothing")
+    void given_theMarkingFlagOnAndATakenOrder_should_throwAndSaveNothing() {
+      // Arrange
+      MarkingDefinitionInput input = new MarkingDefinitionInput("PAP", "PAP:SAME", "#4CAF50", 3);
+      when(previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)).thenReturn(true);
+      when(repository.existsByTypeAndOrderAndTenantIdExcludingId("PAP", 3, TENANT_ID, null))
+          .thenReturn(true);
+
+      // Act
+      BadRequestException thrown =
+          assertThrows(
+              BadRequestException.class, () -> service().create(input, TENANT_ID, USER_ID));
+
+      // Assert
+      assertEquals(MarkingDefinitionService.DUPLICATE_ORDER_MESSAGE, thrown.getMessage());
+      verify(repository, never()).saveAll(any());
+    }
+
+    @Test
+    @DisplayName("given_theMarkingFlagOff_should_saveWithoutCheckingTheOrder")
+    void given_theMarkingFlagOff_should_saveWithoutCheckingTheOrder() {
+      // Arrange
+      MarkingDefinitionInput input = new MarkingDefinitionInput("PAP", "PAP:SAME", "#4CAF50", 3);
+
+      // Act
+      service().create(input, TENANT_ID, USER_ID);
+
+      // Assert
+      verify(repository, never())
+          .existsByTypeAndOrderAndTenantIdExcludingId(any(), anyInt(), any(), any());
+      verify(repository).saveAll(any());
+    }
   }
 
   @Nested
@@ -799,7 +833,7 @@ class MarkingDefinitionServiceTest {
       RowImportResult result =
           importAs(
               USER_ID,
-              row(1, "TLP", "TLP:CUSTOM0", "#ffffff", "0"),
+              row(1, "TLP", "TLP:CUSTOM3", "#ffffff", "3"),
               row(2, "TLP", "TLP:CUSTOM4", "#ffffff", "4"));
 
       // Assert
@@ -840,7 +874,7 @@ class MarkingDefinitionServiceTest {
       RowImportResult result =
           importAs(
               USER_ID,
-              row(1, "TLP", "TLP:CUSTOM0", "#ffffff", "0"),
+              row(1, "TLP", "TLP:CUSTOM4", "#ffffff", "4"),
               row(2, "TLP", "TLP:CUSTOM5", "#ffffff", "5"));
 
       // Assert

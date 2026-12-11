@@ -70,7 +70,7 @@ class MarkingImportBatchTest {
   }
 
   private static MarkingImportBatch batch(List<MarkingDefinition> existing, Clearance clearance) {
-    return new MarkingImportBatch(TENANT_ID, existing, clearance, VALIDATOR);
+    return new MarkingImportBatch(TENANT_ID, existing, clearance, VALIDATOR, true);
   }
 
   private static RowImportResult run(
@@ -484,6 +484,19 @@ class MarkingImportBatchTest {
           ImportRowReason.CONFLICT,
           Map.of(PARAM_EARLIER_ROW, "1", PARAM_ORDER, "2", PARAM_KNOWN_DEFINITION, "PAP:GREEN"));
       assertEquals(1, outcome.created().size());
+    }
+
+    @Test
+    @DisplayName("given_theMarkingFlagOff_should_createARowAtAnOrderItsTypeHolds")
+    void given_theMarkingFlagOff_should_createARowAtAnOrderItsTypeHolds() {
+      // Act
+      RowImportResult result =
+          new MarkingImportBatch(TENANT_ID, List.of(tlpAmber), EVERY_LEVEL, VALIDATOR, false)
+              .importRows(List.of(row(1, "TLP", "TLP:SAME-AS-AMBER", "#ffc107", "3")))
+              .result();
+
+      // Assert
+      assertEquals(ImportRowStatus.CREATED, at(result, 1).status());
     }
 
     @Test

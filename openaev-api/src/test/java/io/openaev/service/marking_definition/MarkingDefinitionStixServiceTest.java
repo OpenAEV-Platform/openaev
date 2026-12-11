@@ -176,8 +176,7 @@ class MarkingDefinitionStixServiceTest {
         .thenReturn(Optional.empty());
     when(repository.findByTypeAndDefinitionAndTenantId(anyString(), anyString(), eq(TENANT_ID)))
         .thenReturn(Optional.empty());
-    when(repository.existsByTypeAndOrderAndTenantIdExcludingId("TLP", 3, TENANT_ID, null))
-        .thenReturn(true);
+    when(markingDefinitionService.isOrderTaken("TLP", 3, TENANT_ID, null)).thenReturn(true);
     when(markingDefinitionService.create(
             any(MarkingDefinitionInput.class), eq(TENANT_ID), eq(USER_ID), eq(CUSTOM_ID)))
         .thenReturn(definition("PAP", "PAP:CUSTOM", CUSTOM_ID, 3, "#123456"));

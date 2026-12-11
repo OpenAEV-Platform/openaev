@@ -16,7 +16,9 @@
 Clearance is computed per type from the order: holding `TLP:AMBER` (order 3) clears every `TLP` definition of
 order ≤ 3 (`MarkingScopeResolver`). Two definitions of one type with the same order are therefore the **same
 clearance level**, but they look like two different markings to users. The issue asks to refuse that. Task 1
-allowed it, so its non-unique index `idx_marking_definitions_type_order_tenant` becomes unique here.
+allowed it.
+
+**Behind the `MARKING` preview feature**, like the rest of markings: with the flag off nothing changes.
 
 What exists today and is kept as is:
 
@@ -44,6 +46,8 @@ The definition, the color and the STIX id play no part.
 
 * New repository query `existsByTypeAndOrderAndTenantIdExcludingId(type, order, tenantId, ignoredId)`, the
   same JPQL shape as `existsByTypeAndDefinitionAndTenantIdExcludingId` (`lower(type)`, `tenant.id`, excluded id).
+* New `isOrderTaken(type, order, tenantId, ignoredId)`: always false while the `MARKING` flag is off. The STIX
+  import calls it too.
 * New private `validateUniqueOrderOrThrow(type, order, tenantId, ignoredId)`, called:
   * in `create`, right after the clearance check and next to `validateUniqueOrThrow`;
   * in `update`, **only when the order changes**. An admin can still recolor or rename one of two duplicates
@@ -54,6 +58,8 @@ The definition, the color and the STIX id play no part.
 
 ## 2. CSV import — `MarkingImportBatch`
 
+* Only while the `MARKING` flag is on (the service hands the batch the flag; the asset CSV import, which creates
+  markings through the same batch, follows it too).
 * Keep a `(type, order)` index of the tenant's markings and of the rows already created by the file.
 * A row whose `(type, order)` is taken (and whose `(type, definition)` is new) is **skipped** with the existing
   reason `CONFLICT`, with a new param `known_definition` (the definition holding that order) and `earlier_row`
@@ -66,23 +72,16 @@ The definition, the color and the STIX id play no part.
 * Check `(type, order)` before calling `create` and report `Outcome.CONFLICT`. Without that check the
   `BadRequestException` thrown by `create` would abort the whole bundle.
 
-## 4. Database — Flyway migration `V6_<timestamp>__Unique_marking_definition_order_per_type.java`
+## 4. Database
 
-* Replace the non-unique `idx_marking_definitions_type_order_tenant` by a unique
-  `idx_marking_definitions_type_order_tenant_uq ON marking_definitions (LOWER(marking_definition_type),
-  marking_definition_order, tenant_id)`: composite with `tenant_id`, as the multi-tenancy rules require. It
-  closes the race between two concurrent creations, and it still serves the clearance lookups by type and order.
-* The table holds a handful of rows per tenant: a plain `CREATE UNIQUE INDEX` in the migration is enough.
-* **Markings that already share a type and order** (made before this fix, e.g. on staging): the migration
-  cannot make the index unique while they exist, and it must not change their order on its own (an order
-  decides who sees what). So the migration creates the unique index when there are none, and otherwise logs
-  them and leaves the old index; an admin then gives one of them another order.
+No migration: a unique index cannot depend on a feature flag, so the rule lives in the service only. Markings
+that already share a type and order stay as they are; an admin gives one of them another order (an update that
+keeps the order is still accepted).
 
 ## 5. API error
 
 * `400 Bad Request` with `"A marking definition with the same type and order already exists"`, from
   `BadRequestException`, the same shape as the existing duplicate-name error.
-* A race that reaches the unique index gets the generic `409` of `RestBehavior#handleIntegrityException`.
 
 ## 6. Frontend
 
@@ -101,10 +100,10 @@ The definition, the color and the STIX id play no part.
 
 | Level | Test |
 |---|---|
-| API (`MarkingDefinitionApiTest`) | create with an existing type and order → 400; same order, other type → 201; same type and order in another tenant → 201; type in another case (`tlp`) → 400; update to a taken order → 400 |
-| CSV import (`MarkingImportBatchTest`) | row clashing with an existing order → `SKIPPED/CONFLICT` with `known_definition`; two rows of the file with the same order → second one `CONFLICT` with `earlier_row`; same order in another type → created |
+| Service (`MarkingDefinitionServiceTest`) | flag on and taken order → 400, nothing saved; flag off → saved without the check |
+| API (`MarkingDefinitionApiTest`, flag on) | create with an existing type and order → 400; same order, other type → 201; same type and order in another tenant → 201; type in another case (`tlp`) → 400; update to a taken order → 400 |
+| CSV import (`MarkingImportBatchTest`) | row clashing with an existing order → `SKIPPED/CONFLICT` with `known_definition`; two rows of the file with the same order → second one `CONFLICT` with `earlier_row`; same order in another type → created; flag off → created |
 | Service (`MarkingDefinitionStixServiceTest`) | bundle with a taken order → that line `CONFLICT`, the others `CREATED` |
-| Migration (`UniqueMarkingDefinitionOrderPerTypeMigrationTest`) | no duplicates → unique index present; duplicates → index absent, rows untouched |
 | Front (vitest) | import report sentence for `known_definition` |
 
 # 📌 Side effect

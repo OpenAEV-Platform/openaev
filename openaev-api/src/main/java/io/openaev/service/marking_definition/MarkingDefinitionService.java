@@ -373,7 +373,8 @@ public class MarkingDefinitionService {
   private MarkingImportBatch.Outcome runBatch(
       String tenantId, String userId, List<MarkingRow> rows) {
     List<MarkingDefinition> existing = repository.findAllByTenantId(tenantId);
-    return new MarkingImportBatch(tenantId, existing, clearanceOf(tenantId, userId), validator)
+    return new MarkingImportBatch(
+            tenantId, existing, clearanceOf(tenantId, userId), validator, isUniqueOrderEnforced())
         .importRows(rows);
   }
 
@@ -590,10 +591,24 @@ public class MarkingDefinitionService {
     }
   }
 
-  // Two definitions of one type at one order are the same clearance level: only one may hold it.
+  /**
+   * Whether another definition of the type already holds the order in the tenant: two of them would
+   * be the same clearance level under two names. Always false while the MARKING preview feature is
+   * off.
+   */
+  @Transactional(readOnly = true)
+  public boolean isOrderTaken(String type, int order, String tenantId, String ignoredId) {
+    return isUniqueOrderEnforced()
+        && repository.existsByTypeAndOrderAndTenantIdExcludingId(type, order, tenantId, ignoredId);
+  }
+
+  private boolean isUniqueOrderEnforced() {
+    return previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING);
+  }
+
   private void validateUniqueOrderOrThrow(
       String type, int order, String tenantId, String ignoredId) {
-    if (repository.existsByTypeAndOrderAndTenantIdExcludingId(type, order, tenantId, ignoredId)) {
+    if (isOrderTaken(type, order, tenantId, ignoredId)) {
       throw new BadRequestException(DUPLICATE_ORDER_MESSAGE);
     }
   }

@@ -25,9 +25,6 @@ class AddMarkingDefinitionStixIdMigrationTest extends IntegrationTest {
 
   @Autowired private V6_20261121210000000__Add_marking_definition_stix_id migration;
 
-  // One order per seeded row: a type holds an order once per tenant.
-  private int nextOrder = 900;
-
   @Test
   @DisplayName(
       "Given a definition without a stix id should backfill OpenCTI's id, a rerun is a no-op")
@@ -86,11 +83,10 @@ class AddMarkingDefinitionStixIdMigrationTest extends IntegrationTest {
             + " marking_definition_definition, marking_definition_color, marking_definition_order,"
             + " marking_definition_protected, marking_definition_created_at,"
             + " marking_definition_updated_at, marking_definition_stix_id, tenant_id)"
-            + " VALUES ('%s', '%s', '%s', '#FFFFFF', %d, false, now(), now(), %s, '%s')",
+            + " VALUES ('%s', '%s', '%s', '#FFFFFF', 90, false, now(), now(), %s, '%s')",
         id,
         type,
         definition,
-        nextOrder++,
         stixId == null ? "NULL" : "'" + stixId + "'",
         Tenant.DEFAULT_TENANT_UUID);
     return id;
