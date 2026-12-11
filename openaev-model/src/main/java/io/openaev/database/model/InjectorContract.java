@@ -671,6 +671,9 @@ public class InjectorContract implements TenantBase, CompositeIdResolvableI, Aut
 
   // -- INJECTOR CONTRACT CONTENT --
 
+  /** JSON name of the contract content, also used in the contract copy kept in step data. */
+  public static final String INJECTOR_CONTRACT_CONTENT = "injector_contract_content";
+
   public static final String CONTRACT_CONTENT_FIELDS = "fields";
   public static final String CONTRACT_CONTENT_KEY_CONTRACT_ID = "contract_id";
   public static final String CONTRACT_ELEMENT_CONTENT_KEY = "key";

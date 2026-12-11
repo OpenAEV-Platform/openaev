@@ -1,11 +1,13 @@
 package io.openaev.api.autonomous;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
+import io.openaev.api.autonomous.dto.AutonomousTargetTeamResult;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.audit.BaseEvent;
@@ -24,12 +26,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Wrapping people in a team of a run enables them on the run's simulation, which is read in the
@@ -150,6 +154,79 @@ class AutonomousTargetTeamTenantTest extends IntegrationTest {
 
       // Assert
       assertThat(playersEnabledOn(simulationOfB)).containsExactly(playerOfB);
+    }
+  }
+
+  @Nested
+  @DisplayName("people and team of another tenant")
+  class PeopleAndTeamOfAnotherTenant {
+
+    private String tenantA;
+    private String playerOfAOnly;
+
+    @BeforeEach
+    void seedAPlayerOfTenantAOnly() throws Exception {
+      // Arrange
+      tenantA = tenantHelper.createTenant("target-team-a").getId();
+      playerOfAOnly = insertPlayer(tenantA);
+    }
+
+    @AfterEach
+    void deleteTenantAAndItsPlayer() {
+      tenantHelper.deleteCommittedTenants(tenantA);
+      jdbc.update("DELETE FROM users WHERE user_id = ?", playerOfAOnly);
+    }
+
+    @Test
+    @DisplayName("given_aPlayerOfBAndAPlayerOfAOnly_should_wrapAndEnableThePlayerOfBOnly")
+    void given_aPlayerOfBAndAPlayerOfAOnly_should_wrapAndEnableThePlayerOfBOnly() {
+      // Act
+      AutonomousTargetTeamResult result =
+          tenantTx.execute(
+              TxCtx.forTenant(tenantB),
+              () ->
+                  autonomousRunService.ensureTargetTeam(
+                      runOfB, List.of(playerOfB, playerOfAOnly), null, null, null));
+
+      // Assert
+      assertThat(result.getPlayerIds()).containsExactly(playerOfB);
+      assertThat(
+              jdbc.queryForList(
+                  "SELECT user_id FROM users_teams WHERE team_id = ?",
+                  String.class,
+                  result.getTeamId()))
+          .containsExactly(playerOfB);
+      assertThat(playersEnabledOn(simulationOfB)).containsExactly(playerOfB);
+    }
+
+    @Test
+    @DisplayName("given_aTeamOfTenantA_should_refuseItAndLeaveItUntouched")
+    void given_aTeamOfTenantA_should_refuseItAndLeaveItUntouched() {
+      // Arrange
+      String teamOfA = UUID.randomUUID().toString();
+      jdbc.update(
+          "INSERT INTO teams (team_id, team_name, tenant_id) VALUES (?, ?, ?)",
+          teamOfA,
+          "target-team-of-a-" + teamOfA,
+          tenantA);
+
+      // Act + Assert: under a scope of both tenants, the team of A is readable, so only the lookup
+      // keyed on the run's tenant refuses it
+      assertThatThrownBy(
+              () ->
+                  tenantTx.execute(
+                      TxCtx.forTenants(List.of(tenantA, tenantB)),
+                      () ->
+                          autonomousRunService.ensureTargetTeam(
+                              runOfB, List.of(playerOfB), null, teamOfA, null)))
+          .isInstanceOfSatisfying(
+              ResponseStatusException.class,
+              e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
+      assertThat(
+              jdbc.queryForList(
+                  "SELECT user_id FROM users_teams WHERE team_id = ?", String.class, teamOfA))
+          .isEmpty();
+      assertThat(playersEnabledOn(simulationOfB)).isEmpty();
     }
   }
 

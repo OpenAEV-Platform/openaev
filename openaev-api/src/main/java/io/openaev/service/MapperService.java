@@ -1,24 +1,16 @@
 package io.openaev.service;
 
 import static com.opencsv.ICSVWriter.*;
-import static io.openaev.helper.StreamHelper.iterableToSet;
+import static io.openaev.rest.asset.endpoint.form.EndpointExportImport.FIELD_MARKING_DEFINITIONS;
 import static io.openaev.utils.FilterUtilsJpa.computeFilterGroupJpa;
 import static io.openaev.utils.StringUtils.duplicateString;
 import static io.openaev.utils.pagination.SearchUtilsJpa.computeSearchJpa;
-import static java.io.File.createTempFile;
-import static java.time.Instant.now;
 import static java.util.stream.StreamSupport.stream;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.opencsv.CSVParser;
-import com.opencsv.CSVParserBuilder;
-import com.opencsv.CSVReader;
-import com.opencsv.CSVReaderBuilder;
-import com.opencsv.bean.ColumnPositionMappingStrategy;
-import com.opencsv.bean.CsvToBean;
-import io.openaev.config.TenantWriteScopeResolver;
+import io.openaev.api.marking_definition.MarkingDefinitionMapper;
+import io.openaev.api.marking_definition.dto.MarkingDefinitionExportImport;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.EndpointRepository;
@@ -32,33 +24,28 @@ import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.injector_contract.form.InjectorContractExport;
 import io.openaev.rest.mapper.export.MapperExportMixins;
 import io.openaev.rest.mapper.form.*;
-import io.openaev.rest.tag.TagService;
-import io.openaev.rest.tag.form.TagCreateInput;
+import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.rest.tag.form.TagExportImport;
+import io.openaev.service.marking_definition.MarkingDefinitionService;
 import io.openaev.utils.CopyObjectListUtils;
 import io.openaev.utils.CsvExportUtils;
 import io.openaev.utils.CsvType;
 import io.openaev.utils.ThreatArsenalFilterUtils;
 import io.openaev.utils.constants.Constants;
-import io.openaev.utils.mapper.EndpointMapper;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import java.io.File;
-import java.io.FileReader;
 import java.time.Instant;
 import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 import lombok.RequiredArgsConstructor;
-import org.apache.commons.io.FileUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.multipart.MultipartFile;
 
 @RequiredArgsConstructor
 @Service
@@ -67,11 +54,10 @@ public class MapperService {
   private final ImportMapperRepository importMapperRepository;
   private final InjectorContractRepository injectorContractRepository;
   private final EndpointRepository endpointRepository;
-  private final EndpointService endpointService;
-  private final TenantWriteScopeResolver writeScopeResolver;
+  private final MarkingDefinitionService markingDefinitionService;
+  private final PreviewFeatureService previewFeatureService;
   private final UserService userService;
 
-  private final TagService tagService;
   private final ObjectMapper objectMapper;
 
   private static final String CSV_EMPTY_VALUE = "-";
@@ -341,57 +327,72 @@ public class MapperService {
    *
    * @param csvType used to know which entity list we want to export
    * @param input used to know which filter we want to apply to get the entity list to export
+   * @param ctx the tenants and markings the caller reads, which scope the exported rows
    * @param response used to return the file
    */
   public void exportMappersCsv(
-      CsvType csvType, SearchPaginationInput input, HttpServletResponse response) {
+      CsvType csvType, SearchPaginationInput input, TxCtx ctx, HttpServletResponse response) {
     CsvExportConfig<?> exportConfig = resolveCsvExportConfig(csvType);
-    exportMappersCsv(exportConfig, input, response);
+    exportMappersCsv(exportConfig, input, ctx, response);
   }
 
   private CsvExportConfig<?> resolveCsvExportConfig(CsvType csvType) {
     return switch (csvType) {
       case ENDPOINTS ->
           new CsvExportConfig<>(
-              "Endpoints", EndpointExportImport.class, this::getEndpointsToExport);
+              "Endpoints",
+              EndpointExportImport.class,
+              this::getEndpointsToExport,
+              previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)
+                  ? List.of()
+                  : List.of(FIELD_MARKING_DEFINITIONS));
       case INJECTOR_CONTRACTS ->
           // User-facing filename: threat arsenal wording, never the technical
           // "injector contract" name.
           new CsvExportConfig<>(
               "ThreatArsenalItems",
               InjectorContractExport.class,
-              this::getInjectorContractsToExport);
+              this::getInjectorContractsToExport,
+              List.of());
       default ->
           throw new BadRequestException("CSV type " + csvType + " for CSV export is not supported");
     };
   }
 
   private <T> void exportMappersCsv(
-      CsvExportConfig<T> exportConfig, SearchPaginationInput input, HttpServletResponse response) {
+      CsvExportConfig<T> exportConfig,
+      SearchPaginationInput input,
+      TxCtx ctx,
+      HttpServletResponse response) {
     try {
       CsvExportUtils.write(
           response,
           exportConfig.filenamePrefix(),
-          exportConfig.exporter().export(input),
-          exportConfig.exportClass());
+          exportConfig.exporter().export(input, ctx),
+          exportConfig.exportClass(),
+          exportConfig.ignoredFields());
     } catch (Exception e) {
       throw new RuntimeException("Error during export CSV", e);
     }
   }
 
   private record CsvExportConfig<T>(
-      String filenamePrefix, Class<T> exportClass, CsvExporter<T> exporter) {}
+      String filenamePrefix,
+      Class<T> exportClass,
+      CsvExporter<T> exporter,
+      List<String> ignoredFields) {}
 
   @FunctionalInterface
   private interface CsvExporter<T> {
-    List<T> export(SearchPaginationInput input) throws Exception;
+    List<T> export(SearchPaginationInput input, TxCtx ctx) throws Exception;
   }
 
-  private List<EndpointExportImport> getEndpointsToExport(SearchPaginationInput input)
+  private List<EndpointExportImport> getEndpointsToExport(SearchPaginationInput input, TxCtx ctx)
       throws JsonProcessingException {
     Specification<Endpoint> filterSpecifications = computeFilterGroupJpa(input.getFilterGroup());
     filterSpecifications = filterSpecifications.and(computeSearchJpa(input.getTextSearch()));
     List<Endpoint> endpointsToProcess = endpointRepository.findAll(filterSpecifications);
+    Map<String, MarkingDefinition> markingsById = exportableMarkingsById(ctx);
     List<EndpointExportImport> exports = new ArrayList<>();
     EndpointExportImport endpointExport;
     for (Endpoint endpoint : endpointsToProcess) {
@@ -413,12 +414,42 @@ public class MapperService {
       endpointExport.setSubcategory(endpoint.getSubcategory());
       endpointExport.setUrl(endpoint.getUrl());
       endpointExport.setInternetFacing(endpoint.getInternetFacing());
+      endpointExport.setMarkingDefinitions(markingsCell(endpoint.getMarkingIds(), markingsById));
       exports.add(endpointExport);
     }
     return exports;
   }
 
-  private List<InjectorContractExport> getInjectorContractsToExport(SearchPaginationInput input) {
+  // The caller only reads endpoints whose markings they all hold, so the markings they may assign
+  // cover every marking of the exported endpoints. Empty when markings are off.
+  private Map<String, MarkingDefinition> exportableMarkingsById(TxCtx ctx) {
+    if (!previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)) {
+      return Map.of();
+    }
+    return markingDefinitionService.listAssignable(ctx).stream()
+        .collect(Collectors.toMap(MarkingDefinition::getId, Function.identity()));
+  }
+
+  // Sorted by type then order, so that two exports of the same endpoints give the same file.
+  private String markingsCell(String[] markingIds, Map<String, MarkingDefinition> markingsById)
+      throws JsonProcessingException {
+    if (markingIds == null || markingsById.isEmpty()) {
+      return "";
+    }
+    List<MarkingDefinitionExportImport> markings =
+        Arrays.stream(markingIds)
+            .map(markingsById::get)
+            .filter(Objects::nonNull)
+            .sorted(
+                Comparator.comparing(MarkingDefinition::getType)
+                    .thenComparing(MarkingDefinition::getOrder))
+            .map(MarkingDefinitionMapper::toCsvExport)
+            .toList();
+    return markings.isEmpty() ? "" : objectMapper.writeValueAsString(markings);
+  }
+
+  private List<InjectorContractExport> getInjectorContractsToExport(
+      SearchPaginationInput input, TxCtx ctx) {
     SearchPaginationInput translated = ThreatArsenalFilterUtils.translateSearchInput(input);
     Specification<InjectorContract> filterSpecifications =
         computeFilterGroupJpa(translated.getFilterGroup());
@@ -524,133 +555,6 @@ public class MapperService {
 
   private String toCsvValue(String value) {
     return value == null || value.isBlank() ? CSV_EMPTY_VALUE : value;
-  }
-
-  /**
-   * Import CSV with options
-   *
-   * @param file file to import
-   * @param csvType entity to know which columns format we use for the import
-   * @throws Exception exception if problem during the import
-   */
-  public void importMappersCsv(TxCtx ctx, MultipartFile file, CsvType csvType) throws Exception {
-    File tempFile = createTempFile("openaev-import-" + now().getEpochSecond(), ".csv");
-    FileUtils.copyInputStreamToFile(file.getInputStream(), tempFile);
-
-    try {
-      CSVParser csvParser =
-          new CSVParserBuilder()
-              .withSeparator(DEFAULT_SEPARATOR)
-              .withIgnoreQuotations(false)
-              .build();
-
-      CSVReader csvReader =
-          new CSVReaderBuilder(new FileReader(tempFile))
-              .withSkipLines(1)
-              .withCSVParser(csvParser)
-              .build();
-
-      switch (csvType) {
-        case ENDPOINTS:
-          try {
-            importEndpointsCsv(ctx, setEndpointsColumnMapping(), csvReader);
-          } catch (Exception e) {
-            throw new RuntimeException("Error during export CSV", e);
-          }
-          break;
-        default:
-          throw new BadRequestException(
-              "CsvType type " + csvType + " for CSV export is not supported");
-      }
-    } finally {
-      tempFile.delete();
-    }
-  }
-
-  private void importEndpointsCsv(
-      TxCtx ctx, ColumnPositionMappingStrategy columnPositionMappingStrategy, CSVReader csvReader)
-      throws JsonProcessingException {
-
-    CsvToBean csv = new CsvToBean();
-    csv.setCsvReader(csvReader);
-    csv.setMappingStrategy(columnPositionMappingStrategy);
-
-    List list = csv.parse();
-
-    // Every row's classification is checked before the first write, so an invalid subcategory on
-    // row N refuses the file instead of leaving rows 1 to N-1 imported.
-    for (Object object : list) {
-      EndpointExportImport row = (EndpointExportImport) object;
-      if (row.getCategory() != null || row.getSubcategory() != null) {
-        AssetCategorizationValidator.validate(row.getCategory(), row.getSubcategory());
-      }
-    }
-
-    for (Object object : list) {
-      EndpointExportImport endpointExportImport = (EndpointExportImport) object;
-
-      Endpoint endpoint = new Endpoint();
-      endpoint.setName(endpointExportImport.getName());
-      endpoint.setDescription(endpointExportImport.getDescription());
-      endpoint.setHostname(endpointExportImport.getHostname());
-      endpoint.setPlatform(endpointExportImport.getPlatform());
-      endpoint.setArch(endpointExportImport.getArch());
-      endpoint.setIps(
-          EndpointMapper.setIps(
-              objectMapper.readValue(endpointExportImport.getIps(), new TypeReference<>() {})));
-      endpoint.setMacAddresses(
-          EndpointMapper.setMacAddresses(
-              objectMapper.readValue(
-                  endpointExportImport.getMacAddresses(), new TypeReference<>() {})));
-
-      List<Tag> tagsForCreation = new ArrayList<>();
-      Set<TagExportImport> endpointExportImportTags =
-          objectMapper.readValue(endpointExportImport.getTags(), new TypeReference<>() {});
-      for (TagExportImport tag : endpointExportImportTags) {
-        TagCreateInput tagCreateInput = new TagCreateInput();
-        tagCreateInput.setName(tag.getName());
-        tagCreateInput.setColor(tag.getColor());
-        tagsForCreation.add(this.tagService.upsertTag(ctx, tagCreateInput));
-      }
-      endpoint.setTags(iterableToSet(tagsForCreation));
-      endpoint.setEoL(endpointExportImport.isEol());
-      if (endpointExportImport.getCategory() != null) {
-        endpoint.setCategory(endpointExportImport.getCategory());
-        endpoint.setSubcategory(endpointExportImport.getSubcategory());
-      }
-      if (StringUtils.isNotBlank(endpointExportImport.getUrl())) {
-        endpoint.setUrl(endpointExportImport.getUrl().trim());
-      }
-      endpoint.setInternetFacing(endpointExportImport.getInternetFacing());
-      // CSV import writes into the tenant the request selected: createEndpoint takes the tenant as
-      // a required argument, resolved from the request scope. tenantForWrite refuses an ambiguous
-      // multi-tenant scope with a 400.
-      endpointService.createEndpoint(endpoint, writeScopeResolver.tenantForWrite(ctx, null));
-    }
-  }
-
-  private static ColumnPositionMappingStrategy<EndpointExportImport> setEndpointsColumnMapping() {
-    ColumnPositionMappingStrategy<EndpointExportImport> strategy =
-        new ColumnPositionMappingStrategy<>();
-    strategy.setType(EndpointExportImport.class);
-    String[] columns =
-        new String[] {
-          "name",
-          "description",
-          "hostname",
-          "ips",
-          "platform",
-          "arch",
-          "macAddresses",
-          "tags",
-          "isEol",
-          "category",
-          "subcategory",
-          "url",
-          "internetFacing"
-        };
-    strategy.setColumnMapping(columns);
-    return strategy;
   }
 
   public void importMappers(String tenantId, List<ImportMapperAddInput> mappers) {

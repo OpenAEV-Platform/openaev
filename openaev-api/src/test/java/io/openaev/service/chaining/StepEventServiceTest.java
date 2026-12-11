@@ -24,6 +24,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -988,6 +989,68 @@ class StepEventServiceTest {
       assertEquals(StepStatus.END, stepReady.getStatus());
       assertEquals(1, transactions.get());
       verify(workflowService, never()).evaluateWorkflowProgress(any());
+    }
+  }
+
+  @Nested
+  @DisplayName("Ready step ended after its event was refused")
+  class ReadyStepEnded {
+
+    @Test
+    @DisplayName("given a ready step ended should evaluate its run in a new tenant transaction")
+    void given_readyStepEnded_should_evaluateItsRunInANewTenantTransaction()
+        throws ChainingException {
+      // Arrange: published from an after-commit callback, where execute() refuses to open
+      Workflow workflowRun = new Workflow();
+      String tenantId = UUID.randomUUID().toString();
+      doAnswer(
+              invocation -> {
+                invocation.<Runnable>getArgument(1).run();
+                return null;
+              })
+          .when(tenantTx)
+          .executeNew(any(TxCtx.class), any(Runnable.class));
+      when(workflowService.evaluateWorkflowProgress(workflowRun)).thenReturn(workflowRun);
+
+      // Act
+      stepEventService.onReadyStepEnded(
+          new ReadyStepEndedEvent(workflowRun, tenantId, List.of(UUID.randomUUID().toString())));
+
+      // Assert
+      verify(tenantTx).executeNew(eq(TxCtx.forTenant(tenantId)), any(Runnable.class));
+      verify(tenantTx, never()).execute(any(TxCtx.class), any(Runnable.class));
+      verify(workflowService).saveWorkflowRun(workflowRun);
+    }
+
+    @Test
+    @DisplayName("given the evaluation failing should try again and not throw")
+    void given_evaluationFailing_should_tryAgainAndNotThrow() throws ChainingException {
+      // Arrange
+      Workflow workflowRun = new Workflow();
+      doThrow(new IllegalStateException("deadlock"))
+          .when(tenantTx)
+          .executeNew(any(TxCtx.class), any(Runnable.class));
+      ReadyStepEndedEvent event =
+          new ReadyStepEndedEvent(
+              workflowRun, UUID.randomUUID().toString(), List.of(UUID.randomUUID().toString()));
+
+      // Act
+      assertDoesNotThrow(() -> stepEventService.onReadyStepEnded(event));
+
+      // Assert
+      verify(tenantTx, times(1 + chainingConfig.getMaxRetryCount()))
+          .executeNew(any(TxCtx.class), any(Runnable.class));
+    }
+
+    @Test
+    @DisplayName("given no run should evaluate nothing")
+    void given_noRun_should_evaluateNothing() {
+      // Act
+      stepEventService.onReadyStepEnded(
+          new ReadyStepEndedEvent(null, UUID.randomUUID().toString(), List.of("step")));
+
+      // Assert
+      verifyNoInteractions(tenantTx);
     }
   }
 }

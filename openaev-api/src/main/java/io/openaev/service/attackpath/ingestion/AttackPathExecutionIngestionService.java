@@ -24,6 +24,7 @@ import io.openaev.service.InjectExpectationTraceService;
 import io.openaev.service.attackpath.AttackPathIds;
 import io.openaev.service.attackpath.dto.AttackPathAlertDTO;
 import io.openaev.service.chaining.ChainingMarkings;
+import io.openaev.utils.InjectContentUtils;
 import jakarta.annotation.Nullable;
 import jakarta.validation.constraints.NotBlank;
 import java.time.Instant;
@@ -560,16 +561,11 @@ public class AttackPathExecutionIngestionService {
         attackPathExecutions.addAll(getTeamTargetExecutions(inject, step));
       }
 
-      JsonNode selectorNode =
-          inject.getContent() == null ? null : inject.getContent().get("target_selector");
-      String targetSelector = selectorNode == null ? null : selectorNode.asText();
-      if (targetSelector == null) {
-        return attackPathExecutions; // e.g. a team-only inject: nothing more to resolve
-      }
-
-      if (targetSelector.equals("manual")) { // DISCOVERY
-        String[] targets = inject.getContent().get("targets").asText().split(",");
-        for (String injectorTargets : targets) {
+      // Empty unless the selector is manual and the content has targets: a team-only inject, a
+      // domain discovery taking a seed domain or a manual contract with a hostname field get none.
+      List<String> manualTargets = InjectContentUtils.contentManualTargets(inject.getContent());
+      if (!manualTargets.isEmpty()) { // DISCOVERY
+        for (String injectorTargets : manualTargets) {
           AttackPathExecution attackPathExecution = new AttackPathExecution();
           attackPathExecution.setId(
               AttackPathIds.executionNode(
@@ -579,7 +575,7 @@ public class AttackPathExecutionIngestionService {
           attackPathExecution.setTargetDiscoveredInformation(injectorTargets);
           attackPathExecutions.add(attackPathExecution);
         }
-      } else if (targetSelector.equals("assets") || targetSelector.equals("asset_group")) {
+      } else if (InjectContentUtils.contentSelectsAssets(inject.getContent())) {
         // The injector "assets" selector (the only stored value; the contract choices are
         // {assets, manual}) targets both the inject's direct assets and its asset groups. Resolve
         // both, exactly as the executor path does via getAgentsAndAgentlessAssetsByInject.
@@ -731,16 +727,14 @@ public class AttackPathExecutionIngestionService {
       }
 
     } else { // INJECTOR -> 1 Execution by target
-      String targetSelector = inject.getContent().get("target_selector").asText();
+      // Mirrors the write side: an inject it wrote no row for has no index, and its traces are
+      // skipped instead of failing the whole step update.
+      List<String> manualTargets = InjectContentUtils.contentManualTargets(inject.getContent());
+      if (!manualTargets.isEmpty()) { // DISCOVERY
+        return AttackPathIds.executionNode(
+            inject.getId(), manualTargets.getFirst(), inject.getInjector().getId());
 
-      if (targetSelector.equals("manual")) { // DISCOVERY
-        String[] targets = inject.getContent().get("targets").asText().split(",");
-        if (targets.length < 1) return null;
-
-        target = inject.getContent().get("targets").asText().split(",")[0];
-        return AttackPathIds.executionNode(inject.getId(), target, inject.getInjector().getId());
-
-      } else if (targetSelector.equals("assets") || targetSelector.equals("asset_group")) { // ASSET
+      } else if (InjectContentUtils.contentSelectsAssets(inject.getContent())) { // ASSET
         if (inject.getAssets().isEmpty()) return null;
         target = inject.getAssets().getFirst().getId();
         return AttackPathIds.executionNode(inject.getId(), target, inject.getInjector().getId());
