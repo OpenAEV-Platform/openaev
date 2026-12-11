@@ -105,7 +105,7 @@ Do NOT look for conventions here — they live in dedicated instruction files, a
 | [review-performance](.claude/skills/review-performance/SKILL.md) | Auditing performance of a PR or module |
 | [review-security](.claude/skills/review-security/SKILL.md) | Auditing security of a PR or module |
 | [review-chaining-engine](.claude/skills/review-chaining-engine/SKILL.md) | Reviewing or modifying the Chaining Engine |
-| [review-docs](.claude/skills/review-docs/SKILL.md) | Detecting missing documentation updates in a PR |
+| [review-docs](.claude/skills/review-docs/SKILL.md) | Detecting a technical page of `docs/` that a PR leaves out of date |
 | [split-tasks](.claude/skills/split-tasks/SKILL.md) | Splitting a feature's user stories and tech design into GitHub issues |
 
 ## Specialized Agents
@@ -122,7 +122,7 @@ Do NOT look for conventions here — they live in dedicated instruction files, a
 | [Security Reviewer](.github/agents/security-reviewer.agent.md) | Audit auth, RBAC, data exposure, secrets | `AGENTS.md` → `copilot-instructions.md` → `security.instructions.md` | `review-security` skill |
 | [Test Specialist](.github/agents/test-specialist.agent.md) | Write/improve tests, check coverage | `AGENTS.md` → `copilot-instructions.md` → `testing.instructions.md` | `add-test` skill |
 | [Chaining Engine Reviewer](.github/agents/chaining-engine-reviewer.agent.md) | Audit chaining engine: steps, conditions, queues, state, scope, timeout | `AGENTS.md` → `chaining-engine.instructions.md` | `review-chaining-engine` skill |
-| [Docs Reviewer](.github/agents/docs-reviewer.agent.md) | Detect functional changes missing documentation updates in `docs/` | `AGENTS.md` → `copilot-instructions.md` | `review-docs` skill |
+| [Docs Reviewer](.github/agents/docs-reviewer.agent.md) | Detect code changes that leave a technical page of `docs/` out of date | `AGENTS.md` → `copilot-instructions.md` | `review-docs` skill |
 | [Task Splitter](.github/agents/task-splitter.agent.md) | Turn user stories and tech design into an epic and independent sub-tasks on GitHub, through a dry-run script | `AGENTS.md` → `.github/LABELS.md` | `split-tasks` skill |
 
 ## When to Use Which Agent
@@ -138,7 +138,7 @@ Do NOT look for conventions here — they live in dedicated instruction files, a
 | PR touches frontend (`.tsx`, `.ts`, forms, components, design system) | **Frontend Reviewer** |
 | PR adds a new feature without tests, or coverage is below threshold | **Test Specialist** |
 | PR touches chaining (steps, conditions, workflows, queues, scope, WorkflowState) | **Chaining Engine Reviewer** |
-| PR has functional changes but no `docs/` updates | **Docs Reviewer** (auto-triggered on PR open via `/review docs` command) |
+| PR changes a mechanism documented in `docs/` (tenant isolation, attack path, injector or collector contract, translations, REST API, bulk snapshot export) | **Docs Reviewer** |
 | A feature's user stories and tech design are ready, before development | **Task Splitter** |
 | Critical PR (new entities, migrations, auth changes) | **Code Reviewer** + all relevant specialists |
 

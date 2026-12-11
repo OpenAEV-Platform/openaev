@@ -192,5 +192,5 @@ The working design documents live in [`brainstorming/marking/`](../brainstorming
 > These are **working documents**, not a specification. They record the reasoning, including reversed
 > decisions and open questions. This ADR is the stable summary; when the two disagree, the ADR is the one
 > that was reviewed. Once the mechanism ships, the contributor-facing "how to work with it" page belongs in
-> `docs/docs/development/`, next to
-> [`tenant-isolation.md`](../docs/docs/development/tenant-isolation.md).
+> `docs/`, next to
+> [`tenant-isolation.md`](../docs/tenant-isolation.md).

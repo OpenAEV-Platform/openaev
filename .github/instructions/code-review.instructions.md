@@ -73,7 +73,7 @@ writer of what the refactoring removes.
 
 > Agent: `docs-reviewer`
 
-Key checks: a user-facing change (UI page, injector, collector or executor; changed default, field or workflow; new configuration parameter or CLI flag, new or changed environment variable) updates `docs/` in the same PR or links a follow-up doc issue. Refactors with no visible effect, tests, CI and dependency bumps need none. Endpoints are documented by Swagger only, never in `docs/`.
+Key checks: a change to a mechanism documented in `docs/` (tenant isolation, attack path, injector and collector contracts, translations, REST API, bulk snapshot export: see `docs/README.md`) updates the matching page in the same PR or links a follow-up doc issue. The user documentation is generated at https://filigran.io/docs/ from the code: never ask for a user page in `docs/`. A new endpoint is documented by Swagger only; a change to an endpoint with its own section in `docs/rest-api.md` updates that section.
 
 ## Review Style
 
