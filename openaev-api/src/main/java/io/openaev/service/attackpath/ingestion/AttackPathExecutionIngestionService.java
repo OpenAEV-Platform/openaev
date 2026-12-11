@@ -25,13 +25,13 @@ import io.openaev.service.attackpath.AttackPathIds;
 import io.openaev.service.attackpath.dto.AttackPathAlertDTO;
 import io.openaev.service.chaining.ChainingMarkings;
 import io.openaev.utils.InjectContentUtils;
+import io.openaev.utils.injector_contract.InjectorContractContentUtils;
 import jakarta.annotation.Nullable;
 import jakarta.validation.constraints.NotBlank;
 import java.time.Instant;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.StreamSupport;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.tuple.Pair;
@@ -64,6 +64,7 @@ public class AttackPathExecutionIngestionService {
   private final AttackPathVersionService versionService;
   private final AttackPathMarkingLevels markingLevels;
   private final ObjectMapper objectMapper;
+  private final InjectorContractContentUtils injectorContractContentUtils;
 
   /**
    * Argument types that can name an endpoint, so a Command payload carrying exactly one of them
@@ -176,15 +177,16 @@ public class AttackPathExecutionIngestionService {
       if (injectorContract == null || inject.getContent() == null) {
         return null;
       }
-      JsonNode fieldsNode =
-          injectorContract.getConvertedContent().get(InjectorContract.CONTRACT_CONTENT_FIELDS);
-      if (fieldsNode == null || !fieldsNode.isArray()) {
-        return null;
-      }
       List<ObjectNode> fields =
-          StreamSupport.stream(fieldsNode.spliterator(), false)
+          injectorContractContentUtils
+              .fields(injectorContract.getConvertedContent())
+              .values()
+              .stream()
               .map(ObjectNode.class::cast)
               .toList();
+      if (fields.isEmpty()) {
+        return null;
+      }
       Map<String, Endpoint> destinations =
           injectService.retrieveValuesOfTargetedAssetFromInject(
               fields, inject.getContent(), argumentKey);
