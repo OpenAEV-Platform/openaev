@@ -885,6 +885,9 @@ export interface AssetLinkInput {
 export interface AssetLinkOutput {
   /** @format date-time */
   asset_link_created_at?: string;
+  /** @format date-time */
+  asset_link_last_seen_at?: string;
+  asset_link_origin?: "MANUAL" | "COLLECTOR" | "SYNC" | "AGENT";
   asset_link_source_id?: string;
   asset_link_source_name?: string;
   asset_link_source_type?: string;
@@ -1065,6 +1068,21 @@ export interface AssetOutput {
     | "Unknown";
   /** Whether the asset belongs to the asset group statically or dynamically */
   is_static?: boolean;
+}
+
+export interface AssetOwnerInput {
+  asset_owner_role: "OWNED_BY" | "MANAGED_BY";
+  asset_owner_team_id?: string;
+  asset_owner_user_id?: string;
+}
+
+export interface AssetOwnerOutput {
+  asset_id?: string;
+  asset_owner_id?: string;
+  asset_owner_kind?: "USER" | "TEAM";
+  asset_owner_name?: string;
+  asset_owner_role?: "OWNED_BY" | "MANAGED_BY";
+  asset_owner_target_id?: string;
 }
 
 /** Frozen asset composing a launched simulation's scope rule (display only). */
@@ -7134,6 +7152,8 @@ export interface GraphEdgeOutput {
     | "IN_TEAM"
     | "TEAM_OF"
     | "LINKED_TO"
+    | "OWNED_BY"
+    | "MANAGED_BY"
     | "ATTACK_STEP";
 }
 
@@ -10099,6 +10119,25 @@ export interface PageAssetGroupOutput {
 
 export interface PageAssetOutput {
   content?: AssetOutput[];
+  empty?: boolean;
+  first?: boolean;
+  last?: boolean;
+  /** @format int32 */
+  number?: number;
+  /** @format int32 */
+  numberOfElements?: number;
+  pageable?: PageableObject;
+  /** @format int32 */
+  size?: number;
+  sort?: SortObject;
+  /** @format int64 */
+  totalElements?: number;
+  /** @format int32 */
+  totalPages?: number;
+}
+
+export interface PageAssetOwnerOutput {
+  content?: AssetOwnerOutput[];
   empty?: boolean;
   first?: boolean;
   last?: boolean;
