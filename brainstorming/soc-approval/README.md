@@ -41,7 +41,8 @@ stateDiagram-v2
     state "Awaiting approval" as Awaiting
     [*] --> rule : created from an automated OpenCTI Security Coverage
     rule --> Awaiting : rule effective ON
-    rule --> Scheduled : rule OFF, as today
+    rule --> Scheduled : rule OFF, schedule, as today
+    rule --> NotPlanned : rule OFF, no schedule, as today
     Awaiting --> Scheduled : Launch, schedule kept
     Awaiting --> NotPlanned : Launch, no schedule
     Awaiting --> [*] : Delete, as today
@@ -69,7 +70,10 @@ stateDiagram-v2
    logged by the `@AccessControl` aspect) and an approval event (who approved it, `scenario_awaiting_approval`
    true to false). A launch that approves nothing (the scenario was not waiting, or the launch is refused)
    records no approval event.
-8. MVP 1 items are out of scope until their own issue is taken.
+8. The Launch of a waiting scenario that keeps a schedule moves it to start from the Launch: `recurrenceStart`
+   is set to the Launch and `recurrenceEnd`, when present, is shifted by the same amount. Waiting does not
+   consume the duration of the schedule.
+9. MVP 1 items are out of scope until their own issue is taken.
 
 ## Code map
 
@@ -102,7 +106,6 @@ Items marked *new* do not exist yet: the chunk named next to them adds them.
 - After Stop or the end of the duration, an approved scenario is re-armed by the next OpenCTI update.
 - Dashboards, the status filter and the Elasticsearch-backed widgets still show Scheduled or Not planned for a
   waiting scenario.
-- The schedule dates are those of the import, so a recurrence may already be over at Launch time.
 
 ## Glossary
 
