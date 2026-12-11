@@ -76,7 +76,7 @@ public class InjectMapper {
             ? new ArrayList<>(inject.getExpectations())
             : primaryExpectations;
     expectationsForScoring =
-        resultUtils.recomputeGroupScoresFromChildrenIfMarkingEnabled(
+        resultUtils.recomputeGroupScoresFromChildren(
             expectationsForScoring, inject.getExpectations());
     List<HealthCheck> contentChecks = healthCheckUtils.runContentChecks(inject);
 
