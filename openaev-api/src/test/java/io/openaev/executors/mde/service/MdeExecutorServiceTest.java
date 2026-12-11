@@ -1,5 +1,6 @@
 package io.openaev.executors.mde.service;
 
+import static io.openaev.executors.mde.client.MdeExecutorClient.PAYLOAD_COMMENT;
 import static io.openaev.integration.impl.executors.mde.MdeExecutorIntegration.MDE_EXECUTOR_NAME;
 import static io.openaev.integration.impl.executors.mde.MdeExecutorIntegration.MDE_EXECUTOR_TYPE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -441,7 +442,7 @@ public class MdeExecutorServiceTest {
     action.setAgent(AgentFixture.createAgent(null, "device-1"));
     MdeMachineAction session =
         MdeMachineActionFixture.createInProgressSession(
-            "stuck-1", "2026-12-11T08:00:00Z", "OpenAEV payload execution");
+            "stuck-1", "2026-12-11T08:00:00Z", PAYLOAD_COMMENT);
     when(client.activeLiveResponse("device-1")).thenReturn(Optional.of(session));
 
     // Act

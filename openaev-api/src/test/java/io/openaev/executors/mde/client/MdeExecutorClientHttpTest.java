@@ -5,6 +5,8 @@ import static io.openaev.executors.EdrClientTestHelper.assertRefused;
 import static io.openaev.executors.EdrClientTestHelper.givenEdrHttpClient;
 import static io.openaev.executors.EdrClientTestHelper.givenReplies;
 import static io.openaev.executors.EdrClientTestHelper.reply;
+import static io.openaev.executors.mde.client.MdeExecutorClient.BUSY_COMMENT;
+import static io.openaev.executors.mde.client.MdeExecutorClient.PAYLOAD_COMMENT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -184,7 +186,9 @@ class MdeExecutorClientHttpTest {
             200,
             "{\"value\":[{\"id\":\"stuck-1\",\"status\":\"InProgress\","
                 + "\"creationDateTimeUtc\":\"2026-12-11T08:00:00Z\","
-                + "\"requestorComment\":\"OpenAEV payload execution\"}]}"));
+                + "\"requestorComment\":\""
+                + PAYLOAD_COMMENT
+                + "\"}]}"));
 
     // Act
     MdeMachineAction active = client.activeLiveResponse("device-1").orElseThrow();
@@ -237,7 +241,7 @@ class MdeExecutorClientHttpTest {
     List<HttpUriRequestBase> calls = requests.getAllValues();
     HttpUriRequestBase cancel = calls.get(calls.size() - 1);
     assertThat(cancel.getRequestUri()).isEqualTo("/api/machineactions/stuck-1/cancel");
-    assertThat(EntityUtils.toString(cancel.getEntity())).contains("past the busy limit");
+    assertThat(EntityUtils.toString(cancel.getEntity())).contains(BUSY_COMMENT);
   }
 
   @Test

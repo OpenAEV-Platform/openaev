@@ -62,8 +62,8 @@ public class MdeExecutorClient implements Closeable {
   private static final String MACHINE_ACTIONS_URI = "/machineactions";
   private static final String STALE_PENDING_COMMENT = "OpenAEV: cancel stale pending Live Response";
   private static final String THRESHOLD_COMMENT = "OpenAEV: inject execution threshold reached";
-  private static final String BUSY_COMMENT = "OpenAEV: session held the device past the busy limit";
-  private static final String PAYLOAD_COMMENT = "OpenAEV payload execution";
+  static final String BUSY_COMMENT = "OpenAEV: session held the device past the busy limit";
+  public static final String PAYLOAD_COMMENT = "OpenAEV payload execution";
   private static final List<String> ACTIVE_STATUSES = List.of("Pending", "InProgress");
   private static final String ADVANCED_QUERIES_URI = "/advancedqueries/run";
   private static final String ACTIVE_REQUEST_ALREADY_EXISTS = "ActiveRequestAlreadyExists";
