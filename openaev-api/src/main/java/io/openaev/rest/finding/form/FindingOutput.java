@@ -6,6 +6,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import io.openaev.database.model.ContractOutputType;
+import io.openaev.database.model.FindingObservation;
 import io.openaev.database.model.FindingStatus;
 import io.openaev.rest.atomic_testing.form.TargetSimple;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -88,6 +89,16 @@ public class FindingOutput {
               + " unknown")
   @JsonProperty("finding_last_seen")
   private Instant lastSeen;
+
+  @Schema(
+      description =
+          "ACTIVE once a simulation observed it; PASSIVE while only external sources reported it")
+  @JsonProperty("finding_observation")
+  private FindingObservation observation;
+
+  @Schema(description = "The platform that created it through the external ingest (xtm_one)")
+  @JsonProperty("finding_origin")
+  private String origin;
 
   @Schema(description = "Lifecycle status: OPEN, NOT_REPRODUCED or RESOLVED")
   @JsonProperty("finding_status")
