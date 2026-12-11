@@ -32,6 +32,7 @@ import io.openaev.rest.reporting.ReportingService;
 import io.openaev.scheduler.TenantScopedJobRunner;
 import io.openaev.service.FileService;
 import io.openaev.service.PlatformEmailLayout;
+import io.openaev.service.PlatformSettingsService;
 import io.openaev.service.UserService;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -86,7 +87,8 @@ class ReportingScheduleServiceTest {
             platformMailSender,
             fileService,
             openAEVConfig,
-            new PlatformEmailLayout(new DefaultResourceLoader()),
+            new PlatformEmailLayout(
+                new DefaultResourceLoader(), mock(PlatformSettingsService.class)),
             tenantScopedJobRunner);
     when(platformMailSender.getEmail()).thenReturn("noreply@filigran.io");
     // The poll re-read runs inside supplyInTenant; here it just runs the supplied work so these
