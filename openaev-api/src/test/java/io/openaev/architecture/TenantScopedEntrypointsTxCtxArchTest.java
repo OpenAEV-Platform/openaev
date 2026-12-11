@@ -97,6 +97,9 @@ class TenantScopedEntrypointsTxCtxArchTest {
           "io.openaev.api.notification_trigger.NotificationTriggerApi#createNotificationTrigger",
           "io.openaev.api.notification_trigger.NotificationTriggerApi#updateNotificationTrigger",
           "io.openaev.api.notification_trigger.NotificationTriggerApi#deleteNotificationTrigger",
+          // parameters: the Security Coverage settings of a tenant
+          "io.openaev.api.tenant_settings.SecurityCoverageSettingsApi#securityCoverageSettings",
+          "io.openaev.api.tenant_settings.SecurityCoverageSettingsApi#updateSecurityCoverageSettings",
           // notifications (v2)
           "io.openaev.api.notification.NotificationApi#searchMyNotifications",
           "io.openaev.api.notification.NotificationApi#unreadNotificationsCount",
