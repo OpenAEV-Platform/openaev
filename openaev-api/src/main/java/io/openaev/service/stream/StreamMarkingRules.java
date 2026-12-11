@@ -35,7 +35,8 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <ul>
  *   <li><b>Row</b>: whether the entity is sent, by its own markings (an asset), the row it points
- *       to (an agent, a trace), or its link rows (a finding, hidden when all its assets are).
+ *       to (an agent, a trace), or its link rows (a finding, hidden when all its assets are); and,
+ *       for a trace, the assets it names (an agentless scan's).
  *   <li><b>Listings</b>: the ids of marked or derived rows in the payload, alone or in a list, at
  *       any depth, keep only the visible ones (an inject's targets, the security platforms of its
  *       payload's detection remediations, an injector's security platform).
@@ -59,24 +60,31 @@ public class StreamMarkingRules {
    * @param about whether the row is marked by its link rows: {@code parentProperty} then lists the
    *     ids of the rows the links point to
    * @param parentTable the table of the rows pointed to
+   * @param namedAssetsProperty the payload property listing ids the row also names: it is hidden
+   *     when one of them is an asset the reader cannot see; null when there is none
    */
   public record RowRule(
       String table,
       String markingsProperty,
       String parentProperty,
       boolean about,
-      String parentTable) {
+      String parentTable,
+      String namedAssetsProperty) {
 
     public static RowRule ownMarkings(String table, String markingsProperty) {
-      return new RowRule(table, markingsProperty, null, false, null);
+      return new RowRule(table, markingsProperty, null, false, null, null);
     }
 
     public static RowRule parent(String table, String parentProperty, String parentTable) {
-      return new RowRule(table, null, parentProperty, false, parentTable);
+      return new RowRule(table, null, parentProperty, false, parentTable, null);
     }
 
     public static RowRule about(String table, String linkProperty, String parentTable) {
-      return new RowRule(table, null, linkProperty, true, parentTable);
+      return new RowRule(table, null, linkProperty, true, parentTable, null);
+    }
+
+    public RowRule namingAssets(String property) {
+      return new RowRule(table, markingsProperty, parentProperty, about, parentTable, property);
     }
   }
 
@@ -163,7 +171,11 @@ public class StreamMarkingRules {
         t ->
             entitiesByTable.getOrDefault(t, List.of()).stream()
                 .map(this::rowRuleOf)
-                .filter(rule -> rule.markingsProperty() != null || rule.parentProperty() != null)
+                .filter(
+                    rule ->
+                        rule.markingsProperty() != null
+                            || rule.parentProperty() != null
+                            || rule.namedAssetsProperty() != null)
                 .findFirst()
                 .orElse(RowRule.parent(t, null, null)));
   }
@@ -220,6 +232,20 @@ public class StreamMarkingRules {
     if (marked == null) {
       return null;
     }
+    RowRule own = ownRowRuleOf(entity, table, marked);
+    if (marked.namedAssetsColumn() == null) {
+      return own;
+    }
+    // Unlike a missing parent, a declared column with no property is a mapping error: fail closed
+    return own.namingAssets(
+        propertyWith(entity, Column.class, marked.namedAssetsColumn())
+            .orElseThrow(
+                () ->
+                    new IllegalStateException(
+                        entity.getName() + " has no property for " + marked.namedAssetsColumn())));
+  }
+
+  private RowRule ownRowRuleOf(Class<?> entity, String table, MarkedTable marked) {
     if (marked.markingColumn() != null) {
       return RowRule.ownMarkings(
           table, propertyWith(entity, Column.class, marked.markingColumn()).orElse(null));

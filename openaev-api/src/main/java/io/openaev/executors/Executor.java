@@ -234,10 +234,7 @@ public class Executor {
     if (Boolean.TRUE.equals(injectorContract.getNeedsExecutor())) {
       this.executionExecutorService.launchExecutorContext(inject, resolvedAssets);
     } else {
-      // Without agent routing, the restricted targets are only dropped by the target resolution:
-      // trace them here, once per dispatch
-      this.executionExecutorService.saveAssetsWithoutClearanceTraces(
-          resolvedAssets.withoutClearance(), updatedStatus);
+      this.executionExecutorService.saveInjectorTargetsTraces(resolvedAssets, updatedStatus);
     }
     if (injector.isExternal()) {
       return ExecutionPhase1Result.pendingPublish(
