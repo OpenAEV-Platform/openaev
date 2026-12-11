@@ -17,6 +17,7 @@ import java.io.IOException;
 import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.hc.core5.http.HttpStatus;
+import org.springframework.http.HttpHeaders;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -60,9 +61,11 @@ public class PreliminaryRateLimitFilter extends OncePerRequestFilter {
         Limit l = rateLimitService.consume(lcr);
 
         if (l.getIsRateLimited()) {
+          String reset = l.getReset().toString();
           response.setHeader("RateLimit-Limit", config.getDefaultRps().toString());
           response.setHeader("RateLimit-Remaining", l.getRemaining().toString());
-          response.setHeader("RateLimit-Reset", l.getReset().toString());
+          response.setHeader("RateLimit-Reset", reset);
+          response.setHeader(HttpHeaders.RETRY_AFTER, reset);
           response.sendError(HttpStatus.SC_TOO_MANY_REQUESTS, "Rate limited.");
           return;
         }

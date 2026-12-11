@@ -138,6 +138,8 @@ Rate limiting is on by default. Turn it off with `openaev.ratelimit.enabled=fals
 
 The unauthenticated limit also covers `/login`, `/oauth2`, `/saml2`, `/actuator` and `/xtm`.
 
+A throttled request answers `429` with the `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` headers, and `Retry-After`: the seconds to wait before retrying, the same value as `RateLimit-Reset`.
+
 Tune the limits in the [server configuration](https://filigran.io/docs/reference/openaev/configuration/#openaev-ratelimit).
 
 ## Examples
