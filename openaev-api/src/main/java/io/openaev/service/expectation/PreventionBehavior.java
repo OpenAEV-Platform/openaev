@@ -35,6 +35,12 @@ public class PreventionBehavior extends AbstractTechnicalBehavior {
     return type == BaseInjectExpectation.EXPECTATION_TYPE.PREVENTION;
   }
 
+  /** An inject whose payload never ran tested no prevention: untested, not failed (#10544). */
+  @Override
+  protected boolean closesUntestedWhenNeverRan() {
+    return true;
+  }
+
   @Override
   protected TechnicalInjectExpectation newTechnicalExpectation() {
     return new PreventionInjectExpectation();
