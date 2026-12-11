@@ -50,6 +50,11 @@ POST /api/tenants/{tenantId}/snapshot/vulnerability-observations/search
 
 The request and response fields are described in Swagger UI, under **Snapshot API**.
 
+The vulnerability observation stream carries two kinds of findings, told apart by `finding_type`:
+`CVE` (a known vulnerability) and `Weakness` (a weakness that is not a CVE, such as a weak
+certificate or a weak configuration, reported by any injector). `injector_type` names the type of
+the injector whose inject reported the finding, and is null for a finding with no inject.
+
 ## What's next?
 
 - [REST API](rest-api.md) -- Authentication and Swagger UI
