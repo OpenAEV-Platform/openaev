@@ -613,7 +613,7 @@ public class InjectSearchService {
             .filter(Objects::nonNull)
             .toList();
 
-    return resultUtils.recomputeRawGroupScoresIfMarkingEnabled(expectations).stream()
+    return resultUtils.recomputeRawGroupScores(expectations).stream()
         .collect(Collectors.groupingBy(RawInjectExpectationIndexing::getInject_id));
   }
 
