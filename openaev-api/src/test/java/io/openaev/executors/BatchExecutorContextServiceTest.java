@@ -331,6 +331,7 @@ class BatchExecutorContextServiceTest {
     executor.followActions = true;
     executor.cancelBusyTimes.set(2);
     executor.pendingActions.add("device-1#a");
+    executor.finished.add("device-1#b");
     executor.dispatch(inject(), List.of(agentAction("device-1#a")));
     await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#a"));
 
