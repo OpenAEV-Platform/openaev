@@ -1,4 +1,5 @@
 import { Button, Paper } from '@filigran/design-system';
+import { FORM_ERROR } from 'final-form';
 import { useCallback, useEffect, useState } from 'react';
 import { Form } from 'react-final-form';
 import { useDispatch } from 'react-redux';
@@ -76,7 +77,13 @@ const Reset = ({ onCancel }) => {
     });
   };
   const onSubmitValidateToken = data => applyCode(data.code);
-  const onSubmitValidatePassword = data => dispatch(resetPassword(token, data));
+  const onSubmitValidatePassword = data => dispatch(resetPassword(token, data)).then((result) => {
+    if (result?.[FORM_ERROR]) {
+      // The code may have expired while the form was open: re-check it, back to the first step if so
+      applyCode(token);
+    }
+    return result;
+  });
   const onGoToValidateToken = () => setStep(STEP_VALIDATE_TOKEN);
   return (
     <div className={classes.container}>
