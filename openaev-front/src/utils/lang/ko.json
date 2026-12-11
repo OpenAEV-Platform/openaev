@@ -4821,6 +4821,7 @@
   "Token key": "토큰 키",
   "Token must not be null or empty.": "토큰은 null이거나 비어 있어서는 안 됩니다.",
   "Tone": "톤",
+  "Too many live update connections are open for this account. Live updates will resume automatically.": "이 계정에 대해 열려 있는 실시간 업데이트 연결이 너무 많습니다. 실시간 업데이트는 자동으로 재개됩니다.",
   "Tool definitions": "도구 정의",
   "Tool results": "도구 실행 결과",
   "Tools": "도구",

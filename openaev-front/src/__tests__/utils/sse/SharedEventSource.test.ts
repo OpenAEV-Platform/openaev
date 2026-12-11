@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CONNECTING_SIGNAL_MAX_MS, FOLLOWER_WAIT_MS, openSharedStream, REJOIN_EVERY_MS, SharedEventSource } from '../../../utils/sse/SharedEventSource';
+import { resetStreamRefusals, shareStreamRefusal, streamRefusalWait } from '../../../utils/sse/streamRefusalDeadline';
 
 const STREAM_URL = '/api/tenants/t1/stream';
 const USER = 'user-1';
@@ -134,10 +135,12 @@ describe('SharedEventSource', () => {
     vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);
     vi.stubGlobal('navigator', { locks: new FakeLockManager() });
     localStorage.clear();
+    resetStreamRefusals();
   });
 
   afterEach(() => {
     opened.forEach(stream => stream.close());
+    resetStreamRefusals();
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
@@ -398,6 +401,161 @@ describe('SharedEventSource', () => {
     expect(otherUser.received.message).toEqual([]);
   });
 
+  const REFUSAL_MS = 300;
+
+  it('given the leader was refused, should not open a stream in any tab before the shared deadline', async () => {
+    // Arrange
+    const leader = openTab(['message']);
+    await flush();
+    openTab(['message']);
+    await flush();
+    expect(FakeEventSource.instances).toHaveLength(1);
+
+    // Act: the leader's stream fails, the refusal is shared, and the leadership changes hands
+    FakeEventSource.instances[0].fail();
+    shareStreamRefusal(USER, Date.now() + REFUSAL_MS);
+    leader.stream.close();
+    await flush();
+
+    // Assert
+    expect(FakeEventSource.instances).toHaveLength(1);
+    await new Promise(resolve => setTimeout(resolve, REFUSAL_MS + 100));
+    expect(FakeEventSource.instances).toHaveLength(2);
+  });
+
+  it('given a tab opened during the cooldown, should wait for the same deadline and report the refusal', async () => {
+    // Arrange
+    shareStreamRefusal(USER, Date.now() + REFUSAL_MS);
+    const refusedEvents: Event[] = [];
+
+    // Act
+    const tab = openTab([]);
+    tab.stream.addEventListener('refused', event => refusedEvents.push(event));
+    await flush();
+
+    // Assert
+    expect(FakeEventSource.instances).toHaveLength(0);
+    expect(refusedEvents).toHaveLength(1);
+    await new Promise(resolve => setTimeout(resolve, REFUSAL_MS + 100));
+    expect(FakeEventSource.instances).toHaveLength(1);
+  });
+
+  // A second copy of the deadline module: what another page of the same browser runs.
+  const otherPage = async () => {
+    vi.resetModules();
+    return import('../../../utils/sse/streamRefusalDeadline');
+  };
+
+  it('given a tab loaded after another page recorded a refusal, should wait for the deadline and report the refusal', async () => {
+    // Arrange
+    const other = await otherPage();
+    other.shareStreamRefusal(USER, Date.now() + REFUSAL_MS);
+    await flush();
+    const refusedEvents: Event[] = [];
+
+    // Act: this page starts afterwards, so the channel has nothing to tell it
+    const tab = openTab([]);
+    tab.stream.addEventListener('refused', event => refusedEvents.push(event));
+    await flush();
+
+    // Assert
+    expect(FakeEventSource.instances).toHaveLength(0);
+    expect(refusedEvents).toHaveLength(1);
+    await new Promise(resolve => setTimeout(resolve, REFUSAL_MS + 100));
+    expect(FakeEventSource.instances).toHaveLength(1);
+    other.resetStreamRefusals();
+  });
+
+  it('given a refusal that reaches the tabs only through the channel, should open no stream in any tab before the deadline', async () => {
+    // Arrange: storage refuses every access, so the channel is the only way the deadline travels
+    const blocked = () => {
+      throw new DOMException('Blocked', 'SecurityError');
+    };
+    const spies = [
+      vi.spyOn(localStorage, 'getItem').mockImplementation(blocked),
+      vi.spyOn(localStorage, 'setItem').mockImplementation(blocked),
+    ];
+    const other = await otherPage();
+    try {
+      const leader = openTab(['message']);
+      await flush();
+      openTab(['message']);
+      await flush();
+      expect(FakeEventSource.instances).toHaveLength(1);
+
+      // Act: another page shares the refusal, then the leader's stream fails and the leadership changes hands
+      other.shareStreamRefusal(USER, Date.now() + REFUSAL_MS);
+      await flush();
+      FakeEventSource.instances[0].fail();
+      leader.stream.close();
+      await flush();
+
+      // Assert
+      expect(FakeEventSource.instances).toHaveLength(1);
+      await new Promise(resolve => setTimeout(resolve, REFUSAL_MS + 100));
+      expect(FakeEventSource.instances).toHaveLength(2);
+    } finally {
+      spies.forEach(spy => spy.mockRestore());
+      other.resetStreamRefusals();
+    }
+  });
+
+  it('given a deadline that is not finite or too far, should ignore it', async () => {
+    // Arrange
+    const channel = new FakeBroadcastChannel(`openaev-stream-refusal:${USER}`);
+    const tab = openTab([]);
+    await flush();
+    expect(FakeEventSource.instances).toHaveLength(1);
+
+    // Act
+    channel.postMessage({ until: Number.POSITIVE_INFINITY });
+    channel.postMessage({ until: 'soon' });
+    channel.postMessage(null);
+    channel.postMessage({ until: Date.now() + 3600000 });
+    await flush();
+
+    // Assert: none of the four messages defers anything (a far value is discarded, not clamped)
+    expect(streamRefusalWait(USER)).toBe(0);
+    tab.stream.close();
+  });
+
+  it('given a deadline that has passed when the message arrives, should not report a refusal', async () => {
+    // Arrange
+    const channel = new FakeBroadcastChannel(`openaev-stream-refusal:${USER}`);
+    const tab = openTab([]);
+    const refusedEvents: Event[] = [];
+    tab.stream.addEventListener('refused', event => refusedEvents.push(event));
+    await flush();
+
+    // Act: a message whose cooldown ended before this tab received it
+    channel.postMessage({ until: Date.now() - REFUSAL_MS });
+    await flush();
+
+    // Assert
+    expect(refusedEvents).toHaveLength(0);
+    expect(streamRefusalWait(USER)).toBe(0);
+    // Witness: a deadline ahead of now on the same channel reports the refusal
+    channel.postMessage({ until: Date.now() + REFUSAL_MS });
+    await flush();
+    expect(refusedEvents).toHaveLength(1);
+    tab.stream.close();
+  });
+
+  it('given a far deadline in storage, should open at once and remove the stored value', async () => {
+    // Arrange
+    const key = `openaev-stream-refusal:${USER}`;
+    localStorage.setItem(key, String(Date.now() + 3600000));
+
+    // Act
+    const tab = openTab([]);
+    await flush();
+
+    // Assert
+    expect(FakeEventSource.instances).toHaveLength(1);
+    expect(localStorage.getItem(key)).toBeNull();
+    tab.stream.close();
+  });
+
   describe('when the leader does not answer (frozen tab)', () => {
     const tick = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 
@@ -656,11 +814,103 @@ describe('SharedEventSource', () => {
     });
   });
 
+  describe('when the account waits for a refusal deadline', () => {
+    const tick = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+    const COOLDOWN_MS = 20000;
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    });
+
+    it('given the leader and a follower reaching the deadline together, should open a single EventSource', async () => {
+      // Arrange: the first tab leaves during the cooldown, after the two others started waiting
+      shareStreamRefusal(USER, Date.now() + COOLDOWN_MS);
+      const first = openTab([]);
+      await tick(0);
+      openTab(['open']);
+      const follower = openTab(['open']);
+      await tick(FOLLOWER_WAIT_MS + 1000);
+      first.stream.close();
+      await tick(0);
+
+      // Act
+      await tick(COOLDOWN_MS);
+      FakeEventSource.instances[0]?.emit('open');
+      await tick(FOLLOWER_WAIT_MS + 1000);
+
+      // Assert
+      expect(FakeEventSource.instances).toHaveLength(1);
+      expect(follower.received.open).toHaveLength(1);
+    });
+
+    it('given a follower that no leader answers, should open its own EventSource after the deadline', async () => {
+      // Arrange: another page holds the lock, and no tab answers on the channel
+      vi.stubGlobal('navigator', { locks: { request: () => new Promise(() => {}) } });
+      shareStreamRefusal(USER, Date.now() + COOLDOWN_MS);
+      openTab(['open']);
+
+      // Act
+      await tick(COOLDOWN_MS + FOLLOWER_WAIT_MS + 100);
+
+      // Assert
+      expect(FakeEventSource.instances).toHaveLength(1);
+    });
+
+    it('given a follower joining less than the follower wait before the deadline, should wait that long past the deadline', async () => {
+      // Arrange: another page holds the lock, and no tab answers on the channel
+      vi.stubGlobal('navigator', { locks: { request: () => new Promise(() => {}) } });
+      const joinBeforeDeadlineMs = 1000;
+      shareStreamRefusal(USER, Date.now() + COOLDOWN_MS);
+      await tick(COOLDOWN_MS - joinBeforeDeadlineMs);
+
+      // Act
+      openTab(['open']);
+      await tick(joinBeforeDeadlineMs + FOLLOWER_WAIT_MS - 1);
+
+      // Assert
+      expect(FakeEventSource.instances).toHaveLength(0);
+      await tick(1);
+      expect(FakeEventSource.instances).toHaveLength(1);
+    });
+
+    it('given a waiting follower whose deadline moves later, should wait the follower wait past the new deadline', async () => {
+      // Arrange: another page holds the lock, and no tab answers on the channel
+      vi.stubGlobal('navigator', { locks: { request: () => new Promise(() => {}) } });
+      const extensionMs = 2000;
+      const firstDeadline = Date.now() + COOLDOWN_MS;
+      shareStreamRefusal(USER, firstDeadline);
+      openTab(['open']);
+      await tick(1000);
+
+      // Act
+      shareStreamRefusal(USER, firstDeadline + extensionMs);
+      await tick(firstDeadline + extensionMs + FOLLOWER_WAIT_MS - 1 - Date.now());
+
+      // Assert
+      expect(FakeEventSource.instances).toHaveLength(0);
+      await tick(1);
+      expect(FakeEventSource.instances).toHaveLength(1);
+    });
+
+    it('given a follower joining during the cooldown, should signal a pending connection from the start', async () => {
+      // Arrange: another page holds the lock, and no tab answers on the channel
+      vi.stubGlobal('navigator', { locks: { request: () => new Promise(() => {}) } });
+      shareStreamRefusal(USER, Date.now() + COOLDOWN_MS);
+
+      // Act
+      const follower = openTab(['connecting']);
+      await tick(FOLLOWER_WAIT_MS - 1);
+
+      // Assert
+      expect(follower.received.connecting).not.toHaveLength(0);
+    });
+  });
+
   describe('choosing how to share the stream', () => {
     it('given no Web Locks and a localStorage that refuses writes, should open a plain EventSource', () => {
       // Arrange
       vi.stubGlobal('navigator', {});
-      const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      const setItem = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
         throw new DOMException('Quota exceeded', 'QuotaExceededError');
       });
 
@@ -674,6 +924,66 @@ describe('SharedEventSource', () => {
 
       // Assert
       expect(stream).toBeInstanceOf(FakeEventSource);
+    });
+
+    it('given a plain stream and a deadline in storage, should open nothing before it and say it is refused', async () => {
+      // Arrange
+      vi.useFakeTimers();
+      vi.stubGlobal('BroadcastChannel', undefined);
+      shareStreamRefusal(USER, Date.now() + 20000);
+      const refused = vi.fn();
+
+      // Act
+      const stream = openSharedStream(STREAM_URL, USER);
+      stream.addEventListener('refused', refused);
+      await vi.advanceTimersByTimeAsync(19000);
+      const openedBefore = FakeEventSource.instances.length;
+      await vi.advanceTimersByTimeAsync(1500);
+
+      // Assert
+      expect(openedBefore).toBe(0);
+      expect(FakeEventSource.instances).toHaveLength(1);
+      expect(refused).toHaveBeenCalledTimes(1);
+      stream.close();
+    });
+
+    it('given a plain stream whose deadline is extended while it waits, should open nothing before the new one', async () => {
+      // Arrange
+      vi.useFakeTimers();
+      vi.stubGlobal('BroadcastChannel', undefined);
+      shareStreamRefusal(USER, Date.now() + 20000);
+      const stream = openSharedStream(STREAM_URL, USER);
+      await vi.advanceTimersByTimeAsync(10000);
+
+      // Act: another tab of the account is refused, the deadline moves to 30 s from the start
+      shareStreamRefusal(USER, Date.now() + 20000);
+      await vi.advanceTimersByTimeAsync(19000);
+      const openedBefore = FakeEventSource.instances.length;
+      await vi.advanceTimersByTimeAsync(1500);
+
+      // Assert
+      expect(openedBefore).toBe(0);
+      expect(FakeEventSource.instances).toHaveLength(1);
+      stream.close();
+    });
+
+    it('given a plain stream closed while it waits for an extended deadline, should leave no timer', async () => {
+      // Arrange
+      vi.useFakeTimers();
+      vi.stubGlobal('BroadcastChannel', undefined);
+      shareStreamRefusal(USER, Date.now() + 20000);
+      const stream = openSharedStream(STREAM_URL, USER);
+      await vi.advanceTimersByTimeAsync(10000);
+      shareStreamRefusal(USER, Date.now() + 20000);
+      await vi.advanceTimersByTimeAsync(10500);
+
+      // Act
+      stream.close();
+
+      // Assert
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(20000);
+      expect(FakeEventSource.instances).toHaveLength(0);
     });
 
     it('given no Web Locks and a writable localStorage, should share the stream', () => {

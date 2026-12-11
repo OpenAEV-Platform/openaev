@@ -21,6 +21,7 @@ import io.openaev.ratelimit.aop.RateLimitAspect;
 import io.openaev.ratelimit.exception.RateLimitedException;
 import io.openaev.rest.exception.*;
 import io.openaev.security.error.AuthenticationError;
+import io.openaev.service.exception.TooManyStreamsException;
 import io.openaev.stix.parsing.ParsingException;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -400,6 +401,15 @@ public class RestBehavior {
         .header("RateLimit-Remaining", String.valueOf(ex.getRemaining()))
         .header("RateLimit-Reset", reset)
         .header(HttpHeaders.RETRY_AFTER, reset)
+        .build();
+  }
+
+  // No body: the client asks for text/event-stream, which no body type of this answer matches.
+  @ExceptionHandler(TooManyStreamsException.class)
+  public ResponseEntity<Void> handleTooManyStreamsException(TooManyStreamsException ex) {
+    return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+        .header(
+            HttpHeaders.RETRY_AFTER, String.valueOf(TooManyStreamsException.RETRY_AFTER_SECONDS))
         .build();
   }
 

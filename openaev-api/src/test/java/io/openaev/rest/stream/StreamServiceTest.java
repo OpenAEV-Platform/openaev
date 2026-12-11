@@ -22,6 +22,7 @@ import io.openaev.database.model.*;
 import io.openaev.helper.ObjectMapperHelper;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.service.PermissionService;
+import io.openaev.service.StreamPermits;
 import io.openaev.service.StreamService;
 import io.openaev.service.UserService;
 import io.openaev.service.attackpath.AttackPathAccessControl;
@@ -55,7 +56,6 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -97,10 +97,22 @@ public class StreamServiceTest {
 
   @Mock private StreamVisibilityService streamVisibilityService;
 
-  @InjectMocks private StreamService streamService;
+  @Mock private StreamPermits streamPermits;
+
+  private StreamService streamService;
 
   @BeforeEach
   public void setup() throws Exception {
+    streamService =
+        new StreamService(
+            permissionService,
+            userService,
+            attackPathAccessControl,
+            streamClearanceService,
+            streamVisibilityService,
+            mapper,
+            streamPermits,
+            StreamService.DEFAULT_BUFFER_SIZE);
     // The consumer's rights are read in its tenant: the view of the user is the user itself here.
     when(permissionService.rightsIn(any(), any()))
         .thenAnswer(invocation -> invocation.getArgument(0));
