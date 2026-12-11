@@ -65,6 +65,7 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
@@ -95,6 +96,8 @@ public class AttackPathGraphService {
   private static final String LOGGED = ExpectationType.LOGGING.successLabel;
 
   private static final String TYPE_INJECTOR = "INJECTOR";
+  // The command is the first global trace of an injector, or the second after its boilerplate.
+  private static final int COMMAND_TRACE_CANDIDATES = 2;
   private static final String TYPE_ASSET = "ASSET";
   private static final String TYPE_EXECUTION = "EXECUTION";
   private static final String TYPE_FINDING_TYPE = "FINDING_TYPE";
@@ -404,14 +407,21 @@ public class AttackPathGraphService {
     if (injectIds.isEmpty()) {
       return Map.of();
     }
+    // Only the first global messages of each inject can be the command: the later ones, scan
+    // outputs among them, are dropped as they are read.
     Map<String, List<String>> globalMessages = new HashMap<>();
-    for (InjectStatusRepository.AgentlessTrace trace :
-        injectStatusRepository.findAgentlessTracesByInjectIds(injectIds)) {
-      if (trace.getIdentifiers() == null || trace.getIdentifiers().length == 0) {
-        globalMessages
-            .computeIfAbsent(trace.getInjectId(), k -> new ArrayList<>())
-            .add(trace.getMessage());
-      }
+    try (Stream<InjectStatusRepository.AgentlessTrace> traces =
+        injectStatusRepository.streamAgentlessTracesByInjectIds(injectIds)) {
+      traces
+          .filter(trace -> trace.getIdentifiers() == null || trace.getIdentifiers().length == 0)
+          .forEach(
+              trace -> {
+                List<String> messages =
+                    globalMessages.computeIfAbsent(trace.getInjectId(), k -> new ArrayList<>());
+                if (messages.size() < COMMAND_TRACE_CANDIDATES) {
+                  messages.add(trace.getMessage());
+                }
+              });
     }
     Map<String, String> rawCommandLines = new HashMap<>();
     globalMessages.forEach(

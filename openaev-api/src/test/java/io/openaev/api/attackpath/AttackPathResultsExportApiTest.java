@@ -456,6 +456,12 @@ class AttackPathResultsExportApiTest extends IntegrationTest {
           null,
           FIRST_RUN.minusSeconds(1));
       trace(
+          ExecutionTraceStatus.INFO,
+          ExecutionTraceAction.EXECUTION,
+          "22/tcp open ssh",
+          null,
+          FIRST_RUN);
+      trace(
           ExecutionTraceStatus.ERROR,
           ExecutionTraceAction.COMPLETE,
           AGENT_ERROR,
