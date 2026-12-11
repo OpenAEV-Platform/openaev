@@ -526,6 +526,46 @@ describe('SimulationAttackPath live delta updates', () => {
     expect(mocks.fetchAttackPathGraph.mock.calls.map(c => c[1])).toEqual(['collapsed', 'full']);
   });
 
+  it('enables the results export once an agent-only run receives its first execution', async () => {
+    // An agent runs a payload: its execution edge starts on the agent's asset, with no injector node.
+    setup({
+      ...graphDto,
+      attackPathNodes: [],
+      attackPathEdges: [],
+    });
+    mocks.fetchAttackPathGraphDelta.mockResolvedValue({
+      data: {
+        sinceVersion: 0,
+        newVersion: 1,
+        attackPathNodes: [{
+          id: 'NODE_ENDPOINT|agent-host',
+          type: 'ASSET',
+          label: 'AGENT-HOST',
+          ref: 'agent-host',
+        }, {
+          id: HOST_Y,
+          type: 'ASSET',
+          label: 'CORP-OTHER',
+          ref: 'host-y',
+        }],
+        attackPathEdges: [{
+          edgeId: 'edge-agent-host-y',
+          edgeSourceId: 'NODE_ENDPOINT|agent-host',
+          edgeTargetId: HOST_Y,
+          type: 'EDGE_EXECUTIONS',
+          count: 1,
+        }],
+      },
+    });
+    await mounted();
+    const exportButton = () => screen.getByRole('button', { name: 'Export results as CSV' });
+    expect(exportButton()).toHaveProperty('disabled', true);
+
+    await tick();
+
+    expect(exportButton()).toHaveProperty('disabled', false);
+  });
+
   it('re-reads the snapshot when the backend cannot answer the cursor', async () => {
     setup();
     mocks.fetchAttackPathGraphDelta.mockResolvedValue({
