@@ -475,8 +475,12 @@ class WorkflowStateServiceTest {
     }
 
     private void givenDependents(Step... steps) {
-      when(conditionRepository.findStepsByConditionTypeAndValue(
-              "wf-template", ConditionType.DEPEND_ON, "producer"))
+      givenStepsRunningAfter("producer", steps);
+    }
+
+    private void givenStepsRunningAfter(String parentId, Step... steps) {
+      when(conditionRepository.findStepsByConditionTypeAndValueIn(
+              "wf-template", ConditionType.DEPEND_ON, Set.of(parentId)))
           .thenReturn(List.of(steps));
     }
 
@@ -518,6 +522,32 @@ class WorkflowStateServiceTest {
       // Assert
       assertEquals(Set.of("10.0.0.1"), dependentLocal.getInputByKey("IPv4").getValues());
       assertEquals(Set.of("CVE-2024-0001"), dependentLocal.getInputByKey("CVE").getValues());
+    }
+
+    @Test
+    @DisplayName("a step running after the producer through another step gets its values too")
+    void given_dependOnChain_should_feedEveryStepAfterTheProducer() {
+      // Arrange
+      Step grandChild = Step.builder().id("grand-child").build();
+      captureGlobalAppends(workflowRun);
+      WorkflowStateEntries dependentLocal = captureLocalAppends(dependent, workflowRun);
+      WorkflowStateEntries grandChildLocal = captureLocalAppends(grandChild, workflowRun);
+      when(primitiveValidationContextBuilder.build(anyMap(), eq(workflowRun)))
+          .thenReturn(emptyValidationContext());
+      when(conditionRepository.findFilterConditionsByWorkflowId(eq("wf-template"), anySet()))
+          .thenReturn(List.of());
+      givenDependents(dependent);
+      // grand-child waits for dependent; a DEPEND_ON cycle back to the producer is not followed
+      givenStepsRunningAfter("dependent", grandChild, producer);
+      givenStepsRunningAfter("grand-child");
+
+      // Act
+      workflowStateService.syncStepOutput(output(), mappings, stepRun(), null);
+
+      // Assert
+      assertEquals(Set.of("10.0.0.1"), dependentLocal.getInputByKey("IPv4").getValues());
+      assertEquals(Set.of("10.0.0.1"), grandChildLocal.getInputByKey("IPv4").getValues());
+      verify(workflowStateStore, never()).getOrCreateLocalStateId(eq(producer), any());
     }
 
     @Test

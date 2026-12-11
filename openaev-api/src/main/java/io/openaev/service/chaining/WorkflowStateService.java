@@ -80,7 +80,8 @@ public class WorkflowStateService {
   /**
    * Syncs the output of a step run like {@link #syncState(JsonElement, Map, Workflow, List)}. The
    * local states are fed as the events of the run's template set them: the template itself never
-   * gets its own outputs, and the steps that wait for it ({@code DEPEND_ON}) get all of them.
+   * gets its own outputs, and the steps that run after it ({@code DEPEND_ON}, directly or through
+   * other steps) get all of them.
    *
    * @param markingIds the marking of the step run, as for {@link #syncState(JsonElement, Map,
    *     Workflow, List)}
@@ -148,8 +149,9 @@ public class WorkflowStateService {
    * field of a tuple matches the step's event conditions, the full tuple is saved into the local
    * state so that downstream execution can use it as a correlated input set.
    *
-   * <p>With a {@code producer}, the step templates that wait for it ({@code DEPEND_ON}) get all its
-   * typed values and tuples, and the producer gets none: a step never runs on its own outputs.
+   * <p>With a {@code producer}, the step templates that run after it ({@code DEPEND_ON}, directly
+   * or through other steps) get all its typed values and tuples, and the producer gets none: a step
+   * never runs on its own outputs.
    *
    * @param ingestion the output of the ingestion phase for this sync call
    * @param workflowRun the running workflow execution
@@ -190,9 +192,7 @@ public class WorkflowStateService {
             });
     Set<String> dependentIds = new HashSet<>();
     if (producer != null) {
-      conditionRepository
-          .findStepsByConditionTypeAndValue(
-              workflowTemplateId, ConditionType.DEPEND_ON, producer.getId())
+      findStepsRunningAfter(workflowTemplateId, producer)
           .forEach(
               step -> {
                 dependentIds.add(step.getId());
@@ -217,6 +217,29 @@ public class WorkflowStateService {
             lowerOnly);
       }
     }
+  }
+
+  /**
+   * The step templates that run after {@code producer}, directly or through other steps of a {@code
+   * DEPEND_ON} chain: in A, then B, then C, the output of A reaches C as well as B. One query per
+   * level of the chain; a cycle back to a step already reached stops there.
+   */
+  private List<Step> findStepsRunningAfter(String workflowTemplateId, Step producer) {
+    Set<String> reached = new HashSet<>(Set.of(producer.getId()));
+    List<Step> after = new ArrayList<>();
+    Set<String> parentIds = Set.of(producer.getId());
+    while (!parentIds.isEmpty()) {
+      List<Step> children =
+          conditionRepository
+              .findStepsByConditionTypeAndValueIn(
+                  workflowTemplateId, ConditionType.DEPEND_ON, parentIds)
+              .stream()
+              .filter(step -> reached.add(step.getId()))
+              .toList();
+      after.addAll(children);
+      parentIds = children.stream().map(Step::getId).collect(Collectors.toSet());
+    }
+    return after;
   }
 
   /** The values of the output keyed by a {@link PrimitiveType} name. */

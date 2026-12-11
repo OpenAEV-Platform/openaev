@@ -346,12 +346,12 @@ public class ScopeService {
    * remove matching expanded hosts, and denied domains remove matching domain targets.
    *
    * <p>In addition to the scope rules, this method includes every IPv4 and IPv6 value of the step's
-   * local state: the values the events it listens to, or the step it waits for ({@code DEPEND_ON}),
-   * delivered during the run; never its own outputs (see {@link
-   * WorkflowStateService#syncStepOutput}). These IPs are filtered against the scope denylist only
-   * (a denied IP or an IP inside a denied subnet is excluded); the scope allowlist does not
-   * restrict them. Results are deduplicated while preserving insertion order (scope targets first,
-   * then local-state IPs).
+   * local state: the values the events it listens to, or the steps it runs after ({@code
+   * DEPEND_ON}, directly or through other steps), delivered during the run; never its own outputs
+   * (see {@link WorkflowStateService#syncStepOutput}). These IPs are filtered against the scope
+   * denylist only (a denied IP or an IP inside a denied subnet is excluded); the scope allowlist
+   * does not restrict them. Results are deduplicated while preserving insertion order (scope
+   * targets first, then local-state IPs).
    *
    * <p>A value, or a domain or host name of the local state, that matches an endpoint of the
    * workflow tenant by IP or hostname stands for that endpoint when the hostname is a DOMAIN
