@@ -2,7 +2,6 @@ package io.openaev.rest.inject;
 
 import static io.openaev.config.SessionHelper.currentUser;
 import static io.openaev.database.specification.InjectSpecification.fromSimulation;
-import static io.openaev.helper.StreamHelper.fromIterable;
 import static io.openaev.rest.exercise.ExerciseApi.EXERCISE_URI;
 import static io.openaev.rest.exercise.ExerciseApi.TENANT_EXERCISE_URI;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationCriteriaBuilder;
@@ -35,6 +34,8 @@ import io.openaev.rest.kill_chain_phase.KillChainPhaseInitializer;
 import io.openaev.service.BulkInjectService;
 import io.openaev.service.FaithfulCopyTransaction;
 import io.openaev.service.InjectSearchService;
+import io.openaev.service.UserService;
+import io.openaev.service.tenants.TenantUserService;
 import io.openaev.utils.InjectUtils;
 import io.openaev.utils.mapper.InjectMapper;
 import io.openaev.utils.pagination.SearchPaginationInput;
@@ -72,7 +73,8 @@ public class SimulationInjectApi extends RestBehavior {
   private final Executor executor;
   private final InjectorContractService injectorContractService;
   private final ExerciseService exerciseService;
-  private final UserRepository userRepository;
+  private final UserService userService;
+  private final TenantUserService tenantUserService;
   private final InjectRepository injectRepository;
   private final ExecutionContextService executionContextService;
   private final InjectService injectService;
@@ -340,6 +342,8 @@ public class SimulationInjectApi extends RestBehavior {
         this.exerciseService
             .findByIdInScope(ctx, exerciseId)
             .orElseThrow(() -> new ElementNotFoundException("Exercise not found"));
+    List<User> users =
+        this.tenantUserService.findMembersOrThrow(exercise.getTenant().getId(), input.getUserIds());
     // The execution belongs to the simulation: its tenant decides where the inject and the agent
     // jobs of the dispatch are written, and which tenant's injector the contract resolves to. The
     // simulation is resolved by primary key inside the request's read scope, which holds several
@@ -359,16 +363,12 @@ public class SimulationInjectApi extends RestBehavior {
             .orElseThrow(() -> new ElementNotFoundException("Threat arsenal item not found"));
     Injector injector = injectUtils.resolveInjector(input.getInjectorId(), injectorContract);
     Inject inject = input.toInject(exercise.getTenant(), injectorContract, injector);
-    inject.setUser(
-        this.userRepository
-            .findById(currentUser().getId())
-            .orElseThrow(() -> new ElementNotFoundException("Current user not found")));
+    inject.setUser(this.userService.user(currentUser().getId()));
     InjectUtils.attachToExercise(inject, exercise);
     inject.setDependsDuration(0L);
-    Inject savedInject = this.injectRepository.save(inject);
-    Iterable<User> users = this.userRepository.findAllById(input.getUserIds());
+    Inject savedInject = this.injectService.createInject(inject);
     List<ExecutionContext> userInjectContexts =
-        fromIterable(users).stream()
+        users.stream()
             .map(
                 user ->
                     this.executionContextService.executionContext(
