@@ -3,9 +3,6 @@ package io.openaev.service.attackpath;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.database.model.ExecutionStatus;
-import io.openaev.database.model.ExecutionTrace;
-import io.openaev.database.model.Inject;
-import io.openaev.database.model.InjectStatus;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.PrimitiveType;
 import io.openaev.database.model.attackpath.AttackPathExecution;
@@ -54,6 +51,7 @@ import io.openaev.utils.SensitiveValueMaskingUtils;
 import io.openaev.utils.mapper.PayloadMapper;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -67,6 +65,7 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
@@ -97,6 +96,8 @@ public class AttackPathGraphService {
   private static final String LOGGED = ExpectationType.LOGGING.successLabel;
 
   private static final String TYPE_INJECTOR = "INJECTOR";
+  // The command is the first global trace of an injector, or the second after its boilerplate.
+  private static final int COMMAND_TRACE_CANDIDATES = 2;
   private static final String TYPE_ASSET = "ASSET";
   private static final String TYPE_EXECUTION = "EXECUTION";
   private static final String TYPE_FINDING_TYPE = "FINDING_TYPE";
@@ -106,12 +107,12 @@ public class AttackPathGraphService {
   private static final String EDGE_ENDPOINT_FINDINGS_TYPE = "EDGE_ENDPOINT_FINDINGS_TYPE";
   private static final String EDGE_FINDINGS_TYPE_FINDING = "EDGE_FINDINGS_TYPE_FINDING";
 
-  private static final String GREEN = "GREEN";
-  private static final String ORANGE = "ORANGE";
-  private static final String YELLOW = "YELLOW";
-  private static final String RED = "RED";
+  static final String GREEN = "GREEN";
+  static final String ORANGE = "ORANGE";
+  static final String YELLOW = "YELLOW";
+  static final String RED = "RED";
 
-  private static final String CATEGORY_CREDENTIALS = "credentials";
+  static final String CATEGORY_CREDENTIALS = "credentials";
 
   /**
    * Maps a redacted command-line flag to the inject content field it was resolved from, for {@link
@@ -398,23 +399,55 @@ public class AttackPathGraphService {
    * @return null when there is no matching trace or nothing to unmask
    */
   private String injectorCommandLine(String injectId) {
-    List<ExecutionTrace> traces =
-        injectStatusRepository
-            .findByInjectId(injectId)
-            .map(InjectStatus::getTraces)
-            .orElse(List.of())
-            .stream()
-            .filter(ExecutionTrace::isGlobal)
-            .toList();
-    String rawCommandLine = findCommandTraceMessage(traces);
-    if (rawCommandLine == null) {
-      return null;
+    return injectorCommandLines(Set.of(injectId)).get(injectId);
+  }
+
+  /** {@link #injectorCommandLine} for many injects, in two reads. */
+  Map<String, String> injectorCommandLines(Set<String> injectIds) {
+    if (injectIds.isEmpty()) {
+      return Map.of();
     }
-    ObjectNode injectContent =
-        injectRepository.findById(injectId).map(Inject::getContent).orElse(null);
-    return injectContent == null
-        ? rawCommandLine
-        : unmaskCommandLine(rawCommandLine, injectContent);
+    // Only the first global messages of each inject can be the command: the later ones, scan
+    // outputs among them, are dropped as they are read.
+    Map<String, List<String>> globalMessages = new HashMap<>();
+    try (Stream<InjectStatusRepository.AgentlessTrace> traces =
+        injectStatusRepository.streamAgentlessTracesByInjectIds(injectIds)) {
+      traces
+          .filter(trace -> trace.getIdentifiers() == null || trace.getIdentifiers().length == 0)
+          .forEach(
+              trace -> {
+                List<String> messages =
+                    globalMessages.computeIfAbsent(trace.getInjectId(), k -> new ArrayList<>());
+                if (messages.size() < COMMAND_TRACE_CANDIDATES) {
+                  messages.add(trace.getMessage());
+                }
+              });
+    }
+    Map<String, String> rawCommandLines = new HashMap<>();
+    globalMessages.forEach(
+        (injectId, messages) -> {
+          String raw = findCommandTraceMessage(messages);
+          if (raw != null) {
+            rawCommandLines.put(injectId, raw);
+          }
+        });
+    if (rawCommandLines.isEmpty()) {
+      return Map.of();
+    }
+    Map<String, ObjectNode> contents = new HashMap<>();
+    for (InjectRepository.InjectContent inject :
+        injectRepository.findContentsByIds(rawCommandLines.keySet())) {
+      if (inject.getContent() != null) {
+        contents.put(inject.getId(), inject.getContent());
+      }
+    }
+    Map<String, String> commandLines = new HashMap<>();
+    rawCommandLines.forEach(
+        (injectId, raw) -> {
+          ObjectNode content = contents.get(injectId);
+          commandLines.put(injectId, content == null ? raw : unmaskCommandLine(raw, content));
+        });
+    return commandLines;
   }
 
   /**
@@ -423,17 +456,17 @@ public class AttackPathGraphService {
    * ordering holds across every injector observed (NetExec, Nmap), there being no structured "this
    * is the command" marker on a trace to key off instead.
    */
-  private static String findCommandTraceMessage(List<ExecutionTrace> traces) {
-    if (traces.isEmpty()) {
+  private static String findCommandTraceMessage(List<String> messages) {
+    if (messages.isEmpty()) {
       return null;
     }
-    String first = traces.get(0).getMessage();
+    String first = messages.get(0);
     boolean firstIsBoilerplate =
         first != null && first.toLowerCase(Locale.ROOT).startsWith(PUBLISHED_TRACE_PREFIX);
     if (!firstIsBoilerplate) {
       return first;
     }
-    return traces.size() > 1 ? traces.get(1).getMessage() : null;
+    return messages.size() > 1 ? messages.get(1) : null;
   }
 
   /**
@@ -469,7 +502,7 @@ public class AttackPathGraphService {
   }
 
   /** The secret half of a {@code username:password} credential value (never shown in the clear). */
-  private static String credentialSecret(String value) {
+  static String credentialSecret(String value) {
     if (value == null) {
       return null;
     }
@@ -484,7 +517,7 @@ public class AttackPathGraphService {
    * and masks only their secret segment; here there is no structure to read, so the secret
    * substrings are substituted one by one, with the same mask so the rendering stays consistent.
    */
-  private static String maskSecrets(String text, Set<String> secrets) {
+  static String maskSecrets(String text, Set<String> secrets) {
     if (text == null || secrets.isEmpty()) {
       return text;
     }
@@ -1199,7 +1232,7 @@ public class AttackPathGraphService {
    * else YELLOW if it was only logged (recorded, but no alert), else RED (no trace at all, the
    * worst).
    */
-  private String severity(String preventionStatus, String detectionStatus, String loggingStatus) {
+  static String severity(String preventionStatus, String detectionStatus, String loggingStatus) {
     if (PREVENTED.equals(preventionStatus)) {
       return GREEN;
     }
@@ -1485,25 +1518,9 @@ public class AttackPathGraphService {
     if (stepIds.isEmpty()) {
       return;
     }
-    Map<String, String> injectIdByStepId = new HashMap<>();
-    for (Object[] row : stepRepository.findInjectIdsByStepIds(stepIds)) {
-      if (row[0] instanceof String stepId && row[1] instanceof String injectId) {
-        injectIdByStepId.put(stepId, injectId);
-      }
-    }
-    Map<String, StoredStatus> storedByInjectId = new HashMap<>();
-    if (!injectIdByStepId.isEmpty()) {
-      for (Object[] row :
-          injectStatusRepository.findStatusNamesAndExpectedAgentCountsByInjectIds(
-              new HashSet<>(injectIdByStepId.values()))) {
-        if (row[0] instanceof String injectId && row[1] instanceof ExecutionStatus status) {
-          storedByInjectId.put(injectId, new StoredStatus(status, (Integer) row[2]));
-        }
-      }
-    }
-    // The stored status is over every agent: the node shows the reader's
+    Map<String, String> injectIdByStepId = injectIdsByStepIds(stepIds);
     Map<String, ExecutionStatus> statusByInjectId =
-        injectVisibleStatusService.visibleStatuses(storedByInjectId);
+        visibleStatusesByInjectIds(injectIdByStepId.values());
     for (AttackPathExecutionRow e : executions) {
       AttackPathNodeDTO node = feedByExecutionId.get(e.id());
       if (node == null) {
@@ -1518,6 +1535,35 @@ public class AttackPathGraphService {
       ExecutionStatus status = statusByInjectId.get(injectId);
       node.setExecutionStatus(status == null ? null : status.name());
     }
+  }
+
+  /** The inject each step instance ran, in one read; a step with no inject yet is absent. */
+  Map<String, String> injectIdsByStepIds(Set<String> stepIds) {
+    Map<String, String> injectIdByStepId = new HashMap<>();
+    for (Object[] row : stepRepository.findInjectIdsByStepIds(stepIds)) {
+      if (row[0] instanceof String stepId && row[1] instanceof String injectId) {
+        injectIdByStepId.put(stepId, injectId);
+      }
+    }
+    return injectIdByStepId;
+  }
+
+  /**
+   * The status of each inject as the reader sees it: the stored status is over every agent, the
+   * reader's only over the agents it can see. An inject with no status row yet is absent.
+   */
+  Map<String, ExecutionStatus> visibleStatusesByInjectIds(Collection<String> injectIds) {
+    Map<String, StoredStatus> storedByInjectId = new HashMap<>();
+    if (!injectIds.isEmpty()) {
+      for (Object[] row :
+          injectStatusRepository.findStatusNamesAndExpectedAgentCountsByInjectIds(
+              new HashSet<>(injectIds))) {
+        if (row[0] instanceof String injectId && row[1] instanceof ExecutionStatus status) {
+          storedByInjectId.put(injectId, new StoredStatus(status, (Integer) row[2]));
+        }
+      }
+    }
+    return injectVisibleStatusService.visibleStatuses(storedByInjectId);
   }
 
   /**
@@ -1618,13 +1664,58 @@ public class AttackPathGraphService {
         });
   }
 
+  /** An asset's name and business criticality; the criticality may be null. */
+  record AssetLabel(String name, String criticality) {}
+
+  /** Each asset the reader can see, without loading it. */
+  Map<String, AssetLabel> assetLabels(Set<String> assetIds) {
+    if (assetIds.isEmpty()) {
+      return Map.of();
+    }
+    Map<String, AssetLabel> assets = new HashMap<>();
+    for (Object[] row : assetRepository.findCriticalityNameAndSeenIpByIds(assetIds)) {
+      assets.put(
+          (String) row[0],
+          new AssetLabel((String) row[2], row[1] == null ? null : row[1].toString()));
+    }
+    return assets;
+  }
+
+  /**
+   * The detection remediations frozen at run time for each step, as one line per security platform
+   * ({@code platform: rule}), in two reads for all the steps.
+   */
+  Map<String, String> remediationNotesByStepIds(Set<String> stepIds) {
+    if (stepIds.isEmpty()) {
+      return Map.of();
+    }
+    List<AttackPathExecutionRemediation> snapshots =
+        executionRemediationRepository.findByStepIdIn(stepIds);
+    Set<String> platformIds =
+        snapshots.stream()
+            .map(AttackPathExecutionRemediation::getSecurityPlatformId)
+            .filter(Objects::nonNull)
+            .collect(Collectors.toSet());
+    Map<String, AssetLabel> platforms = assetLabels(platformIds);
+    Map<String, List<String>> linesByStepId = new HashMap<>();
+    for (AttackPathExecutionRemediation snapshot : snapshots) {
+      AssetLabel platform = platforms.get(snapshot.getSecurityPlatformId());
+      String line =
+          platform == null ? snapshot.getValues() : platform.name() + ": " + snapshot.getValues();
+      linesByStepId.computeIfAbsent(snapshot.getStepId(), k -> new ArrayList<>()).add(line);
+    }
+    Map<String, String> notes = new HashMap<>();
+    linesByStepId.forEach((stepId, lines) -> notes.put(stepId, String.join("\n", lines)));
+    return notes;
+  }
+
   /**
    * Resolves the {@code externalId → contract name} map for a set of injector-contract external ids
    * in a single batched read. Shared by the feed-node contract names and the injector node labels
    * so neither pays for a second read, and constant in the number of contracts. The contracts are
    * the ones of {@code tenantId}, the simulation's tenant: an external id repeats across tenants.
    */
-  private Map<String, String> resolveContractNames(Set<String> externalIds, String tenantId) {
+  Map<String, String> resolveContractNames(Set<String> externalIds, String tenantId) {
     if (externalIds.isEmpty()) {
       return Map.of();
     }

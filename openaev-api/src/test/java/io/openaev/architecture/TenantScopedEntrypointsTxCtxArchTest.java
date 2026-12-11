@@ -205,6 +205,7 @@ class TenantScopedEntrypointsTxCtxArchTest {
           "io.openaev.api.attackpath.AttackPathApi#relations",
           "io.openaev.api.attackpath.AttackPathApi#findings",
           "io.openaev.api.attackpath.AttackPathApi#executionDetail",
+          "io.openaev.api.attackpath.AttackPathApi#exportResults",
           // collectors: all read/write endpoints wired with TxCtx
           "io.openaev.rest.collector.CollectorApi#collectors",
           "io.openaev.rest.collector.CollectorApi#getCollector",

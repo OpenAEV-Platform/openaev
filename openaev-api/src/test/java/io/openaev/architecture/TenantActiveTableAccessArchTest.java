@@ -284,6 +284,7 @@ import io.openaev.service.TenantGroupService;
 import io.openaev.service.attackpath.AttackPathCausalSeedService;
 import io.openaev.service.attackpath.AttackPathDeltaService;
 import io.openaev.service.attackpath.AttackPathGraphService;
+import io.openaev.service.attackpath.AttackPathResultsExportService;
 import io.openaev.service.attackpath.AttackPathSecurityPlatformResolver;
 import io.openaev.service.attackpath.ingestion.AttackPathExecutionIngestionService;
 import io.openaev.service.attackpath.ingestion.AttackPathFindingIngestionService;
@@ -1668,6 +1669,9 @@ class TenantActiveTableAccessArchTest {
               // Same read path, same TxCtx-carrying controller: the delta endpoint's cursor reads
               // (pinned by AttackPathDeltaApiTest and AttackPathHttpIsolationTest):
               AttackPathDeltaService.class,
+              // Same TxCtx-carrying controller: the results CSV export reads (pinned by
+              // AttackPathResultsExportApiTest):
+              AttackPathResultsExportService.class,
               // Background writer, scoped: opens its own transaction through the tenant primitive
               // with the inject's tenant, and stamps the row through TenantWriteScopeResolver.
               // Pinned by AttackPathIngestionTenantAttributionTest:
@@ -1700,6 +1704,9 @@ class TenantActiveTableAccessArchTest {
               // Same read path, same TxCtx-carrying controller: the delta endpoint's cursor reads
               // (pinned by AttackPathDeltaApiTest and AttackPathHttpIsolationTest):
               AttackPathDeltaService.class,
+              // Same TxCtx-carrying controller: the results CSV export reads (pinned by
+              // AttackPathResultsExportApiTest):
+              AttackPathResultsExportService.class,
               // Scoped writer: deletes a simulation's findings on reset/delete through the tenant
               // primitive (executeNew with the exercise's tenant). Pinned by
               // AttackPathIngestionTenantAttributionTest#deleteClearsTheSimulationScopedToItsTenant.
@@ -4859,10 +4866,6 @@ class TenantActiveTableAccessArchTest {
               // Autonomous attack path step narrative, reading inside the scoped transaction the
               // autonomous run's own TxCtx-carrying entrypoint opened:
               AutonomousRunService.class,
-              // injectorCommandLine (executionDetail's private helper) takes the method reference
-              // to reconstruct a network injector's command line, inside the read transaction of
-              // AttackPathApi#executionDetail, which carries TxCtx:
-              AttackPathGraphService.class,
               // hasOnlyValidTraces takes the method reference to refuse an agent with an
               // error/inactive trace. Reached only from InjectExpectationService
               // .computeAndSaveExpectations, called by the injector Executors
