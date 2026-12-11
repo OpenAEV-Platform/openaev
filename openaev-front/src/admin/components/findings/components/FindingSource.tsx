@@ -7,7 +7,7 @@ import { useFormatter } from '../../../../components/i18n';
 import { type InjectorSimple } from '../../../../utils/api-types';
 import InjectorIcon from '../../common/injectors/InjectorIcon';
 
-const useStyles = makeStyles()(() => ({
+const useStyles = makeStyles()(theme => ({
   tooltipTable: {
     'borderCollapse': 'collapse',
     '& th': {
@@ -16,11 +16,11 @@ const useStyles = makeStyles()(() => ({
       fontSize: 10,
       fontWeight: 600,
       opacity: 0.7,
-      padding: '2px 12px 4px 0',
+      padding: theme.spacing(0.25, 1.5, 0.5, 0),
     },
     '& td': {
       fontSize: 12,
-      padding: '2px 12px 2px 0',
+      padding: theme.spacing(0.25, 1.5, 0.25, 0),
       verticalAlign: 'middle',
     },
   },
@@ -41,7 +41,7 @@ const FindingSource = ({ sources }: Props) => {
     <Box sx={{
       display: 'flex',
       flexDirection: 'row',
-      gap: 1,
+      gap: theme.spacing(1),
     }}
     >
       {!sources?.length && '-'}
