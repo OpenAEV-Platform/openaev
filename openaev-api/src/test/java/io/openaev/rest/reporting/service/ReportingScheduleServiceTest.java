@@ -32,8 +32,8 @@ import io.openaev.rest.reporting.ReportingService;
 import io.openaev.scheduler.TenantScopedJobRunner;
 import io.openaev.service.FileService;
 import io.openaev.service.PlatformEmailLayout;
-import io.openaev.service.PlatformSettingsService;
 import io.openaev.service.UserService;
+import io.openaev.service.settings.TenantSettingsService;
 import io.openaev.service.tenants.TenantUserService;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -91,8 +91,7 @@ class ReportingScheduleServiceTest {
             platformMailSender,
             fileService,
             openAEVConfig,
-            new PlatformEmailLayout(
-                new DefaultResourceLoader(), mock(PlatformSettingsService.class)),
+            new PlatformEmailLayout(new DefaultResourceLoader(), mock(TenantSettingsService.class)),
             tenantScopedJobRunner,
             tenantUserService);
     when(platformMailSender.getEmail()).thenReturn("noreply@filigran.io");

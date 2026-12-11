@@ -37,13 +37,15 @@ public class XtmHubEmailService {
     }
 
     try {
-      String emailBody = buildEmailBody();
       // Background scheduled path (no ambient transaction, no v2 scope): sendEmail resolves the
       // tenant-scoped injectors table for the email notifier. This notification is platform-wide
-      // (sent to platform admins), so it uses the platform default tenant's email integration.
+      // (sent to platform admins), so it uses the platform default tenant's email integration and
+      // theme.
       tenantTx.execute(
           TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
-          () -> mailingService.sendEmail(EMAIL_SUBJECT, emailBody, administrators));
+          () ->
+              mailingService.sendEmail(
+                  EMAIL_SUBJECT, buildEmailBody(Tenant.DEFAULT_TENANT_UUID), administrators));
       log.info(
           "XTM Hub lost connectivity email sent to {} platform administrators",
           administrators.size());
@@ -64,12 +66,14 @@ public class XtmHubEmailService {
     }
 
     try {
-      String emailBody = buildEmailBody(tenantUrl);
       // Called outside any transaction: MailingService reads the email contract of the tenant it
-      // is given, a tenant-scoped table, so the send runs in a short transaction scoped to it.
+      // is given, and the layout its theme, both tenant-scoped, so the send runs in a short
+      // transaction scoped to it.
       tenantTx.execute(
           TxCtx.forTenant(tenantId),
-          () -> mailingService.sendEmail(EMAIL_SUBJECT, emailBody, administrators, tenantId));
+          () ->
+              mailingService.sendEmail(
+                  EMAIL_SUBJECT, buildEmailBody(tenantId, tenantUrl), administrators, tenantId));
       log.info(
           "XTM Hub lost connectivity email sent to {} tenant administrators for tenant {}",
           administrators.size(),
@@ -84,14 +88,14 @@ public class XtmHubEmailService {
     }
   }
 
-  private String buildEmailBody() {
+  private String buildEmailBody(String tenantId) {
     PlatformSettings settings = platformSettingsService.findSettings();
-    return buildEmailBody(settings.getPlatformBaseUrl());
+    return buildEmailBody(tenantId, settings.getPlatformBaseUrl());
   }
 
-  private String buildEmailBody(String url) {
+  private String buildEmailBody(String tenantId, String url) {
     PlatformSettings settings = platformSettingsService.findSettings();
-    return platformEmailLayout.render(settings.getPlatformName(), createBodyContent(url));
+    return platformEmailLayout.render(tenantId, settings.getPlatformName(), createBodyContent(url));
   }
 
   private String createBodyContent(String baseUrl) {
