@@ -3076,20 +3076,18 @@ class TenantActiveTableAccessArchTest {
           .doNotBelongToAnyOf(
               withScopedClasses(
                   // TxCtx-carrying entrypoints, pinned by TenantScopedEntrypointsTxCtxArchTest:
-                  io.openaev.rest.attack_pattern.AttackPatternApi.class,
                   io.openaev.rest.exercise.ExerciseApi.class,
                   io.openaev.rest.inject.SimulationInjectApi.class,
-                  io.openaev.rest.injector.InjectorApi.class,
                   // Services reached only from TxCtx-carrying entrypoints, reading in the scope the
                   // entrypoint opened (contract, threat arsenal, workflow, payload, atomic testing,
-                  // mapper export, attack path graph, autonomous capability and grant APIs):
+                  // mapper export, attack path graph, autonomous capability, attack pattern,
+                  // injector and grant APIs):
                   io.openaev.rest.injector_contract.InjectorContractService.class,
                   io.openaev.rest.payload.service.PayloadService.class,
                   io.openaev.rest.payload.service.PayloadUpsertService.class,
                   io.openaev.service.AtomicTestingService.class,
                   io.openaev.service.MapperService.class,
                   io.openaev.service.attackpath.AttackPathGraphService.class,
-                  io.openaev.service.autonomous.CapabilityResolverService.class,
                   io.openaev.service.GrantService.class,
                   // Scenario inject generation and the STIX bundle import. The STIX path throws
                   // unless
@@ -3392,9 +3390,22 @@ class TenantActiveTableAccessArchTest {
     allow(
         io.openaev.rest.attack_pattern.AttackPatternApi.class,
         "injectorContracts",
+        "findAllOfAttackPatternVisibleTo",
+        "findAllOfAttackPatternVisibleTo returns the contracts of the scope linked to this"
+            + " attack pattern that InjectorContractSpecification#hasAccessToInjectorContract"
+            + " shows the user"),
+    allow(
+        InjectorContractService.class,
+        "findAllOfAttackPatternVisibleTo",
         "findAll",
-        "findAll(InjectorContractSpecification.fromAttackPattern(id)) returns every contract of"
-            + " the scope linked to the attack pattern"),
+        "findAll(specification) returns the contracts of the scope linked to the attack pattern"
+            + " that InjectorContractSpecification#hasAccessToInjectorContract shows the user"),
+    allow(
+        InjectorContractService.class,
+        "findAllVisibleTo",
+        "findAll",
+        "findAll(specification) returns the contracts of the scope that"
+            + " InjectorContractSpecification#hasAccessToInjectorContract shows the user"),
     allow(
         io.openaev.service.MapperService.class,
         "getInjectorContractsToExport",
@@ -3405,9 +3416,11 @@ class TenantActiveTableAccessArchTest {
     allow(
         io.openaev.service.autonomous.CapabilityResolverService.class,
         "buildIndex",
-        "findAll",
-        "findAll() returns every contract of the scope, and the index keeps one candidate per"
-            + " contract id for each technique and output type: the best-ranked copy (CopyRanking)"),
+        "findAllVisibleTo",
+        "findAllVisibleTo returns the contracts of the scope that"
+            + " InjectorContractSpecification#hasAccessToInjectorContract shows the user, and the"
+            + " index keeps one candidate per contract id for each technique and output type: the"
+            + " best-ranked copy (CopyRanking)"),
     // The platforms of one simulation's injects, a distinct set: the query joins Inject to its
     // contract on the contract id and tenant_id (Inject#injectorContract, a JoinFormula on
     // tenant_id), so an inject reads the contract of its own tenant. Pinned with two tenants
@@ -3424,9 +3437,16 @@ class TenantActiveTableAccessArchTest {
     allow(
         io.openaev.rest.injector.InjectorApi.class,
         "injectorInjectTypes",
-        "findByInjectorsContaining",
-        "keyed by the injector entity that findByInjectorId resolves under the"
+        "findAllOfInjectorVisibleTo",
+        "findAllOfInjectorVisibleTo resolves the injector and reads the contracts under the"
             + " @RequireTenantSelector TxCtx the endpoint declares"),
+    allow(
+        InjectorContractService.class,
+        "findAllOfInjectorVisibleTo",
+        "findAll",
+        "findAll(specification) is keyed by the injector entity that findByInjectorId resolves"
+            + " (InjectorContractSpecification#fromInjector) and returns the contracts linked to it"
+            + " that InjectorContractSpecification#hasAccessToInjectorContract shows the user"),
     allow(
         io.openaev.service.InjectorService.class,
         "deleteInjector",
