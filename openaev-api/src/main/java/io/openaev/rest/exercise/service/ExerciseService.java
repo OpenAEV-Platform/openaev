@@ -55,6 +55,7 @@ import io.openaev.rest.inject.service.InjectService;
 import io.openaev.rest.scenario.service.ScenarioStatisticService;
 import io.openaev.rest.team.output.TeamOutput;
 import io.openaev.service.*;
+import io.openaev.service.InjectVisibleStatusService.StoredStatus;
 import io.openaev.service.chaining.ScopeService;
 import io.openaev.service.chaining.WorkflowEndService;
 import io.openaev.service.chaining.WorkflowOwnerScope;
@@ -129,6 +130,7 @@ public class ExerciseService {
 
   private final ExerciseMapper exerciseMapper;
   private final InjectMapper injectMapper;
+  private final InjectVisibleStatusService injectVisibleStatusService;
   private final ResultUtils resultUtils;
   private final ActionMetricCollector actionMetricCollector;
   private final LicenseCacheManager licenseCacheManager;
@@ -1117,7 +1119,27 @@ public class ExerciseService {
   public List<InjectExpectationResultsByAttackPattern> extractExpectationResultsByAttackPattern(
       @NotNull final TxCtx ctx, @NotBlank final String exerciseId) {
     Exercise exercise = exercise(ctx, exerciseId);
-    return resultUtils.computeInjectExpectationResults(exercise.getInjects());
+    return resultUtils.computeInjectExpectationResults(visibleInjects(exercise.getInjects()));
+  }
+
+  /** Drops the injects whose every target is above the reader's clearance. */
+  private List<Inject> visibleInjects(List<Inject> injects) {
+    Map<String, StoredStatus> storedByInjectId = new HashMap<>();
+    injects.forEach(
+        inject ->
+            inject
+                .getStatus()
+                .filter(status -> status.getName() != null)
+                .ifPresent(
+                    status ->
+                        storedByInjectId.put(
+                            inject.getId(),
+                            new StoredStatus(status.getName(), status.getExpectedAgentCount()))));
+    Map<String, ExecutionStatus> visibleByInjectId =
+        injectVisibleStatusService.visibleStatuses(storedByInjectId);
+    return injects.stream()
+        .filter(inject -> visibleByInjectId.get(inject.getId()) != ExecutionStatus.NOT_VISIBLE)
+        .toList();
   }
 
   private record CriteriaBuilderAndExercises(CriteriaBuilder cb, List<ExerciseSimple> exercises) {}
