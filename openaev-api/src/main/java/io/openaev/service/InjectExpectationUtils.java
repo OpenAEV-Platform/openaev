@@ -10,7 +10,6 @@ import io.openaev.database.raw.RawInjectExpectationIndexing;
 import io.openaev.execution.ExecutableInject;
 import io.openaev.expectation.*;
 import io.openaev.model.inject.form.Expectation;
-import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.utils.ExpectationUtils;
 import io.openaev.utils.StringUtils;
 import jakarta.annotation.Nullable;
@@ -20,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -281,8 +281,8 @@ public class InjectExpectationUtils {
    * #recomputeGroupScoresFromVisibleChildren} for the grouping rationale.
    */
   public static List<RawInjectExpectationIndexing> recomputeRawGroupScoresFromVisibleChildren(
-      @NotNull final List<RawInjectExpectationIndexing> groupExpectations,
-      @NotNull final List<RawInjectExpectationIndexing> childExpectations) {
+      @NotNull final List<? extends RawInjectExpectationIndexing> groupExpectations,
+      @NotNull final List<? extends RawInjectExpectationIndexing> childExpectations) {
     Map<GroupChildKey, List<RawInjectExpectationIndexing>> childrenByGroup =
         childExpectations.stream()
             .filter(child -> child.getAsset_id() != null && child.getAgent_id() == null)
@@ -316,31 +316,35 @@ public class InjectExpectationUtils {
                     : method.invoke(row, args));
   }
 
-  /** Recomputes only the asset-group rows of {@code expectationsForScoring}, the rest unchanged. */
-  public static List<BaseInjectExpectation> recomputeGroupScoresFromChildren(
-      @NotNull final List<BaseInjectExpectation> expectationsForScoring,
-      @NotNull final List<? extends BaseInjectExpectation> candidateChildren) {
-    Map<Boolean, List<BaseInjectExpectation>> partitioned =
-        expectationsForScoring.stream()
-            .collect(Collectors.partitioningBy(InjectExpectationUtils::isAssetGroupExpectation));
-    List<BaseInjectExpectation> groupExpectations = partitioned.get(true);
+  /**
+   * Recomputes only the asset-group rows of {@code expectationsForScoring}, the rest unchanged:
+   * {@code isGroupRow} tells which rows those are, {@code recomputeVisibleChildren} is the matching
+   * {@link #recomputeGroupScoresFromVisibleChildren} / {@link
+   * #recomputeRawGroupScoresFromVisibleChildren} overload.
+   */
+  private static <T> List<T> recomputeGroupScoresFromChildren(
+      final List<T> expectationsForScoring,
+      final List<? extends T> candidateChildren,
+      final Predicate<T> isGroupRow,
+      final BiFunction<List<? extends T>, List<? extends T>, List<T>> recomputeVisibleChildren) {
+    Map<Boolean, List<T>> partitioned =
+        expectationsForScoring.stream().collect(Collectors.partitioningBy(isGroupRow));
+    List<T> groupExpectations = partitioned.get(true);
     if (groupExpectations.isEmpty()) {
       return expectationsForScoring;
     }
-    List<BaseInjectExpectation> recomputedGroups =
-        recomputeGroupScoresFromVisibleChildren(groupExpectations, candidateChildren);
+    List<T> recomputedGroups = recomputeVisibleChildren.apply(groupExpectations, candidateChildren);
     return Stream.concat(partitioned.get(false).stream(), recomputedGroups.stream()).toList();
   }
 
-  /** Gates {@link #recomputeGroupScoresFromChildren} behind {@link PreviewFeature#MARKING}. */
-  public static List<BaseInjectExpectation> recomputeGroupScoresFromChildrenIfMarkingEnabled(
-      @NotNull final PreviewFeatureService previewFeatureService,
+  public static List<BaseInjectExpectation> recomputeGroupScoresFromChildren(
       @NotNull final List<BaseInjectExpectation> expectationsForScoring,
       @NotNull final List<? extends BaseInjectExpectation> candidateChildren) {
-    if (!previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)) {
-      return expectationsForScoring;
-    }
-    return recomputeGroupScoresFromChildren(expectationsForScoring, candidateChildren);
+    return InjectExpectationUtils.<BaseInjectExpectation>recomputeGroupScoresFromChildren(
+        expectationsForScoring,
+        candidateChildren,
+        InjectExpectationUtils::isAssetGroupExpectation,
+        InjectExpectationUtils::recomputeGroupScoresFromVisibleChildren);
   }
 
   public static boolean isAssetGroupExpectation(BaseInjectExpectation expectation) {
@@ -348,35 +352,14 @@ public class InjectExpectationUtils {
         && ExpectationUtils.isAssetGroupExpectation(tech);
   }
 
-  /**
-   * Raw-projection counterpart of {@link #recomputeGroupScoresFromChildren}, for a scoring view
-   * built from {@link RawInjectExpectationIndexing} rows instead of loaded entities.
-   */
   public static List<RawInjectExpectationIndexing> recomputeRawGroupScoresFromChildren(
       @NotNull final List<RawInjectExpectationIndexing> expectationsForScoring,
       @NotNull final List<RawInjectExpectationIndexing> candidateChildren) {
-    Map<Boolean, List<RawInjectExpectationIndexing>> partitioned =
-        expectationsForScoring.stream()
-            .collect(Collectors.partitioningBy(InjectExpectationUtils::isRawAssetGroupExpectation));
-    List<RawInjectExpectationIndexing> groupExpectations = partitioned.get(true);
-    if (groupExpectations.isEmpty()) {
-      return expectationsForScoring;
-    }
-    List<RawInjectExpectationIndexing> recomputedGroups =
-        recomputeRawGroupScoresFromVisibleChildren(groupExpectations, candidateChildren);
-    return Stream.concat(partitioned.get(false).stream(), recomputedGroups.stream()).toList();
-  }
-
-  /** Gates {@link #recomputeRawGroupScoresFromChildren} behind {@link PreviewFeature#MARKING}. */
-  public static List<RawInjectExpectationIndexing>
-      recomputeRawGroupScoresFromChildrenIfMarkingEnabled(
-          @NotNull final PreviewFeatureService previewFeatureService,
-          @NotNull final List<RawInjectExpectationIndexing> expectationsForScoring,
-          @NotNull final List<RawInjectExpectationIndexing> candidateChildren) {
-    if (!previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)) {
-      return expectationsForScoring;
-    }
-    return recomputeRawGroupScoresFromChildren(expectationsForScoring, candidateChildren);
+    return InjectExpectationUtils.<RawInjectExpectationIndexing>recomputeGroupScoresFromChildren(
+        expectationsForScoring,
+        candidateChildren,
+        InjectExpectationUtils::isRawAssetGroupExpectation,
+        InjectExpectationUtils::recomputeRawGroupScoresFromVisibleChildren);
   }
 
   public static boolean isRawAssetGroupExpectation(RawInjectExpectationIndexing expectation) {
