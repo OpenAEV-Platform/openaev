@@ -325,6 +325,7 @@ public class PlatformSettingsService {
     platformSettings.setPlatformCommit(
         StringUtils.hasText(openAEVConfig.getCommit()) ? openAEVConfig.getCommit() : null);
     platformSettings.setXtmOneConfigured(xtmOneConfig.isConfigured());
+    platformSettings.setExternalFindingsIngest(true);
     // Where the browser opens XTM One: its published identity, not an internal address.
     platformSettings.setXtmOneUrl(xtmOneIdentity.browserUrl());
 

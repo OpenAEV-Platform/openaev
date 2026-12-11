@@ -30,6 +30,9 @@ public interface FindingRepository
 
   List<Finding> findAllByIdInAndTenantId(@NotNull Collection<String> ids, @NotNull String tenantId);
 
+  List<Finding> findAllByIdInAndTenantIdIn(
+      @NotNull Collection<String> ids, @NotNull Collection<String> tenantIds);
+
   /** The findings whose pending re-test is the given inject. */
   List<Finding> findAllByRetestInjectIdAndTenantId(
       @NotNull String retestInjectId, @NotNull String tenantId);

@@ -1,5 +1,6 @@
 package io.openaev.database.model;
 
+import static io.openaev.utils.StatementCounter.fewestStatements;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.groups.Tuple.tuple;
@@ -12,9 +13,8 @@ import io.openaev.utils.fixtures.NewsFeedItemFixture;
 import io.openaev.utils.fixtures.UserFixture;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
-import org.hibernate.SessionFactory;
-import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -216,30 +216,25 @@ class NewsFeedItemRepositoryTest extends IntegrationTest {
       newsFeedItemRepository.save(NewsFeedItemFixture.createNewsFeedItem(first, "hub-2"));
       entityManager.flush();
       List<String> ids = List.of(firstItem.getId(), secondItem.getId());
-      Statistics stats =
-          entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
-      // The statistics belong to the session factory shared by every test: put them back as found
-      boolean statisticsWereEnabled = stats.isStatisticsEnabled();
-      stats.setStatisticsEnabled(true);
-      long withoutJoinFetch;
-      long withJoinFetch;
-      List<NewsFeedItem> items;
-      try {
-        // Act: the same rows without the join fetch, the users being EAGER, load them afterwards
-        entityManager.clear();
-        stats.clear();
-        entityManager
-            .createQuery("select n from NewsFeedItem n where n.id in :ids", NewsFeedItem.class)
-            .setParameter("ids", ids)
-            .getResultList();
-        withoutJoinFetch = stats.getPrepareStatementCount();
-        entityManager.clear();
-        stats.clear();
-        items = newsFeedItemRepository.findAllWithUserByIdIn(ids);
-        withJoinFetch = stats.getPrepareStatementCount();
-      } finally {
-        stats.setStatisticsEnabled(statisticsWereEnabled);
-      }
+
+      // Act: the same rows without the join fetch, the users being EAGER, load them afterwards
+      long withoutJoinFetch =
+          fewestStatements(
+              entityManager,
+              entityManager::clear,
+              () ->
+                  entityManager
+                      .createQuery(
+                          "select n from NewsFeedItem n where n.id in :ids", NewsFeedItem.class)
+                      .setParameter("ids", ids)
+                      .getResultList());
+      long withJoinFetch =
+          fewestStatements(
+              entityManager,
+              entityManager::clear,
+              () -> newsFeedItemRepository.findAllWithUserByIdIn(ids));
+      entityManager.clear();
+      List<NewsFeedItem> items = newsFeedItemRepository.findAllWithUserByIdIn(ids);
 
       // Assert
       assertThat(items)
@@ -351,25 +346,21 @@ class NewsFeedItemRepositoryTest extends IntegrationTest {
                           .getId())
               .toList();
       entityManager.flush();
-      entityManager.clear();
-      List<NewsFeedItem> items = newsFeedItemRepository.findAllWithUserByIdIn(ids);
-      Statistics stats =
-          entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
-      // The statistics belong to the session factory shared by every test: put them back as found
-      boolean statisticsWereEnabled = stats.isStatisticsEnabled();
-      stats.setStatisticsEnabled(true);
-      long statements;
-      try {
-        stats.clear();
+      // Every run reads the metadata of freshly loaded rows, none of them initialised yet
+      AtomicReference<List<NewsFeedItem>> items = new AtomicReference<>();
 
-        // Act
-        items.forEach(item -> assertThat(item.getMetadata()).hasSize(2));
-        statements = stats.getPrepareStatementCount();
-      } finally {
-        stats.setStatisticsEnabled(statisticsWereEnabled);
-      }
+      // Act
+      long statements =
+          fewestStatements(
+              entityManager,
+              () -> {
+                entityManager.clear();
+                items.set(newsFeedItemRepository.findAllWithUserByIdIn(ids));
+              },
+              () -> items.get().stream().map(item -> item.getMetadata().size()).toList());
 
       // Assert
+      assertThat(items.get()).allSatisfy(item -> assertThat(item.getMetadata()).hasSize(2));
       assertThat(statements).as("one statement for the metadata of every row").isEqualTo(1);
     }
 

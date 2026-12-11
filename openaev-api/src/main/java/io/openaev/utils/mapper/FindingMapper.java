@@ -148,6 +148,8 @@ public class FindingMapper {
         .updateDate(finding.getUpdateDate())
         .firstSeen(firstSeenOf(finding))
         .lastSeen(lastSeenOf(finding))
+        .observation(finding.getObservation())
+        .origin(finding.getOrigin())
         .status(finding.getStatus())
         .lastTested(finding.getLastTested())
         .statusInjectId(finding.getStatusInjectId())
@@ -243,6 +245,8 @@ public class FindingMapper {
         .sources(sourcesByFindingId.getOrDefault(finding.getId(), List.of()))
         .firstSeen(firstSeenOf(finding))
         .lastSeen(lastSeenOf(finding))
+        .observation(finding.getObservation())
+        .origin(finding.getOrigin())
         .deprecated(toDeprecatedFields(finding, attributes, assetGroupsByAssetId))
         .build();
   }
