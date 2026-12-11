@@ -256,6 +256,8 @@ public class ScenarioToExerciseService {
             exerciseInject.setAllTeams(scenarioInject.isAllTeams());
             InjectUtils.attachToExercise(exerciseInject, exerciseSaved);
             exerciseInject.setDependsDuration(scenarioInject.getDependsDuration());
+            exerciseInject.setExecutionThresholdMinutes(
+                scenarioInject.getExecutionThresholdMinutes());
             exerciseInject.setUser(scenarioInject.getUser());
             exerciseInject.setStatus(scenarioInject.getStatus().orElse(null));
             exerciseInject.setTags(CopyObjectListUtils.copy(scenarioInject.getTags(), Tag.class));

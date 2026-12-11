@@ -2,12 +2,10 @@ package io.openaev.utils.helpers;
 
 import io.openaev.database.model.*;
 import io.openaev.database.repository.*;
-import io.openaev.service.finding.FindingOccurrenceService;
 import io.openaev.utils.fixtures.*;
 import io.openaev.utils.fixtures.composers.*;
 import io.openaev.utilstest.DefaultTenantScopeTestListener;
 import jakarta.persistence.EntityManager;
-import java.util.Collections;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -25,7 +23,6 @@ public class InjectTestHelper {
   private final EndpointRepository endpointRepository;
   private final InjectRepository injectRepository;
   private final FindingRepository findingRepository;
-  private final FindingOccurrenceService findingOccurrenceService;
   private final AssetRepository assetRepository;
   private final DomainRepository domainRepository;
   private final InjectorRepository injectorRepository;
@@ -123,15 +120,7 @@ public class InjectTestHelper {
     if (finding.getTenant() == null) {
       finding.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     }
-    Finding saved = findingRepository.save(finding);
-    if (saved.getInject() != null) {
-      findingOccurrenceService.recordOccurrences(
-          saved.getInject(),
-          FindingOccurrenceService.occurrenceDate(saved.getInject()),
-          List.of(saved),
-          Collections.singletonMap(saved.getId(), saved.getField()));
-    }
-    return saved;
+    return findingRepository.save(finding);
   }
 
   @Transactional(propagation = Propagation.REQUIRES_NEW)

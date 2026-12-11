@@ -243,9 +243,9 @@
         "openaev-front/src/admin/components/components/phishing/landing_pages/PhishingLandingPage.tsx",
         "openaev-front/src/admin/components/components/phishing/landing_pages/PhishingLandingPageHeader.tsx",
         "openaev-front/src/admin/components/default_dashboard/DefaultHomeDashboard.tsx",
-        "openaev-front/src/admin/components/findings/FindingList.tsx",
         "openaev-front/src/admin/components/findings/FindingOccurrences.tsx",
         "openaev-front/src/admin/components/findings/FindingOccurrencesTimeline.tsx",
+        "openaev-front/src/admin/components/findings/components/FindingListView.tsx",
         "openaev-front/src/admin/components/injects/InjectTestReplayAll.tsx",
         "openaev-front/src/admin/components/integrations/common/ConnectorCatalogInfo.tsx",
         "openaev-front/src/admin/components/integrations/common/ConnectorPage.tsx",
@@ -363,7 +363,6 @@
         "openaev-front/src/components/common/marketplace/toolbar/MarketplaceSortSelect.tsx",
         "openaev-front/src/admin/components/threat_arsenal/bulk/ThreatArsenalSelectAll.tsx",
         "openaev-front/src/admin/components/threat_arsenal/bulk/ThreatArsenalSelectionBar.tsx",
-        "openaev-front/src/admin/components/threat_arsenal/card/ThreatArsenalCard.tsx",
         "openaev-front/src/admin/components/threat_arsenal/list/ThreatArsenalListRow.tsx",
         "openaev-front/src/admin/components/scenarios/catalog/ScenarioCatalogCard.tsx"
       ]

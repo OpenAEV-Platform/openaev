@@ -39,7 +39,7 @@ import org.springframework.stereotype.Component;
  * successor of a retired name and the valid values.
  *
  * <p>The group-by {@code field} of a structural histogram is a terms aggregation on the search
- * index: a field the document does not carry - for instance {@code finding_assets}, a filter of the
+ * index: a field the document does not carry - for instance {@code finding_asset}, a filter of the
  * SQL findings list that is not indexed - aggregates nothing and the widget answers an empty
  * series. It is refused the same way, naming the indexed equivalent of a known SQL-only key and the
  * valid group-by fields of the entity.
@@ -58,6 +58,7 @@ public class BaseEntityValidator {
       Map.of(
           "finding",
           Map.of(
+              "finding_asset", "base_endpoint_side",
               "finding_assets", "base_endpoint_side",
               "finding_asset_groups", "base_asset_groups_side"));
 

@@ -1745,7 +1745,8 @@ export interface AutonomousInputMapping {
     | "username"
     | "value"
     | "vulnerability_name"
-    | "vulnerability_status";
+    | "vulnerability_status"
+    | "weakness_name";
   /** Where to read the value from: GLOBAL (workflow-wide finding pool, the default and usual choice), LOCAL (this step's own matched values), or DEFAULT (static). */
   mapping_type?: "DEFAULT" | "LOCAL" | "GLOBAL";
 }
@@ -2043,7 +2044,8 @@ export interface AutonomousTriggerFilter {
     | "username"
     | "value"
     | "vulnerability_name"
-    | "vulnerability_status";
+    | "vulnerability_status"
+    | "weakness_name";
   /** Comparison: EQ, NEQ, IS_NULL, IS_NOT_NULL, GT, GTE, LT, LTE, IN, NIN. Defaults to IS_NOT_NULL (fire as soon as the finding carries this key_type at all). */
   operator?:
     | "AND"
@@ -3237,6 +3239,7 @@ export interface ConditionCreateInput {
     | "value"
     | "vulnerability_name"
     | "vulnerability_status"
+    | "weakness_name"
   )[];
   /** Mapping type: DEFAULT, LOCAL, or GLOBAL. Required when condition type is MAPPER, must be null otherwise. */
   condition_mapping_type?: "DEFAULT" | "LOCAL" | "GLOBAL";
@@ -3309,6 +3312,7 @@ export interface ConditionOutput {
     | "value"
     | "vulnerability_name"
     | "vulnerability_status"
+    | "weakness_name"
   )[];
   condition_mapping_type?: "DEFAULT" | "LOCAL" | "GLOBAL";
   condition_parent_id?: string;
@@ -3503,6 +3507,7 @@ export interface ContractOutputElement {
     | "delegation"
     | "sid"
     | "vulnerability"
+    | "weakness"
     | "account_with_password_not_required"
     | "asreproastable_account"
     | "kerberoastable_account"
@@ -3560,6 +3565,7 @@ export interface ContractOutputElementInput {
     | "delegation"
     | "sid"
     | "vulnerability"
+    | "weakness"
     | "account_with_password_not_required"
     | "asreproastable_account"
     | "kerberoastable_account"
@@ -3615,6 +3621,7 @@ export interface ContractOutputElementSimple {
     | "delegation"
     | "sid"
     | "vulnerability"
+    | "weakness"
     | "account_with_password_not_required"
     | "asreproastable_account"
     | "kerberoastable_account"
@@ -4651,6 +4658,11 @@ export interface Endpoint {
   listened?: boolean;
 }
 
+export interface EndpointImportReport {
+  endpoint_import_created_markings: MarkingDefinitionOutput[];
+  endpoint_import_report: ImportReport;
+}
+
 export interface EndpointInput {
   asset_category?:
     | "HOST"
@@ -4840,12 +4852,22 @@ export interface EndpointOutput {
   /** Whether the asset is internet-facing */
   asset_internet_facing?: boolean;
   /**
+   * IP addresses of the asset
+   * @uniqueItems true
+   */
+  asset_ips?: string[];
+  /**
    * Last time a source observed the asset
    * @format date-time
    */
   asset_last_seen?: string;
   /** Linked person (user id) for identity assets */
   asset_linked_person?: string;
+  /**
+   * MAC addresses of the asset
+   * @uniqueItems true
+   */
+  asset_mac_addresses?: string[];
   /**
    * Marking definition ids carried by the asset
    * @uniqueItems true
@@ -4856,6 +4878,8 @@ export interface EndpointOutput {
    * @minLength 1
    */
   asset_name: string;
+  /** Last IP the asset was seen with */
+  asset_seen_ip?: string;
   /** Activity status: STALE when unseen past the tenant threshold, else derived from agents (ACTIVE / INACTIVE / AGENTLESS) */
   asset_status?: "ACTIVE" | "INACTIVE" | "AGENTLESS" | "STALE";
   /** Asset subcategory */
@@ -6138,6 +6162,8 @@ export interface ExecutionTraceOutput {
     | "PARTIAL"
     | "MAYBE_PREVENTED"
     | "MAYBE_PARTIAL_PREVENTED";
+  /** The structured output the injector or agent reported with this trace (the parsed JSON report, e.g. a tls-pqc measurement), absent when none was reported */
+  execution_structured_output?: object;
   /** @format date-time */
   execution_time: string;
 }
@@ -6436,6 +6462,82 @@ export interface ExportOptionsInput {
   with_variable_values?: boolean;
 }
 
+export interface ExternalFindingCloseInput {
+  /**
+   * @maxItems 1000
+   * @minItems 0
+   */
+  external_ids: string[];
+  /**
+   * The source that reported them
+   * @minLength 1
+   */
+  source: string;
+}
+
+export interface ExternalFindingIngestInput {
+  /**
+   * @maxItems 1000
+   * @minItems 0
+   */
+  findings: ExternalFindingInput[];
+  /**
+   * The platform that pushes the batch, e.g. xtm_one: its loop guard key
+   * @minLength 0
+   * @maxLength 64
+   */
+  origin?: string;
+  /**
+   * The source, shown on the finding, e.g. "Tenable via XTM One"
+   * @minLength 0
+   * @maxLength 255
+   */
+  source: string;
+}
+
+export interface ExternalFindingInput {
+  /** OpenAEV asset id, when the source already knows it */
+  asset_id?: string;
+  /** Asset name, used when the asset is created */
+  asset_name?: string;
+  /** Cloud or scanner id of the asset, matched as its external reference */
+  cloud_id?: string;
+  /**
+   * The CVE identifier, e.g. CVE-2024-3094
+   * @minLength 1
+   */
+  cve: string;
+  /**
+   * The source's own key of this finding, the ingest is idempotent on it
+   * @minLength 1
+   */
+  external_id: string;
+  /** Hostname or FQDN of the asset */
+  hostname?: string;
+  /** IP addresses of the asset */
+  ips?: string[];
+  /** MAC addresses of the asset */
+  mac_addresses?: string[];
+  /** Display name; the CVE when absent */
+  name?: string;
+  /**
+   * When the source observed it; the ingest time when absent or later
+   * @format date-time
+   */
+  observed_at?: string;
+}
+
+export interface ExternalFindingResult {
+  asset_id?: string;
+  external_id?: string;
+  /** The finding it is recorded on, one per asset and CVE */
+  finding_id?: string;
+  finding_occurrence_id?: string;
+  finding_status?: "OPEN" | "NOT_REPRODUCED" | "RESOLVED";
+  /** created, unchanged, reopened, rejected, closed or not_found */
+  outcome?: string;
+}
+
 export interface FactOutput {
   fact_key?: string;
   fact_value?: string;
@@ -6544,6 +6646,20 @@ export interface FilterGroup {
   mode: "and" | "or";
 }
 
+export interface FindingDeleteInput {
+  /**
+   * Ids of the findings to delete
+   * @maxItems 1000
+   * @minItems 0
+   */
+  finding_ids: string[];
+}
+
+export interface FindingFacetCountsOutput {
+  /** Number of findings per type label, the type filter left out */
+  types: Record<string, number>;
+}
+
 export interface FindingOccurrenceContext {
   /** @minLength 1 */
   context_id: string;
@@ -6551,15 +6667,33 @@ export interface FindingOccurrenceContext {
 }
 
 export interface FindingOccurrenceOutput {
+  /**
+   * When the source withdrew it; null while it stands
+   * @format date-time
+   */
+  finding_occurrence_closed_at?: string;
   /** @format date-time */
   finding_occurrence_date: string;
+  /** The source's own key of the occurrence, for a consumer's merge */
+  finding_occurrence_external_id?: string;
   finding_occurrence_field?: string;
   /** @minLength 1 */
   finding_occurrence_id: string;
   /** Null once the inject is deleted or its simulation reset */
   finding_occurrence_inject?: InjectSimple;
+  /** ACTIVE when an inject observed it, PASSIVE when a source reported it */
+  finding_occurrence_observation?: "ACTIVE" | "PASSIVE";
+  /**
+   * When the source observed it; null for an inject's detection
+   * @format date-time
+   */
+  finding_occurrence_observed_at?: string;
+  /** The platform that pushed it (xtm_one), null for an inject's detection */
+  finding_occurrence_origin?: string;
   finding_occurrence_scenario?: FindingOccurrenceContext;
   finding_occurrence_simulation?: FindingOccurrenceContext;
+  /** The external source that reported it, e.g. Tenable via XTM One */
+  finding_occurrence_source?: string;
 }
 
 export interface FindingOutput {
@@ -6569,7 +6703,10 @@ export interface FindingOutput {
    * @uniqueItems true
    */
   finding_asset_groups?: AssetGroupSimple[];
-  /** Asset ids linked to the finding */
+  /**
+   * Deprecated: the asset of the location, use finding_location
+   * @deprecated
+   */
   finding_assets?: string[];
   /**
    * When the finding row was created. A storage time, not a detection: read finding_first_seen for that.
@@ -6607,11 +6744,15 @@ export interface FindingOutput {
   finding_location?: TargetSimple;
   /** Finding name */
   finding_name?: string;
+  /** ACTIVE once a simulation observed it; PASSIVE while only external sources reported it */
+  finding_observation?: "ACTIVE" | "PASSIVE";
   /**
    * Number of occurrences, one per inject that detected the finding
    * @format int64
    */
   finding_occurrences_count?: number;
+  /** The platform that created it through the external ingest (xtm_one) */
+  finding_origin?: string;
   /** Re-test inject queued and not finished yet */
   finding_retest_inject_id?: string;
   /**
@@ -6633,7 +6774,10 @@ export interface FindingOutput {
    * @uniqueItems true
    */
   finding_tags?: string[];
-  /** Team ids linked to the finding */
+  /**
+   * Deprecated: teams of the user of the location
+   * @deprecated
+   */
   finding_teams?: string[];
   /**
    * Represents the data type being extracted.
@@ -6660,6 +6804,7 @@ export interface FindingOutput {
     | "delegation"
     | "sid"
     | "vulnerability"
+    | "weakness"
     | "account_with_password_not_required"
     | "asreproastable_account"
     | "kerberoastable_account"
@@ -6669,7 +6814,10 @@ export interface FindingOutput {
    * @format date-time
    */
   finding_updated_at: string;
-  /** User ids linked to the finding */
+  /**
+   * Deprecated: the user of the location, use finding_location
+   * @deprecated
+   */
   finding_users?: string[];
   /**
    * Finding value. Masked when the finding type holds secret material: the API never discloses the cleartext value of a sensitive finding.
@@ -6767,6 +6915,10 @@ export interface FindingSimple {
   finding_inject?: InjectSimple;
   /** @format date-time */
   finding_last_seen: string;
+  /** ACTIVE once a simulation observed it; PASSIVE while only external sources reported it: shown with its source, never read as proven */
+  finding_observation?: "ACTIVE" | "PASSIVE";
+  /** The platform that created it through the external ingest (xtm_one) */
+  finding_origin?: string;
   /**
    * Deprecated: scenario of the latest occurrence's simulation.
    * @deprecated
@@ -6778,7 +6930,7 @@ export interface FindingSimple {
    */
   finding_simulation?: ExerciseSimple;
   /**
-   * Deprecated: teams linked to the finding.
+   * Deprecated: teams of the player the finding is located on.
    * @deprecated
    * @uniqueItems true
    */
@@ -6808,6 +6960,7 @@ export interface FindingSimple {
     | "delegation"
     | "sid"
     | "vulnerability"
+    | "weakness"
     | "account_with_password_not_required"
     | "asreproastable_account"
     | "kerberoastable_account"
@@ -6819,7 +6972,7 @@ export interface FindingSimple {
    */
   finding_updated_at?: string;
   /**
-   * Deprecated: players linked to the finding.
+   * Deprecated: the player the finding is located on.
    * @deprecated
    * @uniqueItems true
    */
@@ -6881,6 +7034,7 @@ export interface FindingSummaryOutput {
     | "delegation"
     | "sid"
     | "vulnerability"
+    | "weakness"
     | "account_with_password_not_required"
     | "asreproastable_account"
     | "kerberoastable_account"
@@ -7309,6 +7463,13 @@ export interface Inject {
   inject_description?: string;
   inject_documents?: string[];
   inject_enabled?: boolean;
+  /**
+   * Execution threshold of this inject in minutes (1 to 1440). Null uses the injector contract's default, then the platform setting
+   * @format int32
+   * @min 1
+   * @max 1440
+   */
+  inject_execution_threshold_minutes?: number;
   inject_exercise?: string;
   inject_expectations?: string[];
   inject_expectations_drift_dismissed?: boolean;
@@ -7717,6 +7878,24 @@ export interface InjectExportTarget {
   inject_id?: string;
 }
 
+export interface InjectHostnameMatchInput {
+  /**
+   * Host names to match, compared to the asset hostname case-insensitively
+   * @maxItems 1000
+   * @minItems 0
+   */
+  hostnames: string[];
+}
+
+export interface InjectHostnameMatchOutput {
+  /** Id of an asset whose hostname is exactly that name */
+  asset_id?: string;
+  /** Name of that asset */
+  asset_name?: string;
+  /** The host name asked, in lower case */
+  hostname?: string;
+}
+
 export interface InjectImporter {
   /** @format date-time */
   inject_importer_created_at?: string;
@@ -7767,6 +7946,12 @@ export interface InjectInput {
   inject_description?: string;
   inject_documents?: InjectDocumentInput[];
   inject_enabled?: boolean;
+  /**
+   * @format int32
+   * @min 1
+   * @max 1440
+   */
+  inject_execution_threshold_minutes?: number;
   inject_injector?: string;
   inject_injector_contract?: string;
   inject_secret_references?: string[];
@@ -8121,6 +8306,13 @@ export interface InjectorContract {
   injector_contract_created_at: string;
   injector_contract_custom?: boolean;
   injector_contract_domains?: string[];
+  /**
+   * Default execution threshold in minutes (1 to 1440) of the injects of this contract. Null uses the platform setting
+   * @format int32
+   * @min 1
+   * @max 1440
+   */
+  injector_contract_execution_threshold_minutes?: number;
   injector_contract_external_id?: string | null;
   /** @minLength 1 */
   injector_contract_id: string;
@@ -8169,6 +8361,7 @@ export interface InjectorContract {
     | "delegation"
     | "sid"
     | "vulnerability"
+    | "weakness"
     | "account_with_password_not_required"
     | "asreproastable_account"
     | "kerberoastable_account"
@@ -8188,6 +8381,12 @@ export interface InjectorContractAddInput {
   contract_content: string;
   /** @uniqueItems true */
   contract_domains: InjectorContractDomainDTO[];
+  /**
+   * @format int32
+   * @min 1
+   * @max 1440
+   */
+  contract_execution_threshold_minutes?: number;
   /** @minLength 1 */
   contract_id: string;
   contract_labels?: Record<string, string>;
@@ -8322,6 +8521,12 @@ export interface InjectorContractInput {
   contract_content: string;
   /** @uniqueItems true */
   contract_domains?: InjectorContractDomainDTO[];
+  /**
+   * @format int32
+   * @min 1
+   * @max 1440
+   */
+  contract_execution_threshold_minutes?: number;
   /** @minLength 1 */
   contract_id: string;
   contract_labels?: Record<string, string>;
@@ -8401,6 +8606,12 @@ export interface InjectorContractUpdateInput {
   contract_content: string;
   /** @uniqueItems true */
   contract_domains?: InjectorContractDomainDTO[];
+  /**
+   * @format int32
+   * @min 1
+   * @max 1440
+   */
+  contract_execution_threshold_minutes?: number;
   contract_labels?: Record<string, string>;
   contract_manual?: boolean;
   contract_platforms?: string[];
@@ -8430,6 +8641,8 @@ export interface InjectorCreateInput {
   /** @minLength 1 */
   injector_name: string;
   injector_payloads?: boolean;
+  /** @format date-time */
+  injector_started_at?: string;
   /** @minLength 1 */
   injector_type: string;
 }
@@ -8517,10 +8730,12 @@ export interface JsonApiDocumentResourceObject {
 export type JsonNode = any;
 
 export interface JwkOutput {
+  alg?: string;
   crv?: string;
   key_ops?: string[];
   kid?: string;
   kty?: string;
+  use?: string;
   x?: string;
 }
 
@@ -8998,6 +9213,7 @@ export interface MapperConditionOutput {
     | "value"
     | "vulnerability_name"
     | "vulnerability_status"
+    | "weakness_name"
   )[];
   condition_mapping_type?: "DEFAULT" | "LOCAL" | "GLOBAL";
   condition_value?: string;
@@ -10810,7 +11026,8 @@ export interface PayloadArgument {
     | "username"
     | "value"
     | "vulnerability_name"
-    | "vulnerability_status";
+    | "vulnerability_status"
+    | "weakness_name";
 }
 
 export interface PayloadCommandBlock {
@@ -11491,10 +11708,8 @@ export interface PlatformSettings {
     | "MARKING"
     | "RATE_LIMITING"
     | "BULK_SNAPSHOT_EXPORT"
-    | "XTM_HUB_NEWS_FEED"
     | "LOGGING_EXPECTATION"
     | "CATALOG"
-    | "EXPLORATION_GRAPH"
     | "XTM_COUNTERPARTS"
   )[];
   /** True if the Tanium Executor is enabled */
@@ -11565,6 +11780,8 @@ export interface PlatformSettings {
   platform_commit?: string;
   /** Definition of the dark theme */
   platform_dark_theme?: ThemeInput;
+  /** True when the platform records the findings an external source reports (POST /api/tenants/{tenantId}/findings/external); absent on an older version */
+  platform_external_findings_ingest?: boolean;
   /** id of the platform */
   platform_id?: string;
   /**
@@ -11790,7 +12007,8 @@ export interface PrimitiveTypeDescriptorOutput {
     | "username"
     | "value"
     | "vulnerability_name"
-    | "vulnerability_status";
+    | "vulnerability_status"
+    | "weakness_name";
   /** What the user can do with values of this type. */
   primitive_type_capabilities?: PrimitiveTypeCapabilitiesOutput;
   /** How a value of this type is validated. */
@@ -11906,10 +12124,8 @@ export interface PublicPlatformSettings {
     | "MARKING"
     | "RATE_LIMITING"
     | "BULK_SNAPSHOT_EXPORT"
-    | "XTM_HUB_NEWS_FEED"
     | "LOGGING_EXPECTATION"
     | "CATALOG"
-    | "EXPLORATION_GRAPH"
     | "XTM_COUNTERPARTS"
   )[];
   /** Map of the messages to display on the screen by their level (the level available are DEBUG, INFO, WARN, ERROR, FATAL) */
@@ -12979,7 +13195,8 @@ export interface ScopeVariable {
     | "username"
     | "value"
     | "vulnerability_name"
-    | "vulnerability_status";
+    | "vulnerability_status"
+    | "weakness_name";
   /** @format date-time */
   scope_variable_updated_at?: string;
   scope_variable_value?: string;
@@ -13034,7 +13251,8 @@ export interface ScopeVariableInput {
     | "username"
     | "value"
     | "vulnerability_name"
-    | "vulnerability_status";
+    | "vulnerability_status"
+    | "weakness_name";
   /**
    * Value of the variable.
    * @minLength 1
@@ -13087,7 +13305,8 @@ export interface ScopeVariableOutput {
     | "username"
     | "value"
     | "vulnerability_name"
-    | "vulnerability_status";
+    | "vulnerability_status"
+    | "weakness_name";
   /** Value of the variable. */
   scope_variable_value?: string;
 }
@@ -13444,13 +13663,13 @@ export interface SessionOutput {
    * @format date-time
    */
   session_expires_at?: string;
-  /** Identifier of the session */
-  session_id?: string;
   /**
    * Last time the session was used
    * @format date-time
    */
   session_last_access_at?: string;
+  /** Reference of the session, accepted by the kill routes */
+  session_reference?: string;
   /** Identifier of the user owning the session */
   session_user_id?: string;
   /** Display name of the user owning the session, or their email */
@@ -13767,6 +13986,7 @@ export interface Step {
     | "value"
     | "vulnerability_name"
     | "vulnerability_status"
+    | "weakness_name"
   )[];
   step_conditions?: Condition[];
   /**
@@ -13847,6 +14067,7 @@ export interface StepOutput {
     | "value"
     | "vulnerability_name"
     | "vulnerability_status"
+    | "weakness_name"
   )[];
   /** @format date-time */
   step_created_at?: string;
@@ -14601,6 +14822,7 @@ export interface ThreatArsenalActionFullOutput {
     | "delegation"
     | "sid"
     | "vulnerability"
+    | "weakness"
     | "account_with_password_not_required"
     | "asreproastable_account"
     | "kerberoastable_account"

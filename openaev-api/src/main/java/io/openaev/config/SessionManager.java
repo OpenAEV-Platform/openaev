@@ -4,10 +4,11 @@ import static io.openaev.database.model.User.ROLE_ADMIN;
 import static io.openaev.database.model.User.ROLE_USER;
 import static org.springframework.security.web.context.HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY;
 
-import io.openaev.annotation.AllowRawJdbc;
 import io.openaev.database.model.SettingKeys;
 import io.openaev.database.model.User;
+import io.openaev.database.repository.SpringSessionRepository.ExpiredSession;
 import io.openaev.service.LogService;
+import io.openaev.service.SessionService;
 import io.openaev.service.UserService;
 import io.openaev.service.settings.SettingService;
 import io.openaev.utils.HttpReqRespUtils;
@@ -18,17 +19,14 @@ import java.io.ObjectInputStream;
 import java.io.Serializable;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.core.ConfigurableObjectInputStream;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -54,10 +52,6 @@ import org.springframework.web.context.request.ServletRequestAttributes;
  */
 @Component
 @Slf4j
-@AllowRawJdbc(
-    reason =
-        "reads/deletes spring_session and spring_session_attributes only: Spring Session"
-            + " infrastructure tables with no tenant_id column, never tenant business data")
 public class SessionManager {
 
   /**
@@ -79,17 +73,18 @@ public class SessionManager {
   private final FindByIndexNameSessionRepository<? extends Session> sessionRepository;
   private final LogService logService;
   private final SettingService settingService;
-  private final JdbcTemplate jdbcTemplate;
+  // A provider: SessionService depends on this bean.
+  private final ObjectProvider<SessionService> sessionService;
 
   public SessionManager(
       FindByIndexNameSessionRepository<? extends Session> sessionRepository,
       @Lazy LogService logService,
       @Lazy SettingService settingService,
-      JdbcTemplate jdbcTemplate) {
+      ObjectProvider<SessionService> sessionService) {
     this.sessionRepository = sessionRepository;
     this.logService = logService;
     this.settingService = settingService;
-    this.jdbcTemplate = jdbcTemplate;
+    this.sessionService = sessionService;
   }
 
   /**
@@ -205,7 +200,10 @@ public class SessionManager {
         .forEach(session -> killSessionWithAudit(session, userId, EXPIRY_REASON_INVALIDATED));
   }
 
-  /** Kills a single session by id. Returns true when the session existed. */
+  /**
+   * Kills a single session by id. Returns true when the session existed. The caller has scoped the
+   * session.
+   */
   public boolean invalidateSession(String sessionId) {
     Session session = repository().findById(sessionId);
     if (session == null) {
@@ -258,61 +256,6 @@ public class SessionManager {
     return toEvict;
   }
 
-  // -- SESSION LISTING (admin) --
-
-  /** Lightweight view of a persisted session. */
-  public record SessionInfo(
-      String sessionId,
-      String userId,
-      Instant createdAt,
-      Instant lastAccessAt,
-      Instant expiresAt) {}
-
-  /** Lists every authenticated session currently persisted, most recent first. */
-  public List<SessionInfo> findAllSessions() {
-    return jdbcTemplate.query(
-        "SELECT session_id, principal_name, creation_time, last_access_time, expiry_time"
-            + " FROM spring_session WHERE principal_name IS NOT NULL ORDER BY creation_time DESC",
-        (rs, rowNum) ->
-            new SessionInfo(
-                rs.getString("session_id"),
-                rs.getString("principal_name"),
-                Instant.ofEpochMilli(rs.getLong("creation_time")),
-                Instant.ofEpochMilli(rs.getLong("last_access_time")),
-                Instant.ofEpochMilli(rs.getLong("expiry_time"))));
-  }
-
-  /**
-   * Lists every persisted session whose principal belongs to the given set of user ids, most recent
-   * first. Used to scope the session registry to a single tenant's members (sessions themselves are
-   * platform-global - keyed only by user id - so tenant scoping is an intersection with the
-   * tenant's user ids).
-   */
-  public List<SessionInfo> findSessionsForUsers(Collection<String> userIds) {
-    if (userIds == null || userIds.isEmpty()) {
-      return List.of();
-    }
-    Set<String> allowed = new HashSet<>(userIds);
-    return findAllSessions().stream()
-        .filter(session -> allowed.contains(session.userId()))
-        .toList();
-  }
-
-  /** Lists the persisted sessions of a single user, most recent first. */
-  public List<SessionInfo> findUserSessions(String userId) {
-    return getUserSessions(userId).values().stream()
-        .map(
-            session ->
-                new SessionInfo(
-                    session.getId(),
-                    userId,
-                    session.getCreationTime(),
-                    session.getLastAccessedTime(),
-                    session.getLastAccessedTime().plus(session.getMaxInactiveInterval())))
-        .sorted(Comparator.comparing(SessionInfo::createdAt).reversed())
-        .toList();
-  }
-
   // -- EXPIRED SESSIONS CLEANUP --
 
   /**
@@ -324,45 +267,19 @@ public class SessionManager {
   @Transactional
   public void cleanUpExpiredSessions() {
     long now = Instant.now().toEpochMilli();
-    try {
-      List<ExpiredSessionRow> expired =
-          jdbcTemplate.query(
-              "SELECT s.session_id, s.creation_time, s.last_access_time, s.principal_name,"
-                  + " a.attribute_bytes"
-                  + " FROM spring_session s"
-                  + " LEFT JOIN spring_session_attributes a"
-                  + " ON a.session_primary_id = s.primary_id AND a.attribute_name = ?"
-                  + " WHERE s.expiry_time < ?",
-              (rs, rowNum) ->
-                  new ExpiredSessionRow(
-                      rs.getString("session_id"),
-                      rs.getString("principal_name"),
-                      rs.getLong("creation_time"),
-                      rs.getLong("last_access_time"),
-                      rs.getBytes("attribute_bytes")),
-              AUTH_SESSION_CONTEXT,
-              now);
-      expired.forEach(
-          row ->
-              emitSessionExpiredEvent(
-                  row.principalName(),
-                  row.sessionId(),
-                  Instant.ofEpochMilli(row.creationTime()),
-                  Instant.ofEpochMilli(row.lastAccessTime()),
-                  EXPIRY_REASON_TIMEOUT,
-                  deserializeAuthContext(row.authContextBytes())));
-      jdbcTemplate.update("DELETE FROM spring_session WHERE expiry_time < ?", now);
-    } catch (Exception e) {
-      log.error("Failed to clean up expired sessions: {}", e.getMessage(), e);
-    }
+    SessionService sessions = sessionService.getObject();
+    List<ExpiredSession> expired = sessions.findExpiredSessions(AUTH_SESSION_CONTEXT, now);
+    expired.forEach(
+        row ->
+            emitSessionExpiredEvent(
+                row.getPrincipalName(),
+                row.getSessionId(),
+                Instant.ofEpochMilli(row.getCreationTime()),
+                Instant.ofEpochMilli(row.getLastAccessTime()),
+                EXPIRY_REASON_TIMEOUT,
+                deserializeAuthContext(row.getAuthContextBytes())));
+    sessions.deleteExpiredSessions(now);
   }
-
-  record ExpiredSessionRow(
-      String sessionId,
-      String principalName,
-      long creationTime,
-      long lastAccessTime,
-      byte[] authContextBytes) {}
 
   // -- AUDIT --
 

@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../../../../utils/utils', () => ({
-  isFeatureEnabled: () => true,
+  useIsFeatureEnabled: () => true,
   download: vi.fn(),
 }));
 vi.mock('../../../../utils/permissions/permissionsContext', () => ({ useAbility: () => ({ can: () => true }) }));

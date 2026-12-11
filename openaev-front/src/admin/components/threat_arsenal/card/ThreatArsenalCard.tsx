@@ -1,4 +1,4 @@
-import { Button, Chip, Tooltip, TooltipContent, TooltipTrigger } from '@filigran/design-system';
+import { Button, Chip } from '@filigran/design-system';
 import { Box } from '@mui/material';
 import { type FunctionComponent, useMemo } from 'react';
 
@@ -11,7 +11,7 @@ import { useHelper } from '../../../../store';
 import { type AttackPattern, type Domain, type ThreatArsenalAction } from '../../../../utils/api-types';
 import { useAbility } from '../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../utils/permissions/types';
-import { isFeatureEnabled } from '../../../../utils/utils';
+import { useIsFeatureEnabled } from '../../../../utils/utils';
 import InjectIcon from '../../common/injects/InjectIcon';
 import { type OpenedTab } from '../hook/useOpenedAction';
 import ThreatArsenalActionPopover from '../ThreatArsenalActionPopover';
@@ -51,9 +51,9 @@ const ThreatArsenalCard: FunctionComponent<Props> = ({
     .filter((id): id is string => !!id)
     .sort();
   const name = tPick(action.action_labels);
-  const catalog = isFeatureEnabled('CATALOG');
-  const revoked = isShownRevoked(action);
-  const status = getActionStatus(action);
+  const catalog = useIsFeatureEnabled('CATALOG');
+  const revoked = isShownRevoked(action, catalog);
+  const status = getActionStatus(action, catalog);
   const statusLabel = getStatusLabel(status);
   const platforms = action.action_platforms ?? [];
   const banner = useThreatArsenalCardBanner(action, olderUsages, onShowVersions);
@@ -77,16 +77,7 @@ const ThreatArsenalCard: FunctionComponent<Props> = ({
       subtitle={action.action_author_name ? `${t('by')} ${action.action_author_name}` : undefined}
       onClick={onSelect}
       banner={banner}
-      chips={techniques.length > 0 && (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <span className="inline-flex">
-              <Chip label={techniques.length > 1 ? `${techniques[0]} +${techniques.length - 1}` : techniques[0]} />
-            </span>
-          </TooltipTrigger>
-          <TooltipContent>{techniques.join(', ')}</TooltipContent>
-        </Tooltip>
-      )}
+      tags={techniques}
       info={[
         ...(catalog
           ? [{

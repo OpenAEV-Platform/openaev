@@ -1179,6 +1179,7 @@ public class InjectorContractService implements DependenciesManager {
     injectorContract.setContent(in.getContent());
     injectorContract.setAtomicTesting(in.isAtomicTesting());
     injectorContract.setPlatforms(in.getPlatforms());
+    injectorContract.setExecutionThresholdMinutes(in.getExecutionThresholdMinutes());
     if (!in.getAttackPatternsExternalIds().isEmpty()) {
       List<AttackPattern> attackPatterns =
           fromIterable(

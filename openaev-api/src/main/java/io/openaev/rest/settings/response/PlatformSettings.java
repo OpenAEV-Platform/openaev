@@ -81,6 +81,13 @@ public class PlatformSettings extends PublicPlatformSettings {
   @Schema(description = "Current version of analytics engine")
   private String analyticsEngineVersion;
 
+  @JsonProperty("platform_external_findings_ingest")
+  @Schema(
+      description =
+          "True when the platform records the findings an external source reports"
+              + " (POST /api/tenants/{tenantId}/findings/external); absent on an older version")
+  private Boolean externalFindingsIngest;
+
   @JsonProperty("platform_xtm_one_configured")
   @Schema(description = "True if XTM One is configured (url and token set)")
   private Boolean xtmOneConfigured;
@@ -105,8 +112,7 @@ public class PlatformSettings extends PublicPlatformSettings {
       externalDocs =
           @ExternalDocumentation(
               description = "How to configure AI service",
-              url =
-                  "https://docs.openaev.io/latest/deployment/configuration/?h=ai+type#ai-service"))
+              url = "https://filigran.io/docs/reference/openaev/configuration/#ai"))
   private String aiType;
 
   @JsonProperty("platform_ai_model")

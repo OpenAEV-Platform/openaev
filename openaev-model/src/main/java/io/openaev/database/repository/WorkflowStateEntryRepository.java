@@ -19,7 +19,8 @@ import org.springframework.transaction.annotation.Transactional;
  * can match the per-type partial indexes ({@code uq_wse_input}, {@code uq_wse_hash}, {@code
  * uq_wse_correlated}) on generic plans too.
  *
- * <p>Writes are native {@code INSERT ... ON CONFLICT DO NOTHING}: JPA cannot express an atomic
+ * <p>Writes are native {@code INSERT ... ON CONFLICT}, ignoring a duplicate entry (execution
+ * hashes) or lowering its marking (input values and tuple fields): JPA cannot express an atomic
  * insert-or-ignore, and no session side effect is lost — {@link WorkflowStateEntry} is not indexed,
  * audited nor streamed (no entity listener), and inserted rows are never read back from the
  * session.
@@ -36,7 +37,7 @@ public interface WorkflowStateEntryRepository extends JpaRepository<WorkflowStat
 
   /** INPUT values of a state, restricted to the given keys. */
   @Query(
-      "SELECT e.entryKey AS entryKey, e.entryValue AS entryValue"
+      "SELECT e.entryKey AS entryKey, e.entryValue AS entryValue, e.markingIds AS markingIds"
           + " FROM WorkflowStateEntry e"
           + " WHERE e.workflowState.id = :stateId"
           + " AND e.entryType = io.openaev.database.model.WorkflowStateEntry.EntryType.INPUT"
@@ -71,7 +72,8 @@ public interface WorkflowStateEntryRepository extends JpaRepository<WorkflowStat
       value =
           "SELECT entry_key AS \"entryKey\", entry_value AS \"entryValue\","
               + " correlation_hash AS \"correlationHash\","
-              + " correlation_type AS \"correlationType\""
+              + " correlation_type AS \"correlationType\","
+              + " array_to_string(chaining_marking_ids, ',') AS \"markingIds\""
               + " FROM workflow_state_entries"
               + " WHERE workflow_state_id = :stateId AND entry_type = 'CORRELATED'"
               + " AND correlation_hash = ANY(CAST(:hashes AS text[]))",
@@ -87,6 +89,26 @@ public interface WorkflowStateEntryRepository extends JpaRepository<WorkflowStat
   List<String> findExecutionHashes(@Param("stateId") String stateId);
 
   // -- Writes ------------------------------------------------------------------------------------
+
+  /**
+   * The rows a lowering rewrites: those holding a marking that {@code :markingIds} is strictly less
+   * restrictive than. Every reader who sees the stored marking sees the new one, and not the other
+   * way round ({@code marking_set_covers}: a reader holds every id of a row, and a held marking
+   * covers the lower ones of its type, so {@code {green}} is less restrictive than {@code {red}},
+   * and empty than both). A wider, equal or incomparable marking keeps the stored one, so a marking
+   * only ever decreases. A stored NULL is already the least restrictive. The rows are locked in id
+   * order, so concurrent lowerings cannot deadlock, and only the rows rewritten are locked.
+   */
+  String LOWERED_ROWS =
+      " AND e.chaining_marking_ids IS NOT NULL"
+          + " AND marking_set_covers(e.chaining_marking_ids, CAST(:markingIds AS text[]))"
+          + " AND NOT marking_set_covers(CAST(:markingIds AS text[]), e.chaining_marking_ids)"
+          + " ORDER BY e.id FOR UPDATE OF e)";
+
+  String SET_LOWERED_MARKING =
+      "UPDATE workflow_state_entries"
+          + " SET chaining_marking_ids = NULLIF(CAST(:markingIds AS text[]), CAST('{}' AS text[]))"
+          + " WHERE id IN (SELECT e.id FROM workflow_state_entries e";
 
   /** Inserts INPUT rows ({@code keys[i]} = {@code values[i]}), ignoring the ones already stored. */
   // Native: atomic insert-or-ignore (ON CONFLICT) over unnest() arrays, not expressible in JPA;
@@ -105,6 +127,54 @@ public interface WorkflowStateEntryRepository extends JpaRepository<WorkflowStat
       @Param("stateId") String stateId,
       @Param("keys") String[] keys,
       @Param("values") String[] values);
+
+  /**
+   * Inserts INPUT rows ({@code keys[i]} = {@code values[i]}) under the marking {@code markingIds}
+   * (empty = unmarked), ignoring the ones already stored: {@link #lowerMarkingOfInputs} gives them
+   * the marking when it is less restrictive, without locking the others.
+   */
+  // Native: atomic insert-or-ignore (ON CONFLICT) over unnest() arrays, not expressible in JPA;
+  // rows are not indexed, audited nor streamed.
+  @Transactional
+  @Modifying
+  @Query(
+      value =
+          "INSERT INTO workflow_state_entries"
+              + " (workflow_state_id, entry_type, entry_key, entry_value, chaining_marking_ids)"
+              + " SELECT :stateId, 'INPUT', t.k, t.v,"
+              + " NULLIF(CAST(:markingIds AS text[]), CAST('{}' AS text[]))"
+              + " FROM unnest(CAST(:keys AS text[]), CAST(:values AS text[])) AS t(k, v)"
+              + " ORDER BY t.k, t.v"
+              + " ON CONFLICT DO NOTHING",
+      nativeQuery = true)
+  int insertMarkedInputs(
+      @Param("stateId") String stateId,
+      @Param("keys") String[] keys,
+      @Param("values") String[] values,
+      @Param("markingIds") String[] markingIds);
+
+  /**
+   * Gives the INPUT rows already stored ({@code keys[i]} = {@code values[i]}) the marking {@code
+   * markingIds} (empty = unmarked) when it is less restrictive, see {@link #LOWERED_ROWS}. A value
+   * not stored is not inserted.
+   */
+  // Native: a set-based update over unnest() arrays, with its rows locked in a fixed order, not
+  // expressible in JPA; rows are not indexed, audited nor streamed.
+  @Transactional
+  @Modifying
+  @Query(
+      value =
+          SET_LOWERED_MARKING
+              + " JOIN unnest(CAST(:keys AS text[]), CAST(:values AS text[])) AS t(k, v)"
+              + " ON e.entry_key = t.k AND md5(e.entry_value) = md5(t.v) AND e.entry_value = t.v"
+              + " WHERE e.workflow_state_id = :stateId AND e.entry_type = 'INPUT'"
+              + LOWERED_ROWS,
+      nativeQuery = true)
+  int lowerMarkingOfInputs(
+      @Param("stateId") String stateId,
+      @Param("keys") String[] keys,
+      @Param("values") String[] values,
+      @Param("markingIds") String[] markingIds);
 
   /**
    * Inserts CORRELATED rows, one per tuple field (all fields of a tuple share its hash and type),
@@ -131,6 +201,60 @@ public interface WorkflowStateEntryRepository extends JpaRepository<WorkflowStat
       @Param("values") String[] values,
       @Param("hashes") String[] hashes,
       @Param("types") String[] types);
+
+  /**
+   * Inserts CORRELATED rows, one per tuple field (all fields of a tuple share its hash and type),
+   * under the marking {@code markingIds} (empty = unmarked), ignoring the ones already stored like
+   * {@link #insertMarkedInputs}.
+   */
+  // Native: atomic insert-or-ignore (ON CONFLICT) over unnest() arrays, not expressible in JPA;
+  // rows are not indexed, audited nor streamed.
+  @Transactional
+  @Modifying
+  @Query(
+      value =
+          "INSERT INTO workflow_state_entries"
+              + " (workflow_state_id, entry_type, entry_key, entry_value,"
+              + " correlation_hash, correlation_type, chaining_marking_ids)"
+              + " SELECT :stateId, 'CORRELATED', t.k, t.v, t.h, t.ty,"
+              + " NULLIF(CAST(:markingIds AS text[]), CAST('{}' AS text[]))"
+              + " FROM unnest(CAST(:keys AS text[]), CAST(:values AS text[]),"
+              + " CAST(:hashes AS text[]), CAST(:types AS text[])) AS t(k, v, h, ty)"
+              + " ORDER BY t.h, t.k, t.v"
+              + " ON CONFLICT DO NOTHING",
+      nativeQuery = true)
+  int insertMarkedCorrelated(
+      @Param("stateId") String stateId,
+      @Param("keys") String[] keys,
+      @Param("values") String[] values,
+      @Param("hashes") String[] hashes,
+      @Param("types") String[] types,
+      @Param("markingIds") String[] markingIds);
+
+  /**
+   * Gives the CORRELATED rows already stored, one per tuple field, the marking {@code markingIds}
+   * (empty = unmarked) when it is less restrictive, like {@link #lowerMarkingOfInputs}.
+   */
+  // Native: a set-based update over unnest() arrays, with its rows locked in a fixed order, not
+  // expressible in JPA; rows are not indexed, audited nor streamed.
+  @Transactional
+  @Modifying
+  @Query(
+      value =
+          SET_LOWERED_MARKING
+              + " JOIN unnest(CAST(:keys AS text[]), CAST(:values AS text[]),"
+              + " CAST(:hashes AS text[])) AS t(k, v, h)"
+              + " ON e.correlation_hash = t.h AND e.entry_key = t.k"
+              + " AND md5(e.entry_value) = md5(t.v) AND e.entry_value = t.v"
+              + " WHERE e.workflow_state_id = :stateId AND e.entry_type = 'CORRELATED'"
+              + LOWERED_ROWS,
+      nativeQuery = true)
+  int lowerMarkingOfCorrelated(
+      @Param("stateId") String stateId,
+      @Param("keys") String[] keys,
+      @Param("values") String[] values,
+      @Param("hashes") String[] hashes,
+      @Param("markingIds") String[] markingIds);
 
   /**
    * Inserts execution hashes and returns only the ones actually inserted. This is the anti-replay

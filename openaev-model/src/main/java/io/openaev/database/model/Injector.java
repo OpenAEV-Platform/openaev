@@ -100,6 +100,12 @@ public class Injector extends BaseConnectorEntity implements TenantIdBase, Audit
   @JsonIgnore
   private Instant contractsSyncedAt;
 
+  // Start time of the injector process last seen at registration (internal, never exposed): a
+  // later one means the process restarted, losing the injects it was executing.
+  @Column(name = "injector_started_at")
+  @JsonIgnore
+  private Instant startedAt;
+
   @Column(name = "injector_created_at")
   @JsonProperty("injector_created_at")
   @NotNull

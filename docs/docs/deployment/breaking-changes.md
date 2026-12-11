@@ -21,6 +21,7 @@ implemented.
 | [Elasticsearch 9 and engine auto-detection](#elasticsearch-9)  | -             | \[MigrationVersion\]        |
 | [Windows agent token encrypted with DPAPI](#windows-agent-token-dpapi) | -             | \[MigrationVersion\]        |
 | [Tenant of the non-prefixed API routes](#non-prefixed-route-tenant) | -             | \[MigrationVersion\]        |
+| [Finding asset and player filters](#finding-location) | -             | \[MigrationVersion\]        |
 | [Windows agent config file permissions](#windows-agent-config-permissions) | -             | 3.261016.0 |
 
 ## OpenAEV 2.2.0
@@ -162,6 +163,15 @@ expectation polls of the collectors, the endpoint read and update and the agent 
 tenant-prefixed routes, which the web interface uses, are unchanged.
 
 For more details, see [this migration guide](breaking-changes/MigrationVersion-non-prefixed-route-tenant.md)
+
+<a id="finding-location"></a>
+
+#### Finding asset and player filters
+
+Starting with **OpenAEV \[MigrationVersion\]**, a Finding is detected on a single Asset or Player, and the Findings
+search filters `finding_assets` and `finding_users` become `finding_asset` and `finding_user`.
+
+For more details, see [this migration guide](breaking-changes/MigrationVersion-finding-location.md)
 
 ## OpenAEV 3.261016.0
 

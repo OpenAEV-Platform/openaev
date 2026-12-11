@@ -21,6 +21,8 @@ import io.openaev.database.model.payload.InjectorContractDeleteGuard;
 import io.openaev.helper.*;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.persistence.*;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
@@ -127,6 +129,18 @@ public class InjectorContract implements TenantBase, CompositeIdResolvableI, Aut
   public boolean getNeedsExecutorEffective() {
     return Boolean.TRUE.equals(needsExecutor);
   }
+
+  // Default execution threshold, in minutes, of the injects of this contract. An inject's own
+  // inject_execution_threshold_minutes wins; null falls back to the platform setting.
+  @Column(name = "injector_contract_execution_threshold_minutes")
+  @JsonProperty("injector_contract_execution_threshold_minutes")
+  @Min(value = 1L, message = "The value must be between 1 and 1440")
+  @Max(value = 1440L, message = "The value must be between 1 and 1440")
+  @Schema(
+      description =
+          "Default execution threshold in minutes (1 to 1440) of the injects of this contract."
+              + " Null uses the platform setting")
+  private Integer executionThresholdMinutes;
 
   @Type(StringArrayType.class)
   @Enumerated(EnumType.STRING)
@@ -656,6 +670,9 @@ public class InjectorContract implements TenantBase, CompositeIdResolvableI, Aut
   }
 
   // -- INJECTOR CONTRACT CONTENT --
+
+  /** JSON name of the contract content, also used in the contract copy kept in step data. */
+  public static final String INJECTOR_CONTRACT_CONTENT = "injector_contract_content";
 
   public static final String CONTRACT_CONTENT_FIELDS = "fields";
   public static final String CONTRACT_CONTENT_KEY_CONTRACT_ID = "contract_id";

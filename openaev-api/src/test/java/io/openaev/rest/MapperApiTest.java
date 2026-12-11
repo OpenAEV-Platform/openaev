@@ -22,6 +22,8 @@ import io.openaev.rest.scenario.form.InjectsImportTestInput;
 import io.openaev.rest.scenario.response.ImportTestSummary;
 import io.openaev.service.InjectImportService;
 import io.openaev.service.MapperService;
+import io.openaev.service.UserService;
+import io.openaev.service.endpoint_import.EndpointCsvImportService;
 import io.openaev.utils.TxCtxTestArgumentResolver;
 import io.openaev.utils.fixtures.PaginationFixture;
 import io.openaev.utils.mockMapper.MockMapperUtils;
@@ -70,6 +72,8 @@ public class MapperApiTest extends IntegrationTest {
   @Mock private MapperService mapperService;
   @Mock private InjectService injectService;
   @Mock private InjectImportService injectImportService;
+  @Mock private EndpointCsvImportService endpointCsvImportService;
+  @Mock private UserService userService;
 
   private MapperApi mapperApi;
 
@@ -83,7 +87,9 @@ public class MapperApiTest extends IntegrationTest {
             importMapperRepository,
             mapperService,
             injectImportService,
-            new TenantWriteScopeResolver());
+            new TenantWriteScopeResolver(),
+            endpointCsvImportService,
+            userService);
 
     Field sessionContextField = MapperApi.class.getSuperclass().getDeclaredField("mapper");
     sessionContextField.setAccessible(true);

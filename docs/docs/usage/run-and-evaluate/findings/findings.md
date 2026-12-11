@@ -17,6 +17,11 @@ Findings are created automatically during Inject execution. When an Inject produ
 
 Each Finding is deduplicated by its combination of value, type, and field. If the same Finding is detected again in a later execution, the existing record is updated with a new "last seen" timestamp rather than creating a duplicate.
 
+!!! note
+
+    The value of a Finding, as the platform displays it, is limited to 2,048 bytes. OpenAEV skips a longer value and
+    writes a warning in the platform logs. It still records the other Findings of the execution.
+
 ## Finding types
 
 | Type | Description |
@@ -165,9 +170,7 @@ Findings are accessible from multiple locations in the platform:
 | **Scenario detail** | Findings aggregated across all Simulations of the Scenario |
 | **Inject execution results** | Findings produced by a specific Inject |
 | **Endpoint detail** | All Findings linked to a specific Asset |
-{%- if feature_visible("EXPLORATION_GRAPH") %}
 | **Exploration graph** | The Finding with the Assets it was found on and the Injects that produced it, from the **Explore in graph** button of the Finding detail (see [Exploration graph](../exploration-graph.md)) |
-{%- endif %}
 
 ## What's next?
 

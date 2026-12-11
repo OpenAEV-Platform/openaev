@@ -126,6 +126,6 @@ public class FindingSpecification {
   }
 
   public static Specification<Finding> findFindingsForEndpoint(@NotNull final String endpointId) {
-    return (root, query, cb) -> cb.equal(root.get("assets").get("id"), endpointId);
+    return (root, query, cb) -> cb.equal(root.get("location").get("asset").get("id"), endpointId);
   }
 }

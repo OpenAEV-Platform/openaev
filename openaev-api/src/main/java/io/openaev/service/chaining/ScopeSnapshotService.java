@@ -12,9 +12,12 @@ import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.service.AssetGroupService;
 import io.openaev.service.AssetService;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -242,6 +245,30 @@ public class ScopeSnapshotService {
   }
 
   /**
+   * The marking ids of the given assets and of every member of the given groups, read at the system
+   * clearance: under the caller's own, an asset it is not cleared for would add nothing.
+   *
+   * @param tenantId the tenant of the workflow
+   */
+  public Set<String> markingIdsOf(
+      String tenantId, Collection<String> assetIds, Collection<String> assetGroupIds) {
+    if (assetIds.isEmpty() && assetGroupIds.isEmpty()) {
+      return Set.of();
+    }
+    return atSystemClearance(
+        tenantId,
+        () -> {
+          Set<String> ids = new LinkedHashSet<>(assetIds);
+          ids.addAll(assetGroupService.memberAssetIds(assetGroupIds));
+          Set<String> markingIds = new TreeSet<>();
+          assetService.assets(List.copyOf(ids), tenantId).stream()
+              .filter(asset -> asset.getMarkingIds() != null)
+              .forEach(asset -> markingIds.addAll(Arrays.asList(asset.getMarkingIds())));
+          return markingIds;
+        });
+  }
+
+  /**
    * A launch photo whose label is the rule's raw id for an audience (TEAM / PLAYER) rule: frozen
    * before those sources were resolved to names. Both the status derivation and the output mapper
    * ignore such photos so the frontend falls back to live resolution.
@@ -460,6 +487,10 @@ public class ScopeSnapshotService {
         .name(asset.getName())
         .agentsCount(agentsCount)
         .executors(executors)
+        .markingIds(
+            asset.getMarkingIds() == null
+                ? List.of()
+                : Arrays.stream(asset.getMarkingIds()).sorted().toList())
         .build();
   }
 
@@ -489,8 +520,7 @@ public class ScopeSnapshotService {
   private List<WorkflowScopeRule> buildSecurityPlatformRules(
       Workflow workflowRun, String tenantId) {
     return collectorRepository
-        .findAllActiveByTenantIdAndSecurityPlatformIsNotNull(
-            tenantId, ConnectorType.COLLECTOR.getIdKeyName())
+        .findAllActiveByTenantIdAndSecurityPlatformIsNotNull(tenantId)
         .stream()
         .map(Collector::getSecurityPlatform)
         .filter(java.util.Objects::nonNull)

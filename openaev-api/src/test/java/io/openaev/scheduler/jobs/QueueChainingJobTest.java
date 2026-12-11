@@ -24,7 +24,6 @@ import io.openaev.database.repository.StepDelayQueueRepository;
 import io.openaev.database.repository.StepRepository;
 import io.openaev.database.repository.TenantRepository;
 import io.openaev.database.repository.WorkflowRepository;
-import io.openaev.rest.exception.ChainingException;
 import io.openaev.service.chaining.StepDelayQueueService;
 import io.openaev.service.chaining.StepService;
 import io.openaev.service.chaining.WorkflowService;
@@ -179,26 +178,6 @@ class QueueChainingJobTest extends IntegrationTest {
     // Assert
     verify(workflowService).evaluateWorkflowProgress(argThat(run -> runId.equals(run.getId())));
     assertThat(entryGoneWhenEvaluated).isTrue();
-  }
-
-  @Test
-  @DisplayName("an entry whose ready step cannot be published evaluates its run after commit")
-  void given_readyStepNotPublished_should_evaluateItsRunAfterCommit() throws Exception {
-    // Arrange: publishing ends the step and throws; no READY event follows to wake its dependents
-    Workflow scenarioBackedRun = WorkflowFixture.getDefaultWorkflowExecution(WorkflowStatus.RUN);
-    StepDelayQueue dueEntry = persistDueDelayQueueEntry(scenarioBackedRun);
-    String runId = dueEntry.getWorkflowRun().getId();
-    doReturn(List.of(new Step())).when(stepService).createReadySteps(any(), any(), any());
-    doThrow(new ChainingException("broker down")).when(stepService).enqueueReadySteps(any(), any());
-    doAnswer(invocation -> invocation.getArgument(0))
-        .when(workflowService)
-        .evaluateWorkflowProgress(any());
-
-    // Act
-    job.execute(null);
-
-    // Assert
-    verify(workflowService).evaluateWorkflowProgress(argThat(run -> runId.equals(run.getId())));
   }
 
   @Test

@@ -11,12 +11,15 @@ import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.ArticleRepository;
 import io.openaev.database.repository.ChannelRepository;
+import io.openaev.database.specification.ArticleSpecification;
 import io.openaev.injectors.channel.model.ChannelContent;
+import io.openaev.rest.channel.ChannelHelper;
 import io.openaev.rest.channel.model.VirtualArticle;
 import io.openaev.rest.channel.response.ChannelReader;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.exercise.ExerciseResponseHydrator;
 import io.openaev.rest.exercise.service.ExerciseService;
+import io.openaev.rest.inject.service.InjectService;
 import io.openaev.rest.scenario.ScenarioResponseHydrator;
 import io.openaev.service.scenario.ScenarioService;
 import jakarta.validation.constraints.NotBlank;
@@ -27,6 +30,7 @@ import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.hibernate.Hibernate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
@@ -35,6 +39,7 @@ public class ChannelService {
   private final InjectExpectationService injectExpectationService;
   private final ExerciseService exerciseService;
   private final ScenarioService scenarioService;
+  private final InjectService injectService;
   private final ArticleRepository articleRepository;
   private final ChannelRepository channelRepository;
   private final ObjectMapper mapper;
@@ -172,11 +177,56 @@ public class ChannelService {
     return channelReader;
   }
 
-  public List<Channel> channelsForSimulation(@NotBlank final String simulationId) {
+  // -- LIST --
+
+  /**
+   * @throws ElementNotFoundException when the simulation lies outside the request's scope
+   */
+  @Transactional(readOnly = true)
+  public List<Channel> channelsForSimulation(
+      @NotNull final TxCtx ctx, @NotBlank final String simulationId) {
+    this.exerciseService.existsInScope(ctx, simulationId);
     return fromIterable(this.channelRepository.findDistinctByArticlesExerciseId(simulationId));
   }
 
-  public List<Channel> channelsForScenario(@NotBlank final String scenarioId) {
+  /**
+   * @throws ElementNotFoundException when the scenario lies outside the request's scope
+   */
+  @Transactional(readOnly = true)
+  public List<Channel> channelsForScenario(
+      @NotNull final TxCtx ctx, @NotBlank final String scenarioId) {
+    this.scenarioService.existsInScope(ctx, scenarioId);
     return fromIterable(this.channelRepository.findDistinctByArticlesScenarioId(scenarioId));
+  }
+
+  /**
+   * Sets the virtual publication of each article from the channel publish injects of the
+   * simulation.
+   *
+   * @throws ElementNotFoundException when the simulation lies outside the request's scope
+   */
+  @Transactional(readOnly = true)
+  public List<Article> articlesOfSimulation(
+      @NotNull final TxCtx ctx, @NotBlank final String simulationId) {
+    this.exerciseService.existsInScope(ctx, simulationId);
+    return ChannelHelper.enrichArticleWithVirtualPublication(
+        this.injectService.findChannelPublishBySimulationId(simulationId),
+        this.articleRepository.findAll(ArticleSpecification.fromExercise(simulationId)),
+        this.mapper);
+  }
+
+  /**
+   * Sets the virtual publication of each article from the channel publish injects of the scenario.
+   *
+   * @throws ElementNotFoundException when the scenario lies outside the request's scope
+   */
+  @Transactional(readOnly = true)
+  public List<Article> articlesOfScenario(
+      @NotNull final TxCtx ctx, @NotBlank final String scenarioId) {
+    this.scenarioService.existsInScope(ctx, scenarioId);
+    return ChannelHelper.enrichArticleWithVirtualPublication(
+        this.injectService.findChannelPublishByScenarioId(scenarioId),
+        this.articleRepository.findAll(ArticleSpecification.fromScenario(scenarioId)),
+        this.mapper);
   }
 }

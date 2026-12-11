@@ -14,6 +14,7 @@ import { withSourceLink } from './sourcedCounterpart';
 import useCounterpart from './useCounterpart';
 import CounterpartEmblem, { EMBLEM_FOUND_XTM_ONE, EMBLEM_GLYPH_SIZE, EMBLEM_MUTED, MaskedEmblem } from './XtmEmblem';
 import { PivotPreview, PivotTeaser } from './XtmPivotPreview';
+import CounterpartRowMark from './XtmRowMark';
 
 // The XTM One side of the cross-platform pivots (contract v3, Sam, 23 Nov 2026): the first emblem
 // of every group, found when XTM One's CTEM inventory holds the asset (read with the user's own
@@ -21,7 +22,7 @@ import { PivotPreview, PivotTeaser } from './XtmPivotPreview';
 
 export const XTM_ONE_PRODUCT = 'xtmone';
 // The XTM One connection is deployment configuration (openaev.xtm.one.*), documented on its page.
-export const CONNECT_XTM_ONE_DOC_URL = 'https://docs.openaev.io/latest/integrations/xtm-suite/xtm-one/';
+export const CONNECT_XTM_ONE_DOC_URL = 'https://filigran.io/docs/xtm-one/use/in-openaev/#connect-openaev-to-xtm-one';
 
 /** The XTM One glyph: the canonical XTM One purple when found, the disabled ink otherwise. */
 export const XtmOneMark: FunctionComponent<{
@@ -101,6 +102,28 @@ interface PivotProps {
 const XtmOnePivot: FunctionComponent<PivotProps> = ({ kind, objectKey, sourceUrl }) => {
   const answer = useCounterpart(kind, objectKey, XTM_ONE_PRODUCT);
   return <XtmOnePivotView answer={withSourceLink(answer, sourceUrl)} />;
+};
+
+interface RowMarkProps extends PivotProps { reserveSlot?: boolean }
+
+/**
+ * List-row chip, first of the row marks (contract v3: XTM One, then OpenCTI, then OpenCRQ): the XTM
+ * One mark in the canonical XTM One purple through the shared CounterpartRowMark, linking to the
+ * inventory asset, nothing otherwise. XTM One's inventory holds assets only.
+ */
+export const XtmOneRowMark: FunctionComponent<RowMarkProps> = ({ kind, objectKey, sourceUrl, reserveSlot = false }) => {
+  const { t } = useFormatter();
+  const answer = withSourceLink(useCounterpart(kind, objectKey, XTM_ONE_PRODUCT), sourceUrl);
+  return (
+    <CounterpartRowMark
+      answer={answer}
+      label={t('Open in XTM One')}
+      mark={<XtmOneMark size={16} />}
+      preview={<XtmOneMatchPreview answer={answer} />}
+      testId="xtm-one-row-mark"
+      reserveSlot={reserveSlot}
+    />
+  );
 };
 
 export default XtmOnePivot;

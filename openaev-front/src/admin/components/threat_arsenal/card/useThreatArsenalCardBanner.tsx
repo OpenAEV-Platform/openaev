@@ -4,6 +4,7 @@ import { type MouseEvent } from 'react';
 import { useFormatter } from '../../../../components/i18n';
 import { type ThreatArsenalAction } from '../../../../utils/api-types';
 import useCountLabel from '../../../../utils/hooks/useCountLabel';
+import { useIsFeatureEnabled } from '../../../../utils/utils';
 import { type OpenedTab } from '../hook/useOpenedAction';
 import { isShownRevoked } from '../utils/threatArsenalStatusUtils';
 
@@ -15,8 +16,8 @@ const useThreatArsenalCardBanner = (
 ) => {
   const { t } = useFormatter();
   const counted = useCountLabel();
-  // Before any condition: isShownRevoked reads the feature flags through useHelper, a hook.
-  const revoked = isShownRevoked(action);
+  const catalog = useIsFeatureEnabled('CATALOG');
+  const revoked = isShownRevoked(action, catalog);
   // The card itself opens the drawer on click: the banner action opens its Versions tab instead.
   const showVersions = (tab: OpenedTab) => (event: MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();

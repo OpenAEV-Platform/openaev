@@ -4,12 +4,12 @@ Thank you for reading this documentation and considering making your contributio
 
 In order to help you understand the project, where we are heading and how you can contribute, below are several resources and answers.
 
-Do not hesitate to shoot us an [email](mailto:contact@filigran.io) or join us on our [Slack channel](https://community.filigran.io). Most of the articles below are an introduction for our [detailed documentation](https://docs.openaev.io).
+Do not hesitate to shoot us an [email](mailto:contact@filigran.io) or join us on our [Slack channel](https://community.filigran.io). Most of the articles below are an introduction for our [detailed documentation](https://filigran.io/docs/openaev/).
 
 
 ## Why contribute?
 
-OpenAEV is an open source platform allowing organizations to plan, schedule and conduct cyber adversary simulation campaigns and tests. It allows security teams to validate their defenses, train their analysts and measure their detection and response capabilities against real-world attack scenarios (if you want to know more about OpenAEV, you can read the [detailed documentation](https://docs.openaev.io) or try it on the [demonstration platform](https://demo.openaev.io/)).
+OpenAEV is an open source platform allowing organizations to plan, schedule and conduct cyber adversary simulation campaigns and tests. It allows security teams to validate their defenses, train their analysts and measure their detection and response capabilities against real-world attack scenarios (if you want to know more about OpenAEV, you can read the [detailed documentation](https://filigran.io/docs/openaev/) or try it on the [demonstration platform](https://demo.openaev.io/)).
 
 Whether you are an organisation or an individual working or studying in the field of cybersecurity and cyberdefense, or simply as an individual looking for a technical challenge, contributing to the OpenAEV project may represent a great opportunity for you.
 
@@ -46,7 +46,7 @@ For general suggestions or questions about the project or the documentation, you
 
 * You can look through opened issues and help triage them (ask for more information, suggest workarounds, suggest labels, flag issues etc.)
 
-* If you are interested in contributing to developing OpenAEV, please refer to the [detailed documentation](https://docs.openaev.io). It can be either to fix an issue which is meaningful to you, or to develop a feature requested by others.
+* If you are interested in contributing to developing OpenAEV, please refer to the [detailed documentation](https://filigran.io/docs/openaev/). It can be either to fix an issue which is meaningful to you, or to develop a feature requested by others.
 
 * All commit and Pull Request titles must follow the [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) format: `type(scope?)!?: description`, with `(#issue)` appended when the related issue is public.
 

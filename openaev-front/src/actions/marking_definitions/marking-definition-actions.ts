@@ -1,13 +1,12 @@
 import type { Dispatch } from 'redux';
 
-import { ImportFileError } from '../../components/common/import/import-report-types';
 import { delReferential, getReferential, postReferential, putReferential, simpleCall, simplePostCall } from '../../utils/Action';
 import {
   type ImportReport,
   type MarkingDefinitionInput,
   type SearchPaginationInput,
 } from '../../utils/api-types';
-import { type Error as ApiError, notifyErrorHandler } from '../../utils/error/errorHandlerUtil';
+import postImportFile from '../import/import-actions';
 import * as schema from '../Schema';
 
 const MARKING_DEFINITIONS_URI = '/api/marking_definitions';
@@ -67,19 +66,8 @@ export const exportMarkingDefinitions = (searchPaginationInput: SearchPagination
   });
 };
 
-// A 400 is a file-level failure (empty file, missing column, too big...): the generic error
-// notification is turned off for it, the message is shown in the report dialog as an
-// ImportFileError. Any other failure keeps the generic notification.
-export const importMarkingDefinitions = (file: File): Promise<ImportReport> => {
+export const importMarkingDefinitions = (file: File) => {
   const formData = new FormData();
   formData.append('file', file);
-  return simplePostCall(`${MARKING_DEFINITIONS_URI}/import/csv`, formData, undefined, false)
-    .then(response => response.data)
-    .catch((error: ApiError) => {
-      if (error.status === 400 && error.message) {
-        throw new ImportFileError(error.message);
-      }
-      notifyErrorHandler(error);
-      throw error;
-    });
+  return postImportFile<ImportReport>(`${MARKING_DEFINITIONS_URI}/import/csv`, formData);
 };

@@ -1,6 +1,7 @@
 package io.openaev.service.marking_definition;
 
 import static io.openaev.api.marking_definition.MarkingDefinitionMapper.toEntity;
+import static io.openaev.database.specification.MarkingDefinitionSpecification.labelContains;
 import static io.openaev.database.specification.MarkingDefinitionSpecification.tenantAndClearanceSpecification;
 import static io.openaev.database.specification.MarkingDefinitionSpecification.tenantSpecification;
 import static io.openaev.database.specification.MarkingDefinitionSpecification.typeSpecification;
@@ -36,10 +37,12 @@ import jakarta.validation.constraints.NotNull;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Sort;
@@ -95,6 +98,24 @@ public class MarkingDefinitionService {
         MarkingDefinition.class);
   }
 
+  /**
+   * The ids of the definitions {@link #listAssignable} returns whose {@code TYPE:DEFINITION} label
+   * contains the text, ignoring case. None while the MARKING preview feature is off: the UI then
+   * shows no marking to search for.
+   */
+  @Transactional(readOnly = true)
+  public List<String> findAssignableIdsByLabel(@NotNull TxCtx ctx, @NotBlank String text) {
+    if (!previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)) {
+      return List.of();
+    }
+    return assignableSpecification(ctx)
+        .map(specification -> repository.findAll(specification.and(labelContains(text))))
+        .orElseGet(List::of)
+        .stream()
+        .map(MarkingDefinition::getId)
+        .toList();
+  }
+
   // -- READ --
 
   /**
@@ -116,14 +137,22 @@ public class MarkingDefinitionService {
    */
   @Transactional(readOnly = true)
   public List<MarkingDefinition> listAssignable(@NotNull TxCtx ctx) {
-    Set<String> tenantIds = TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
-    Optional<Specification<MarkingDefinition>> specificationOpt =
-        tenantAndClearanceSpecification(tenantIds, markingScopeSupplier.clearanceFor(ctx));
-    return specificationOpt
+    return assignableSpecification(ctx)
         .map(
             markingDefinitionSpecification ->
                 repository.findAll(markingDefinitionSpecification, Sort.by("order").ascending()))
         .orElseGet(List::of);
+  }
+
+  /**
+   * The definitions of the given ids in the tenant, whatever the caller's clearance: the chaining
+   * engine compares the markings of the data it consumed, it reveals none of them. An unknown or
+   * deleted id is absent.
+   */
+  @Transactional(readOnly = true)
+  public List<MarkingDefinition> findAllByIds(
+      @NotNull Collection<String> ids, @NotNull String tenantId) {
+    return repository.findAllByIdInTenant(ids, tenantId);
   }
 
   /**
@@ -326,12 +355,45 @@ public class MarkingDefinitionService {
    */
   public RowImportResult importAll(
       @NotBlank String tenantId, @NotBlank String userId, @NotNull List<MarkingRow> rows) {
-    List<MarkingDefinition> existing = repository.findAllByTenantId(tenantId);
-    MarkingImportBatch.Outcome outcome =
-        new MarkingImportBatch(tenantId, existing, clearanceOf(tenantId, userId), validator)
-            .importRows(rows);
+    MarkingImportBatch.Outcome outcome = runBatch(tenantId, userId, rows);
     saveCreated(outcome.created());
     return outcome.result();
+  }
+
+  /** What {@link #importAll} would report for these rows, without creating anything. */
+  @Transactional(readOnly = true)
+  public RowImportResult previewAll(
+      @NotBlank String tenantId, @NotBlank String userId, @NotNull List<MarkingRow> rows) {
+    return runBatch(tenantId, userId, rows).result();
+  }
+
+  private MarkingImportBatch.Outcome runBatch(
+      String tenantId, String userId, List<MarkingRow> rows) {
+    List<MarkingDefinition> existing = repository.findAllByTenantId(tenantId);
+    return new MarkingImportBatch(tenantId, existing, clearanceOf(tenantId, userId), validator)
+        .importRows(rows);
+  }
+
+  @Transactional(readOnly = true)
+  public List<MarkingDefinition> findAllInTenant(@NotBlank String tenantId) {
+    return repository.findAllByTenantId(tenantId);
+  }
+
+  /**
+   * The markings the caller may place on a row of the tenant, including the ones a creation would
+   * add: a definition of a type the tenant does not have yet is covered only when the caller is in
+   * a group that receives every new marking, since nothing else would clear them for it.
+   */
+  @Transactional(readOnly = true)
+  public AssignableMarkings assignableMarkings(@NotBlank String tenantId, @NotBlank String userId) {
+    Set<String> existingTypes =
+        repository.findAllByTenantId(tenantId).stream()
+            .map(marking -> normalize(marking.getType()))
+            .collect(Collectors.toSet());
+    return new AssignableMarkings(
+        clearanceOf(tenantId, userId),
+        existingTypes,
+        tenantGroupService.receivesNewMarkings(tenantId, userId));
   }
 
   // The one way a marking is created, by hand or by an import: saved, granted to the groups that
@@ -518,6 +580,11 @@ public class MarkingDefinitionService {
       throw new BadRequestException(
           "A marking definition with the same type and definition already exists");
     }
+  }
+
+  private Optional<Specification<MarkingDefinition>> assignableSpecification(TxCtx ctx) {
+    return tenantAndClearanceSpecification(
+        TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx), markingScopeSupplier.clearanceFor(ctx));
   }
 
   // The one restriction every list of marking definitions goes through, so what narrows `search`

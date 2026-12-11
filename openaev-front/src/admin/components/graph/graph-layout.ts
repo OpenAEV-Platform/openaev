@@ -239,6 +239,110 @@ export const quarterTurn = (positions: Map<string, Point>, centre: Point) => {
   }));
 };
 
+/** The space kept between two packed components, in flow units (a node box and a half). */
+const COMPONENT_DX = MIN_NODE_DX * 1.5;
+const COMPONENT_DY = MIN_NODE_DY * 1.5;
+
+interface Shift {
+  dx: number;
+  dy: number;
+}
+
+/** The connected components of a graph over undirected edges, in the order of their first node. */
+export const components = (ids: string[], edges: GraphEdgeOutput[]): string[][] => {
+  const adjacency = new Map<string, string[]>(ids.map(id => [id, []]));
+  edges.forEach((e) => {
+    if (adjacency.has(e.edge_source) && adjacency.has(e.edge_target)) {
+      adjacency.get(e.edge_source)?.push(e.edge_target);
+      adjacency.get(e.edge_target)?.push(e.edge_source);
+    }
+  });
+  const seen = new Set<string>();
+  const result: string[][] = [];
+  ids.forEach((start) => {
+    if (seen.has(start)) {
+      return;
+    }
+    const component: string[] = [];
+    const queue = [start];
+    seen.add(start);
+    while (queue.length > 0) {
+      const current = queue.shift() as string;
+      component.push(current);
+      (adjacency.get(current) ?? []).forEach((next) => {
+        if (!seen.has(next)) {
+          seen.add(next);
+          queue.push(next);
+        }
+      });
+    }
+    result.push(component);
+  });
+  return result;
+};
+
+const boundsOf = (positions: Map<string, Point>, ids: string[]) => {
+  const xs = ids.map(id => (positions.get(id) as Point).x);
+  const ys = ids.map(id => (positions.get(id) as Point).y);
+  return {
+    minX: Math.min(...xs),
+    maxX: Math.max(...xs),
+    minY: Math.min(...ys),
+    maxY: Math.max(...ys),
+  };
+};
+
+/**
+ * Packs the disconnected components of a force placement next to each other, in place. Nothing
+ * pulls two components together, so the repulsion alone drives them far apart and the fit has to
+ * zoom out over an empty band to show both (the landing story: an inject with no edge sat ~1,800
+ * flow units from its path, fitted at 0.33). The component of the focus (else the largest) stays
+ * put; each other one, largest first, is moved beside the packed placement, on its right or under
+ * it, whichever keeps the whole closer to the wide canvas (16:9), a component and a half apart.
+ */
+export const packComponents = (positions: Map<string, Point>, edges: GraphEdgeOutput[], focus?: string | null) => {
+  const ids = [...positions.keys()];
+  const parts = components(ids, edges);
+  if (parts.length < 2) {
+    return;
+  }
+  const anchor = parts.find(part => focus && part.includes(focus))
+    ?? parts.reduce((a, b) => (b.length > a.length ? b : a));
+  const rest = parts.filter(part => part !== anchor).sort((a, b) => b.length - a.length);
+  let packed = boundsOf(positions, anchor);
+  const extent = (b: typeof packed) => Math.max((b.maxX - b.minX + MIN_NODE_DX) / 16, (b.maxY - b.minY + MIN_NODE_DY) / 9);
+  rest.forEach((part) => {
+    const own = boundsOf(positions, part);
+    const height = own.maxY - own.minY;
+    const width = own.maxX - own.minX;
+    const centreY = (packed.minY + packed.maxY) / 2;
+    const centreX = (packed.minX + packed.maxX) / 2;
+    const right = {
+      dx: packed.maxX + COMPONENT_DX - own.minX,
+      dy: centreY - height / 2 - own.minY,
+    };
+    const below = {
+      dx: centreX - width / 2 - own.minX,
+      dy: packed.maxY + COMPONENT_DY - own.minY,
+    };
+    const after = (shift: Shift) => ({
+      minX: Math.min(packed.minX, own.minX + shift.dx),
+      maxX: Math.max(packed.maxX, own.maxX + shift.dx),
+      minY: Math.min(packed.minY, own.minY + shift.dy),
+      maxY: Math.max(packed.maxY, own.maxY + shift.dy),
+    });
+    const shift = extent(after(right)) <= extent(after(below)) ? right : below;
+    part.forEach((id) => {
+      const p = positions.get(id) as Point;
+      positions.set(id, {
+        x: p.x + shift.dx,
+        y: p.y + shift.dy,
+      });
+    });
+    packed = after(shift);
+  });
+};
+
 /** One frame of the force simulation every this many iterations: what the screen plays live. */
 export const FORCE_FRAME_EVERY = 5;
 
@@ -248,7 +352,8 @@ export const FORCE_FRAME_EVERY = 5;
  * cooling step. Bounded to a fixed number of iterations: the API caps a slice at a few hundred nodes.
  * Answers the frames of the simulation, from the seed to the settled, separated placement, so the
  * explorer plays the forces settling on screen instead of jumping to the result. A placement that
- * settles taller than wide is turned a quarter turn, every frame with it, to fit the wide canvas.
+ * settles taller than wide is turned a quarter turn, every frame with it, to fit the wide canvas;
+ * disconnected components are then packed side by side so the fit keeps a readable zoom.
  */
 const forceFrames = (nodes: GraphNodeOutput[], edges: GraphEdgeOutput[], focus?: string | null): Map<string, Point>[] => {
   const positions = radial(nodes, edges, focus);
@@ -325,6 +430,17 @@ const forceFrames = (nodes: GraphNodeOutput[], edges: GraphEdgeOutput[], focus?:
     frames.forEach(frame => quarterTurn(frame, centre));
     quarterTurn(positions, centre);
   }
+  // Every frame moves with its component, so the playback never jumps at the last frame.
+  const settled = snapshot(positions);
+  packComponents(positions, edges, focus);
+  frames.forEach(frame => frame.forEach((p, id) => {
+    const from = settled.get(id) as Point;
+    const to = positions.get(id) as Point;
+    frame.set(id, {
+      x: Math.round(p.x + to.x - from.x),
+      y: Math.round(p.y + to.y - from.y),
+    });
+  }));
   separate(positions, ids, focus);
   frames.push(snapshot(positions));
   return frames;

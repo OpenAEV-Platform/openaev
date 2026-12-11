@@ -22,6 +22,7 @@ import java.util.List;
 import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.core5.http.io.HttpClientResponseHandler;
+import org.apache.hc.core5.http.io.entity.EntityUtils;
 import org.apache.hc.core5.util.Timeout;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -87,6 +88,84 @@ class MdeExecutorClientHttpTest {
     assertThat(requestPaths().subList(2, 4))
         .containsExactly(
             "/api/machineactions/action-1/cancel", "/api/machines/device-1/runliveresponse");
+  }
+
+  @Test
+  @DisplayName("Cancels an action of the device")
+  void given_action_should_cancelIt() throws Exception {
+    // Arrange
+    givenReplies(httpClient, AUTHENTICATED, reply(201, "{}"));
+
+    // Act
+    client.cancelAtThreshold("action-1");
+
+    // Assert
+    assertThat(requestPaths()).endsWith("/api/machineactions/action-1/cancel");
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  @DisplayName("Tells MDE why the action is cancelled")
+  void given_action_should_sendTheThresholdComment() throws Exception {
+    // Arrange
+    givenReplies(httpClient, AUTHENTICATED, reply(201, "{}"));
+
+    // Act
+    client.cancelAtThreshold("action-1");
+
+    // Assert
+    ArgumentCaptor<HttpUriRequestBase> requests = ArgumentCaptor.forClass(HttpUriRequestBase.class);
+    verify(httpClient, atLeastOnce())
+        .execute(requests.capture(), (HttpClientResponseHandler<Object>) any());
+    HttpUriRequestBase cancel = requests.getAllValues().getLast();
+    assertThat(EntityUtils.toString(cancel.getEntity()))
+        .contains("OpenAEV: inject execution threshold reached");
+  }
+
+  @Test
+  @DisplayName("Reports a cancel MDE refuses as a refusal")
+  void given_cancelRefused_should_refuse() throws Exception {
+    // Arrange
+    givenReplies(httpClient, AUTHENTICATED, reply(400, "{}"));
+
+    // Act & Assert
+    assertRefused(() -> client.cancelAtThreshold("action-1"));
+  }
+
+  @Test
+  @DisplayName("Reports a cancel rejected by a rate limit as a busy EDR")
+  void given_cancelRateLimited_should_beBusy() throws Exception {
+    // Arrange
+    givenReplies(httpClient, AUTHENTICATED, reply(429, "{}"));
+
+    // Act & Assert
+    assertThatThrownBy(() -> client.cancelAtThreshold("action-1"))
+        .isInstanceOf(ExecutorBusyException.class);
+  }
+
+  @Test
+  @DisplayName("Does not call a cancel that cannot reach MDE a refusal")
+  void given_cancelNetworkError_should_notRefuse() throws Exception {
+    // Arrange
+    givenReplies(
+        httpClient,
+        AUTHENTICATED,
+        invocation -> {
+          throw new IOException("MDE unreachable");
+        });
+
+    // Act & Assert
+    assertNotRefused(() -> client.cancelAtThreshold("action-1"));
+  }
+
+  @Test
+  @DisplayName("Does not call a cancel that fails on the MDE side a refusal")
+  void given_cancelServerError_should_notRefuse() throws Exception {
+    // Arrange
+    givenReplies(httpClient, AUTHENTICATED, reply(503, "{}"));
+
+    // Act & Assert
+    assertNotRefused(() -> client.cancelAtThreshold("action-1"));
   }
 
   @Test
