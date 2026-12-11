@@ -2,7 +2,8 @@ package io.openaev.rest.payload.regex_group;
 
 import io.openaev.database.model.ContractOutputElement;
 import io.openaev.database.model.RegexGroup;
-import io.openaev.database.repository.RegexGroupRepository;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -14,8 +15,6 @@ import org.springframework.stereotype.Service;
 @Service
 @Slf4j
 public class RegexGroupService {
-
-  private final RegexGroupRepository regexGroupRepository;
 
   // -- ENTITY --
 
@@ -43,7 +42,8 @@ public class RegexGroupService {
 
   /**
    * Create or update RegexGroup entities based on the input DTOs and associate them with the given
-   * ContractOutputElement.
+   * ContractOutputElement. An input whose id names a current group of the element updates that
+   * group in place; any other id, or none, creates a new group.
    */
   public void copyRegexGroupsFromInput(
       Set<RegexGroupInput> inputs, ContractOutputElement targetElement) {
@@ -51,23 +51,23 @@ public class RegexGroupService {
       return;
     }
 
+    // Read before the element's set is replaced: only these rows may be updated by id.
+    Map<String, RegexGroup> currentGroups = new HashMap<>();
+    targetElement.getRegexGroups().stream()
+        .filter(group -> group.getId() != null)
+        .forEach(group -> currentGroups.put(group.getId(), group));
     Set<RegexGroup> regexGroups =
         inputs.stream()
             .filter(Objects::nonNull)
-            .map(this::mapFromInput)
+            .map(input -> mapFromInput(input, currentGroups))
             .peek(regexGroup -> regexGroup.setContractOutputElement(targetElement))
             .collect(Collectors.toSet());
 
     targetElement.setRegexGroups(regexGroups);
   }
 
-  private RegexGroup mapFromInput(RegexGroupInput input) {
-    if (input.getId() == null) {
-      return RegexGroupUtils.copyFromInput(input, new RegexGroup());
-    }
-    return regexGroupRepository
-        .findById(input.getId())
-        .map(existing -> RegexGroupUtils.copyFromInput(input, existing))
-        .orElseGet(() -> RegexGroupUtils.copyFromInput(input, new RegexGroup()));
+  private RegexGroup mapFromInput(RegexGroupInput input, Map<String, RegexGroup> currentGroups) {
+    RegexGroup current = input.getId() == null ? null : currentGroups.remove(input.getId());
+    return RegexGroupUtils.copyFromInput(input, current == null ? new RegexGroup() : current);
   }
 }

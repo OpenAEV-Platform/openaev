@@ -34,7 +34,7 @@ import { type PlatformGroupOutput, type RoleOutput, type SearchPaginationInput, 
 import { useAppDispatch } from '../../../../utils/hooks';
 import useDataLoader from '../../../../utils/hooks/useDataLoader';
 import { CAPABILITY_SCOPES } from '../../../../utils/permissions/types';
-import { isFeatureEnabled } from '../../../../utils/utils';
+import { useIsFeatureEnabled } from '../../../../utils/utils';
 import { SETTINGS_LABEL } from '../../nav/config/settings.config';
 import PlatformGroupPopover from '../groups/platform_groups/PlatformGroupPopover';
 import GroupPopover from '../groups/tenant_groups/GroupPopover';
@@ -72,7 +72,7 @@ const GroupDetail = () => {
   const { groupId } = useParams() as { groupId: string };
   const { scope } = useSecurityScope();
   const isPlatform = scope === CAPABILITY_SCOPES.PLATFORM;
-  const markingEnabled = isFeatureEnabled('MARKING');
+  const markingEnabled = useIsFeatureEnabled('MARKING');
 
   const [group, setGroup] = useState<TenantGroupOutput | null>(null);
   const [platformGroup, setPlatformGroup] = useState<PlatformGroupOutput | null>(null);

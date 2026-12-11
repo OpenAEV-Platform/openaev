@@ -451,6 +451,228 @@ class IndexingTenantScopeRegressionTest extends IntegrationTest {
   }
 
   /**
+   * An asset group whose members are agentless: the results sit on the asset-level rows (each asset
+   * is its own leaf), the asset-group row carries none. The group document must still carry the
+   * platforms of its leaves, as the inject screen does through getLeaves.
+   */
+  @Test
+  @DisplayName("asset-group docs roll up the platforms of their agentless asset-level leaves")
+  void given_agentlessAssetGroup_should_attributeAssetLevelLeavesPlatforms() {
+    setScope(Tenant.DEFAULT_TENANT_UUID);
+
+    SecurityPlatformComposer.Composer platform =
+        securityPlatformComposer
+            .forSecurityPlatform(SecurityPlatformFixture.createDefault("Scanner leaf", "EDR"))
+            .persist();
+    SecurityPlatformComposer.Composer platformOtherGroup =
+        securityPlatformComposer
+            .forSecurityPlatform(
+                SecurityPlatformFixture.createDefault("Scanner other group", "EDR"))
+            .persist();
+    Collector collector = collectorFor("collector-agentless-leaf", platform);
+    Collector otherCollector = collectorFor("collector-agentless-other", platformOtherGroup);
+
+    AssetGroupComposer.Composer ownGroup =
+        assetGroupComposer.forAssetGroup(AssetGroupFixture.createDefaultAssetGroup("agentless"));
+    AssetGroupComposer.Composer otherGroup =
+        assetGroupComposer.forAssetGroup(AssetGroupFixture.createDefaultAssetGroup("other"));
+    BaseInjectExpectation groupExpectation =
+        InjectExpectationFixture.createDefaultDetectionInjectExpectation();
+
+    persistInject(
+        injectComposer
+            .forInject(InjectFixture.getDefaultInject())
+            .withExpectation(
+                injectExpectationComposer.forExpectation(groupExpectation).withAssetGroup(ownGroup))
+            .withExpectation(agentlessAssetChildExpectation(collector, ownGroup))
+            .withExpectation(agentlessAssetChildExpectation(collector, ownGroup))
+            .withExpectation(agentlessAssetChildExpectation(otherCollector, otherGroup)));
+
+    assertThat(fetchDoc(groupExpectation.getId()).getBase_security_platforms_side())
+        .contains(platform.get().getId())
+        .doesNotContain(platformOtherGroup.get().getId());
+  }
+
+  /**
+   * A mixed group: one member carries an agent (its leaf is the agent row, its asset row only holds
+   * the rolled-up score), the other is agentless (its asset row is the leaf). Both leaves
+   * contribute; the asset row of the agent-bearing member is not a leaf, so a stray result on it
+   * does not.
+   */
+  @Test
+  @DisplayName("mixed asset-group docs roll up agent leaves and agentless asset leaves")
+  void given_mixedAssetGroup_should_attributeBothKindsOfLeaves() {
+    setScope(Tenant.DEFAULT_TENANT_UUID);
+
+    SecurityPlatformComposer.Composer agentPlatform =
+        securityPlatformComposer
+            .forSecurityPlatform(SecurityPlatformFixture.createDefault("EDR mixed", "EDR"))
+            .persist();
+    SecurityPlatformComposer.Composer agentlessPlatform =
+        securityPlatformComposer
+            .forSecurityPlatform(SecurityPlatformFixture.createDefault("Scanner mixed", "EDR"))
+            .persist();
+    SecurityPlatformComposer.Composer notALeafPlatform =
+        securityPlatformComposer
+            .forSecurityPlatform(SecurityPlatformFixture.createDefault("Not a leaf", "EDR"))
+            .persist();
+    Collector agentCollector = collectorFor("collector-mixed-agent", agentPlatform);
+    Collector agentlessCollector = collectorFor("collector-mixed-agentless", agentlessPlatform);
+    Collector notALeafCollector = collectorFor("collector-mixed-not-leaf", notALeafPlatform);
+
+    AssetGroupComposer.Composer group =
+        assetGroupComposer.forAssetGroup(AssetGroupFixture.createDefaultAssetGroup("mixed"));
+    BaseInjectExpectation groupExpectation =
+        InjectExpectationFixture.createDefaultDetectionInjectExpectation();
+
+    // The agent-bearing member: its agent row (the leaf) and its asset row (the score holder)
+    EndpointComposer.Composer agentEndpoint =
+        endpointComposer.forEndpoint(EndpointFixture.createEndpoint());
+    agentEndpoint.persist();
+    BaseInjectExpectation agentAssetRow =
+        InjectExpectationFixture.createDefaultDetectionInjectExpectation();
+    agentAssetRow.setResults(List.of(collectorResult(notALeafCollector)));
+
+    persistInject(
+        injectComposer
+            .forInject(InjectFixture.getDefaultInject())
+            .withExpectation(
+                injectExpectationComposer.forExpectation(groupExpectation).withAssetGroup(group))
+            .withExpectation(
+                injectExpectationComposer
+                    .forExpectation(agentAssetRow)
+                    .withEndpoint(agentEndpoint)
+                    .withAssetGroup(group))
+            .withExpectation(agentChildExpectationOn(agentCollector, group, agentEndpoint))
+            .withExpectation(agentlessAssetChildExpectation(agentlessCollector, group)));
+
+    assertThat(fetchDoc(groupExpectation.getId()).getBase_security_platforms_side())
+        .contains(agentPlatform.get().getId(), agentlessPlatform.get().getId())
+        .doesNotContain(notALeafPlatform.get().getId());
+  }
+
+  /**
+   * The agentless leaves go through the same tenant-correlated collectors join: an all-tenant sweep
+   * must not attribute the platform of another tenant's collector that shares the collector id.
+   */
+  @Test
+  @DisplayName("agentless asset-group leaves do not attribute another tenant's platform")
+  void given_agentlessAssetGroupAndSharedCollectorId_should_notAttributeForeignPlatform() {
+    String tenantB = UUID.randomUUID().toString();
+    setScope(Tenant.DEFAULT_TENANT_UUID + "," + tenantB);
+
+    SecurityPlatformComposer.Composer platformA =
+        securityPlatformComposer
+            .forSecurityPlatform(SecurityPlatformFixture.createDefault("Scanner tenant A", "EDR"))
+            .persist();
+    SecurityPlatformComposer.Composer platformB =
+        securityPlatformComposer
+            .forSecurityPlatform(SecurityPlatformFixture.createDefault("Scanner tenant B", "EDR"))
+            .persist();
+    Collector collector = collectorFor("collector-agentless-shared", platformA);
+    entityManager
+        .createNativeQuery("INSERT INTO tenants (tenant_id, tenant_name) VALUES (:id, :name)")
+        .setParameter("id", tenantB)
+        .setParameter("name", "tenant-b-" + tenantB)
+        .executeUpdate();
+    entityManager
+        .createNativeQuery(
+            "INSERT INTO collectors (collector_id, tenant_id, collector_name, collector_type,"
+                + " collector_period, collector_external, collector_security_platform)"
+                + " VALUES (:id, :tenant, :name, :type, 60, true, :platform)")
+        .setParameter("id", collector.getId())
+        .setParameter("tenant", tenantB)
+        .setParameter("name", collector.getName())
+        .setParameter("type", "collector-agentless-shared-tenant-b")
+        .setParameter("platform", platformB.get().getId())
+        .executeUpdate();
+
+    AssetGroupComposer.Composer group =
+        assetGroupComposer.forAssetGroup(AssetGroupFixture.createDefaultAssetGroup("shared"));
+    BaseInjectExpectation groupExpectation =
+        InjectExpectationFixture.createDefaultDetectionInjectExpectation();
+
+    persistInject(
+        injectComposer
+            .forInject(InjectFixture.getDefaultInject())
+            .withExpectation(
+                injectExpectationComposer.forExpectation(groupExpectation).withAssetGroup(group))
+            .withExpectation(agentlessAssetChildExpectation(collector, group)));
+
+    assertThat(fetchDoc(groupExpectation.getId()).getBase_security_platforms_side())
+        .contains(platformA.get().getId())
+        .doesNotContain(platformB.get().getId());
+  }
+
+  private Collector collectorFor(String type, SecurityPlatformComposer.Composer platform) {
+    return collectorComposer
+        .forCollector(CollectorFixture.createDefaultCollector(type))
+        .withSecurityPlatform(platform)
+        .persist()
+        .get();
+  }
+
+  private static InjectExpectationResult collectorResult(Collector collector) {
+    return InjectExpectationResult.builder()
+        .sourceId(collector.getId())
+        .sourceType("collector")
+        .sourceName(collector.getName())
+        .result("detected")
+        .score(100.0)
+        .date(Instant.now())
+        .build();
+  }
+
+  private void persistInject(InjectComposer.Composer injectWrapper) {
+    scenarioComposer
+        .forScenario(ScenarioFixture.createDefaultIncidentResponseScenario())
+        .withInject(injectWrapper)
+        .persist();
+    entityManager.flush();
+    entityManager.clear();
+  }
+
+  /**
+   * Builds an asset-level detection expectation bound to the given asset group and filled by the
+   * given collector, on a fresh endpoint with no agent: the asset row is its own leaf.
+   */
+  private InjectExpectationComposer.Composer agentlessAssetChildExpectation(
+      Collector collector, AssetGroupComposer.Composer group) {
+    EndpointComposer.Composer endpointWrapper =
+        endpointComposer.forEndpoint(EndpointFixture.createEndpoint());
+    endpointWrapper.persist();
+    BaseInjectExpectation assetExpectation =
+        InjectExpectationFixture.createDefaultDetectionInjectExpectation();
+    assetExpectation.setResults(List.of(collectorResult(collector)));
+    return injectExpectationComposer
+        .forExpectation(assetExpectation)
+        .withEndpoint(endpointWrapper)
+        .withAssetGroup(group);
+  }
+
+  /**
+   * Builds an agent-level detection expectation bound to the given asset group and filled by the
+   * given collector, on the given endpoint carrying a fresh agent.
+   */
+  private InjectExpectationComposer.Composer agentChildExpectationOn(
+      Collector collector, AssetGroupComposer.Composer group, EndpointComposer.Composer endpoint) {
+    Agent agent = AgentFixture.createDefaultAgentService();
+    agent.setAsset(endpoint.get());
+    entityManager.persist(agent);
+    entityManager.flush();
+    Agent persistedAgent = entityManager.getReference(Agent.class, agent.getId());
+
+    DetectionInjectExpectation agentExpectation =
+        InjectExpectationFixture.createDefaultDetectionInjectExpectation();
+    agentExpectation.setAgent(persistedAgent);
+    agentExpectation.setResults(List.of(collectorResult(collector)));
+    return injectExpectationComposer
+        .forExpectation(agentExpectation)
+        .withEndpoint(endpoint)
+        .withAssetGroup(group);
+  }
+
+  /**
    * Builds an agent-level detection expectation bound to the given asset group and filled by the
    * given collector, on a fresh endpoint carrying a fresh agent.
    */

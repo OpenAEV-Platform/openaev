@@ -1,6 +1,7 @@
 package io.openaev.service;
 
 import static io.openaev.helper.StreamHelper.fromIterable;
+import static io.openaev.utils.OperationUtilsJpa.equalsTexts;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
 import static io.openaev.utils.pagination.SearchUtilsJpa.computeSearchJpa;
 
@@ -19,6 +20,7 @@ import io.openaev.database.specification.SpecificationUtils;
 import io.openaev.rest.asset.form.AssetBulkProcessingInput;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ElementNotFoundException;
+import io.openaev.service.marking_definition.MarkingDefinitionService;
 import io.openaev.service.utils.BulkDeleteExecutor;
 import io.openaev.utils.FilterUtilsJpa;
 import io.openaev.utils.pagination.SearchPaginationInput;
@@ -57,6 +59,7 @@ public class AssetService {
   private final SecurityPlatformRepository securityPlatformRepository;
   private final BulkDeleteExecutor bulkDeleteExecutor;
   private final TagRepository tagRepository;
+  private final MarkingDefinitionService markingDefinitionService;
 
   public Asset asset(@NotBlank final String assetId) {
     return this.assetRepository
@@ -108,7 +111,8 @@ public class AssetService {
    * returned; filters/sorts must therefore reference base {@link Asset} attributes (endpoint-only
    * fields such as platform / arch live on the subclass and cannot be resolved on the base root).
    */
-  public Page<Asset> searchAssets(@NotNull final SearchPaginationInput searchPaginationInput) {
+  public Page<Asset> searchAssets(
+      @NotNull final TxCtx ctx, @NotNull final SearchPaginationInput searchPaginationInput) {
     // Security platforms have their own inventory and are excluded from this unified one.
     Specification<Asset> notSecurityPlatform =
         (root, query, cb) -> cb.notEqual(root.get("type"), AssetType.Values.SECURITY_PLATFORM_TYPE);
@@ -116,7 +120,8 @@ public class AssetService {
         (Specification<Asset> specification, Pageable pageable) ->
             this.assetRepository.findAll(notSecurityPlatform.and(specification), pageable),
         searchPaginationInput,
-        Asset.class);
+        Asset.class,
+        textSearch(ctx, searchPaginationInput.getTextSearch()));
   }
 
   /**
@@ -273,7 +278,7 @@ public class AssetService {
             specification =
                 FilterUtilsJpa.<Asset>computeFilterGroupJpa(
                         input.getSearchPaginationInput().getFilterGroup())
-                    .and(computeSearchJpa(input.getSearchPaginationInput().getTextSearch()));
+                    .and(textSearch(ctx, input.getSearchPaginationInput().getTextSearch()));
           } else {
             specification = SpecificationUtils.hasIdIn(input.getAssetIdsToProcess());
           }
@@ -291,6 +296,25 @@ public class AssetService {
           // Project only the ids: loading full entities just to extract ids wastes memory at scale.
           return resolveAssetIds(specification);
         });
+  }
+
+  /**
+   * The text search of the inventory: the {@code @Queryable(searchable = true)} attributes, or a
+   * marking whose label contains the text. Shared by the list and the bulk selection so a
+   * select-all acts on exactly the listed assets.
+   */
+  private Specification<Asset> textSearch(final TxCtx ctx, final String text) {
+    Specification<Asset> searchable = computeSearchJpa(text);
+    if (StringUtils.isBlank(text)) {
+      return searchable;
+    }
+    List<String> markingIds = markingDefinitionService.findAssignableIdsByLabel(ctx, text);
+    return markingIds.isEmpty() ? searchable : searchable.or(carriesAnyMarking(markingIds));
+  }
+
+  // The same predicate as the asset_markings filter with the eq operator.
+  private static Specification<Asset> carriesAnyMarking(final List<String> markingIds) {
+    return (root, query, cb) -> equalsTexts(root.get("markingIds"), cb, markingIds, String[].class);
   }
 
   // Criteria query selecting only the id column, via the Hibernate session so the tenant filter
@@ -373,5 +397,10 @@ public class AssetService {
    */
   public List<Asset> findAllByHostnameIn(Collection<String> hostnames) {
     return assetRepository.findAllByHostnameIn(hostnames);
+  }
+
+  /** The assets of one tenant whose hostname is one of the given lower-case keys. */
+  public List<Asset> findAllByTenantIdAndHostnameIn(String tenantId, Collection<String> hostnames) {
+    return assetRepository.findAllByTenantIdAndHostnameIn(tenantId, hostnames);
   }
 }

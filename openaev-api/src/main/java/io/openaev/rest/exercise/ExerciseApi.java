@@ -106,7 +106,6 @@ public class ExerciseApi extends RestBehavior {
   private final ExerciseTeamUserRepository exerciseTeamUserRepository;
   private final LogRepository exerciseLogRepository;
   private final ComcheckRepository comcheckRepository;
-  private final InjectRepository injectRepository;
   private final ObjectiveRepository objectiveRepository;
   private final EvaluationRepository evaluationRepository;
   private final KillChainPhaseRepository killChainPhaseRepository;
@@ -1217,7 +1216,7 @@ public class ExerciseApi extends RestBehavior {
       description = "Get all channels used by articles for a given simulation")
   @Transactional
   public Iterable<Channel> channels(TxCtx ctx, @PathVariable String exerciseId) {
-    return this.channelService.channelsForSimulation(exerciseId);
+    return this.channelService.channelsForSimulation(ctx, exerciseId);
   }
 
   @GetMapping({

@@ -1,12 +1,14 @@
 package io.openaev.database.model.attackpath;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import io.hypersistence.utils.hibernate.type.array.StringArrayType;
 import io.openaev.annotation.ControlledUuidGeneration;
 import io.openaev.database.model.*;
 import jakarta.persistence.*;
 import java.time.Instant;
 import lombok.Getter;
 import lombok.Setter;
+import org.hibernate.annotations.Type;
 
 /**
  * One row = one attack-path edge (source → target) for a simulation (issue 6647). Carries the run
@@ -136,6 +138,18 @@ public class AttackPathExecution implements TenantBase {
   /** Heavy; loaded only when a terminal drawer opens, never by the graph read. */
   @Column(name = "attackpath_execution_terminal_output")
   private String terminalOutput;
+
+  /**
+   * The marking the step inherited from the data it consumed and from the asset it targets, frozen
+   * as {@code TYPE:ORDER} levels (e.g. {@code TLP:4}) when the step runs, so deleting a marking
+   * definition never rewrites the row. It is only ever lowered afterwards, while the run goes on,
+   * when the same input is found again under a strictly less restrictive marking (RED by GREEN,
+   * never the reverse). The statement inspector filters the table by these levels once it is on
+   * {@code openaev.marking.active-tables}. Null = unmarked = visible.
+   */
+  @Type(StringArrayType.class)
+  @Column(name = "marking_levels", columnDefinition = "text[]")
+  private String[] markingLevels;
 
   public void setGlobalInformation(Step stepExecution, Inject inject) {
     this.tenant = inject.getTenant();

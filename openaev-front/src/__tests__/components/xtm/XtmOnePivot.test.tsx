@@ -5,11 +5,11 @@ import { type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { EMBLEM_FOUND_XTM_ONE, EMBLEM_MUTED } from '../../../components/xtm/XtmEmblem';
-import XtmOnePivot, { XTM_ONE_PRODUCT, XtmOneMatchPreview, XtmOnePivotView } from '../../../components/xtm/XtmOnePivot';
+import XtmOnePivot, { XTM_ONE_PRODUCT, XtmOneMatchPreview, XtmOnePivotView, XtmOneRowMark } from '../../../components/xtm/XtmOnePivot';
 
 const can = vi.fn();
-const useCounterpartMock = vi.fn();
-vi.mock('../../../components/xtm/useCounterpart', () => ({ default: (...args: unknown[]) => useCounterpartMock(...args) }));
+const mockUseCounterpart = vi.fn();
+vi.mock('../../../components/xtm/useCounterpart', () => ({ default: (...args: unknown[]) => mockUseCounterpart(...args) }));
 vi.mock('../../../components/i18n', () => ({
   useFormatter: () => ({
     t: (s: string) => s,
@@ -157,9 +157,62 @@ describe('XtmOnePivot', () => {
   afterEach(cleanup);
 
   it('given an asset should look it up in the XTM One product, with no feature flag', () => {
-    useCounterpartMock.mockReturnValue(MATCH);
+    mockUseCounterpart.mockReturnValue(MATCH);
     renderView(<XtmOnePivot kind="assets" objectKey="web-02" />);
-    expect(useCounterpartMock).toHaveBeenCalledWith('assets', 'web-02', XTM_ONE_PRODUCT);
+    expect(mockUseCounterpart).toHaveBeenCalledWith('assets', 'web-02', XTM_ONE_PRODUCT);
     expect(screen.getByTestId('xtm-one-pivot-found')).toBeTruthy();
+  });
+});
+
+describe('XtmOneRowMark', () => {
+  afterEach(cleanup);
+
+  it('given a match should look the asset up in XTM One and link the mark to the inventory asset', () => {
+    mockUseCounterpart.mockClear();
+    mockUseCounterpart.mockReturnValue(MATCH);
+    renderView(<XtmOneRowMark kind="assets" objectKey="web-02" />);
+    expect(mockUseCounterpart).toHaveBeenCalledWith('assets', 'web-02', XTM_ONE_PRODUCT);
+    const mark = screen.getByTestId('xtm-one-row-mark');
+    expect(mark.getAttribute('href')).toBe('https://xtm-one.example/ctem/inventory/assets/7f1c');
+    expect(mark.getAttribute('aria-label')).toBe('Open in XTM One');
+  });
+
+  it('given connected without a match should render nothing, not even a reserved slot', () => {
+    mockUseCounterpart.mockReturnValue({
+      state: 'no_match',
+      product: 'xtmone',
+    });
+    const { container } = renderView(<XtmOneRowMark kind="assets" objectKey="web-03" reserveSlot />);
+    expect(container.textContent).toBe('');
+    expect(screen.queryByTestId('xtm-one-row-mark-slot')).toBeNull();
+    expect(screen.queryByTestId('xtm-one-row-mark')).toBeNull();
+  });
+
+  it('given not connected should render nothing', () => {
+    mockUseCounterpart.mockReturnValue({
+      state: 'not_connected',
+      product: 'xtmone',
+    });
+    const { container } = renderView(<XtmOneRowMark kind="assets" objectKey="web-02" reserveSlot />);
+    expect(container.textContent).toBe('');
+  });
+
+  it('given unavailable should draw no error, only an empty reserved slot', () => {
+    mockUseCounterpart.mockReturnValue({
+      state: 'unavailable',
+      product: 'xtmone',
+    });
+    renderView(<XtmOneRowMark kind="assets" objectKey="web-02" reserveSlot />);
+    expect(screen.getByTestId('xtm-one-row-mark-slot').children.length).toBe(0);
+  });
+
+  it('given a source link into the connected XTM One should be found without a lookup match', () => {
+    mockUseCounterpart.mockReturnValue({
+      state: 'no_match',
+      product: 'xtmone',
+      connectionUrl: 'https://xtm-one.example',
+    });
+    renderView(<XtmOneRowMark kind="assets" objectKey="web-04" sourceUrl="https://xtm-one.example/ctem/inventory/assets/9a" />);
+    expect(screen.getByTestId('xtm-one-row-mark').getAttribute('href')).toBe('https://xtm-one.example/ctem/inventory/assets/9a');
   });
 });

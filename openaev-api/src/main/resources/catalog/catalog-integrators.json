@@ -1754,7 +1754,7 @@
         {
             "title": "Censys",
             "slug": "openaev_censys",
-            "description": "This injector queries the Censys Search API to discover an organization's external attack surface (exposed hosts, open ports and certificates), complementing the Shodan injector.",
+            "description": "This injector queries the Censys Platform API to discover an organization's external attack surface (exposed hosts, open ports, certificates and the TLS posture of each service, post-quantum key exchange included), complementing the Shodan injector. A classical-only key exchange or a protocol older than TLS 1.2 is a high finding scored by its vulnerability expectation. Its Domain discovery contract starts from a seed domain and can auto-create the hosts it finds as assets, inside a scope guard: only the seed domain and its subdomains by default, out-of-scope hosts listed to confirm.",
             "short_description": "Discover external attack surface with Censys",
             "use_cases": [
                 "Reconnaissance"
@@ -1819,19 +1819,32 @@
                         "format": "duration",
                         "type": "string"
                     },
+                    "CENSYS_API_TOKEN": {
+                        "description": "Censys Platform API personal access token.",
+                        "format": "password",
+                        "type": "string",
+                        "writeOnly": true
+                    },
+                    "CENSYS_ORGANIZATION_ID": {
+                        "default": null,
+                        "description": "Censys organization id (optional): the searches bill the organization's credits instead of the user's.",
+                        "type": "string"
+                    },
                     "CENSYS_BASE_URL": {
-                        "default": "https://search.censys.io",
-                        "description": "Base URL for the Censys Search API.",
+                        "default": null,
+                        "description": "Base URL of the Censys API (default: https://api.platform.censys.io, or https://search.censys.io for the deprecated ID and secret).",
                         "type": "string"
                     },
                     "CENSYS_API_ID": {
-                        "description": "Censys Search API ID.",
+                        "default": null,
+                        "description": "Deprecated: Censys Search API ID (legacy API), used only without CENSYS_API_TOKEN.",
                         "format": "password",
                         "type": "string",
                         "writeOnly": true
                     },
                     "CENSYS_API_SECRET": {
-                        "description": "Censys Search API secret.",
+                        "default": null,
+                        "description": "Deprecated: Censys Search API secret (legacy API), used only without CENSYS_API_TOKEN.",
                         "format": "password",
                         "type": "string",
                         "writeOnly": true
@@ -1843,7 +1856,7 @@
                     },
                     "CENSYS_MAX_PAGES": {
                         "default": 10,
-                        "description": "Maximum number of result pages to follow via the Censys cursor before stopping (bounds API usage on broad queries).",
+                        "description": "Maximum number of result pages to follow before stopping (bounds API usage on broad queries).",
                         "type": "integer"
                     }
                 },
@@ -1851,8 +1864,7 @@
                     "OPENAEV_URL",
                     "OPENAEV_TOKEN",
                     "INJECTOR_ID",
-                    "CENSYS_API_ID",
-                    "CENSYS_API_SECRET"
+                    "CENSYS_API_TOKEN"
                 ],
                 "additionalProperties": true
             }
@@ -1942,6 +1954,96 @@
                     "NMAP_SCAN_TIMEOUT": {
                         "default": null,
                         "description": "Hard ceiling in seconds for a whole Nmap run, greater than 0 when set. When exceeded, nmap is terminated, the hosts it finished are reported, the others are marked not scanned (scan time limit reached) and the inject ends WARNING (ERROR when no host was scanned). Unset (default): derived from the platform's inject execution threshold (runtime setting inject_execution_threshold_minutes) minus 60 s, or 540 s when the platform does not expose it. An inject may set its own ceiling with the scan_timeout_seconds field. Any ceiling is capped below the platform threshold, past which the platform no longer accepts the results.",
+                        "exclusiveMinimum": 0,
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "OPENAEV_URL",
+                    "OPENAEV_TOKEN",
+                    "INJECTOR_ID"
+                ],
+                "additionalProperties": true
+            }
+        },
+        {
+            "title": "TLS and post-quantum readiness",
+            "slug": "openaev_tls_pqc",
+            "description": "Check what your TLS endpoints actually negotiate: accepted protocol versions, the hybrid post-quantum key exchange X25519MLKEM768, and the certificate chain (key algorithms and sizes, CA certificates on ECDSA P-256 keys that Chrome distrusts from March 2027). Each target is scored with a vulnerability expectation: a classical-only key exchange or a protocol older than TLS 1.2 fails it, certificate keys below RSA 3072 are medium findings. Replay the inject after a change to prove it. A scope guard limits the probes to the domains you set and the hosts you confirmed.",
+            "short_description": "Check TLS endpoints for post-quantum readiness",
+            "use_cases": [
+                "Technical"
+            ],
+            "verified": false,
+            "last_verified_date": "",
+            "playbook_supported": false,
+            "max_confidence_level": 80,
+            "support_version": "",
+            "subscription_link": "https://www.openssl.org/",
+            "source_code": "https://github.com/OpenAEV-Platform/injectors/tree/main/tls-pqc",
+            "manager_supported": true,
+            "container_version": "rolling",
+            "container_image": "openaev/injector-tls-pqc",
+            "container_type": "INJECTOR",
+            "logo": "data:image/png;base64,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",
+            "config_schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "$id": "config.schema.json",
+                "type": "object",
+                "properties": {
+                    "OPENAEV_URL": {
+                        "description": "The OpenAEV platform URL.",
+                        "format": "uri",
+                        "maxLength": 2083,
+                        "minLength": 1,
+                        "type": "string"
+                    },
+                    "OPENAEV_TOKEN": {
+                        "description": "The token for the OpenAEV platform.",
+                        "type": "string"
+                    },
+                    "OPENAEV_TENANT_ID": {
+                        "default": null,
+                        "description": "Identifier of the tenant within the OpenAEV platform. Used in multi-tenant environments to scope API requests and ensure data isolation between different tenants.",
+                        "format": "uuid",
+                        "type": "string"
+                    },
+                    "INJECTOR_ID": {
+                        "description": "A unique UUIDv4 identifier for this injector instance.",
+                        "type": "string"
+                    },
+                    "INJECTOR_NAME": {
+                        "default": "TLS and post-quantum readiness",
+                        "description": "Name of the injector.",
+                        "type": "string"
+                    },
+                    "INJECTOR_LOG_LEVEL": {
+                        "default": "error",
+                        "description": "Determines the verbosity of the logs.",
+                        "enum": [
+                            "debug",
+                            "info",
+                            "warn",
+                            "error"
+                        ],
+                        "type": "string"
+                    },
+                    "INJECTOR_PERIOD": {
+                        "default": "PT1M",
+                        "description": "Duration between two scheduled runs of the collector (ISO 8601 format).",
+                        "format": "duration",
+                        "type": "string"
+                    },
+                    "TLS_PQC_DEFAULT_PROBE_TIMEOUT_SECONDS": {
+                        "default": 10,
+                        "description": "Timeout of one TLS handshake, in seconds, when an inject leaves 'Timeout per handshake' empty. Each endpoint costs up to five handshakes (the main one, then one per TLS version).",
+                        "exclusiveMinimum": 0,
+                        "maximum": 300,
+                        "type": "integer"
+                    },
+                    "TLS_PQC_SCAN_TIMEOUT": {
+                        "default": null,
+                        "description": "Hard ceiling in seconds for a whole run. The endpoints not reached before it are reported not checked and the inject ends WARNING. Unset (default): the platform's inject execution threshold minus 60 s, or 540 s when the platform does not expose it.",
                         "exclusiveMinimum": 0,
                         "type": "integer"
                     }

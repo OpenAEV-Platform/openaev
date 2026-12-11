@@ -19,6 +19,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.ParameterizedType;
 import java.net.URISyntaxException;
 import java.security.cert.X509Certificate;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 import javax.net.ssl.SSLContext;
@@ -158,6 +159,16 @@ public class OpenSearchDriver {
     return new OpenSearchClient(transport);
   }
 
+  /** HTTP client of the AWS transport, with the engine limits instead of the AWS SDK defaults. */
+  @VisibleForTesting
+  SdkHttpClient awsHttpClient() {
+    return ApacheHttpClient.builder()
+        .connectionTimeout(Duration.ofMillis(config.getConnectTimeoutMs()))
+        .socketTimeout(Duration.ofMillis(config.getSocketTimeoutMs()))
+        .maxConnections(config.getMaxConnections())
+        .build();
+  }
+
   /**
    * Returns the opensearch client depending on the situation
    *
@@ -170,7 +181,7 @@ public class OpenSearchDriver {
       return standardClient();
     }
     // If client is directly to AWS opensearch service
-    SdkHttpClient httpClient = ApacheHttpClient.builder().build();
+    SdkHttpClient httpClient = awsHttpClient();
     return new OpenSearchClient(
         new AwsSdk2Transport(
             httpClient,
@@ -495,6 +506,18 @@ public class OpenSearchDriver {
   public <T extends EsBase> OpenSearchClient opensearchClient() throws Exception {
     log.info("Creating OpensearchClient");
     OpenSearchClient openClient = getOpensearchClient();
+    try {
+      prepareEngine(openClient);
+    } catch (Throwable failure) {
+      // The client runs its own I/O threads: left open after a failed startup, they keep the JVM
+      // alive with no web server.
+      closeAfterFailure(openClient, failure);
+      throw failure;
+    }
+    return openClient;
+  }
+
+  private <T extends EsBase> void prepareEngine(OpenSearchClient openClient) throws Exception {
     // Try to client configuration
     try {
       InfoResponse info = openClient.info();
@@ -560,7 +583,14 @@ public class OpenSearchDriver {
             "Error while setting up index " + modelName + " with Opensearch", e);
       }
     }
-    return openClient;
+  }
+
+  private static void closeAfterFailure(OpenSearchClient client, Throwable failure) {
+    try {
+      client._transport().close();
+    } catch (Exception closeFailure) {
+      failure.addSuppressed(closeFailure);
+    }
   }
 
   /**

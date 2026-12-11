@@ -2624,7 +2624,7 @@ class WorkflowServiceTest {
       // Assert - returned untouched, and no step ever readied / enqueued on the ended run.
       assertSame(workflowRun, result);
       verify(stepService, never()).findAllStepTemplateByWorkflow(any());
-      verify(stepService, never()).createReadySteps(any(), any(), any());
+      verify(stepService, never()).readySteps(any(), any(), any());
       verify(stepService, never()).enqueueReadySteps(any(), any());
     }
 
@@ -2670,8 +2670,8 @@ class WorkflowServiceTest {
           .thenReturn(List.of(stepTemplate));
       // Active steps (RUN or READY) exist
       when(stepService.countActiveSteps(workflowRunId)).thenReturn(2L);
-      when(stepService.createReadySteps(stepTemplate, workflowRun, null))
-          .thenReturn(Collections.emptyList());
+      when(stepService.readySteps(stepTemplate, workflowRun, null))
+          .thenReturn(new StepService.ReadySteps(List.of(), false));
 
       // Act
       Workflow result = workflowService.evaluateWorkflowProgress(workflowRun);
@@ -2706,8 +2706,8 @@ class WorkflowServiceTest {
           .thenReturn(List.of(stepTemplate));
       // No active steps
       when(stepService.countActiveSteps(workflowRunId)).thenReturn(0L);
-      when(stepService.createReadySteps(stepTemplate, workflowRun, null))
-          .thenReturn(Collections.emptyList());
+      when(stepService.readySteps(stepTemplate, workflowRun, null))
+          .thenReturn(new StepService.ReadySteps(List.of(), false));
       // Delay queue has entries
       StepDelayQueue delayedEntry = mock(StepDelayQueue.class);
       when(stepDelayQueueService.findAllByWorkflowRun(workflowRun))
@@ -2746,9 +2746,9 @@ class WorkflowServiceTest {
           .thenReturn(List.of(stepTemplate));
       // No pre-existing active steps
       when(stepService.countActiveSteps(workflowRunId)).thenReturn(0L);
-      // But createReadySteps produces a new ready step
-      when(stepService.createReadySteps(stepTemplate, workflowRun, null))
-          .thenReturn(List.of(stepReady));
+      // But readySteps produces a new ready step
+      when(stepService.readySteps(stepTemplate, workflowRun, null))
+          .thenReturn(new StepService.ReadySteps(List.of(stepReady), false));
 
       // Act
       Workflow result = workflowService.evaluateWorkflowProgress(workflowRun);
@@ -2758,6 +2758,37 @@ class WorkflowServiceTest {
       assertEquals(WorkflowStatus.RUN, result.getStatus());
       verify(stepService).enqueueReadySteps(List.of(stepReady), workflowRun);
       verify(stepDelayQueueService, never()).findAllByWorkflowRun(any());
+    }
+
+    @Test
+    @DisplayName("given a pass lowered a marking should evaluate the templates again")
+    void given_passLoweredAMarking_should_evaluateTheTemplatesAgain() throws Exception {
+      // Arrange
+      String workflowRunId = UUID.randomUUID().toString();
+      String workflowTemplateId = UUID.randomUUID().toString();
+      Workflow workflowTemplate = Workflow.builder().id(workflowTemplateId).build();
+      Workflow workflowRun =
+          Workflow.builder()
+              .id(workflowRunId)
+              .status(WorkflowStatus.RUN)
+              .workflowTemplate(workflowTemplate)
+              .build();
+      stubReload(workflowRunId, workflowRun);
+      Step stepTemplate = mock(Step.class);
+      when(workflowRepository.existsByIdAndStatus(workflowRunId, WorkflowStatus.END))
+          .thenReturn(false);
+      when(stepService.findAllStepTemplateByWorkflow(workflowTemplateId))
+          .thenReturn(List.of(stepTemplate));
+      when(stepService.countActiveSteps(workflowRunId)).thenReturn(1L);
+      when(stepService.readySteps(stepTemplate, workflowRun, null))
+          .thenReturn(new StepService.ReadySteps(List.of(), true))
+          .thenReturn(new StepService.ReadySteps(List.of(), false));
+
+      // Act
+      workflowService.evaluateWorkflowProgress(workflowRun);
+
+      // Assert: a second pass, then none once nothing is lowered
+      verify(stepService, times(2)).readySteps(stepTemplate, workflowRun, null);
     }
 
     @Test
@@ -2784,8 +2815,8 @@ class WorkflowServiceTest {
           .thenReturn(List.of(stepTemplate));
       // No active steps
       when(stepService.countActiveSteps(workflowRunId)).thenReturn(0L);
-      when(stepService.createReadySteps(stepTemplate, workflowRun, null))
-          .thenReturn(Collections.emptyList());
+      when(stepService.readySteps(stepTemplate, workflowRun, null))
+          .thenReturn(new StepService.ReadySteps(List.of(), false));
       // Delay queue is empty
       when(stepDelayQueueService.findAllByWorkflowRun(workflowRun))
           .thenReturn(Collections.emptyList());

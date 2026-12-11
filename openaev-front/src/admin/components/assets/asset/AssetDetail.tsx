@@ -35,12 +35,11 @@ import {
 } from '../../../../utils/api-types';
 import { useAppDispatch } from '../../../../utils/hooks';
 import useDataLoader from '../../../../utils/hooks/useDataLoader';
-import useExplorationGraph from '../../../../utils/hooks/useExplorationGraph';
 import useSearchTotal from '../../../../utils/hooks/useSearchTotal';
 import { useAbility } from '../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../utils/permissions/types';
 import { emptyFilled, formatIp, formatMacAddress } from '../../../../utils/String';
-import { isFeatureEnabled } from '../../../../utils/utils';
+import { useIsFeatureEnabled } from '../../../../utils/utils';
 import InjectResultList from '../../atomic_testings/InjectResultList';
 import injectResultDetailPath from '../../atomic_testings/injectResultUtils';
 import FindingList from '../../findings/FindingList';
@@ -102,7 +101,7 @@ const AssetDetail = () => {
     loadAsset();
   }, [loadAsset]);
 
-  const markingEnabled = isFeatureEnabled('MARKING');
+  const markingEnabled = useIsFeatureEnabled('MARKING');
 
   // Resolve the linked person (identity assets) to a readable name.
   const { usersMap } = useHelper((helper: UserHelper) => ({ usersMap: helper.getUsersMap() }));
@@ -141,9 +140,7 @@ const AssetDetail = () => {
   // charts without eating vertical space on the main tab. Tabs are routed
   // (/admin/assets/:id[/statistics]) so they can be deep-linked like the
   // atomic testing and scenario tabs.
-  // The Graph tab and the asset links belong to the exploration graph preview feature (off by default).
-  const graphEnabled = useExplorationGraph();
-  const { currentTab, handleChangeTab } = useRoutedTabs(graphEnabled ? ['overview', 'graph', 'statistics'] : ['overview', 'statistics'], 'overview');
+  const { currentTab, handleChangeTab } = useRoutedTabs(['overview', 'graph', 'statistics'], 'overview');
 
   if (loading && !asset) {
     return <Loader />;
@@ -265,12 +262,10 @@ const AssetDetail = () => {
             key: 'overview',
             label: t('Overview'),
           },
-          ...(graphEnabled
-            ? [{
-                key: 'graph',
-                label: t('Graph'),
-              }]
-            : []),
+          {
+            key: 'graph',
+            label: t('Graph'),
+          },
           {
             key: 'statistics',
             label: t('Statistics'),
@@ -280,7 +275,7 @@ const AssetDetail = () => {
         onChange={handleChangeTab}
       />
 
-      {graphEnabled && currentTab === 'graph' && <EntityGraph type="ASSET" entityId={id} variant="embedded" />}
+      {currentTab === 'graph' && <EntityGraph type="ASSET" entityId={id} variant="embedded" />}
 
       {currentTab === 'statistics' && (
         // Two simple 50/50 time series: the posture-score evolution (same
@@ -453,13 +448,11 @@ const AssetDetail = () => {
 
           {/* Asset-to-asset links (hosts, uses, logged on...), both directions, read-only and
               compact; edited in the Manage links drawer only. The graph lives in the Graph tab. */}
-          {graphEnabled && (
-            <AssetLinks
-              assetId={id}
-              assetName={asset.asset_name}
-              canManage={ability.can(ACTIONS.MANAGE, SUBJECTS.ASSETS)}
-            />
-          )}
+          <AssetLinks
+            assetId={id}
+            assetName={asset.asset_name}
+            canManage={ability.can(ACTIONS.MANAGE, SUBJECTS.ASSETS)}
+          />
 
           {hasAgents && (
             <SectionBlock title={t('Agents')}>

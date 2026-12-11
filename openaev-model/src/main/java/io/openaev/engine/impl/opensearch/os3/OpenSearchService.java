@@ -13,6 +13,7 @@ import io.openaev.config.EngineConfig;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.CustomDashboardParameters;
 import io.openaev.database.model.Filters;
+import io.openaev.database.model.Grant;
 import io.openaev.database.model.IndexingStatus;
 import io.openaev.database.raw.RawGrant;
 import io.openaev.database.raw.RawUserAuth;
@@ -57,7 +58,7 @@ import os3.org.opensearch.client.opensearch.core.search.*;
 import os3.org.opensearch.client.opensearch.generic.*;
 
 @Slf4j
-public class OpenSearchService implements EngineService {
+public class OpenSearchService implements EngineService, AutoCloseable {
 
   private final OpenSearchDriver driver;
   private final EngineContext searchEngine;
@@ -113,6 +114,12 @@ public class OpenSearchService implements EngineService {
     this.indexingStatusRepository = indexingStatusRepository;
     this.engineConfig = engineConfig;
     this.commonSearchService = commonSearchService;
+  }
+
+  /** Stops the client I/O threads when the Spring context closes (inferred destroy method). */
+  @Override
+  public void close() throws IOException {
+    openSearchClient._transport().close();
   }
 
   /**
@@ -373,6 +380,105 @@ public class OpenSearchService implements EngineService {
   }
 
   /**
+   * The grant scope of the global search, for a user who does not read every scenario and
+   * simulation: a scenario or a simulation matches when the user holds a grant of that type on its
+   * own id. An inject, an expectation, a finding or an observation follows the simulation it
+   * belongs to; one that belongs to no simulation follows its scenario; one that belongs to neither
+   * matches. This method scopes these entities; the restriction of the others follows the markings
+   * work, issue/3768. An admin user is not scoped. The callers that read everything use {@link
+   * #searchUnscoped}.
+   *
+   * @return the scope, or null when the user is an admin
+   */
+  private Query searchGrantScope(RawUserAuth user) {
+    if (user.getUser_admin()) {
+      return null;
+    }
+    List<FieldValue> scenarios = grantedResources(user, Grant.GRANT_RESOURCE_TYPE.SCENARIO);
+    List<FieldValue> simulations = grantedResources(user, Grant.GRANT_RESOURCE_TYPE.SIMULATION);
+    Query notGrantScoped =
+        BoolQuery.of(
+                b ->
+                    b.mustNot(
+                        termsOnField(
+                            "base_entity.keyword", entityValues(EsBase.GRANT_SCOPED_ENTITIES))))
+            .toQuery();
+    Query grantedScenario =
+        BoolQuery.of(
+                b ->
+                    b.filter(
+                        termsOnField(
+                            "base_entity.keyword", entityValues(List.of(EsBase.SCENARIO_ENTITY))),
+                        termsOnField("base_id.keyword", scenarios)))
+            .toQuery();
+    Query grantedSimulation =
+        BoolQuery.of(
+                b ->
+                    b.filter(
+                        termsOnField(
+                            "base_entity.keyword", entityValues(List.of(EsBase.SIMULATION_ENTITY))),
+                        termsOnField("base_id.keyword", simulations)))
+            .toQuery();
+    Query inScenarioOrNone =
+        BoolQuery.of(
+                b ->
+                    b.should(
+                            notExistsQuery("base_scenario_side.keyword"),
+                            termsOnField("base_scenario_side.keyword", scenarios))
+                        .minimumShouldMatch("1"))
+            .toQuery();
+    Query followsScenario =
+        BoolQuery.of(
+                b -> b.filter(notExistsQuery("base_simulation_side.keyword"), inScenarioOrNone))
+            .toQuery();
+    Query tiedRule =
+        BoolQuery.of(
+                b ->
+                    b.should(
+                            termsOnField("base_simulation_side.keyword", simulations),
+                            followsScenario)
+                        .minimumShouldMatch("1"))
+            .toQuery();
+    Query tiedToScenarioOrSimulation =
+        BoolQuery.of(
+                b ->
+                    b.filter(
+                        termsOnField("base_entity.keyword", entityValues(EsBase.TIED_ENTITIES)),
+                        tiedRule))
+            .toQuery();
+    Query scope =
+        BoolQuery.of(
+                b ->
+                    b.should(
+                            notGrantScoped,
+                            grantedScenario,
+                            grantedSimulation,
+                            tiedToScenarioOrSimulation)
+                        .minimumShouldMatch("1"))
+            .toQuery();
+    return scope;
+  }
+
+  private static List<FieldValue> grantedResources(
+      RawUserAuth user, Grant.GRANT_RESOURCE_TYPE resourceType) {
+    return user.getUser_grants().stream()
+        .filter(grant -> grant.getGrant_resource_type() == resourceType)
+        .map(RawGrant::getGrant_resource)
+        .distinct()
+        .map(FieldValue::of)
+        .toList();
+  }
+
+  private static List<FieldValue> entityValues(List<String> entities) {
+    return entities.stream().map(FieldValue::of).toList();
+  }
+
+  private static Query termsOnField(String field, List<FieldValue> values) {
+    return TermsQuery.of(t -> t.field(field).terms(TermsQueryField.of(tq -> tq.value(values))))
+        .toQuery();
+  }
+
+  /**
    * Build the query from a search
    *
    * @param search the search
@@ -433,8 +539,8 @@ public class OpenSearchService implements EngineService {
       Map<String, CustomDashboardParameters> definitionParameters) {
     BoolQuery.Builder mainQuery = new BoolQuery.Builder();
     List<Query> mainMust = new ArrayList<>();
-    // TODO removing user specific restrictions -> issue/3768 will refactor this logic to have
-    // restriction based on markings
+    // TODO issue/3768: widget queries use the tenant filter; their restriction follows the
+    // markings work.
     /*Query restrictionQuery = buildQueryRestrictions(user);
     if (restrictionQuery != null) {
       mainMust.add(restrictionQuery);
@@ -1458,9 +1564,45 @@ public class OpenSearchService implements EngineService {
     return listConfiguration;
   }
 
+  @Override
   public List<EsSearch> search(
       TxCtx ctx, RawUserAuth user, String search, Filters.FilterGroup filter) {
-    Query query = buildQuery(ctx, user, search, filter, new HashMap<>(), new HashMap<>());
+    return execute(buildQuery(ctx, user, search, filter, new HashMap<>(), new HashMap<>()));
+  }
+
+  @Override
+  public List<EsSearch> searchUnscoped(TxCtx ctx, String search, Filters.FilterGroup filter) {
+    return execute(buildQuery(ctx, null, search, filter, new HashMap<>(), new HashMap<>()));
+  }
+
+  @Override
+  public List<EsSearch> searchInScopes(
+      TxCtx ctx, List<SearchScope> scopes, String search, Filters.FilterGroup filter) {
+    if (scopes.isEmpty()) {
+      return List.of();
+    }
+    Query built = buildQuery(ctx, null, search, filter, new HashMap<>(), new HashMap<>());
+    List<Query> inScope =
+        SearchScope.merged(scopes).stream()
+            .map(
+                scope -> {
+                  List<Query> parts = new ArrayList<>();
+                  Query tenants = tenantFilter(scope.ctx());
+                  if (tenants != null) {
+                    parts.add(tenants);
+                  }
+                  Query grants = scope.user() == null ? null : searchGrantScope(scope.user());
+                  if (grants != null) {
+                    parts.add(grants);
+                  }
+                  return BoolQuery.of(b -> b.filter(parts)).toQuery();
+                })
+            .toList();
+    Query anyScope = BoolQuery.of(b -> b.should(inScope).minimumShouldMatch("1")).toQuery();
+    return execute(BoolQuery.of(b -> b.must(built).filter(anyScope)).toQuery());
+  }
+
+  private List<EsSearch> execute(Query query) {
     try {
       SearchResponse<EsSearch> response =
           openSearchClient.search(

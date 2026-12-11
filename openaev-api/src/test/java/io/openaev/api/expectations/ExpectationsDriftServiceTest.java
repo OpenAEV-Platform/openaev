@@ -33,6 +33,8 @@ import io.openaev.database.repository.ScenarioRepository;
 import io.openaev.expectation.ExpectationPropertiesConfig;
 import io.openaev.helper.ObjectMapperHelper;
 import io.openaev.rest.exception.ElementNotFoundException;
+import io.openaev.rest.settings.PreviewFeature;
+import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.utils.BulkDeleteChunkRunner;
 import io.openaev.service.utils.BulkOperationMonitor;
 import io.openaev.utils.injector_contract.InjectorContractContentUtils;
@@ -45,6 +47,7 @@ import java.util.UUID;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -64,6 +67,7 @@ class ExpectationsDriftServiceTest {
   @Mock private ExerciseRepository exerciseRepository;
   @Mock private BulkOperationMonitor bulkOperationMonitor;
   @Mock private BulkDeleteChunkRunner chunkRunner;
+  @Mock private PreviewFeatureService previewFeatureService;
 
   private ExpectationsDriftService service;
 
@@ -78,7 +82,8 @@ class ExpectationsDriftServiceTest {
                 ObjectMapperHelper.openAEVJsonMapper(), new ExpectationPropertiesConfig()),
             bulkOperationMonitor,
             chunkRunner,
-            MAPPER);
+            MAPPER,
+            previewFeatureService);
   }
 
   // -- FIXTURES --
@@ -379,7 +384,8 @@ class ExpectationsDriftServiceTest {
             contentUtils,
             bulkOperationMonitor,
             chunkRunner,
-            MAPPER);
+            MAPPER,
+            previewFeatureService);
     InjectorContract contract =
         contractWithExpectations(
             expectationNode("PREVENTION", false, 100, true),
@@ -545,5 +551,166 @@ class ExpectationsDriftServiceTest {
 
     verify(bulkOperationMonitor).fail("op-1");
     verify(bulkOperationMonitor, never()).complete(anyString());
+  }
+
+  @Nested
+  @DisplayName("Logging expectations behind the LOGGING_EXPECTATION preview feature")
+  class LoggingPreviewFeature {
+
+    private void givenLoggingEnabled(boolean enabled) {
+      when(previewFeatureService.isFeatureEnabled(PreviewFeature.LOGGING_EXPECTATION))
+          .thenReturn(enabled);
+    }
+
+    @Test
+    @DisplayName("A contract that gained a predefined Logging expectation is no drift when off")
+    void given_contractGainedLogging_and_featureOff_should_not_reportDrift() {
+      // Arrange
+      givenLoggingEnabled(false);
+      InjectorContract contract =
+          contractWithExpectations(
+              expectationNode("DETECTION", false, 100, true, "SIEM"),
+              expectationNode("LOGGING", false, 100, true, "SIEM"));
+      Inject inject = injectWith(contract, expectationNode("DETECTION", false, 100, true, "SIEM"));
+      stubScenarioInjects(inject);
+
+      // Act
+      ExpectationsDriftOutput output = service.scenarioDrift(SCENARIO_ID);
+
+      // Assert
+      assertThat(output.driftDetected()).isFalse();
+      assertThat(output.totalInjectCount()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("A stored Logging expectation the contract does not declare is no drift when off")
+    void given_storedLogging_and_featureOff_should_not_reportDrift() {
+      // Arrange
+      givenLoggingEnabled(false);
+      InjectorContract contract =
+          contractWithExpectations(expectationNode("DETECTION", false, 100, true, "SIEM"));
+      Inject inject =
+          injectWith(
+              contract,
+              expectationNode("DETECTION", false, 100, true, "SIEM"),
+              expectationNode("LOGGING", false, 100, true, "SIEM"));
+      stubScenarioInjects(inject);
+
+      // Act
+      ExpectationsDriftOutput output = service.scenarioDrift(SCENARIO_ID);
+
+      // Assert
+      assertThat(output.driftDetected()).isFalse();
+    }
+
+    @Test
+    @DisplayName("A contract that gained a predefined Logging expectation is drift when on")
+    void given_contractGainedLogging_and_featureOn_should_reportDrift() {
+      // Arrange
+      givenLoggingEnabled(true);
+      InjectorContract contract =
+          contractWithExpectations(
+              expectationNode("DETECTION", false, 100, true, "SIEM"),
+              expectationNode("LOGGING", false, 100, true, "SIEM"));
+      Inject inject = injectWith(contract, expectationNode("DETECTION", false, 100, true, "SIEM"));
+      stubScenarioInjects(inject);
+
+      // Act
+      ExpectationsDriftOutput output = service.scenarioDrift(SCENARIO_ID);
+
+      // Assert
+      assertThat(output.driftDetected()).isTrue();
+      assertThat(output.driftedInjectCount()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("The preview feature is read once per report, and only for a Logging expectation")
+    void given_severalInjects_should_readFeatureOncePerReport_and_onlyForLogging() {
+      // Arrange
+      givenLoggingEnabled(false);
+      InjectorContract withLogging =
+          contractWithExpectations(
+              expectationNode("DETECTION", false, 100, true),
+              expectationNode("LOGGING", false, 100, true));
+      InjectorContract withoutLogging =
+          contractWithExpectations(expectationNode("DETECTION", false, 100, true));
+      stubScenarioInjects(
+          injectWith(withLogging, expectationNode("DETECTION", false, 100, true)),
+          injectWith(withLogging, expectationNode("DETECTION", false, 100, true)),
+          injectWith(withoutLogging, expectationNode("DETECTION", false, 100, true)));
+
+      // Act
+      service.scenarioDrift(SCENARIO_ID);
+
+      // Assert
+      verify(previewFeatureService, times(1)).isFeatureEnabled(PreviewFeature.LOGGING_EXPECTATION);
+    }
+
+    @Test
+    @DisplayName("Realign leaves the Logging expectation out when off, as a new inject does")
+    void given_featureOff_should_realignWithoutLogging() {
+      // Arrange
+      givenLoggingEnabled(false);
+      InjectorContract contract =
+          contractWithExpectations(
+              expectationNode("PREVENTION", false, 100, true),
+              expectationNode("DETECTION", false, 100, true),
+              expectationNode("LOGGING", false, 100, true));
+      Inject drifted = injectWith(contract, expectationNode("PREVENTION", false, 100, true));
+      stubScenarioInjects(drifted);
+      stubChunkRunnerPassthrough();
+      when(bulkOperationMonitor.start(any(), anyString(), anyString(), anyInt()))
+          .thenReturn("op-1");
+      when(injectRepository.updateContent(anyString(), any(), any())).thenReturn(1);
+
+      // Act
+      ExpectationsRealignOutput output = service.realignScenario(TxCtx.missing(), SCENARIO_ID);
+
+      // Assert
+      assertThat(output.realignedInjectCount()).isEqualTo(1);
+      ArgumentCaptor<ObjectNode> content = ArgumentCaptor.forClass(ObjectNode.class);
+      verify(injectRepository).updateContent(eq(drifted.getId()), content.capture(), any());
+      assertThat(content.getValue().get("expectations"))
+          .extracting(expectation -> expectation.get("expectation_type").asText())
+          .containsExactlyInAnyOrder("PREVENTION", "DETECTION");
+    }
+
+    @Test
+    @DisplayName("Realign keeps a stored Logging expectation when off, as the user cannot see it")
+    void given_storedLogging_and_featureOff_should_keepItOnRealign() {
+      // Arrange
+      givenLoggingEnabled(false);
+      InjectorContract contract =
+          contractWithExpectations(
+              expectationNode("PREVENTION", false, 100, true),
+              expectationNode("DETECTION", false, 100, true));
+      Inject drifted =
+          injectWith(
+              contract,
+              expectationNode("PREVENTION", false, 100, true),
+              expectationNode("LOGGING", false, 50, false, "SIEM"));
+      stubScenarioInjects(drifted);
+      stubChunkRunnerPassthrough();
+      when(bulkOperationMonitor.start(any(), anyString(), anyString(), anyInt()))
+          .thenReturn("op-1");
+      when(injectRepository.updateContent(anyString(), any(), any())).thenReturn(1);
+
+      // Act
+      service.realignScenario(TxCtx.missing(), SCENARIO_ID);
+
+      // Assert
+      ArgumentCaptor<ObjectNode> content = ArgumentCaptor.forClass(ObjectNode.class);
+      verify(injectRepository).updateContent(eq(drifted.getId()), content.capture(), any());
+      JsonNode expectations = content.getValue().get("expectations");
+      assertThat(expectations)
+          .extracting(expectation -> expectation.get("expectation_type").asText())
+          .as("The hidden Logging expectation must survive the realign untouched")
+          .containsExactlyInAnyOrder("PREVENTION", "DETECTION", "LOGGING");
+      assertThat(expectations)
+          .filteredOn(expectation -> "LOGGING".equals(expectation.get("expectation_type").asText()))
+          .singleElement()
+          .extracting(expectation -> expectation.get("expectation_score").asInt())
+          .isEqualTo(50);
+    }
   }
 }

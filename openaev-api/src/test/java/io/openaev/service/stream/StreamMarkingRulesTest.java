@@ -76,8 +76,8 @@ class StreamMarkingRulesTest {
   }
 
   @Test
-  @DisplayName("an entity listing assets keeps the visible ones, and is hidden when about them")
-  void given_listedAssets_should_beFilteredAndAboutThroughLinkRows() {
+  @DisplayName("an entity listing assets keeps the visible ones, a finding follows its location")
+  void given_listedAssets_should_beFilteredAndFindingFollowItsLocation() {
     // Act
     StreamMarkingRules rules = rules(ASSETS_ACTIVE);
 
@@ -94,14 +94,10 @@ class StreamMarkingRulesTest {
         .containsExactlyInAnyOrder(
             new ListingRule("asset_group_assets", "assets"),
             new ListingRule("asset_group_dynamic_assets", "assets"));
-    // The groups of a finding are serialized whole: their asset lists are listings too
     assertThat(rules.forEntity(Finding.class).listings())
-        .containsExactlyInAnyOrder(
-            new ListingRule("finding_assets", "assets"),
-            new ListingRule("finding_asset_groups.asset_group_assets", "assets"),
-            new ListingRule("finding_asset_groups.asset_group_dynamic_assets", "assets"));
+        .containsExactly(new ListingRule("finding_asset", "assets"));
     assertThat(rules.forEntity(Finding.class).row())
-        .isEqualTo(RowRule.about("findings", "finding_assets", "assets"));
+        .isEqualTo(RowRule.parent("findings", "finding_location", "finding_locations"));
   }
 
   @Test

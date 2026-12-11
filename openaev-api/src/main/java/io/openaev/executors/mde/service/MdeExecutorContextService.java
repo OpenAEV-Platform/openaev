@@ -9,7 +9,6 @@ import io.openaev.database.model.*;
 import io.openaev.executors.BatchExecutorContextService;
 import io.openaev.executors.ExecutorService;
 import io.openaev.executors.edr.ImplantCommand;
-import io.openaev.executors.exception.ExecutorRefusedException;
 import io.openaev.executors.mde.client.MdeExecutorClient;
 import io.openaev.executors.mde.config.MdeExecutorConfig;
 import io.openaev.executors.mde.model.MdeAction;
@@ -36,8 +35,13 @@ public class MdeExecutorContextService extends BatchExecutorContextService<MdeAc
   // MDE allows 10 Live Response calls per minute: one batch of 10 (the default size) per minute.
   private static final Duration BATCH_INTERVAL = Duration.ofMinutes(1);
 
-  private static final String SUCCEEDED = "Succeeded";
-  private static final Set<String> FAILED_STATUSES = Set.of("Failed", "Cancelled", "TimeOut");
+  private static final Map<String, ActionState> STATES =
+      Map.of(
+          "Pending", ActionState.PENDING,
+          "Succeeded", ActionState.ENDED,
+          "Failed", ActionState.NOT_RUN,
+          "TimeOut", ActionState.NOT_RUN,
+          "Cancelled", ActionState.NOT_RUN);
 
   private final MdeExecutorConfig config;
   private final MdeExecutorClient client;
@@ -72,15 +76,13 @@ public class MdeExecutorContextService extends BatchExecutorContextService<MdeAc
   }
 
   @Override
-  protected boolean isFinished(String actionId) {
-    String status = client.getMachineActionStatus(actionId);
-    if (FAILED_STATUSES.contains(status)) {
-      throw new ExecutorRefusedException(
-          "Live Response action ended " + status + ", the payload did not run",
-          actionId,
-          SERVICE_NAME);
-    }
-    return SUCCEEDED.equals(status);
+  protected ActionStatus actionStatus(String actionId) {
+    return ActionStatus.of(client.getMachineActionStatus(actionId), STATES);
+  }
+
+  @Override
+  protected void cancel(String actionId) {
+    client.cancelAtThreshold(actionId);
   }
 
   @Override

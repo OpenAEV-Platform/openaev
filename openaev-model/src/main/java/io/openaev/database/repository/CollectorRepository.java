@@ -31,9 +31,8 @@ public interface CollectorRepository
   void deleteByCollectorId(@Param("id") String id);
 
   /**
-   * Security-platform collectors of the tenant, without the collectors whose connector instance in
-   * the tenant (configuration {@code idKey}) is stopped or stopping. A collector with no connector
-   * instance is kept.
+   * Security-platform collectors of the tenant, without the collectors whose connector instance is
+   * stopped or stopping. A collector with no connector instance is kept.
    *
    * <p>Native query with an explicit tenant. This is called from InjectsExecutionJob (background
    * scheduler) via buildAndSaveInjectExpectations().
@@ -43,18 +42,36 @@ public interface CollectorRepository
       value =
           """
               SELECT c.* FROM collectors c
+              LEFT JOIN connector_instances instance
+                ON instance.connector_instance_id = c.collector_connector_instance
+                AND instance.tenant_id = c.tenant_id
               WHERE c.tenant_id = :tenantId
               AND c.collector_security_platform IS NOT NULL
-              AND NOT EXISTS (
-                SELECT 1
-                FROM connector_instance_configurations conf
-                JOIN connector_instances instance ON conf.connector_instance_id = instance.connector_instance_id
-                WHERE conf.connector_instance_configuration_key = :idKey
-                AND jsonb_exists(conf.connector_instance_configuration_value, c.collector_id)
-                AND instance.tenant_id = c.tenant_id
-                AND (instance.connector_instance_current_status = 'stopped'
-                  OR instance.connector_instance_requested_status = 'stopping'))
+              AND (instance.connector_instance_id IS NULL
+                OR (instance.connector_instance_current_status <> 'stopped'
+                  AND instance.connector_instance_requested_status IS DISTINCT FROM 'stopping'))
               """)
   List<Collector> findAllActiveByTenantIdAndSecurityPlatformIsNotNull(
-      @Param("tenantId") @NotNull String tenantId, @Param("idKey") @NotNull String idKey);
+      @Param("tenantId") @NotNull String tenantId);
+
+  /**
+   * The connector instance a registered collector was deployed from, and its catalog connector.
+   * Null when the collector is not registered in the tenant or has no connector instance.
+   */
+  @Query(
+      nativeQuery = true,
+      value =
+          """
+              SELECT instance.connector_instance_id AS connectorInstanceId,
+                instance.connector_instance_catalog_id AS catalogConnectorId
+              FROM collectors c
+              JOIN connector_instances instance
+                ON instance.connector_instance_id = c.collector_connector_instance
+              WHERE c.collector_id = :collectorId
+              AND c.tenant_id = :tenantId
+              """)
+  ConnectorInstanceConfigurationRepository.ConnectorIdsFromDatabase
+      findConnectorInstanceIdsByCollectorIdAndTenantId(
+          @Param("collectorId") @NotNull String collectorId,
+          @Param("tenantId") @NotNull String tenantId);
 }

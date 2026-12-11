@@ -110,7 +110,7 @@ const GettingStartedResources = () => {
       color: theme.palette.primary.main,
       title: t('getting_started_resource_docs'),
       description: t('getting_started_resource_docs_text'),
-      href: 'https://docs.openaev.io',
+      href: 'https://filigran.io/docs/openaev/',
     },
     {
       icon: AutoAwesomeOutlined,

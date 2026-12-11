@@ -49,6 +49,7 @@ import jakarta.validation.constraints.NotNull;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -74,6 +75,10 @@ public class PlatformSettingsService {
 
   /** Prefix of the platform rows that hold the reports of the sources of a banner. */
   private static final String BANNER_SOURCE_PREFIX = "platform_banner_source.";
+
+  // Names of openaev.enabled-dev-features already reported as unknown (a retired flag such as
+  // EXPLORATION_GRAPH): one short WARN per name for the process, never one per settings read.
+  private static final Set<String> REPORTED_UNKNOWN_DEV_FEATURES = ConcurrentHashMap.newKeySet();
 
   /** A source reports every minute: a report older than this is a source that is gone. */
   static final Duration BANNER_SOURCE_TTL = Duration.ofMinutes(5);
@@ -233,12 +238,17 @@ public class PlatformSettingsService {
     } else {
       settings.setEnabledDevFeatures(
           Arrays.stream(openAEVConfig.getEnabledDevFeatures().split(","))
+              .filter(StringUtils::hasText)
               .map(
                   featureStr -> {
                     try {
                       return PreviewFeature.fromStringIgnoreCase(featureStr.strip());
                     } catch (IllegalArgumentException e) {
-                      log.warn(String.format("Unrecognised feature flag: %s", e.getMessage()), e);
+                      if (REPORTED_UNKNOWN_DEV_FEATURES.add(featureStr.strip())) {
+                        log.warn(
+                            "Ignoring unknown feature flag in openaev.enabled-dev-features: {}",
+                            featureStr.strip());
+                      }
                       return null;
                     }
                   })
@@ -315,6 +325,7 @@ public class PlatformSettingsService {
     platformSettings.setPlatformCommit(
         StringUtils.hasText(openAEVConfig.getCommit()) ? openAEVConfig.getCommit() : null);
     platformSettings.setXtmOneConfigured(xtmOneConfig.isConfigured());
+    platformSettings.setExternalFindingsIngest(true);
     // Where the browser opens XTM One: its published identity, not an internal address.
     platformSettings.setXtmOneUrl(xtmOneIdentity.browserUrl());
 

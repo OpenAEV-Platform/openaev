@@ -11,6 +11,7 @@ import static io.openaev.database.specification.InjectSpecification.*;
 import static io.openaev.helper.CryptoHelper.hashWithSHA256;
 import static io.openaev.helper.StreamHelper.fromIterable;
 import static io.openaev.helper.StreamHelper.iterableToSet;
+import static io.openaev.injectors.channel.ChannelContract.CHANNEL_PUBLISH;
 import static io.openaev.rest.exception.CredentialResolutionException.ErrorCode.CREDENTIAL_ACCESS_DENIED;
 import static io.openaev.rest.exception.CredentialResolutionException.ErrorCode.CREDENTIAL_INACTIVE;
 import static io.openaev.rest.exception.CredentialResolutionException.ErrorCode.CREDENTIAL_NOT_FOUND;
@@ -582,16 +583,36 @@ public class InjectService {
    *
    * @param injectorContract the InjectorContract to build the Inject from
    * @param identifier the AttackPattern or Vulnerability associated with the Inject
-   * @param name the AttackPattern or Vulnerability associated with the Inject
+   * @param name the AttackPattern or Vulnerability associated with the Inject; when blank (a
+   *     vulnerability with no CISA name) the title carries the identifier and the contract label
+   *     only, never {@code null}
    * @return the built Inject object
    */
   public Inject buildTechnicalInject(
       InjectorContract injectorContract, String identifier, String name) {
     return buildInject(
-        injectorContract,
-        String.format("[%s] %s - %s", identifier, name, injectorContract.getLabels().get("en")),
-        null,
-        true);
+        injectorContract, technicalInjectTitle(injectorContract, identifier, name), null, true);
+  }
+
+  /** The title of a technical inject: {@code [identifier] name - contract label}, no blank part. */
+  static String technicalInjectTitle(
+      InjectorContract injectorContract, String identifier, String name) {
+    String contractLabel =
+        injectorContract.getLabels() == null ? null : injectorContract.getLabels().get("en");
+    StringBuilder title = new StringBuilder();
+    if (identifier != null && !identifier.isBlank()) {
+      title.append('[').append(identifier.trim()).append(']');
+    }
+    for (String part : new String[] {name, contractLabel}) {
+      if (part == null || part.isBlank()) {
+        continue;
+      }
+      if (!title.isEmpty()) {
+        title.append(title.charAt(title.length() - 1) == ']' ? " " : " - ");
+      }
+      title.append(part.trim());
+    }
+    return title.toString();
   }
 
   /** Deletes the given injects. */
@@ -651,6 +672,17 @@ public class InjectService {
 
   public Set<Inject> findByScenarioId(String scenarioId) {
     return injectRepository.findByScenarioId(scenarioId);
+  }
+
+  @Transactional(readOnly = true)
+  public List<Inject> findChannelPublishBySimulationId(String simulationId) {
+    return injectRepository.findAll(
+        fromSimulation(simulationId).and(fromContract(CHANNEL_PUBLISH)));
+  }
+
+  @Transactional(readOnly = true)
+  public List<Inject> findChannelPublishByScenarioId(String scenarioId) {
+    return injectRepository.findAll(fromScenario(scenarioId).and(fromContract(CHANNEL_PUBLISH)));
   }
 
   /**
@@ -807,6 +839,33 @@ public class InjectService {
    */
   private boolean isVisibleUnderClearance(Asset asset, MarkingCtx clearance) {
     return clearance.allows(markingIds(asset));
+  }
+
+  /**
+   * Assets of the inject's tenant with one of these hostnames that both the caller and the inject's
+   * launcher may see: the read runs in the caller's request scope (the statement inspector applies
+   * the caller's clearance on {@code assets}), then {@link #launchableUnderClearance} applies the
+   * launcher's.
+   *
+   * <p>The launcher's clearance applies only with the MARKING preview feature on; with it off,
+   * {@code launchableUnderClearance} keeps every asset, so the answer is the caller's view, as the
+   * asset search answered before.
+   */
+  public List<Asset> matchHostnamesForLauncher(
+      @NotNull final Inject inject, @NotNull final Collection<String> hostnames) {
+    Set<String> keys =
+        hostnames.stream()
+            .filter(Objects::nonNull)
+            .map(hostname -> hostname.trim().toLowerCase(Locale.ROOT))
+            .filter(hostname -> !hostname.isEmpty())
+            .collect(Collectors.toSet());
+    if (keys.isEmpty()) {
+      return List.of();
+    }
+    return assetService.findAllByTenantIdAndHostnameIn(inject.getTenant().getId(), keys).stream()
+        .filter(asset -> !AssetType.Values.SECURITY_PLATFORM_TYPE.equals(asset.getType()))
+        .filter(launchableUnderClearance(inject))
+        .toList();
   }
 
   /**

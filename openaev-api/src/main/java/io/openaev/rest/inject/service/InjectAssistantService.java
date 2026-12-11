@@ -427,6 +427,11 @@ public class InjectAssistantService {
       return Set.of();
     }
     Set<Inject> checks = new HashSet<>();
+    // A CVE outside the CISA KEV catalog has no CISA name: name the affected products instead.
+    String name = vulnerability.getCisaVulnerabilityName();
+    if (name == null || name.isBlank()) {
+      name = InstalledProductMatcher.productsLabel(products);
+    }
     for (Endpoint.PLATFORM_TYPE platform : targetPlatforms(assetGroupListMap)) {
       String specification = InstalledProductMatcher.specification(products, platform);
       if (specification.isEmpty()) {
@@ -438,10 +443,7 @@ public class InjectAssistantService {
         return Set.of();
       }
       Inject inject =
-          injectService.buildTechnicalInject(
-              contract.get(),
-              vulnerability.getExternalId(),
-              vulnerability.getCisaVulnerabilityName());
+          injectService.buildTechnicalInject(contract.get(), vulnerability.getExternalId(), name);
       inject.setContent(
           inject
               .getContent()

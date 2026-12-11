@@ -388,6 +388,19 @@ public class ElasticDriver {
   public <T extends EsBase> ElasticsearchClient elasticClient() throws Exception {
     log.info("Creating ElasticClient");
     ElasticsearchClient elasticClient = getElasticClient();
+    try {
+      prepareEngine(elasticClient);
+    } catch (Throwable failure) {
+      // The client runs its own I/O threads: left open after a failed startup, they keep the JVM
+      // alive with no web server.
+      closeAfterFailure(elasticClient, failure);
+      throw failure;
+    }
+    return elasticClient;
+  }
+
+  private <T extends EsBase> void prepareEngine(ElasticsearchClient elasticClient)
+      throws Exception {
     // Try to client configuration
     try {
       InfoResponse info = elasticClient.info();
@@ -454,7 +467,14 @@ public class ElasticDriver {
         throw new RuntimeException(e);
       }
     }
-    return elasticClient;
+  }
+
+  private static void closeAfterFailure(ElasticsearchClient client, Throwable failure) {
+    try {
+      client._transport().close();
+    } catch (Exception closeFailure) {
+      failure.addSuppressed(closeFailure);
+    }
   }
 
   /**

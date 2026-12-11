@@ -16,6 +16,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ScheduledExecutorService;
@@ -105,10 +106,41 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
   /** Sends one action. Returns its EDR id when the device must finish it before the next one. */
   protected abstract Optional<String> send(A action);
 
-  /** Throws {@link ExecutorRefusedException} when the action ended without running the payload. */
-  protected boolean isFinished(String actionId) {
-    return true;
+  /** Where an action stands on its device. */
+  protected enum ActionState {
+    RUNNING,
+    // The device has not picked it up: the payload never ran, so it is safe to cancel.
+    PENDING,
+    // Whether or not the payload ran: the implant report decides.
+    ENDED,
+    NOT_RUN
   }
+
+  /** The state of an action, with the EDR status it was read from. */
+  protected record ActionStatus(ActionState state, String edrStatus) {
+
+    public static final ActionStatus ENDED = new ActionStatus(ActionState.ENDED, null);
+
+    /** A missing status, or one not listed in the states, is still running. */
+    public static ActionStatus of(String edrStatus, Map<String, ActionState> states) {
+      ActionState state =
+          edrStatus == null
+              ? ActionState.RUNNING
+              : states.getOrDefault(edrStatus, ActionState.RUNNING);
+      return new ActionStatus(state, edrStatus);
+    }
+  }
+
+  /**
+   * Where the action stands. Throws {@link ExecutorRefusedException} when the EDR does not let us
+   * read it: the device is then freed.
+   */
+  protected ActionStatus actionStatus(String actionId) {
+    return ActionStatus.ENDED;
+  }
+
+  // Called for a PENDING action at the deadline; nothing to do by default.
+  protected void cancel(String actionId) {}
 
   protected abstract String deviceId(A action);
 

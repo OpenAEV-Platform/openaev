@@ -1,9 +1,11 @@
 package io.openaev.rest.dashboard;
 
 import static io.openaev.config.SessionHelper.currentUser;
+import static io.openaev.utils.TxCtxScopeUtils.tenantIdsFromHTTPCtx;
 
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
+import io.openaev.database.raw.RawGrant;
 import io.openaev.database.raw.RawUserAuth;
 import io.openaev.database.raw.RawUserAuthFlat;
 import io.openaev.database.repository.UserRepository;
@@ -14,17 +16,22 @@ import io.openaev.engine.query.*;
 import io.openaev.rest.custom_dashboard.WidgetService;
 import io.openaev.service.EsAttackPathService;
 import io.openaev.service.EsSecurityDomainService;
+import io.openaev.service.PermissionService;
 import io.openaev.utils.es.WidgetToEntitiesInput;
 import io.openaev.utils.es.WidgetToEntitiesOutput;
 import io.openaev.utils.mapper.RawUserAuthMapper;
 import io.openaev.utils.pagination.Pagination;
 import jakarta.annotation.Nullable;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutionException;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
 @RequiredArgsConstructor
@@ -47,6 +54,8 @@ public class DashboardService {
 
   private final RawUserAuthMapper rawUserAuthMapper;
   private final BaseEntityValidator baseEntityValidator;
+  // Lazy: PermissionService reaches services that read this one.
+  private final ObjectProvider<PermissionService> permissionServiceProvider;
 
   /**
    * The {@code base_entity} values a widget filter may name: the index names of the engine models.
@@ -415,15 +424,105 @@ public class DashboardService {
   }
 
   /**
-   * Executes a global search query in Elasticsearch for the current user.
+   * Executes a global search query in Elasticsearch for {@code caller}. The scenarios and
+   * simulations it returns, and the documents tied to them, are the ones the scenario and
+   * simulation listings show to the same user: every one in a tenant of the scope where the user
+   * holds the access right, the ones it holds a grant on elsewhere.
    *
+   * @param ctx the tenant scope of the request
+   * @param caller the user the search is run for, as the caller loaded it
    * @param search the search text
    * @return list of {@link EsSearch} search results
    */
-  public List<EsSearch> search(TxCtx ctx, final String search) {
-    List<RawUserAuthFlat> usersWithAuthFlat = userRepository.getUserWithAuth(currentUser().getId());
-    RawUserAuth userWithAuth = rawUserAuthMapper.toRawUserAuth(usersWithAuthFlat);
-    return engineService.search(ctx, userWithAuth, search, null);
+  public List<EsSearch> search(TxCtx ctx, User caller, final String search) {
+    PermissionService permissionService = permissionServiceProvider.getObject();
+    PermissionService.TenantDecision readsEverything =
+        permissionService.decideInEachTenant(
+            ctx, caller, permissionService::readsEveryScenarioAndSimulation);
+    if (readsEverything.everywhere()) {
+      return engineService.searchUnscoped(ctx, search, null);
+    }
+    // Where the access right is not held, a grant counts in the tenant of the group that holds it
+    // (or for a platform group): each such tenant takes part with the grants it gives.
+    Set<String> scoped = tenantIdsFromHTTPCtx(ctx);
+    List<EngineService.SearchScope> scopes = new ArrayList<>();
+    if (!readsEverything.holding().isEmpty()) {
+      scopes.add(EngineService.SearchScope.everything(TxCtx.forTenants(readsEverything.holding())));
+    }
+    if (scoped.isEmpty()) {
+      scopes.add(
+          EngineService.SearchScope.granted(
+              ctx, grantsOf(caller, permissionService.platformRightsOf(caller))));
+    }
+    for (String tenantId : scoped) {
+      if (!readsEverything.holdsIn(tenantId)) {
+        scopes.add(
+            EngineService.SearchScope.granted(
+                TxCtx.forTenant(tenantId),
+                grantsOf(caller, permissionService.rightsIn(caller, tenantId))));
+      }
+    }
+    return engineService.searchInScopes(ctx, scopes, search, null);
+  }
+
+  /** The grants the caller holds in the tenant of {@code view}, as the engine reads them. */
+  private static RawUserAuth grantsOf(User caller, User view) {
+    Set<RawGrant> grants =
+        view.getResourceGrants().entrySet().stream()
+            .map(
+                entry ->
+                    (RawGrant)
+                        new GrantOfCaller(
+                            caller.getId(),
+                            entry.getKey(),
+                            entry.getValue().grant().name(),
+                            entry.getValue().type()))
+            .collect(Collectors.toSet());
+    return new RawUserAuth() {
+      @Override
+      public String getUser_id() {
+        return caller.getId();
+      }
+
+      @Override
+      public boolean getUser_admin() {
+        return false;
+      }
+
+      @Override
+      public Set<RawGrant> getUser_grants() {
+        return grants;
+      }
+    };
+  }
+
+  private record GrantOfCaller(
+      String userId, String resource, String name, Grant.GRANT_RESOURCE_TYPE type)
+      implements RawGrant {
+    @Override
+    public String getGrant_id() {
+      return resource;
+    }
+
+    @Override
+    public String getGrant_name() {
+      return name;
+    }
+
+    @Override
+    public String getUser_id() {
+      return userId;
+    }
+
+    @Override
+    public String getGrant_resource() {
+      return resource;
+    }
+
+    @Override
+    public Grant.GRANT_RESOURCE_TYPE getGrant_resource_type() {
+      return type;
+    }
   }
 
   private WidgetContext getWidgetContext(String widgetId, Map<String, String> parameters) {

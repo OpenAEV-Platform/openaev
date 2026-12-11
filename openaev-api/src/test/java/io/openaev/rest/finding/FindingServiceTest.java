@@ -1,6 +1,5 @@
 package io.openaev.rest.finding;
 
-import static io.openaev.utils.fixtures.InjectFixture.getDefaultInject;
 import static org.junit.jupiter.api.Assertions.*;
 
 import io.openaev.IntegrationTest;
@@ -8,7 +7,6 @@ import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.FindingRepository;
-import io.openaev.database.repository.InjectRepository;
 import io.openaev.utils.mockUser.WithMockUser;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
@@ -26,7 +24,6 @@ class FindingServiceTest extends IntegrationTest {
 
   @Autowired private FindingService findingService;
   @Autowired private FindingRepository findingRepository;
-  @Autowired private InjectRepository injectRepository;
   @Autowired private EntityManager entityManager;
   @Autowired private TenantScopedTransaction tenantTx;
 
@@ -59,17 +56,10 @@ class FindingServiceTest extends IntegrationTest {
       try {
         scopeToTenant(tenantId);
 
-        Inject inject = getDefaultInject();
-        inject.setTenant(new Tenant(tenantId));
-        inject = injectRepository.save(inject);
-
         Finding finding = new Finding();
         finding.setTenant(new Tenant(tenantId));
         finding.setValue("tenant-finding-" + UUID.randomUUID());
-        finding.setInject(inject);
-        finding.setField("finding_field");
         finding.setType(ContractOutputType.Text);
-        finding.setAssets(new ArrayList<>());
 
         return findingRepository.save(finding);
       } finally {

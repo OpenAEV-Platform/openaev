@@ -83,7 +83,7 @@ public class AppConfig {
         .externalDocs(
             new ExternalDocumentation()
                 .description("OpenAEV documentation")
-                .url("https://docs.openaev.io/"));
+                .url("https://filigran.io/docs/openaev/"));
   }
 
   static final String SORT_OBJECT_REF = "#/components/schemas/SortObject";

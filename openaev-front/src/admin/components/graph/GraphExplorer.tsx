@@ -74,6 +74,7 @@ import { ProductMark } from '../../../components/xtm/XtmPivot';
 import { toHttpUrl } from '../../../utils/url-helper';
 import { drawnRelations, nodeConnections } from './graph-connections';
 import { NODE_LABEL_OFFSET, NODE_WIDTH } from './graph-edge-geometry';
+import { canvasClearance, type CanvasGeometry, clearedPadding, fitFloor, type FitPadding, fittingZoom } from './graph-fit';
 import { type GroupedNode, groupNeighbours, isGroupId, miniView } from './graph-grouping';
 import { LASSO_MIN_LENGTH, nodesInLasso, pathLength } from './graph-lasso';
 import { entering, type GraphLayout, MINI_CARD_PADDING, miniCardHeight, moveAt, planMove, type Point } from './graph-layout';
@@ -193,7 +194,15 @@ export interface GraphExplorerProps {
    * story.
    */
   selectFocus?: boolean;
+  /**
+   * Page only: the width a panel of the host floats over the right of the canvas (the Graph page's
+   * Start here), so the fit keeps every node left of it.
+   */
+  fitClearRight?: number;
 }
+
+/** The legend floats this far from the canvas' bottom left corner (GraphLegend). */
+const LEGEND_INSET = 12;
 
 interface History { past: GraphState[] }
 
@@ -258,10 +267,11 @@ const GraphExplorerInner = ({
   onLayoutChange,
   fitMinZoom,
   selectFocus = true,
+  fitClearRight = 0,
 }: GraphExplorerProps) => {
   const theme = useTheme();
   const { t, fd } = useFormatter();
-  const { fitView, screenToFlowPosition, zoomIn, zoomOut } = useReactFlow();
+  const { fitView, getNodes, screenToFlowPosition, zoomIn, zoomOut } = useReactFlow();
   const wrapper = useRef<HTMLDivElement>(null);
   const emptyPane = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<GraphState>(() => fromSlice(initial));
@@ -316,6 +326,20 @@ const GraphExplorerInner = ({
   // outer ring that does not fit is clipped by the card, the full graph being one click away.
   // Its padding is a fixed margin in pixels, so the top and bottom rows never touch the card's edges;
   // the card itself is as tall as its layout needs at zoom 1.
+  // The page's filter bar floats over the top of the canvas: the fit keeps the graph below it.
+  const fitBase = useMemo<number | FitPadding>(() => (fitBesidePanel || variant === 'page'
+    ? {
+        top: variant === 'page' ? `${filterBarClearance}px` : '10%',
+        bottom: '10%',
+        left: '10%',
+        right: '10%',
+      }
+    : 0.15), [variant, fitBesidePanel, filterBarClearance]);
+  // The panels floating over the right of the canvas: the detail panel, the host's (Start here).
+  const rightPanels = useMemo(
+    () => [fitBesidePanel ? PANEL_WIDTH + 24 : 0, fitClearRight],
+    [fitBesidePanel, fitClearRight],
+  );
   const fitOptions = useMemo(() => (variant === 'mini'
     ? {
         padding: `${MINI_CARD_PADDING}px` as const,
@@ -323,18 +347,43 @@ const GraphExplorerInner = ({
         maxZoom: MINI_MIN_ZOOM,
       }
     : {
-        // The page's filter bar floats over the top of the canvas: the fit keeps the graph below it.
-        padding: fitBesidePanel || variant === 'page'
-          ? {
-              top: variant === 'page' ? `${filterBarClearance}px` as const : '10%' as const,
-              bottom: '10%' as const,
-              left: '10%' as const,
-              right: fitBesidePanel ? `${PANEL_WIDTH + 48}px` as const : '10%' as const,
-            }
-          : 0.15,
+        padding: clearedPadding(fitBase, canvasClearance(null, rightPanels)),
         maxZoom: FIT_MAX_ZOOM,
         ...(fitMinZoom ? { minZoom: fitMinZoom } : {}),
-      }), [variant, fitMinZoom, fitBesidePanel, filterBarClearance]);
+      }), [variant, fitMinZoom, fitBase, rightPanels]);
+  // The fit measured at the moment it runs: the canvas past the window's edge (the app shell keeps a
+  // minimum width, so a narrow window cuts the card's right), the legend and the floating panels are
+  // kept clear, so every node lands in the part of the card the user sees.
+  // A host floor on the zoom (the landing story's) gives way when the graph does not fit above it:
+  // every node stays in view, the user zooms in by hand.
+  const liveFitOptions = useCallback((ids?: string[]) => {
+    if (variant === 'mini') {
+      return fitOptions;
+    }
+    const element = wrapper.current;
+    const box = element?.getBoundingClientRect();
+    const legend = element?.querySelector<HTMLElement>('[data-testid="graph-legend"]');
+    const geometry: CanvasGeometry | null = box && box.width > 0 && box.height > 0
+      ? {
+          left: box.left,
+          right: box.right,
+          width: box.width,
+          height: box.height,
+          viewportWidth: document.documentElement.clientWidth || window.innerWidth,
+          legendWidth: legend ? legend.offsetWidth + LEGEND_INSET : 0,
+          legendHeight: legend ? legend.offsetHeight + LEGEND_INSET : 0,
+        }
+      : null;
+    const padding = clearedPadding(fitBase, canvasClearance(geometry, rightPanels));
+    const framed = ids ? getNodes().filter(n => ids.includes(n.id)) : getNodes();
+    const bounds = framed.length > 0 ? getNodesBounds(framed) : null;
+    const minZoom = fitFloor(fitMinZoom, bounds && geometry ? fittingZoom(bounds, geometry, padding) : null);
+    return {
+      ...fitOptions,
+      padding,
+      ...(minZoom ? { minZoom } : {}),
+    };
+  }, [variant, fitOptions, fitBase, rightPanels, fitMinZoom, getNodes]);
 
   useEffect(() => {
     setState(fromSlice(initial));
@@ -521,10 +570,10 @@ const GraphExplorerInner = ({
     fitPending.current = false;
     // After the frame that drew the last positions, so the fit measures the settled graph.
     window.requestAnimationFrame(() => fitView({
-      ...fitOptions,
+      ...liveFitOptions(),
       duration: 300,
     }));
-  }, [fitView, fitOptions]);
+  }, [fitView, liveFitOptions]);
   useEffect(() => {
     laidOut.current = runKey;
     settled.current = target;
@@ -562,6 +611,19 @@ const GraphExplorerInner = ({
     raf = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(raf);
   }, [frames, target, runKey, fit, drawnEdges, variant, frame]);
+  // A host panel opened or folded over the canvas (Start here) frames the graph again beside it.
+  const clearRightShown = useRef(fitClearRight);
+  useEffect(() => {
+    if (variant === 'mini' || clearRightShown.current === fitClearRight) {
+      return undefined;
+    }
+    clearRightShown.current = fitClearRight;
+    const raf = window.requestAnimationFrame(() => fitView({
+      ...liveFitOptions(),
+      duration: 300,
+    }));
+    return () => window.cancelAnimationFrame(raf);
+  }, [variant, fitClearRight, fitView, liveFitOptions]);
   // The mini card frames its graph again when the window is resized (the card's width follows the
   // page), so no node stays cut or off-centre after a resize.
   useEffect(() => {
@@ -708,7 +770,7 @@ const GraphExplorerInner = ({
   };
 
   const fitToScreen = () => fitView({
-    ...fitOptions,
+    ...liveFitOptions(),
     duration: 300,
   });
 
@@ -718,7 +780,7 @@ const GraphExplorerInner = ({
       return;
     }
     fitView({
-      ...fitOptions,
+      ...liveFitOptions(ids),
       nodes: ids.map(id => ({ id })),
       duration: 300,
     });

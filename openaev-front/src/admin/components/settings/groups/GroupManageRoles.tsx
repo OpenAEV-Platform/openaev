@@ -11,6 +11,7 @@ import { useFormatter } from '../../../../components/i18n';
 import { type RoleOutput } from '../../../../utils/api-types';
 import useCapabilities from '../../../../utils/hooks/useCapabilities';
 import useCapabilityGrants from '../../../../utils/hooks/useCapabilityGrants';
+import { CAPABILITY_SCOPES } from '../../../../utils/permissions/types';
 import { ENTITY_ROLE_PREFIX, ROLE_FILTERS } from '../roles/roles.queryable';
 import { useRoleScope } from '../roles/RoleScopeContext';
 
@@ -61,14 +62,16 @@ const GroupManageRoles: FunctionComponent<Props> = ({
 
   const selectedIds = useMemo(() => selectedRoleValues.map(role => role.role_id), [selectedRoleValues]);
 
-  // The API validates the resulting role set, so a restricted role can be detached but never added.
+  // On a tenant group the API checks the roles that join and the roles that leave, so a restricted
+  // role can be neither added nor removed. The platform scope has its own rule.
+  const isTenantScope = scope === CAPABILITY_SCOPES.TENANT;
   const isRoleRestricted = useCallback(
     (role: RoleOutput) => missingCapabilities(role.role_capabilities ?? []).length > 0,
     [missingCapabilities],
   );
 
   const toggleRole = (roleId: string, role: RoleOutput) => {
-    if (isRoleRestricted(role) && !selectedIds.includes(roleId)) {
+    if (isRoleRestricted(role) && (isTenantScope || !selectedIds.includes(roleId))) {
       return;
     }
     if (selectedIds.includes(roleId)) {
@@ -78,9 +81,9 @@ const GroupManageRoles: FunctionComponent<Props> = ({
     }
   };
 
-  const restrictedTooltip = t(
-    'The current user does not have all the capabilities of this role: it can only be removed, not added',
-  );
+  const restrictedTooltip = isTenantScope
+    ? t('The current user does not have all the capabilities of this role: it cannot be added or removed')
+    : t('The current user does not have all the capabilities of this role: it can only be removed, not added');
 
   const elements: SelectListPickerElements<RoleOutput> = useMemo(() => ({
     icon: { value: () => <SecurityOutlined /> },
@@ -133,14 +136,17 @@ const GroupManageRoles: FunctionComponent<Props> = ({
 
   const disabledIds = useMemo(
     () => roleValues
-      .filter(role => isRoleRestricted(role) && !selectedIds.includes(role.role_id))
+      .filter(role => isRoleRestricted(role) && (isTenantScope || !selectedIds.includes(role.role_id)))
       .map(role => role.role_id),
-    [roleValues, isRoleRestricted, selectedIds],
+    [roleValues, isRoleRestricted, selectedIds, isTenantScope],
   );
 
+  // On a tenant group the API checks only the roles that join or leave, and a restricted role is
+  // locked in the picker, so the ones already selected never block the save. The platform scope
+  // checks the resulting set.
   const restrictedSelectedRoles = useMemo(
-    () => selectedRoleValues.filter(isRoleRestricted),
-    [selectedRoleValues, isRoleRestricted],
+    () => (isTenantScope ? [] : selectedRoleValues.filter(isRoleRestricted)),
+    [selectedRoleValues, isRoleRestricted, isTenantScope],
   );
 
   const handleClose = () => {

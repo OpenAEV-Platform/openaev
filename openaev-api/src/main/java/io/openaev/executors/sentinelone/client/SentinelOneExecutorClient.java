@@ -38,6 +38,7 @@ import org.springframework.stereotype.Service;
 public class SentinelOneExecutorClient {
 
   private static final String EXECUTE_SCRIPT_URI = "remote-scripts/execute";
+  private static final String SCRIPT_STATUS_URI = "remote-scripts/status?parent_task_id=";
   private static final String AGENTS_URI = "agents?isActive=true";
   private static final String SITE_FILTER = "&siteIds=";
   private static final String ACCOUNT_FILTER = "&accountIds=";
@@ -121,14 +122,9 @@ public class SentinelOneExecutorClient {
     return msg.toString();
   }
 
-  /**
-   * Execute a payload through SentinelOne API executeScript
-   *
-   * @param agentExternalReference to use for the payload
-   * @param scriptId to use for the payload
-   * @param command to use for the payload
-   */
-  public void executeScript(String agentExternalReference, String scriptId, String command) {
+  /** Runs the script on the agent. Returns the id of its task, when SentinelOne gives one. */
+  public Optional<String> executeScript(
+      String agentExternalReference, String scriptId, String command) {
     try {
       SentinelOneFilter filter = new SentinelOneFilter();
       filter.setUuids(List.of(agentExternalReference));
@@ -151,6 +147,24 @@ public class SentinelOneExecutorClient {
                 "uri: " + EXECUTE_SCRIPT_URI + " agent: " + agentExternalReference),
             SENTINELONE_EXECUTOR_NAME);
       }
+      return Optional.ofNullable(response.getData()).map(SentinelOneScriptExecute::getParentTaskId);
+    } catch (IOException e) {
+      throw new ExecutorException(e, e.getMessage(), SENTINELONE_EXECUTOR_NAME);
+    }
+  }
+
+  /**
+   * The status of a script task, or empty when SentinelOne does not know the task. Throws {@link
+   * ExecutorRefusedException} when the API key may not read it.
+   */
+  public Optional<String> scriptStatus(String parentTaskId) {
+    try {
+      ResponseScriptStatus response =
+          objectMapper.readValue(get(SCRIPT_STATUS_URI + parentTaskId), ResponseScriptStatus.class);
+      return Optional.ofNullable(response.getData()).stream()
+          .flatMap(List::stream)
+          .findFirst()
+          .map(SentinelOneScriptStatus::getStatus);
     } catch (IOException e) {
       throw new ExecutorException(e, e.getMessage(), SENTINELONE_EXECUTOR_NAME);
     }

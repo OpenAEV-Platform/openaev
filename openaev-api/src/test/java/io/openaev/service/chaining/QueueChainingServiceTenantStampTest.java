@@ -116,7 +116,7 @@ class QueueChainingServiceTenantStampTest extends IntegrationTest {
       Step step = persistStep(run);
 
       // Act
-      queueChainingService.readyStep(step, run);
+      queueChainingService.publishReadyEvent(queueChainingService.newReadyEvent(step, run));
 
       // Assert
       assertThat(publishedReadyEvent().getTenantId()).isEqualTo(scenarioTenant.getId());
@@ -131,7 +131,7 @@ class QueueChainingServiceTenantStampTest extends IntegrationTest {
       Step step = persistStep(run);
 
       // Act
-      queueChainingService.readyStep(step, run);
+      queueChainingService.publishReadyEvent(queueChainingService.newReadyEvent(step, run));
 
       // Assert
       assertThat(publishedReadyEvent().getTenantId()).isEqualTo(simulationTenant.getId());

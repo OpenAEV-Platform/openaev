@@ -70,7 +70,7 @@ const Integrations = () => {
                 {t('Some deployment requires the installation of our')}
                 &nbsp;
                 <a
-                  href="https://docs.openaev.io/latest/deployment/ecosystem/integration-manager/overview/"
+                  href="https://filigran.io/docs/deploy/integrations/composer/"
                   target="_blank"
                   rel="noreferrer"
                 >

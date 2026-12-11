@@ -50,7 +50,7 @@ class CollectorRepositoryTest extends IntegrationTest {
         .get();
   }
 
-  private void collectorInstance(
+  private ConnectorInstancePersisted collectorInstance(
       Collector collector,
       ConnectorInstance.CURRENT_STATUS_TYPE currentStatus,
       ConnectorInstance.REQUESTED_STATUS_TYPE requestedStatus)
@@ -68,6 +68,9 @@ class CollectorRepositoryTest extends IntegrationTest {
                 createConnectorInstanceConfiguration(
                     ConnectorType.COLLECTOR.getIdKeyName(), collector.getId())))
         .persist();
+    collector.setConnectorInstance(instance);
+    collectorRepository.save(collector);
+    return instance;
   }
 
   @Test
@@ -94,12 +97,37 @@ class CollectorRepositoryTest extends IntegrationTest {
 
     String tenantId = running.getTenantId();
     List<Collector> active =
-        collectorRepository.findAllActiveByTenantIdAndSecurityPlatformIsNotNull(
-            tenantId, ConnectorType.COLLECTOR.getIdKeyName());
+        collectorRepository.findAllActiveByTenantIdAndSecurityPlatformIsNotNull(tenantId);
 
     assertThat(active)
         .extracting(Collector::getId)
         .contains(running.getId(), unmanaged.getId())
         .doesNotContain(stopped.getId(), stopping.getId());
+  }
+
+  @Test
+  @DisplayName("The connector instance of a collector is read through its relation")
+  void given_linkedCollector_should_returnItsInstanceAndCatalogConnector() throws Exception {
+    Collector linked = securityPlatformCollector("collector-repo-linked");
+    Collector unlinked = securityPlatformCollector("collector-repo-unlinked");
+    ConnectorInstancePersisted instance =
+        collectorInstance(
+            linked,
+            ConnectorInstance.CURRENT_STATUS_TYPE.started,
+            ConnectorInstance.REQUESTED_STATUS_TYPE.starting);
+    entityManager.flush();
+    entityManager.clear();
+
+    ConnectorInstanceConfigurationRepository.ConnectorIdsFromDatabase ids =
+        collectorRepository.findConnectorInstanceIdsByCollectorIdAndTenantId(
+            linked.getId(), linked.getTenantId());
+
+    assertThat(ids).isNotNull();
+    assertThat(ids.getConnectorInstanceId()).isEqualTo(instance.getId());
+    assertThat(ids.getCatalogConnectorId()).isEqualTo(instance.getCatalogConnector().getId());
+    assertThat(
+            collectorRepository.findConnectorInstanceIdsByCollectorIdAndTenantId(
+                unlinked.getId(), unlinked.getTenantId()))
+        .isNull();
   }
 }

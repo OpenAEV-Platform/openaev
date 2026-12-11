@@ -1,0 +1,111 @@
+package io.openaev.service.endpoint_import;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.openaev.api.marking_definition.dto.MarkingDefinitionExportImport;
+import io.openaev.service.marking_definition.MarkingKey;
+import io.openaev.service.marking_definition.MarkingRow;
+import io.openaev.utils.CsvImportUtils;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import org.apache.commons.lang3.StringUtils;
+
+/**
+ * Reads the marking cell of each row of an endpoint file as the rows of a marking import, so the
+ * markings go through the same checks as a marking-definitions file.
+ */
+final class EndpointMarkingCells {
+
+  private EndpointMarkingCells() {}
+
+  /**
+   * @param rows one marking per distinct type, definition, colour and order, in first-seen order;
+   *     its position is the data row of the first endpoint carrying it
+   * @param rowIndexesByEndpoint the indexes in {@code rows} of the markings of each endpoint, by
+   *     the endpoint's data row; absent when the endpoint carries none
+   * @param invalidEndpoints the data rows whose marking cell is not a list of markings
+   */
+  record ExtractedMarkings(
+      List<MarkingRow> rows,
+      Map<Integer, List<Integer>> rowIndexesByEndpoint,
+      Set<Integer> invalidEndpoints) {}
+
+  private record MarkingVersion(MarkingKey key, String color, String order) {}
+
+  /**
+   * @param cells the marking cell of each data row, the first data row first; {@code null} when the
+   *     row is too short to hold one
+   */
+  static ExtractedMarkings extract(List<String> cells, ObjectMapper mapper) {
+    List<MarkingRow> rows = new ArrayList<>();
+    Map<MarkingVersion, Integer> indexes = new LinkedHashMap<>();
+    Map<Integer, List<Integer>> byEndpoint = new LinkedHashMap<>();
+    Set<Integer> invalid = new HashSet<>();
+    for (int i = 0; i < cells.size(); i++) {
+      int position = i + 1;
+      List<MarkingDefinitionExportImport> markings;
+      try {
+        markings = read(cells.get(i), mapper);
+      } catch (JsonProcessingException | IllegalArgumentException e) {
+        invalid.add(position);
+        continue;
+      }
+      List<Integer> endpointIndexes = new ArrayList<>();
+      for (MarkingDefinitionExportImport marking : markings) {
+        MarkingRow row = toRow(position, marking);
+        Integer index =
+            indexes.computeIfAbsent(
+                versionOf(row),
+                version -> {
+                  rows.add(row);
+                  return rows.size() - 1;
+                });
+        if (!endpointIndexes.contains(index)) {
+          endpointIndexes.add(index);
+        }
+      }
+      if (!endpointIndexes.isEmpty()) {
+        byEndpoint.put(position, endpointIndexes);
+      }
+    }
+    return new ExtractedMarkings(List.copyOf(rows), byEndpoint, invalid);
+  }
+
+  private static List<MarkingDefinitionExportImport> read(String cell, ObjectMapper mapper)
+      throws JsonProcessingException {
+    if (StringUtils.isBlank(cell)) {
+      return List.of();
+    }
+    List<MarkingDefinitionExportImport> markings =
+        mapper.readValue(cell, new TypeReference<List<MarkingDefinitionExportImport>>() {});
+    if (markings == null || markings.contains(null)) {
+      throw new IllegalArgumentException("Not a list of markings");
+    }
+    return markings;
+  }
+
+  // As the marking-definitions file is read: free text exported neutralised, every cell trimmed.
+  private static MarkingRow toRow(int position, MarkingDefinitionExportImport marking) {
+    return new MarkingRow(
+        position,
+        CsvImportUtils.textCell(marking.getType()),
+        CsvImportUtils.textCell(marking.getDefinition()),
+        StringUtils.trimToEmpty(marking.getColor()),
+        StringUtils.trimToEmpty(marking.getOrder()));
+  }
+
+  // Compared as the batch compares them: by key, colour ignoring case, order as a number.
+  private static MarkingVersion versionOf(MarkingRow row) {
+    Integer order = row.parsedOrder();
+    return new MarkingVersion(
+        row.key(),
+        row.color().toLowerCase(Locale.ROOT),
+        order == null ? row.order() : order.toString());
+  }
+}
