@@ -39,8 +39,7 @@ class BulkSnapshotExportConditionTest {
     void given_unrelatedFeatures_should_beDisabled() {
       MockEnvironment env =
           new MockEnvironment()
-              .withProperty(
-                  "openaev.enabled-dev-features", "CREDENTIAL_ASSET,SIGNATURE_OUTPUT_PROCESSOR");
+              .withProperty("openaev.enabled-dev-features", "MARKING,SIGNATURE_OUTPUT_PROCESSOR");
 
       assertThat(BulkSnapshotExportCondition.isBulkSnapshotExportEnabled(env)).isFalse();
     }
@@ -50,8 +49,7 @@ class BulkSnapshotExportConditionTest {
     void given_featureInList_should_beEnabled() {
       MockEnvironment env =
           new MockEnvironment()
-              .withProperty(
-                  "openaev.enabled-dev-features", "CREDENTIAL_ASSET, BULK_SNAPSHOT_EXPORT");
+              .withProperty("openaev.enabled-dev-features", "MARKING, BULK_SNAPSHOT_EXPORT");
 
       assertThat(BulkSnapshotExportCondition.isBulkSnapshotExportEnabled(env)).isTrue();
     }
@@ -91,7 +89,7 @@ class BulkSnapshotExportConditionTest {
       MockEnvironment env =
           new MockEnvironment()
               .withProperty("openbas.enabled-dev-features", "BULK_SNAPSHOT_EXPORT")
-              .withProperty("openaev.enabled-dev-features", "CREDENTIAL_ASSET");
+              .withProperty("openaev.enabled-dev-features", "MARKING");
 
       assertThat(BulkSnapshotExportCondition.isBulkSnapshotExportEnabled(env)).isTrue();
     }
@@ -101,7 +99,7 @@ class BulkSnapshotExportConditionTest {
     void given_theModernKeyOnly_should_beShadowedByTheLegacyOne() {
       MockEnvironment env =
           new MockEnvironment()
-              .withProperty("openbas.enabled-dev-features", "CREDENTIAL_ASSET")
+              .withProperty("openbas.enabled-dev-features", "MARKING")
               .withProperty("openaev.enabled-dev-features", "BULK_SNAPSHOT_EXPORT");
 
       assertThat(BulkSnapshotExportCondition.isBulkSnapshotExportEnabled(env)).isFalse();

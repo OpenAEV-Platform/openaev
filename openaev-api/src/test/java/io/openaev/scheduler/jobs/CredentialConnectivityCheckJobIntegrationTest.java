@@ -68,11 +68,6 @@ import reactor.core.publisher.Mono;
  * connection — never through the entity manager, whose SQL the statement inspector rewrites, which
  * would make the assertion agree with the code instead of checking it.
  *
- * <p>{@code CREDENTIAL_ASSET} is required too: the local secrets provider is spawned only when that
- * preview feature is on ({@code LocalSecretsProviderIntegrationFactory#findRelatedInstances}
- * returns nothing otherwise), so without it every probe short-circuits on {@code
- * PROVIDER_NOT_FOUND} and no credential is ever verified.
- *
  * <p>The Azure SDK is stubbed, deliberately (see {@link OutsideAzureConfiguration}): the real
  * factory dials IMDS, whose failure mode is NOT stable — a refused socket surfaces as {@code
  * CredentialUnavailableException} (inconclusive) while a hanging one surfaces as a bare {@code
@@ -84,7 +79,6 @@ import reactor.core.publisher.Mono;
  */
 @TestPropertySource(
     properties = {
-      "openaev.enabled-dev-features=CREDENTIAL_ASSET",
       // The mocked clouds of the sovereign endpoint tests listen on loopback.
       "openaev.credentials.endpoint-allow-internal-targets=true"
     })
