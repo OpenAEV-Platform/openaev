@@ -41,7 +41,8 @@ public interface InjectStatusRepository
 
   /** The traces of many injects that carry one of the given statuses, oldest first. */
   @Query(
-      "SELECT s.inject.id AS injectId, t.agent.id AS agentId, t.message AS message"
+      "SELECT s.inject.id AS injectId, t.agent.id AS agentId, t.message AS message,"
+          + " t.identifiers AS identifiers"
           + " FROM InjectStatus s JOIN s.traces t"
           + " WHERE s.inject.id IN :injectIds AND t.status IN :statuses"
           + " ORDER BY t.time, t.id")
@@ -78,6 +79,9 @@ public interface InjectStatusRepository
     String getAgentId();
 
     String getMessage();
+
+    /** The assets an agentless trace is about; none when it is about the whole inject. */
+    String[] getIdentifiers();
   }
 
   interface AgentlessTrace {

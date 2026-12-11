@@ -71,6 +71,7 @@ class AttackPathResultsExportApiTest extends IntegrationTest {
   private static final long AGENT_RUN_DURATION_MS = 700L;
   private static final String SECRET = "secret123";
   private static final String ERROR_MESSAGE = "Connection refused";
+  private static final String SCOPED_ERROR = "Host unreachable";
   private static final String PUBLISHED_TRACE =
       "The inject has been published, waiting to be consumed";
   private static final String NETWORK_COMMAND = "nmap -p 22 10.0.0.1";
@@ -195,12 +196,22 @@ class AttackPathResultsExportApiTest extends IntegrationTest {
       String message,
       Agent agent,
       Instant time) {
+    trace(status, action, message, agent, List.of(), time);
+  }
+
+  private void trace(
+      ExecutionTraceStatus status,
+      ExecutionTraceAction action,
+      String message,
+      Agent agent,
+      List<String> assetIds,
+      Instant time) {
     executionTraceComposer
         .forExecutionTrace(
             new ExecutionTrace(
                 simulation.getInjects().getFirst().getStatus().orElseThrow(),
                 status,
-                List.of(),
+                assetIds,
                 message,
                 action,
                 agent,
@@ -221,6 +232,22 @@ class AttackPathResultsExportApiTest extends IntegrationTest {
     e.setTargetHostname("CORP-DC-01");
     e.setAgentId(agent.getId());
     e.setAgentName(agent.getId());
+    e.setExecutedAt(executedAt);
+    e.setPreventionStatus("Not Prevented");
+    executionRepository.save(e);
+  }
+
+  /** A run of a network injector against an asset, with no agent on it. */
+  private void scanRun(String assetId, Instant executedAt) {
+    AttackPathExecution e = new AttackPathExecution();
+    e.setTenant(tenant);
+    e.setSimulationId(simulation.getId());
+    e.setStepId(stepId);
+    e.setSourceKind("INJECTOR");
+    e.setSourceInjector("nmap");
+    e.setTargetKind("ASSET");
+    e.setTargetKey(assetId);
+    e.setTargetAssetId(assetId);
     e.setExecutedAt(executedAt);
     e.setPreventionStatus("Not Prevented");
     executionRepository.save(e);
@@ -445,6 +472,35 @@ class AttackPathResultsExportApiTest extends IntegrationTest {
       assertThat(lines.get(1)[6]).isEqualTo(NETWORK_COMMAND);
       assertThat(lines.get(2)[6]).isEqualTo(NETWORK_COMMAND);
       assertThat(lines.get(1)[10]).contains(AGENT_ERROR, ERROR_MESSAGE);
+      assertThat(lines.get(2)[10]).isEqualTo(ERROR_MESSAGE);
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+    @DisplayName(
+        "Given an injector error about one scanned asset, should write it on that asset's row only")
+    void given_injector_error_about_one_asset_should_write_it_on_its_row_only() throws Exception {
+      // Arrange
+      String unreachable =
+          endpointComposer.forEndpoint(EndpointFixture.createEndpoint()).persist().get().getId();
+      String reached =
+          endpointComposer.forEndpoint(EndpointFixture.createEndpoint()).persist().get().getId();
+      trace(
+          ExecutionTraceStatus.ERROR,
+          ExecutionTraceAction.EXECUTION,
+          SCOPED_ERROR,
+          null,
+          List.of(unreachable),
+          FIRST_RUN.plusSeconds(1));
+      scanRun(unreachable, FIRST_RUN);
+      scanRun(reached, SECOND_RUN);
+      entityManager.flush();
+
+      // Act
+      List<String[]> lines = lines(export());
+
+      // Assert
+      assertThat(lines.get(1)[10]).contains(SCOPED_ERROR, ERROR_MESSAGE);
       assertThat(lines.get(2)[10]).isEqualTo(ERROR_MESSAGE);
     }
 

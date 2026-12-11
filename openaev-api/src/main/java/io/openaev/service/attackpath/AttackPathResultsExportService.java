@@ -32,6 +32,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -186,7 +187,7 @@ public class AttackPathResultsExportService {
         AttackPathGraphService.maskSecrets(
             injectId == null
                 ? null
-                : errorMessage(lookups.errorTracesByInjectId().get(injectId), e.agentId()),
+                : errorMessage(lookups.errorTracesByInjectId().get(injectId), e),
             secrets),
         agentExecutor(e),
         e.stepId() == null ? null : lookups.remediationByStepId().get(e.stepId()),
@@ -301,19 +302,33 @@ public class AttackPathResultsExportService {
                             e.preventionStatus(), e.detectionStatus(), e.loggingStatus())));
   }
 
-  /** The messages of the inject's error traces for this agent, and of its global ones. */
-  private static String errorMessage(List<InjectTraceMessage> errorTraces, String agentId) {
+  /**
+   * The messages of the inject's error traces about this run: those of its agent, those an injector
+   * scoped to its asset, and the global ones.
+   */
+  private static String errorMessage(
+      List<InjectTraceMessage> errorTraces, AttackPathExecutionRow e) {
     if (errorTraces == null) {
       return null;
     }
     String message =
         errorTraces.stream()
-            .filter(t -> t.getAgentId() == null || t.getAgentId().equals(agentId))
+            .filter(t -> isAbout(t, e))
             .map(InjectTraceMessage::getMessage)
             .filter(Objects::nonNull)
             .distinct()
             .collect(Collectors.joining("\n"));
     return message.isEmpty() ? null : message;
+  }
+
+  private static boolean isAbout(InjectTraceMessage trace, AttackPathExecutionRow e) {
+    if (trace.getAgentId() != null) {
+      return trace.getAgentId().equals(e.agentId());
+    }
+    String[] assetIds = trace.getIdentifiers();
+    return assetIds == null
+        || assetIds.length == 0
+        || Arrays.asList(assetIds).contains(e.targetAssetId());
   }
 
   private static String agentExecutor(AttackPathExecutionRow e) {
