@@ -2748,7 +2748,7 @@ const SimulationAttackPath = ({ scenarioExerciseIds, scenarioId, hideLaunchCta =
         onExportPng={graphHasContent ? requestPngExport : undefined}
         exportingPng={exportingPng}
         graphSimulationId={simulationId ?? undefined}
-        hasExecutions={(dto?.attackPathNodes ?? []).some(n => n.type === 'INJECTOR')}
+        hasExecutions={(dto?.attackPathEdges ?? []).some(e => e.type === 'EDGE_EXECUTIONS')}
         searchOptions={searchOptions}
         searchInput={searchInput}
         onSearchInputChange={setSearchInput}
