@@ -21,6 +21,7 @@ public enum ReservedServiceAccount {
           Set.of(
               Capability.AGENT_RUNTIME_ACCESS,
               Capability.AGENT_DOCUMENT_ACCESS,
+              Capability.RESOLVE_INJECT_DOCUMENT,
               Capability.INSTALL_AGENT),
           "3768d85b-dc56-4bd4-a844-2851dc41e3a8",
           "Service integration",
@@ -56,6 +57,7 @@ public enum ReservedServiceAccount {
               Capability.MANAGE_THREAT_ARSENALS,
               Capability.DELETE_THREAT_ARSENALS,
               Capability.RESOLVE_INJECT_SECRET,
+              Capability.RESOLVE_INJECT_DOCUMENT,
               Capability.SYNC_CATALOG),
           "0d7c4060-0c48-4910-a504-c06ca885d680",
           "Catalog connectors",
