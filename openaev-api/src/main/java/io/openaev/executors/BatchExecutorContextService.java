@@ -139,7 +139,7 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
     return ActionStatus.ENDED;
   }
 
-  // Called for a PENDING action at the deadline; nothing to do by default.
+  // Called for an inject action not finished at the deadline; nothing to do by default.
   protected void cancel(String actionId) {}
 
   protected abstract String deviceId(A action);

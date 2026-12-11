@@ -331,6 +331,7 @@ class BatchExecutorContextServiceTest {
     executor.followActions = true;
     executor.cancelBusyTimes.set(2);
     executor.pendingActions.add("device-1#a");
+    executor.finished.add("device-1#b");
     executor.dispatch(inject(), List.of(agentAction("device-1#a")));
     await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#a"));
 
@@ -384,8 +385,8 @@ class BatchExecutorContextServiceTest {
   }
 
   @Test
-  @DisplayName("Leaves an action already running at the deadline, then sends next")
-  void given_runningActionAtDeadline_should_notCancelItAndSendNext() {
+  @DisplayName("Cancels an action still running at the deadline, then sends next")
+  void given_runningActionAtDeadline_should_cancelItReportAndSendNext() {
     // Arrange
     executor.timeLimit = Duration.ofMillis(200);
     executor.followActions = true;
@@ -397,9 +398,11 @@ class BatchExecutorContextServiceTest {
 
     // Assert
     await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#b"));
-    assertThat(executor.cancelled).isEmpty();
-    verify(executor.executorService, never())
-        .saveErrorTrace(any(), any(), eq("agent-device-1#a"), any());
+    ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
+    verify(executor.executorService, timeout(5000))
+        .saveErrorTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1#a"), message.capture());
+    assertThat(message.getValue()).contains("still running at the inject execution threshold");
+    assertThat(executor.cancelled).contains("device-1#a");
   }
 
   static Stream<Arguments> reportFailures() {

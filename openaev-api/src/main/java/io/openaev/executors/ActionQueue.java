@@ -42,6 +42,8 @@ class ActionQueue<A> {
   private static final String STOPPED = "The executor stopped before the payload was sent";
   private static final String NOT_STARTED =
       " did not start the action before the inject execution threshold, OpenAEV asked to cancel it";
+  private static final String STILL_RUNNING =
+      " was still running at the inject execution threshold, OpenAEV asked to cancel it";
   private static final String NOT_RUN = " ended the action without running the payload";
 
   private final BatchExecutorContextService<A> edr;
@@ -163,7 +165,7 @@ class ActionQueue<A> {
         edr.retryDelay());
   }
 
-  // After the time limit, we stop waiting: the implant report or the inject timeout decides.
+  // After the time limit, we stop waiting and cancel the action: it must not block the device.
   private boolean isDone(Task<A> task, String actionId) {
     String deviceId = edr.deviceId(task.action());
     BatchExecutorContextService.ActionStatus status = null;
@@ -194,14 +196,14 @@ class ActionQueue<A> {
     }
     if (isTooLate(task)) {
       // A cleanup is never cancelled: it would leave payloads on the device.
-      if (task.injectAgent().isPresent()
-          && status != null
-          && status.state() == BatchExecutorContextService.ActionState.PENDING) {
-        log.warn("EDR action {} on device {} not started at the deadline", actionId, deviceId);
-        writeErrorTrace(task, edr.executorName() + NOT_STARTED);
+      if (task.injectAgent().isPresent()) {
+        boolean pending =
+            status != null && status.state() == BatchExecutorContextService.ActionState.PENDING;
+        log.warn("EDR action {} on device {} not finished at the deadline", actionId, deviceId);
+        writeErrorTrace(task, edr.executorName() + (pending ? NOT_STARTED : STILL_RUNNING));
         cancel(actionId, deviceId, true);
       } else {
-        log.warn("EDR action {} on device {} still running at the deadline", actionId, deviceId);
+        log.warn("EDR cleanup {} on device {} still running at the deadline", actionId, deviceId);
       }
       return true;
     }
