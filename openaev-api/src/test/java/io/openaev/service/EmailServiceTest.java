@@ -2,9 +2,11 @@ package io.openaev.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -23,6 +25,7 @@ import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 import java.util.Collections;
 import java.util.List;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -111,5 +114,36 @@ class EmailServiceTest extends IntegrationTest {
         "IMAP store failure must not add any ERROR trace");
     // The overall execution status is a success (WARNING is counted as success).
     assertEquals(ExecutionStatus.EXECUTED, execution.getStatus());
+  }
+
+  @Test
+  @DisplayName("A pre-rendered email that must be encrypted goes through PGP encryption")
+  void given_preRenderedEmailToEncrypt_should_takeTheEncryptionPath() {
+    // Arrange
+    when(smtpService.createMimeMessage()).thenReturn(new MimeMessage((Session) null));
+    Execution execution = new Execution();
+    // No PGP key on this user: reaching the encryption step fails on the missing key
+    ExecutionContext userContext = new ExecutionContext(UserFixture.getSavedUser(), null);
+
+    // Act
+    IllegalArgumentException error =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                emailService.sendPreRenderedEmail(
+                    execution,
+                    List.of(userContext),
+                    "user@openaev.io",
+                    null,
+                    List.of("user-reply-to@openaev.io"),
+                    null,
+                    true,
+                    "subject",
+                    "message",
+                    Collections.emptyList()));
+
+    // Assert
+    assertTrue(error.getMessage().contains("has no PGP public key"));
+    verify(smtpService, never()).send(any(MimeMessage.class));
   }
 }
