@@ -316,8 +316,7 @@ public abstract class AbstractTechnicalBehavior
     List<BaseInjectExpectation> neverRan = new ArrayList<>();
     expectations.stream()
         .filter(this::isLeaf)
-        .forEach(
-            leaf -> (TargetExecutionProof.neverRanOnTarget(leaf) ? neverRan : ran).add(leaf));
+        .forEach(leaf -> (TargetExecutionProof.neverRanOnTarget(leaf) ? neverRan : ran).add(leaf));
     ran.forEach(TargetExecutionProof::reopenUntestedResults);
     List<BaseInjectExpectation> expired = new ArrayList<>(super.expireLeaves(ran, collector));
     for (BaseInjectExpectation leaf : neverRan) {

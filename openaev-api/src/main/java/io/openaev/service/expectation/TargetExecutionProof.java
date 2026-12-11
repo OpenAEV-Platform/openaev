@@ -23,9 +23,9 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Whether the payload of an inject ran on the target of a technical leaf expectation, read from
- * the answers of the leaf and the execution traces of its target. Shared by the behaviors that close
- * a leaf as untested instead of scoring it when nothing ran on its target.
+ * Whether the payload of an inject ran on the target of a technical leaf expectation, read from the
+ * answers of the leaf and the execution traces of its target. Shared by the behaviors that close a
+ * leaf as untested instead of scoring it when nothing ran on its target.
  */
 final class TargetExecutionProof {
 
