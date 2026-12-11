@@ -33,6 +33,7 @@ import io.openaev.service.chaining.WorkflowUpdateEventPublisher;
 import io.openaev.service.expectation.ExpectationBehavior;
 import io.openaev.service.expectation.ExpectationBehaviorResolver;
 import io.openaev.service.expectation.ExpectationVerdict;
+import io.openaev.utils.ResultUtils;
 import io.openaev.utils.fixtures.*;
 import io.openaev.utils.injector_contract.InjectorContractContentUtils;
 import java.lang.reflect.Method;
@@ -65,6 +66,7 @@ class InjectExpectationServiceTest {
   @Mock private AuditLogger auditLogger;
   @Mock private ExpectationBehaviorResolver expectationBehaviorResolver;
   @Mock private PreviewFeatureService previewFeatureService;
+  @Mock private ResultUtils resultUtils;
 
   // Unstubbed: findByExternalReference defaults to Optional.empty(), so vulnerability verdicts
   // keep the legacy Expectations Vulnerability Manager attribution in these tests.
@@ -93,6 +95,12 @@ class InjectExpectationServiceTest {
         .when(collectorService.collector(EXPECTATIONS_VULNERABILITY_COLLECTOR_ID))
         .thenReturn(vulnerabilityManager);
     lenient().when(expectationBehaviorResolver.resolveFor(any())).thenReturn(behavior);
+    lenient()
+        .when(resultUtils.recomputeGroupScoresFromChildren(anyList(), anyList()))
+        .thenAnswer(
+            invocation ->
+                InjectExpectationUtils.recomputeGroupScoresFromChildren(
+                    invocation.getArgument(0), invocation.getArgument(1)));
     lenient().doReturn(List.of()).when(behavior).applyResultToLeaves(any(), any());
     lenient().doReturn(List.of()).when(behavior).recomputeParentScores(anyList());
   }
