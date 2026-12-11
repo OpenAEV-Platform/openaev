@@ -4,6 +4,7 @@ import static io.openaev.rest.atomic_testing.AtomicTestingApi.ATOMIC_TESTING_URI
 import static io.openaev.rest.exercise.ExerciseApi.EXERCISE_URI;
 import static io.openaev.rest.inject.InjectApi.INJECT_URI;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
+import static io.openaev.utils.StatementCounter.fewestStatements;
 import static io.openaev.utils.fixtures.MarkingDefinitionFixture.createMarkingDefinition;
 import static io.openaev.utils.fixtures.MarkingDefinitionFixture.uniqueDefinition;
 import static java.util.stream.Collectors.toSet;
@@ -69,8 +70,6 @@ import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
-import org.hibernate.SessionFactory;
-import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -320,13 +319,13 @@ class InjectVisibleStatusTest extends IntegrationTest {
               partialInjectOnRedAndGreen());
       search();
       storeStatus(injects, "PENDING");
-      long noneClosed = statementsOf(() -> searchUnchecked());
+      long noneClosed = fewestStatements(entityManager, () -> searchUnchecked());
       storeStatus(injects.subList(0, 1), "PARTIAL");
-      long oneClosed = statementsOf(() -> searchUnchecked());
+      long oneClosed = fewestStatements(entityManager, () -> searchUnchecked());
       storeStatus(injects, "PARTIAL");
 
       // Act
-      long threeClosed = statementsOf(() -> searchUnchecked());
+      long threeClosed = fewestStatements(entityManager, () -> searchUnchecked());
 
       // Assert
       assertThat(oneClosed)
@@ -467,11 +466,11 @@ class InjectVisibleStatusTest extends IntegrationTest {
       List<Inject> injects = List.of(partialInjectOnRedAndGreen(), partialInjectOnRedAndGreen());
       search();
       storeStatus(injects, "PENDING");
-      long noneClosed = statementsOf(() -> searchUnchecked());
+      long noneClosed = fewestStatements(entityManager, () -> searchUnchecked());
       storeStatus(injects, "PARTIAL");
 
       // Act
-      long closed = statementsOf(() -> searchUnchecked());
+      long closed = fewestStatements(entityManager, () -> searchUnchecked());
 
       // Assert
       assertThat(closed).as("no query for the closed injects").isEqualTo(noneClosed);
@@ -1066,23 +1065,6 @@ class InjectVisibleStatusTest extends IntegrationTest {
             injects, "$[?(@.inject_id == '" + inject.getId() + "')].inject_status.status_name");
     assertThat(statuses).hasSize(1);
     return statuses.getFirst();
-  }
-
-  /**
-   * The fewest statements {@code call} prepares over a few runs: the statistics count every thread
-   * of the session factory, so a query of a background job can land in one run, never in all.
-   */
-  private long statementsOf(Supplier<String> call) {
-    Statistics stats =
-        entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
-    stats.setStatisticsEnabled(true);
-    long fewest = Long.MAX_VALUE;
-    for (int run = 0; run < STATEMENT_COUNT_RUNS; run++) {
-      stats.clear();
-      call.get();
-      fewest = Math.min(fewest, stats.getPrepareStatementCount());
-    }
-    return fewest;
   }
 
   /** Grants markings to the group the user belongs to, and drops the cached clearance. */
