@@ -39,6 +39,8 @@ import io.openaev.utilstest.WithoutTenantScope;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -340,7 +342,16 @@ class UserLoadUnscopedMarkingsTest extends IntegrationTest {
       @SuppressWarnings("unchecked")
       Map<String, String> resetTokens =
           (Map<String, String>) ReflectionTestUtils.getField(service, "resetTokenMap");
-      assertThat(resetTokens).containsEntry(member.getId(), code);
+      // The handler stores the code on its own thread only after the mail is sent, so the mail can
+      // be seen before the code is: wait for the store, read under the service's own lock.
+      Awaitility.await()
+          .atMost(10, TimeUnit.SECONDS)
+          .untilAsserted(
+              () -> {
+                synchronized (resetTokens) {
+                  assertThat(resetTokens).containsEntry(member.getId(), code);
+                }
+              });
       // The load did not touch the links of the groups of the user
       assertThat(storedMarkingLinks()).isEqualTo(1);
     }
