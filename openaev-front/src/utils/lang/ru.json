@@ -4531,6 +4531,7 @@
   "The autonomous run has neither a live simulation nor a scenario to update steps on": "Автономный запуск не имеет ни реальной симуляции, ни сценария, на основе которых можно было бы обновлять шаги",
   "The autonomous run has no live simulation to attach a team to": "Автономный запуск не имеет реальной симуляции, к которой можно было бы присоединить команду",
   "The autonomous run has not produced attack-path data yet. It appears live here as the AI executes.": "Автономный запуск еще не создал данные attack path. Они появляются здесь в реальном времени по мере работы ИИ.",
+  "The code is invalid or has expired.": "Код недействителен или срок его действия истек.",
   "The color differs: this row has {color}, row {row} of the file has {known}.": "Цвет отличается: в этой строке {color}, в строке {row} файла {known}.",
   "The color differs: this row has {color}, the existing marking has {known}.": "Цвет отличается: в этой строке {color}, у существующей маркировки {known}.",
   "The color must be a hex value such as #4CAF50.": "Цвет должен быть шестнадцатеричным значением, например #4CAF50.",

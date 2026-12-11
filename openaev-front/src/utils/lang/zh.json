@@ -4531,6 +4531,7 @@
   "The autonomous run has neither a live simulation nor a scenario to update steps on": "该自主运行既没有实时仿真，也没有用于更新步骤的场景",
   "The autonomous run has no live simulation to attach a team to": "该自主运行没有可关联团队的实时仿真",
   "The autonomous run has not produced attack-path data yet. It appears live here as the AI executes.": "自主运行尚未生成 attack path 数据。随着 AI 的执行，数据将在此实时显示。",
+  "The code is invalid or has expired.": "代码无效或已过期。",
   "The color differs: this row has {color}, row {row} of the file has {known}.": "颜色不同：此行为 {color}，文件第 {row} 行为 {known}。",
   "The color differs: this row has {color}, the existing marking has {known}.": "颜色不同：此行为 {color}，现有标记为 {known}。",
   "The color must be a hex value such as #4CAF50.": "颜色必须是十六进制值，例如 #4CAF50。",
