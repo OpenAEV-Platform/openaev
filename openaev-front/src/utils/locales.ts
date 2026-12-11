@@ -1,8 +1,8 @@
-import { de, enUS, es, fr, it, ja, ko, ru, zhCN } from 'date-fns/locale';
+import { de, enUS, es, fr, it, ja, ko, ru, vi, zhCN } from 'date-fns/locale';
 
 import enOpenAEV from './lang/en.json';
 
-export type LanguageCode = 'de' | 'en' | 'es' | 'fr' | 'it' | 'ja' | 'ko' | 'ru' | 'zh';
+export type LanguageCode = 'de' | 'en' | 'es' | 'fr' | 'it' | 'ja' | 'ko' | 'ru' | 'vi' | 'zh';
 
 // OAEV translation catalogs. Only the default locale (en) is bundled eagerly; the other locales
 // are code-split and loaded on demand via loadLocaleMessages, then cached in this map so
@@ -18,6 +18,7 @@ const localeLoaders: Record<LanguageCode, () => Promise<{ default: Record<string
   ja: () => import('./lang/ja.json'),
   ko: () => import('./lang/ko.json'),
   ru: () => import('./lang/ru.json'),
+  vi: () => import('./lang/vi.json'),
   zh: () => import('./lang/zh.json'),
 };
 
@@ -51,6 +52,7 @@ export const dateFnsLocaleMap = {
   ja,
   ko,
   ru,
+  vi,
   zh: zhCN,
 };
 
@@ -64,5 +66,6 @@ export const momentMap: Record<LanguageCode, string> = {
   ja: 'ja-jp',
   ko: 'ko-kr',
   ru: 'ru-ru',
+  vi: 'vi-vn',
   zh: 'zh-cn',
 };
