@@ -80,6 +80,10 @@ environment variables (containers). All defaults live in the
 
     Certificates in `openaev.extra-trusted-certs-dir` must be public PEM-armoured (`*.pem`), DER-encoded X509 certificates.
 
+!!! note "Webhook host lookup"
+
+    OpenAEV looks up the host of a webhook notifier URL with the DNS resolver of the platform host, when the notifier is saved and before each call. This lookup has a fixed limit of 3 seconds, and no parameter changes it. When the lookup takes longer, OpenAEV refuses the URL on save and skips the call at delivery, also for a webhook sent through a proxy. With `openaev.notification.webhook-allow-internal-targets` turned on, OpenAEV does not look up the host when the notifier is saved. At delivery, a direct call looks up the host with the same 3-second limit, and the proxy resolves the host of a proxied webhook.
+
 #### Rate limiting
 
 | Parameter                           | Environment variable                | Default value | Description                                                                                               |
