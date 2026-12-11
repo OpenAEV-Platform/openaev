@@ -124,6 +124,7 @@ class InjectImportTest extends IntegrationTest {
 
     for (String filename : FileFixture.WELL_KNOWN_FILES.keySet()) {
       fileService.deleteFile(Tenant.DEFAULT_TENANT_UUID, filename);
+      fileService.deleteFile(Tenant.DEFAULT_TENANT_UUID, FileFixture.storageNameOf(filename));
     }
 
     clearEntityManager();
@@ -845,7 +846,8 @@ class InjectImportTest extends IntegrationTest {
               "Could not find expected document %s".formatted(expected.getTarget()));
           Assertions.assertEquals(expected.getName(), recreated.get().getName());
           Assertions.assertEquals(expected.getDescription(), recreated.get().getDescription());
-          Assertions.assertEquals(expected.getTarget(), recreated.get().getTarget());
+          Assertions.assertEquals(
+              FileFixture.storageNameOf(expected.getTarget()), recreated.get().getTarget());
           Assertions.assertEquals(expected.getType(), recreated.get().getType());
 
           Assertions.assertNotEquals(expected.getId(), recreated.get().getId());
@@ -1221,7 +1223,8 @@ class InjectImportTest extends IntegrationTest {
           Assertions.assertTrue(recreated.isPresent(), "Could not find expected document");
           Assertions.assertEquals(expected.getName(), recreated.get().getName());
           Assertions.assertEquals(expected.getDescription(), recreated.get().getDescription());
-          Assertions.assertEquals(expected.getTarget(), recreated.get().getTarget());
+          Assertions.assertEquals(
+              FileFixture.storageNameOf(expected.getTarget()), recreated.get().getTarget());
           Assertions.assertEquals(expected.getType(), recreated.get().getType());
 
           Assertions.assertNotEquals(expected.getId(), recreated.get().getId());
@@ -1483,7 +1486,8 @@ class InjectImportTest extends IntegrationTest {
               "Could not find expected document %s".formatted(expected.getTarget()));
           Assertions.assertEquals(expected.getName(), recreated.get().getName());
           Assertions.assertEquals(expected.getDescription(), recreated.get().getDescription());
-          Assertions.assertEquals(expected.getTarget(), recreated.get().getTarget());
+          Assertions.assertEquals(
+              FileFixture.storageNameOf(expected.getTarget()), recreated.get().getTarget());
           Assertions.assertEquals(expected.getType(), recreated.get().getType());
 
           Assertions.assertNotEquals(expected.getId(), recreated.get().getId());
