@@ -5,12 +5,15 @@ import static io.openaev.database.model.TenantSettingKeys.ASSET_STALE_AFTER_DAYS
 import static io.openaev.database.model.TenantSettingKeys.DEFAULT_LANG;
 import static io.openaev.database.model.TenantSettingKeys.DEFAULT_THEME;
 import static io.openaev.database.model.TenantSettingKeys.PLATFORM_NAME;
+import static io.openaev.database.model.TenantSettingKeys.SECURITY_COVERAGE_REQUIRE_SOC_APPROVAL;
 import static io.openaev.database.model.TenantSettingKeys.TENANT_HOME_DASHBOARD;
 import static io.openaev.database.model.TenantSettingKeys.TENANT_SCENARIO_DASHBOARD;
 import static io.openaev.database.model.TenantSettingKeys.TENANT_SIMULATION_DASHBOARD;
 
 import io.openaev.config.OpenAEVConfig;
+import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.context.TxCtx;
+import io.openaev.database.audit.AuditLogContext;
 import io.openaev.database.model.Setting;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.TenantSettingKeys;
@@ -19,10 +22,12 @@ import io.openaev.database.repository.SettingRepository;
 import io.openaev.opencrq.config.OpenCRQConfig;
 import io.openaev.opencti.config.OpenCTIConfig;
 import io.openaev.opencti.config.XtmConfig;
+import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.rest.settings.form.AssetFreshnessSettingsInput;
 import io.openaev.rest.settings.form.TenantSettingsUpdateInput;
 import io.openaev.rest.settings.form.ThemeInput;
 import io.openaev.rest.settings.response.TenantSettingsOutput;
+import io.openaev.service.PreviewFeatureService;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.util.Map;
@@ -46,6 +51,8 @@ public class TenantSettingsService {
   private final SettingRepository settingRepository;
   private final OpenAEVConfig openAEVConfig;
   private final ThemeAssetUrlValidator themeAssetUrlValidator;
+  private final PreviewFeatureService previewFeatureService;
+  private final LicenseCacheManager licenseCacheManager;
 
   public String buildTenantUrl(String tenantId) {
     return openAEVConfig.getBaseUrl() + "/" + tenantId;
@@ -162,6 +169,50 @@ public class TenantSettingsService {
       days = Integer.parseInt(ASSET_STALE_AFTER_DAYS.defaultValue());
     }
     return new AssetFreshnessSettingsInput(days, readDiscoveryTag(tenantSettings));
+  }
+
+  /**
+   * Whether the scenarios created from an automated OpenCTI Security Coverage wait for a Launch in
+   * this tenant: true only when the feature flag is on, the Enterprise Edition license is active
+   * and the tenant turned the rule on.
+   */
+  @Transactional(readOnly = true)
+  public boolean isSocApprovalRequired(TxCtx ctx, @NotBlank String tenantId) {
+    return isSocApprovalEffective(readSocApprovalRequired(loadTenantSettings(tenantId)));
+  }
+
+  /**
+   * Stores the rule for this tenant and records its value before and after for the audit log of the
+   * request: {@code Setting} is not diff-tracked, so the audit would miss the previous value.
+   *
+   * @return the effective value after the change
+   */
+  public boolean updateSocApprovalRequired(@NotBlank String tenantId, boolean required) {
+    boolean before = readSocApprovalRequired(loadTenantSettings(tenantId));
+    Setting setting =
+        upsert(
+            new Tenant(tenantId),
+            SECURITY_COVERAGE_REQUIRE_SOC_APPROVAL.key(),
+            String.valueOf(required));
+    AuditLogContext.storeSnapshot(
+        setting.getId(),
+        new AuditLogContext.EntitySnapshot(
+            Setting.class.getSimpleName(),
+            "update",
+            Map.of(SECURITY_COVERAGE_REQUIRE_SOC_APPROVAL.key(), before),
+            Map.of(SECURITY_COVERAGE_REQUIRE_SOC_APPROVAL.key(), required)));
+    return isSocApprovalEffective(required);
+  }
+
+  private boolean isSocApprovalEffective(boolean stored) {
+    return previewFeatureService.isFeatureEnabled(PreviewFeature.OCTI_APPROVAL_SCENARIO_PROCESS)
+        && licenseCacheManager.isEnterpriseEditionActive()
+        && stored;
+  }
+
+  private boolean readSocApprovalRequired(Map<String, Setting> tenantSettings) {
+    String value = resolveValue(tenantSettings, SECURITY_COVERAGE_REQUIRE_SOC_APPROVAL);
+    return value != null && Boolean.parseBoolean(value.trim());
   }
 
   public void updateCatalogAutoInstall(
@@ -297,7 +348,7 @@ public class TenantSettingsService {
     return key.defaultValue();
   }
 
-  private void upsert(Tenant tenant, String key, String value) {
+  private Setting upsert(Tenant tenant, String key, String value) {
     Setting setting =
         settingRepository
             .findByKeyAndTenantId(key, tenant.getId())
@@ -308,7 +359,7 @@ public class TenantSettingsService {
                   return s;
                 });
     setting.setValue(value);
-    settingRepository.save(setting);
+    return settingRepository.save(setting);
   }
 
   private void upsertThemeKey(
