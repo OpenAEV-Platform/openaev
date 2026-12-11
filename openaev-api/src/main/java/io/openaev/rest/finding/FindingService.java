@@ -9,16 +9,22 @@ import static org.springframework.util.StringUtils.hasText;
 import com.fasterxml.jackson.databind.JsonNode;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
+import io.openaev.database.repository.FindingOccurrenceRepository;
 import io.openaev.database.repository.FindingRepository;
 import io.openaev.database.repository.FindingRepository.FindingCountRow;
 import io.openaev.database.specification.FindingSpecification;
 import io.openaev.finding.identity.DetectedFinding;
 import io.openaev.finding.identity.LocationIdentity;
 import io.openaev.finding.identity.LocationIdentity.AssetLocation;
+import io.openaev.rest.finding.form.ExternalFindingCloseInput;
+import io.openaev.rest.finding.form.ExternalFindingIngestInput;
+import io.openaev.rest.finding.form.ExternalFindingResult;
 import io.openaev.rest.inject.service.ContractOutputContext;
 import io.openaev.rest.inject.service.ExecutionProcessingContext;
+import io.openaev.service.finding.ExternalFindingIngestService;
 import io.openaev.service.finding.FindingRecordingService;
 import io.openaev.utils.FilterUtilsJpa;
+import io.openaev.utils.SensitiveValueMaskingUtils;
 import io.openaev.utils.TxCtxScopeUtils;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import jakarta.persistence.EntityManager;
@@ -29,6 +35,12 @@ import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Root;
 import jakarta.validation.constraints.NotNull;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
 import java.util.*;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -49,7 +61,17 @@ import org.springframework.transaction.annotation.Transactional;
 public class FindingService {
 
   private static final String HOST = "host";
+
+  /** Optional on every object output: when the source itself observed the finding (ISO 8601). */
+  public static final String OBSERVED_AT = "observed_at";
+
+  /** Optional on every object output: {@code active} (default) or {@code passive}. */
+  public static final String OBSERVATION = "observation";
+
   private static final String TYPE_FILTER = "finding_type";
+
+  // Keeps a value under the 2704-byte row limit of the findings index on (type, displayed value)
+  static final int MAX_VALUE_BYTES = 2048;
 
   private final EntityManager entityManager;
 
@@ -58,7 +80,9 @@ public class FindingService {
       Map.of("finding_assets", "finding_asset", "finding_users", "finding_user");
 
   private final FindingRepository findingRepository;
+  private final FindingOccurrenceRepository findingOccurrenceRepository;
   private final FindingRecordingService findingRecordingService;
+  private final ExternalFindingIngestService externalFindingIngestService;
   private final FindingAssetGroupFilterResolver assetGroupFilterResolver;
   private final FindingTeamFilterResolver teamFilterResolver;
 
@@ -78,6 +102,41 @@ public class FindingService {
     return this.findingRepository
         .findByIdAndTenantIdIn(id, TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx))
         .orElseThrow(() -> new EntityNotFoundException("Finding not found with id: " + id));
+  }
+
+  /**
+   * Deletes the findings of the request's tenant scope among {@code ids}, with their occurrences,
+   * and returns the ids deleted. An id outside the scope, or unknown, is skipped. The injects,
+   * simulations, scenarios and assets the findings were linked to are never deleted: an occurrence
+   * only references its inject, and the location of a finding is shared by the other findings of
+   * that asset or user. Each deleted finding leaves the search index through the delete event of
+   * the entity listener, in the same transaction.
+   */
+  public List<String> deleteFindings(
+      @NotNull final TxCtx ctx, @NotNull final Collection<String> ids) {
+    if (ids.isEmpty()) {
+      return List.of();
+    }
+    Collection<String> tenantIds = TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
+    List<Finding> findings =
+        this.findingRepository.findAllByIdInAndTenantIdIn(new HashSet<>(ids), tenantIds);
+    if (findings.isEmpty()) {
+      return List.of();
+    }
+    List<String> deletedIds = findings.stream().map(Finding::getId).toList();
+    this.findingOccurrenceRepository.deleteByFindingIdIn(deletedIds);
+    // The occurrence delete cleared the persistence context: load the findings again to remove them
+    // through the entity listener, which takes them out of the search index.
+    this.findingRepository.deleteAll(
+        this.findingRepository.findAllByIdInAndTenantIdIn(deletedIds, tenantIds));
+    return deletedIds;
+  }
+
+  /** Deletes one finding of the request's tenant scope. Throws if not found there. */
+  public void deleteFinding(@NotNull final TxCtx ctx, @NotNull final String id) {
+    if (deleteFindings(ctx, List.of(id)).isEmpty()) {
+      throw new EntityNotFoundException("Finding not found with id: " + id);
+    }
   }
 
   /**
@@ -112,6 +171,35 @@ public class FindingService {
       @NotNull final Inject inject,
       @NotNull final List<DetectedFinding> detections) {
     return recordWithRetry(ctx, inject, detections);
+  }
+
+  /**
+   * Records the findings an external source reports, retried once like an inject's: two batches
+   * creating the same finding or asset at once collide on its unique key, and the retry finds what
+   * the other one created.
+   */
+  @Transactional(propagation = Propagation.NOT_SUPPORTED)
+  public List<ExternalFindingResult> recordExternalFindings(
+      @NotNull final TxCtx ctx,
+      @NotNull final String tenantId,
+      @NotNull final ExternalFindingIngestInput input) {
+    try {
+      return externalFindingIngestService.ingest(ctx, tenantId, input);
+    } catch (DataIntegrityViolationException concurrentBatch) {
+      return externalFindingIngestService.ingest(ctx, tenantId, input);
+    }
+  }
+
+  /**
+   * Withdraws the occurrences an external source reported; a finding left with no standing
+   * occurrence is resolved.
+   */
+  @Transactional(propagation = Propagation.NOT_SUPPORTED)
+  public List<ExternalFindingResult> closeExternalFindings(
+      @NotNull final TxCtx ctx,
+      @NotNull final String tenantId,
+      @NotNull final ExternalFindingCloseInput input) {
+    return externalFindingIngestService.close(ctx, tenantId, input);
   }
 
   /**
@@ -167,11 +255,36 @@ public class FindingService {
   // Each attempt runs in its own REQUIRES_NEW transaction, so a failed one leaves the next clean
   private List<Finding> recordWithRetry(
       TxCtx ctx, Inject inject, List<DetectedFinding> detections) {
+    List<DetectedFinding> recordable = withoutTooLongValues(inject, detections);
     try {
-      return findingRecordingService.recordFindingsByInject(ctx, inject, detections);
+      return findingRecordingService.recordFindingsByInject(ctx, inject, recordable);
     } catch (DataIntegrityViolationException concurrentBatch) {
-      return findingRecordingService.recordFindingsByInject(ctx, inject, detections);
+      return findingRecordingService.recordFindingsByInject(ctx, inject, recordable);
     }
+  }
+
+  // One displayed value over the limit would fail the insert of every finding of the inject
+  private static List<DetectedFinding> withoutTooLongValues(
+      Inject inject, List<DetectedFinding> detections) {
+    return detections.stream()
+        .filter(
+            detection -> {
+              String displayed =
+                  SensitiveValueMaskingUtils.maskIfNeededFailClosed(
+                      detection.type(), detection.value());
+              int bytes = displayed.getBytes(StandardCharsets.UTF_8).length;
+              if (bytes <= MAX_VALUE_BYTES) {
+                return true;
+              }
+              log.warn(
+                  "Skipping {} finding of inject {}: displayed value of {} bytes, over {} bytes",
+                  detection.type(),
+                  inject.getId(),
+                  bytes,
+                  MAX_VALUE_BYTES);
+              return false;
+            })
+        .toList();
   }
 
   private List<DetectedFinding> toAgentDetections(
@@ -242,10 +355,44 @@ public class FindingService {
         continue;
       }
       for (LocationIdentity location : locationExtractor.apply(node)) {
-        detections.add(detection(contractOutputContext, value, location));
+        detections.add(
+            detection(contractOutputContext, value, location).toBuilder()
+                .observedAt(observedAtOf(node))
+                .observation(observationOf(node))
+                .build());
       }
     }
     return detections;
+  }
+
+  /**
+   * The source's own observation time of an output entry, null when absent or not ISO 8601 (the
+   * inject's date is then used). A time without offset is read as UTC: Shodan writes its crawl
+   * {@code timestamp} that way.
+   */
+  static Instant observedAtOf(JsonNode node) {
+    JsonNode observedAt = node == null ? null : node.get(OBSERVED_AT);
+    if (observedAt == null || !observedAt.isTextual() || !hasText(observedAt.asText())) {
+      return null;
+    }
+    String text = observedAt.asText().strip();
+    try {
+      return OffsetDateTime.parse(text).toInstant();
+    } catch (DateTimeParseException withoutOffset) {
+      try {
+        return LocalDateTime.parse(text).toInstant(ZoneOffset.UTC);
+      } catch (DateTimeParseException notIso) {
+        log.warn("Ignoring {} that is not ISO 8601: {}", OBSERVED_AT, text);
+        return null;
+      }
+    }
+  }
+
+  /** How an output entry was observed: passive only when it says so. */
+  static FindingObservation observationOf(JsonNode node) {
+    JsonNode observation = node == null ? null : node.get(OBSERVATION);
+    return FindingObservation.fromOutput(
+        observation == null || !observation.isTextual() ? null : observation.asText());
   }
 
   private static DetectedFinding detection(

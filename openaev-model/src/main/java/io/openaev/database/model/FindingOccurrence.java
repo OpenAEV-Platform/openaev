@@ -50,6 +50,48 @@ public class FindingOccurrence implements Base {
   @JsonProperty("finding_occurrence_field")
   private String field;
 
+  // The source's own observation time, never later than the date; null for an active detection
+  @Queryable(filterable = true, sortable = true, label = "observed at")
+  @Column(name = "finding_occurrence_observed_at")
+  @JsonProperty("finding_occurrence_observed_at")
+  private Instant observedAt;
+
+  @Queryable(filterable = true, label = "observation")
+  @Enumerated(EnumType.STRING)
+  @Column(name = "finding_occurrence_observation", nullable = false)
+  @JsonProperty("finding_occurrence_observation")
+  @NotNull
+  private FindingObservation observation = FindingObservation.ACTIVE;
+
+  // -- EXTERNAL SOURCE --
+
+  // The external tool that reported it (e.g. "Tenable via XTM One"); null for an inject's detection
+  @Queryable(filterable = true, label = "source")
+  @Column(name = "finding_occurrence_source")
+  @JsonProperty("finding_occurrence_source")
+  private String source;
+
+  // The source's own key of the occurrence: an ingest is idempotent on the source and this key
+  @Column(name = "finding_occurrence_external_id")
+  @JsonProperty("finding_occurrence_external_id")
+  private String externalId;
+
+  // The platform that pushed it (xtm_one), so that platform skips what it authored
+  @Queryable(filterable = true, label = "origin")
+  @Column(name = "finding_occurrence_origin")
+  @JsonProperty("finding_occurrence_origin")
+  private String origin;
+
+  // The run-as user of the push; null for an inject's detection
+  @Column(name = "finding_occurrence_author_id")
+  @JsonProperty("finding_occurrence_author_id")
+  private String authorId;
+
+  // When the source withdrew the occurrence; null while it stands
+  @Column(name = "finding_occurrence_closed_at")
+  @JsonProperty("finding_occurrence_closed_at")
+  private Instant closedAt;
+
   @Column(name = "finding_occurrence_created_at", nullable = false, updatable = false)
   @JsonProperty("finding_occurrence_created_at")
   @NotNull

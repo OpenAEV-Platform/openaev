@@ -1,26 +1,40 @@
 package io.openaev.service.chaining;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import io.openaev.database.model.Condition;
 import io.openaev.database.model.ConditionType;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Step;
 import io.openaev.database.model.Tenant;
 import io.openaev.rest.injector_contract.InjectorContractService;
+import io.openaev.service.chaining.StepTargetingService.StepTargeting;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
@@ -30,7 +44,14 @@ class StepTargetingServiceTest {
   @Mock private InjectorContractService injectorContractService;
   @Mock private ConditionService conditionService;
 
+  @Spy private ObjectMapper mapper = new ObjectMapper();
+
   @InjectMocks private StepTargetingService stepTargetingService;
+
+  @BeforeEach
+  void callRealTargetSupportCheck() {
+    lenient().doCallRealMethod().when(injectorContractService).checkTargetSupport(any(), any());
+  }
 
   // ---------------------------------------------------------------------------
   // Step data fixtures (mirror the serialized inject baked into chaining steps)
@@ -66,6 +87,22 @@ class StepTargetingServiceTest {
       {"inject_injector_contract":{"injector_contract_id":"contract-nmap",
       "injector_contract_content":
       "{\\"fields\\":[{\\"key\\":\\"target_selector\\",\\"type\\":\\"select\\"}]}"}}
+      """;
+
+  /** A step with neither target nor team field: an OSINT discovery from a seed domain. */
+  private static final String NO_TARGET_FIELD_STEP_DATA =
+      """
+      {"inject_injector_contract":{"injector_contract_id":"contract-discovery",
+      "injector_contract_content":
+      "{\\"fields\\":[{\\"key\\":\\"domain\\",\\"type\\":\\"text\\"}]}"}}
+      """;
+
+  private static final String LIVE_CONTRACT_ID = "contract-live";
+
+  /** A step with no content snapshot: its contract is read live. */
+  private static final String LIVE_CONTRACT_STEP_DATA =
+      """
+      {"inject_injector_contract":{"injector_contract_id":"contract-live"}}
       """;
 
   private static final String STEP_TENANT_ID = "step-targeting-tenant";
@@ -167,6 +204,157 @@ class StepTargetingServiceTest {
   }
 
   // ---------------------------------------------------------------------------
+  // classifyTargeting
+  // ---------------------------------------------------------------------------
+
+  static Stream<Arguments> snapshotSteps() {
+    return Stream.of(
+        Arguments.of(
+            "email contract snapshot with a team field", EMAIL_STEP_DATA, StepTargeting.AUDIENCE),
+        Arguments.of(
+            "contract snapshot with neither target nor team field",
+            NO_TARGET_FIELD_STEP_DATA,
+            StepTargeting.NONE),
+        Arguments.of("payload step", PAYLOAD_STEP_DATA, StepTargeting.ASSETS),
+        Arguments.of("unresolvable contract", "{}", StepTargeting.ASSETS));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("snapshotSteps")
+  @DisplayName("classifyTargeting - from the contract snapshot, without any lookup")
+  void given_stepData_should_classifyItsTargets(
+      String description, String data, StepTargeting expected) {
+    assertThat(stepTargetingService.classifyTargeting(stepWithData(data))).isEqualTo(expected);
+    verify(injectorContractService, never()).injectorContractInTenant(any(), any());
+  }
+
+  static Stream<Arguments> readableSnapshots() {
+    return Stream.of(
+        Arguments.of("snapshot declaring no fields", "{\"fields\":[]}", StepTargeting.NONE),
+        Arguments.of("snapshot without fields", "{}", StepTargeting.AUDIENCE),
+        Arguments.of("snapshot with null fields", "{\"fields\":null}", StepTargeting.AUDIENCE),
+        Arguments.of(
+            "snapshot whose fields is not an array",
+            "{\"fields\":\"teams\"}",
+            StepTargeting.AUDIENCE),
+        Arguments.of(
+            "snapshot with a non-object entry before a team field",
+            "{\"fields\":[\"teams\",{\"key\":\"teams\",\"type\":\"team\"}]}",
+            StepTargeting.AUDIENCE));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("readableSnapshots")
+  @DisplayName("classifyTargeting - a readable snapshot decides without any lookup")
+  void given_readableSnapshot_should_decideWithoutLookup(
+      String description, String snapshot, StepTargeting expected) {
+    // Arrange
+    Step step = stepWithContractContent(new JsonPrimitive(snapshot));
+
+    // Act / Assert
+    assertThat(stepTargetingService.classifyTargeting(step)).isEqualTo(expected);
+    verify(injectorContractService, never()).injectorContractInTenant(any(), any());
+  }
+
+  static Stream<Arguments> unreadableSnapshots() {
+    JsonObject teamFieldsObject = new JsonObject();
+    teamFieldsObject.addProperty("fields", "[{\"type\":\"team\"}]");
+    return Stream.of(
+        Arguments.of("snapshot that is not a JSON string", teamFieldsObject),
+        Arguments.of("snapshot that is not a JSON object", new JsonPrimitive("[]")),
+        Arguments.of("snapshot that is not valid JSON", new JsonPrimitive("{")));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("unreadableSnapshots")
+  @DisplayName("classifyTargeting - an unreadable snapshot falls back to the live contract")
+  void given_unreadableSnapshot_should_fallBackToLiveContract(
+      String description, JsonElement snapshot) {
+    // Arrange
+    when(injectorContractService.injectorContractInTenant(LIVE_CONTRACT_ID, STEP_TENANT_ID))
+        .thenReturn(liveContract(contentWithFieldType("text")));
+
+    // Act / Assert
+    assertThat(stepTargetingService.classifyTargeting(stepWithContractContent(snapshot)))
+        .isEqualTo(StepTargeting.NONE);
+  }
+
+  static Stream<Arguments> liveContractContents() {
+    return Stream.of(
+        Arguments.of("live contract without content", null, StepTargeting.AUDIENCE),
+        Arguments.of(
+            "live contract content without fields",
+            new ObjectMapper().createObjectNode(),
+            StepTargeting.AUDIENCE),
+        Arguments.of(
+            "live contract fields not an array",
+            new ObjectMapper()
+                .createObjectNode()
+                .put(InjectorContract.CONTRACT_CONTENT_FIELDS, "x"),
+            StepTargeting.AUDIENCE),
+        Arguments.of(
+            "live contract with neither target nor team field",
+            contentWithFieldType("text"),
+            StepTargeting.NONE),
+        Arguments.of(
+            "live contract with a team field",
+            contentWithFieldType(InjectorContract.CONTRACT_ELEMENT_CONTENT_TYPE_TEAM),
+            StepTargeting.AUDIENCE));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("liveContractContents")
+  @DisplayName("classifyTargeting - no content snapshot falls back to the live contract")
+  void given_noSnapshot_should_readLiveContract(
+      String description, ObjectNode liveContent, StepTargeting expected) {
+    // Arrange
+    when(injectorContractService.injectorContractInTenant(LIVE_CONTRACT_ID, STEP_TENANT_ID))
+        .thenReturn(liveContract(liveContent));
+
+    // Act / Assert
+    assertThat(stepTargetingService.classifyTargeting(stepWithData(LIVE_CONTRACT_STEP_DATA)))
+        .isEqualTo(expected);
+    verify(injectorContractService).injectorContractInTenant(LIVE_CONTRACT_ID, STEP_TENANT_ID);
+  }
+
+  @Test
+  @DisplayName("classifyTargeting - a live contract that cannot be resolved stays asset-centric")
+  void given_liveContractLookupFails_should_classifyAsAssets() {
+    // Arrange
+    when(injectorContractService.injectorContractInTenant(LIVE_CONTRACT_ID, STEP_TENANT_ID))
+        .thenThrow(new IllegalStateException("contract lookup failed"));
+
+    // Act / Assert
+    assertThat(stepTargetingService.classifyTargeting(stepWithData(LIVE_CONTRACT_STEP_DATA)))
+        .isEqualTo(StepTargeting.ASSETS);
+  }
+
+  private Step stepWithContractContent(JsonElement content) {
+    JsonObject contract = new JsonObject();
+    contract.addProperty("injector_contract_id", LIVE_CONTRACT_ID);
+    contract.add(InjectorContract.INJECTOR_CONTRACT_CONTENT, content);
+    JsonObject data = new JsonObject();
+    data.add("inject_injector_contract", contract);
+    return stepWithData(data.toString());
+  }
+
+  private static ObjectNode contentWithFieldType(String type) {
+    ObjectNode content = new ObjectMapper().createObjectNode();
+    content
+        .putArray(InjectorContract.CONTRACT_CONTENT_FIELDS)
+        .addObject()
+        .put(InjectorContract.CONTRACT_ELEMENT_CONTENT_KEY, "field")
+        .put(InjectorContract.CONTRACT_ELEMENT_CONTENT_TYPE, type);
+    return content;
+  }
+
+  private static InjectorContract liveContract(ObjectNode content) {
+    InjectorContract contract = new InjectorContract();
+    contract.setConvertedContent(content);
+    return contract;
+  }
+
+  // ---------------------------------------------------------------------------
   // hasExplicitAudience / hasExplicitTechnicalTargets
   // ---------------------------------------------------------------------------
 
@@ -251,6 +439,33 @@ class StepTargetingServiceTest {
         .thenReturn(Map.of("step-2", List.of(mapperTo("target_ip"))));
 
     assertThat(stepTargetingService.hasTargetFeedingMapperConditions(step, true)).isFalse();
+  }
+
+  static Stream<Arguments> technicalMapperContractKeys() {
+    return Stream.of(
+        Arguments.of("mapper into an asset-typed contract field counts", "scan_hosts", true),
+        Arguments.of("mapper into a text contract field does not count", "port", false),
+        Arguments.of("mapper into a key the contract does not declare does not count", "x", false));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("technicalMapperContractKeys")
+  @DisplayName("target-feeding mappers - a technical mapper reads its field type from the snapshot")
+  void given_technicalMapperIntoContractField_should_countOnlyAssetTypedFields(
+      String description, String contentKey, boolean expected) {
+    // Arrange
+    Step step =
+        stepWithContractContent(
+            new JsonPrimitive(
+                "{\"fields\":[{\"key\":\"port\",\"type\":\"text\"},"
+                    + "{\"key\":\"scan_hosts\",\"type\":\"asset\"}]}"));
+    step.setId("step-custom");
+    when(conditionService.findAllConditionsByStepIds(Set.of("step-custom")))
+        .thenReturn(Map.of("step-custom", List.of(mapperTo(contentKey))));
+
+    // Act / Assert
+    assertThat(stepTargetingService.hasTargetFeedingMapperConditions(step, true))
+        .isEqualTo(expected);
   }
 
   @Test

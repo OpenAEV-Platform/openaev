@@ -68,6 +68,7 @@ class PlayerDeleteConcurrencyTest extends IntegrationTest {
   private String tenantA;
   private String tenantB;
   private String userId;
+  private final User caller = UserFixture.getUserWithDefaultEmail();
   private final List<BaseEvent> published = new CopyOnWriteArrayList<>();
   private SmartApplicationListener recorder;
 
@@ -137,7 +138,7 @@ class PlayerDeleteConcurrencyTest extends IntegrationTest {
               return null;
             })
         .when(tenantUserService)
-        .detach(any(TxCtx.class), anyString());
+        .detach(any(TxCtx.class), any(User.class), anyString());
   }
 
   /** One request: a transaction of the tenant's scope, as the handler of the endpoint opens. */
@@ -146,7 +147,7 @@ class PlayerDeleteConcurrencyTest extends IntegrationTest {
     return tenantTx.execute(
         ctx,
         () -> {
-          playerService.deletePlayerOfTenant(ctx, userId);
+          playerService.deletePlayerOfTenant(ctx, caller, userId);
           return Boolean.TRUE;
         });
   }
@@ -250,7 +251,7 @@ class PlayerDeleteConcurrencyTest extends IntegrationTest {
             } catch (Exception e) {
               throw new IllegalStateException(e);
             }
-            playerService.deletePlayerOfTenant(ctx, userId);
+            playerService.deletePlayerOfTenant(ctx, caller, userId);
             return Boolean.TRUE;
           });
     }

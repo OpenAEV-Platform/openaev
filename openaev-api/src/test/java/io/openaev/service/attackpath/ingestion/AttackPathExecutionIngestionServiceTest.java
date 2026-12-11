@@ -2,8 +2,10 @@ package io.openaev.service.attackpath.ingestion;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.IntegrationTest;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
@@ -58,10 +60,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -775,6 +781,102 @@ class AttackPathExecutionIngestionServiceTest extends IntegrationTest {
     assertThat(personRow.getSourceAssetId()).isEqualTo("team-ai-1");
     assertThat(personRow.getTargetKey()).isEqualTo("user-sam");
     assertThat(personRow.getTargetHostname()).isEqualTo("sam@corp.example");
+  }
+
+  /**
+   * Injector contents the write side resolves no row for: a domain discovery takes a seed domain
+   * (no target_selector), a manual contract may name its field "hostname" instead of "targets" or
+   * leave it blank, and an inject may carry no content or a null selector; each used to fail the
+   * step update.
+   */
+  static Stream<Arguments> injectorContentsWithoutTargets() {
+    JsonNodeFactory json = JsonNodeFactory.instance;
+    return Stream.of(
+        Arguments.of(
+            "seed domain, no target_selector", json.objectNode().put("domain", "example.com")),
+        Arguments.of(
+            "manual with a hostname field",
+            json.objectNode().put("target_selector", "manual").put("hostname", "example.com")),
+        Arguments.of(
+            "manual with blank targets",
+            json.objectNode().put("target_selector", "manual").put("targets", "  ")),
+        Arguments.of("null target_selector", json.objectNode().putNull("target_selector")),
+        Arguments.of(
+            "assets selector without asset", json.objectNode().put("target_selector", "assets")),
+        Arguments.of("no content", null));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("injectorContentsWithoutTargets")
+  @DisplayName("Injector inject without resolvable targets has no row and no index")
+  void given_injectorContentWithoutTargets_should_resolveNoRowAndNoIndex(
+      String label, ObjectNode content) {
+    // Arrange
+    Tenant tenant = tenantRepository.save(TenantFixture.getTenant("ap-no-target-fields"));
+    Inject inject = discoveryInject(tenant, content);
+    Step step = stepOf("tmpl-no-target-fields", "step-no-target-fields");
+
+    // Act + Assert
+    assertThat(ingestionService.getAttackPathExecution(inject, step, null)).isEmpty();
+    assertThat(ingestionService.getExecutionIndex(inject, null)).isNull();
+  }
+
+  @Test
+  @DisplayName(
+      "Manual injector targets render one trimmed, de-duplicated DISCOVERED row each, indexed on"
+          + " the first")
+  void given_manualInjectorTargets_should_renderOneDiscoveredRowPerTarget() {
+    // Arrange
+    Tenant tenant = tenantRepository.save(TenantFixture.getTenant("ap-manual-targets"));
+    Inject inject =
+        discoveryInject(
+            tenant,
+            JsonNodeFactory.instance
+                .objectNode()
+                .put("target_selector", "manual")
+                .put("targets", " a.example.com, b.example.com,a.example.com"));
+    Step step = stepOf("tmpl-manual-targets", "step-manual-targets");
+
+    // Act
+    List<AttackPathExecution> rows = ingestionService.getAttackPathExecution(inject, step, null);
+    String index = ingestionService.getExecutionIndex(inject, null);
+
+    // Assert
+    assertThat(rows)
+        .extracting(AttackPathExecution::getId, AttackPathExecution::getTargetKind)
+        .containsExactly(
+            tuple(
+                AttackPathIds.executionNode("inject-discovery", "a.example.com", "injector-censys"),
+                "DISCOVERED"),
+            tuple(
+                AttackPathIds.executionNode("inject-discovery", "b.example.com", "injector-censys"),
+                "DISCOVERED"));
+    assertThat(index)
+        .isEqualTo(
+            AttackPathIds.executionNode("inject-discovery", "a.example.com", "injector-censys"));
+  }
+
+  /** A discovery inject run by an injector (no executor) with the given content. */
+  private static Inject discoveryInject(Tenant tenant, ObjectNode content) {
+    Exercise exercise = new Exercise();
+    exercise.setId("SIM-DISCOVERY");
+
+    Injector injector = new Injector();
+    injector.setId("injector-censys");
+    injector.setType("openaev_censys");
+    injector.setName("Censys");
+
+    InjectorContract contract = contractOf(tenant);
+    contract.setNeedsExecutor(false);
+
+    Inject inject = InjectFixture.getDefaultInject();
+    inject.setId("inject-discovery");
+    inject.setExercise(exercise);
+    inject.setTenant(tenant);
+    inject.setInjectorContract(contract);
+    inject.setInjector(injector);
+    inject.setContent(content);
+    return inject;
   }
 
   @Test

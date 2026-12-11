@@ -15,11 +15,9 @@ import io.openaev.database.repository.TenantRepository;
 import io.openaev.database.repository.TenantXtmHubRegistrationRepository;
 import io.openaev.rest.exception.ForbiddenException;
 import io.openaev.rest.exception.TenantWriteScopeException;
-import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.rest.settings.response.PlatformSettings;
 import io.openaev.service.NewsFeedItemService;
 import io.openaev.service.PlatformSettingsService;
-import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.UserService;
 import io.openaev.service.settings.TenantSettingsService;
 import io.openaev.utils.LicenseUtils;
@@ -68,7 +66,6 @@ public class XtmHubService {
   private final TenantRepository tenantRepository;
   private final TenantWriteScopeResolver tenantWriteScopeResolver;
   private final TenantScopedTransaction tenantTx;
-  private final PreviewFeatureService previewFeatureService;
   private final NewsFeedItemService newsFeedItemService;
   // Logged once per state change rather than at every run, as long as the tokens stay rejected.
   private final AtomicBoolean newsFeedTokensRejectedLogged = new AtomicBoolean(false);
@@ -365,8 +362,7 @@ public class XtmHubService {
    * the users' items: new ones are created for the users of the registered tenants, changed ones
    * are updated and deleted ones are removed (see {@link
    * NewsFeedItemService#applyProvisionedItems}). Registered tenants are tried in registration order
-   * until one token is accepted. Nothing is consumed, hence nothing is created, updated nor
-   * deleted, while the {@link PreviewFeature#XTM_HUB_NEWS_FEED} feature flag is off.
+   * until one token is accepted.
    *
    * <p>Nothing is thrown: the Hub removes the items it returns, so those of a failed run are not
    * delivered again, and the run must not stop the scheduled task.
@@ -380,10 +376,6 @@ public class XtmHubService {
   }
 
   private void consumeAndApplyNewsFeedItems() {
-    if (!previewFeatureService.isFeatureEnabled(PreviewFeature.XTM_HUB_NEWS_FEED)) {
-      return;
-    }
-
     List<TenantXtmHubRegistration> registrations =
         tenantTx
             .execute(

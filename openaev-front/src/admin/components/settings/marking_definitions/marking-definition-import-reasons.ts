@@ -1,21 +1,9 @@
-import { type ImportRowReason, type ReasonSeverity } from '../../../../components/common/import/import-report-types';
+import { type ImportReason, type ImportRowReason } from '../../../../components/common/import/import-report-types';
 import { type Translate } from '../../../../components/i18n';
-
-export interface MarkingDefinitionImportReason {
-  // Translated label of the reason chip.
-  label: string;
-  // Tone of the chip. Defaults to critical (a malformed value); medium is for a conflict with data
-  // that already exists.
-  severity?: ReasonSeverity;
-  // The translated sentence that explains a skipped row, written from the values the backend sends
-  // in `import_row_params` (the PARAM_* constants of MarkingImportBatch). Null when there is nothing
-  // to say.
-  message: (params: Record<string, string>) => string | null;
-}
 
 // Everything the screen says about a skipped row, by reason. The record is exhaustive: when the
 // backend adds a reason, the compiler asks for its label, tone and sentence here.
-const markingDefinitionImportReasons = (t: Translate): Record<ImportRowReason, MarkingDefinitionImportReason> => ({
+const markingDefinitionImportReasons = (t: Translate): Record<ImportRowReason, ImportReason> => ({
   MISSING_FIELD: {
     label: t('Missing value'),
     message: () => t('A value is missing: type, definition, color and order are all required.'),

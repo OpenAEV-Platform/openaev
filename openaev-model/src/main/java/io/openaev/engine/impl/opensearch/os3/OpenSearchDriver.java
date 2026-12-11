@@ -19,6 +19,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.ParameterizedType;
 import java.net.URISyntaxException;
 import java.security.cert.X509Certificate;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 import javax.net.ssl.SSLContext;
@@ -158,6 +159,16 @@ public class OpenSearchDriver {
     return new OpenSearchClient(transport);
   }
 
+  /** HTTP client of the AWS transport, with the engine limits instead of the AWS SDK defaults. */
+  @VisibleForTesting
+  SdkHttpClient awsHttpClient() {
+    return ApacheHttpClient.builder()
+        .connectionTimeout(Duration.ofMillis(config.getConnectTimeoutMs()))
+        .socketTimeout(Duration.ofMillis(config.getSocketTimeoutMs()))
+        .maxConnections(config.getMaxConnections())
+        .build();
+  }
+
   /**
    * Returns the opensearch client depending on the situation
    *
@@ -170,7 +181,7 @@ public class OpenSearchDriver {
       return standardClient();
     }
     // If client is directly to AWS opensearch service
-    SdkHttpClient httpClient = ApacheHttpClient.builder().build();
+    SdkHttpClient httpClient = awsHttpClient();
     return new OpenSearchClient(
         new AwsSdk2Transport(
             httpClient,

@@ -1,7 +1,7 @@
 import { Alert } from '@filigran/design-system';
-import { useState } from 'react';
+import { type SyntheticEvent, useState } from 'react';
 
-import { searchFindings } from '../../../actions/findings/finding-actions';
+import { bulkDeleteFindings, searchFindings } from '../../../actions/findings/finding-actions';
 import Breadcrumbs from '../../../components/Breadcrumbs';
 import MarketplaceBrowser from '../../../components/common/marketplace/page/MarketplaceBrowser';
 import MarketplaceLoadMore from '../../../components/common/marketplace/results/MarketplaceLoadMore';
@@ -14,6 +14,9 @@ import { buildSearchPagination } from '../../../components/common/queryable/Quer
 import { useQueryableWithLocalStorage } from '../../../components/common/queryable/useQueryableWithLocalStorage';
 import { useFormatter } from '../../../components/i18n';
 import { type FindingSimple, type SearchPaginationInput } from '../../../utils/api-types';
+import { useAbility } from '../../../utils/permissions/permissionsContext';
+import { ACTIONS, SUBJECTS } from '../../../utils/permissions/types';
+import ToolBar from '../common/ToolBar';
 import FindingCardView from './components/FindingCardView';
 import FindingHero from './components/FindingHero';
 import FindingListView from './components/FindingListView';
@@ -54,6 +57,23 @@ const Findings = () => {
   const [searchFailed, setSearchFailed] = useState<boolean>(false);
   const { viewMode, handleViewModeChange } = useMarketplaceView('findings:view-mode');
   const [findings, setFindings] = useState<FindingSimple[]>([]);
+  const ability = useAbility();
+  const canDelete = ability.can(ACTIONS.DELETE, SUBJECTS.FINDINGS);
+
+  // Selection of the loaded findings, for the bulk delete of the list view.
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const toggleFinding = (finding: FindingSimple, event: SyntheticEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setSelectedIds(ids => (ids.includes(finding.finding_id)
+      ? ids.filter(id => id !== finding.finding_id)
+      : [...ids, finding.finding_id]));
+  };
+  const toggleAll = () => {
+    setSelectedIds(ids => (findings.length > 0 && findings.every(finding => ids.includes(finding.finding_id))
+      ? []
+      : findings.map(finding => finding.finding_id)));
+  };
 
   const { queryableHelpers, searchPaginationInput } = useQueryableWithLocalStorage(
     `findings-v3`,
@@ -73,6 +93,14 @@ const Findings = () => {
   };
 
   const loadingFirstPage = loading && searchPaginationInput.page === 0;
+
+  const bulkDelete = () => {
+    bulkDeleteFindings(selectedIds).then(({ data: deletedIds }) => {
+      setFindings(current => current.filter(finding => !deletedIds.includes(finding.finding_id)));
+      queryableHelpers.paginationHelpers.handleChangeTotalElements(Math.max(0, totalElements - deletedIds.length));
+      setSelectedIds([]);
+    });
+  };
 
   return (
     <>
@@ -117,6 +145,24 @@ const Findings = () => {
             loading={loadingFirstPage}
             findings={findings}
             queryableHelpers={queryableHelpers}
+            selection={canDelete
+              ? {
+                  selectedIds,
+                  onToggleFinding: toggleFinding,
+                  onToggleAll: toggleAll,
+                  toolbar: (
+                    <ToolBar
+                      numberOfSelectedElements={selectedIds.length}
+                      handleClearSelectedElements={() => setSelectedIds([])}
+                      handleBulkDelete={bulkDelete}
+                      canManage={canDelete}
+                      showUpdate={false}
+                      deleteConfirmationSingular={t('Do you want to delete this finding? Its occurrences are deleted with it; the injects, simulations and assets it was found on are kept.')}
+                      deleteConfirmationPlural={t('Do you want to delete these {count} findings? Their occurrences are deleted with them; the injects, simulations and assets they were found on are kept.', { count: String(selectedIds.length) })}
+                    />
+                  ),
+                }
+              : undefined}
           />
         )}
         {!searchFailed && viewMode !== 'list' && (
