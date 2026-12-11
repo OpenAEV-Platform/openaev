@@ -3,6 +3,7 @@ package io.openaev.architecture;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.database.model.Injector;
+import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.InjectorInjectorContract;
 import io.openaev.database.model.Payload;
 import io.openaev.database.repository.InjectorContractRepository;
@@ -28,6 +29,18 @@ import org.springframework.data.jpa.repository.Query;
  */
 @DisplayName("Entity and query shapes the injector contract access allowlist relies on")
 class InjectorContractQueryShapeTest {
+
+  @Test
+  void convertedContentReadsTheSameColumnAsContent() throws NoSuchFieldException {
+    Column content = field(InjectorContract.class, "content").getAnnotation(Column.class);
+    Column converted =
+        field(InjectorContract.class, "convertedContent").getAnnotation(Column.class);
+
+    assertThat(content.name()).isEqualTo("injector_contract_content");
+    assertThat(converted.name()).isEqualTo(content.name());
+    assertThat(converted.insertable()).isFalse();
+    assertThat(converted.updatable()).isFalse();
+  }
 
   private static List<Field> idFields(Class<?> entity) {
     return Arrays.stream(entity.getDeclaredFields())
