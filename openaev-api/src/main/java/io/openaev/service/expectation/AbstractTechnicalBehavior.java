@@ -4,6 +4,7 @@ import static io.openaev.service.InjectExpectationUtils.*;
 import static io.openaev.utils.AgentUtils.getActiveAgents;
 import static io.openaev.utils.ExpectationSignatureUtils.convertToInjectExpectationSignatures;
 import static io.openaev.utils.ExpectationUtils.*;
+import static io.openaev.utils.inject_expectation_result.ExpectationResultBuilder.expireEmptyResults;
 import static io.openaev.utils.inject_expectation_result.ExpectationResultBuilder.setUpFromCollectors;
 
 import io.openaev.collectors.expectations_expiration_manager.config.ExpectationsExpirationManagerConfig;
@@ -285,6 +286,52 @@ public abstract class AbstractTechnicalBehavior
 
   // ----- END INITIALIZE
 
+  // -- EXPIRATION --
+
+  /**
+   * Whether a leaf whose payload provably never ran on its target is closed as untested at its
+   * expiration instead of receiving the failure verdict (#10544). Detection and prevention override
+   * this to {@code true}: an inject that ended in error before its payload ran tested nothing, so
+   * the silence of the security platforms is no failure. Vulnerability expectations apply their own
+   * untested rule (see {@link VulnerabilityBehavior#expireLeaves}).
+   */
+  protected boolean closesUntestedWhenNeverRan() {
+    return false;
+  }
+
+  /**
+   * {@inheritDoc} A leaf whose payload provably never ran on its target (see {@link
+   * TargetExecutionProof#neverRanOnTarget}) is closed as untested when {@link
+   * #closesUntestedWhenNeverRan()} says so: no score, status UNKNOWN, a result line naming why,
+   * left out of the parent rollup. The other leaves receive the expiration verdict; one closed as
+   * untested earlier gets its untested lines back to pending first, so the verdict replaces them.
+   */
+  @Override
+  public List<? extends BaseInjectExpectation> expireLeaves(
+      List<? extends BaseInjectExpectation> expectations, Collector collector) {
+    if (!closesUntestedWhenNeverRan()) {
+      return super.expireLeaves(expectations, collector);
+    }
+    List<BaseInjectExpectation> ran = new ArrayList<>();
+    List<BaseInjectExpectation> neverRan = new ArrayList<>();
+    expectations.stream()
+        .filter(this::isLeaf)
+        .forEach(
+            leaf -> (TargetExecutionProof.neverRanOnTarget(leaf) ? neverRan : ran).add(leaf));
+    ran.forEach(TargetExecutionProof::reopenUntestedResults);
+    List<BaseInjectExpectation> expired = new ArrayList<>(super.expireLeaves(ran, collector));
+    for (BaseInjectExpectation leaf : neverRan) {
+      String reason = TargetExecutionProof.untestedReason(leaf);
+      expireEmptyResults(leaf.getResults(), null, reason);
+      addResultToLeaf(leaf, ExpectationVerdict.fromCollector(collector, null), reason);
+      leaf.setScore(computeLeafScore(leaf));
+      expired.add(leaf);
+    }
+    return expired;
+  }
+
+  // -- END EXPIRATION
+
   /** {@inheritDoc} Rejects update on asset-group expectations level. */
   @Override
   public void throwIfCannotUpdateThisExpectation(BaseInjectExpectation expectation) {
@@ -415,8 +462,9 @@ public abstract class AbstractTechnicalBehavior
       return Optional.empty();
     }
     // An untested child (a vulnerability leaf closed without proof that a test completed on its
-    // target) has no outcome: the rollup reads the tested children only, and a parent whose
-    // children are all untested is untested too, never "Not vulnerable"
+    // target, or a detection or prevention leaf whose payload never ran, #10544) has no outcome:
+    // the rollup reads the tested children only, and a parent whose children are all untested is
+    // untested too, never "Not vulnerable" nor failed
     List<TechnicalInjectExpectation> testedChildren =
         children.stream().filter(child -> !child.isUntested()).toList();
     parent

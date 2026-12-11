@@ -1542,6 +1542,155 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
     }
   }
 
+  @Nested
+  @DisplayName("Detection and prevention of an inject that never ran (#10544)")
+  class UntestedDetectionAndPreventionExpectations {
+
+    private void saveExpectations(BaseInjectExpectation.EXPECTATION_TYPE type) {
+      Expectation expectation = createExpectation(type, type.name() + " Expectation");
+      expectation.setExpirationTime(EXPIRATION_TIME_1_s);
+      injectExpectationService.computeAndSaveExpectations(
+          newExecutableInjectWithTargets(), List.of(expectation), "implantType");
+      em.flush();
+      em.clear();
+    }
+
+    private void expire() {
+      expireExpectationsInDbByInjectId(savedInject.getId());
+      expectationsExpirationManagerService.computeExpectations(savedInject.getTenant().getId());
+      em.flush();
+      em.clear();
+    }
+
+    private List<BaseInjectExpectation> agentLeaves() {
+      return List.of(savedAgent1, savedAgent2).stream()
+          .map(
+              agent ->
+                  injectExpectationRepository
+                      .findAllByInjectAndAgent(savedInject.getId(), agent.getId())
+                      .getFirst())
+          .toList();
+    }
+
+    private List<BaseInjectExpectation> parents() {
+      List<BaseInjectExpectation> parents =
+          injectExpectationRepository.findAllByInjectId(savedInject.getId()).stream()
+              .filter(e -> e instanceof TechnicalInjectExpectation t && t.getAgent() == null)
+              .toList();
+      assertThat(parents).isNotEmpty();
+      return parents;
+    }
+
+    private void assertUntested(String reason) {
+      for (BaseInjectExpectation leaf : agentLeaves()) {
+        assertNull(leaf.getScore());
+        assertEquals(BaseInjectExpectation.EXPECTATION_STATUS.UNKNOWN, leaf.getResponse());
+        assertThat(leaf.getResults())
+            .extracting(InjectExpectationResult::getResult)
+            .contains(reason);
+      }
+      for (BaseInjectExpectation parent : parents()) {
+        assertNull(parent.getScore());
+        assertEquals(BaseInjectExpectation.EXPECTATION_STATUS.UNKNOWN, parent.getResponse());
+      }
+    }
+
+    private void assertFailed() {
+      for (BaseInjectExpectation leaf : agentLeaves()) {
+        assertEquals(0.0, leaf.getScore());
+        assertEquals(BaseInjectExpectation.EXPECTATION_STATUS.FAILED, leaf.getResponse());
+        assertThat(leaf.getResults())
+            .extracting(InjectExpectationResult::getResult)
+            .noneMatch(BaseInjectExpectation::isUntestedResult);
+      }
+      for (BaseInjectExpectation parent : parents()) {
+        assertEquals(0.0, parent.getScore());
+      }
+    }
+
+    /** Gives each agent a START trace: the implant picked the payload up and began running it. */
+    private void seedStartTraces() {
+      em.flush();
+      Inject inject = injectRepository.findById(savedInject.getId()).orElseThrow();
+      InjectStatus status = inject.getStatus().orElseGet(InjectStatusFixture::createSuccessStatus);
+      status.setInject(inject);
+      for (Agent agent : List.of(savedAgent1, savedAgent2)) {
+        status.addTrace(
+            ExecutionTraceStatus.INFO,
+            "Implant is up and starting execution",
+            ExecutionTraceAction.START,
+            agentRepository.findById(agent.getId()).orElseThrow());
+      }
+      inject.setStatus(status);
+      injectRepository.save(inject);
+      em.flush();
+      em.clear();
+    }
+
+    @Test
+    @DisplayName("1. Detection, payload never sent (error only): untested, no score")
+    void given_detectionAndPayloadNeverSent_should_expireToUntested() {
+      setNeedsExecutor(true);
+      saveExpectations(BaseInjectExpectation.EXPECTATION_TYPE.DETECTION);
+      // "The payload could not be sent before the inject execution threshold": a COMPLETE trace in
+      // error on each agent, nothing ran on the target
+      seedTraces(ExecutionTraceStatus.ERROR, false);
+
+      expire();
+
+      assertUntested(BaseInjectExpectation.UNTESTED_EXECUTION_ERROR);
+    }
+
+    @Test
+    @DisplayName("2. Prevention, payload never sent (error only): untested, no score")
+    void given_preventionAndPayloadNeverSent_should_expireToUntested() {
+      setNeedsExecutor(true);
+      saveExpectations(BaseInjectExpectation.EXPECTATION_TYPE.PREVENTION);
+      seedTraces(ExecutionTraceStatus.ERROR, false);
+
+      expire();
+
+      assertUntested(BaseInjectExpectation.UNTESTED_EXECUTION_ERROR);
+    }
+
+    @Test
+    @DisplayName("3. Detection, payload executed and nothing detected: still failed")
+    void given_detectionAndPayloadExecuted_should_expireToFailed() {
+      setNeedsExecutor(true);
+      saveExpectations(BaseInjectExpectation.EXPECTATION_TYPE.DETECTION);
+      seedTraces(ExecutionTraceStatus.EXECUTED, false);
+
+      expire();
+
+      assertFailed();
+    }
+
+    @Test
+    @DisplayName("4. Prevention, payload started then ended in error: still failed")
+    void given_preventionAndPayloadStartedThenError_should_expireToFailed() {
+      setNeedsExecutor(true);
+      saveExpectations(BaseInjectExpectation.EXPECTATION_TYPE.PREVENTION);
+      // The implant began running the payload: its error may be the security platform stopping it
+      seedStartTraces();
+      seedTraces(ExecutionTraceStatus.ERROR, false);
+
+      expire();
+
+      assertFailed();
+    }
+
+    @Test
+    @DisplayName("5. Detection without any trace of the target: still failed")
+    void given_detectionAndNoTrace_should_expireToFailed() {
+      setNeedsExecutor(true);
+      saveExpectations(BaseInjectExpectation.EXPECTATION_TYPE.DETECTION);
+
+      expire();
+
+      assertFailed();
+    }
+  }
+
   // -- PRIVATE HELPERS --
 
   private void setNeedsExecutor(boolean needsExecutor) {
