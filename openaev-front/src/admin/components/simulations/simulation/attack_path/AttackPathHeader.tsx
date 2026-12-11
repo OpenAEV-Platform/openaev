@@ -20,6 +20,7 @@ import { useFormatter } from '../../../../../components/i18n';
 import type { AttackPathSimSummaryRow } from '../../../../../utils/api-types';
 import ExploreInGraphButton from '../../../graph/ExploreInGraphButton';
 import { attackPathChokepointColor } from './attack-path-colors';
+import AttackPathResultsExportButton from './AttackPathResultsExportButton';
 import { type AttackPathFreshness } from './useAttackPathLiveGraph';
 
 // Shared height of every interactive control in the band (beacon pill, hero stats, autocompletes,
@@ -218,8 +219,10 @@ interface Props {
   // PNG export of the whole graph (graph view only; omitted when there is nothing to export).
   onExportPng?: () => void;
   exportingPng?: boolean;
-  // The run shown: its attack-path steps open in the exploration graph (#9447).
+  // The run shown: its attack-path steps open in the exploration graph (#9447), and its results
+  // export as CSV once it has executions.
   graphSimulationId?: string;
+  hasExecutions: boolean;
   // Search (endpoint / injector / finding type).
   searchOptions: SearchOption[];
   searchInput: string;
@@ -257,6 +260,7 @@ const AttackPathHeader: FunctionComponent<Props> = ({
   onExportPng,
   exportingPng,
   graphSimulationId,
+  hasExecutions,
   searchOptions,
   searchInput,
   onSearchInputChange,
@@ -682,6 +686,7 @@ const AttackPathHeader: FunctionComponent<Props> = ({
           <TooltipContent>{t('Export as PNG')}</TooltipContent>
         </Tooltip>
       )}
+      {graphSimulationId && <AttackPathResultsExportButton simulationId={graphSimulationId} disabled={!hasExecutions} />}
       {/* An on/off control, not a segment of a group: the pressed state travels
           as `active`, and the name follows it the way the tooltip does. */}
       <Tooltip>
