@@ -1,6 +1,5 @@
 package io.openaev.rest.reporting;
 
-import static io.openaev.helper.StreamHelper.fromIterable;
 import static io.openaev.utils.TxCtxScopeUtils.tenantIdsFromHTTPCtx;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
 
@@ -21,7 +20,6 @@ import io.openaev.database.model.User;
 import io.openaev.database.repository.ReportingGenerationRepository;
 import io.openaev.database.repository.ReportingRepository;
 import io.openaev.database.repository.ReportingScheduleRepository;
-import io.openaev.database.repository.UserRepository;
 import io.openaev.rest.document.DocumentService;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ElementNotFoundException;
@@ -30,6 +28,7 @@ import io.openaev.rest.reporting.service.ReportingRenderer;
 import io.openaev.service.GrantService;
 import io.openaev.service.PermissionService;
 import io.openaev.service.UserService;
+import io.openaev.service.tenants.TenantUserService;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.validation.constraints.NotBlank;
@@ -78,8 +77,8 @@ public class ReportingService {
   private final ReportingRepository reportingRepository;
   private final ReportingGenerationRepository reportingGenerationRepository;
   private final ReportingScheduleRepository reportingScheduleRepository;
-  private final UserRepository userRepository;
   private final UserService userService;
+  private final TenantUserService tenantUserService;
   private final DocumentService documentService;
   private final ReportingRenderer reportingRenderer;
   private final PermissionService permissionService;
@@ -397,7 +396,8 @@ public class ReportingService {
    *
    * @param reportingId the parent reporting id
    * @param scheduleId the schedule id
-   * @param input the new schedule definition
+   * @param input the new schedule definition; without recipient ids, the stored recipients who are
+   *     not members of the schedule's tenant are removed
    * @return the updated {@link ReportingSchedule}
    * @throws ElementNotFoundException if the schedule does not exist or belongs to another reporting
    */
@@ -638,11 +638,15 @@ public class ReportingService {
     if (input.getEnabled() != null) {
       schedule.setEnabled(input.getEnabled());
     }
-    if (input.getRecipientUserIds() != null) {
-      schedule.setRecipientUsers(
-          new ArrayList<>(
-              fromIterable(this.userRepository.findAllById(input.getRecipientUserIds()))));
-    }
+    // The recipients are members of the schedule's tenant: the ones the input names, or else the
+    // stored ones.
+    List<String> recipientIds =
+        input.getRecipientUserIds() != null
+            ? input.getRecipientUserIds()
+            : schedule.getRecipientUsers().stream().map(User::getId).toList();
+    schedule.setRecipientUsers(
+        new ArrayList<>(
+            this.tenantUserService.findMembers(schedule.getTenant().getId(), recipientIds)));
     if (input.getRecipientEmails() != null) {
       schedule.setRecipientEmails(new ArrayList<>(input.getRecipientEmails()));
     }

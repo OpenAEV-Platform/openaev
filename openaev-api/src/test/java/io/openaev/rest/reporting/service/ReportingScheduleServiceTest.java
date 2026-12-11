@@ -32,6 +32,7 @@ import io.openaev.rest.reporting.ReportingService;
 import io.openaev.scheduler.TenantScopedJobRunner;
 import io.openaev.service.FileService;
 import io.openaev.service.UserService;
+import io.openaev.service.tenants.TenantUserService;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -42,6 +43,7 @@ import java.util.Optional;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -61,6 +63,7 @@ class ReportingScheduleServiceTest {
   private FileService fileService;
   private OpenAEVConfig openAEVConfig;
   private TenantScopedJobRunner tenantScopedJobRunner;
+  private TenantUserService tenantUserService;
   private ReportingScheduleService scheduleService;
 
   @BeforeEach
@@ -74,6 +77,7 @@ class ReportingScheduleServiceTest {
     fileService = mock(FileService.class);
     openAEVConfig = mock(OpenAEVConfig.class);
     tenantScopedJobRunner = mock(TenantScopedJobRunner.class);
+    tenantUserService = mock(TenantUserService.class);
     scheduleService =
         new ReportingScheduleService(
             scheduleLoader,
@@ -84,7 +88,8 @@ class ReportingScheduleServiceTest {
             platformMailSender,
             fileService,
             openAEVConfig,
-            tenantScopedJobRunner);
+            tenantScopedJobRunner,
+            tenantUserService);
     when(platformMailSender.getEmail()).thenReturn("noreply@filigran.io");
     // The poll re-read runs inside supplyInTenant; here it just runs the supplied work so these
     // unit tests keep exercising the schedule logic (the scope itself is pinned on the real stack
@@ -102,6 +107,13 @@ class ReportingScheduleServiceTest {
             })
         .when(tenantScopedJobRunner)
         .runInTenant(anyString(), any());
+    // Every stored recipient is a member of the schedule's tenant unless a test says otherwise.
+    when(tenantUserService.findMembers(anyString(), anyList()))
+        .thenAnswer(
+            invocation ->
+                invocation.<List<String>>getArgument(1).stream()
+                    .map(id -> user(id, id + "@filigran.io"))
+                    .toList());
   }
 
   // -- FIXTURES --
@@ -382,5 +394,35 @@ class ReportingScheduleServiceTest {
     // -- Assert --
     verify(reportingService, never()).requestGeneration(anyString(), any(), any());
     verify(userService, never()).createUserSession(any());
+  }
+
+  @Nested
+  @DisplayName("Send of a due schedule")
+  class SendOfADueSchedule {
+
+    @Test
+    @DisplayName("given_recipientNoLongerMember_should_mailOnlyTheMembers")
+    void given_recipientNoLongerMember_should_mailOnlyTheMembers() throws Exception {
+      // Arrange: a stored recipient who is not a member of the schedule's tenant
+      ReportingSchedule schedule = dailySchedule();
+      schedule.getRecipientUsers().add(user("detached-id", "detached@filigran.io"));
+      when(tenantUserService.findMembers("tenant-a", List.of("user-1", "detached-id")))
+          .thenReturn(List.of(user("user-1", "alice@filigran.io")));
+      when(scheduleLoader.loadEnabledSchedules()).thenReturn(List.of(schedule));
+      when(reportingService.requestGeneration(
+              "reporting-id", ReportingFormat.PDF, ReportingGenerationTrigger.SCHEDULED))
+          .thenReturn(pendingGeneration());
+      stubTerminalGeneration(successfulGeneration());
+      when(fileService.getFile(any(Document.class), any()))
+          .thenReturn(Optional.of(new ByteArrayInputStream(new byte[0])));
+
+      // Act
+      scheduleService.runDueSchedules(DUE);
+
+      // Assert
+      assertThat(capturedRecipients())
+          .extracting(context -> context.getUser().getEmail())
+          .containsExactly("alice@filigran.io", "bob@filigran.io");
+    }
   }
 }
