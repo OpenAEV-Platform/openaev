@@ -1350,6 +1350,10 @@ export interface AttackPathNodeDTO {
   arguments?: any[];
   assetNodeId?: string;
   attackPatterns?: AttackPathAttackPatternDTO[];
+  /** @format int64 */
+  chokepointScore?: number;
+  /** @format int32 */
+  chokepointWeight?: number;
   command?: string;
   consumedFindingKeys?: ConsumedFindingKeyDTO[];
   contractName?: string;

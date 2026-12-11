@@ -96,11 +96,8 @@ const CHOKEPOINT_TOP_N = 5;
 // ("unzoom 1-2 times max"); after that the camera switches to pursuit and follows the newest nodes.
 const AP_MAX_LIVE_FITS = 2;
 
-// Chokepoint score weights an endpoint's finding count by its business criticality, so the top
-// chokepoint is "the most findings on the most critical endpoint" (not raw finding count alone). The
-// weights are deliberately simple and transparent (surfaced in the card's explanation): a VERY_HIGH
-// asset counts 4x a LOW one; an asset with no criticality set counts as LOW (weight 1), never zero, so
-// it is still ranked. Kept ordered high→low for the legend.
+// The weights of the chokepoint score, for the legend of the card's explanation only: the backend
+// computes every score (AssetCriticality#chokepointWeight), so keep the two in step. Ordered high→low.
 const CRITICALITY_WEIGHT: Record<string, number> = {
   VERY_HIGH: 4,
   HIGH: 3,
@@ -108,7 +105,6 @@ const CRITICALITY_WEIGHT: Record<string, number> = {
   LOW: 1,
   UNKNOWN: 1,
 };
-const criticalityWeight = (criticality?: string): number => CRITICALITY_WEIGHT[criticality ?? ''] ?? 1;
 // Human label for a criticality value (falls back to "Unknown" / "Not set").
 const CRITICALITY_LABEL: Record<string, string> = {
   VERY_HIGH: 'Very high',
@@ -1208,16 +1204,14 @@ const SimulationAttackPath = ({ scenarioExerciseIds, scenarioId, hideLaunchCta =
       .finally(() => setDetailLoading(false));
   }, [simulationId]);
 
-  // Chokepoints: rank endpoints by a transparent score = (total findings) × (criticality weight), so
-  // the top chokepoint is the most findings on the most critical endpoint — not raw finding count alone.
-  // Both operands are kept for the card's explanation. Computed from the already-loaded collapsed DTO
-  // (per-endpoint findingCounts + criticality resolved by the backend from the asset).
+  // Chokepoints: endpoints ranked by the score the backend computes, (total findings) × (criticality
+  // weight), so the top chokepoint is the most findings on the most critical endpoint. Both operands
+  // are kept for the card's explanation.
   const chokepoints = useMemo(
     () => (dto?.attackPathNodes ?? [])
       .filter(n => n.type === 'ASSET' && n.id)
       .map((n) => {
         const findings = Object.values(n.findingCounts ?? {}).reduce((s, v) => s + (v ?? 0), 0);
-        const weight = criticalityWeight(n.criticality);
         return {
           nodeId: n.id as string,
           ref: n.ref ?? (n.id as string),
@@ -1225,8 +1219,8 @@ const SimulationAttackPath = ({ scenarioExerciseIds, scenarioId, hideLaunchCta =
           ip: n.ip,
           findings,
           criticality: n.criticality,
-          weight,
-          score: findings * weight,
+          weight: n.chokepointWeight ?? 1,
+          score: n.chokepointScore ?? 0,
         };
       })
       .filter(c => c.findings > 0)
@@ -1260,7 +1254,7 @@ const SimulationAttackPath = ({ scenarioExerciseIds, scenarioId, hideLaunchCta =
           ip: n.ip,
           score: findings,
           criticality: n.criticality,
-          chokepointScore: findings * criticalityWeight(n.criticality),
+          chokepointScore: n.chokepointScore ?? 0,
           findingCounts: n.findingCounts ?? {},
         };
       })
