@@ -179,15 +179,6 @@ public class ResultUtils {
   public List<InjectExpectationResultsByAttackPattern> computeInjectExpectationResults(
       @NotNull final List<Inject> injects) {
 
-    boolean markingEnabled = previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING);
-    Map<String, List<BaseInjectExpectation>> scoringExpectationsByInjectId =
-        injects.stream()
-            .collect(
-                Collectors.toMap(
-                    Inject::getId,
-                    inject -> scoringExpectationsFor(inject, markingEnabled),
-                    (first, second) -> first));
-
     Map<AttackPattern, List<Inject>> groupedByAttackPattern =
         injects.stream()
             .flatMap(
@@ -203,6 +194,16 @@ public class ResultUtils {
                 Collectors.groupingBy(
                     Map.Entry::getKey,
                     Collectors.mapping(Map.Entry::getValue, Collectors.toList())));
+
+    // Only the injects that reach a result, each once (an inject can have several attack patterns)
+    boolean markingEnabled = previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING);
+    Map<String, List<BaseInjectExpectation>> scoringExpectationsByInjectId =
+        groupedByAttackPattern.values().stream()
+            .flatMap(List::stream)
+            .distinct()
+            .collect(
+                Collectors.toMap(
+                    Inject::getId, inject -> scoringExpectationsFor(inject, markingEnabled)));
 
     return groupedByAttackPattern.entrySet().stream()
         .map(

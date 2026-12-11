@@ -547,7 +547,9 @@ public interface InjectExpectationRepository
           + "AND r.inject_expectation_result_source_id IS DISTINCT FROM '"
           + InjectExpectationResult.EXPIRATION_MANAGER_SOURCE_ID
           + "' "
-          + "AND r.inject_expectation_result_result IS DISTINCT FROM 'Expired' "
+          + "AND r.inject_expectation_result_result IS DISTINCT FROM '"
+          + InjectExpectationResult.EXPIRED_RESULT
+          + "' "
           + "AND r.inject_expectation_result_score < i.inject_expectation_expected_score) "
           + "ELSE NULL END";
 
@@ -648,13 +650,14 @@ public interface InjectExpectationRepository
   // True when a row closed with no proof a test completed, as opposed to one still genuinely
   // pending.
   // Precomputed here since the raw projection carries no results collection to inspect in Java.
+  // Mirrors BaseInjectExpectation#isUntested, built from the same prefix constant.
   String EXPECTATION_UNTESTED =
-      """
-      (i.inject_expectation_score IS NULL
-        AND EXISTS (SELECT 1 FROM inject_expectation_results r
-                    WHERE r.inject_expectation_result_inject_expectation_id = i.inject_expectation_id
-                      AND r.inject_expectation_result_result LIKE 'Untested%'))
-      """;
+      "(i.inject_expectation_score IS NULL "
+          + "AND EXISTS (SELECT 1 FROM inject_expectation_results r "
+          + "WHERE r.inject_expectation_result_inject_expectation_id = i.inject_expectation_id "
+          + "AND r.inject_expectation_result_result LIKE '"
+          + BaseInjectExpectation.UNTESTED_RESULT_PREFIX
+          + "%'))";
 
   // Raw-projection counterpart of findAllAssetGroupChildrenByInjectIds.
   // Scoring input for the list-view global score built from rawForComputeGlobalByExerciseIds.

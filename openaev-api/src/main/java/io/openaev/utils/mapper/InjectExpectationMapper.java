@@ -135,7 +135,9 @@ public class InjectExpectationMapper {
                       result.setResults(
                           extractExpectationResults(
                               inject.getContent(),
-                              scoringExpectationsByInjectId.get(inject.getId()),
+                              Objects.requireNonNull(
+                                  scoringExpectationsByInjectId.get(inject.getId()),
+                                  "No scoring expectations for inject " + inject.getId()),
                               InjectExpectationResultUtils::getScores));
                       return result;
                     })

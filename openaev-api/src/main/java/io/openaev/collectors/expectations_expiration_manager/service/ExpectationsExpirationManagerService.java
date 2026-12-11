@@ -3,6 +3,7 @@ package io.openaev.collectors.expectations_expiration_manager.service;
 import io.openaev.collectors.expectations_expiration_manager.config.ExpectationsExpirationManagerConfig;
 import io.openaev.database.model.BaseInjectExpectation;
 import io.openaev.database.model.Collector;
+import io.openaev.database.model.InjectExpectationResult;
 import io.openaev.rest.collector.service.CollectorService;
 import io.openaev.service.InjectExpectationService;
 import java.util.List;
@@ -20,7 +21,7 @@ public class ExpectationsExpirationManagerService {
   private final ExpectationsExpirationManagerConfig config;
   private final CollectorService collectorService;
 
-  public static final String EXPIRED = "Expired";
+  public static final String EXPIRED = InjectExpectationResult.EXPIRED_RESULT;
 
   @Transactional(rollbackFor = Exception.class)
   public void computeExpectations(String tenantId) {

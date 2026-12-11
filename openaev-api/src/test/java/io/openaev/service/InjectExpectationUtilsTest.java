@@ -1,6 +1,10 @@
 package io.openaev.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import io.openaev.database.model.Asset;
 import io.openaev.database.model.AssetGroup;
@@ -15,6 +19,7 @@ import io.openaev.utils.fixtures.AssetFixture;
 import io.openaev.utils.fixtures.AssetGroupFixture;
 import io.openaev.utils.fixtures.InjectFixture;
 import io.openaev.utils.fixtures.RawInjectExpectationFixture;
+import java.lang.reflect.Method;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -268,6 +273,34 @@ class InjectExpectationUtilsTest {
       // Assert
       assertThat(recomputed.getInject_expectation_score())
           .isEqualTo(InjectExpectationUtils.FAILED_SCORE_VALUE);
+    }
+
+    @Test
+    @DisplayName("given_recomputedRow_should_overrideOnlyTheScoreAndDelegateEveryOtherGetter")
+    void given_recomputedRow_should_overrideOnlyTheScoreAndDelegateEveryOtherGetter()
+        throws Exception {
+      // Arrange
+      RawInjectExpectationIndexing group = mock(RawInjectExpectationIndexing.class);
+      when(group.getInject_expectation_expected_score()).thenReturn(EXPECTED_SCORE);
+      when(group.getInject_expectation_direct_vulnerable_score())
+          .thenReturn(InjectExpectationUtils.FAILED_SCORE_VALUE);
+
+      // Act
+      RawInjectExpectationIndexing recomputed =
+          InjectExpectationUtils.recomputeRawGroupScoreFromVisibleChildren(group, List.of());
+
+      // Assert: any getter added to the projection later is checked too
+      assertThat(recomputed.getInject_expectation_score())
+          .isEqualTo(InjectExpectationUtils.FAILED_SCORE_VALUE);
+      for (Method getter : RawInjectExpectationIndexing.class.getMethods()) {
+        if (getter.getParameterCount() != 0
+            || getter.getName().equals("getInject_expectation_score")) {
+          continue;
+        }
+        clearInvocations(group);
+        getter.invoke(recomputed);
+        getter.invoke(verify(group));
+      }
     }
   }
 }

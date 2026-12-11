@@ -30,6 +30,9 @@ public class InjectExpectationResult implements Base, Cloneable {
   /** Source id of the results written by the expectations expiration manager collector. */
   public static final String EXPIRATION_MANAGER_SOURCE_ID = "96e476e0-b9c4-4660-869c-98585adf754d";
 
+  /** Result line the expiration manager stamps on an expectation it closed as expired. */
+  public static final String EXPIRED_RESULT = "Expired";
+
   @Id
   @NotBlank
   @Setter
