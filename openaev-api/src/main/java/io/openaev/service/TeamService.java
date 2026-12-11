@@ -23,6 +23,8 @@ import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.exception.ResourceInUseException;
 import io.openaev.rest.team.form.TeamBulkProcessingInput;
 import io.openaev.rest.team.output.TeamOutput;
+import io.openaev.service.account.ReservedKeyValidator;
+import io.openaev.service.tenants.TenantUserService;
 import io.openaev.service.utils.BulkDeleteExecutor;
 import io.openaev.utils.CopyObjectListUtils;
 import io.openaev.utils.FilterUtilsJpa;
@@ -64,6 +66,7 @@ public class TeamService {
   private final ExerciseTeamUserRepository exerciseTeamUserRepository;
   private final ScenarioTeamUserRepository scenarioTeamUserRepository;
   private final BulkDeleteExecutor bulkDeleteExecutor;
+  private final TenantUserService tenantUserService;
 
   /** Tenant ids a request may read teams from, taken from its resolved scope. */
   public Set<String> readScope(@NotNull final TxCtx ctx) {
@@ -82,6 +85,20 @@ public class TeamService {
     return teamRepository
         .findByIdAndTenantIdIn(teamId, tenantIds)
         .orElseThrow(ElementNotFoundException::new);
+  }
+
+  /**
+   * Loads a team inside the request's tenant scope, provided it belongs to the given tenant (the
+   * tenant of the simulation or scenario the route addresses); a team of another tenant is answered
+   * as not found, like an unknown one.
+   */
+  public Team teamOfTenant(
+      @NotNull final TxCtx ctx, @NotNull final String teamId, @NotNull final String tenantId) {
+    Team team = teamInScope(ctx, teamId);
+    if (!tenantId.equals(team.getTenant().getId())) {
+      throw new ElementNotFoundException();
+    }
+    return team;
   }
 
   /**
@@ -378,12 +395,81 @@ public class TeamService {
     return teamRepository.findAllById(teamIds);
   }
 
-  @Transactional
-  public void removeUsersFromTeamActivations(String teamId, List<String> userIds) {
+  private List<User> playersOfTenant(Team team, List<String> userIds) {
+    // Players of a team are members of the team's tenant: other ids are ignored.
+    List<User> members = tenantUserService.findMembers(team.getTenant().getId(), userIds);
+    // Reserved service/connector accounts are system users, never players: silently drop them so
+    // team membership stays consistent with the player lists that hide them.
+    return ReservedKeyValidator.excludeReservedUsers(members);
+  }
+
+  private void removeUsersFromTeamActivations(String teamId, List<String> userIds) {
     if (CollectionUtils.isEmpty(userIds)) {
       return;
     }
     exerciseTeamUserRepository.deleteByTeamIdAndUserIds(teamId, userIds);
     scenarioTeamUserRepository.deleteByTeamIdAndUserIds(teamId, userIds);
+  }
+
+  // -- UPDATE --
+
+  /**
+   * Replaces the players of a team in scope. Only members of the team's tenant are linked: any
+   * other id is dropped, as an unknown one. A player who leaves the team leaves its simulation and
+   * scenario audiences too.
+   *
+   * @return the saved team, with the collections its response serializes
+   */
+  @Transactional(rollbackFor = Exception.class)
+  public Team updatePlayers(
+      @NotNull final TxCtx ctx,
+      @NotBlank final String teamId,
+      @NotNull final List<String> nextUserIds) {
+    Team team = teamInScope(ctx, teamId);
+    List<User> nextTeamUsers = playersOfTenant(team, nextUserIds);
+    List<String> nextTeamUserIds = nextTeamUsers.stream().map(User::getId).toList();
+    List<String> removedUserIds =
+        team.getUsers().stream()
+            .map(User::getId)
+            .filter(existingUserId -> !nextTeamUserIds.contains(existingUserId))
+            .toList();
+
+    removeUsersFromTeamActivations(teamId, removedUserIds);
+
+    // The deletes above clear the persistence context, so the team loaded before them is stale:
+    // saving it would merge its obsolete exerciseTeamUsers collection (cascade = ALL) and
+    // re-insert the audience rows just deleted. Reload it so the entity matches the database.
+    Team refreshedTeam = removedUserIds.isEmpty() ? team : teamInScope(ctx, teamId);
+    refreshedTeam.setUsers(nextTeamUsers);
+    return withResponseCollections(teamRepository.save(refreshedTeam));
+  }
+
+  /**
+   * Appends users to the players of the team and saves it, so that the simulation and scenario
+   * services write a team through its own service. Only members of the team's tenant, other than
+   * the reserved accounts, are linked: any other id is dropped, as an unknown one.
+   *
+   * @param team the team, loaded by the caller in its tenant
+   * @return the users added, in the order of the ids
+   */
+  public List<User> addPlayers(@NotNull final Team team, @NotNull final List<String> userIds) {
+    List<User> players = playersOfTenant(team, userIds);
+    team.getUsers().addAll(players);
+    teamRepository.save(team);
+    return players;
+  }
+
+  /**
+   * Removes the given users from the players of the team and saves it, so that the simulation and
+   * scenario services write a team through its own service. The simulation and scenario audiences
+   * of the team are not changed here: the caller removes the users from them.
+   *
+   * @param team the team, loaded by the caller in its tenant
+   * @param players the users to remove; a user who is not a player of the team is ignored
+   * @return the saved team
+   */
+  public Team removePlayers(@NotNull final Team team, @NotNull final List<User> players) {
+    team.getUsers().removeAll(players);
+    return teamRepository.save(team);
   }
 }

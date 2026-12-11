@@ -113,7 +113,7 @@ class TenantUserServiceTest extends IntegrationTest {
       UserInput input = getUserInput("newuser@test.invalid", "Elliot", "Alderson");
 
       // -- ACT --
-      UserOutput result = tenantUserService.createOrAttach(ctx(), input);
+      UserOutput result = tenantUserService.createOrAttach(ctx(), userService.currentUser(), input);
 
       // -- ASSERT --
       assertThat(result).isNotNull();
@@ -126,21 +126,17 @@ class TenantUserServiceTest extends IntegrationTest {
     }
 
     @Test
+    @WithMockUser(isAdmin = true)
     @DisplayName("Given an existing user should attach to tenant without creating a new one")
     void given_existingUser_should_attachToTenant() {
       // -- ARRANGE --
-      User existingUser =
-          userComposer
-              .forUser(getUser("Darlene", "Alderson", "existing@test.invalid"))
-              .persist()
-              .get();
+      User existingUser = persistedUserNotInTenant("Darlene", "Alderson", "existing@test.invalid");
       String existingUserId = existingUser.getId();
-      entityManager.flush();
 
       UserInput input = getUserInput("existing@test.invalid", "Darlene", "Alderson");
 
       // -- ACT --
-      UserOutput result = tenantUserService.createOrAttach(ctx(), input);
+      UserOutput result = tenantUserService.createOrAttach(ctx(), userService.currentUser(), input);
 
       // -- ASSERT --
       assertThat(result).isNotNull();
@@ -289,7 +285,9 @@ class TenantUserServiceTest extends IntegrationTest {
       entityManager.flush();
       UserOutput created =
           tenantUserService.createOrAttach(
-              ctx(), getUserInput("tenant-detach@test.invalid", "Detach", "Tenant"));
+              ctx(),
+              userService.currentUser(),
+              getUserInput("tenant-detach@test.invalid", "Detach", "Tenant"));
       entityManager.flush();
       entityManager.clear();
       assertThat(groupRepository.findById(autoGroup.getId()).orElseThrow().getUsers())
@@ -339,6 +337,7 @@ class TenantUserServiceTest extends IntegrationTest {
     }
 
     @Test
+    @WithMockUser(isAdmin = true)
     @DisplayName(
         "Given a user still attached to another tenant should keep the same account and password")
     void given_userStillAttachedToAnotherTenant_should_keepExistingAccountAndPassword() {
@@ -354,7 +353,8 @@ class TenantUserServiceTest extends IntegrationTest {
 
       // -- ACT --
       tenantUserService.detach(ctx(), userService.currentUser(), user.getId());
-      UserOutput reattached = tenantUserService.createOrAttach(ctx(), reAttachInput);
+      UserOutput reattached =
+          tenantUserService.createOrAttach(ctx(), userService.currentUser(), reAttachInput);
 
       // -- ASSERT --
       entityManager.flush();
@@ -478,7 +478,7 @@ class TenantUserServiceTest extends IntegrationTest {
       UserInput input = getUserInput("tenant-auto@test.invalid", "TenantAuto", "Assign");
 
       // -- ACT --
-      UserOutput result = tenantUserService.createOrAttach(ctx(), input);
+      UserOutput result = tenantUserService.createOrAttach(ctx(), userService.currentUser(), input);
 
       // -- ASSERT --
       entityManager.flush();
@@ -499,7 +499,7 @@ class TenantUserServiceTest extends IntegrationTest {
       UserInput input = getUserInput("tenant-noauto@test.invalid", "NoAuto", "Tenant");
 
       // -- ACT --
-      UserOutput result = tenantUserService.createOrAttach(ctx(), input);
+      UserOutput result = tenantUserService.createOrAttach(ctx(), userService.currentUser(), input);
 
       // -- ASSERT --
       entityManager.flush();
@@ -509,6 +509,7 @@ class TenantUserServiceTest extends IntegrationTest {
     }
 
     @Test
+    @WithMockUser(isAdmin = true)
     @DisplayName("Given an existing user attached to tenant, should auto-assign to default groups")
     void given_existingUser_should_autoAssignOnAttach() {
       // -- ARRANGE --
@@ -517,16 +518,12 @@ class TenantUserServiceTest extends IntegrationTest {
       tenantGroupComposer.forGroup(autoGroup).withTenant(tenant).persist();
 
       User existingUser =
-          userComposer
-              .forUser(getUser("Existing", "User", "existing-auto@test.invalid"))
-              .persist()
-              .get();
-      entityManager.flush();
+          persistedUserNotInTenant("Existing", "User", "existing-auto@test.invalid");
 
       UserInput input = getUserInput("existing-auto@test.invalid", "Existing", "User");
 
       // -- ACT --
-      tenantUserService.createOrAttach(ctx(), input);
+      tenantUserService.createOrAttach(ctx(), userService.currentUser(), input);
 
       // -- ASSERT --
       entityManager.flush();
@@ -550,7 +547,7 @@ class TenantUserServiceTest extends IntegrationTest {
       UserInput input = getUserInput("tenant-scoped@test.invalid", "Tenant", "Scoped");
 
       // -- ACT --
-      UserOutput result = tenantUserService.createOrAttach(ctx(), input);
+      UserOutput result = tenantUserService.createOrAttach(ctx(), userService.currentUser(), input);
 
       // -- ASSERT --
       entityManager.flush();
@@ -583,7 +580,7 @@ class TenantUserServiceTest extends IntegrationTest {
               List.of(otherTenant.getId()));
 
       // -- ACT --
-      UserOutput result = tenantUserService.createOrAttach(ctx(), input);
+      UserOutput result = tenantUserService.createOrAttach(ctx(), userService.currentUser(), input);
 
       // -- ASSERT --
       entityManager.flush();

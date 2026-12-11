@@ -11,8 +11,17 @@ To create a user, click **Create**:
 
 - If the user does not exist yet, OpenAEV creates the account and automatically sends a reset code
   by email so the user can choose their own password.
-- If the user already exists, OpenAEV attaches that user to your tenant and keeps their current
+- If the user already exists and is a member of your tenant, OpenAEV uses that account and leaves its
   password unchanged.
+- If the user already exists outside your tenant, or is a platform administrator account, only a
+  platform administrator can add it to a tenant. For any other caller the request is refused with a
+  403 error. The password is unchanged.
+
+The same rule applies when you create or update a player, and when you import a simulation or a
+scenario that lists users: an account outside the tenant, or a platform administrator account, is
+added only by a platform administrator, and the import skips that entry for any other caller.
+Teams, simulations and scenarios take players who are members of their tenant: a user who is not a
+member of that tenant is not added.
 
 The user can complete onboarding from the login reset screen in two ways:
 
@@ -31,7 +40,8 @@ To delete a user:
 
 ![User manage](assets/user-delete.png)
 
-You cannot delete the platform administrator account or your own account.
+Deleting a user removes that user from your tenant. Only a platform administrator can remove a
+platform administrator account from a tenant.
 
 ## User permissions
 

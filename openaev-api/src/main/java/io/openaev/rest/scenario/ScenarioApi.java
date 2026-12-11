@@ -86,13 +86,11 @@ public class ScenarioApi extends RestBehavior {
 
   private final CustomDashboardService customDashboardService;
   private final TagRepository tagRepository;
-  private final TeamRepository teamRepository;
   private final UserRepository userRepository;
   private final ScenarioRepository scenarioRepository;
   private final ImportService importService;
   private final ScenarioService scenarioService;
   private final RecurrenceService recurrenceService;
-  private final TeamService teamService;
   private final AssetGroupService assetGroupService;
   private final EndpointService endpointService;
   private final EndpointMapper endpointMapper;
@@ -594,12 +592,9 @@ public class ScenarioApi extends RestBehavior {
       @PathVariable @NotBlank final String scenarioId,
       @PathVariable @NotBlank final String teamId,
       @Valid @RequestBody final ScenarioTeamPlayersEnableInput input) {
-    Team team = teamService.teamInScope(ctx, teamId);
-    Iterable<User> teamUsers = userRepository.findAllById(input.getPlayersIds());
-    team.getUsers().removeAll(fromIterable(teamUsers));
-    teamRepository.save(team);
     return hydrateForResponse(
-        this.scenarioService.disablePlayers(ctx, scenarioId, teamId, input.getPlayersIds()));
+        this.scenarioService.removeScenarioTeamPlayers(
+            ctx, scenarioId, teamId, input.getPlayersIds()));
   }
 
   // -- RECURRENCE --

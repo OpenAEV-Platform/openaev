@@ -1,27 +1,19 @@
 package io.openaev.importer;
 
-import static io.openaev.rest.exercise.ExerciseApi.EXERCISE_URI;
-import static io.openaev.service.ImportService.EXPORT_ENTRY_EXERCISE;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.IntegrationTest;
 import io.openaev.database.model.Capability;
-import io.openaev.database.model.Exercise;
-import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.ExerciseRepository;
 import io.openaev.database.repository.UserRepository;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.utils.TenantIsolationTestHelper;
-import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.UserFixture;
 import io.openaev.utils.mockUser.WithMockUser;
-import java.io.ByteArrayOutputStream;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.util.ArrayList;
@@ -29,8 +21,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipOutputStream;
 import org.hibernate.Session;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -38,11 +28,9 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
-import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -66,9 +54,8 @@ class ImportUserWriteTenantTest extends IntegrationTest {
 
   @MockitoBean private EnterpriseEditionService enterpriseEditionService;
 
-  private static final String TENANT_IDS_HEADER = "X-Tenant-Ids";
-
   private final ObjectMapper mapper = new ObjectMapper();
+  private SimulationExportTestHelper exports;
   private String tenantA;
   private String tenantB;
 
@@ -76,6 +63,7 @@ class ImportUserWriteTenantTest extends IntegrationTest {
   void seedTwoMemberTenants() throws Exception {
     tenantA = tenantHelper.createTenantWithCurrentUser("import-user-a").getId();
     tenantB = tenantHelper.createTenantWithCurrentUser("import-user-b").getId();
+    exports = new SimulationExportTestHelper(mvc, exerciseRepository, entityManager);
     // A workflow import is an enterprise feature.
     Mockito.when(enterpriseEditionService.isEnterpriseLicenseInactive(Mockito.any()))
         .thenReturn(false);
@@ -90,7 +78,7 @@ class ImportUserWriteTenantTest extends IntegrationTest {
     void given_emailOfAMemberOfAnotherTenantOnly_should_attachThePlayerToTheWriteTenant()
         throws Exception {
       // Arrange
-      String parentId = saveExercise(tenantA);
+      String parentId = exports.saveExercise(tenantA);
       User existing = saveUser("Bea", "Bravo", uniqueEmail(), tenantB);
 
       // Act
@@ -108,7 +96,7 @@ class ImportUserWriteTenantTest extends IntegrationTest {
     void given_emailOfAMemberOfTheWriteTenant_should_bindThePlayerWithoutOtherMembership()
         throws Exception {
       // Arrange
-      String parentId = saveExercise(tenantA);
+      String parentId = exports.saveExercise(tenantA);
       User existing = saveUser("Alba", "Alpha", uniqueEmail(), tenantA);
 
       // Act
@@ -125,7 +113,7 @@ class ImportUserWriteTenantTest extends IntegrationTest {
     void given_displayNameOfAMemberOfAnotherTenantOnly_should_createAPlayerInTheWriteTenant()
         throws Exception {
       // Arrange
-      String parentId = saveExercise(tenantA);
+      String parentId = exports.saveExercise(tenantA);
       String firstname = "Name" + UUID.randomUUID().toString().substring(0, 8);
       User foreign = saveUser(firstname, "Foreigner", uniqueEmail(), tenantB);
 
@@ -152,7 +140,7 @@ class ImportUserWriteTenantTest extends IntegrationTest {
     void given_idOfAMemberOfAnotherTenantOnly_should_createAPlayerInTheWriteTenant()
         throws Exception {
       // Arrange
-      String parentId = saveExercise(tenantA);
+      String parentId = exports.saveExercise(tenantA);
       User foreign = saveUser("Ida", "Indigo", uniqueEmail(), tenantB);
 
       // Act
@@ -169,7 +157,7 @@ class ImportUserWriteTenantTest extends IntegrationTest {
     @DisplayName("given_idOfAMemberOfTheWriteTenant_should_bindThatPlayer")
     void given_idOfAMemberOfTheWriteTenant_should_bindThatPlayer() throws Exception {
       // Arrange
-      String parentId = saveExercise(tenantA);
+      String parentId = exports.saveExercise(tenantA);
       User member = saveUser("Ines", "Indigo", uniqueEmail(), tenantA);
       String usersBefore = column("SELECT count(*) FROM users").getFirst();
 
@@ -193,8 +181,8 @@ class ImportUserWriteTenantTest extends IntegrationTest {
       // Arrange
       String firstname = "Twin" + UUID.randomUUID().toString().substring(0, 8);
       String name = firstname + " Bravo";
-      String parentOfB = saveExercise(tenantB);
-      String parentOfA = saveExercise(tenantA);
+      String parentOfB = exports.saveExercise(tenantB);
+      String parentOfA = exports.saveExercise(tenantA);
 
       // Act
       importPlayerRule(parentOfB, UUID.randomUUID().toString(), name);
@@ -223,7 +211,7 @@ class ImportUserWriteTenantTest extends IntegrationTest {
         throws Exception {
       // Arrange
       String name = "solo" + UUID.randomUUID().toString().substring(0, 8);
-      String parentId = saveExercise(tenantA);
+      String parentId = exports.saveExercise(tenantA);
 
       // Act
       importPlayerRule(parentId, UUID.randomUUID().toString(), name);
@@ -244,7 +232,7 @@ class ImportUserWriteTenantTest extends IntegrationTest {
     @DisplayName("given_nameOnlyRuleOfAMemberOfTheWriteTenant_should_bindThatMember")
     void given_nameOnlyRuleOfAMemberOfTheWriteTenant_should_bindThatMember() throws Exception {
       // Arrange
-      String parentId = saveExercise(tenantA);
+      String parentId = exports.saveExercise(tenantA);
       String firstname = "Mia" + UUID.randomUUID().toString().substring(0, 8);
       User member = saveUser(firstname, "Mauve", uniqueEmail(), tenantA);
       String usersBefore = column("SELECT count(*) FROM users").getFirst();
@@ -266,7 +254,7 @@ class ImportUserWriteTenantTest extends IntegrationTest {
     void given_teamMemberLabelOfAMemberOfAnotherTenantOnly_should_notLinkItToTheTeam()
         throws Exception {
       // Arrange
-      String parentId = saveExercise(tenantA);
+      String parentId = exports.saveExercise(tenantA);
       String firstname = "Team" + UUID.randomUUID().toString().substring(0, 8);
       User foreign = saveUser(firstname, "Member", uniqueEmail(), tenantB);
       String teamName = "import-user-team-" + UUID.randomUUID();
@@ -276,7 +264,7 @@ class ImportUserWriteTenantTest extends IntegrationTest {
       importWorkflow(
           parentId,
           workflow -> {
-            ObjectNode rule = ruleNode("TEAM", teamId, teamName);
+            ObjectNode rule = exports.ruleNode("TEAM", teamId, teamName);
             workflow.set("workflow_scope_rules", mapper.createArrayNode().add(rule));
             ObjectNode member = mapper.createObjectNode();
             member.put("user_id", foreign.getId());
@@ -311,12 +299,12 @@ class ImportUserWriteTenantTest extends IntegrationTest {
     void given_exportedUserWithTheEmailOfAMemberOfAnotherTenant_should_attachItToTheTeam()
         throws Exception {
       // Arrange
-      String parentId = saveExercise(tenantA);
+      String parentId = exports.saveExercise(tenantA);
       User existing = saveUser("Eve", "Echo", uniqueEmail(), tenantB);
       String teamName = "import-user-team-" + UUID.randomUUID();
 
       // Act
-      importExport(parentId, root -> addUserAndTeam(root, existing.getEmail(), teamName));
+      importExport(parentId, root -> exports.addUserAndTeam(root, existing.getEmail(), teamName));
 
       // Assert
       assertThat(membershipsOf(existing.getEmail()))
@@ -329,12 +317,12 @@ class ImportUserWriteTenantTest extends IntegrationTest {
     @DisplayName("given_exportedUserUnknownToThePlatform_should_createItInTheWriteTenant")
     void given_exportedUserUnknownToThePlatform_should_createItInTheWriteTenant() throws Exception {
       // Arrange
-      String parentId = saveExercise(tenantA);
+      String parentId = exports.saveExercise(tenantA);
       String email = uniqueEmail();
       String teamName = "import-user-team-" + UUID.randomUUID();
 
       // Act
-      importExport(parentId, root -> addUserAndTeam(root, email, teamName));
+      importExport(parentId, root -> exports.addUserAndTeam(root, email, teamName));
 
       // Assert
       assertThat(membershipsOf(email)).containsExactly(tenantA);
@@ -350,7 +338,7 @@ class ImportUserWriteTenantTest extends IntegrationTest {
     @DisplayName("given_workflowRuleNamingAServiceAccountEmail_should_notAttachNorBindIt")
     void given_workflowRuleNamingAServiceAccountEmail_should_notAttachNorBindIt() throws Exception {
       // Arrange
-      String parentId = saveExercise(tenantA);
+      String parentId = exports.saveExercise(tenantA);
       User account = saveUser("Svc", "Account", reservedEmail(), tenantB);
 
       // Act
@@ -368,12 +356,12 @@ class ImportUserWriteTenantTest extends IntegrationTest {
     void given_exportedUserWithAServiceAccountEmail_should_notAttachNorLinkItToTheTeam()
         throws Exception {
       // Arrange
-      String parentId = saveExercise(tenantA);
+      String parentId = exports.saveExercise(tenantA);
       User account = saveUser("Svc", "Account", reservedEmail(), tenantB);
       String teamName = "import-user-team-" + UUID.randomUUID();
 
       // Act
-      importExport(parentId, root -> addUserAndTeam(root, account.getEmail(), teamName));
+      importExport(parentId, root -> exports.addUserAndTeam(root, account.getEmail(), teamName));
 
       // Assert
       assertThat(membershipsOf(account.getEmail())).containsExactly(tenantB);
@@ -385,12 +373,12 @@ class ImportUserWriteTenantTest extends IntegrationTest {
     void given_exportedServiceAccountEmailUnknownToThePlatform_should_notCreateTheUser()
         throws Exception {
       // Arrange
-      String parentId = saveExercise(tenantA);
+      String parentId = exports.saveExercise(tenantA);
       String email = reservedEmail();
       String teamName = "import-user-team-" + UUID.randomUUID();
 
       // Act
-      importExport(parentId, root -> addUserAndTeam(root, email, teamName));
+      importExport(parentId, root -> exports.addUserAndTeam(root, email, teamName));
 
       // Assert
       assertThat(membershipsOf(email)).isEmpty();
@@ -410,13 +398,13 @@ class ImportUserWriteTenantTest extends IntegrationTest {
     @DisplayName("given_callerOfTwoTenantsWithNoSelector_should_answer400AndWriteNothing")
     void given_callerOfTwoTenantsWithNoSelector_should_answer400AndWriteNothing() throws Exception {
       // Arrange
-      String parentId = saveExercise(tenantA);
+      String parentId = exports.saveExercise(tenantA);
       String email = uniqueEmail();
       String teamName = "import-user-team-" + UUID.randomUUID();
-      byte[] zip = exportZip(root -> addUserAndTeam(root, email, teamName));
+      byte[] zip = exports.exportZip(root -> exports.addUserAndTeam(root, email, teamName));
 
       // Act
-      ResultActions result = importZip(parentId, null, zip);
+      ResultActions result = exports.importZip(parentId, null, zip);
 
       // Assert
       result.andExpect(status().isBadRequest());
@@ -433,20 +421,23 @@ class ImportUserWriteTenantTest extends IntegrationTest {
   class PlayerRight {
 
     @Test
-    @DisplayName("given_callerWithThePlayerRight_should_attachAnExistingPlayerToTheWriteTenant")
-    void given_callerWithThePlayerRight_should_attachAnExistingPlayerToTheWriteTenant()
+    @DisplayName("given_callerWithThePlayerRight_should_bindAnExistingMemberOfTheWriteTenant")
+    void given_callerWithThePlayerRight_should_bindAnExistingMemberOfTheWriteTenant()
         throws Exception {
       // Arrange
-      String parentId = saveExercise(tenantA);
+      String parentId = exports.saveExercise(tenantA);
       // The caller's rights are taken in every tenant of the request scope: leave it in A only.
       tenantHelper.detachCurrentUserFromTenant(tenantB);
       tenantHelper.grantCapabilitiesInTenant(
           tenantA, Set.of(Capability.MANAGE_ASSESSMENT, Capability.MANAGE_TEAMS_AND_PLAYERS));
       User existing = saveUser("Pia", "Player", uniqueEmail(), tenantB);
+      // The account found by e-mail is a member of the write tenant, so a caller who is not an
+      // administrator binds it to the team and the rule.
+      tenantHelper.attachUserToTenant(existing.getId(), tenantA);
       String teamName = "import-user-team-" + UUID.randomUUID();
 
       // Act
-      importExport(parentId, root -> addUserAndTeam(root, existing.getEmail(), teamName));
+      importExport(parentId, root -> exports.addUserAndTeam(root, existing.getEmail(), teamName));
       importPlayerRule(parentId, UUID.randomUUID().toString(), existing.getEmail());
 
       // Assert
@@ -460,7 +451,7 @@ class ImportUserWriteTenantTest extends IntegrationTest {
     void given_callerWithOnlyTheSimulationRight_should_notAttachNorBindAnExistingPlayer()
         throws Exception {
       // Arrange
-      String parentId = saveExercise(tenantA);
+      String parentId = exports.saveExercise(tenantA);
       // The caller's rights are taken in every tenant of the request scope: leave it in A only.
       tenantHelper.detachCurrentUserFromTenant(tenantB);
       tenantHelper.grantCapabilitiesInTenant(tenantA, Set.of(Capability.MANAGE_ASSESSMENT));
@@ -468,12 +459,14 @@ class ImportUserWriteTenantTest extends IntegrationTest {
       String teamName = "import-user-team-" + UUID.randomUUID();
 
       // Act
-      importExport(parentId, root -> addUserAndTeam(root, existing.getEmail(), teamName));
+      importExport(parentId, root -> exports.addUserAndTeam(root, existing.getEmail(), teamName));
       importPlayerRule(parentId, UUID.randomUUID().toString(), existing.getEmail());
 
       // Assert
       assertThat(membershipsOf(existing.getEmail()))
-          .as("adding a player to a tenant takes the player right, which the caller lacks")
+          .as(
+              "the account is not a member of the write tenant, and the caller lacks the player"
+                  + " right")
           .containsExactly(tenantB);
       assertThat(teamUserEmails(teamName)).isEmpty();
       assertThat(rulesNaming(existing.getId())).isZero();
@@ -484,7 +477,7 @@ class ImportUserWriteTenantTest extends IntegrationTest {
     void given_callerWithOnlyTheSimulationRight_should_createTheUsersOfTheExport()
         throws Exception {
       // Arrange
-      String parentId = saveExercise(tenantA);
+      String parentId = exports.saveExercise(tenantA);
       // The caller's rights are taken in every tenant of the request scope: leave it in A only.
       tenantHelper.detachCurrentUserFromTenant(tenantB);
       tenantHelper.grantCapabilitiesInTenant(tenantA, Set.of(Capability.MANAGE_ASSESSMENT));
@@ -492,7 +485,7 @@ class ImportUserWriteTenantTest extends IntegrationTest {
       String teamName = "import-user-team-" + UUID.randomUUID();
 
       // Act
-      importExport(parentId, root -> addUserAndTeam(root, email, teamName));
+      importExport(parentId, root -> exports.addUserAndTeam(root, email, teamName));
 
       // Assert
       assertThat(membershipsOf(email)).containsExactly(tenantA);
@@ -502,123 +495,24 @@ class ImportUserWriteTenantTest extends IntegrationTest {
 
   // -- Helpers --
 
-  private void addUserAndTeam(ObjectNode root, String email, String teamName) {
-    String userId = UUID.randomUUID().toString();
-    ObjectNode user = mapper.createObjectNode();
-    user.put("user_id", userId);
-    user.put("user_email", email);
-    user.put("user_firstname", "Imported");
-    user.put("user_lastname", "Player");
-    user.put("user_organization", "");
-    user.set("user_tags", mapper.createArrayNode());
-    root.set("exercise_users", mapper.createArrayNode().add(user));
-    ObjectNode team = mapper.createObjectNode();
-    team.put("team_id", UUID.randomUUID().toString());
-    team.put("team_name", teamName);
-    team.put("team_description", "");
-    team.set("team_tags", mapper.createArrayNode());
-    team.set("team_users", mapper.createArrayNode().add(userId));
-    root.set("exercise_teams", mapper.createArrayNode().add(team));
-  }
-
   private void importPlayerRule(String parentId, String ruleValue, String label) throws Exception {
-    importWorkflow(
-        parentId,
-        workflow ->
-            workflow.set(
-                "workflow_scope_rules",
-                mapper.createArrayNode().add(ruleNode("PLAYER", ruleValue, label))));
-  }
-
-  private ObjectNode ruleNode(String source, String value, String label) {
-    ObjectNode rule = mapper.createObjectNode();
-    rule.put("workflow_scope_rule_source", source);
-    rule.put("workflow_scope_rule_selected_mode", "ALLOWLIST");
-    rule.put("workflow_scope_rule_value", value);
-    if (label != null) {
-      rule.put("workflow_scope_rule_value_label", label);
-    }
-    return rule;
+    importExport(parentId, root -> exports.addPlayerRule(root, ruleValue, label));
   }
 
   private void importWorkflow(String parentId, Consumer<ObjectNode> workflowShape)
       throws Exception {
-    importExport(
-        parentId,
-        root -> {
-          ObjectNode workflow = mapper.createObjectNode();
-          workflow.put("workflow_version", 2);
-          workflow.put("workflow_rate_limit_enabled", false);
-          workflow.put("workflow_timeout_enabled", false);
-          workflow.put("workflow_safe_mode_enabled", false);
-          workflow.set("workflow_scope_rules", mapper.createArrayNode());
-          workflow.set("workflow_scope_variables", mapper.createArrayNode());
-          workflow.set("workflow_steps", mapper.createArrayNode());
-          workflowShape.accept(workflow);
-          root.set("exercise_workflow", workflow);
-        });
+    importExport(parentId, root -> exports.addWorkflow(root, workflowShape));
   }
 
   /** The import of a minimal simulation export, naming the tenant of the parent as write tenant. */
   private void importExport(String parentId, Consumer<ObjectNode> shape) throws Exception {
-    importZip(parentId, tenantOfSimulation(parentId), exportZip(shape)).andExpect(status().isOk());
-  }
-
-  private byte[] exportZip(Consumer<ObjectNode> shape) throws Exception {
-    ObjectNode root = mapper.createObjectNode();
-    root.put("export_version", 1);
-    ObjectNode info = mapper.createObjectNode();
-    info.put("exercise_id", UUID.randomUUID().toString());
-    info.put("exercise_name", "import-user-" + UUID.randomUUID());
-    info.put("exercise_description", "");
-    info.put("exercise_subtitle", "");
-    info.put("exercise_message_header", "");
-    info.put("exercise_message_footer", "");
-    info.put("exercise_mail_from", "noreply@openaev.io");
-    info.set("exercise_tags", mapper.createArrayNode());
-    root.set("exercise_information", info);
-    root.set("exercise_tags", mapper.createArrayNode());
-    root.set("exercise_documents", mapper.createArrayNode());
-    root.set("exercise_teams", mapper.createArrayNode());
-    root.set("exercise_users", mapper.createArrayNode());
-    root.set("exercise_organizations", mapper.createArrayNode());
-    root.set("exercise_injects", mapper.createArrayNode());
-    shape.accept(root);
-
-    ByteArrayOutputStream out = new ByteArrayOutputStream();
-    try (ZipOutputStream zip = new ZipOutputStream(out)) {
-      ZipEntry entry = new ZipEntry("exercise.json");
-      entry.setComment(EXPORT_ENTRY_EXERCISE);
-      zip.putNextEntry(entry);
-      zip.write(mapper.writeValueAsBytes(root));
-      zip.closeEntry();
-    }
-    return out.toByteArray();
-  }
-
-  /** {@code writeTenant} is the value of {@code X-Tenant-Ids}; null sends no selector. */
-  private ResultActions importZip(String simulationId, String writeTenant, byte[] zip)
-      throws Exception {
-    MockMultipartHttpServletRequestBuilder request =
-        multipart(EXERCISE_URI + "/{simulationId}/injects/import", simulationId)
-            .file(new MockMultipartFile("file", zip));
-    if (writeTenant != null) {
-      request.header(TENANT_IDS_HEADER, writeTenant);
-    }
-    return mvc.perform(request.with(csrf()));
+    exports
+        .importZip(parentId, tenantOfSimulation(parentId), exports.exportZip(shape))
+        .andExpect(status().isOk());
   }
 
   private String tenantOfSimulation(String simulationId) {
     return column("SELECT tenant_id FROM exercises WHERE exercise_id = ?", simulationId).getFirst();
-  }
-
-  private String saveExercise(String tenantId) {
-    Exercise exercise = ExerciseFixture.createDefaultExercise();
-    exercise.setTenant(new Tenant(tenantId));
-    String id = exerciseRepository.save(exercise).getId();
-    entityManager.flush();
-    entityManager.clear();
-    return id;
   }
 
   /** A platform user that is a member of {@code tenantId} only. */

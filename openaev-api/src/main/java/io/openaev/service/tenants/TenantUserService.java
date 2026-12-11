@@ -35,6 +35,7 @@ import io.openaev.service.organization.OrganizationService;
 import io.openaev.utils.TxCtxScopeUtils;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import io.openaev.utils.users.UserQueryHelper;
+import jakarta.annotation.Nullable;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import jakarta.validation.constraints.NotBlank;
@@ -71,12 +72,18 @@ public class TenantUserService implements DependenciesManager {
   /**
    * Creates a user and attaches it to the tenant of the request's write scope, or silently attaches
    * an existing user.
+   *
+   * @param caller the user who asks for the creation
+   * @throws ForbiddenException when the caller may not attach the existing account, see {@link
+   *     #assertCallerMayWriteExisting}
    */
-  public UserOutput createOrAttach(TxCtx ctx, UserInput input) {
+  public UserOutput createOrAttach(TxCtx ctx, User caller, UserInput input) {
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     BaseEvent.attributeRequestEventsTo(tenantId, User.class);
     var existingUser = userRepository.findByEmailIgnoreCase(input.email());
     if (existingUser.isPresent()) {
+      lockMembershipOf(existingUser.get());
+      assertCallerMayWriteExisting(caller, existingUser.get(), tenantId);
       String userId = existingUser.get().getId();
       attachToTenant(userId, tenantId);
       userService.assignAutoAssignGroups(userId, List.of(tenantId));
@@ -91,6 +98,72 @@ public class TenantUserService implements DependenciesManager {
     // Reload user after @Modifying queries cleared the persistence context
     User reloaded = userRepository.findById(user.getId()).orElseThrow();
     return toOutput(reloaded, tenantId);
+  }
+
+  /**
+   * Whether the caller may write, or attach to the tenant, an existing account found by e-mail: a
+   * platform administrator caller may; any other caller only for a member of the tenant who is not
+   * a platform administrator.
+   *
+   * @param caller the user who asks, or null when no user is authenticated (an import run by a
+   *     job): such a run is not a platform administrator
+   */
+  public boolean callerMayWriteExisting(
+      @Nullable User caller, @NotNull User existing, @NotBlank String tenantId) {
+    PermissionService permissionService = permissionServiceProvider.getObject();
+    return PrivilegeEscalationValidator.mayWriteExistingAccount(
+        permissionService.isPlatformAdministrator(existing),
+        () -> isMember(existing.getId(), tenantId),
+        () -> caller != null && permissionService.isPlatformAdministrator(caller));
+  }
+
+  /**
+   * Refuses, before any write, an existing account the caller may not write or attach.
+   *
+   * @throws ForbiddenException see {@link #callerMayWriteExisting}
+   */
+  public void assertCallerMayWriteExisting(
+      @NotNull User caller, @NotNull User existing, @NotBlank String tenantId) {
+    if (!callerMayWriteExisting(caller, existing, tenantId)) {
+      throw PrivilegeEscalationValidator.accountNotAddable();
+    }
+  }
+
+  /**
+   * Locks the row of the user until the transaction of the caller ends, then reads the user again
+   * into the given entity. The writers that read a membership of the user and then attach or detach
+   * it take this lock before that read, so they run one after the other on the same user, each one
+   * on the groups and the profile the other one committed.
+   *
+   * @param user the user, loaded before the lock and managed by the persistence context of the
+   *     caller
+   * @throws ElementNotFoundException when the user is deleted while the caller waits for the lock
+   */
+  public void lockMembershipOf(@NotNull User user) {
+    if (!lockMembershipRow(user.getId())) {
+      throw new ElementNotFoundException("User not found with id: " + user.getId());
+    }
+    userService.reloadUser(user);
+  }
+
+  /**
+   * The lock of {@link #lockMembershipOf}, for a caller that loads the user after it.
+   *
+   * @return whether the user row exists
+   */
+  private boolean lockMembershipRow(String userId) {
+    return !userRepository.lockRow(userId).isEmpty();
+  }
+
+  /**
+   * Whether the user is a member of the tenant, read from the database, not from the membership
+   * cache: a writer that holds the lock of {@link #lockMembershipOf} reads the membership committed
+   * before it. A tenant marked as deleted has no member.
+   *
+   * @return whether the user is linked to the tenant and the tenant is not marked as deleted
+   */
+  public boolean isMember(@NotBlank String userId, @NotBlank String tenantId) {
+    return tenantRepository.existsByUserIdAndTenantId(userId, tenantId);
   }
 
   public void attachToTenant(@NotBlank String userId, @NotBlank String tenantId) {
@@ -234,11 +307,18 @@ public class TenantUserService implements DependenciesManager {
    */
   public void detach(TxCtx ctx, User caller, String userId) {
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
+    // Before the load. An id with no row is left to the load, which answers it as unknown.
+    lockMembershipRow(userId);
     User user = userService.user(userId);
+    // The request loads its caller before the lock. When the caller detaches itself, the load gives
+    // that copy back, so it is read again and the groups revoked are the ones last committed.
+    if (userId.equals(caller.getId())) {
+      userService.reloadUser(user);
+    }
     ReservedKeyValidator.validateUserEmailPattern(user.getEmail());
     // A user who is not a member of the write tenant has nothing to detach: the answer is the same
     // for every target.
-    if (tenantRepository.existsByUserIdAndTenantId(userId, tenantId)) {
+    if (isMember(userId, tenantId)) {
       assertCallerMayWrite(caller, user);
     }
     // Before the membership row goes away, so the groups it granted go with it.

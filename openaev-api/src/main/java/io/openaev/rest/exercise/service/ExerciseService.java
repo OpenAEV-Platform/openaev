@@ -1433,6 +1433,73 @@ public class ExerciseService {
     return enablePlayers(this.exercise(ctx, exerciseId), team, playerIds);
   }
 
+  /**
+   * Enables players of a team on a simulation. The team is of the simulation's tenant; an id of a
+   * user who is not a member of that tenant is ignored.
+   *
+   * @throws ElementNotFoundException when the team is not of the simulation's tenant
+   */
+  public Exercise enableTeamPlayers(
+      @NotNull final TxCtx ctx,
+      @NotBlank final String exerciseId,
+      @NotBlank final String teamId,
+      @NotNull final List<String> playerIds) {
+    Exercise exercise = this.exercise(ctx, exerciseId);
+    Team team = teamService.teamOfTenant(ctx, teamId, exercise.getTenant().getId());
+    return enablePlayers(exercise, team, playerIds);
+  }
+
+  /**
+   * Adds players to a team of the simulation's tenant and enables them on the simulation. Only
+   * members of that tenant are linked: any other id is dropped, as an unknown one.
+   *
+   * @throws ElementNotFoundException when the team is not of the simulation's tenant
+   */
+  public Exercise addTeamPlayers(
+      @NotNull final TxCtx ctx,
+      @NotBlank final String exerciseId,
+      @NotBlank final String teamId,
+      @NotNull final List<String> playerIds) {
+    Exercise exercise = this.exercise(ctx, exerciseId);
+    Team team = teamService.teamOfTenant(ctx, teamId, exercise.getTenant().getId());
+    List<User> playersAdded = teamService.addPlayers(team, playerIds);
+    return enablePlayers(exercise, team, playersAdded.stream().map(User::getId).toList());
+  }
+
+  /**
+   * Removes players from a team of the simulation's tenant, and from the simulation's audience of
+   * that team.
+   *
+   * @throws ElementNotFoundException when the team is not of the simulation's tenant
+   */
+  public Exercise removeTeamPlayers(
+      @NotNull final TxCtx ctx,
+      @NotBlank final String exerciseId,
+      @NotBlank final String teamId,
+      @NotNull final List<String> playerIds) {
+    Exercise exercise = this.exercise(ctx, exerciseId);
+    Team team = teamService.teamOfTenant(ctx, teamId, exercise.getTenant().getId());
+    teamService.removePlayers(team, userService.find(playerIds));
+    return disablePlayers(ctx, exerciseId, teamId, playerIds);
+  }
+
+  /** Removes players from the simulation's audience of a team, not from the team. */
+  public Exercise disablePlayers(
+      @NotNull final TxCtx ctx,
+      @NotBlank final String exerciseId,
+      @NotBlank final String teamId,
+      @NotNull final List<String> playerIds) {
+    playerIds.forEach(
+        playerId -> {
+          ExerciseTeamUserId exerciseTeamUserId = new ExerciseTeamUserId();
+          exerciseTeamUserId.setExerciseId(exerciseId);
+          exerciseTeamUserId.setTeamId(teamId);
+          exerciseTeamUserId.setUserId(playerId);
+          exerciseTeamUserRepository.deleteById(exerciseTeamUserId);
+        });
+    return this.exercise(ctx, exerciseId);
+  }
+
   private Exercise enablePlayers(
       @NotNull final Exercise exercise,
       @NotNull final Team team,

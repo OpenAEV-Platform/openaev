@@ -49,12 +49,10 @@ import io.openaev.rest.inject.service.InjectService;
 import io.openaev.rest.scenario.ScenarioResponseHydrator;
 import io.openaev.rest.team.output.TeamOutput;
 import io.openaev.service.*;
-import io.openaev.service.account.ReservedKeyValidator;
 import io.openaev.service.chaining.WorkflowOwnerScope;
 import io.openaev.service.chaining.WorkflowService;
 import io.openaev.service.scenario.ScenarioService;
 import io.openaev.service.settings.TenantSettingsService;
-import io.openaev.service.tenants.TenantUserService;
 import io.openaev.utils.FilterUtilsJpa;
 import io.openaev.utils.InjectExpectationResultUtils.ExpectationResultsByType;
 import io.openaev.utils.TxCtxScopeUtils;
@@ -102,7 +100,6 @@ public class ExerciseApi extends RestBehavior {
   private final UserRepository userRepository;
   private final DocumentRepository documentRepository;
   private final ExerciseRepository exerciseRepository;
-  private final TeamRepository teamRepository;
   private final ExerciseTeamUserRepository exerciseTeamUserRepository;
   private final LogRepository exerciseLogRepository;
   private final ComcheckRepository comcheckRepository;
@@ -123,14 +120,12 @@ public class ExerciseApi extends RestBehavior {
   private final InjectService injectService;
   private final ImportService importService;
   private final ExerciseService exerciseService;
-  private final TeamService teamService;
   private final ExportService exportService;
   private final ChannelService channelService;
   private final DocumentService documentService;
   private final ScenarioService scenarioService;
   private final UserService userService;
   private final TenantSettingsService tenantSettingsService;
-  private final TenantUserService tenantUserService;
   private final WorkflowService workflowService;
   private final WorkflowOwnerScope workflowOwnerScope;
   private final ExpectationsDriftService expectationsDriftService;
@@ -449,9 +444,8 @@ public class ExerciseApi extends RestBehavior {
       @PathVariable String exerciseId,
       @PathVariable String teamId,
       @Valid @RequestBody ExerciseTeamPlayersEnableInput input) {
-    Team team = teamService.teamInScope(ctx, teamId);
     return hydrateForResponse(
-        exerciseService.enablePlayers(ctx, exerciseId, team, input.getPlayersIds()));
+        exerciseService.enableTeamPlayers(ctx, exerciseId, teamId, input.getPlayersIds()));
   }
 
   @Transactional(rollbackFor = Exception.class)
@@ -468,17 +462,8 @@ public class ExerciseApi extends RestBehavior {
       @PathVariable String exerciseId,
       @PathVariable String teamId,
       @Valid @RequestBody ExerciseTeamPlayersEnableInput input) {
-    input
-        .getPlayersIds()
-        .forEach(
-            playerId -> {
-              ExerciseTeamUserId exerciseTeamUserId = new ExerciseTeamUserId();
-              exerciseTeamUserId.setExerciseId(exerciseId);
-              exerciseTeamUserId.setTeamId(teamId);
-              exerciseTeamUserId.setUserId(playerId);
-              exerciseTeamUserRepository.deleteById(exerciseTeamUserId);
-            });
-    return hydrateForResponse(exerciseService.exercise(ctx, exerciseId));
+    return hydrateForResponse(
+        exerciseService.disablePlayers(ctx, exerciseId, teamId, input.getPlayersIds()));
   }
 
   @Transactional(rollbackFor = Exception.class)
@@ -495,18 +480,8 @@ public class ExerciseApi extends RestBehavior {
       @PathVariable String exerciseId,
       @PathVariable String teamId,
       @Valid @RequestBody ExerciseTeamPlayersEnableInput input) {
-    Team team = teamService.teamInScope(ctx, teamId);
-    // Players of a team are members of the team's tenant: other ids are ignored.
-    List<User> teamUsers =
-        tenantUserService.findMembers(team.getTenant().getId(), input.getPlayersIds());
-    // Reserved service/connector accounts are system users, never players: silently drop them so
-    // team membership stays consistent with the player lists that hide them.
-    List<User> playersToAdd = ReservedKeyValidator.excludeReservedUsers(teamUsers);
-    team.getUsers().addAll(playersToAdd);
-    teamRepository.save(team);
     return hydrateForResponse(
-        exerciseService.enablePlayers(
-            ctx, exerciseId, team, playersToAdd.stream().map(User::getId).toList()));
+        exerciseService.addTeamPlayers(ctx, exerciseId, teamId, input.getPlayersIds()));
   }
 
   @PutMapping({
@@ -523,21 +498,8 @@ public class ExerciseApi extends RestBehavior {
       @PathVariable String exerciseId,
       @PathVariable String teamId,
       @Valid @RequestBody ExerciseTeamPlayersEnableInput input) {
-    Team team = teamService.teamInScope(ctx, teamId);
-    Iterable<User> teamUsers = userRepository.findAllById(input.getPlayersIds());
-    team.getUsers().removeAll(fromIterable(teamUsers));
-    teamRepository.save(team);
-    input
-        .getPlayersIds()
-        .forEach(
-            playerId -> {
-              ExerciseTeamUserId exerciseTeamUserId = new ExerciseTeamUserId();
-              exerciseTeamUserId.setExerciseId(exerciseId);
-              exerciseTeamUserId.setTeamId(teamId);
-              exerciseTeamUserId.setUserId(playerId);
-              exerciseTeamUserRepository.deleteById(exerciseTeamUserId);
-            });
-    return hydrateForResponse(exerciseService.exercise(ctx, exerciseId));
+    return hydrateForResponse(
+        exerciseService.removeTeamPlayers(ctx, exerciseId, teamId, input.getPlayersIds()));
   }
 
   // endregion

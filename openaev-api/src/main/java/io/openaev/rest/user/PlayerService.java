@@ -219,12 +219,22 @@ public class PlayerService {
     return new PageImpl<>(players, pageable, total);
   }
 
-  public User createPlayer(TxCtx ctx, @Valid @RequestBody PlayerInput input) {
+  /**
+   * Creates a player in the tenant the request writes in, or attaches the existing account of that
+   * e-mail to it.
+   *
+   * @param caller the user who asks for the creation
+   * @throws ForbiddenException when the caller may not attach the existing account, see {@link
+   *     TenantUserService#assertCallerMayWriteExisting}
+   */
+  public User createPlayer(TxCtx ctx, User caller, @Valid @RequestBody PlayerInput input) {
     ReservedKeyValidator.validateUserEmailPattern(input.getEmail());
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     BaseEvent.attributeRequestEventsTo(tenantId, User.class);
     var existingUser = userRepository.findByEmailIgnoreCase(input.getEmail());
     if (existingUser.isPresent()) {
+      tenantUserService.lockMembershipOf(existingUser.get());
+      tenantUserService.assertCallerMayWriteExisting(caller, existingUser.get(), tenantId);
       String userId = existingUser.get().getId();
       tenantUserService.attachToTenant(userId, tenantId);
       // Attaching the user ran a query that cleared the persistence context: reload it.
@@ -240,16 +250,29 @@ public class PlayerService {
     return forTenant(savedUser, tenantId);
   }
 
-  public User upsertPlayer(TxCtx ctx, @Valid @RequestBody PlayerInput input) {
+  /**
+   * Creates a player in the tenant the request writes in, or updates the existing account of that
+   * e-mail. A member of that tenant with nothing to write is answered as it is, for any caller.
+   *
+   * @param caller the user who asks for the upsert
+   * @throws ForbiddenException when there is something to write, or the account is not a member,
+   *     and the caller may not write it, see {@link TenantUserService#assertCallerMayWriteExisting}
+   */
+  public User upsertPlayer(TxCtx ctx, User caller, @Valid @RequestBody PlayerInput input) {
     ReservedKeyValidator.validateUserEmailPattern(input.getEmail());
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     BaseEvent.attributeRequestEventsTo(tenantId, User.class);
     Optional<User> user = userRepository.findByEmailIgnoreCase(input.getEmail());
     if (user.isPresent()) {
-      if (!requireUpdate(user.get(), input, tenantId)) {
-        return forTenant(user.get(), tenantId);
-      }
       User existingUser = user.get();
+      tenantUserService.lockMembershipOf(existingUser);
+      boolean hasChanges = requireUpdate(existingUser, input, tenantId);
+      if (hasChanges || !tenantUserService.isMember(existingUser.getId(), tenantId)) {
+        tenantUserService.assertCallerMayWriteExisting(caller, existingUser, tenantId);
+      }
+      if (!hasChanges) {
+        return forTenant(existingUser, tenantId);
+      }
       // The player is platform-level, so it may hold tags and teams of tenants this request does
       // not see. They are added one link at a time: replacing the collections would delete the
       // links the request cannot see. They go first, and the user is refreshed before its profile

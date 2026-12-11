@@ -69,7 +69,6 @@ import io.openaev.rest.scenario.response.ScenarioTeamUserOutput;
 import io.openaev.rest.team.output.TeamOutput;
 import io.openaev.service.*;
 import io.openaev.service.AuthorService;
-import io.openaev.service.account.ReservedKeyValidator;
 import io.openaev.service.chaining.ScopeService;
 import io.openaev.service.chaining.WorkflowOwnerScope;
 import io.openaev.service.chaining.WorkflowService;
@@ -1351,39 +1350,37 @@ public class ScenarioService {
 
   // -- PLAYERS --
 
+  /**
+   * Adds players to a team of the scenario's tenant and enables them on the scenario. Only members
+   * of that tenant are linked: any other id is dropped, as an unknown one.
+   *
+   * @throws ElementNotFoundException when the team is not of the scenario's tenant
+   */
   public Scenario addScenarioPlayer(
       @NotNull final TxCtx ctx,
       @NotBlank final String scenarioId,
       @NotBlank final String teamId,
       @NotNull final List<String> playerIds) {
-    Team team = teamService.teamInScope(ctx, teamId);
-    // Players of a team are members of the team's tenant: other ids are ignored.
-    List<User> teamUsers =
-        userRepository.findAllByIdInAndTenantId(playerIds, team.getTenant().getId());
-    // Reserved service/connector accounts are system users, never players: silently drop them so
-    // team membership stays consistent with the player lists that hide them.
-    List<User> playersToAdd = ReservedKeyValidator.excludeReservedUsers(teamUsers);
-    team.getUsers().addAll(playersToAdd);
-    Team savedTeam = teamRepository.save(team);
-    return this.enablePlayers(
-        ctx, scenarioId, savedTeam, playersToAdd.stream().map(User::getId).toList());
+    Scenario scenario = this.scenario(ctx, scenarioId);
+    Team team = teamService.teamOfTenant(ctx, teamId, scenario.getTenant().getId());
+    List<User> playersAdded = teamService.addPlayers(team, playerIds);
+    return this.enablePlayers(scenario, team, playersAdded.stream().map(User::getId).toList());
   }
 
+  /**
+   * Enables players of a team on a scenario. The team is of the scenario's tenant; an id of a user
+   * who is not a member of that tenant is ignored.
+   *
+   * @throws ElementNotFoundException when the team is not of the scenario's tenant
+   */
   public Scenario enableAddScenarioTeamPlayer(
       @NotNull final TxCtx ctx,
       @NotBlank final String scenarioId,
       @NotBlank final String teamId,
       @NotNull final List<String> playerIds) {
-    Team team = teamService.teamInScope(ctx, teamId);
-    return this.enablePlayers(ctx, scenarioId, team, playerIds);
-  }
-
-  public Scenario enablePlayers(
-      @NotNull final TxCtx ctx,
-      @NotBlank final String scenarioId,
-      @NotBlank final Team team,
-      @NotNull final List<String> playerIds) {
-    return enablePlayers(this.scenario(ctx, scenarioId), team, playerIds);
+    Scenario scenario = this.scenario(ctx, scenarioId);
+    Team team = teamService.teamOfTenant(ctx, teamId, scenario.getTenant().getId());
+    return this.enablePlayers(scenario, team, playerIds);
   }
 
   private Scenario enablePlayers(
@@ -1416,6 +1413,23 @@ public class ScenarioService {
           this.scenarioTeamUserRepository.save(scenarioTeamUser);
         });
     return scenario;
+  }
+
+  /**
+   * Removes players from a team of the scenario's tenant, and from the scenario's audience of that
+   * team.
+   *
+   * @throws ElementNotFoundException when the team is not of the scenario's tenant
+   */
+  public Scenario removeScenarioTeamPlayers(
+      @NotNull final TxCtx ctx,
+      @NotBlank final String scenarioId,
+      @NotBlank final String teamId,
+      @NotNull final List<String> playerIds) {
+    Scenario scenario = this.scenario(ctx, scenarioId);
+    Team team = teamService.teamOfTenant(ctx, teamId, scenario.getTenant().getId());
+    teamService.removePlayers(team, userService.find(playerIds));
+    return disablePlayers(ctx, scenarioId, teamId, playerIds);
   }
 
   public Scenario disablePlayers(
