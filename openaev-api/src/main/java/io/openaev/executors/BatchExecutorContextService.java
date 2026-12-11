@@ -31,7 +31,7 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
 
   private static final Duration DEFAULT_BATCH_INTERVAL = Duration.ofSeconds(5);
   private static final Duration RETRY_DELAY = Duration.ofSeconds(30);
-  private static final Duration BUSY_WARNING = Duration.ofMinutes(2);
+  static final Duration BUSY_WARNING = Duration.ofMinutes(2);
   private static final int DEFAULT_BATCH_SIZE = 100;
   private static final Set<Endpoint.PLATFORM_TYPE> SUPPORTED_PLATFORMS =
       Set.of(

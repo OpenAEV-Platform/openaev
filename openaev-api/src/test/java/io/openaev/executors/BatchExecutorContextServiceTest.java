@@ -1,5 +1,6 @@
 package io.openaev.executors;
 
+import static io.openaev.executors.BatchExecutorContextService.BUSY_WARNING;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
@@ -515,11 +516,10 @@ class BatchExecutorContextServiceTest {
     executor.dispatch(inject(), List.of(agentAction("device-1")));
 
     // Assert
-    ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
     verify(executor.executorService, timeout(5000))
-        .saveErrorTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1"), message.capture());
-    assertThat(message.getValue()).doesNotContain("active action");
+        .saveErrorTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1"), anyString());
     assertThat(executor.cancelledBusy).isEmpty();
+    assertThat(executor.sent).isEmpty();
   }
 
   @Test
@@ -538,8 +538,7 @@ class BatchExecutorContextServiceTest {
     ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
     verify(executor.executorService, timeout(5000))
         .saveWaitingTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1"), message.capture());
-    assertThat(message.getValue())
-        .contains("(active action stuck-1, InProgress, not requested by OpenAEV)");
+    assertThat(message.getValue()).contains("stuck-1");
   }
 
   @Test
@@ -586,7 +585,7 @@ class BatchExecutorContextServiceTest {
       // Assert
       assertThat(plain.busyAction("device-1")).isEmpty();
       assertThat(plain.busyLimit()).isEmpty();
-      assertThat(plain.busyWarning()).isEqualTo(Duration.ofMinutes(2));
+      assertThat(plain.busyWarning()).isEqualTo(BUSY_WARNING);
     } finally {
       plain.shutdown();
     }

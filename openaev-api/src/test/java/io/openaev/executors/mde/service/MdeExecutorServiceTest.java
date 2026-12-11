@@ -437,15 +437,11 @@ public class MdeExecutorServiceTest {
   @DisplayName("given a session keeping the device busy, should name it and who requested it")
   void given_busySession_should_describeIt() {
     // Arrange
-    Agent agent = new Agent();
-    agent.setExternalReference("device-1");
     MdeAction action = new MdeAction();
-    action.setAgent(agent);
-    MdeMachineAction session = new MdeMachineAction();
-    session.setId("stuck-1");
-    session.setStatus("InProgress");
-    session.setCreationDateTimeUtc("2026-12-11T08:00:00Z");
-    session.setRequestorComment("OpenAEV payload execution");
+    action.setAgent(AgentFixture.createAgent(null, "device-1"));
+    MdeMachineAction session =
+        MdeMachineActionFixture.createInProgressSession(
+            "stuck-1", "2026-12-11T08:00:00Z", "OpenAEV payload execution");
     when(client.activeLiveResponse("device-1")).thenReturn(Optional.of(session));
 
     // Act

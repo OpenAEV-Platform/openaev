@@ -194,25 +194,12 @@ class MdeExecutorClientHttpTest {
     assertThat(MdeExecutorClient.isOpenAevAction(active)).isTrue();
   }
 
-  @Test
-  @DisplayName("Finds no busy session when MDE answers nothing or sessions without an id")
-  void given_noUsableSession_should_returnEmpty() throws Exception {
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(strings = {"", "{}", "{\"value\":[{\"status\":\"InProgress\"}]}"})
+  @DisplayName("Finds no busy session when MDE lists nothing usable")
+  void given_noUsableSession_should_returnEmpty(String body) throws Exception {
     // Arrange
-    givenReplies(
-        httpClient,
-        AUTHENTICATED,
-        reply(200, ""),
-        reply(200, "{\"value\":[{\"status\":\"InProgress\"}]}"));
-
-    // Act & Assert
-    assertThat(client.activeLiveResponse("device-1")).isEmpty();
-  }
-
-  @Test
-  @DisplayName("Finds no busy session when MDE lists no value")
-  void given_sessionListWithoutValue_should_returnEmpty() throws Exception {
-    // Arrange
-    givenReplies(httpClient, AUTHENTICATED, reply(200, "{}"));
+    givenReplies(httpClient, AUTHENTICATED, reply(200, body));
 
     // Act & Assert
     assertThat(client.activeLiveResponse("device-1")).isEmpty();
