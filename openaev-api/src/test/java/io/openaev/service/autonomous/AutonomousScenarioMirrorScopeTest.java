@@ -139,6 +139,8 @@ class AutonomousScenarioMirrorScopeTest extends IntegrationTest {
         memberId,
         "autonomous-mirror-" + memberId + "@openaev.invalid");
     jdbc.update("INSERT INTO users_teams (team_id, user_id) VALUES (?, ?)", teamId, memberId);
+    // A player of a team is a member of the team's tenant; the link goes with the user.
+    jdbc.update("INSERT INTO users_tenants (user_id, tenant_id) VALUES (?, ?)", memberId, tenantId);
 
     serviceLogger = (Logger) LoggerFactory.getLogger(AutonomousRunService.class);
     // The test profile logs at ERROR only

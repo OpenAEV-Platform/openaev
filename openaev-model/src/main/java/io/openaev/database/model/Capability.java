@@ -237,6 +237,11 @@ public enum Capability {
       pair(ResourceType.DOCUMENT, Action.WRITE),
       pair(ResourceType.DOCUMENT, Action.CREATE)),
   DELETE_DOCUMENTS(MANAGE_DOCUMENTS, pair(ResourceType.DOCUMENT, Action.DELETE)),
+  RESOLVE_INJECT_DOCUMENT(
+      null,
+      CapabilityGroup.CONTENT,
+      EnumSet.of(CapabilityScope.TENANT),
+      pair(ResourceType.INJECT_DOCUMENT, Action.RESOLVE)),
 
   // Channels
   ACCESS_CHANNELS(
