@@ -56,6 +56,7 @@ const entityChangeHandlers = new Set<(change: EntityChange) => void>();
 const bulkOperationEndHandlers = new Set<(entity: string | undefined) => void>();
 const connectionOpenHandlers = new Set<(info: ConnectionOpenInfo) => void>();
 const connectionLostHandlers = new Set<() => void>();
+const clearanceChangeHandlers = new Set<() => void>();
 
 // Feature-scoped subscribers to named stream event types, keyed by type.
 const streamEventSubscribers = new Map<string, Set<(event: MessageEvent) => void>>();
@@ -132,6 +133,17 @@ const PARENTS_OF: Record<string, (instance: Record<string, unknown>) => EntityRe
 const parentsOf = (schema: string, instance: Record<string, unknown>) =>
   (Object.hasOwn(PARENTS_OF, schema) ? PARENTS_OF[schema](instance) : []);
 
+// Asset subtypes stream under their own schema (`getStreamSchema()`), which the Redux store keeps
+// in separate buckets; queries see one asset id space.
+const TYPE_OF: Record<string, string> = {
+  endpoints: ENTITY_TYPES.ASSETS,
+  securityplatforms: ENTITY_TYPES.ASSETS,
+  aitargets: ENTITY_TYPES.ASSETS,
+};
+
+// Own keys only, as in parentsOf.
+const typeOf = (schema: string) => (Object.hasOwn(TYPE_OF, schema) ? TYPE_OF[schema] : schema);
+
 const actionOf = (eventType: string): EntityChangeAction => {
   switch (eventType) {
     case DATA_FETCH_SUCCESS:
@@ -150,7 +162,7 @@ const toEntityChange = (message: StreamMessage): EntityChange | undefined => {
   const rawId = message.instance[message.attribute_id];
   if (rawId === undefined || rawId === null || rawId === '') return undefined;
   const change: EntityChange = {
-    type: message.attribute_schema,
+    type: typeOf(message.attribute_schema),
     id: String(rawId),
     action: actionOf(message.event_type),
   };
@@ -290,6 +302,8 @@ const connect = (): void => {
   });
   client.addEventListener('message', handleMessage);
   client.addEventListener('bulk-operation', handleBulkOperation);
+  // No content: the server only says the user's marking clearance changed.
+  client.addEventListener('clearance-changed', () => emit(clearanceChangeHandlers, undefined));
   // Feature-scoped stream events (see subscribeStreamEvent): one dispatcher per type, re-attached
   // to every new connection, so a subscriber never has to know the connection was recycled.
   streamEventSubscribers.forEach((_handlers, type) => {
@@ -356,6 +370,13 @@ export const onStreamMessage = (handler: (message: StreamMessage) => void): (() 
 /** A bulk operation reached a terminal state; `entity` is its `bulk_operation_entity` when known. */
 export const onBulkOperationEnd = (handler: (entity: string | undefined) => void): (() => void) =>
   subscribeTo(bulkOperationEndHandlers, handler);
+
+/**
+ * The user's marking clearance changed: data read before may show rows they can no longer see, or
+ * miss rows they now can. No entity changed, so no entity change says it.
+ */
+export const onClearanceChange = (handler: () => void): (() => void) =>
+  subscribeTo(clearanceChangeHandlers, handler);
 
 /** The connection (re)opened. Anything received before may have been missed on a reconnection. */
 export const onConnectionOpen = (handler: (info: ConnectionOpenInfo) => void): (() => void) =>
