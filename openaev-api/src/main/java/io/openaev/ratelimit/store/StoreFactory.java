@@ -17,7 +17,8 @@ public class StoreFactory {
   public Store fromConfiguration() {
     return switch (rateLimitConfig.getStoreBackend()) {
       case IN_MEMORY ->
-          new InMemoryBucketStore(new BucketFactory(rateLimitConfig, rateLimitTimeMeter));
+          new InMemoryBucketStore(
+              new BucketFactory(rateLimitConfig, rateLimitTimeMeter), rateLimitTimeMeter);
     };
   }
 }
