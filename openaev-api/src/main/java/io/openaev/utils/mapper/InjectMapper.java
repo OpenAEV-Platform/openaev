@@ -18,6 +18,7 @@ import io.openaev.service.InjectVisibleStatusService.VisibleStatus;
 import io.openaev.utils.ExecutionTraceUtils;
 import io.openaev.utils.InjectExpectationResultUtils;
 import io.openaev.utils.InjectUtils;
+import io.openaev.utils.ResultUtils;
 import io.openaev.utils.TargetType;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -45,6 +46,7 @@ public class InjectMapper {
   private final HealthCheckUtils healthCheckUtils;
   private final ObjectMapper mapper;
   private final InjectVisibleStatusService injectVisibleStatusService;
+  private final ResultUtils resultUtils;
 
   /**
    * Converts an inject to a result overview output containing full execution details.
@@ -73,6 +75,9 @@ public class InjectMapper {
         primaryExpectations.isEmpty()
             ? new ArrayList<>(inject.getExpectations())
             : primaryExpectations;
+    expectationsForScoring =
+        resultUtils.recomputeGroupScoresFromChildren(
+            expectationsForScoring, inject.getExpectations());
     List<HealthCheck> contentChecks = healthCheckUtils.runContentChecks(inject);
 
     return InjectResultOverviewOutput.builder()

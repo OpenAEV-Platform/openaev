@@ -1,5 +1,6 @@
 package io.openaev.service.attackpath;
 
+import io.openaev.database.model.InjectExpectationResult;
 import io.openaev.expectation.ExpectationType;
 import java.util.Collection;
 
@@ -19,12 +20,8 @@ import java.util.Collection;
  */
 public final class AttackPathFindingVerdicts {
 
-  /**
-   * Legacy result string of the expectations expiration manager, duplicated here as a literal to
-   * avoid coupling the verdict mapper to the collector package. Keep in sync with {@code
-   * ExpectationsExpirationManagerService.EXPIRED}.
-   */
-  private static final String EXPIRED = "Expired";
+  /** Legacy result string of the expectations expiration manager. */
+  private static final String EXPIRED = InjectExpectationResult.EXPIRED_RESULT;
 
   /** A finding's verdict for one bucket, in the front's vocabulary. */
   public enum Verdict {

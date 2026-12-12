@@ -1281,10 +1281,13 @@ public class ExerciseService {
 
   private Map<String, List<RawInjectExpectationIndexing>> getExpectationsByExerciseId(
       Set<String> exerciseIds) {
-    return ofNullable(injectExpectationRepository.rawForComputeGlobalByExerciseIds(exerciseIds))
-        .orElse(emptyList())
-        .stream()
-        .filter(Objects::nonNull)
+    List<RawInjectExpectationIndexing> expectations =
+        ofNullable(injectExpectationRepository.rawForComputeGlobalByExerciseIds(exerciseIds))
+            .orElse(emptyList())
+            .stream()
+            .filter(Objects::nonNull)
+            .toList();
+    return resultUtils.recomputeRawGroupScoresByExercise(expectations).stream()
         .collect(Collectors.groupingBy(RawInjectExpectationIndexing::getExercise_id));
   }
 
@@ -1343,10 +1346,31 @@ public class ExerciseService {
   }
 
   public ExercisesGlobalScoresOutput getExercisesGlobalScores(ExercisesGlobalScoresInput input) {
+    Set<String> exerciseIds = new HashSet<>(input.exerciseIds());
+    if (exerciseIds.isEmpty()) {
+      return new ExercisesGlobalScoresOutput(Map.of());
+    }
+    // One query for all exercises, like the simulation list view
+    Map<String, List<RawInjectExpectationIndexing>> expectationsByExerciseId =
+        getExpectationsByExerciseId(exerciseIds);
     Map<String, List<ExpectationResultsByType>> globalScoresByExerciseIds =
-        input.exerciseIds().stream()
-            .collect(Collectors.toMap(Function.identity(), this::getGlobalResults));
+        exerciseIds.stream()
+            .collect(
+                Collectors.toMap(
+                    Function.identity(),
+                    exerciseId ->
+                        globalResults(
+                            exerciseId,
+                            expectationsByExerciseId.getOrDefault(exerciseId, emptyList()))));
     return new ExercisesGlobalScoresOutput(globalScoresByExerciseIds);
+  }
+
+  private List<ExpectationResultsByType> globalResults(
+      String exerciseId, List<RawInjectExpectationIndexing> expectations) {
+    // The inject ids only feed the fallback used when there is no expectation
+    Set<String> injectIds =
+        expectations.isEmpty() ? exerciseRepository.findInjectsByExercise(exerciseId) : Set.of();
+    return injectExpectationMapper.extractExpectationResultByTypesFromRaw(injectIds, expectations);
   }
 
   // -- TEAMS --
