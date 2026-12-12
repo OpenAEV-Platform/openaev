@@ -234,6 +234,27 @@ The platform renders reports server-side with a headless Chromium browser.
 | openaev.reporting.max-concurrent-renders | OPENAEV_REPORTING_MAX-CONCURRENT-RENDERS | 2            | Maximum number of simultaneous browser contexts. Bounds Chromium memory usage                                                                       |
 | openaev.reporting.render-base-url        | OPENAEV_REPORTING_RENDER-BASE-URL        |              | URL the headless browser uses to reach the platform. Empty uses loopback (`http(s)://localhost:{server.port}`). Override only when loopback does not serve the UI |
 
+#### Archive import
+
+The import of a Scenario, a Simulation, Injects from an export archive, a custom Dashboard or a threat arsenal item (Payload or injector contract) reads the uploaded archive within three limits. They apply to the content of the archive once expanded, the entries the import reads and the entries it moves past alike; an archive inside the archive that the import opens (the payload, attachments and arguments archives of a Scenario, Simulation or Injects export) counts once as an entry and again through its own entries. `spring.servlet.multipart.max-file-size` sets the size of the upload itself. The import of a Scenario, a Simulation or Injects from an export archive also refuses, before it opens it, an archive file larger than the total size plus 1 KB per allowed entry plus 1 MB (about 111 MB with the default values). The import of a custom Dashboard or a threat arsenal item reads the archive as a stream and refuses an archive whose entry names add up to more than 1024 characters per allowed entry (10,240,000 with the default values). A fourth parameter sets how many of these imports run at once, on each platform instance, for all the tenants together.
+
+| Parameter                                     | Environment variable                          | Default value | Description                                                   |
+|:----------------------------------------------|:----------------------------------------------|:--------------|:--------------------------------------------------------------|
+| openaev.import.archive.max-entry-size         | OPENAEV_IMPORT_ARCHIVE_MAX-ENTRY-SIZE         | 20MB          | Maximum size of one entry of the archive, once expanded       |
+| openaev.import.archive.max-total-size         | OPENAEV_IMPORT_ARCHIVE_MAX-TOTAL-SIZE         | 100MB         | Maximum size of all the entries of the archive, once expanded |
+| openaev.import.archive.max-entries            | OPENAEV_IMPORT_ARCHIVE_MAX-ENTRIES            | 10000         | Maximum number of entries in the archive, folders included    |
+| openaev.import.archive.max-concurrent-imports | OPENAEV_IMPORT_ARCHIVE_MAX-CONCURRENT-IMPORTS | 2             | Maximum number of archive imports running at once on one platform instance, all tenants together; at least 1, the platform does not start with a lower value |
+
+Sizes take a unit (`KB`, `MB`, `GB`); a number with no unit is in bytes. An import holds the content it reads in memory until it ends, so the memory these imports use grows with the total size times the number of imports at once: raise either one with the heap in mind.
+
+!!! note "Archive past a limit"
+
+    The platform refuses the import with an HTTP 400 error whose message names the limit, and creates nothing. To import an export with larger documents, raise the limits.
+
+!!! note "Imports at once"
+
+    When the configured number of archive imports are running on the platform instance, the platform refuses one more at once with an HTTP 429 error, and creates nothing, whichever tenant sends it. Send it again when an import has ended. The imports of the archives that ship with the platform or come from the catalogue (starter pack, catalogue installation, restore of the starter pack dashboards) take no import slot and are never refused for the number of imports at once; they follow the three size limits above.
+
 ### Dependencies
 
 !!! note "Outgoing HTTP calls"
