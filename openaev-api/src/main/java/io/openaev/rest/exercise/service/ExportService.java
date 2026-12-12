@@ -2,7 +2,10 @@ package io.openaev.rest.exercise.service;
 
 import static io.openaev.service.ImportService.EXPORT_ENTRY_ATTACHMENT;
 import static io.openaev.service.ImportService.EXPORT_ENTRY_EXERCISE;
-import static java.time.Instant.now;
+import static io.openaev.utils.ExportFileNameUtils.EXERCISE_ENTRY;
+import static io.openaev.utils.ExportFileNameUtils.buildDocumentEntryNames;
+import static io.openaev.utils.ExportFileNameUtils.buildZipFileName;
+import static io.openaev.utils.ExportFileNameUtils.rewriteDocumentTargets;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -25,6 +28,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -72,7 +77,7 @@ public class ExportService {
                   : "no_variable_values")
               + ")";
     }
-    return (exercise.getName() + "_" + now().toString()) + "_" + infos + ".zip";
+    return buildZipFileName(exercise.getName(), infos);
   }
 
   public byte[] exportExerciseToZip(
@@ -129,9 +134,19 @@ public class ExportService {
           importExport.setWorkflow(workflow);
         });
 
+    List<Document> documents =
+        importExport.getAllDocumentIds().stream()
+            .distinct()
+            .map(
+                docId ->
+                    documentRepository.findById(docId).orElseThrow(ElementNotFoundException::new))
+            .toList();
+    Map<String, String> entryNames =
+        buildDocumentEntryNames(documents.stream().map(Document::getTarget).toList());
+
     ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
     ZipOutputStream zipExport = new ZipOutputStream(outputStream);
-    ZipEntry zipEntry = new ZipEntry(exercise.getName() + ".json");
+    ZipEntry zipEntry = new ZipEntry(EXERCISE_ENTRY);
     zipEntry.setComment(EXPORT_ENTRY_EXERCISE);
     zipExport.putNextEntry(zipEntry);
     ObjectNode exportNode = importExport.getObjectMapper().valueToTree(importExport);
@@ -141,6 +156,7 @@ public class ExportService {
         "exercise_workflow",
         importExport.getObjectMapper(),
         exercise.getTenant().getId());
+    rewriteDocumentTargets(exportNode, "exercise_documents", entryNames);
     zipExport.write(
         importExport
             .getObjectMapper()
@@ -148,31 +164,26 @@ public class ExportService {
             .writeValueAsBytes(exportNode));
     zipExport.closeEntry();
     // Add the actual files for the documents
-    importExport.getAllDocumentIds().stream()
-        .distinct()
-        .forEach(
-            docId -> {
-              Document doc =
-                  documentRepository.findById(docId).orElseThrow(ElementNotFoundException::new);
-              // Include a document's bytes only when it belongs to the exercise's tenant: a
-              // document
-              // bound from another tenant is skipped, as if the object were missing.
-              Optional<InputStream> docStream =
-                  fileService.getFile(
-                      doc, exercise.getTenant() == null ? null : exercise.getTenant().getId());
-              if (docStream.isPresent()) {
-                try {
-                  ZipEntry zipDoc = new ZipEntry(doc.getTarget());
-                  zipDoc.setComment(EXPORT_ENTRY_ATTACHMENT);
-                  byte[] data = docStream.get().readAllBytes();
-                  zipExport.putNextEntry(zipDoc);
-                  zipExport.write(data);
-                  zipExport.closeEntry();
-                } catch (IOException e) {
-                  log.error(e.getMessage(), e);
-                }
-              }
-            });
+    documents.forEach(
+        doc -> {
+          // Include a document's bytes only when it belongs to the exercise's tenant: a document
+          // bound from another tenant is skipped, as if the object were missing.
+          Optional<InputStream> docStream =
+              fileService.getFile(
+                  doc, exercise.getTenant() == null ? null : exercise.getTenant().getId());
+          if (docStream.isPresent()) {
+            try {
+              ZipEntry zipDoc = new ZipEntry(entryNames.get(doc.getTarget()));
+              zipDoc.setComment(EXPORT_ENTRY_ATTACHMENT);
+              byte[] data = docStream.get().readAllBytes();
+              zipExport.putNextEntry(zipDoc);
+              zipExport.write(data);
+              zipExport.closeEntry();
+            } catch (IOException e) {
+              log.error(e.getMessage(), e);
+            }
+          }
+        });
     zipExport.finish();
     zipExport.close();
 

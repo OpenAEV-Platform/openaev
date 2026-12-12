@@ -2,6 +2,7 @@ package io.openaev.rest.exercise;
 
 import static io.openaev.rest.exercise.ExerciseApi.EXERCISE_URI;
 import static io.openaev.rest.exercise.ExerciseApi.TENANT_EXERCISE_URI;
+import static io.openaev.utils.ExportFileNameUtils.EXERCISE_ENTRY;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
@@ -181,9 +182,7 @@ class ChainedSimulationWorkflowFollowsItsTenantTest extends IntegrationTest {
             .getResponse();
     String json =
         ZipUtils.getZipEntry(
-            response.getContentAsByteArray(),
-            "%s.json".formatted(simulation.getName()),
-            ZipUtils::streamToString);
+            response.getContentAsByteArray(), EXERCISE_ENTRY, ZipUtils::streamToString);
     return new Exported(json, response.getHeader(HttpHeaders.CONTENT_DISPOSITION));
   }
 

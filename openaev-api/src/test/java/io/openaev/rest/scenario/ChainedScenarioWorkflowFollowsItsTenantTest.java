@@ -2,6 +2,7 @@ package io.openaev.rest.scenario;
 
 import static io.openaev.rest.scenario.ScenarioApi.SCENARIO_URI;
 import static io.openaev.rest.scenario.ScenarioApi.TENANT_SCENARIO_URI;
+import static io.openaev.utils.ExportFileNameUtils.SCENARIO_ENTRY;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
@@ -231,8 +232,7 @@ class ChainedScenarioWorkflowFollowsItsTenantTest extends IntegrationTest {
             .andReturn()
             .getResponse()
             .getContentAsByteArray();
-    return ZipUtils.getZipEntry(
-        zip, "%s.json".formatted(scenario.getName()), ZipUtils::streamToString);
+    return ZipUtils.getZipEntry(zip, SCENARIO_ENTRY, ZipUtils::streamToString);
   }
 
   /** A chained export carries the workflow instead of the runtime injects. */
