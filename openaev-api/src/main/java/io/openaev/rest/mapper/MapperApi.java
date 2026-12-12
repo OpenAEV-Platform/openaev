@@ -49,6 +49,7 @@ import java.util.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
+import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.transaction.annotation.Transactional;
@@ -63,6 +64,7 @@ public class MapperApi extends RestBehavior {
 
   public static final String MAPPER_URI = "/api/mappers";
   public static final String TENANT_MAPPER_URI = TENANT_PREFIX + "/mappers";
+  public static final String EXPORT_URI = "/export";
 
   private final ImportMapperRepository importMapperRepository;
   private final MapperService mapperService;
@@ -104,7 +106,7 @@ public class MapperApi extends RestBehavior {
     return mapperService.createAndSaveImportMapper(tenantId, importMapperAddInput);
   }
 
-  @PostMapping(value = "/export")
+  @PostMapping(value = EXPORT_URI)
   @Transactional
   @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.MAPPER)
   // TxCtx scopes the export to the caller's tenants; an id outside the scope resolves to nothing
@@ -125,7 +127,12 @@ public class MapperApi extends RestBehavior {
       String exportFileName = name.length() > 15 ? name.substring(0, 15) : name;
       String filename = MessageFormat.format("{0}-{1}.json", exportFileName, rightNow);
 
-      response.addHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + filename);
+      response.addHeader(
+          HttpHeaders.CONTENT_DISPOSITION,
+          ContentDisposition.attachment()
+              .filename(filename, StandardCharsets.UTF_8)
+              .build()
+              .toString());
       response.addHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE);
       response.setStatus(HttpServletResponse.SC_OK);
 
