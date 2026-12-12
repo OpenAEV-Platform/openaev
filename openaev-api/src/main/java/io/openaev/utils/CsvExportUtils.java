@@ -1,19 +1,22 @@
 package io.openaev.utils;
 
-import static com.opencsv.ICSVWriter.DEFAULT_QUOTE_CHARACTER;
-import static com.opencsv.ICSVWriter.DEFAULT_SEPARATOR;
-
+import com.opencsv.CSVWriter;
 import com.opencsv.bean.StatefulBeanToCsvBuilder;
 import com.opencsv.exceptions.CsvException;
 import io.openaev.service.utils.CustomColumnPositionStrategy;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Arrays;
 import java.util.List;
 
 public final class CsvExportUtils {
+
+  /** The mark of an empty cell: a lone minus sign, written as it is, holds nothing to run. */
+  public static final String EMPTY_CELL = "-";
 
   private CsvExportUtils() {}
 
@@ -45,9 +48,7 @@ public final class CsvExportUtils {
     columns.setType(rowClass);
     try {
       StatefulBeanToCsvBuilder<T> builder =
-          new StatefulBeanToCsvBuilder<T>(response.getWriter())
-              .withQuotechar(DEFAULT_QUOTE_CHARACTER)
-              .withSeparator(DEFAULT_SEPARATOR)
+          new StatefulBeanToCsvBuilder<T>(new FormulaNeutralisingWriter(response.getWriter()))
               .withMappingStrategy(columns);
       for (String field : ignoredFields) {
         builder.withIgnoreField(rowClass, rowClass.getDeclaredField(field));
@@ -55,6 +56,28 @@ public final class CsvExportUtils {
       builder.build().write(rows);
     } catch (IOException | CsvException | NoSuchFieldException e) {
       throw new RuntimeException("Error during export CSV", e);
+    }
+  }
+
+  /**
+   * The default separator, quote and line end of opencsv, with every cell of the file, the header
+   * included, written through the formula rule.
+   */
+  private static final class FormulaNeutralisingWriter extends CSVWriter {
+
+    private FormulaNeutralisingWriter(Writer writer) {
+      super(writer);
+    }
+
+    @Override
+    protected void writeNext(String[] nextLine, boolean applyQuotesToAll, Appendable appendable)
+        throws IOException {
+      super.writeNext(
+          Arrays.stream(nextLine)
+              .map(cell -> EMPTY_CELL.equals(cell) ? cell : CsvInjectionUtils.neutraliseCell(cell))
+              .toArray(String[]::new),
+          applyQuotesToAll,
+          appendable);
     }
   }
 }

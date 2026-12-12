@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react';
 
 import { SECTION_LABEL_SX } from '../../../../../components/common/detail/detailStyles';
 import { useFormatter } from '../../../../../components/i18n';
+import { neutraliseCsvFormula } from '../../../../../utils/Environment';
 import { attackPathChokepointColor } from './attack-path-colors';
 
 export interface AttackPathEndpointRow {
@@ -72,7 +73,8 @@ const cellValue = (row: AttackPathEndpointRow, key: SortKey): string | number =>
 };
 
 // Escape a CSV field: wrap in quotes and double any embedded quotes so commas/newlines are safe.
-const csvField = (v: string | number): string => `"${String(v).replace(/"/g, '""')}"`;
+// A text a spreadsheet reads as a formula gets a quote in front; a number is written as it is.
+const csvField = (v: string | number): string => `"${(typeof v === 'number' ? String(v) : neutraliseCsvFormula(v)).replace(/"/g, '""')}"`;
 
 // A table alternative to the node-link graph: the most-exposed endpoints (chokepoints) and their
 // per-type finding breakdown, sortable and exportable to CSV. Reuses the already-loaded endpoint data
