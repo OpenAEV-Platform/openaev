@@ -53,8 +53,6 @@ import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
-import org.hibernate.TransientObjectException;
-import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.transaction.annotation.Propagation;
@@ -268,14 +266,7 @@ public class TeamApi extends RestBehavior {
   public void deleteTeam(
       TxCtx ctx, @PathVariable @Schema(description = "ID of the team") String teamId)
       throws ResourceInUseException {
-    Team team = teamService.teamInScope(ctx, teamId);
-    try {
-      teamService.deleteAllDetachingInjects(List.of(team));
-    } catch (InvalidDataAccessApiUsageException | TransientObjectException ex) {
-      throw new ResourceInUseException(
-          "Cannot delete this team because it is still in use. Please remove its dependencies first.",
-          ex);
-    }
+    teamService.deleteTeam(ctx, userService.currentUser(), teamId);
   }
 
   @LogExecutionTime

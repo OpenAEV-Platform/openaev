@@ -7,6 +7,7 @@ import static io.openaev.rest.team.TeamQueryHelper.select;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationCriteriaBuilder;
 import static io.openaev.utils.pagination.SearchUtilsJpa.computeSearchJpa;
 import static io.openaev.utils.pagination.SortUtilsCriteriaBuilder.toSortCriteriaBuilder;
+import static java.lang.Boolean.TRUE;
 
 import io.openaev.api.users.dto.UserMapper;
 import io.openaev.context.TxCtx;
@@ -46,6 +47,7 @@ import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.function.TriFunction;
 import org.hibernate.Hibernate;
 import org.hibernate.TransientObjectException;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -64,6 +66,8 @@ public class TeamService {
   private final ExerciseTeamUserRepository exerciseTeamUserRepository;
   private final ScenarioTeamUserRepository scenarioTeamUserRepository;
   private final BulkDeleteExecutor bulkDeleteExecutor;
+  // Lazy: TeamContextRightService needs PermissionService, which reaches this service.
+  private final ObjectProvider<TeamContextRightService> teamContextRightServiceProvider;
 
   /** Tenant ids a request may read teams from, taken from its resolved scope. */
   public Set<String> readScope(@NotNull final TxCtx ctx) {
@@ -201,9 +205,39 @@ public class TeamService {
     }
   }
 
+  /**
+   * Deletes a team of the request's scope and detaches it from its injects. A contextual team is
+   * deleted only by a caller who holds the update right on each simulation and scenario it belongs
+   * to, the rule {@link TeamContextRightService#requireUpdateRight} applies to a new team.
+   *
+   * @param caller the user who deletes the team
+   * @throws io.openaev.rest.exception.ForbiddenException when the team is contextual and the caller
+   *     lacks that right
+   * @throws ResourceInUseException when a dependency of the team blocks the delete
+   */
+  @Transactional(rollbackFor = Exception.class)
+  public void deleteTeam(
+      @NotNull final TxCtx ctx, @NotNull final User caller, @NotBlank final String teamId)
+      throws ResourceInUseException {
+    Team team = teamInScope(ctx, teamId);
+    if (TRUE.equals(team.getContextual())) {
+      teamContextRightServiceProvider
+          .getObject()
+          .requireUpdateRight(
+              team.getTenant().getId(), caller, team.getExercises(), team.getScenarios());
+    }
+    try {
+      deleteAllDetachingInjects(List.of(team));
+    } catch (InvalidDataAccessApiUsageException | TransientObjectException ex) {
+      throw new ResourceInUseException(
+          "Cannot delete this team because it is still in use. Please remove its dependencies first.",
+          ex);
+    }
+  }
+
   // injects_teams is owning on both the Team and the Inject side, and Inject.teams is EAGER:
   // without this detach, loaded inject collections still reference the team at flush time.
-  public void deleteAllDetachingInjects(@NotNull final Iterable<Team> teams) {
+  private void deleteAllDetachingInjects(@NotNull final Iterable<Team> teams) {
     teams.forEach(team -> team.getInjects().forEach(inject -> inject.getTeams().remove(team)));
     teamRepository.deleteAll(teams);
   }
