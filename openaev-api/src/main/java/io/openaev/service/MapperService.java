@@ -60,7 +60,7 @@ public class MapperService {
 
   private final ObjectMapper objectMapper;
 
-  private static final String CSV_EMPTY_VALUE = "-";
+  private static final String CSV_EMPTY_VALUE = CsvExportUtils.EMPTY_CELL;
   private static final String CSV_LIST_SEPARATOR = ", ";
 
   /**

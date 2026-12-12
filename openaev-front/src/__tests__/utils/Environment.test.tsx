@@ -444,4 +444,32 @@ describe('exportData tests', () => {
       });
     });
   });
+
+  describe('when a text value starts with a formula character', () => {
+    const objtype = 'testobj';
+
+    describe.each(['=1+1', '+1', '-1', '@A1', '\tx', '\rx', '=A1&"x"'])('when the value is %j', (value) => {
+      // Arrange
+      const tagMap = { tag: { tag_name: value } };
+      const obj = {
+        [`${objtype}_name`]: value,
+        [`${objtype}_tags`]: ['tag'],
+        [`${objtype}_score`]: -1,
+      };
+
+      // Act
+      const line = exportData(objtype, [`${objtype}_name`, `${objtype}_tags`, `${objtype}_score`], [obj], tagMap)[0];
+
+      // Assert
+      it('writes the text cells after a quote, with the quotes inside doubled', () => {
+        const expected = `'${value.replaceAll('"', '""')}`;
+        expect(line[`${objtype}_name`]).toBe(expected);
+        expect(line[`${objtype}_tags`]).toBe(expected);
+      });
+
+      it('writes a number as it is', () => {
+        expect(line[`${objtype}_score`]).toBe('-1');
+      });
+    });
+  });
 });
