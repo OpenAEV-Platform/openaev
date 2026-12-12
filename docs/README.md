@@ -1,82 +1,24 @@
-# OpenAEV Documentation Space
+# OpenAEV technical documentation
 
-[![Website](https://img.shields.io/badge/website-openaev.io-blue.svg)](https://openaev.io)
-[![Slack Status](https://img.shields.io/badge/slack-3K%2B%20members-4A154B)](https://community.filigran.io)
+The OpenAEV user documentation lives at [filigran.io/docs](https://filigran.io/docs/).
 
-## Introduction
+This folder only keeps the technical documentation for the people who work on the code. It is plain Markdown, read on
+GitHub or in your IDE. Nothing here is built or published.
 
-This is the main repository of the OpenAEV Documentation space. The online version is available directly on [docs.openaev.io](https://docs.openaev.io).
+| Page | What it covers |
+| --- | --- |
+| [Tenant isolation](docs/development/tenant-isolation.md) | How tenant isolation works in the code, and how to add a tenant table |
+| [Attack path](docs/development/attack-path.md) | The attack path data model, its graph rebuild, its API and its seed |
+| [Injector development](docs/development/injectors.md) | Build a custom Injector |
+| [Collector development](docs/development/collectors.md) | Build a custom Collector |
+| [Translations](docs/development/translations.md) | Add and check the frontend translations |
+| [REST API](docs/reference/apis/rest-api.md) | Authentication, common patterns, rate limiting and the endpoints that need more than Swagger |
+| [Bulk snapshot export](docs/reference/apis/bulk-snapshot.md) | The endpoints that export a Tenant inventory page by page |
 
-## Development (local setup)
-### Prerequisites
-* Python 3
+The pages keep their paths because ADRs, skills and agent instructions link to them.
 
-### Build and serve locally
+## Executor scripts
 
-**Unix-like (Linux, BSD, macOS...)**
-
-Run this shell script from the root of the cloned repository:
-```shell
-$ ./serve.sh
-```
-This will create a virtual environment and install the dependencies, and serve the docs at http://localhost:8000.
-
-**Windows**
-
-Please follow the Manual instructions below.
-
-### Alternative: manual local build and serve
-Clone the repository:
-```shell
-$ git clone git@github.com:OpenAEV-Platform/openaev.git
-```
-
-Install dependencies; consider a virtual environment for doing so
-
-```shell
-$ cd docs/
-$ python -m venv .venv
-$ .\.venv\Scripts\Activate.ps1
-$ pip install -r requirements.txt
-```
-
-Launch the local environment (if you have created a virtual environment,
-remember to activate it as above):
-```shell
-$ mkdocs serve
-Starting server at http://localhost:8000/
-```
-
-Upgrade dependencies
-```shell
-$ cd docs/
-$ source .venv/bin/activate
-$ pip install --upgrade -r requirements.txt
-```
-
-## Deploy the documentation
-
-### Update the source
-
-Committing on the main branch does not impact (for now) the deployed documentation. Commits must follow the repository's Conventional Commits convention (e.g. `docs: update simulation page (#1234)`).
-
-### Deploy and update the current version
-
-With the right version number (e.g. 3.3.X):
-```shell
-$ mike deploy --push [version]
-```
-
-### Deploy a new stable version
-
-With the right version number (e.g. 3.3.X), update the `latest` tag:
-```
-$ mike deploy --push --update-aliases [version] latest
-```
-
-## Useful commands
-
-List known versions:
-```
-$ mike list
-```
+[`docs/integrations/executors/assets/`](docs/integrations/executors/assets/) holds the subprocessor scripts that users
+upload to their EDR for the Microsoft Defender, Palo Alto Cortex and SentinelOne executors. They are not documentation,
+but the user documentation links to them on GitHub: keep their path.

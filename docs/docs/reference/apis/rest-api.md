@@ -21,11 +21,10 @@ Authorization: Bearer <API_KEY>
 
 API key requests are stateless: the server creates no session for them.
 
-!!! warning
-
-    Keep your API key secret. If it leaks, click **RENEW** in **Profile > API access**: the old key stops working at once.
-
-    Do not send cookies along with a bearer request. Requests that carry both are checked for a CSRF (Cross-Site Request Forgery) token, like browser requests.
+> [!WARNING]
+> Keep your API key secret. If it leaks, click **RENEW** in **Profile > API access**: the old key stops working at once.
+>
+> Do not send cookies along with a bearer request. Requests that carry both are checked for a CSRF (Cross-Site Request Forgery) token, like browser requests.
 
 ### Session cookie
 
@@ -91,7 +90,7 @@ The response wraps results in a page object:
 
 ### Filtering
 
-The `filterGroup` field combines filters with `and` or `or`. For the format and the list of operators, see [Filters](filters.md).
+The `filterGroup` field combines filters with `and` or `or`. For the format and the list of operators, see [Filters](https://filigran.io/docs/develop/apis/filters/).
 
 ### Dashboard widget analytics
 
@@ -124,7 +123,7 @@ The API exposes two sets of endpoints:
 - **Platform endpoints** stay under `/api/...` and handle platform-wide operations (e.g., Tenant management, platform settings).
 - **Tenant-scoped endpoints** use the prefix `/api/tenants/{tenantId}/...`, where `{tenantId}` is the UUID of the target Tenant.
 
-Most resource endpoints (Scenarios, Simulations, Assets, Teams) support both patterns. Accessing a Tenant you are not authorized for returns `403`. See [Multi-tenancy](../../administration/multi-tenancy.md).
+Most resource endpoints (Scenarios, Simulations, Assets, Teams) support both patterns. Accessing a Tenant you are not authorized for returns `403`. See [Multi-tenancy](https://filigran.io/docs/openaev/administer/multi-tenancy/).
 
 Ids named in a request body resolve in the Tenant of the object written. On an inject update, a new document id that is unknown or belongs to another Tenant answers `404` and the update is not applied; the documents already linked to the inject stay linked. On a Team, an organization of another Tenant is treated like an unknown id: the Team links none.
 
@@ -141,7 +140,7 @@ The unauthenticated limit also covers `/login`, `/oauth2`, `/saml2`, `/actuator`
 
 A throttled request answers `429` with the `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` headers, and `Retry-After`: the seconds to wait before retrying, the same value as `RateLimit-Reset`.
 
-Tune the limits in the [server configuration](../deployment/configuration.md#rate-limiting).
+Tune the limits in the [server configuration](https://filigran.io/docs/reference/openaev/configuration/#openaev-ratelimit).
 
 ## Examples
 
@@ -404,5 +403,5 @@ GET /api/tenants/{tenantId}/xtmhub/jwks
 
 ## What's next?
 
-- [Filters](filters.md) -- Filter format and operators
-- [Profile](../../administration/profile.md) -- Where to manage your account
+- [Filters](https://filigran.io/docs/develop/apis/filters/) -- Filter format and operators
+- [Profile](https://filigran.io/docs/openaev/use/profile/) -- Where to manage your account

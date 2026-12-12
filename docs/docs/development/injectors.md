@@ -2,7 +2,7 @@
 
 This page explains what OpenAEV expects from an Injector: a process that adds new types of Injects to the platform.
 
-To set up a new Injector project (template, `pyoaev` dependency, local development), follow the [Injectors repository README](https://github.com/OpenAEV-Platform/injectors#development). For a working example, read the [HTTP Injector](https://github.com/OpenAEV-Platform/injectors/tree/main/http-query). For a functional overview, see [Injectors](../integrations/injectors/injectors.md).
+To set up a new Injector project (template, `pyoaev` dependency, local development), follow the [Injectors repository README](https://github.com/OpenAEV-Platform/injectors#development). For a working example, read the [HTTP Injector](https://github.com/OpenAEV-Platform/injectors/tree/main/http-query). For a functional overview, see [Injectors](https://filigran.io/docs/openaev/use/injectors/).
 
 ## How an Injector works with OpenAEV
 
@@ -16,11 +16,13 @@ An Injector talks to OpenAEV through the REST API and a RabbitMQ queue, so you c
 
 A contract lists the fields of an Inject. OpenAEV uses it to build the Inject form in the UI, and the Injector uses it to read the values the user entered. An Injector can declare several contracts.
 
-{% if feature_visible("CREDENTIAL_ASSET") %}
 ## Credentials
 
+> [!NOTE]
+> This is a preview feature, behind the `CREDENTIAL_ASSET` flag of `PreviewFeature.java`.
+
 An Injector that must authenticate against its target (a cloud account, a remote host) reads the secret from a
-[Credential](../usage/build/credentials.md) instead of a plain contract field. The secret never travels in the Inject
+Credential instead of a plain contract field. The secret never travels in the Inject
 itself: the Injector fetches it from OpenAEV while the Inject runs.
 
 ### Declare a Credential field
@@ -107,17 +109,12 @@ request fails with:
 | 400    | `CREDENTIAL_INACTIVE`      | The Credential is inactive for any other reason (timeout, network error, invalid format)         |
 | 404    | `CREDENTIAL_NOT_FOUND`     | The Credential is not attached to this Inject                                                    |
 
-!!! warning
-
-    Keep the secret in memory only for the time of the execution. Never write it to the execution callback, logs or
-    files.
-{% endif %}
+> [!WARNING]
+> Keep the secret in memory only for the time of the execution. Never write it to the execution callback, logs or
+> files.
 
 ## What's next?
 
-- [Deploy Injectors](../integrations/injectors/deploy-injectors.md) -- Deploy and configure an Injector
-{%- if feature_visible("CREDENTIAL_ASSET") %}
-- [Credentials](../usage/build/credentials.md) -- Create the Credentials your Injector authenticates with
-{%- endif %}
+- [Deploy Injectors](https://filigran.io/docs/openaev/use/injectors/) -- Deploy and configure an Injector
 - [Collector development](collectors.md) -- Build a custom Collector
 - [REST API](../reference/apis/rest-api.md) -- Authentication and API reference
