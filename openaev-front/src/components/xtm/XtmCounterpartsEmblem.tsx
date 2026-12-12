@@ -24,8 +24,6 @@ import { PivotFactList } from './XtmPivotPreview';
 // - not connected: a "Connect X" entry for a user who can configure the platform, nothing else;
 // - not supported (the product has no lookup for this object): the product is left out;
 // - nothing at all to show (no product connected and the user cannot connect one): no emblem.
-// Everything sits behind the dedicated preview feature XTM_COUNTERPARTS (off by default): while it
-// is off useCounterpart asks nothing and answers not connected, and the backend answers 404.
 
 const SECONDARY_INK = 'var(--text-default-secondary)';
 // The outline of the emblem button: the XTM One purple in every state, found or not, hover and focus

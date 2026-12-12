@@ -11734,7 +11734,6 @@ export interface PlatformSettings {
     | "BULK_SNAPSHOT_EXPORT"
     | "LOGGING_EXPECTATION"
     | "CATALOG"
-    | "XTM_COUNTERPARTS"
   )[];
   /** True if the Tanium Executor is enabled */
   executor_tanium_enable?: boolean;
@@ -12149,7 +12148,6 @@ export interface PublicPlatformSettings {
     | "BULK_SNAPSHOT_EXPORT"
     | "LOGGING_EXPECTATION"
     | "CATALOG"
-    | "XTM_COUNTERPARTS"
   )[];
   /** Map of the messages to display on the screen by their level (the level available are DEBUG, INFO, WARN, ERROR, FATAL) */
   platform_banner_by_level?: Record<string, string[]>;

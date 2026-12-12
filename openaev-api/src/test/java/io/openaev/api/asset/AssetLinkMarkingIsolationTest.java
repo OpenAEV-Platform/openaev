@@ -57,10 +57,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Transactional
 @TestPropertySource(
-    properties = {
-      "openaev.marking.active-tables=assets",
-      "openaev.enabled-dev-features=MARKING,XTM_COUNTERPARTS"
-    })
+    properties = {"openaev.marking.active-tables=assets", "openaev.enabled-dev-features=MARKING"})
 @WithMockUser(withCapabilities = {Capability.ACCESS_ASSETS, Capability.MANAGE_ASSETS})
 @DisplayName("asset links and counterpart lookups under markings")
 class AssetLinkMarkingIsolationTest extends IntegrationTest {
