@@ -394,7 +394,7 @@ public class PlayerService {
   public User updatePlayer(TxCtx ctx, User caller, String userId, PlayerInput input) {
     User user = findPlayerOfWriteTenant(ctx, userId);
     ReservedKeyValidator.validateUserEmailPattern(user.getEmail());
-    tenantUserService.assertCallerMayWrite(caller, user);
+    permissionService.assertMayWriteUser(caller, user);
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     BaseEvent.attributeRequestEventsTo(tenantId, User.class);
     user.setFirstname(input.getFirstname());

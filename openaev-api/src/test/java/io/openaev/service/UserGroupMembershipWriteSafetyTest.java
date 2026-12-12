@@ -517,13 +517,18 @@ class UserGroupMembershipWriteSafetyTest extends IntegrationTest {
           user.getId(),
           platformGroup.getId());
 
-      // Act: delete the platform group
-      tenantTx.executeAsPlatformWrite(
-          TxCtx.forTenant(tenantA),
-          () -> {
-            platformGroupService.delete(platformGroup.getId());
-            return null;
-          });
+      // Act: delete the platform group, as the platform administrator
+      adminSession.open();
+      try {
+        tenantTx.executeAsPlatformWrite(
+            TxCtx.forTenant(tenantA),
+            () -> {
+              platformGroupService.delete(platformGroup.getId());
+              return null;
+            });
+      } finally {
+        SecurityContextHolder.clearContext();
+      }
 
       // Assert: the platform group's row is gone, tenant B's row survives
       assertThat(groupIdsOf(user.getId())).containsExactly(groupB.getId());

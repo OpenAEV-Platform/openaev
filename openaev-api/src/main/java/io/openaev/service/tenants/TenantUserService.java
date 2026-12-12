@@ -201,7 +201,7 @@ public class TenantUserService implements DependenciesManager {
             .findOne(spec)
             .orElseThrow(() -> new ElementNotFoundException("User not found with id: " + userId));
     ReservedKeyValidator.validateUserEmailPattern(existing.getEmail());
-    assertCallerMayWrite(caller, existing);
+    permissionServiceProvider.getObject().assertMayWriteUser(caller, existing);
     PrivilegeEscalationValidator.assertAdminFlagUnchanged(input.admin(), existing.isAdmin());
     userService.applyProfile(existing, input);
     applyOrganization(existing, input.organizationId(), tenantId);
@@ -222,18 +222,6 @@ public class TenantUserService implements DependenciesManager {
       }
     }
     userRepository.assignOrganization(user, tenantId, organization);
-  }
-
-  /**
-   * Writing a platform administrator takes a platform administrator.
-   *
-   * @throws ForbiddenException when the target is a platform administrator and the caller is not
-   */
-  public void assertCallerMayWrite(User caller, User target) {
-    PermissionService permissionService = permissionServiceProvider.getObject();
-    PrivilegeEscalationValidator.assertCanWriteUser(
-        permissionService.isPlatformAdministrator(target),
-        () -> permissionService.isPlatformAdministrator(caller));
   }
 
   // -- OUTPUT --
@@ -299,7 +287,8 @@ public class TenantUserService implements DependenciesManager {
    * scope}, which the caller owns for the length of one request; the groups of the user are read at
    * each call.
    *
-   * <p>The rule of {@link #assertCallerMayWrite} on a member of the tenant comes first.
+   * <p>The rule of {@link PermissionService#assertMayWriteUser} on a member of the tenant comes
+   * first.
    *
    * @param caller the user who asks for the detach
    * @throws ForbiddenException when the user is a platform administrator and the caller is not
@@ -311,15 +300,15 @@ public class TenantUserService implements DependenciesManager {
     // A user who is not a member of the write tenant has nothing to detach: the answer is the same
     // for every target.
     if (tenantRepository.existsByUserIdAndTenantId(userId, tenantId)) {
-      assertCallerMayWrite(caller, userService.user(userId));
+      permissionServiceProvider.getObject().assertMayWriteUser(caller, userService.user(userId));
     }
     assertHoldsCapabilitiesOfGroups(ctx, caller, userId, scope);
   }
 
   /**
    * The capability rule of {@link #assertCanDetach} alone, for a caller whose query has left out
-   * the platform administrators: the rule of {@link #assertCallerMayWrite} holds for every user it
-   * asks about.
+   * the platform administrators: the rule of {@link PermissionService#assertMayWriteUser} holds for
+   * every user it asks about.
    *
    * @param caller the user who asks for the detach
    * @throws io.openaev.rest.exception.PrivilegeGrantException when a group asks for a capability

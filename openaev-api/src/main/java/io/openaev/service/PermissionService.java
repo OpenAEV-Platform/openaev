@@ -11,8 +11,10 @@ import io.openaev.database.model.autonomous.AutonomousRun;
 import io.openaev.database.repository.EvaluationRepository;
 import io.openaev.database.repository.ObjectiveRepository;
 import io.openaev.rest.exception.ElementNotFoundException;
+import io.openaev.rest.exception.ForbiddenException;
 import io.openaev.rest.inject.service.InjectService;
 import io.openaev.service.account.CallerRightsInTenant;
+import io.openaev.service.account.PrivilegeEscalationValidator;
 import io.openaev.service.autonomous.AutonomousRunService;
 import io.openaev.service.chaining.ConditionService;
 import io.openaev.service.chaining.StepService;
@@ -616,6 +618,19 @@ public class PermissionService {
    */
   public boolean isPlatformAdministrator(@NotNull final User user) {
     return platformRightsOf(user).isAdminOrBypass();
+  }
+
+  /**
+   * Writing a platform administrator, its profile, its tenant memberships or its account, takes a
+   * platform administrator. The caller is read only when the target is one.
+   *
+   * @param caller the user who asks for the write
+   * @param target the user the write changes
+   * @throws ForbiddenException when the target is a platform administrator and the caller is not
+   */
+  public void assertMayWriteUser(@NotNull final User caller, @NotNull final User target) {
+    PrivilegeEscalationValidator.assertCanWriteUser(
+        isPlatformAdministrator(target), () -> isPlatformAdministrator(caller));
   }
 
   private Target resolveTarget(

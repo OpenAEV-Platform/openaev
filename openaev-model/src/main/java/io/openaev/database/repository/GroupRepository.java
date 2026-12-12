@@ -68,4 +68,15 @@ public interface GroupRepository
 
   @Query(value = "SELECT role_id FROM groups_roles WHERE group_id = :groupId", nativeQuery = true)
   Set<String> findRoleIdsByGroupId(@Param("groupId") String groupId);
+
+  // Native: JPA locks a row only by loading the entity, and a load hands back the copy the session
+  // holds when it holds one. No entity is read or changed here, so the listener chain has nothing
+  // to miss. FOR NO KEY UPDATE, as UserRepository.lockRow: the writers that take it queue on the
+  // group, the inserts of rows that reference the group do not wait.
+  @Query(
+      value =
+          "SELECT g.group_id FROM groups g"
+              + " WHERE g.group_id = :groupId AND g.tenant_id IS NULL FOR NO KEY UPDATE",
+      nativeQuery = true)
+  List<String> lockPlatformRow(@Param("groupId") String groupId);
 }

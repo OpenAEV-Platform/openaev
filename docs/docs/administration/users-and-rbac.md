@@ -31,7 +31,7 @@ To delete a user:
 
 ![User manage](assets/user-delete.png)
 
-You cannot delete the platform administrator account or your own account.
+You cannot delete the platform administrator account or your own account. Only a platform administrator can update or delete the account of a platform administrator: a user who holds the admin flag, or the `Bypass (user has all rights)` capability through a platform group.
 
 ## User permissions
 
@@ -114,21 +114,15 @@ When creating or updating a role, capabilities you do not hold are shown in grey
 
 ![Locked capabilities in a role](assets/capability-lock-role.png)
 
-In a tenant, a locked capability can be neither added to a role nor removed from it. A locked capability the role already carries does not stop you from changing the rest of the role, such as its name or the capabilities you hold. You cannot delete a role that carries a capability you do not hold.
-
-On the platform screens, a locked capability that the role **already carries** stays removable: you can narrow an existing role even where you are not allowed to create it. What you cannot do is add such a capability back.
-
-!!! warning "Platform roles: narrowing is possible, widening is not"
-
-    On the platform screens, removing a capability you do not hold is allowed, and it is a one-way door: once removed and saved, you will not be able to put it back.
+A locked capability can be neither added to a role nor removed from it, on the platform screens as in a tenant. A locked capability the role already carries does not stop you from changing the rest of the role, such as its name or the capabilities you hold. You cannot delete a role that carries a capability you do not hold.
 
 ### In a group's roles
 
-The same rule applies when attaching roles to a group. A role carrying at least one capability you do not hold is locked in the picker, and the **Update** button stays disabled while such a role is selected on the platform screens.
+The same rule applies when attaching roles to a group. A role carrying at least one capability you do not hold is locked in the picker.
 
 ![Locked roles in a group](assets/capability-lock-group-roles.png)
 
-In a tenant, a locked role can be neither attached to a group nor detached from it, and you can change the other roles of the group as usual. You cannot delete a group whose roles carry a capability you do not hold. On the platform screens, a restricted role already attached to the group can be detached, but not re-attached.
+A locked role can be neither attached to a group nor detached from it, and you can change the other roles of the group as usual. You cannot delete a group whose roles carry a capability you do not hold.
 
 ### In a group's members
 

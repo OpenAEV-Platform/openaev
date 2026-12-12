@@ -1,12 +1,16 @@
 package io.openaev.database.repository;
 
+import io.openaev.database.model.Capability;
 import io.openaev.database.model.Role;
 import jakarta.validation.constraints.NotNull;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 @Repository
@@ -29,4 +33,20 @@ public interface RoleRepository
   List<Role> findAllByTenantIdIn(Collection<String> tenantIds);
 
   List<Role> findByTenantIdAndName(String tenantId, String name);
+
+  /**
+   * The capabilities the platform role holds in the database, whatever copy of it the session
+   * holds.
+   */
+  @Query("SELECT c FROM Role r JOIN r.capabilities c WHERE r.id = :roleId AND r.tenant IS NULL")
+  Set<Capability> findPlatformCapabilitiesById(@Param("roleId") String roleId);
+
+  // Native: the lock of GroupRepository.lockPlatformRow, on a platform role: no entity is read or
+  // changed, so the listener chain has nothing to miss.
+  @Query(
+      value =
+          "SELECT r.role_id FROM roles r"
+              + " WHERE r.role_id = :roleId AND r.tenant_id IS NULL FOR NO KEY UPDATE",
+      nativeQuery = true)
+  List<String> lockPlatformRow(@Param("roleId") String roleId);
 }

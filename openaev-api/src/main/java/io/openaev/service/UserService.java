@@ -25,6 +25,7 @@ import io.openaev.database.repository.*;
 import io.openaev.database.specification.GroupSpecification;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ElementNotFoundException;
+import io.openaev.rest.exception.ForbiddenException;
 import io.openaev.rest.exception.InputValidationException;
 import io.openaev.rest.user.form.user.ChangePasswordInput;
 import io.openaev.service.account.PrivilegeEscalationValidator;
@@ -125,6 +126,8 @@ public class UserService {
   private final TenantScopeResolver tenantScopeResolver;
   private final ApplicationEventPublisher eventPublisher;
   private final ObjectProvider<AuditLogger> auditLoggerProvider;
+  // Resolved on use, to break the cycle PermissionService -> InjectService -> UserService.
+  private final ObjectProvider<PermissionService> permissionServiceProvider;
   private final OpenAEVConfig openAEVConfig;
 
   /** Cache for admin users to improve lookup performance. */
@@ -334,9 +337,16 @@ public class UserService {
 
   // -- UPDATE --
 
+  /**
+   * Updates a user without declaring the tenants of its event: the event takes the tenant the
+   * transaction pins, if any.
+   *
+   * @param caller the user who asks for the update
+   * @throws ForbiddenException when the user is a platform administrator and the caller is not
+   */
   @Transactional(rollbackFor = Exception.class)
-  public User updateUser(String userId, UserInput input) {
-    return applyUpdate(userId, input);
+  public User updateUser(User caller, String userId, UserInput input) {
+    return applyUpdate(caller, userId, input);
   }
 
   /**
@@ -344,14 +354,17 @@ public class UserService {
    * read in that scope, so the event of the update is attributed to a tenant of it, the default one
    * when it is of the scope: a consumer of a tenant outside the scope is not sent fields derived
    * from roles that were not read for it.
+   *
+   * @param caller the user who asks for the update
+   * @throws ForbiddenException when the user is a platform administrator and the caller is not
    */
   @Transactional(rollbackFor = Exception.class)
-  public User updateUser(TxCtx ctx, String userId, UserInput input) {
+  public User updateUser(TxCtx ctx, User caller, String userId, UserInput input) {
     BaseEvent.attributeRequestEventsToOneOf(TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx), User.class);
-    return applyUpdate(userId, input);
+    return applyUpdate(caller, userId, input);
   }
 
-  private User applyUpdate(String userId, UserInput input) {
+  private User applyUpdate(User caller, String userId, UserInput input) {
     // Check if new email is reserved
     ReservedKeyValidator.validateUserEmailPattern(input.email());
     // Group reads and writes cover the user's current and attached tenants, whatever the
@@ -371,6 +384,7 @@ public class UserService {
     }
     // Check if previous email is reserved
     ReservedKeyValidator.validateUserEmailPattern(existing.getEmail());
+    permissionServiceProvider.getObject().assertMayWriteUser(caller, existing);
     // Capture old tenant IDs before update for cache eviction
     List<String> oldTenantIds =
         existing.getTenants() != null
@@ -549,8 +563,29 @@ public class UserService {
 
   // -- DELETE --
 
+  /**
+   * Deletes the account of a user on a request.
+   *
+   * @param caller the user who asks for the deletion
+   * @throws ForbiddenException when the user is a platform administrator and the caller is not
+   */
+  @Transactional(rollbackFor = Exception.class)
+  public void delete(User caller, String userId) {
+    permissionServiceProvider.getObject().assertMayWriteUser(caller, user(userId));
+    deleteAccount(userId);
+  }
+
+  /**
+   * Deletes the account of a user with no check of a caller: for a system job that acts for no
+   * user, and for the players deletion, which refuses every platform administrator before it gets
+   * here. Any other request deletes through {@link #delete(User, String)}.
+   */
   @Transactional(rollbackFor = Exception.class)
   public void delete(String userId) {
+    deleteAccount(userId);
+  }
+
+  private void deleteAccount(String userId) {
     User existing = user(userId);
     ReservedKeyValidator.validateUserEmailPattern(existing.getEmail());
     List<String> tenantIds = userRepository.findTenantIdsByUserId(userId);

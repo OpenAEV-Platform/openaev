@@ -2,6 +2,7 @@ package io.openaev.service;
 
 import static io.openaev.database.model.Role.capabilitiesOf;
 import static io.openaev.database.specification.GroupSpecification.tenantScope;
+import static io.openaev.service.account.PrivilegeEscalationValidator.addedOrRemoved;
 import static io.openaev.service.account.PrivilegeEscalationValidator.assertCanAssignCapabilities;
 import static io.openaev.service.account.PrivilegeEscalationValidator.assertCanAssignGrant;
 import static io.openaev.service.account.PrivilegeEscalationValidator.capabilitiesOfAllRoles;
@@ -246,14 +247,10 @@ public class TenantGroupService {
       throw new EntityNotFoundException("One or more Role not found in: " + uniqueRoleIds);
     }
     roles.forEach(role -> ReservedKeyValidator.validateRoleId(role.getId(), tenantId));
-    Set<String> currentIds = group.getRoles().stream().map(Role::getId).collect(Collectors.toSet());
     // Refuses when a current role cannot be read, so the set of roles that leave is complete.
     capabilitiesOfRolesOf(group);
-    Set<String> newIds = roles.stream().map(Role::getId).collect(Collectors.toSet());
-    List<Role> changed = new ArrayList<>();
-    group.getRoles().stream().filter(r -> !newIds.contains(r.getId())).forEach(changed::add);
-    roles.stream().filter(r -> !currentIds.contains(r.getId())).forEach(changed::add);
-    assertCanAssignInTenant(tenantId, tenantCapabilitiesOf(changed));
+    assertCanAssignInTenant(
+        tenantId, tenantCapabilitiesOf(addedOrRemoved(group.getRoles(), roles)));
     group.setRoles(new ArrayList<>(roles));
     return groupRepository.save(group);
   }
