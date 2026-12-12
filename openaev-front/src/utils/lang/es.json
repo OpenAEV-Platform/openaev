@@ -2870,7 +2870,7 @@
   "Max number of attempts": "Número máximo de intentos",
   "Maximum duration of a live run. OpenAEV steers the orchestrator to converge a few minutes before this deadline, then hard-stops the run.": "Duración máxima de una ejecución en vivo. OpenAEV dirige al orquestador para que converja unos minutos antes de este plazo, y luego detiene la ejecución de golpe.",
   "Maximum files allowed:": "Máximo de ficheros permitidos:",
-  "Maximum number of jobs an agent receives at each poll (1 to 100). Lower it to spare busy endpoints, raise it to run large simulations faster.": "Número máximo de trabajos que recibe un agente en cada consulta (1 a 100). Redúzcalo para aliviar los equipos ocupados, auméntelo para ejecutar más rápido las simulaciones grandes.",
+  "Maximum number of jobs an agent receives at each poll (1 to 100). Lower it to spare busy endpoints, raise it to run large simulations faster.": "Número máximo de trabajos que recibe un agente en cada consulta (1 a 100). Redúzcalo para aliviar los endpoints ocupados, auméntelo para ejecutar más rápido las simulaciones grandes.",
   "Maximum of 5 files allowed": "Se permite un máximo de 5 archivos",
   "Maximum total runtime for the entire chained scenario. Execution stops automatically once the timeout is reached.": "Tiempo de ejecución total máximo para todo el escenario encadenado. La ejecución se detiene automáticamente una vez alcanzado el tiempo de espera.",
   "Maximum total runtime for this autonomous session. OpenAEV automatically stops the run and tears down its simulation once the timeout is reached.": "Tiempo total máximo de ejecución de esta sesión autónoma. OpenAEV detiene automáticamente la ejecución y desmonta su simulación una vez alcanzado el tiempo de espera.",

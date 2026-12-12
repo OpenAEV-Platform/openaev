@@ -96,7 +96,9 @@ Docs: <https://silver-doodle-mnyv84e.pages.github.io> (machine-readable: `/llms-
 - **Never write the eight other language files yourself**: translation runs through DeepL, which an agent cannot reach.
   Once the English keys are in, tell the user to run `SUBSCRIPTION_KEY=<DeepL key> yarn auto-translation:all`, which
   translates the missing keys and sorts the files, then `yarn i18n-checker`. Steps and rules: `docs/docs/development/translations.md`
-- Reuse the product's existing terms in every language (the same word as OpenCTI): "marquage", not "balisage"
+- Reuse the product's existing terms in every language (the same word as OpenCTI): "marquage", not "balisage".
+  `yarn i18n-checker` enforces the terms of `termTranslations` in `openaev-front/scripts/i18n-glossary.json`; add a term
+  there with the stem the catalog already uses in each language, never a new word
 
 ## Data Loading & State
 

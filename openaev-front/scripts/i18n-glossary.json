@@ -75,5 +75,36 @@
     "XTM",
     "XTM Hub",
     "XTM One"
-  ]
+  ],
+  "termTranslations": {
+    "endpoint": {
+      "translations": {
+        "de": "endpunkt",
+        "es": "endpoint",
+        "fr": "endpoint",
+        "it": "endpoint",
+        "ja": "エンドポイント",
+        "ko": "엔드포인트",
+        "ru": "конечн",
+        "zh": "端点"
+      },
+      "exceptions": {
+        "ai_target_endpoint": "URL of the AI service API that an AI target calls, not an asset",
+        "aws_endpoint_url": "URL of the AWS API, not an asset"
+      }
+    },
+    "marking": {
+      "translations": {
+        "de": "markierung",
+        "es": "marcad",
+        "fr": "marquage",
+        "it": "marcatur",
+        "ja": "マーキング",
+        "ko": "마킹",
+        "ru": "маркиров",
+        "zh": "标记"
+      },
+      "exceptions": {}
+    }
+  }
 }

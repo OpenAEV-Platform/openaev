@@ -76,6 +76,7 @@ The `Frontend Quality & Unit Tests` job runs `yarn i18n-checker`. The job fails 
 | Untranslated value | A value is identical to the English one, unless it only holds protected terms or is listed in `i18n-loanwords.json`. |
 | Placeholders | A translation does not keep the same `{x}`, `{{x}}`, `${x}` and tags, attributes included (`<a href='${url}'>`, `</a>`), as the English value, or contains a literal `undefined`. |
 | Protected terms | A term of `i18n-glossary.json` present in the English value is missing from the translation. |
+| Product terms | The English value holds a term of `termTranslations` (`endpoint`, `marking`, singular or plural) and the translation does not use the word the catalog uses in that language (`marquage`, not `balisage`; `端点`, not `终端`). |
 
 ## Configuration files
 
@@ -84,6 +85,7 @@ The files live in `openaev-front/scripts/`.
 | File | Content |
 |---|---|
 | `i18n-glossary.json` | `globalTerms`: brand names, acronyms and standards that are never translated (`OpenAEV`, `MITRE`, `Kubernetes`, `PowerShell`…). |
+| `i18n-glossary.json` | `termTranslations`: for each product term, the stem its translation must contain in each language, matched case-insensitively (`"marking": { "translations": { "fr": "marquage", "ru": "маркиров" } }`), and the `exceptions`: keys where the English word means something else (an API endpoint URL), each with its reason. |
 | `i18n-loanwords.json` | Values that are legitimately identical to English: `all` for every language, then one list per language (`"de": ["Dashboard"]`). |
 
 ## Translation rules
@@ -92,6 +94,7 @@ The files live in `openaev-front/scripts/`.
 |---|---|
 | The case of the first letter follows the English source, in every language, German included. | `breached` → `compromis`, not `Compromis` |
 | Protected terms stay as they are. | `Kubernetes 클러스터`, not `쿠버네티스 클러스터` |
+| Product terms use the word the rest of the catalog uses (`termTranslations`). DeepL picks another word out of context. | `définitions de marquage`, not `définitions de balisage` |
 | Field names, enum values and code identifiers are not translated. | `Au moins un élément parmi exercise ou scenario…` |
 | No quotes are added when the source has none. | `action_execution_arch ist erforderlich`, not `„action_execution_arch“ ist erforderlich` |
 | Placeholders and tags are kept unchanged. | `{count} injects`, `<a href='${url}'>${url}</a>` |
