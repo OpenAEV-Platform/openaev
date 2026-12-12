@@ -1,29 +1,17 @@
 package io.openaev.utils.mapper;
 
+import io.openaev.api.injector.dto.InjectorSimple;
 import io.openaev.database.model.*;
+import io.openaev.database.raw.RawFindingSource;
 import io.openaev.rest.asset.endpoint.form.EndpointSimple;
 import io.openaev.rest.asset_group.form.AssetGroupSimple;
 import io.openaev.rest.atomic_testing.form.TargetSimple;
-import io.openaev.rest.finding.form.FindingOutput;
-import io.openaev.rest.finding.form.FindingOutputDeprecatedAttribute;
-import io.openaev.rest.finding.form.FindingOutputDeprecatedFields;
-import io.openaev.rest.finding.form.FindingSimple;
-import io.openaev.rest.finding.form.FindingSimpleDeprecatedAttribute;
-import io.openaev.rest.finding.form.FindingSimpleDeprecatedFields;
-import io.openaev.rest.finding.form.FindingSummaryOutput;
+import io.openaev.rest.finding.form.*;
 import io.openaev.rest.scenario.form.ScenarioSimple;
 import io.openaev.service.AssetGroupService;
 import io.openaev.utils.TargetType;
 import java.time.Instant;
-import java.util.Collection;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.EnumSet;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -74,6 +62,24 @@ public class FindingMapper {
             .distinct()
             .toList();
     return assetGroupService.assetGroupsByAssetId(assetIds);
+  }
+
+  /** The sources of each finding, read in one query instead of through their occurrences. */
+  private Map<String, List<InjectorSimple>> sourcesByFindingId(
+      Map<String, List<RawFindingSource>> sourcesMap) {
+    return sourcesMap.entrySet().stream()
+        .collect(
+            Collectors.toMap(
+                Map.Entry::getKey,
+                entry -> entry.getValue().stream().map(FindingMapper::toInjectorSimple).toList()));
+  }
+
+  private static InjectorSimple toInjectorSimple(RawFindingSource source) {
+    return InjectorSimple.builder()
+        .id(source.getInjectorId())
+        .name(source.getInjectorName())
+        .type(source.getInjectorType())
+        .build();
   }
 
   private Set<AssetGroupSimple> assetGroupsOf(
@@ -192,34 +198,42 @@ public class FindingMapper {
   }
 
   /** A search row with every deprecated attribute filled. */
-  public FindingSimple toFindingSimple(Finding finding) {
+  public FindingSimple toFindingSimple(
+      Finding finding, Map<String, List<RawFindingSource>> sourcesMap) {
     return toFindingSimple(
         finding,
         EnumSet.allOf(FindingSimpleDeprecatedAttribute.class),
-        assetGroupsByAssetId(List.of(finding)));
+        assetGroupsByAssetId(List.of(finding)),
+        sourcesByFindingId(sourcesMap));
   }
 
   /**
-   * A page of search rows, with the asset groups of all its findings resolved in one go.
+   * A page of search rows, with the sources and the asset groups of all its findings resolved in
+   * one go.
    *
    * @param included the deprecated attributes to fill, null for all of them. What is not named is
    *     not computed: no asset group lookup, no load of the assets, occurrences, teams or players.
    */
   public Page<FindingSimple> toFindingSimplePage(
-      Page<Finding> findings, Set<FindingSimpleDeprecatedAttribute> included) {
+      Page<Finding> findings,
+      Set<FindingSimpleDeprecatedAttribute> included,
+      Map<String, List<RawFindingSource>> sourcesMap) {
     Set<FindingSimpleDeprecatedAttribute> attributes =
         included == null ? EnumSet.allOf(FindingSimpleDeprecatedAttribute.class) : included;
     Map<String, List<AssetGroup>> assetGroupsByAssetId =
         attributes.contains(FindingSimpleDeprecatedAttribute.ASSET_GROUPS)
             ? assetGroupsByAssetId(findings.getContent())
             : Map.of();
-    return findings.map(finding -> toFindingSimple(finding, attributes, assetGroupsByAssetId));
+    Map<String, List<InjectorSimple>> sourcesByFindingId = sourcesByFindingId(sourcesMap);
+    return findings.map(
+        finding -> toFindingSimple(finding, attributes, assetGroupsByAssetId, sourcesByFindingId));
   }
 
   private FindingSimple toFindingSimple(
       Finding finding,
       Set<FindingSimpleDeprecatedAttribute> attributes,
-      Map<String, List<AssetGroup>> assetGroupsByAssetId) {
+      Map<String, List<AssetGroup>> assetGroupsByAssetId,
+      Map<String, List<InjectorSimple>> sourcesByFindingId) {
     return FindingSimple.builder()
         .id(finding.getId())
         .type(finding.getType())
@@ -228,6 +242,7 @@ public class FindingMapper {
             Optional.ofNullable(finding.getAsset())
                 .map(endpointMapper::toEndpointSimple)
                 .orElse(null))
+        .sources(sourcesByFindingId.getOrDefault(finding.getId(), List.of()))
         .firstSeen(firstSeenOf(finding))
         .lastSeen(lastSeenOf(finding))
         .observation(finding.getObservation())

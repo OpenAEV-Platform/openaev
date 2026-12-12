@@ -83,6 +83,9 @@ public class ScenarioApi extends RestBehavior {
 
   public static final String SCENARIO_URI = "/api/scenarios";
   public static final String TENANT_SCENARIO_URI = TENANT_PREFIX + "/scenarios";
+  public static final String SCENARIO_EXPORT_URI = SCENARIO_URI + "/{scenarioId}/export";
+  public static final String TENANT_SCENARIO_EXPORT_URI =
+      TENANT_SCENARIO_URI + "/{scenarioId}/export";
 
   private final CustomDashboardService customDashboardService;
   private final TagRepository tagRepository;
@@ -431,11 +434,11 @@ public class ScenarioApi extends RestBehavior {
 
   // -- EXPORT --
 
-  @GetMapping({SCENARIO_URI + "/{scenarioId}/export", TENANT_SCENARIO_URI + "/{scenarioId}/export"})
+  @GetMapping({SCENARIO_EXPORT_URI, TENANT_SCENARIO_EXPORT_URI})
   @Transactional
   @AccessControl(
       resourceId = "#scenarioId",
-      actionPerformed = Action.SEARCH,
+      actionPerformed = Action.READ,
       resourceType = ResourceType.SCENARIO)
   public void exportScenario(
       TxCtx ctx,

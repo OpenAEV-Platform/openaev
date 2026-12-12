@@ -22,6 +22,8 @@ const statusLabelMap: Record<string, string> = {
   AGENT_INACTIVE: 'Agent inactive',
   ASSET_AGENTLESS: 'Asset agentless',
   ASSET_CLEARANCE_RESTRICTED: 'Asset not targeted',
+  ERROR: 'Error',
+  QUEUING: 'Queued',
 };
 
 // Sentence-case catalogue keys: an unmapped status falls back to the raw enum, which t()
@@ -40,18 +42,6 @@ const injectStatusLabelMap: Record<string, string> = {
 export const getInjectStatusLabel = (status: string | undefined | null): string => {
   if (!status) return '';
   return injectStatusLabelMap[status.toUpperCase()] ?? status;
-};
-
-const traceStatusLabelMap: Record<string, string> = {
-  EXECUTED: 'EXECUTED',
-  EXECUTED_WITH_CLEANUP_FAILURE: 'EXECUTED_WITH_CLEANUP_FAILURE',
-  WARNING: 'EXECUTED_WITH_WARNING',
-  QUEUING: 'PENDING IN QUEUE',
-};
-
-export const getTraceStatusLabel = (status: string | undefined | null): string => {
-  if (!status) return '';
-  return traceStatusLabelMap[status.toUpperCase()] ?? status;
 };
 
 // ---
@@ -101,7 +91,7 @@ const injectStatusTooltipMap: Record<string, string> = {
   QUEUING: 'The inject is queued and waiting to be dispatched. Execution will begin based on scheduling order.',
   EXECUTING: 'The inject is currently being executed across target.',
   PENDING: 'The inject has been scheduled but execution has not started yet. The platform is waiting for the execution window or for agent availability before dispatching.',
-  NOT_VISIBLE: 'No target of this inject is visible to you: your marking clearance does not cover them, or they were deleted.',
+  NOT_VISIBLE: 'A target of this inject is not visible to you: your marking clearance does not cover it.',
 };
 
 export const getInjectStatusTooltip = (status: string): string => {

@@ -2,11 +2,14 @@ package io.openaev.utils.fixtures;
 
 import static java.util.Map.entry;
 
+import io.openaev.database.model.hash.FileFingerprint;
 import io.openaev.utils.fixtures.files.BaseFile;
 import io.openaev.utils.fixtures.files.BinaryFile;
 import io.openaev.utils.fixtures.files.PlainTextFile;
 import java.util.HexFormat;
 import java.util.Map;
+import java.util.Objects;
+import org.apache.commons.io.FilenameUtils;
 
 public class FileFixture {
   public static String DEFAULT_PLAIN_TEXT_FILENAME = "plain_text.txt";
@@ -22,6 +25,17 @@ public class FileFixture {
           entry(DEFAULT_PNG_SMILE_FILENAME, getPngSmileFileContent()),
           entry(DEFAULT_BAD_COFFEE_FILENAME, getBadCoffeeFileContent()),
           entry(DEFAULT_BEAD_FILENAME, getBeadFileContent()));
+
+  /**
+   * The name a well-known file is stored under once uploaded or imported: derived from its bytes.
+   */
+  public static String storageNameOf(String fileName) {
+    BaseFile<?> file =
+        Objects.requireNonNull(
+            WELL_KNOWN_FILES.get(fileName), () -> "Not a well-known file: " + fileName);
+    return FileFingerprint.of(file.getContentBytes(), FilenameUtils.getExtension(fileName))
+        .storageName();
+  }
 
   public static PlainTextFile getPlainTextFileContent() {
     return new PlainTextFile("default plain text content", DEFAULT_PLAIN_TEXT_FILENAME);

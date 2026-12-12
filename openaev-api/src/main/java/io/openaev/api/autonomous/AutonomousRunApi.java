@@ -181,7 +181,7 @@ public class AutonomousRunApi extends RestBehavior {
       // v2 tenant-scoped through the injectors table; without a scope the arsenal is reported
       // empty and every technique/output looks like a capability gap).
       TxCtx ctx, @Valid @RequestBody CapabilityQueryInput input) {
-    return capabilityResolverService.resolve(input);
+    return capabilityResolverService.resolve(userService.currentUser(), input);
   }
 
   @Operation(summary = "Create an autonomous attack-path run")

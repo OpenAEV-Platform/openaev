@@ -152,31 +152,31 @@ test.describe('Simulation - With asset marked', () => {
         // Arrange
         const greenAsset = simulationPage.getAssetByName(assets.green.asset_name);
         const notTargetedTrace = simulationPage.endpointTracesContainer.filter({ hasText: 'Asset not targeted' });
+        const sentTrace = simulationPage.endpointTracesContainer.filter({ hasText: 'Sent to the injector' });
 
         // Assert
-        // Cleared for the launcher: the green asset carries no "Asset not targeted" trace (nor any trace of its own
-        // on the manual injector). That it ran is checked on its expectation, in the test above.
+        // Cleared for the launcher: the green asset was sent to the manual injector, and carries no "Asset not
+        // targeted" trace.
         await greenAsset.click();
-        await expect(simulationPage.noTracesMessage).toBeVisible();
+        await expect(sentTrace).toBeVisible();
+        await expect(notTargetedTrace).toHaveCount(0);
         for (const key of notTargetedAssets) {
-          // Selecting an asset replaces the traces shown: each check starts from the green asset's empty panel,
-          // so the message comes from this asset, not from the previous one.
+          // Selecting an asset replaces the traces shown: a not-targeted asset was never sent, so the "Sent to the
+          // injector" trace tells which asset's panel is shown.
           // eslint-disable-next-line no-await-in-loop -- sequential UI steps, see above
           await simulationPage.getAssetByName(assets[key].asset_name).click();
           // eslint-disable-next-line no-await-in-loop -- sequential UI steps, see above
           await expect(notTargetedTrace).toBeVisible();
           // eslint-disable-next-line no-await-in-loop -- sequential UI steps, see above
+          await expect(sentTrace).toHaveCount(0);
+          // eslint-disable-next-line no-await-in-loop -- sequential UI steps, see above
           await greenAsset.click();
           // eslint-disable-next-line no-await-in-loop -- sequential UI steps, see above
-          await expect(simulationPage.noTracesMessage).toBeVisible();
+          await expect(sentTrace).toBeVisible();
         }
       });
 
       test(`should only get the execution traces of the assets it is cleared for`, async ({ playwright }) => {
-        // Known gap: GET /injects/execution-traces checks the inject, not the asset clearance, so a persona gets the
-        // traces of an asset it cannot see. Only those personas fail; remove once the endpoint checks it.
-        test.fail(invisibleAssets.length > 0, 'The execution traces endpoint does not check the asset marking clearance');
-
         // Arrange
         const request = await newRequestContextAs(playwright, persona);
         const injectApiHelpers = new InjectApiHelpers(request);

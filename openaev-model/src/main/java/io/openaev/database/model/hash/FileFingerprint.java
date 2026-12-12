@@ -39,8 +39,4 @@ public record FileFingerprint(String storageName, String contentHash) {
   public static String contentHashOf(InputStream bytes) throws IOException {
     return DigestUtils.sha256Hex(bytes);
   }
-
-  public static String contentHashOf(byte[] bytes) {
-    return DigestUtils.sha256Hex(bytes);
-  }
 }

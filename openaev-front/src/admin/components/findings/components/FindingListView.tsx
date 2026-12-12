@@ -19,6 +19,7 @@ import { OpenCtiRowMark } from '../../../../components/xtm/XtmPivot';
 import { type FindingSimple, type TargetSimple } from '../../../../utils/api-types';
 import { useIsFeatureEnabled } from '../../../../utils/utils';
 import ContractOutputElementType from '../ContractOutputElementType';
+import FindingSource from './FindingSource';
 
 /**
  * Row selection, for the bulk actions of the list. Absent, the list has no checkboxes. The header
@@ -42,9 +43,10 @@ interface Props {
 
 const inlineStyles: Record<string, CSSProperties> = ({
   finding_type: { width: '15%' },
-  finding_value: { width: '35%' },
+  finding_value: { width: '27%' },
   finding_asset: { width: '15%' },
-  finding_markings: { width: '15%' },
+  finding_markings: { width: '13%' },
+  finding_sources: { width: '10%' },
   finding_first_seen: { width: '10%' },
   finding_last_seen: { width: '10%' },
 });
@@ -143,6 +145,14 @@ const FindingListView = ({ loading, findings, queryableHelpers, hiddenFields = [
     ...(markingEnabled
       ? [markingsColumn('finding_markings', (finding: FindingSimple) => finding.finding_asset?.asset_markings ?? [])]
       : []),
+    {
+      field: 'finding_sources',
+      label: 'Sources',
+      isSortable: false,
+      value: (finding: FindingSimple) => (
+        <FindingSource sources={finding.finding_sources?.toSorted((a, b) => a.injector_name.localeCompare(b.injector_name))} />
+      ),
+    },
     {
       field: 'finding_first_seen',
       label: 'First seen',
